@@ -31,9 +31,9 @@ Rules 10 (plain-English reports: done, next, left), 11 (small finished slices, `
 | 3 | Laptop stack with both apps | Done (`dev/laptop/`), in use |
 | 4 | Image with this app added | Done. The workflow `Suite image` ran for the first time on tag `v0.1.0` and published `bridge-0.1.0-on-8c582e7a`: thirteen apps, only this app's folder different from its base |
 | 5 | GitHub check | Done on both remotes: lint, JS tests and the Python suite, with a read-only key to `cetech_pim` on each account |
-| 6 | Rehearsal and upgrade scripts for a site with two apps | Written (`dev/practice_site/`). `rehearse_on_copy.sh` ran on a copy of the site and passed. `upgrade_site.sh` has the same steps and has not run yet: it runs after Frank's Deploy |
+| 6 | Rehearsal and upgrade scripts for a site with two apps | Done (`dev/practice_site/`). Both have run: the rehearsal on a copy, the upgrade on the site |
 | 7 | Release 0.1.0, together with cetech_pim 0.14.0 | Done 13 Nov: `main` and tag `v0.1.0` on both remotes at `22d0725` |
-| 8 | The practice site | Not yet. Waits for Frank's Deploy of the two-app image, then the upgrade on his word |
+| 8 | The practice site | Done 13 Nov, 17:59 UTC, on Frank's Deploy and word: `pim.cetechbpa.com` runs this app at 0.1.0 next to cetech_pim 0.14.0 |
 
 Open with Frank: whether the "Pack size" choice stays on a store plan (D22). The move changed nothing about it.
 
@@ -64,3 +64,5 @@ Open with Frank: whether the "Pack size" choice stays on a store plan (D22). The
   - Image (run 43469473993): `ghcr.io/wb-devworld/cetech-frappe-suite-pim:bridge-0.1.0-on-8c582e7a`, `ghcr.io/wb-devworld/cetech-frappe-suite-pim@sha256:99012f6e4887abf454b8448068b670481ca440ca5cab6424b3411fc37786d319`. One build warning from Docker was printed and not looked into; the build, the check and the publish all passed.
   - `dev/practice_site/`: `rehearse_on_copy.sh` and `upgrade_site.sh`, each the PIM's script with the install of this app added before the migrate. The rehearsal ran on a copy of the practice site: install exit 0, migrate 27 seconds, counts unchanged, all checks passed. Details and the Dokploy value: `cetech_pim/CLAUDE.md`, "0.14.0 release, with the store app's 0.1.0".
   - Not done: the site itself. Local commit on `main`, made after the release push, not pushed.
+- 2026-11-13 (Claude Code on the laptop, 17:59 UTC): Frank said "Deployed, go on". `dev/practice_site/upgrade_site.sh 0.14.0 0.1.0 ...` ran on the practice site for the first time: both versions found in all six app containers, backup `20261113_175913` (copied to the laptop), install of this app exit 0, migrate 28 seconds exit 0, record counts unchanged, all checks passed. This app is the thirteenth installed app there. Read afterwards: the PIM finds the adapter through the hook; this app's screen file and logo are handed out. The site holds no profile and no plan yet. No screen was looked at on the live site.
+  - Next slice: nothing is decided. Sending to a staging store waits for Frank to name one (D13). Local commit on `main`, not pushed.
