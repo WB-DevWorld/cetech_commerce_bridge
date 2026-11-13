@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="CETECH Commerce Bridge">
+  <rect width="64" height="64" rx="12" fill="#1F4E79"/>
+  <rect x="8" y="36" width="48" height="6" rx="2" fill="#F4F7FB"/>
+  <path d="M12 36 C12 18 52 18 52 36" fill="none" stroke="#8FB8D6" stroke-width="5"/>
+  <rect x="18" y="42" width="5" height="10" fill="#8FB8D6"/>
+  <rect x="41" y="42" width="5" height="10" fill="#8FB8D6"/>
+</svg>

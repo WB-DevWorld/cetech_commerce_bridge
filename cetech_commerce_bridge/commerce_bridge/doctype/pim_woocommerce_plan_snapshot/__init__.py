@@ -1,0 +1,2 @@
+# Copyright (c) 2026, CETECH Ghana
+# License: MIT. See license.txt

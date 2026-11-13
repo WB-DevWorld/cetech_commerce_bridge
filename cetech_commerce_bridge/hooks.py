@@ -1,0 +1,58 @@
+app_name = "cetech_commerce_bridge"
+app_title = "CETECH Commerce Bridge"
+app_publisher = "CETECH Ghana"
+app_description = "The link between CETECH PIM and external stores and sales channels: what a store would be given, and later the sending, the store's ids, prices, stock and orders."
+app_email = "pim@cetechbpa.com"
+app_license = "mit"
+
+# Apps
+# ------------------
+# CETECH PIM owns products, listings, approval and the sealed publication snapshot.
+# This app reads those and owns everything that is about one kind of store.
+# The PIM never imports this app.
+required_apps = ["cetech_pim"]
+
+# Apps screen. The route is the list of store plans' profiles, the first thing a Manager opens here.
+app_logo_url = "/assets/cetech_commerce_bridge/images/cetech-commerce-bridge-logo.svg"
+app_home = "/desk/pim-woocommerce-publication-profile"
+
+add_to_apps_screen = [
+	{
+		"name": app_name,
+		"logo": app_logo_url,
+		"title": app_title,
+		"route": app_home,
+		"has_permission": "cetech_commerce_bridge.permissions.has_app_permission",
+	}
+]
+
+# include js in doctype views
+doctype_js = {
+	"PIM WooCommerce Publication Profile": "public/js/woocommerce_publication_profile.js",
+	"PIM WooCommerce Plan Snapshot": "public/js/woocommerce_plan_snapshot.js",
+}
+
+# Installation
+# ------------
+
+after_install = "cetech_commerce_bridge.install.after_install"
+after_migrate = ["cetech_commerce_bridge.install.after_migrate"]
+
+# Permissions
+# -----------
+
+permission_query_conditions = {
+	"PIM WooCommerce Plan Snapshot": "cetech_commerce_bridge.woocommerce.plan_snapshots.get_permission_query_conditions",
+}
+
+has_permission = {
+	"PIM WooCommerce Plan Snapshot": "cetech_commerce_bridge.woocommerce.plan_snapshots.has_permission",
+}
+
+# CETECH PIM
+# ----------
+# The PIM keeps a registry of store adapters and fills it from this hook
+# (cetech_pim.publication.adapter). One line for each kind of store this app knows.
+pim_publication_adapters = {
+	"woocommerce": "cetech_commerce_bridge.woocommerce.transform.WooCommerceAdapter",
+}

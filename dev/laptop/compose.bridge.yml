@@ -1,0 +1,29 @@
+# Adds cetech_commerce_bridge to the CETECH PIM laptop stack. Local only.
+#
+# It is an override for the PIM's own compose file, so that the PIM stack stays usable by
+# itself. Run both together, from the cetech_pim repository root, with the two checkouts side
+# by side in one folder (cetech_pim/ and cetech_commerce_bridge/):
+#
+#   docker compose --env-file <private>/stack.env \
+#     -f dev/laptop/compose.yml \
+#     -f ../cetech_commerce_bridge/dev/laptop/compose.bridge.yml up -d --build
+#
+# Paths here are read from the folder of the first file, cetech_pim/dev/laptop.
+# See dev/laptop/README.md in this repository.
+
+x-with-bridge: &with-bridge
+  image: cetech-pim-laptop-bridge:f16.52.0-e16.51.1
+  build:
+    context: ../../../cetech_commerce_bridge
+    dockerfile: dev/laptop/Dockerfile
+  volumes:
+    # The working tree, read-only: the stack can never change the repository.
+    - ../../../cetech_commerce_bridge:/home/frappe/frappe-bench/apps/cetech_commerce_bridge:ro
+
+services:
+  init: *with-bridge
+  backend: *with-bridge
+  websocket: *with-bridge
+  worker: *with-bridge
+  frontend: *with-bridge
+  frontend-rehearsal: *with-bridge

@@ -1,0 +1,257 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "naming_series:",
+ "creation": "2026-10-21 00:00:00",
+ "description": "Captured for review; publication not approved",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "naming_series",
+  "woocommerce_profile",
+  "product_model",
+  "locale",
+  "topology",
+  "external_instance",
+  "sales_surface",
+  "capture_status",
+  "captured_by",
+  "captured_on",
+  "provider_document_hash",
+  "material_input_hash",
+  "capture_contract",
+  "adapter_contract",
+  "publication_contract",
+  "capture_key",
+  "source_snapshots",
+  "technical_section",
+  "provider_plan",
+  "material_manifest"
+ ],
+ "fields": [
+  {
+   "default": "PIM-WPLAN-.#####",
+   "fieldname": "naming_series",
+   "fieldtype": "Select",
+   "label": "Series",
+   "no_copy": 1,
+   "options": "PIM-WPLAN-.#####",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "woocommerce_profile",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "WooCommerce Profile",
+   "options": "PIM WooCommerce Publication Profile",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "product_model",
+   "fieldtype": "Link",
+   "in_standard_filter": 1,
+   "label": "Product Model",
+   "options": "PIM Product Model",
+   "read_only": 1
+  },
+  {
+   "fieldname": "locale",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Locale",
+   "options": "Language",
+   "read_only": 1
+  },
+  {
+   "fieldname": "topology",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Topology",
+   "read_only": 1
+  },
+  {
+   "fieldname": "external_instance",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "External Instance",
+   "options": "PIM External Instance",
+   "read_only": 1
+  },
+  {
+   "fieldname": "sales_surface",
+   "fieldtype": "Link",
+   "in_standard_filter": 1,
+   "label": "Sales Surface",
+   "options": "PIM Sales Surface",
+   "read_only": 1
+  },
+  {
+   "default": "Captured for review",
+   "fieldname": "capture_status",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Capture Status",
+   "read_only": 1
+  },
+  {
+   "fieldname": "captured_by",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Captured By",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "captured_on",
+   "fieldtype": "Datetime",
+   "in_list_view": 1,
+   "label": "Captured On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "provider_document_hash",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Provider Document Hash",
+   "length": 64,
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "material_input_hash",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Material Input Hash",
+   "length": 64,
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "capture_contract",
+   "fieldtype": "Data",
+   "label": "Capture Contract",
+   "read_only": 1
+  },
+  {
+   "fieldname": "adapter_contract",
+   "fieldtype": "Data",
+   "label": "Adapter Contract",
+   "read_only": 1
+  },
+  {
+   "fieldname": "publication_contract",
+   "fieldtype": "Data",
+   "label": "Publication Contract",
+   "read_only": 1
+  },
+  {
+   "fieldname": "capture_key",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Capture Key",
+   "length": 64,
+   "no_copy": 1,
+   "read_only": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "source_snapshots",
+   "fieldtype": "Table",
+   "label": "Source Snapshots",
+   "options": "PIM WooCommerce Plan Snapshot Source",
+   "read_only": 1
+  },
+  {
+   "collapsible": 1,
+   "fieldname": "technical_section",
+   "fieldtype": "Section Break",
+   "label": "Technical capture"
+  },
+  {
+   "fieldname": "provider_plan",
+   "fieldtype": "Long Text",
+   "label": "Provider Plan",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "material_manifest",
+   "fieldtype": "Long Text",
+   "label": "Material Input Manifest",
+   "no_copy": 1,
+   "read_only": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-10-21 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Commerce Bridge",
+ "name": "PIM WooCommerce Plan Snapshot",
+ "naming_rule": "By \"Naming Series\" field",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "email": 1,
+   "export": 1,
+   "permlevel": 0,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1
+  },
+  {
+   "create": 1,
+   "email": 1,
+   "export": 1,
+   "permlevel": 0,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "PIM Manager",
+   "share": 1
+  },
+  {
+   "email": 1,
+   "export": 1,
+   "permlevel": 0,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "PIM Editor"
+  },
+  {
+   "email": 1,
+   "export": 1,
+   "permlevel": 0,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "PIM Reviewer"
+  },
+  {
+   "email": 1,
+   "export": 1,
+   "permlevel": 0,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "PIM Viewer"
+  }
+ ],
+ "search_fields": "woocommerce_profile,topology,provider_document_hash",
+ "sort_field": "captured_on",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "woocommerce_profile",
+ "track_changes": 0
+}

@@ -1,0 +1,75 @@
+# CETECH Commerce Bridge
+
+The link between CETECH PIM and the stores and sales channels outside it. A Frappe app that depends on `cetech_pim`.
+
+## Status
+
+Version 0.1.0, first slice, 13 November 2026. It holds what was moved out of `cetech_pim` (0.13.0): the WooCommerce plan, which says what a WooCommerce store would be given for approved listings. **Nothing is sent anywhere.** There is no connection to any store, no credential, and no transport in this app yet.
+
+`CLAUDE.md` holds the rules, the decisions and a dated progress log. `docs/DELIVERY.md` describes how a change gets from a branch to the practice site and what to read if the work has paused.
+
+## Why two apps
+
+| App | Owns | Knows about stores |
+| --- | --- | --- |
+| `cetech_pim` | Products, items, offers, listings, review and approval, the sealed publication snapshot, sales surfaces, the table of store ids | No. It names no store in its code |
+| `cetech_commerce_bridge` | Everything about one kind of store: what it would be given, and later the sending, pictures, the store's ids, prices, stock and orders | Yes. One folder for each kind of store |
+
+The PIM never imports this app. This app reads the PIM through three things only:
+
+- the **publication snapshot** (`PIM Publication Snapshot`): the sealed, approved, store-neutral description of one listing, under the PIM's publication contract;
+- the **read checks** in `cetech_pim.publication.access`, so that nothing is built from a snapshot the person may not read;
+- the **adapter registry**: this app registers each store adapter in its `hooks.py` under `pim_publication_adapters`, and the PIM finds it there.
+
+ERPNext stays the authority for Items, stock, prices and accounts. Neither app writes them. Prices and stock will reach a store from ERPNext through this app, never through the PIM.
+
+## What is in it
+
+| Part | Where | What it does |
+| --- | --- | --- |
+| WooCommerce plan builder | `cetech_commerce_bridge/woocommerce/transform.py` | Pure: approved snapshots in, a desired catalogue document out. Reads no record and opens no connection. Adapter contract 1.3 |
+| Plan from records | `woocommerce/plan.py` | Loads the snapshots and local store ids for one profile and builds the plan. Writes nothing |
+| Sealed plan for review | `woocommerce/plan_snapshots.py` | Captures one plan with the inputs that produced it, and says later whether it is still current |
+| Profile rules | `woocommerce/profile.py` | One product on one sales surface in one language: Simple or Variable, and which listings take part |
+| Record types | `commerce_bridge/doctype/` | `PIM WooCommerce Publication Profile`, `PIM WooCommerce Profile Listing`, `PIM WooCommerce Plan Snapshot`, `PIM WooCommerce Plan Snapshot Source` |
+| Screens | `public/js/` | The Capture button on a profile and the review screen of a captured plan |
+
+The record types keep the names they had inside the PIM, so a site that used them there keeps its records. Renaming them is a later, separate step.
+
+Other kinds of store (Shopify, Medusa) and other plugins of a WooCommerce store (WPML, a currency plugin, B2BKing) get their own folders here when they are built. None exists yet.
+
+## Requirements
+
+Frappe 16.52.0, ERPNext 16.51.1, Python 3.14, Node 24, MariaDB 11.8, Redis 8.6, and `cetech_pim` 0.14.0 or later.
+
+## Install
+
+In a bench that already has `erpnext` and `cetech_pim`:
+
+```bash
+bench --site <site> install-app cetech_commerce_bridge
+```
+
+On a site that used the WooCommerce records inside `cetech_pim` 0.13 or earlier, install this app in the same step as the upgrade of `cetech_pim` to 0.14: see `docs/DELIVERY.md`. The records are kept either way.
+
+## Testing
+
+```bash
+bench --site <site> run-tests --app cetech_commerce_bridge
+```
+
+```bash
+node --test cetech_commerce_bridge/tests/js/*.js
+```
+
+The Python tests use the PIM's own test helpers (`cetech_pim.tests`). The laptop stack that runs both apps is described in `dev/laptop/README.md`.
+
+## Boundaries that do not bend
+
+- Nothing in this app writes an ERPNext Item, stock, price or ledger record.
+- Nothing is sent to a store until the owner names a staging store and gives the word (decision D13 in `cetech_pim/CLAUDE.md`). `tests/test_bridge_app.py` fails if a web client or a credential field appears in the code before then.
+- No credential in the repository.
+
+## License
+
+MIT. See `license.txt`.
