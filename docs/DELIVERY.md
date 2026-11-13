@@ -14,9 +14,9 @@ The rule behind it: **`main` always works.** Work is done in small slices. A sli
 | 4. Merge | The branch is moved onto `main` on both remotes, only when step 3 is green. | Developer, on the owner's word |
 | 5. Release | The version in `cetech_commerce_bridge/__init__.py`, the changelog section and a tag `vX.Y.Z` on both remotes. | Developer, on the owner's word |
 | 6. Image | The suite image with that version added: the base named in `dev/image/BASE_IMAGE`, with only `apps/cetech_commerce_bridge` added or replaced. | Automatic on a version tag (`.github/workflows/suite-image.yml`), once the second setting below is made |
-| 7. Rehearse | The change is run on a throwaway copy of the site made from a fresh backup. | Developer, with the scripts in `cetech_pim/dev/practice_site/` |
+| 7. Rehearse | The change is run on a throwaway copy of the site made from a fresh backup. | `dev/practice_site/rehearse_on_copy.sh`, with `check_after_migrate.py` from `cetech_pim/dev/practice_site/` |
 | 8. Deploy | The image name is set in Dokploy and Deploy is pressed. | The owner |
-| 9. Upgrade | Backup, then `bench migrate`, record counts before and after, checks. The first time only: `install-app cetech_commerce_bridge` before the migrate. | Developer, on the owner's word |
+| 9. Upgrade | Backup, the install of this app if the site does not have it yet, `bench migrate`, record counts before and after, checks. | `dev/practice_site/upgrade_site.sh`, on the owner's word |
 
 Steps 1 to 7 change nothing that staff use. Steps 8 and 9 do, and happen only when the owner says so.
 
@@ -33,8 +33,8 @@ So a release of the PIM alone is followed by a rebuild of this app's image on th
 
 | Setting | What for | State on 13 Nov 2026 |
 |---------|----------|----------------------|
-| Secret `PIM_READ_KEY` on each bridge repository, and the matching read-only deploy key on the `cetech_pim` repository of the same account | Lets step 3 read `cetech_pim` to run the Python suite | Made on 13 Nov on `janelove-tech`, on the owner's word: a read-only deploy key on `janelove-tech/cetech_pim` named "cetech_commerce_bridge CI (read-only)" and its private half in the secret. The Python suite runs there since. Not made on `WB-DevWorld`: that organisation has deploy keys switched off (organisation Settings, Member privileges, Deploy keys), so on that remote the Python job ends with its notice |
-| GitHub, package `cetech-frappe-suite-pim`, Package settings, Manage Actions access: add repository `cetech_commerce_bridge` with the role Write | Lets step 6 read the base image and publish the new one | Not made. Until then the workflow ends with a notice and builds nothing |
+| Secret `PIM_READ_KEY` on each bridge repository, and the matching read-only deploy key on the `cetech_pim` repository of the same account | Lets step 3 read `cetech_pim` to run the Python suite | Made on 13 Nov on both accounts, on the owner's word. On `WB-DevWorld` the owner first switched deploy keys on for the organisation (Settings, Member privileges, Deploy keys). To end the access, delete the deploy key named "cetech_commerce_bridge CI (read-only)" |
+| GitHub, package `cetech-frappe-suite-pim`, Package settings, Manage Actions access: add repository `cetech_commerce_bridge` with the role Write | Lets step 6 read the base image and publish the new one | Made by the owner on 13 Nov. The workflow ran for the first time on tag `v0.1.0` and published |
 
 ## The first time this app goes onto a site
 
@@ -58,5 +58,5 @@ To carry on: read `CLAUDE.md`, bring up the laptop stack (`dev/laptop/README.md`
 | Thing | State | What it waits for |
 |-------|-------|-------------------|
 | Sending anything to a store | Not built. A test fails if a web client or a credential field appears | The owner names a staging store (decision D13) |
-| Scripts for step 7 and step 9 with two apps | Not written. The PIM's scripts rehearse and upgrade one app | The first image that holds both apps, so that they can be tried before they are trusted |
+| The upgrade script on the real site | `dev/practice_site/upgrade_site.sh` is written and has the steps the rehearsal ran. It has not itself run | The owner's Deploy of the first image that holds both apps |
 | Shopify, Medusa, WPML, currency plugins, prices, stock, orders | Not built | The pilot, and the audit of the staging store |

@@ -26,13 +26,14 @@ Rules 10 (plain-English reports: done, next, left), 11 (small finished slices, `
 
 | # | Item | State |
 |---|------|-------|
-| 1 | The app itself: installs next to the PIM, own tile and menu, tests, lint | Done on branch `feat/0.1-woocommerce-plan`, tested, seen on screen |
-| 2 | The WooCommerce plan moved from `cetech_pim` 0.13.0 (code, four record types, screens, tests) | Done on the branch, tested, seen on screen. Records on two laptop sites kept, in both install orders |
+| 1 | The app itself: installs next to the PIM, own tile and menu, tests, lint | Done, released in 0.1.0 |
+| 2 | The WooCommerce plan moved from `cetech_pim` 0.13.0 (code, four record types, screens, tests) | Done, released in 0.1.0. Records on two laptop sites kept, in both install orders |
 | 3 | Laptop stack with both apps | Done (`dev/laptop/`), in use |
-| 4 | Image with this app added | Recipe written and tried on the laptop image (`dev/image/Dockerfile`). The workflow `Suite image` has never run: it waits for cetech_pim 0.14.0's image and for one setting by Frank |
-| 5 | GitHub check | Done on `origin`: lint, JS tests and the Python suite (first full run 13 Nov: 31 + 27 tests). On `WB-DevWorld` the Python job ends with its notice, because that organisation has deploy keys switched off |
-| 6 | Rehearsal and upgrade scripts for a site with two apps | Not written. They are tried on the first image that holds both apps |
-| 7 | Release 0.1.0, together with cetech_pim 0.14.0 | Waits for Frank's word |
+| 4 | Image with this app added | Done. The workflow `Suite image` ran for the first time on tag `v0.1.0` and published `bridge-0.1.0-on-8c582e7a`: thirteen apps, only this app's folder different from its base |
+| 5 | GitHub check | Done on both remotes: lint, JS tests and the Python suite, with a read-only key to `cetech_pim` on each account |
+| 6 | Rehearsal and upgrade scripts for a site with two apps | Written (`dev/practice_site/`). `rehearse_on_copy.sh` ran on a copy of the site and passed. `upgrade_site.sh` has the same steps and has not run yet: it runs after Frank's Deploy |
+| 7 | Release 0.1.0, together with cetech_pim 0.14.0 | Done 13 Nov: `main` and tag `v0.1.0` on both remotes at `22d0725` |
+| 8 | The practice site | Not yet. Waits for Frank's Deploy of the two-app image, then the upgrade on his word |
 
 Open with Frank: whether the "Pack size" choice stays on a store plan (D22). The move changed nothing about it.
 
@@ -56,3 +57,10 @@ Open with Frank: whether the "Pack size" choice stays on a store plan (D22). The
   - The check on pull request 1 was run again (run 43457817112, second attempt) and for the first time did all of it: fresh install of Frappe, ERPNext, the PIM from `feat/0.14-bridge-split` and this app, then 31 + 27 Python tests, all passing. The workflow needed no correction.
   - `WB-DevWorld`: GitHub answered "Deploy keys are disabled for this repository". The secret that had been set there a moment earlier was deleted again, so nothing dangles; that key pair exists nowhere now. Frank asked how to switch deploy keys on: organisation Settings, Access, Member privileges, Deploy keys, Enabled, Save (organisation owners only; read in GitHub's documentation the same day). If he does, the second key is made the same way.
   - Next: the package setting for this repository; then the release of both apps together, on his word.
+- 2026-11-13 (Claude Code on the laptop, about 17:00 UTC): Frank said "Yes release both... i have also activated deploy keys on WB DevWorld".
+  - Second read-only key made for `WB-DevWorld` the same way as the first (deploy key on `WB-DevWorld/cetech_pim`, secret here), files deleted.
+  - Before the release, on the branch: `dev/PIM_REF` set to `main`, `dev/image/BASE_IMAGE` set to the digest of the PIM's 0.14.0 image, changelog dated. The GitHub check passed on that commit against the PIM's released `main` (run 43468224383: 31 + 27, JS, lint).
+  - Released: `main` on both remotes moved forward to `22d0725`, tag `v0.1.0` on both. Pull request 1 shows as merged.
+  - Image (run 43469473993): `ghcr.io/wb-devworld/cetech-frappe-suite-pim:bridge-0.1.0-on-8c582e7a`, `ghcr.io/wb-devworld/cetech-frappe-suite-pim@sha256:99012f6e4887abf454b8448068b670481ca440ca5cab6424b3411fc37786d319`. One build warning from Docker was printed and not looked into; the build, the check and the publish all passed.
+  - `dev/practice_site/`: `rehearse_on_copy.sh` and `upgrade_site.sh`, each the PIM's script with the install of this app added before the migrate. The rehearsal ran on a copy of the practice site: install exit 0, migrate 27 seconds, counts unchanged, all checks passed. Details and the Dokploy value: `cetech_pim/CLAUDE.md`, "0.14.0 release, with the store app's 0.1.0".
+  - Not done: the site itself. Local commit on `main`, made after the release push, not pushed.
