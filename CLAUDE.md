@@ -1,0 +1,51 @@
+# CETECH Commerce Bridge — working rules and progress log
+
+One file for every session. Read it first, update the progress log last.
+Owner and sole approver: Frank. This app is the second of the two CETECH custom apps. The first is `cetech_pim` (the checkout beside this one). **Its `CLAUDE.md` holds the rules, the decision table (D1 and up) and the history; they apply here as written.** This file adds only what is particular to this app.
+
+## What this app is for
+
+Everything about one kind of store or sales channel: what it would be given, and later the sending, pictures, the store's ids, prices, stock and orders. The PIM holds what is store-neutral. Decision D24 (13 Nov 2026) records the split; Frank had agreed two apps in October and pointed out on 13 Nov that the WooCommerce plan had been built inside the PIM.
+
+## Rules that do not bend
+
+All twelve rules of `cetech_pim/CLAUDE.md`. Said again for this app, because it is the one that will one day send:
+
+1. Nothing here writes an ERPNext Item, stock, price or ledger record.
+2. Nothing is sent to any store. No web client, no credential field, no transport, until Frank names a staging store and gives the word (D13). `tests/test_bridge_app.py` holds this line. Never touch cetechbpa.com, the old ERPNext, or the CETECH Delivery Engine plugin.
+3. The practice site `pim.cetechbpa.com`: looking is fine; every change needs Frank's go-ahead each time; he presses Deploy.
+4. No credential in the repository, in the project folder, or in a commit.
+5. Changes go to both remotes, same commits, no force-push: `origin` (janelove-tech/cetech_commerce_bridge) and `wbdevworld` (WB-DevWorld/cetech_commerce_bridge). Work branches and their draft pull requests may be pushed without asking (D19); `main`, tags and releases on Frank's word.
+6. Verify by running: both suites in a real bench with both apps, the JS tests, and a browser look as a PIM Manager.
+7. The dependency runs one way. This app imports the PIM; the PIM never imports this app and names no store. A test here fails if that changes.
+8. One folder for each kind of store (`woocommerce/` today). What is true of every store belongs in the PIM's publication contract, not here.
+
+Rules 10 (plain-English reports: done, next, left), 11 (small finished slices, `main` always works) and 12 (wording of on-screen text) apply as written there.
+
+## State
+
+| # | Item | State |
+|---|------|-------|
+| 1 | The app itself: installs next to the PIM, own tile and menu, tests, lint | Done on branch `feat/0.1-woocommerce-plan`, tested, seen on screen |
+| 2 | The WooCommerce plan moved from `cetech_pim` 0.13.0 (code, four record types, screens, tests) | Done on the branch, tested, seen on screen. Records on two laptop sites kept, in both install orders |
+| 3 | Laptop stack with both apps | Done (`dev/laptop/`), in use |
+| 4 | Image with this app added | Recipe written and tried on the laptop image (`dev/image/Dockerfile`). The workflow `Suite image` has never run: it waits for cetech_pim 0.14.0's image and for one setting by Frank |
+| 5 | GitHub check | Lint and JS tests run. The Python suite on GitHub waits for a read-only key to `cetech_pim`, which only Frank can approve |
+| 6 | Rehearsal and upgrade scripts for a site with two apps | Not written. They are tried on the first image that holds both apps |
+| 7 | Release 0.1.0, together with cetech_pim 0.14.0 | Waits for Frank's word |
+
+Open with Frank: whether the "Pack size" choice stays on a store plan (D22). The move changed nothing about it.
+
+## Engineering notes
+
+- The four record types keep the names they had in the PIM (`PIM WooCommerce ...`), so a site's records stay in their tables. Their module is now Commerce Bridge. Renaming them is a separate, later step with a rename patch.
+- Checked in the installed Frappe 16.52.0 (`frappe/model/sync.py`, `remove_orphan_doctypes`): a migrate deletes the list entry of a record type whose file is in no installed app, and says "Deleting the entry doesn't delete any data". Seen on `rehearsal.localhost`: tables and rows stayed, and installing this app registered the types again over them.
+- The menu is Frappe's computed sidebar for the module (no Sidebar record is shipped). The apps-screen tile comes from `add_to_apps_screen`; its permission is `permissions.has_app_permission`.
+- `ruff` sorts `cetech_pim` with third-party imports here (`pyproject.toml`, `known-third-party`).
+- The tests use the PIM's helpers: `cetech_pim.tests.base.PIMTestCase` and `cetech_pim.tests.factories`.
+
+## Progress log
+
+- 2026-11-13 (Claude Code on the laptop): Frank said "Yes, create the two repositories and start the store app", and repeated rule 11. Created both private repositories. Built items 1 to 3 on the branch, wrote 4 and 5. On the laptop: 58 Python tests here (31 + 27) and 312 in the PIM (274 + 38), 8 JS tests here and 97 in the PIM, Ruff clean in both. Seen in the browser on `pilot.localhost` as a throwaway PIM Manager login: a third tile, CETECH Commerce Bridge; the list of three profiles with a menu of the two record types; Publication > Capture plan for review on a profile opened the plan (`PIM-WPLAN-00009`, "Pack size: Half box (100 pieces) (CT-000011)"). The PIM's menu no longer names WooCommerce.
+  - Not done: nothing released; nothing on the practice site; items 6 and 7.
+  - Next: Frank's word on the read-only key and the package setting; then the release of cetech_pim 0.14.0 and this app's 0.1.0 together.

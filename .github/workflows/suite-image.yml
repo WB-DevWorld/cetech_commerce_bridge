@@ -1,0 +1,141 @@
+name: Suite image
+
+# Builds the CETECH suite image with one tagged version of cetech_commerce_bridge added to it
+# and publishes it to the registry. It runs when a version tag (v0.1.0) is pushed, and can be
+# started by hand. Nothing is built or published on an ordinary push.
+#
+# It builds on a suite image that already holds cetech_pim: the one line in dev/image/BASE_IMAGE,
+# or one given by hand. It adds only apps/cetech_commerce_bridge, checks that nothing else
+# changed, and publishes. It does not deploy. Putting the new digest into Dokploy and pressing
+# Deploy stays with the owner.
+#
+# One-time setting it needs: in the package settings of cetech-frappe-suite-pim on GitHub,
+# "Manage Actions access", give the repository WB-DevWorld/cetech_commerce_bridge the Write role.
+# Until that is done the run ends with a notice and builds nothing; it does not fail.
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+  workflow_dispatch:
+    inputs:
+      base_image:
+        description: "Suite image to build on, with its digest. Empty: the one in dev/image/BASE_IMAGE"
+        required: false
+        type: string
+      bridge_tag:
+        description: "Tag of this repository to put into the image, for example v0.1.0"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: suite-image
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build and publish
+    # The package belongs to WB-DevWorld. The same file on another remote does nothing.
+    if: github.repository_owner == 'WB-DevWorld'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      GIVEN_BASE_IMAGE: ${{ inputs.base_image }}
+      BRIDGE_TAG: ${{ inputs.bridge_tag || github.ref_name }}
+      PACKAGE: ghcr.io/wb-devworld/cetech-frappe-suite-pim
+    steps:
+      - name: Clone the tagged version
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.bridge_tag || github.ref_name }}
+          fetch-depth: 1
+
+      - name: Check the tag and the base image
+        run: |
+          case "$BRIDGE_TAG" in
+            v[0-9]*.[0-9]*.[0-9]*) ;;
+            *) echo "The tag must look like v0.1.0."; exit 1 ;;
+          esac
+          base="$GIVEN_BASE_IMAGE"
+          if [ -z "$base" ]; then
+            base="$(head -n 1 dev/image/BASE_IMAGE | tr -d '[:space:]')"
+          fi
+          case "$base" in
+            ghcr.io/wb-devworld/cetech-frappe-suite-pim@sha256:*) ;;
+            *) echo "The base image must be the suite package with a digest, holding cetech_pim 0.14.0 or later. Got: $base. See dev/image/BASE_IMAGE."; exit 1 ;;
+          esac
+          echo "BASE_IMAGE=$base" >> "$GITHUB_ENV"
+
+      - name: Sign in to the registry
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: See whether this repository may use the package
+        id: access
+        run: |
+          if docker manifest inspect "$BASE_IMAGE" > /dev/null 2>&1; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::No image was built. This repository may not read the package cetech-frappe-suite-pim. One-time setting: package settings, Manage Actions access, add this repository with the role Write."
+            echo "### No image was built" >> "$GITHUB_STEP_SUMMARY"
+            echo "This repository may not read the package \`cetech-frappe-suite-pim\`. One-time setting: package settings, Manage Actions access, add this repository with the role Write." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Prepare what goes into the image
+        if: steps.access.outputs.ok == 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/build/ctx"
+          git archive HEAD -- . ':(exclude)CLAUDE.md' ':(exclude).github' ':(exclude)dev' \
+            | tar -x -C "$RUNNER_TEMP/build/ctx"
+          version="$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' cetech_commerce_bridge/__init__.py)"
+          if [ "v$version" != "$BRIDGE_TAG" ]; then
+            echo "The tag $BRIDGE_TAG holds version $version."
+            exit 1
+          fi
+          digest="${BASE_IMAGE##*@sha256:}"
+          echo "BRIDGE_VERSION=$version" >> "$GITHUB_ENV"
+          echo "IMAGE_TAG=bridge-$version-on-${digest:0:8}" >> "$GITHUB_ENV"
+
+      - name: Build
+        if: steps.access.outputs.ok == 'true'
+        run: |
+          docker build -f dev/image/Dockerfile \
+            --build-arg "BASE=$BASE_IMAGE" \
+            --build-arg "BRIDGE_VERSION=$BRIDGE_VERSION" \
+            -t "$PACKAGE:$IMAGE_TAG" \
+            "$RUNNER_TEMP/build"
+
+      - name: Check that only this app changed
+        if: steps.access.outputs.ok == 'true'
+        run: |
+          list() {
+            docker run --rm --network none --entrypoint bash "$1" -c \
+              'cd /home/frappe/frappe-bench && find apps -path apps/cetech_commerce_bridge -prune -o -type f -printf "%s %p\n" | sort | sha256sum'
+          }
+          before="$(list "$BASE_IMAGE")"
+          after="$(list "$PACKAGE:$IMAGE_TAG")"
+          echo "other apps before: $before"
+          echo "other apps after:  $after"
+          [ "$before" = "$after" ]
+          docker run --rm --network none --entrypoint bash "$PACKAGE:$IMAGE_TAG" -c \
+            'cd /home/frappe/frappe-bench && env/bin/python -c "import cetech_pim, cetech_commerce_bridge, cetech_commerce_bridge.hooks; print(\"cetech_pim\", cetech_pim.__version__); print(\"cetech_commerce_bridge\", cetech_commerce_bridge.__version__)" && env/bin/python -m compileall -q apps/cetech_commerce_bridge/cetech_commerce_bridge && ls -1 apps | tr "\n" " "'
+
+      - name: Publish
+        if: steps.access.outputs.ok == 'true'
+        run: |
+          docker push "$PACKAGE:$IMAGE_TAG"
+          published="$(docker image inspect --format '{{index .RepoDigests 0}}' "$PACKAGE:$IMAGE_TAG")"
+          {
+            echo "### Suite image published"
+            echo ""
+            echo "- cetech_commerce_bridge: $BRIDGE_VERSION (tag $BRIDGE_TAG)"
+            echo "- built on: \`$BASE_IMAGE\`"
+            echo "- tag: \`$PACKAGE:$IMAGE_TAG\`"
+            echo "- for Dokploy, \`FRAPPE_SUITE_IMAGE\`: \`$published\`"
+            echo ""
+            echo "Nothing was deployed. Back up the site first, set the value in Dokploy, Deploy, then install the app on the site and migrate."
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,6 @@
+NOT-SET-YET
+# The first line is the suite image this app is added to, with its digest. It must hold
+# cetech_pim 0.14.0 or later (the first version without the WooCommerce part).
+# That image does not exist until cetech_pim 0.14.0 is released. Put its line here then:
+#   ghcr.io/wb-devworld/cetech-frappe-suite-pim@sha256:<digest of pim-0.14.0-on-...>
+# The workflow Suite image stops with this message while the first line is not such a name.

@@ -1,0 +1,195 @@
+name: CI
+
+# Every push to a pull request, and every push to main: lint, the JS tests, and the Python
+# suite on a fresh install of Frappe, ERPNext, CETECH PIM and this app.
+#
+# The Python suite needs the code of cetech_pim, which is a private repository. This
+# repository reads it with a read-only deploy key kept in the secret PIM_READ_KEY. Until the
+# owner has set that secret, the job says so in a notice and does not fail; lint and the JS
+# tests run either way. dev/PIM_REF names the branch or tag of cetech_pim to test against.
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+concurrency:
+  group: cetech-commerce-bridge-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Lint and format
+    runs-on: ubuntu-latest
+    steps:
+      - name: Clone
+        uses: actions/checkout@v6
+
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+
+      - name: Install Ruff
+        run: pip install ruff==0.14.10
+
+      - name: Ruff lint
+        run: ruff check .
+
+      - name: Ruff format
+        run: ruff format --check .
+
+  js-tests:
+    name: JS tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Clone
+        uses: actions/checkout@v6
+
+      - name: Setup Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+
+      - name: Run JS tests
+        run: node --test cetech_commerce_bridge/tests/js/*.js
+
+  tests:
+    name: Install and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    services:
+      redis-cache:
+        image: redis:8.6-alpine
+        ports:
+          - 13000:6379
+      redis-queue:
+        image: redis:8.6-alpine
+        ports:
+          - 11000:6379
+      mariadb:
+        image: mariadb:11.8
+        env:
+          MYSQL_ROOT_PASSWORD: root
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+
+    steps:
+      - name: Clone
+        uses: actions/checkout@v6
+        with:
+          path: bridge
+
+      - name: See whether CETECH PIM can be read
+        id: pim
+        env:
+          PIM_READ_KEY: ${{ secrets.PIM_READ_KEY }}
+        run: |
+          if [ -z "$PIM_READ_KEY" ]; then
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::The Python suite did not run. This repository has no secret PIM_READ_KEY, so it cannot read cetech_pim. docs/DELIVERY.md says how the owner sets it."
+            echo "### The Python suite did not run" >> "$GITHUB_STEP_SUMMARY"
+            echo "This repository has no secret \`PIM_READ_KEY\`, so it cannot read \`cetech_pim\`. \`docs/DELIVERY.md\` says how the owner sets it. Lint and the JS tests ran." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+            echo "ref=$(head -n 1 bridge/dev/PIM_REF | tr -d '[:space:]')" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Clone CETECH PIM
+        if: steps.pim.outputs.ok == 'true'
+        uses: actions/checkout@v6
+        with:
+          repository: ${{ github.repository_owner }}/cetech_pim
+          ref: ${{ steps.pim.outputs.ref }}
+          ssh-key: ${{ secrets.PIM_READ_KEY }}
+          path: pim
+
+      - name: Setup Python
+        if: steps.pim.outputs.ok == 'true'
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+
+      - name: Setup Node
+        if: steps.pim.outputs.ok == 'true'
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+
+      - name: Install system packages
+        if: steps.pim.outputs.ok == 'true'
+        run: |
+          # The same care as in cetech_pim's CI: on 11 Nov 2026 GitHub's runners could not look
+          # up Ubuntu's package servers for a while. Check the lookup first and, if the runner's
+          # own resolver does not answer, use public ones for this job.
+          looks_up() { getent hosts azure.archive.ubuntu.com > /dev/null 2>&1; }
+          if ! looks_up; then
+            link="$(ip route show default | awk '{print $5; exit}')"
+            sudo resolvectl dns "$link" 1.1.1.1 8.8.8.8 || true
+            sudo resolvectl flush-caches || true
+            if ! looks_up; then
+              printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\n' | sudo tee /etc/resolv.conf > /dev/null
+            fi
+          fi
+          for attempt in 1 2 3; do
+            if sudo apt-get -o Acquire::Retries=3 update \
+              && sudo apt-get -o Acquire::Retries=3 install -y mariadb-client; then
+              break
+            fi
+            if [ "$attempt" = 3 ]; then
+              echo "Could not install mariadb-client after three tries."
+              exit 1
+            fi
+            sleep 30
+          done
+          npm install -g yarn@1.22.22
+
+      - name: Install bench
+        if: steps.pim.outputs.ok == 'true'
+        run: pip install frappe-bench
+
+      - name: Initialise Frappe v16 bench
+        if: steps.pim.outputs.ok == 'true'
+        run: |
+          bench init \
+            --skip-redis-config-generation \
+            --skip-assets \
+            --frappe-branch v16.52.0 \
+            --python "$(which python)" \
+            ~/frappe-bench
+          cd ~/frappe-bench
+          bench set-config -g redis_cache redis://127.0.0.1:13000
+          bench set-config -g redis_queue redis://127.0.0.1:11000
+          bench set-config -g redis_socketio redis://127.0.0.1:11000
+
+      - name: Install ERPNext, CETECH PIM and this app
+        if: steps.pim.outputs.ok == 'true'
+        working-directory: /home/runner/frappe-bench
+        env:
+          CI: "Yes"
+        run: |
+          bench get-app erpnext --branch v16.51.1
+          bench get-app cetech_pim "$GITHUB_WORKSPACE/pim"
+          bench get-app cetech_commerce_bridge "$GITHUB_WORKSPACE/bridge"
+          bench new-site test_site \
+            --db-root-password root \
+            --admin-password admin \
+            --mariadb-user-host-login-scope=%
+          bench --site test_site install-app erpnext
+          bench --site test_site install-app cetech_pim
+          bench --site test_site install-app cetech_commerce_bridge
+          bench --site test_site set-config allow_tests true
+
+      - name: Run tests
+        if: steps.pim.outputs.ok == 'true'
+        working-directory: /home/runner/frappe-bench
+        run: bench --site test_site run-tests --app cetech_commerce_bridge
