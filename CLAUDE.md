@@ -71,3 +71,4 @@ Open with Frank: whether the "Pack size" choice stays on a store plan (D22). The
   - This is the pattern from now on: a release of the PIM alone is followed by a release of this app that changes only the base and the version.
   - Local commit on `main`, made after the release push, not pushed.
 - 2026-11-13 (Claude Code on the laptop, 19:13 UTC): Frank said "Deployed, go on". The practice site runs this app at 0.1.1 next to cetech_pim 0.14.1. `upgrade_site.sh` found the app already installed and installed nothing; backup `20261113_191351`, migrate 31 seconds, counts unchanged, all checks passed. Local commit on `main`, not pushed.
+  - Frank said "Yes, push both". This line went out in that push, so `main` on both remotes and the laptop hold the same commits. The release tags stay on the release commits; what came after them is records and site scripts.
