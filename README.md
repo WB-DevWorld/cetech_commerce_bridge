@@ -4,7 +4,7 @@ The link between CETECH PIM and the stores and sales channels outside it. A Frap
 
 ## Status
 
-Version 0.1.0, first slice, released on 13 November 2026 (tag `v0.1.0`). It holds what was moved out of `cetech_pim` (0.13.0): the WooCommerce plan, which says what a WooCommerce store would be given for approved listings. **Nothing is sent anywhere.** There is no connection to any store, no credential, and no transport in this app yet.
+Version 0.1.1, released on 13 November 2026 (tag `v0.1.1`). The first slice was 0.1.0, the same day. It holds what was moved out of `cetech_pim` (0.13.0): the WooCommerce plan, which says what a WooCommerce store would be given for approved listings. **Nothing is sent anywhere.** There is no connection to any store, no credential, and no transport in this app yet.
 
 `CLAUDE.md` holds the rules, the decisions and a dated progress log. `docs/DELIVERY.md` describes how a change gets from a branch to the practice site and what to read if the work has paused.
 

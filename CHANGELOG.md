@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.1.1 — 2026-11-13
+
+No change to this app. It is released again so that the image the site runs holds cetech_pim 0.14.1: the base in `dev/image/BASE_IMAGE` is now the PIM's 0.14.1 image (`pim-0.14.1-on-0557b4dd`). Upgrading from 0.1.0: `bench migrate` and nothing else.
+
 ## 0.1.0 — 2026-11-13
 
 The first slice: the WooCommerce plan, moved out of `cetech_pim`. Nothing here publishes or sends, and nothing writes an ERPNext Item, stock, price or ledger record.
