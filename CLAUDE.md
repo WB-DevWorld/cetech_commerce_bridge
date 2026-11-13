@@ -33,7 +33,7 @@ Rules 10 (plain-English reports: done, next, left), 11 (small finished slices, `
 | 5 | GitHub check | Done on both remotes: lint, JS tests and the Python suite, with a read-only key to `cetech_pim` on each account |
 | 6 | Rehearsal and upgrade scripts for a site with two apps | Done (`dev/practice_site/`). Both have run: the rehearsal on a copy, the upgrade on the site |
 | 7 | Release 0.1.0, together with cetech_pim 0.14.0 | Done 13 Nov: `main` and tag `v0.1.0` on both remotes at `22d0725` |
-| 8 | The practice site | Done 13 Nov, 17:59 UTC, on Frank's Deploy and word: `pim.cetechbpa.com` runs this app at 0.1.0 next to cetech_pim 0.14.0 |
+| 8 | The practice site | Done 13 Nov on Frank's Deploy and word, twice: 0.1.0 at 17:59 UTC, and 0.1.1 next to cetech_pim 0.14.1 at 19:13 UTC |
 
 Open with Frank: whether the "Pack size" choice stays on a store plan (D22). The move changed nothing about it.
 
@@ -70,3 +70,4 @@ Open with Frank: whether the "Pack size" choice stays on a store plan (D22). The
 - 2026-11-13 (Claude Code on the laptop, about 19:10 UTC): 0.1.1, on Frank's "Yes, release 0.14.1" for the PIM. No change to this app: `dev/image/BASE_IMAGE` now names the PIM's 0.14.1 image, the version is 0.1.1, and the changelog says so. Pull request 2; the GitHub check passed against `cetech_pim` `main` (run 43487437959: 31 + 27, JS, lint). `main` and tag `v0.1.1` on both remotes at `7c539a5`. Image (run 43488501779): `...:bridge-0.1.1-on-75d10fbe`, `ghcr.io/wb-devworld/cetech-frappe-suite-pim@sha256:73149d6ba55508b66a9a3115fc99d040ba6a2600b31ecb7f4433f6eba9a0b6e4`. Rehearsed on a copy of the practice site: nothing to install, migrate 32 seconds, counts unchanged, all checks passed. The site still runs 0.1.0. Details and the Dokploy value: `cetech_pim/CLAUDE.md`, "0.14.1 release, with the store app's 0.1.1".
   - This is the pattern from now on: a release of the PIM alone is followed by a release of this app that changes only the base and the version.
   - Local commit on `main`, made after the release push, not pushed.
+- 2026-11-13 (Claude Code on the laptop, 19:13 UTC): Frank said "Deployed, go on". The practice site runs this app at 0.1.1 next to cetech_pim 0.14.1. `upgrade_site.sh` found the app already installed and installed nothing; backup `20261113_191351`, migrate 31 seconds, counts unchanged, all checks passed. Local commit on `main`, not pushed.
