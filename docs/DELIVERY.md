@@ -10,7 +10,7 @@ The rule behind it: **`main` always works.** Work is done in small slices. A sli
 |------|--------------|---------------------|
 | 1. Build | One slice on a branch cut from `main`. Tests are written with it. | Developer |
 | 2. Test on the laptop | Python suite in a real bench with both apps, JS tests, lint, and a look in the browser as a PIM Manager. | Developer (`dev/laptop/README.md`) |
-| 3. Check on GitHub | Every push to a pull request, and every push to `main`: lint, the JS tests, and the Python suite on a fresh install. | Automatic (`.github/workflows/ci.yml`). The Python suite waits for the first setting below |
+| 3. Check on GitHub | Every push to a pull request, and every push to `main`: lint, the JS tests, and the Python suite on a fresh install. | Automatic (`.github/workflows/ci.yml`), on `origin`. See the first setting below for the other remote |
 | 4. Merge | The branch is moved onto `main` on both remotes, only when step 3 is green. | Developer, on the owner's word |
 | 5. Release | The version in `cetech_commerce_bridge/__init__.py`, the changelog section and a tag `vX.Y.Z` on both remotes. | Developer, on the owner's word |
 | 6. Image | The suite image with that version added: the base named in `dev/image/BASE_IMAGE`, with only `apps/cetech_commerce_bridge` added or replaced. | Automatic on a version tag (`.github/workflows/suite-image.yml`), once the second setting below is made |
@@ -33,7 +33,7 @@ So a release of the PIM alone is followed by a rebuild of this app's image on th
 
 | Setting | What for | State on 13 Nov 2026 |
 |---------|----------|----------------------|
-| Secret `PIM_READ_KEY` on each bridge repository, and the matching read-only deploy key on the `cetech_pim` repository of the same account | Lets step 3 read `cetech_pim` to run the Python suite | Not made. Until then the Python suite runs on the laptop only; lint and the JS tests run on GitHub |
+| Secret `PIM_READ_KEY` on each bridge repository, and the matching read-only deploy key on the `cetech_pim` repository of the same account | Lets step 3 read `cetech_pim` to run the Python suite | Made on 13 Nov on `janelove-tech`, on the owner's word: a read-only deploy key on `janelove-tech/cetech_pim` named "cetech_commerce_bridge CI (read-only)" and its private half in the secret. The Python suite runs there since. Not made on `WB-DevWorld`: that organisation has deploy keys switched off (organisation Settings, Member privileges, Deploy keys), so on that remote the Python job ends with its notice |
 | GitHub, package `cetech-frappe-suite-pim`, Package settings, Manage Actions access: add repository `cetech_commerce_bridge` with the role Write | Lets step 6 read the base image and publish the new one | Not made. Until then the workflow ends with a notice and builds nothing |
 
 ## The first time this app goes onto a site

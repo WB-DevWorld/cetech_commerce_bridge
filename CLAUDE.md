@@ -30,7 +30,7 @@ Rules 10 (plain-English reports: done, next, left), 11 (small finished slices, `
 | 2 | The WooCommerce plan moved from `cetech_pim` 0.13.0 (code, four record types, screens, tests) | Done on the branch, tested, seen on screen. Records on two laptop sites kept, in both install orders |
 | 3 | Laptop stack with both apps | Done (`dev/laptop/`), in use |
 | 4 | Image with this app added | Recipe written and tried on the laptop image (`dev/image/Dockerfile`). The workflow `Suite image` has never run: it waits for cetech_pim 0.14.0's image and for one setting by Frank |
-| 5 | GitHub check | Lint and JS tests run. The Python suite on GitHub waits for a read-only key to `cetech_pim`, which only Frank can approve |
+| 5 | GitHub check | Done on `origin`: lint, JS tests and the Python suite (first full run 13 Nov: 31 + 27 tests). On `WB-DevWorld` the Python job ends with its notice, because that organisation has deploy keys switched off |
 | 6 | Rehearsal and upgrade scripts for a site with two apps | Not written. They are tried on the first image that holds both apps |
 | 7 | Release 0.1.0, together with cetech_pim 0.14.0 | Waits for Frank's word |
 
@@ -51,3 +51,8 @@ Open with Frank: whether the "Pack size" choice stays on a store plan (D22). The
   - Next: Frank's word on the read-only key and the package setting; then the release of cetech_pim 0.14.0 and this app's 0.1.0 together.
   - Pushed to both remotes: `main` with one starting commit (licence and ignore rules), and the work on `feat/0.1-woocommerce-plan` with draft pull request 1 on `origin`. Its GitHub check passed: lint and the JS tests. The Python job ended with the notice that `PIM_READ_KEY` is not set; it did not run the suite.
   - The other half, `cetech_pim` pull request 16, passed its GitHub check with the PIM installed alone (274 + 38 Python tests), so the PIM does not need this app.
+- 2026-11-13 (Claude Code on the laptop): Frank said "Yes, create the key". One read-only key pair for each account, made in a temporary folder outside the project and deleted after use; no key is on the laptop or in any repository.
+  - `janelove-tech`: the public half is a deploy key on `janelove-tech/cetech_pim`, read-only, named "cetech_commerce_bridge CI (read-only)" (fingerprint `SHA256:u43+A87YG9E1FofOXqJnO2NWY7WkU9VEVbKc+/75ero`); the private half is the secret `PIM_READ_KEY` on `janelove-tech/cetech_commerce_bridge`. To end this access: delete the deploy key.
+  - The check on pull request 1 was run again (run 43457817112, second attempt) and for the first time did all of it: fresh install of Frappe, ERPNext, the PIM from `feat/0.14-bridge-split` and this app, then 31 + 27 Python tests, all passing. The workflow needed no correction.
+  - `WB-DevWorld`: GitHub answered "Deploy keys are disabled for this repository". The secret that had been set there a moment earlier was deleted again, so nothing dangles; that key pair exists nowhere now. Frank asked how to switch deploy keys on: organisation Settings, Access, Member privileges, Deploy keys, Enabled, Save (organisation owners only; read in GitHub's documentation the same day). If he does, the second key is made the same way.
+  - Next: the package setting for this repository; then the release of both apps together, on his word.
