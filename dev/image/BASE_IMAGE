@@ -1,6 +1,6 @@
-NOT-SET-YET
+ghcr.io/wb-devworld/cetech-frappe-suite-pim@sha256:8c582e7a0dd3ee7105a6a10d6694e62fc4e4e6aec7ec581bc7d8c39cb137e152
 # The first line is the suite image this app is added to, with its digest. It must hold
 # cetech_pim 0.14.0 or later (the first version without the WooCommerce part).
-# That image does not exist until cetech_pim 0.14.0 is released. Put its line here then:
-#   ghcr.io/wb-devworld/cetech-frappe-suite-pim@sha256:<digest of pim-0.14.0-on-...>
-# The workflow Suite image stops with this message while the first line is not such a name.
+# The line above is pim-0.14.0-on-0557b4dd, published on 13 Nov 2026.
+# After each release of cetech_pim, put the digest of its new image here and release this app
+# again, so that the image the site runs holds both.

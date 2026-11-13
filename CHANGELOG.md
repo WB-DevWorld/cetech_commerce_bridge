@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-## 0.1.0 (not released yet)
+## 0.1.0 — 2026-11-13
 
 The first slice: the WooCommerce plan, moved out of `cetech_pim`. Nothing here publishes or sends, and nothing writes an ERPNext Item, stock, price or ledger record.
 

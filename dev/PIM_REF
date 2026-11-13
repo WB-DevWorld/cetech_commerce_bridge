@@ -1,3 +1,4 @@
-feat/0.14-bridge-split
+main
 # The first line is the branch or tag of cetech_pim that CI tests this app against.
-# While cetech_pim 0.14.0 is not released it is the work branch. After the release: main.
+# Normally main. For a change that needs an unreleased change in cetech_pim, name that work
+# branch here on this app's work branch, and set it back to main before the release.
