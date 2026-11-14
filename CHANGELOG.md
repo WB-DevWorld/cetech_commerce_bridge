@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.2.0 — 2026-11-14
+
+The first part of the foundation for sending. Built on the same cetech_pim 0.14.2 image as 0.1.2 (`pim-0.14.2-on-0557b4dd`).
+
 The send list: the lasting list of changes meant for a store. **Nothing is sent by this version.** No sender for any store exists, so every change put on the list waits and says why. Nothing puts a change on the list yet. `docs/SEND_LIST.md` describes it.
 
 Upgrading from 0.1.2: `bench migrate`. It adds two record types and three indexes, and changes no existing record.

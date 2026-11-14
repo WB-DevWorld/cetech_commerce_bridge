@@ -34,6 +34,7 @@ Rules 10 (plain-English reports: done, next, left), 11 (small finished slices, `
 | 6 | Rehearsal and upgrade scripts for a site with two apps | Done (`dev/practice_site/`). Both have run: the rehearsal on a copy, the upgrade on the site |
 | 7 | Release 0.1.0, together with cetech_pim 0.14.0 | Done 13 Nov: `main` and tag `v0.1.0` on both remotes at `22d0725` |
 | 8 | The practice site | Done 13 Nov on Frank's Deploy and word, twice: 0.1.0 at 17:59 UTC, and 0.1.1 next to cetech_pim 0.14.1 at 19:13 UTC |
+| 9 | The send list (job 12 below, outgoing half) and the store's reference for a PIM record (job 2 below) | Done, released in 0.2.0 on 14 Nov on Frank's "Yes, release 0.2.0". No sender exists; nothing is sent |
 
 Open with Frank: whether the "Pack size" choice stays on a store plan (D22). The move changed nothing about it.
 
@@ -44,7 +45,7 @@ Frank, 14 Nov: "my concern is the commerce bridge... there is more work to be do
 | # | Job | What the documents ask for | State |
 |---|-----|----------------------------|-------|
 | 1 | Store connections | Address, keys held safely, a connection test, what may be done; several stores from the start | Not built. Waits for a named staging store (D13) |
-| 2 | The store's ids | Which store product, variation, order and customer belongs to which PIM or ERPNext record, per store | **For PIM records: built on `feat/0.2-send-list` (14 Nov).** The send list reads the PIM's table before a change goes and fills it when one arrives (`sending/store_ids.py`). Nothing sends yet, so nothing fills it on a real site. For orders, customers, payments and deliveries: not built; they come with those steps |
+| 2 | The store's ids | Which store product, variation, order and customer belongs to which PIM or ERPNext record, per store | **For PIM records: released in 0.2.0 (14 Nov).** The send list reads the PIM's table before a change goes and fills it when one arrives (`sending/store_ids.py`). Nothing sends yet, so nothing fills it on a real site. For orders, customers, payments and deliveries: not built; they come with those steps |
 | 3 | Bring in existing products | The store's products copied in as they are, matched to PIM products, SEO text and translations kept | Not built |
 | 4 | Send approved products | Hidden drafts to staging, read back, result told to the PIM, pictures and categories | Plan only (0.1.0) |
 | 5 | Stock | ERPNext to the store, one way; what may be sold, not the raw count | Not built |
@@ -54,7 +55,7 @@ Frank, 14 Nov: "my concern is the commerce bridge... there is more work to be do
 | 9 | Payments | Paystack references checked, nothing recorded twice, refunds | Not built |
 | 10 | Delivery | Requests to the Delivery Engine; dispatch, tracking, proof of delivery back | Not built. Rule 2 says not to touch that plugin |
 | 11 | Messages from the store | Received, checked as genuine, repeats dropped | Not built |
-| 12 | The engine underneath | A lasting list of what goes out and what came in, every attempt logged, retries, a stop for a person, order kept | **Outgoing half built on `feat/0.2-send-list` (14 Nov), see below.** Incoming half not built |
+| 12 | The engine underneath | A lasting list of what goes out and what came in, every attempt logged, retries, a stop for a person, order kept | **Outgoing half released in 0.2.0 (14 Nov).** Incoming half not built |
 | 13 | Reconciliation | Regular comparison of both sides, a list of differences with an owner | Not built |
 | 14 | Monitoring | One screen of history, errors and alerts | The send list and its attempts can be read; no overview screen |
 | 15 | Markets | Ghana, Nigeria, Togo, Benin, Côte d'Ivoire; a market is not a store or a currency | Not built. Recommended in the documents, not adopted by Frank |
