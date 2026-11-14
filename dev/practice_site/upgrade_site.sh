@@ -43,7 +43,9 @@ echo "code in the containers: cetech_pim $code, cetech_commerce_bridge $store"
 docker exec $B bash -c "cd $BENCH && bench --site $SITE list-apps 2>/dev/null | grep cetech"
 
 docker cp "$CHECKS/check_after_migrate.py" $B:/tmp/check_after_migrate.py
-cleanup() { docker exec -u root $B rm -f /tmp/check_after_migrate.py /tmp/pim_before.json /tmp/pim_after.json /tmp/pim_migrate.log /tmp/pim_install.log; }
+# From store app 0.2.0: the send list's own checks, when the checks folder holds them. They read only.
+[ -f "$CHECKS/check_send_list.py" ] && docker cp "$CHECKS/check_send_list.py" $B:/tmp/check_send_list.py
+cleanup() { docker exec -u root $B rm -f /tmp/check_after_migrate.py /tmp/check_send_list.py /tmp/pim_before.json /tmp/pim_after.json /tmp/pim_migrate.log /tmp/pim_install.log; }
 trap cleanup EXIT
 
 echo "== backup"
@@ -69,4 +71,8 @@ docker exec $B bash -c "cd $BENCH/sites && ../env/bin/python /tmp/check_after_mi
 echo "== checks"
 docker exec $B bash -c "cd $BENCH && bench --site $SITE list-apps 2>/dev/null | grep cetech"
 docker exec $B bash -c "cd $BENCH/sites && ../env/bin/python /tmp/check_after_migrate.py $SITE 2>&1 | grep '^ok\|^FAIL\|^note\|^ALL\|^FAILED'"
+if [ -f "$CHECKS/check_send_list.py" ]; then
+	echo "== the send list"
+	docker exec $B bash -c "cd $BENCH/sites && ../env/bin/python /tmp/check_send_list.py $SITE 2>&1 | grep '^ok\|^FAIL\|^note\|^ALL\|^SEND'"
+fi
 curl -s -o /dev/null -w "site answers: %{http_code}\n" "https://$SITE/api/method/ping"

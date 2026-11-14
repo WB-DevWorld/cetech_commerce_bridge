@@ -1,0 +1,139 @@
+"""Checks of the send list after `bench migrate`, from store app 0.2.0 on.
+
+    ../env/bin/python check_send_list.py <site>         the checks. Reads only
+    ../env/bin/python check_send_list.py <site> try     also, on a throwaway copy only: put one
+                                                        change on the list, run one round, and
+                                                        show that it waits and nothing was tried
+
+Run from the bench `sites` folder. `try` refuses a site whose name is the real one. The checks
+of the rest of the store app are in cetech_pim's `check_after_migrate.py`.
+"""
+
+import sys
+
+import frappe
+
+SITE = sys.argv[1]
+TRY = len(sys.argv) > 2 and sys.argv[2] == "try"
+if TRY and SITE == "pim.cetechbpa.com":
+	sys.exit("`try` is for a throwaway copy, not for the real site.")
+
+frappe.init(site=SITE)
+frappe.connect()
+frappe.set_user("Administrator")
+
+import cetech_commerce_bridge
+from cetech_commerce_bridge.install import BRIDGE_INDEXES
+from cetech_commerce_bridge.sending import ATTEMPT, CHANGE, MANAGER_ROLES
+from cetech_commerce_bridge.sending.senders import registered_senders
+
+failed = []
+
+
+def check(label, ok, detail=""):
+	print(("ok   " if ok else "FAIL ") + label + (f"  [{detail}]" if detail != "" else ""))
+	if not ok:
+		failed.append(label)
+
+
+def one(sql, values=None):
+	rows = frappe.db.sql(sql, values or ())
+	return rows[0][0] if rows else None
+
+
+version = cetech_commerce_bridge.__version__
+recorded = one("select app_version from `tabInstalled Application` where app_name = 'cetech_commerce_bridge'")
+check(f"the site records the store app's installed version, {version}", recorded == version, recorded)
+
+owners = {doctype: frappe.db.get_value("DocType", doctype, "module") for doctype in (CHANGE, ATTEMPT)}
+check(
+	"the two send list record types are there and belong to the store app",
+	all(module == "Commerce Bridge" for module in owners.values()),
+	owners,
+)
+
+missing = []
+for spec in BRIDGE_INDEXES:
+	doctype, index_name = spec[0], spec[2]
+	if doctype not in (CHANGE, ATTEMPT):
+		continue
+	found = one(
+		"select count(*) from information_schema.statistics "
+		"where table_schema = database() and table_name = %s and index_name = %s",
+		(f"tab{doctype}", index_name),
+	)
+	if not found:
+		missing.append(index_name)
+check("the send list's three indexes are there", not missing, missing or "")
+
+for doctype in (CHANGE, ATTEMPT):
+	meta = frappe.get_meta(doctype)
+	readers = {row.role for row in meta.permissions if row.read}
+	writers = {row.role for row in meta.permissions if row.create or row.write or row.delete}
+	check(f"{doctype}: only a PIM Manager or System Manager may read", readers == set(MANAGER_ROLES), readers)
+	check(f"{doctype}: nobody may create, change or delete one by hand", not writers, writers or "")
+	secrets = [field.fieldname for field in meta.fields if field.fieldtype == "Password"]
+	check(f"{doctype}: no field for a password or key", not secrets, secrets or "")
+
+check(
+	"no sender is registered: nothing can be sent to any store",
+	registered_senders() == {},
+	registered_senders() or "",
+)
+
+job = frappe.db.get_value(
+	"Scheduled Job Type",
+	{"method": "cetech_commerce_bridge.sending.worker.process_due"},
+	["frequency", "stopped"],
+	as_dict=True,
+)
+check(
+	"the round that works the list is scheduled",
+	bool(job) and not job.stopped,
+	dict(job) if job else "missing",
+)
+
+by_status = dict(frappe.db.sql(f"select status, count(*) from `tab{CHANGE}` group by status"))
+print(f"note: changes on the list: {by_status or 'none'}; attempts recorded: {frappe.db.count(ATTEMPT)}")
+unexplained = frappe.db.count(CHANGE, {"status": "Waiting", "held_for": ("in", ("", None))})
+check("every waiting change says why it waits", unexplained == 0, unexplained)
+
+if TRY:
+	from cetech_commerce_bridge.sending.outbox import enqueue_change
+	from cetech_commerce_bridge.sending.worker import process_due
+
+	print("== one change on the list, on the copy only")
+	store = frappe.db.get_value("PIM External Instance", {}, "name", order_by="creation asc")
+	if not store:
+		print("note: the copy has no External Instance, so no change could be listed")
+	else:
+		mode = frappe.db.get_value("PIM External Instance", store, "outbound_mode")
+		before = frappe.db.count(ATTEMPT)
+		listed = enqueue_change(
+			external_instance=store,
+			operation="rehearsal.send_list.try",
+			business_key="rehearsal:one",
+			payload={"note": "made by check_send_list.py on a throwaway copy"},
+			title="Rehearsal: one change that must wait",
+		)
+		frappe.db.commit()
+		result = process_due()
+		change = frappe.db.get_value(CHANGE, listed["name"], ["status", "held_for", "attempts"], as_dict=True)
+		print(f"store {store} (Outbound Mode {mode}); the round answered {result}")
+		check("the change is on the list and waits", change.status == "Waiting", change.status)
+		check("it says why it waits", bool(change.held_for), change.held_for)
+		check("no attempt to send was made", change.attempts == 0 and frappe.db.count(ATTEMPT) == before)
+		again = enqueue_change(
+			external_instance=store,
+			operation="rehearsal.send_list.try",
+			business_key="rehearsal:one",
+			payload={"note": "made by check_send_list.py on a throwaway copy"},
+		)
+		check(
+			"asked for a second time, it is the same line",
+			again["name"] == listed["name"] and not again["created"],
+		)
+
+frappe.destroy()
+print("SEND LIST FAILED: " + "; ".join(failed) if failed else "ALL SEND LIST CHECKS PASSED")
+sys.exit(1 if failed else 0)

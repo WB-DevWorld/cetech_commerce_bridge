@@ -6,6 +6,8 @@
 #   <image>         the suite image that holds cetech_pim and cetech_commerce_bridge, by tag or digest
 #   <backup stamp>  the date part of a backup in the site's private/backups, e.g. 20261113_134659
 #   <checks folder> a folder on the server that holds check_after_migrate.py (from cetech_pim)
+#                   From store app 0.2.0 it may also hold check_send_list.py (from this
+#                   repository); it is then run too, and puts one change on the copy's send list.
 #   examples        also, on the copy only: load the example products and remove them again.
 #                   The checks folder must then also hold try_examples_on_copy.py
 #
@@ -84,6 +86,10 @@ bench --site rehearse.local list-apps 2>/dev/null | grep cetech
 (cd sites && ../env/bin/python /checks/check_after_migrate.py rehearse.local counts 2>/dev/null | tail -1 > /tmp/after.json; cat /tmp/after.json)
 if cmp -s /tmp/before.json /tmp/after.json; then echo "record counts: the same before and after"; else echo "record counts: DIFFERENT before and after"; fi
 (cd sites && ../env/bin/python /checks/check_after_migrate.py rehearse.local 2>&1 | quiet)
+if [ -f /checks/check_send_list.py ]; then
+	echo "== the send list"
+	(cd sites && ../env/bin/python /checks/check_send_list.py rehearse.local try 2>&1 | quiet)
+fi
 if [ "$EXAMPLES" = "examples" ]; then
 	echo "== example products, on the copy only"
 	(cd sites && ../env/bin/python /checks/try_examples_on_copy.py rehearse.local items-file /tmp/pim_example_items.csv 2>&1 | quiet)
