@@ -6,6 +6,8 @@ The link between CETECH PIM and the stores and sales channels outside it. A Frap
 
 Version 0.1.1, released on 13 November 2026 (tag `v0.1.1`). The first slice was 0.1.0, the same day. It holds what was moved out of `cetech_pim` (0.13.0): the WooCommerce plan, which says what a WooCommerce store would be given for approved listings. **Nothing is sent anywhere.** There is no connection to any store, no credential, and no transport in this app yet.
 
+Not released yet, on a work branch: the send list, the lasting list of changes meant for a store (`docs/SEND_LIST.md`). It has nobody to hand a change to: no sender for any store exists.
+
 `CLAUDE.md` holds the rules, the decisions and a dated progress log. `docs/DELIVERY.md` describes how a change gets from a branch to the practice site and what to read if the work has paused.
 
 ## Why two apps
@@ -31,7 +33,8 @@ ERPNext stays the authority for Items, stock, prices and accounts. Neither app w
 | Plan from records | `woocommerce/plan.py` | Loads the snapshots and local store ids for one profile and builds the plan. Writes nothing |
 | Sealed plan for review | `woocommerce/plan_snapshots.py` | Captures one plan with the inputs that produced it, and says later whether it is still current |
 | Profile rules | `woocommerce/profile.py` | One product on one sales surface in one language: Simple or Variable, and which listings take part |
-| Record types | `commerce_bridge/doctype/` | `PIM WooCommerce Publication Profile`, `PIM WooCommerce Profile Listing`, `PIM WooCommerce Plan Snapshot`, `PIM WooCommerce Plan Snapshot Source` |
+| Send list | `cetech_commerce_bridge/sending/` | Keeps every change meant for a store until the store has confirmed it: order, retries, a stop for a person. Has no sender, so it sends nothing. `docs/SEND_LIST.md` |
+| Record types | `commerce_bridge/doctype/` | `PIM WooCommerce Publication Profile`, `PIM WooCommerce Profile Listing`, `PIM WooCommerce Plan Snapshot`, `PIM WooCommerce Plan Snapshot Source`, `Bridge Outgoing Change`, `Bridge Send Attempt` |
 | Screens | `public/js/` | The Capture button on a profile and the review screen of a captured plan |
 
 The record types keep the names they had inside the PIM, so a site that used them there keeps its records. Renaming them is a later, separate step.

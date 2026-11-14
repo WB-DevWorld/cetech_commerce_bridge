@@ -37,6 +37,45 @@ Rules 10 (plain-English reports: done, next, left), 11 (small finished slices, `
 
 Open with Frank: whether the "Pack size" choice stays on a store plan (D22). The move changed nothing about it.
 
+## What the source documents ask of this app (read 14 Nov 2026)
+
+Frank, 14 Nov: "my concern is the commerce bridge... there is more work to be done on it to be complete as per all the discussions in the source docs". Read for this: the reading notes of 10 Nov (`../CETECH_reading_notes_2026-11-10.zip`, all 24 files searched for the bridge) and the original wording of the main discussion (`01_LATEST_CHATS_AND_ASSESSMENTS/ERPNext Chats CETECHGH account pt7(2).txt`, about lines 8960 to 10610). The eleven chat files were not re-read in full.
+
+| # | Job | What the documents ask for | State |
+|---|-----|----------------------------|-------|
+| 1 | Store connections | Address, keys held safely, a connection test, what may be done; several stores from the start | Not built. Waits for a named staging store (D13) |
+| 2 | The store's ids | Which store product, variation, order and customer belongs to which PIM or ERPNext record, per store | The PIM has the table for products (`PIM External Entity Mapping`); nothing fills it |
+| 3 | Bring in existing products | The store's products copied in as they are, matched to PIM products, SEO text and translations kept | Not built |
+| 4 | Send approved products | Hidden drafts to staging, read back, result told to the PIM, pictures and categories | Plan only (0.1.0) |
+| 5 | Stock | ERPNext to the store, one way; what may be sold, not the raw count | Not built |
+| 6 | Prices and terms | Price lists, wholesale group prices, quantity discounts, B2BKing's behaviour kept | Not built |
+| 7 | Orders | Store order to ERPNext Sales Order; every state handled; the accepted total never recalculated | Not built |
+| 8 | Customers | Store customers and companies matched to ERPNext, with wholesale groups | Not built |
+| 9 | Payments | Paystack references checked, nothing recorded twice, refunds | Not built |
+| 10 | Delivery | Requests to the Delivery Engine; dispatch, tracking, proof of delivery back | Not built. Rule 2 says not to touch that plugin |
+| 11 | Messages from the store | Received, checked as genuine, repeats dropped | Not built |
+| 12 | The engine underneath | A lasting list of what goes out and what came in, every attempt logged, retries, a stop for a person, order kept | **Outgoing half built on `feat/0.2-send-list` (14 Nov), see below.** Incoming half not built |
+| 13 | Reconciliation | Regular comparison of both sides, a list of differences with an owner | Not built |
+| 14 | Monitoring | One screen of history, errors and alerts | The send list and its attempts can be read; no overview screen |
+| 15 | Markets | Ghana, Nigeria, Togo, Benin, Côte d'Ivoire; a market is not a store or a currency | Not built. Recommended in the documents, not adopted by Frank |
+
+Settled by Frank in the documents: two apps; this app does the sending, order import, availability, id records and reconciliation; three flows (catalogue out, stock and prices out, orders and payments in); several stores from the beginning; ERPNext is the authority for stock. Recommended only: the market model, Medusa and Shopify, the detailed lists of record types.
+
+Order put to Frank on 14 Nov, as a recommendation. He said "Yes, start foundation", which is step 1 and nothing after it:
+
+1. The engine underneath (job 12), with 13 and 14 started.
+2. The store's ids (job 2).
+3. The read-only audit of the staging store, once he names it.
+4. One approved product to staging as a hidden draft, read back, with its picture (jobs 1 and 4).
+5. Existing products brought in, a small batch first (job 3).
+6. Stock out (job 5).
+7. Orders, payments and customers in (jobs 7, 8, 9, 11).
+8. Prices and wholesale terms (job 6).
+9. Delivery (job 10).
+10. Markets and other stores (job 15).
+
+Rule 2 stays as written. The send list has no sender, no web client and no field for a key; `tests/test_bridge_app.py` fails if one appears.
+
 ## Engineering notes
 
 - The four record types keep the names they had in the PIM (`PIM WooCommerce ...`), so a site's records stay in their tables. Their module is now Commerce Bridge. Renaming them is a separate, later step with a rename patch.
@@ -44,6 +83,10 @@ Open with Frank: whether the "Pack size" choice stays on a store plan (D22). The
 - The menu is Frappe's computed sidebar for the module (no Sidebar record is shipped). The apps-screen tile comes from `add_to_apps_screen`; its permission is `permissions.has_app_permission`.
 - `ruff` sorts `cetech_pim` with third-party imports here (`pyproject.toml`, `known-third-party`).
 - The tests use the PIM's helpers: `cetech_pim.tests.base.PIMTestCase` and `cetech_pim.tests.factories`.
+- The send list (`sending/`, `docs/SEND_LIST.md`). Read in the installed Frappe 16.52.0 before building: `frappe/database/mariadb/database.py`, `is_deadlocked` counts MariaDB's "record has changed since last read" (1020) as a deadlock, so a second worker that reaches for a change another has just taken gets `QueryDeadlockError`; `frappe/core/doctype/scheduled_job_type/scheduled_job_type.py`, the "all" event runs every `scheduler_interval` seconds, 240 unless the site sets it; `frappe/www/login.py`, `_generate_temporary_login_link` makes the one-time sign-in link used for a browser look.
+- A worker takes a change with one `update ... where status in (Waiting, Will Retry)` and commits before sending. Tried by breaking it on purpose: with the `where` taken out, the several-workers test still passed, because the database refuses the second writer; with the taking step removed altogether, both tests failed. So there are two guards, and the test notices when both are gone.
+- The worker's functions take `commit=False` in tests, so a test stays inside its own transaction. Only `tests/test_send_list_at_the_same_moment.py` commits, and it deletes what it made.
+- The new record types are named `Bridge ...`, not `PIM WooCommerce ...`: they are true of every kind of store. Their names are random references; the Change box says what a line is.
 
 ## Progress log
 

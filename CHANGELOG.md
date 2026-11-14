@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+The send list: the lasting list of changes meant for a store. **Nothing is sent by this version.** No sender for any store exists, so every change put on the list waits and says why. Nothing puts a change on the list yet. `docs/SEND_LIST.md` describes it.
+
+Upgrading: `bench migrate`. It adds two record types and three indexes, and changes no existing record.
+
+- Two record types: `Bridge Outgoing Change` (one change for one store, with its status) and `Bridge Send Attempt` (one attempt and what came of it). PIM Manager and System Manager may read them. Nobody may create, change or delete one by hand.
+- `cetech_commerce_bridge/sending/`: put a change on the list (`outbox.enqueue_change`), work the list (`worker.process_due`), and the contract for a sender (`senders.py`). The same change asked for twice is listed once. A newer change to the same thing replaces older ones that have not gone out, and an older one that turns up late never goes. Changes to one thing go out in order. A failed attempt is tried again after 1, 5, 15, 60 and 240 minutes, five attempts in all, and then stops for a person. When it is not known whether the store received a change, it becomes Not Confirmed and is never sent again on a guess.
+- A store's changes go out only when its External Instance and External System are enabled and its Outbound Mode is Live. Otherwise they wait, and the Held Because box says which of these holds them.
+- On the page of a change, for a PIM Manager: Try again now, Cancel this change, It arrived, It did not arrive. Each records who decided, when, and a note.
+- A scheduled round every few minutes (`scheduler_events`, "all"). It is the first scheduled job in either CETECH app. With no sender it sends nothing: it writes down why a change waits, and turns a change left in Sending for 15 minutes into Not Confirmed.
+- The guard in `tests/test_bridge_app.py` now also covers the new record types (no password field) and fails if a sender is registered.
+
 ## 0.1.1 — 2026-11-13
 
 No change to this app. It is released again so that the image the site runs holds cetech_pim 0.14.1: the base in `dev/image/BASE_IMAGE` is now the PIM's 0.14.1 image (`pim-0.14.1-on-0557b4dd`). Upgrading from 0.1.0: `bench migrate` and nothing else.
