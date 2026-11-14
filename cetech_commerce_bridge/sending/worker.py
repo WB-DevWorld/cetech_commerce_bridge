@@ -40,6 +40,7 @@ from cetech_commerce_bridge.sending import (
 	STUCK_AFTER_MINUTES,
 	WILL_RETRY,
 	senders,
+	store_ids,
 )
 from cetech_commerce_bridge.sending.outbox import held_reason, store_held_reason, system_code_of
 from cetech_commerce_bridge.sending.senders import SendResult
@@ -132,6 +133,10 @@ def process_change(name, commit=True):
 			"payload_hash",
 			"idempotency_key",
 			"correlation_id",
+			"subject_doctype",
+			"subject_name",
+			"store_entity_type",
+			"locale",
 		],
 		as_dict=True,
 	)
@@ -253,6 +258,9 @@ def _for_sender(change, attempt_number):
 			"environment": instance.environment,
 			"base_url": instance.base_url,
 			"system_code": system_code_of(change.external_instance),
+			# What the PIM already holds as the store's reference for this record, or None.
+			# With one, change the record the store has. Without one, the store has none yet.
+			"known_reference": store_ids.known_reference(change),
 		},
 	}
 
@@ -310,6 +318,8 @@ def _record(change, attempt_number, started_on, duration_ms, result):
 	)
 	attempt.flags.from_send_list = True
 	attempt.insert(ignore_permissions=True)
+	if result.outcome == OUTCOME_SENT:
+		store_ids.keep_reference(change.name)
 
 
 def _save(commit):

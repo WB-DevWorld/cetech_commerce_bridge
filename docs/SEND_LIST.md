@@ -17,6 +17,8 @@ Every change meant for a store goes onto one list first, and stays there until t
 | Nothing is sent twice on a guess | When it is not known whether the store received a change, it becomes Not Confirmed and waits for a person to look at the store |
 | Every attempt leaves a record | One `Bridge Send Attempt` for each attempt: when, how long, what came of it. Never changed, never deleted |
 | No key or password is kept | A change that carries a credential is refused. An error text that looks like one is not stored |
+| The store's record is changed, not made twice | The sender is told the store's reference the PIM already holds for the record. When the store confirms a change and names its reference, that reference is kept in the PIM |
+| A reference is never written over | When the store's answer does not agree with what the PIM holds, both are left as they are and the change asks for a person |
 
 ## The stages of a change
 
@@ -24,7 +26,7 @@ Every change meant for a store goes onto one list first, and stays there until t
 | --- | --- | --- |
 | Waiting | Not sent yet. Held Because says why, when something holds it | Cancel this change |
 | Sending | On its way at this moment | Nothing; load the page again |
-| Sent | It reached the store: the store confirmed it, or a PIM Manager looked and said so | Nothing |
+| Sent | It reached the store: the store confirmed it, or a PIM Manager looked and said so | Nothing, unless it shows a reference problem: then Reference checked |
 | Will Retry | The last attempt failed; the next is made after the time shown | Try again now, Cancel this change |
 | Needs Attention | It failed as often as allowed, or the store refused it | Try again now, Cancel this change |
 | Not Confirmed | Sent, but the store's answer did not come back | Look at the store, then It arrived or It did not arrive |
@@ -41,6 +43,22 @@ What can hold a waiting change:
 | An Earlier Change Is Not Finished | The earlier change to the same thing is sent, cancelled or settled |
 
 A change held for a store that is not live is not thrown away. It goes out when the store is set to Live. A PIM Manager who does not want that cancels it first.
+
+## The store's reference
+
+A store gives each record it holds a reference of its own, such as a product number. The PIM keeps these in one table for all stores, `PIM External Entity Mapping`: one line for one PIM record, at one store, as one kind of thing (product, variation, category, media), in one language or none. The WooCommerce plan already reads that table. This app keeps no second table. It writes to the PIM's one only through the PIM's own function, which refuses a second reference for the same record and the same reference for a second record.
+
+| When | What happens |
+| --- | --- |
+| A change is about to go | The sender is handed the reference the PIM holds for that record at that store, in the change's language first, then one kept without a language. None means the store does not have the record yet |
+| The store confirms and names its reference | It is kept in the PIM. The change shows Reference Kept in the PIM. The PIM's Sync Log gets its usual "Identity Recorded" line |
+| The store names the reference the PIM already holds | Nothing changes |
+| The store names a different reference, or one another record has | Nothing is overwritten. The change stays Sent, shows Sent, Reference Problem in the list, and says in Reference Problem which two do not agree |
+| A PIM Manager settles with It arrived and types the store's reference | The same as when the store names it |
+
+A reference problem is for a PIM Manager: find out which reference is right, correct the External Entity Mapping in the PIM if that is the wrong one, then press **Reference checked** on the change and leave a note. The button does not change the PIM's line; it records that a person looked.
+
+Not kept here yet: the store's references for orders, customers, payments and deliveries. Those are not PIM records and get record types of their own in this app, with the steps that bring them in.
 
 ## Who sees it
 
@@ -62,6 +80,9 @@ enqueue_change(
 	payload={...},                           # what to send; never a key or password
 	title="Azar Vinyl Matt Emulsion Paint",  # what a person reads in the list
 	revision=7,                              # higher is newer; leave out if there is none
+	subject_doctype="PIM Product Model",     # with the next two: keep the store's reference
+	subject_name="PIM-PM-00012",             # for this PIM record when the change arrives
+	store_entity_type="product",             # the kind of record as the store has it
 )
 ```
 

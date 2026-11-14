@@ -38,9 +38,11 @@ from cetech_commerce_bridge.sending import (
 	WILL_RETRY,
 	WITHDRAWN_STATUSES,
 	senders,
+	store_ids,
 )
 
 OPERATION_PATTERN = re.compile(r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$")
+ENTITY_TYPE_PATTERN = re.compile(r"^[a-z][a-z0-9_]{1,39}$")
 INSTANCE = "PIM External Instance"
 SYSTEM = "PIM External System"
 
@@ -57,6 +59,8 @@ def enqueue_change(
 	idempotency_key=None,
 	subject_doctype=None,
 	subject_name=None,
+	store_entity_type=None,
+	locale=None,
 	correlation_id=None,
 	max_attempts=None,
 ):
@@ -70,6 +74,10 @@ def enqueue_change(
 	  request then counts as the newer.
 	- ``replaces_older``: true for a change that says how the thing should now be (a product's
 	  content, a stock figure). False for a change that must each arrive (a status message).
+	- ``store_entity_type``, with ``subject_doctype`` and ``subject_name``: give these when the
+	  store's reference for that PIM record is to be kept once the change has arrived, and handed
+	  to the sender before it goes. The kind of record as the store has it: product, variation,
+	  category, media. ``locale`` when the store keeps that record once for each language.
 	"""
 	operation = (operation or "").strip()
 	business_key = (business_key or "").strip()
@@ -91,6 +99,16 @@ def enqueue_change(
 	if not isinstance(payload, dict):
 		frappe.throw(_("The content of a change has to be a set of named values."), frappe.ValidationError)
 	assert_no_secrets(payload)
+	store_entity_type = (store_entity_type or "").strip() or None
+	if store_entity_type and not ENTITY_TYPE_PATTERN.match(store_entity_type):
+		frappe.throw(
+			_(
+				"The kind of record at the store is not written as the send list expects: one lower-case word, "
+				"such as product, variation, category or media."
+			),
+			frappe.ValidationError,
+		)
+	store_ids.validate_reference_target(subject_doctype, subject_name, store_entity_type)
 	revision = cint(revision)
 	if revision < 0:
 		frappe.throw(_("A revision cannot be below zero."), frappe.ValidationError)
@@ -123,6 +141,8 @@ def enqueue_change(
 			"replaces_older": replaces_older,
 			"subject_doctype": subject_doctype,
 			"subject_name": subject_name,
+			"store_entity_type": store_entity_type,
+			"locale": locale or None,
 			"max_attempts": cint(max_attempts) or DEFAULT_MAX_ATTEMPTS,
 			"idempotency_key": key,
 			"payload_hash": digest,
@@ -231,6 +251,7 @@ def confirm_arrival(name, arrived, note=None, external_reference=None):
 			external_reference=(external_reference or change.external_reference or "")[:140] or None,
 			held_for="",
 		)
+		store_ids.keep_reference(name)
 		return SENT
 	_decide(
 		name,

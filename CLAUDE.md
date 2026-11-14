@@ -44,7 +44,7 @@ Frank, 14 Nov: "my concern is the commerce bridge... there is more work to be do
 | # | Job | What the documents ask for | State |
 |---|-----|----------------------------|-------|
 | 1 | Store connections | Address, keys held safely, a connection test, what may be done; several stores from the start | Not built. Waits for a named staging store (D13) |
-| 2 | The store's ids | Which store product, variation, order and customer belongs to which PIM or ERPNext record, per store | The PIM has the table for products (`PIM External Entity Mapping`); nothing fills it |
+| 2 | The store's ids | Which store product, variation, order and customer belongs to which PIM or ERPNext record, per store | **For PIM records: built on `feat/0.2-send-list` (14 Nov).** The send list reads the PIM's table before a change goes and fills it when one arrives (`sending/store_ids.py`). Nothing sends yet, so nothing fills it on a real site. For orders, customers, payments and deliveries: not built; they come with those steps |
 | 3 | Bring in existing products | The store's products copied in as they are, matched to PIM products, SEO text and translations kept | Not built |
 | 4 | Send approved products | Hidden drafts to staging, read back, result told to the PIM, pictures and categories | Plan only (0.1.0) |
 | 5 | Stock | ERPNext to the store, one way; what may be sold, not the raw count | Not built |

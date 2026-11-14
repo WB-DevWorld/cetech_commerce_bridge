@@ -22,7 +22,13 @@
 		try_again: "cetech_commerce_bridge.sending.outbox.try_again",
 		cancel: "cetech_commerce_bridge.sending.outbox.cancel_change",
 		confirm: "cetech_commerce_bridge.sending.outbox.confirm_arrival",
+		settle_reference: "cetech_commerce_bridge.sending.store_ids.settle_reference",
 	};
+
+	// Shown in place of the usual line on a change that reached the store but whose reference
+	// there does not agree with what the PIM holds. The Reference Problem box says which two.
+	const REFERENCE_PROBLEM =
+		"This change reached the store, but the store's reference for it does not agree with what the PIM holds. Read Reference Problem. Find out which reference is right, correct the External Entity Mapping in the PIM if it is the wrong one, then use Reference checked.";
 
 	const HELD = {
 		"No Sender Installed":
@@ -73,6 +79,7 @@
 		cancel: "Cancel this change",
 		arrived: "It arrived",
 		not_arrived: "It did not arrive",
+		settle_reference: "Reference checked",
 	};
 
 	function describe(doc, canDecide) {
@@ -81,10 +88,17 @@
 		if (status === "Waiting" && doc && doc.held_for && HELD[doc.held_for]) {
 			text = HELD[doc.held_for];
 		}
+		let colour = COLOUR[status] || "gray";
+		let buttons = (BUTTONS[status] || []).slice();
+		if (status === "Sent" && doc && doc.id_problem) {
+			text = REFERENCE_PROBLEM;
+			colour = "orange";
+			buttons = ["settle_reference"];
+		}
 		return {
 			text: text,
-			colour: COLOUR[status] || "gray",
-			buttons: canDecide ? (BUTTONS[status] || []).slice() : [],
+			colour: colour,
+			buttons: canDecide ? buttons : [],
 		};
 	}
 
@@ -167,6 +181,16 @@
 				translate("Mark as sent")
 			);
 		},
+		settle_reference(frm) {
+			globalThis.frappe.prompt(
+				[Object.assign({}, NOTE_FIELD, { reqd: 1 })],
+				function (values) {
+					run(frm, METHODS.settle_reference, { note: values.note });
+				},
+				translate("Reference checked"),
+				translate("Reference checked")
+			);
+		},
 		not_arrived(frm) {
 			globalThis.frappe.prompt(
 				[Object.assign({}, NOTE_FIELD, { reqd: 1 })],
@@ -192,6 +216,7 @@
 		TEXT: TEXT,
 		COLOUR: COLOUR,
 		LABEL: LABEL,
+		REFERENCE_PROBLEM: REFERENCE_PROBLEM,
 		describe: describe,
 		mount: mount,
 	};

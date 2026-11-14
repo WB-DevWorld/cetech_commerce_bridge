@@ -8,9 +8,10 @@ stand-in answers in place of a store. Run inside a container that has this app, 
     SEND_LIST_SITE=sendlist.localhost ../env/bin/python ../apps/cetech_commerce_bridge/dev/laptop/send_list_look.py login
     SEND_LIST_SITE=sendlist.localhost ../env/bin/python ../apps/cetech_commerce_bridge/dev/laptop/send_list_look.py remove
 
-`seed` makes two example stores, a PIM Manager login without a password, and the changes.
+`seed` makes two example stores, two example categories, a PIM Manager login without a
+password, and the changes.
 `login` prints the path of a link that signs that login in once, good for ten minutes.
-`remove` deletes the changes and the stores and disables the login.
+`remove` deletes the changes, the stores and the categories, and disables the login.
 """
 
 import os
@@ -25,6 +26,7 @@ SYSTEM = "look_shop_system"
 LIVE_STORE = "look_shop"
 QUIET_STORE = "look_shop_not_live"
 LOGIN = "look.manager@sendlist.test"
+CATEGORIES = (("look_hand_tools", "Example: Hand Tools"), ("look_power_tools", "Example: Power Tools"))
 
 
 class StandIn:
@@ -118,6 +120,23 @@ def seed():
 			replaces_older=False,
 		)
 		process_change(first, commit=False)
+
+		# The store's reference: one kept, and one that does not agree with what the PIM holds.
+		_categories()
+		for (code, title), reference in zip(CATEGORIES, ("417", "902"), strict=True):
+			stand_in.answers.append(SendResult(OUTCOME_SENT, external_reference=reference))
+			process_change(
+				listed(
+					LIVE_STORE,
+					f"{title}, category",
+					f"category:{code}",
+					operation="catalogue.category.save",
+					subject_doctype="PIM Category",
+					subject_name=code,
+					store_entity_type="category",
+				),
+				commit=False,
+			)
 	frappe.db.commit()
 	for row in frappe.get_all(
 		CHANGE,
@@ -145,7 +164,11 @@ def remove():
 		frappe.db.delete(ATTEMPT, {"outgoing_change": ("in", names)})
 		frappe.db.delete(CHANGE, {"name": ("in", names)})
 	for store in (LIVE_STORE, QUIET_STORE):
+		frappe.db.delete("PIM External Entity Mapping", {"external_instance": store})
+		frappe.db.delete("PIM Sync Log", {"external_instance": store})
 		frappe.db.delete("PIM External Instance", {"name": store})
+	for code, _title in CATEGORIES:
+		frappe.db.delete("PIM Category", {"name": code})
 	frappe.db.delete("PIM External System", {"name": SYSTEM})
 	if frappe.db.exists("User", LOGIN):
 		frappe.db.set_value("User", LOGIN, "enabled", 0)
@@ -180,6 +203,23 @@ def _stores():
 					"enabled": 1,
 				}
 			).insert()
+
+
+def _categories():
+	"""Two example categories. The second already has a store reference, entered by hand."""
+	for code, title in CATEGORIES:
+		if not frappe.db.exists("PIM Category", code):
+			frappe.get_doc(
+				{"doctype": "PIM Category", "category_code": code, "category_name": title, "enabled": 1}
+			).insert()
+	held = {
+		"external_instance": LIVE_STORE,
+		"internal_doctype": "PIM Category",
+		"internal_name": CATEGORIES[1][0],
+		"external_entity_type": "category",
+	}
+	if not frappe.db.exists("PIM External Entity Mapping", held):
+		frappe.get_doc({"doctype": "PIM External Entity Mapping", **held, "external_id": "55"}).insert()
 
 
 def _login():

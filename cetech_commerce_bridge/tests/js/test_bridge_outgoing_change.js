@@ -161,6 +161,32 @@ test("cancelling and settling ask for a note first", () => {
 	assert.deepEqual(calls[2].args, { name: "abc123", arrived: 0, note: "Seen at the store." });
 });
 
+test("a sent change whose reference does not agree asks for a person", () => {
+	const doc = { status: "Sent", id_problem: "The store answered with reference 9, but the PIM holds 7." };
+	const view = page.describe(doc, true);
+	assert.equal(view.text, page.REFERENCE_PROBLEM);
+	assert.equal(view.colour, "orange");
+	assert.deepEqual(view.buttons, ["settle_reference"]);
+	assert.deepEqual(page.describe(doc, false).buttons, []);
+	// A reference problem is only about a change that reached the store.
+	assert.equal(page.describe({ status: "Waiting", id_problem: "x" }, true).text, page.TEXT.Waiting);
+
+	const prompts = [];
+	const calls = [];
+	global.frappe.prompt = (fields, done) => {
+		prompts.push(fields);
+		done({ note: "The store's number is right; mapping corrected." });
+	};
+	global.frappe.call = (request) => calls.push(request);
+	const frm = form(Object.assign({ name: "abc123" }, doc));
+	page.mount(frm);
+	assert.deepEqual(Object.keys(frm.seen.buttons), ["Reference checked"]);
+	frm.seen.buttons["Reference checked"]();
+	assert.equal(prompts[0][0].reqd, 1);
+	assert.equal(calls[0].method, page.METHODS.settle_reference);
+	assert.deepEqual(calls[0].args, { name: "abc123", note: "The store's number is right; mapping corrected." });
+});
+
 test("the list colours every status the record type has", () => {
 	const source = fs.readFileSync(path.join(DOCTYPE_DIR, "bridge_outgoing_change_list.js"), "utf8");
 	for (const status of options("status")) {
