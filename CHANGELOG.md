@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-To be released as 0.1.2, next to cetech_pim 0.14.2. Fixes from the first profiles and plans made on the live site, 14 November 2026, by a PIM Manager through this app's screens. Both plans were right. Nothing here publishes or sends, and nothing writes an ERPNext Item, stock, price or ledger record.
+## 0.1.2 — 2026-11-14
+
+Released next to cetech_pim 0.14.2; the base in `dev/image/BASE_IMAGE` is the PIM's 0.14.2 image (`pim-0.14.2-on-0557b4dd`). Fixes from the first profiles and plans made on the live site, 14 November 2026, by a PIM Manager through this app's screens. Both plans were right. Nothing here publishes or sends, and nothing writes an ERPNext Item, stock, price or ledger record.
 
 Upgrading from 0.1.1: `bench migrate` runs one patch, which gives each profile made before its on-screen name. It changes no date and nothing a plan is built from: a captured plan stays as current as it was. No contract change, nothing captured again.
 
