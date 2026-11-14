@@ -4,7 +4,7 @@ The link between CETECH PIM and the stores and sales channels outside it. A Frap
 
 ## Status
 
-Version 0.1.1, released on 13 November 2026 (tag `v0.1.1`). The first slice was 0.1.0, the same day. It holds what was moved out of `cetech_pim` (0.13.0): the WooCommerce plan, which says what a WooCommerce store would be given for approved listings. **Nothing is sent anywhere.** There is no connection to any store, no credential, and no transport in this app yet.
+Version 0.1.2, released on 14 November 2026 (tag `v0.1.2`). The first slice was 0.1.0, on 13 November. It holds what was moved out of `cetech_pim` (0.13.0): the WooCommerce plan, which says what a WooCommerce store would be given for approved listings. **Nothing is sent anywhere.** There is no connection to any store, no credential, and no transport in this app yet.
 
 Not released yet, on a work branch: the send list, the lasting list of changes meant for a store (`docs/SEND_LIST.md`). It has nobody to hand a change to: no sender for any store exists.
 

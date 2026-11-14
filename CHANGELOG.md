@@ -2,8 +2,6 @@
 
 ## Unreleased
 
-### The send list (to follow 0.1.2)
-
 The send list: the lasting list of changes meant for a store. **Nothing is sent by this version.** No sender for any store exists, so every change put on the list waits and says why. Nothing puts a change on the list yet. `docs/SEND_LIST.md` describes it.
 
 Upgrading: `bench migrate`. It adds two record types and three indexes, and changes no existing record.
@@ -15,9 +13,9 @@ Upgrading: `bench migrate`. It adds two record types and three indexes, and chan
 - A scheduled round every few minutes (`scheduler_events`, "all"). It is the first scheduled job in either CETECH app. With no sender it sends nothing: it writes down why a change waits, and turns a change left in Sending for 15 minutes into Not Confirmed.
 - The guard in `tests/test_bridge_app.py` now also covers the new record types (no password field) and fails if a sender is registered.
 
-### The fixes that are to be 0.1.2
+## 0.1.2 — 2026-11-14
 
-To be released as 0.1.2, next to cetech_pim 0.14.2. Fixes from the first profiles and plans made on the live site, 14 November 2026, by a PIM Manager through this app's screens. Both plans were right. Nothing here publishes or sends, and nothing writes an ERPNext Item, stock, price or ledger record.
+Released next to cetech_pim 0.14.2; the base in `dev/image/BASE_IMAGE` is the PIM's 0.14.2 image (`pim-0.14.2-on-0557b4dd`). Fixes from the first profiles and plans made on the live site, 14 November 2026, by a PIM Manager through this app's screens. Both plans were right. Nothing here publishes or sends, and nothing writes an ERPNext Item, stock, price or ledger record.
 
 Upgrading from 0.1.1: `bench migrate` runs one patch, which gives each profile made before its on-screen name. It changes no date and nothing a plan is built from: a captured plan stays as current as it was. No contract change, nothing captured again.
 
