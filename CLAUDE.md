@@ -81,3 +81,4 @@ Open with Frank: whether the "Pack size" choice stays on a store plan (D22). The
   - Not done: listings on the plan review are still codes (the source row's `listing` is a Data field, so the form holds no name for it); the warning that names a specification by its code is part of the stored plan and was left.
   - Ran: 69 Python tests (42 + 27), 15 JS tests, Ruff clean. Seen in the browser on `pilot.localhost` as a throwaway PIM Manager: the three profiles carry names, a new profile starts at English (Ghana) with no Series box, the Listing box offers 8 of 13 listings for the product chosen, the plan review reads "4 x 70 Bronze Wood Screws (bronze_wood_screw_4x70)".
   - Next: the GitHub check; then the release next to cetech_pim 0.14.2, on Frank's word.
+  - Pushed to both remotes as a work branch, with draft pull request 3 on `origin`, as D19 allows. Its GitHub check had started and not finished when this was written.
