@@ -21,6 +21,8 @@ Rules for whoever writes a sender:
 - Say ``Not Confirmed`` whenever the change may have arrived but no answer came back. The send
   list then stops and asks a person, and never sends the same change twice by guessing.
 - Write nothing to the database. The worker records the result.
+- Give up well within fifteen minutes. A change that is still Sending after that is taken to
+  have lost its worker and becomes Not Confirmed.
 """
 
 from dataclasses import dataclass

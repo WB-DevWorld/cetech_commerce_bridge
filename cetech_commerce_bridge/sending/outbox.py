@@ -84,7 +84,10 @@ def enqueue_change(
 			frappe.ValidationError,
 		)
 	if not business_key or len(business_key) > 140:
-		frappe.throw(_("The send list needs to know what the change is about."), frappe.ValidationError)
+		frappe.throw(
+			_("A change has to say which one thing at the store it is about, in 140 characters at most."),
+			frappe.ValidationError,
+		)
 	if not isinstance(payload, dict):
 		frappe.throw(_("The content of a change has to be a set of named values."), frappe.ValidationError)
 	assert_no_secrets(payload)

@@ -70,7 +70,14 @@ def process_due(limit=BATCH, commit=True):
 	for name in due:
 		if time.monotonic() - started > TIME_BUDGET_SECONDS:
 			break
-		result = process_change(name, commit=commit)
+		try:
+			result = process_change(name, commit=commit)
+		except frappe.QueryDeadlockError:
+			# Someone else wrote to this change at the same moment. Leave it for the next round.
+			if not commit:
+				raise
+			frappe.db.rollback()
+			result = "skipped"
 		counts[result] = counts.get(result, 0) + 1
 	return counts
 
@@ -86,17 +93,22 @@ def _set_aside_closed_stores(commit):
 		if not held:
 			continue
 		closed.append(store)
-		frappe.db.sql(
-			f"""
-			update `tab{CHANGE}`
-			set held_for = %(held)s
-			where external_instance = %(store)s and status in %(due)s
-				and (held_for is null or held_for != %(held)s)
-			""",
-			{"held": held, "store": store, "due": DUE_STATUSES},
-		)
-	if closed:
-		_save(commit)
+		try:
+			frappe.db.sql(
+				f"""
+				update `tab{CHANGE}`
+				set held_for = %(held)s
+				where external_instance = %(store)s and status in %(due)s
+					and (held_for is null or held_for != %(held)s)
+				""",
+				{"held": held, "store": store, "due": DUE_STATUSES},
+			)
+			_save(commit)
+		except frappe.QueryDeadlockError:
+			# Another round is writing the same reason. The store is set aside either way.
+			if not commit:
+				raise
+			frappe.db.rollback()
 	return closed
 
 
