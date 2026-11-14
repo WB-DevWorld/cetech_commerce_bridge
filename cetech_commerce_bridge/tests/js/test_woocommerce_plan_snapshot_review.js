@@ -525,3 +525,44 @@ test("the review names each variation by what the customer chooses", () => {
 	const single = mount(capture({ listings: ["LIST-1"] }), services);
 	assert.throws(() => valueFor(single.element, "Variations"), /Missing fact Variations/);
 });
+
+test("a record's name is shown before its code where the form holds one, and the code always stays", function () {
+	const services = harness();
+	const asked = [];
+	const titles = {
+		"PIM Product Model|PUMP-A": "Silverine surface pump",
+		"PIM Sales Surface|TRAINING-WEB": "Training web store",
+		"PIM Listing|LIST-1": "Silverine surface pump - 1 piece",
+		// A name equal to the code adds nothing and is not repeated.
+		"PIM External Instance|WOO-TRAINING": "WOO-TRAINING",
+		// Text from a record is shown as text, never as markup.
+		"Language|en-GB": "<b>English</b>",
+	};
+	services.linkTitle = function (doctype, name) {
+		asked.push(doctype + "|" + name);
+		if (doctype === "PIM WooCommerce Publication Profile") {
+			throw new Error("no title for this one");
+		}
+		return titles[doctype + "|" + name];
+	};
+	const view = mount(capture({ listings: ["LIST-1", "LIST-2"] }), services);
+	assert.equal(valueFor(view.element, "Product"), "Silverine surface pump (PUMP-A)");
+	assert.equal(valueFor(view.element, "Surface"), "Training web store (TRAINING-WEB)");
+	assert.equal(valueFor(view.element, "Instance"), "WOO-TRAINING");
+	assert.equal(valueFor(view.element, "Locale"), "<b>English</b> (en-GB)");
+	assert.equal(valueFor(view.element, "Profile"), "PIM-WOO-00001");
+	assert.equal(
+		valueFor(view.element, "Participating listings"),
+		"Silverine surface pump - 1 piece (LIST-1)LIST-2"
+	);
+	assert.equal(asked.includes("PIM Listing|LIST-2"), true);
+	assert.equal(services.calls.length, 0, "names come from what the form already holds");
+});
+
+test("without names the review reads exactly as before, and nothing recorded is given a name", function () {
+	const services = harness();
+	services.linkTitle = function () { return "Some name"; };
+	const view = mount(capture({ doc: { product_model: null }, manifest: null }), services);
+	assert.equal(valueFor(view.element, "Product"), "Not recorded");
+	assert.equal(valueFor(view.element, "Participating listings"), "Not recorded");
+});

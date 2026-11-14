@@ -6,6 +6,7 @@
  "engine": "InnoDB",
  "field_order": [
   "naming_series",
+  "profile_title",
   "external_instance",
   "sales_surface",
   "product_model",
@@ -22,7 +23,17 @@
    "options": "PIM-WOO-.#####",
    "default": "PIM-WOO-.#####",
    "reqd": 1,
+   "hidden": 1,
    "no_copy": 1
+  },
+  {
+   "fieldname": "profile_title",
+   "fieldtype": "Data",
+   "label": "Profile",
+   "read_only": 1,
+   "no_copy": 1,
+   "in_list_view": 1,
+   "description": "Written from the product and the sales surface when the profile is saved, so profiles can be told apart."
   },
   {
    "fieldname": "external_instance",
@@ -86,7 +97,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-10-17 00:00:00.000000",
+ "modified": "2026-11-14 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "PIM WooCommerce Publication Profile",
@@ -150,5 +161,7 @@
  "description": "How one product on one WooCommerce surface is grouped. This is not a remote product and it stores no credentials.",
  "autoname": "naming_series:",
  "naming_rule": "By \"Naming Series\" field",
- "search_fields": "product_model,sales_surface,locale"
+ "title_field": "profile_title",
+ "show_title_field_in_link": 1,
+ "search_fields": "profile_title,product_model,sales_surface,locale"
 }
