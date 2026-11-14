@@ -1,0 +1,337 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "hash",
+ "creation": "2026-11-14 00:00:00",
+ "description": "One change waiting to go to a store, or already sent. Written by the send list, not by hand.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "title",
+  "status",
+  "held_for",
+  "column_break_what",
+  "external_instance",
+  "operation",
+  "business_key",
+  "sending_section",
+  "attempts",
+  "max_attempts",
+  "next_attempt_after",
+  "column_break_sending",
+  "sent_on",
+  "external_reference",
+  "last_error_code",
+  "last_error",
+  "decision_section",
+  "decided_by",
+  "decided_on",
+  "column_break_decision",
+  "decision_note",
+  "about_section",
+  "subject_doctype",
+  "subject_name",
+  "column_break_about",
+  "revision",
+  "replaces_older",
+  "technical_section",
+  "idempotency_key",
+  "payload_hash",
+  "correlation_id",
+  "column_break_technical",
+  "claimed_on",
+  "claim_token",
+  "payload"
+ ],
+ "fields": [
+  {
+   "fieldname": "title",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Change",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "default": "Waiting",
+   "description": "Waiting: not sent yet. Sending: on its way now. Sent: it reached the store. Will Retry: it failed and will be tried again. Needs Attention: it failed and a PIM Manager has to decide. Not Confirmed: it was sent but the store's answer did not come back. Replaced: a newer change to the same thing took its place. Cancelled: a PIM Manager stopped it.",
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Status",
+   "options": "Waiting\nSending\nSent\nWill Retry\nNeeds Attention\nNot Confirmed\nReplaced\nCancelled",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "description": "Why a waiting change is not going out. Empty when nothing holds it.",
+   "fieldname": "held_for",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Held Because",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_what",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "external_instance",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Store",
+   "options": "PIM External Instance",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "description": "What kind of change this is, as the sending code names it.",
+   "fieldname": "operation",
+   "fieldtype": "Data",
+   "in_standard_filter": 1,
+   "label": "Kind of Change",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "description": "The one thing at the store that this change is about. Changes to the same thing go out in order.",
+   "fieldname": "business_key",
+   "fieldtype": "Data",
+   "label": "What It Changes",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "sending_section",
+   "fieldtype": "Section Break",
+   "label": "Sending"
+  },
+  {
+   "default": "0",
+   "fieldname": "attempts",
+   "fieldtype": "Int",
+   "label": "Attempts Made",
+   "non_negative": 1,
+   "read_only": 1
+  },
+  {
+   "default": "5",
+   "description": "After this many failed attempts the change stops and needs a PIM Manager.",
+   "fieldname": "max_attempts",
+   "fieldtype": "Int",
+   "label": "Attempts Allowed",
+   "non_negative": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "next_attempt_after",
+   "fieldtype": "Datetime",
+   "label": "Next Attempt After",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_sending",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "sent_on",
+   "fieldtype": "Datetime",
+   "label": "Sent On",
+   "read_only": 1
+  },
+  {
+   "description": "What the store calls the record it made or changed.",
+   "fieldname": "external_reference",
+   "fieldtype": "Data",
+   "label": "Store's Reference",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_error_code",
+   "fieldtype": "Data",
+   "label": "Last Error Code",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_error",
+   "fieldtype": "Small Text",
+   "label": "Last Error",
+   "read_only": 1
+  },
+  {
+   "collapsible": 1,
+   "collapsible_depends_on": "eval:doc.decided_by",
+   "fieldname": "decision_section",
+   "fieldtype": "Section Break",
+   "label": "Decision by a Person"
+  },
+  {
+   "fieldname": "decided_by",
+   "fieldtype": "Link",
+   "label": "Decided By",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "decided_on",
+   "fieldtype": "Datetime",
+   "label": "Decided On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_decision",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "decision_note",
+   "fieldtype": "Small Text",
+   "label": "Note",
+   "read_only": 1
+  },
+  {
+   "collapsible": 1,
+   "fieldname": "about_section",
+   "fieldtype": "Section Break",
+   "label": "Where It Came From"
+  },
+  {
+   "fieldname": "subject_doctype",
+   "fieldtype": "Link",
+   "label": "Record Type",
+   "options": "DocType",
+   "read_only": 1
+  },
+  {
+   "fieldname": "subject_name",
+   "fieldtype": "Dynamic Link",
+   "label": "Record",
+   "options": "subject_doctype",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_about",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "0",
+   "description": "A higher number is newer. An older change never goes out after a newer one.",
+   "fieldname": "revision",
+   "fieldtype": "Int",
+   "label": "Revision",
+   "non_negative": 1,
+   "read_only": 1
+  },
+  {
+   "default": "1",
+   "description": "When ticked, this change takes the place of older changes to the same thing that have not gone out yet.",
+   "fieldname": "replaces_older",
+   "fieldtype": "Check",
+   "label": "Replaces Older Changes",
+   "read_only": 1
+  },
+  {
+   "collapsible": 1,
+   "fieldname": "technical_section",
+   "fieldtype": "Section Break",
+   "label": "Technical"
+  },
+  {
+   "description": "The same change asked for twice has the same guard and is listed once.",
+   "fieldname": "idempotency_key",
+   "fieldtype": "Data",
+   "label": "Repeat Guard",
+   "length": 64,
+   "no_copy": 1,
+   "read_only": 1,
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "description": "Two changes with the same fingerprint carry the same content.",
+   "fieldname": "payload_hash",
+   "fieldtype": "Data",
+   "label": "Content Fingerprint",
+   "length": 64,
+   "read_only": 1
+  },
+  {
+   "description": "The same number is on every record that belongs to one piece of work.",
+   "fieldname": "correlation_id",
+   "fieldtype": "Data",
+   "label": "Trace Number",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_technical",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "When the latest attempt took this change.",
+   "fieldname": "claimed_on",
+   "fieldtype": "Datetime",
+   "label": "Sending Started On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "claim_token",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Claim",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "description": "What will be handed to the store, as it was when the change was listed.",
+   "fieldname": "payload",
+   "fieldtype": "Code",
+   "label": "Content",
+   "options": "JSON",
+   "read_only": 1
+  }
+ ],
+ "in_create": 1,
+ "index_web_pages_for_search": 0,
+ "links": [
+  {
+   "link_doctype": "Bridge Send Attempt",
+   "link_fieldname": "outgoing_change"
+  }
+ ],
+ "modified": "2026-11-14 13:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Commerce Bridge",
+ "name": "Bridge Outgoing Change",
+ "naming_rule": "Random",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "email": 1,
+   "export": 1,
+   "permlevel": 0,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager"
+  },
+  {
+   "email": 1,
+   "export": 1,
+   "permlevel": 0,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "PIM Manager"
+  }
+ ],
+ "search_fields": "title,status,external_instance",
+ "show_title_field_in_link": 1,
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "title",
+ "track_changes": 0
+}

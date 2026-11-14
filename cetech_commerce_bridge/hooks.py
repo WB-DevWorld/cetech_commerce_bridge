@@ -49,6 +49,16 @@ has_permission = {
 	"PIM WooCommerce Plan Snapshot": "cetech_commerce_bridge.woocommerce.plan_snapshots.has_permission",
 }
 
+# The send list
+# -------------
+# Every few minutes the worker looks for changes that are due (cetech_commerce_bridge.sending).
+# A change goes to the sender registered for its kind of store under `commerce_bridge_senders`.
+# No sender is registered: nothing is sent to any store until the owner names a staging store
+# (decision D13). Until then every change on the list waits and says why.
+scheduler_events = {
+	"all": ["cetech_commerce_bridge.sending.worker.process_due"],
+}
+
 # CETECH PIM
 # ----------
 # The PIM keeps a registry of store adapters and fills it from this hook

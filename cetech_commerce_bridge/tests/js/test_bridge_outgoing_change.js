@@ -1,0 +1,169 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const registered = {};
+global.frappe = {
+	ui: {
+		form: {
+			on(doctype, events) {
+				registered[doctype] = events;
+			},
+		},
+	},
+	session: { user: "manager@example.com" },
+	user: {
+		roles: ["PIM Manager"],
+		has_role(role) {
+			return this.roles.includes(role);
+		},
+	},
+	call() {
+		throw new Error("call before a test spy");
+	},
+	prompt() {
+		throw new Error("prompt before a test spy");
+	},
+};
+
+const DOCTYPE_DIR = path.resolve(__dirname, "..", "..", "commerce_bridge", "doctype", "bridge_outgoing_change");
+const page = require(path.join(DOCTYPE_DIR, "bridge_outgoing_change.js"));
+const meta = JSON.parse(fs.readFileSync(path.join(DOCTYPE_DIR, "bridge_outgoing_change.json"), "utf8"));
+
+function options(fieldname) {
+	return meta.fields
+		.find((field) => field.fieldname === fieldname)
+		.options.split("\n")
+		.filter(Boolean);
+}
+
+function form(doc) {
+	const seen = { intro: null, buttons: {}, reloaded: 0 };
+	return {
+		doc: doc,
+		seen: seen,
+		is_new: () => false,
+		set_intro(text, colour) {
+			seen.intro = { text, colour };
+		},
+		add_custom_button(label, handler) {
+			seen.buttons[label] = handler;
+		},
+		reload_doc() {
+			seen.reloaded += 1;
+		},
+	};
+}
+
+test("the page registers itself for the record type", () => {
+	assert.equal(typeof registered["Bridge Outgoing Change"].refresh, "function");
+});
+
+test("every status of the record type has a line and a colour", () => {
+	for (const status of options("status")) {
+		const view = page.describe({ status }, true);
+		assert.ok(view.text.length > 20, status);
+		assert.notEqual(view.colour, undefined, status);
+		assert.ok(page.COLOUR[status], status);
+	}
+});
+
+function heldReasons() {
+	// The reasons are the ones the send list writes: the HELD_ lines of sending/__init__.py.
+	const source = fs.readFileSync(path.resolve(__dirname, "..", "..", "sending", "__init__.py"), "utf8");
+	return [...source.matchAll(/^HELD_\w+ = "(.+)"$/gm)].map((match) => match[1]);
+}
+
+test("every reason for holding a change has a line that says what ends it", () => {
+	const reasons = heldReasons();
+	assert.equal(reasons.length, 4);
+	assert.deepEqual(Object.keys(page.HELD).sort(), reasons.slice().sort());
+	for (const reason of reasons) {
+		const view = page.describe({ status: "Waiting", held_for: reason }, true);
+		assert.equal(view.text, page.HELD[reason], reason);
+		assert.match(view.text, /waits|goes out after/, reason);
+	}
+});
+
+test("a reason for holding is shown only while the change waits", () => {
+	const view = page.describe({ status: "Sent", held_for: "No Sender Installed" }, true);
+	assert.equal(view.text, page.TEXT.Sent);
+});
+
+test("each stage offers only the steps that apply to it", () => {
+	const expected = {
+		Waiting: ["cancel"],
+		Sending: [],
+		Sent: [],
+		"Will Retry": ["try_again", "cancel"],
+		"Needs Attention": ["try_again", "cancel"],
+		"Not Confirmed": ["arrived", "not_arrived"],
+		Replaced: [],
+		Cancelled: [],
+	};
+	for (const status of options("status")) {
+		assert.deepEqual(page.describe({ status }, true).buttons, expected[status], status);
+	}
+});
+
+test("someone who may not decide is offered no step", () => {
+	for (const status of options("status")) {
+		assert.deepEqual(page.describe({ status }, false).buttons, [], status);
+	}
+});
+
+test("the page shows the line and the buttons, and a button calls its method", () => {
+	const frm = form({ name: "abc123", status: "Needs Attention" });
+	page.mount(frm);
+	assert.equal(frm.seen.intro.text, page.TEXT["Needs Attention"]);
+	assert.equal(frm.seen.intro.colour, "red");
+	assert.deepEqual(Object.keys(frm.seen.buttons), ["Try again now", "Cancel this change"]);
+
+	const calls = [];
+	global.frappe.call = (request) => {
+		calls.push(request);
+		request.callback();
+	};
+	frm.seen.buttons["Try again now"]();
+	assert.equal(calls[0].method, page.METHODS.try_again);
+	assert.deepEqual(calls[0].args, { name: "abc123" });
+	assert.equal(frm.seen.reloaded, 1);
+});
+
+test("cancelling and settling ask for a note first", () => {
+	const prompts = [];
+	const calls = [];
+	global.frappe.prompt = (fields, done, title, action) => {
+		prompts.push({ fields, title, action });
+		done({ note: "Seen at the store.", external_reference: "551" });
+	};
+	global.frappe.call = (request) => calls.push(request);
+
+	const stopped = form({ name: "abc123", status: "Waiting" });
+	page.mount(stopped);
+	stopped.seen.buttons["Cancel this change"]();
+	assert.equal(prompts[0].fields.find((field) => field.fieldname === "note").reqd, 1);
+	assert.equal(calls[0].method, page.METHODS.cancel);
+	assert.deepEqual(calls[0].args, { name: "abc123", note: "Seen at the store." });
+
+	const unsure = form({ name: "abc123", status: "Not Confirmed" });
+	page.mount(unsure);
+	unsure.seen.buttons["It arrived"]();
+	assert.deepEqual(calls[1].args, {
+		name: "abc123",
+		arrived: 1,
+		note: "Seen at the store.",
+		external_reference: "551",
+	});
+	unsure.seen.buttons["It did not arrive"]();
+	assert.equal(calls[2].method, page.METHODS.confirm);
+	assert.deepEqual(calls[2].args, { name: "abc123", arrived: 0, note: "Seen at the store." });
+});
+
+test("the list colours every status the record type has", () => {
+	const source = fs.readFileSync(path.join(DOCTYPE_DIR, "bridge_outgoing_change_list.js"), "utf8");
+	for (const status of options("status")) {
+		assert.ok(source.includes(status), status);
+	}
+});

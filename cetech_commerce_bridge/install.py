@@ -22,6 +22,14 @@ BRIDGE_INDEXES = (
 		"pim_woo_profile_instance_topology",
 	),
 	("PIM WooCommerce Profile Listing", ("parent", "listing"), "pim_woo_profile_listing", True),
+	# The send list: what is due, and the changes to one thing at one store in order.
+	("Bridge Outgoing Change", ("status", "next_attempt_after"), "bridge_change_due"),
+	(
+		"Bridge Outgoing Change",
+		("external_instance", "operation", "business_key", "creation"),
+		"bridge_change_scope",
+	),
+	("Bridge Send Attempt", ("outgoing_change", "attempt_number"), "bridge_attempt_of_change"),
 )
 
 

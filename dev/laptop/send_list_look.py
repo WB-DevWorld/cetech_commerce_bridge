@@ -1,0 +1,214 @@
+"""Put one example change in every status on a laptop site, for a look at the send list.
+
+Local stack only; it refuses any site that is not named below. Nothing is sent anywhere: a
+stand-in answers in place of a store. Run inside a container that has this app, from the bench
+`sites` directory:
+
+    SEND_LIST_SITE=sendlist.localhost ../env/bin/python ../apps/cetech_commerce_bridge/dev/laptop/send_list_look.py seed
+    SEND_LIST_SITE=sendlist.localhost ../env/bin/python ../apps/cetech_commerce_bridge/dev/laptop/send_list_look.py login
+    SEND_LIST_SITE=sendlist.localhost ../env/bin/python ../apps/cetech_commerce_bridge/dev/laptop/send_list_look.py remove
+
+`seed` makes two example stores, a PIM Manager login without a password, and the changes.
+`login` prints the path of a link that signs that login in once, good for ten minutes.
+`remove` deletes the changes and the stores and disables the login.
+"""
+
+import os
+import sys
+from unittest.mock import patch
+
+import frappe
+
+SITE = os.environ.get("SEND_LIST_SITE", "")
+LOCAL_SITES = ("sendlist.localhost", "pilot.localhost", "rehearsal.localhost")
+SYSTEM = "look_shop_system"
+LIVE_STORE = "look_shop"
+QUIET_STORE = "look_shop_not_live"
+LOGIN = "look.manager@sendlist.test"
+
+
+class StandIn:
+	"""Answers in place of a store, from a list."""
+
+	def __init__(self, answers):
+		self.answers = list(answers)
+
+	def send(self, change):
+		return self.answers.pop(0)
+
+
+def seed():
+	from cetech_commerce_bridge.sending import (
+		CHANGE,
+		OUTCOME_FAILED,
+		OUTCOME_NOT_CONFIRMED,
+		OUTCOME_REFUSED,
+		OUTCOME_SENT,
+	)
+	from cetech_commerce_bridge.sending.outbox import cancel_change, enqueue_change
+	from cetech_commerce_bridge.sending.senders import SendResult
+	from cetech_commerce_bridge.sending.worker import process_change
+
+	if frappe.db.exists(CHANGE, {"external_instance": ("in", (LIVE_STORE, QUIET_STORE))}):
+		sys.exit("The example changes are already there. Run `remove` first.")
+	_stores()
+	_login()
+
+	def listed(store, title, key, **kwargs):
+		return enqueue_change(
+			external_instance=store,
+			operation=kwargs.pop("operation", "catalogue.product.save"),
+			business_key=key,
+			title=title,
+			payload=kwargs.pop("payload", {"title": title}),
+			**kwargs,
+		)["name"]
+
+	# With no sender installed, as on every real site today.
+	listed(LIVE_STORE, "Example: Work Gloves", "product:work-gloves")
+	listed(QUIET_STORE, "Example: Heavy Duty Gloves", "product:heavy-duty-gloves")
+
+	answers = [
+		SendResult(OUTCOME_SENT, external_reference="4512"),
+		SendResult(OUTCOME_FAILED, error_code="busy", message="The store did not answer in time."),
+		SendResult(
+			OUTCOME_REFUSED,
+			error_code="unknown_category",
+			message="The store has no category Hand Protection.",
+		),
+		SendResult(
+			OUTCOME_NOT_CONFIRMED, error_code="no_answer", message="No answer came back from the store."
+		),
+		SendResult(
+			OUTCOME_NOT_CONFIRMED, error_code="no_answer", message="No answer came back from the store."
+		),
+	]
+	stand_in = StandIn(answers)
+	with (
+		patch("cetech_commerce_bridge.sending.senders.registered_senders", return_value={SYSTEM: "stand-in"}),
+		patch("cetech_commerce_bridge.sending.senders.get_sender", return_value=stand_in),
+	):
+		for title, key in (
+			("Example: Safety Boots, sent", "product:safety-boots"),
+			("Example: Claw Hammer, will be tried again", "product:claw-hammer"),
+			("Example: Rain Coat, refused by the store", "product:rain-coat"),
+			("Example: Tape Measure, no answer came back", "product:tape-measure"),
+		):
+			process_change(listed(LIVE_STORE, title, key), commit=False)
+
+		listed(LIVE_STORE, "Example: Paint Brush, first text", "product:paint-brush", revision=1)
+		listed(LIVE_STORE, "Example: Paint Brush, corrected text", "product:paint-brush", revision=2)
+
+		cancel_change(listed(LIVE_STORE, "Example: Wheelbarrow", "product:wheelbarrow"), note="Example.")
+
+		first = listed(
+			LIVE_STORE,
+			"Example: order 1001 packed",
+			"order:1001",
+			operation="order.status.tell",
+			payload={"step": "packed"},
+			replaces_older=False,
+		)
+		listed(
+			LIVE_STORE,
+			"Example: order 1001 dispatched",
+			"order:1001",
+			operation="order.status.tell",
+			payload={"step": "dispatched"},
+			replaces_older=False,
+		)
+		process_change(first, commit=False)
+	frappe.db.commit()
+	for row in frappe.get_all(
+		CHANGE,
+		filters={"external_instance": ("in", (LIVE_STORE, QUIET_STORE))},
+		fields=["title", "status", "held_for"],
+		order_by="creation asc",
+	):
+		print(f"{row.status:16} {row.held_for or '':34} {row.title}")
+
+
+def login():
+	from frappe.www.login import _generate_temporary_login_link
+
+	link = _generate_temporary_login_link(LOGIN, 10)
+	print(link[link.index("/api/method") :])
+
+
+def remove():
+	from cetech_commerce_bridge.sending import ATTEMPT, CHANGE
+
+	names = frappe.get_all(
+		CHANGE, filters={"external_instance": ("in", (LIVE_STORE, QUIET_STORE))}, pluck="name"
+	)
+	if names:
+		frappe.db.delete(ATTEMPT, {"outgoing_change": ("in", names)})
+		frappe.db.delete(CHANGE, {"name": ("in", names)})
+	for store in (LIVE_STORE, QUIET_STORE):
+		frappe.db.delete("PIM External Instance", {"name": store})
+	frappe.db.delete("PIM External System", {"name": SYSTEM})
+	if frappe.db.exists("User", LOGIN):
+		frappe.db.set_value("User", LOGIN, "enabled", 0)
+	frappe.db.commit()
+	print(f"removed {len(names)} changes, the two example stores, and disabled {LOGIN}")
+
+
+def _stores():
+	if not frappe.db.exists("PIM External System", SYSTEM):
+		frappe.get_doc(
+			{
+				"doctype": "PIM External System",
+				"system_code": SYSTEM,
+				"system_name": "Example shop system (send list look)",
+				"system_kind": "Commerce",
+				"enabled": 1,
+			}
+		).insert()
+	for code, name, mode in (
+		(LIVE_STORE, "Example shop (send list look)", "Live"),
+		(QUIET_STORE, "Example shop, not live (send list look)", "Disabled"),
+	):
+		if not frappe.db.exists("PIM External Instance", code):
+			frappe.get_doc(
+				{
+					"doctype": "PIM External Instance",
+					"instance_code": code,
+					"instance_name": name,
+					"external_system": SYSTEM,
+					"environment": "Development",
+					"outbound_mode": mode,
+					"enabled": 1,
+				}
+			).insert()
+
+
+def _login():
+	if frappe.db.exists("User", LOGIN):
+		frappe.db.set_value("User", LOGIN, "enabled", 1)
+		return
+	frappe.get_doc(
+		{
+			"doctype": "User",
+			"email": LOGIN,
+			"first_name": "Look",
+			"last_name": "Manager",
+			"send_welcome_email": 0,
+			"user_type": "System User",
+			"roles": [{"doctype": "Has Role", "role": "PIM Manager"}],
+		}
+	).insert(ignore_permissions=True)
+
+
+if __name__ == "__main__":
+	if SITE not in LOCAL_SITES:
+		sys.exit(f"Set SEND_LIST_SITE to one of: {', '.join(LOCAL_SITES)}")
+	command = sys.argv[1] if len(sys.argv) > 1 else ""
+	if command not in ("seed", "login", "remove"):
+		sys.exit("Say what to do: seed, login or remove")
+	frappe.init(SITE)
+	frappe.connect()
+	frappe.set_user("Administrator")
+	try:
+		{"seed": seed, "login": login, "remove": remove}[command]()
+	finally:
+		frappe.destroy()

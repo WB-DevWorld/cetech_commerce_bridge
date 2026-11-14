@@ -1,0 +1,368 @@
+# Copyright (c) 2026, CETECH Ghana
+# License: MIT. See license.txt
+
+"""Put a change on the send list, and what a PIM Manager may do with one.
+
+Putting a change on the list sends nothing. It is safe to ask twice: the same change for the
+same store is listed once. A newer change to the same thing takes the place of older ones that
+have not gone out, and an older change that turns up late never goes out after a newer one.
+"""
+
+import hashlib
+import re
+import uuid
+
+import frappe
+from cetech_pim.publication.canonical import canonical_json, payload_hash
+from cetech_pim.publication.contract import assert_no_secrets
+from frappe import _
+from frappe.utils import cint, now_datetime
+
+from cetech_commerce_bridge.sending import (
+	CANCELLED,
+	CHANGE,
+	DEFAULT_MAX_ATTEMPTS,
+	HELD_EARLIER_CHANGE,
+	HELD_NO_SENDER,
+	HELD_STORE_NOT_LIVE,
+	HELD_STORE_OFF,
+	MANAGER_ROLES,
+	NEEDS_ATTENTION,
+	NOT_CONFIRMED,
+	REPLACEABLE_STATUSES,
+	REPLACED,
+	SENDING,
+	SENT,
+	UNFINISHED_STATUSES,
+	WAITING,
+	WILL_RETRY,
+	WITHDRAWN_STATUSES,
+	senders,
+)
+
+OPERATION_PATTERN = re.compile(r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$")
+INSTANCE = "PIM External Instance"
+SYSTEM = "PIM External System"
+
+
+def enqueue_change(
+	*,
+	external_instance,
+	operation,
+	business_key,
+	payload,
+	title=None,
+	revision=0,
+	replaces_older=True,
+	idempotency_key=None,
+	subject_doctype=None,
+	subject_name=None,
+	correlation_id=None,
+	max_attempts=None,
+):
+	"""List one change for one store. Returns ``{"name", "status", "created"}``.
+
+	- ``operation``: the kind of change, dotted and lower-case, such as ``catalogue.product.save``.
+	- ``business_key``: the one thing at the store the change is about. Changes with the same
+	  store, operation and business key go out in order.
+	- ``payload``: what to send, as a dict. It may not carry a credential.
+	- ``revision``: a higher number is newer. Leave at 0 when the caller has none; the later
+	  request then counts as the newer.
+	- ``replaces_older``: true for a change that says how the thing should now be (a product's
+	  content, a stock figure). False for a change that must each arrive (a status message).
+	"""
+	operation = (operation or "").strip()
+	business_key = (business_key or "").strip()
+	if not frappe.db.exists(INSTANCE, external_instance):
+		frappe.throw(_("Store {0} does not exist.").format(external_instance), frappe.DoesNotExistError)
+	if not OPERATION_PATTERN.match(operation) or len(operation) > 80:
+		frappe.throw(
+			_(
+				"The kind of change is not written as the send list expects: lower-case words joined by dots, "
+				"such as catalogue.product.save."
+			),
+			frappe.ValidationError,
+		)
+	if not business_key or len(business_key) > 140:
+		frappe.throw(_("The send list needs to know what the change is about."), frappe.ValidationError)
+	if not isinstance(payload, dict):
+		frappe.throw(_("The content of a change has to be a set of named values."), frappe.ValidationError)
+	assert_no_secrets(payload)
+	revision = cint(revision)
+	if revision < 0:
+		frappe.throw(_("A revision cannot be below zero."), frappe.ValidationError)
+
+	text = canonical_json(payload)
+	digest = payload_hash(text)
+	key = idempotency_key or _default_key(external_instance, operation, business_key, revision, digest)
+	existing = _by_key(key)
+	if existing:
+		return {"name": existing.name, "status": existing.status, "created": False}
+
+	scope = {"external_instance": external_instance, "operation": operation, "business_key": business_key}
+	replaces_older = 1 if replaces_older else 0
+	status, note = WAITING, None
+	if replaces_older:
+		newer = _newest_standing_revision(scope)
+		if newer is not None and newer > revision:
+			status = REPLACED
+			note = _("A newer change to the same thing (revision {0}) was already on the list.").format(newer)
+
+	doc = frappe.get_doc(
+		{
+			"doctype": CHANGE,
+			"title": (title or business_key)[:140],
+			"status": status,
+			"external_instance": external_instance,
+			"operation": operation,
+			"business_key": business_key,
+			"revision": revision,
+			"replaces_older": replaces_older,
+			"subject_doctype": subject_doctype,
+			"subject_name": subject_name,
+			"max_attempts": cint(max_attempts) or DEFAULT_MAX_ATTEMPTS,
+			"idempotency_key": key,
+			"payload_hash": digest,
+			"payload": text,
+			"correlation_id": correlation_id or uuid.uuid4().hex,
+			"decision_note": note,
+		}
+	)
+	doc.flags.from_send_list = True
+	try:
+		doc.insert(ignore_permissions=True)
+	except (frappe.DuplicateEntryError, frappe.UniqueValidationError):
+		# Two requests for the same change at the same moment: the other one listed it.
+		existing = _by_key(key)
+		if existing:
+			return {"name": existing.name, "status": existing.status, "created": False}
+		raise
+
+	if status == WAITING:
+		if replaces_older:
+			_replace_older(doc.name, scope, revision)
+		held = held_reason(doc.name)
+		if held:
+			frappe.db.set_value(CHANGE, doc.name, "held_for", held, update_modified=False)
+	return {"name": doc.name, "status": status, "created": True}
+
+
+def held_reason(name):
+	"""Why this change may not go out now, in the words of the Held Because box, or None."""
+	change = frappe.db.get_value(
+		CHANGE, name, ["external_instance", "operation", "business_key", "creation"], as_dict=True
+	)
+	if not change:
+		return None
+	held = store_held_reason(change.external_instance)
+	if held:
+		return held
+	if _earlier_unfinished(name, change):
+		return HELD_EARLIER_CHANGE
+	return None
+
+
+def store_held_reason(external_instance):
+	"""Why nothing may go to this store now, or None. The same for every change of the store."""
+	instance = frappe.db.get_value(
+		INSTANCE, external_instance, ["enabled", "outbound_mode", "external_system"], as_dict=True
+	)
+	if not instance or not cint(instance.enabled):
+		return HELD_STORE_OFF
+	if not cint(frappe.db.get_value(SYSTEM, instance.external_system, "enabled")):
+		return HELD_STORE_OFF
+	if instance.outbound_mode != "Live":
+		return HELD_STORE_NOT_LIVE
+	if system_code_of(external_instance) not in senders.registered_senders():
+		return HELD_NO_SENDER
+	return None
+
+
+def system_code_of(external_instance):
+	"""The kind of store an instance is: the System Code of its PIM External System."""
+	system = frappe.db.get_value(INSTANCE, external_instance, "external_system")
+	return frappe.db.get_value(SYSTEM, system, "system_code") if system else None
+
+
+# What a PIM Manager may do
+# -------------------------
+
+
+@frappe.whitelist(methods=["POST"])
+def try_again(name, note=None):
+	"""Give a change that stopped another round of attempts, starting now."""
+	change = _for_decision(name, (NEEDS_ATTENTION, WILL_RETRY))
+	_decide(
+		name,
+		note,
+		status=WAITING,
+		next_attempt_after=None,
+		max_attempts=cint(change.attempts) + DEFAULT_MAX_ATTEMPTS,
+	)
+	_refresh_held(name)
+	return WAITING
+
+
+@frappe.whitelist(methods=["POST"])
+def cancel_change(name, note=None):
+	"""Stop a change that has not gone out. It stays on the list as Cancelled."""
+	_for_decision(name, (WAITING, WILL_RETRY, NEEDS_ATTENTION))
+	_decide(name, note, status=CANCELLED, next_attempt_after=None, held_for="")
+	return CANCELLED
+
+
+@frappe.whitelist(methods=["POST"])
+def confirm_arrival(name, arrived, note=None, external_reference=None):
+	"""Settle a change nobody is sure about, after a person has looked at the store.
+
+	``arrived`` true: the store has it, so it is Sent. False: the store does not have it, so it
+	waits to be sent again.
+	"""
+	change = _for_decision(name, (NOT_CONFIRMED,))
+	if cint(arrived):
+		_decide(
+			name,
+			note,
+			status=SENT,
+			sent_on=now_datetime(),
+			external_reference=(external_reference or change.external_reference or "")[:140] or None,
+			held_for="",
+		)
+		return SENT
+	_decide(
+		name,
+		note,
+		status=WAITING,
+		next_attempt_after=None,
+		max_attempts=cint(change.attempts) + DEFAULT_MAX_ATTEMPTS,
+	)
+	_refresh_held(name)
+	return WAITING
+
+
+# Inside
+# ------
+
+
+def _default_key(external_instance, operation, business_key, revision, digest):
+	raw = "|".join((external_instance, operation, business_key, str(revision), digest))
+	return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _by_key(key):
+	return frappe.db.get_value(CHANGE, {"idempotency_key": key}, ["name", "status"], as_dict=True)
+
+
+def _newest_standing_revision(scope):
+	"""The highest revision among changes to the same thing that were not withdrawn."""
+	rows = frappe.get_all(
+		CHANGE,
+		filters={**scope, "replaces_older": 1, "status": ("not in", WITHDRAWN_STATUSES)},
+		fields=["revision"],
+		order_by="revision desc",
+		limit=1,
+	)
+	return cint(rows[0].revision) if rows else None
+
+
+def _replace_older(name, scope, revision):
+	"""Older changes to the same thing that have not gone out give way to this one."""
+	older = frappe.get_all(
+		CHANGE,
+		filters={
+			**scope,
+			"replaces_older": 1,
+			"status": ("in", REPLACEABLE_STATUSES),
+			"revision": ("<=", revision),
+			"name": ("!=", name),
+		},
+		pluck="name",
+	)
+	for other in older:
+		frappe.db.set_value(
+			CHANGE,
+			other,
+			{
+				"status": REPLACED,
+				"held_for": "",
+				"next_attempt_after": None,
+				"decision_note": _("Replaced by a newer change to the same thing (reference {0}).").format(
+					name
+				),
+			},
+		)
+
+
+def _earlier_unfinished(name, change):
+	"""True when an earlier change to the same thing has not reached its end."""
+	return bool(
+		frappe.db.sql(
+			f"""
+			select 1
+			from `tab{CHANGE}`
+			where external_instance = %(external_instance)s
+				and operation = %(operation)s
+				and business_key = %(business_key)s
+				and name != %(name)s
+				and status in %(unfinished)s
+				and (creation < %(creation)s or (creation = %(creation)s and name < %(name)s))
+			limit 1
+			""",
+			{
+				"external_instance": change.external_instance,
+				"operation": change.operation,
+				"business_key": change.business_key,
+				"name": name,
+				"creation": change.creation,
+				"unfinished": UNFINISHED_STATUSES,
+			},
+		)
+	)
+
+
+def _refresh_held(name):
+	frappe.db.set_value(CHANGE, name, "held_for", held_reason(name) or "", update_modified=False)
+
+
+def _for_decision(name, allowed_statuses):
+	"""The change, after checking the person may decide and the change is at a stage for it."""
+	user = frappe.session.user
+	if user != "Administrator" and not (MANAGER_ROLES & set(frappe.get_roles(user))):
+		frappe.throw(
+			_("Your login may not decide about an outgoing change. Ask a PIM Manager."),
+			frappe.PermissionError,
+		)
+	if not frappe.db.exists(CHANGE, name):
+		frappe.throw(_("This outgoing change does not exist. Load the list again."), frappe.DoesNotExistError)
+	if not frappe.has_permission(CHANGE, "read", doc=name):
+		frappe.throw(
+			_("Your login may not open this outgoing change. Ask a PIM Manager."), frappe.PermissionError
+		)
+	change = frappe.db.get_value(
+		CHANGE, name, ["name", "status", "attempts", "external_reference"], as_dict=True, for_update=True
+	)
+	if change.status == SENDING:
+		frappe.throw(
+			_("This change is being sent at this moment. Load the page again in a minute."),
+			frappe.ValidationError,
+		)
+	if change.status not in allowed_statuses:
+		frappe.throw(
+			_("This change is {0}, so that step does not apply to it. Load the page again.").format(
+				_(change.status)
+			),
+			frappe.ValidationError,
+		)
+	return change
+
+
+def _decide(name, note, **values):
+	values.update(
+		{
+			"decided_by": frappe.session.user,
+			"decided_on": now_datetime(),
+			"decision_note": " ".join(str(note or "").split())[:500] or None,
+			"claim_token": None,
+		}
+	)
+	frappe.db.set_value(CHANGE, name, values)

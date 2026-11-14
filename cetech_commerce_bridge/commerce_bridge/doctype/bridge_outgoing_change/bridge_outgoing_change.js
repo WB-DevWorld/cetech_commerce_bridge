@@ -1,0 +1,198 @@
+// Copyright (c) 2026, CETECH Ghana
+// License: MIT. See license.txt
+
+// The page of one outgoing change: a line that says where it stands and what, if anything,
+// a PIM Manager has to do, and the buttons for that. `describe` decides both and touches no
+// screen, so it can be tested without a browser.
+(function (root, factory) {
+	const api = factory();
+	if (typeof module === "object" && module.exports) {
+		module.exports = api;
+	}
+	root.cetechBridgeOutgoingChange = api;
+	if (root.frappe && root.frappe.ui && root.frappe.ui.form) {
+		root.frappe.ui.form.on("Bridge Outgoing Change", {
+			refresh(frm) {
+				api.mount(frm);
+			},
+		});
+	}
+})(typeof globalThis !== "undefined" ? globalThis : this, function () {
+	const METHODS = {
+		try_again: "cetech_commerce_bridge.sending.outbox.try_again",
+		cancel: "cetech_commerce_bridge.sending.outbox.cancel_change",
+		confirm: "cetech_commerce_bridge.sending.outbox.confirm_arrival",
+	};
+
+	const HELD = {
+		"No Sender Installed":
+			"Nothing is sent to this kind of store yet: the part of the store app that does the sending is not installed. This change waits here until it is. Nothing is needed from you.",
+		"Store Switched Off":
+			"This store, or the system it belongs to, is switched off. The change waits until a PIM Manager ticks Enabled on the store's External Instance and on its External System.",
+		"Store Not Live":
+			"Sending to this store is not switched on. The change waits until a PIM Manager sets Outbound Mode to Live on the store's External Instance.",
+		"An Earlier Change Is Not Finished":
+			"An earlier change to the same thing has not finished, and this one goes out after it. Find the earlier one in the list: it may be waiting for a decision.",
+	};
+
+	const TEXT = {
+		Waiting: "This change is waiting its turn. It goes out within a few minutes.",
+		Sending: "This change is being sent at this moment. Load the page again in a minute.",
+		Sent: "This change reached the store. Nothing more is needed.",
+		"Will Retry":
+			"The last attempt failed. The next one is made after the time under Next Attempt After. To try sooner, use Try again now.",
+		"Needs Attention":
+			"This change has stopped: it failed as often as it is allowed to, or the store refused it. Read Last Error. When the cause is put right, use Try again now. If the change is no longer wanted, use Cancel this change.",
+		"Not Confirmed":
+			"This change was sent, but the store's answer did not come back, so it is not known whether the store has it. Look at the store first. Then use It arrived, or It did not arrive, which sends it again.",
+		Replaced:
+			"A newer change to the same thing took the place of this one. It was not sent, and nothing is needed.",
+		Cancelled: "A PIM Manager cancelled this change. It was not sent.",
+	};
+
+	const COLOUR = {
+		Waiting: "blue",
+		Sending: "blue",
+		Sent: "green",
+		"Will Retry": "orange",
+		"Needs Attention": "red",
+		"Not Confirmed": "red",
+		Replaced: "gray",
+		Cancelled: "gray",
+	};
+
+	const BUTTONS = {
+		Waiting: ["cancel"],
+		"Will Retry": ["try_again", "cancel"],
+		"Needs Attention": ["try_again", "cancel"],
+		"Not Confirmed": ["arrived", "not_arrived"],
+	};
+
+	const LABEL = {
+		try_again: "Try again now",
+		cancel: "Cancel this change",
+		arrived: "It arrived",
+		not_arrived: "It did not arrive",
+	};
+
+	function describe(doc, canDecide) {
+		const status = (doc && doc.status) || "Waiting";
+		let text = TEXT[status] || "";
+		if (status === "Waiting" && doc && doc.held_for && HELD[doc.held_for]) {
+			text = HELD[doc.held_for];
+		}
+		return {
+			text: text,
+			colour: COLOUR[status] || "gray",
+			buttons: canDecide ? (BUTTONS[status] || []).slice() : [],
+		};
+	}
+
+	function canDecide(frappe) {
+		return (
+			frappe.session.user === "Administrator" ||
+			frappe.user.has_role("PIM Manager") ||
+			frappe.user.has_role("System Manager")
+		);
+	}
+
+	function mount(frm) {
+		const frappe = globalThis.frappe;
+		if (frm.is_new()) {
+			return;
+		}
+		const view = describe(frm.doc, canDecide(frappe));
+		if (view.text) {
+			frm.set_intro(translate(view.text), view.colour);
+		}
+		view.buttons.forEach(function (key) {
+			frm.add_custom_button(translate(LABEL[key]), function () {
+				ACTIONS[key](frm);
+			});
+		});
+	}
+
+	function run(frm, method, args) {
+		globalThis.frappe.call({
+			method: method,
+			args: Object.assign({ name: frm.doc.name }, args),
+			freeze: true,
+			callback() {
+				frm.reload_doc();
+			},
+		});
+	}
+
+	const NOTE_FIELD = {
+		fieldname: "note",
+		fieldtype: "Small Text",
+		label: "Note",
+		description: "A line for whoever reads this later: what you saw and why you decided so.",
+	};
+
+	const ACTIONS = {
+		try_again(frm) {
+			run(frm, METHODS.try_again, {});
+		},
+		cancel(frm) {
+			globalThis.frappe.prompt(
+				[Object.assign({}, NOTE_FIELD, { reqd: 1 })],
+				function (values) {
+					run(frm, METHODS.cancel, { note: values.note });
+				},
+				translate("Cancel this change"),
+				translate("Cancel this change")
+			);
+		},
+		arrived(frm) {
+			globalThis.frappe.prompt(
+				[
+					{
+						fieldname: "external_reference",
+						fieldtype: "Data",
+						label: "Store's Reference",
+						description:
+							"What the store calls the record, if you can see it there. Leave empty if you cannot.",
+					},
+					Object.assign({}, NOTE_FIELD, { reqd: 1 }),
+				],
+				function (values) {
+					run(frm, METHODS.confirm, {
+						arrived: 1,
+						note: values.note,
+						external_reference: values.external_reference,
+					});
+				},
+				translate("It arrived"),
+				translate("Mark as sent")
+			);
+		},
+		not_arrived(frm) {
+			globalThis.frappe.prompt(
+				[Object.assign({}, NOTE_FIELD, { reqd: 1 })],
+				function (values) {
+					run(frm, METHODS.confirm, { arrived: 0, note: values.note });
+				},
+				translate("It did not arrive"),
+				translate("Send it again")
+			);
+		},
+	};
+
+	function translate(text) {
+		if (typeof globalThis.__ === "function") {
+			return globalThis.__(text);
+		}
+		return text;
+	}
+
+	return {
+		METHODS: METHODS,
+		HELD: HELD,
+		TEXT: TEXT,
+		COLOUR: COLOUR,
+		LABEL: LABEL,
+		describe: describe,
+		mount: mount,
+	};
+});

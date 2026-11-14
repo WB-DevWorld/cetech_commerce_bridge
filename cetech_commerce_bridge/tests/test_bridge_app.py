@@ -17,6 +17,8 @@ OWNED = (
 	"PIM WooCommerce Profile Listing",
 	"PIM WooCommerce Plan Snapshot",
 	"PIM WooCommerce Plan Snapshot Source",
+	"Bridge Outgoing Change",
+	"Bridge Send Attempt",
 )
 
 
@@ -86,6 +88,9 @@ class TestBridgeApp(PIMTestCase):
 		for doctype in OWNED:
 			for field in frappe.get_meta(doctype).fields:
 				self.assertNotEqual(field.fieldtype, "Password", f"{doctype}.{field.fieldname}")
+		# The send list exists, and has nobody to hand a change to.
+		self.assertFalse(getattr(hooks, "commerce_bridge_senders", None))
+		self.assertEqual(frappe.get_hooks("commerce_bridge_senders") or {}, {})
 
 	def test_the_tile_is_shown_to_people_who_may_read_store_plans(self):
 		from cetech_pim.tests.factories import make_user
