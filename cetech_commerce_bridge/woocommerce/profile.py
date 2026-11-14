@@ -48,6 +48,26 @@ def validate_woocommerce_profile(doc):
 			frappe.ValidationError,
 		)
 	_reject_duplicate_profile(doc)
+	doc.profile_title = profile_title(doc.product_model, doc.sales_surface, doc.locale)
+
+
+def profile_title(product_model, sales_surface, locale):
+	"""What a profile is called on screen: the product and where it is sold.
+
+	The language is added only when it is not the catalogue's main one, which is when two
+	profiles of one product in one place can exist. A name that is missing falls back to the
+	record's code. Written when the profile is saved; a product renamed later shows its new
+	name here the next time its profile is saved.
+	"""
+	from cetech_pim.services.locales import primary_locale
+
+	product = frappe.db.get_value("PIM Product Model", product_model, "product_name") or product_model
+	surface = frappe.db.get_value("PIM Sales Surface", sales_surface, "surface_name") or sales_surface
+	title = _("{0} on {1}").format(product, surface)
+	if locale and locale != primary_locale():
+		language = frappe.db.get_value("Language", locale, "language_name") or locale
+		title = f"{title} ({language})"
+	return title[:140]
 
 
 def _assert_listing_matches(doc, listing_name):

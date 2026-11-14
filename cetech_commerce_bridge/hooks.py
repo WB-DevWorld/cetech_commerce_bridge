@@ -35,6 +35,11 @@ doctype_js = {
 # Installation
 # ------------
 
+# When a Manager changes the catalogue's main language, a new profile starts in it too.
+doc_events = {
+	"PIM Settings": {"on_update": "cetech_commerce_bridge.install.ensure_locale_default"},
+}
+
 after_install = "cetech_commerce_bridge.install.after_install"
 after_migrate = ["cetech_commerce_bridge.install.after_migrate"]
 

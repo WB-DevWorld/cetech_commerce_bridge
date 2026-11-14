@@ -1,7 +1,7 @@
 # Copyright (c) 2026, CETECH Ghana
 # License: MIT. See license.txt
 
-"""Install-time indexes for the record types this app owns.
+"""Install-time set-up for the record types this app owns: indexes, and the starting language.
 
 Roles and their rights come from CETECH PIM: this app adds no role. Nothing here opens a
 connection or writes a PIM, ERPNext or store record.
@@ -35,6 +35,51 @@ def after_migrate():
 
 def ensure_bridge_setup():
 	ensure_indexes()
+	ensure_locale_default()
+
+
+LOCALE_FIELDS = (("PIM WooCommerce Publication Profile", "locale"),)
+
+
+def ensure_locale_default(doc=None, method=None):
+	"""A new profile starts in the catalogue's main language.
+
+	Frappe fills an empty Link to Language on a new form with the language of the person's
+	own screen (`en`), which is not the catalogue's (`en-GH`). A profile left that way matches
+	none of the product's listings. CETECH PIM keeps a default on its own language boxes for
+	the same reason (`cetech_pim.services.locales.ensure_locale_defaults`); this does the same
+	for the box this app owns, with the same Primary Locale from PIM Settings. A language the
+	person chooses is kept.
+
+	Safe to run again. Called at install, at migrate, and when PIM Settings is saved.
+	"""
+	from cetech_pim.services.locales import primary_locale
+
+	if not frappe.db.exists("DocType", "PIM Settings"):
+		return
+	primary = primary_locale()
+	for doctype, fieldname in LOCALE_FIELDS:
+		if not frappe.db.exists("DocType", doctype):
+			continue
+		current = frappe.db.get_value(
+			"Property Setter",
+			{"doc_type": doctype, "field_name": fieldname, "property": "default"},
+			"value",
+		)
+		if current == primary:
+			continue
+		frappe.make_property_setter(
+			{
+				"doctype": doctype,
+				"doctype_or_field": "DocField",
+				"fieldname": fieldname,
+				"property": "default",
+				"value": primary,
+				"property_type": "Text",
+			},
+			validate_fields_for_doctype=False,
+		)
+		frappe.clear_cache(doctype=doctype)
 
 
 def ensure_indexes():

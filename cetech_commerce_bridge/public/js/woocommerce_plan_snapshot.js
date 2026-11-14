@@ -97,6 +97,16 @@
 			addButton(label, group, handler) {
 				frm.add_custom_button(translate(label), handler, translate(group));
 			},
+			// The name Frappe already loaded with this form for a linked record, if it loaded
+			// one. It is only what the person may see: Frappe sends no name for a record the
+			// person cannot read. Asks the server nothing.
+			linkTitle(doctype, name) {
+				const utils = frappe && frappe.utils;
+				if (!utils || typeof utils.get_link_title !== "function") {
+					return "";
+				}
+				return utils.get_link_title(doctype, name) || "";
+			},
 		};
 	}
 
@@ -111,7 +121,7 @@
 		const documentRef = services.document;
 		const parsedPlan = parseStoredObject(doc.provider_plan);
 		const parsedManifest = parseStoredObject(doc.material_manifest);
-		const facts = recordedFacts(doc, parsedPlan, parsedManifest);
+		const facts = recordedFacts(doc, parsedPlan, parsedManifest, services.linkTitle);
 		const element = renderSection(documentRef, facts);
 		const statusNode = element.querySelector('[data-plan-review="status"]');
 		const reasonNode = element.querySelector('[data-plan-review="reasons"]');
@@ -233,7 +243,7 @@
 		return view;
 	}
 
-	function recordedFacts(doc, parsedPlan, parsedManifest) {
+	function recordedFacts(doc, parsedPlan, parsedManifest, linkTitle) {
 		const plan = parsedPlan.ok ? parsedPlan.value : null;
 		const manifest = parsedManifest.ok ? parsedManifest.value : null;
 		const profile = manifest && isPlainObject(manifest.profile) ? manifest.profile : null;
@@ -244,17 +254,30 @@
 		return {
 			profileName: safeDocname(doc.woocommerce_profile),
 			rows: [
-				fact("Profile", recordedText(doc.woocommerce_profile)),
-				fact("Product", recordedText(doc.product_model)),
-				fact("Locale", recordedText(doc.locale)),
-				fact("Instance", recordedText(doc.external_instance || (instance && instance.name))),
+				fact("Profile", named(linkTitle, PROFILE_DOCTYPE, recordedText(doc.woocommerce_profile))),
+				fact("Product", named(linkTitle, "PIM Product Model", recordedText(doc.product_model))),
+				fact("Locale", named(linkTitle, "Language", recordedText(doc.locale))),
+				fact(
+					"Instance",
+					named(
+						linkTitle,
+						"PIM External Instance",
+						recordedText(doc.external_instance || (instance && instance.name))
+					)
+				),
 				fact(
 					"Environment",
 					recordedText((instance && instance.environment) || (planTarget && planTarget.environment))
 				),
-				fact("Surface", recordedText(doc.sales_surface || (surface && surface.name))),
+				fact(
+					"Surface",
+					named(linkTitle, "PIM Sales Surface", recordedText(doc.sales_surface || (surface && surface.name)))
+				),
 				fact("Topology", recordedText(doc.topology)),
-				fact("Participating listings", recordedList(profile && profile.participating_listings)),
+				fact(
+					"Participating listings",
+					namedList(linkTitle, "PIM Listing", recordedList(profile && profile.participating_listings))
+				),
 				fact("Variation count", recordedCount(plan && plan.variations)),
 				...variationRows(plan),
 				fact("Captured by", recordedText(doc.captured_by)),
@@ -370,6 +393,29 @@
 
 	function fact(label, value) {
 		return { label: label, value: value };
+	}
+
+	// A record's name first, with its code after it, where the form already holds the name.
+	// The code is what was recorded and always stays on the line.
+	function named(linkTitle, doctype, code) {
+		if (typeof linkTitle !== "function" || code === "Not recorded" || code === "Unavailable") {
+			return code;
+		}
+		let title = "";
+		try {
+			title = linkTitle(doctype, code);
+		} catch (error) {
+			title = "";
+		}
+		title = typeof title === "string" ? title.trim() : "";
+		return title && title !== code ? title + " (" + code + ")" : code;
+	}
+
+	function namedList(linkTitle, doctype, codes) {
+		if (!Array.isArray(codes)) {
+			return codes;
+		}
+		return codes.map(function (code) { return named(linkTitle, doctype, code); });
 	}
 
 	function recordedText(value) {
