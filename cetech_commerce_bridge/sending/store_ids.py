@@ -90,13 +90,18 @@ def keep_reference(name):
 				external_entity_type=change.store_entity_type,
 				locale=change.locale or None,
 			)
-		except Exception as exc:
+		except Exception:
 			# Someone else wrote a reference at the same moment, or this login may not write one.
 			frappe.db.rollback(save_point=SAVEPOINT)
 			frappe.clear_last_message()
-			problem = _disagreement(change, reference) or _(
-				"The store's reference {0} could not be kept: {1}"
-			).format(reference, " ".join(str(exc).split())[:200])
+			problem = _disagreement(change, reference)
+			if not problem:
+				# The cause goes to the Error Log for whoever looks after the site, not on screen.
+				frappe.log_error(title="Bridge: a store's reference was not kept")
+				problem = _(
+					"The store's reference {0} could not be kept in the PIM. Enter it there by hand, as an "
+					"External Entity Mapping for this record and this store."
+				).format(reference)
 	frappe.db.set_value(
 		CHANGE,
 		name,

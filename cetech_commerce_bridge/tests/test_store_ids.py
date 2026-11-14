@@ -7,6 +7,8 @@ The PIM's own table holds it (PIM External Entity Mapping). This app keeps no se
 No store is reached; a stand-in answers.
 """
 
+from unittest.mock import patch
+
 import frappe
 from cetech_pim.tests.base import validation_errors
 from cetech_pim.tests.factories import ensure_language, make_category, make_instance, make_mapping, make_user
@@ -197,6 +199,23 @@ class TestKeepingTheStoresReference(StoreIdCase):
 		self.assertEqual(self.value(name, "reference_recorded"), 0)
 		self.assertIsNone(known_reference(frappe.get_doc(CHANGE, name)))
 		self.assertEqual(frappe.db.count(MAPPING, {"external_instance": self.store.name}), 0)
+
+	def test_a_reference_that_cannot_be_written_leaves_the_change_sent_and_says_so(self):
+		StandInSender.answers = [SendResult(OUTCOME_SENT, external_reference="417")]
+		name = self.list_for()
+		with patch(
+			"cetech_commerce_bridge.sending.store_ids.record_external_identity",
+			side_effect=frappe.PermissionError("not for this login"),
+		):
+			self.assertEqual(process_change(name, commit=False), "sent")
+		self.assertEqual(self.value(name, "status"), SENT)
+		self.assertEqual(self.mappings(), [])
+		self.assertEqual(self.value(name, "reference_recorded"), 0)
+		problem = self.value(name, "id_problem")
+		self.assertIn("417", problem)
+		self.assertIn("by hand", problem)
+		# What went wrong is for the Error Log, not for the screen.
+		self.assertNotIn("not for this login", problem)
 
 	def test_what_is_refused_at_the_door(self):
 		common = {
