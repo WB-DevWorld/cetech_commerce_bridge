@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.3.0 — 2026-11-17
+
+Built on the same cetech_pim 0.14.2 image as 0.2.0 (`pim-0.14.2-on-0557b4dd`). A site still on 0.1.2 can go straight to 0.3.0 with one `bench migrate`: it adds the send list of 0.2.0 and the overview together.
+
 **The overview.** The store app's tile now opens a home page, `Store App Overview`, in place of the list of store profiles. Upgrading: `bench migrate`. It adds one page, six counts and a menu, and changes no record.
 
 - Six counts: Changes Needing Attention, Changes Not Confirmed, Store Reference Problems, Changes Waiting to Go, Changes Sent Today, Store Profiles. Clicking a number opens exactly those records. A count is shown only to someone who may read what it counts: a PIM Manager sees all six, an Editor, Reviewer or Viewer sees Store Profiles.

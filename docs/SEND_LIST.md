@@ -66,7 +66,7 @@ PIM Manager and System Manager may read the list and the attempts, and use the b
 
 ## The overview
 
-The store app's tile opens the overview (`Store App Overview`, not released yet). It counts what needs a person; clicking a number opens exactly those changes.
+The store app's tile opens the overview (`Store App Overview`, from 0.3.0). It counts what needs a person; clicking a number opens exactly those changes.
 
 | Count | What it counts |
 | --- | --- |

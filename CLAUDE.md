@@ -35,6 +35,7 @@ Rules 10 (plain-English reports: done, next, left), 11 (small finished slices, `
 | 7 | Release 0.1.0, together with cetech_pim 0.14.0 | Done 13 Nov: `main` and tag `v0.1.0` on both remotes at `22d0725` |
 | 8 | The practice site | Done 13 Nov on Frank's Deploy and word, twice: 0.1.0 at 17:59 UTC, and 0.1.1 next to cetech_pim 0.14.1 at 19:13 UTC |
 | 9 | The send list (job 12 below, outgoing half) and the store's reference for a PIM record (job 2 below) | Done, released in 0.2.0 on 14 Nov on Frank's "Yes, release 0.2.0". No sender exists; nothing is sent |
+| 10 | The overview: the page the tile opens, six counts, a menu in words (job 14 below, started) | Done, released in 0.3.0 on 17 Nov on Frank's "Yes, release 0.3.0" |
 
 Open with Frank: whether the "Pack size" choice stays on a store plan (D22). The move changed nothing about it.
 
@@ -57,7 +58,7 @@ Frank, 14 Nov: "my concern is the commerce bridge... there is more work to be do
 | 11 | Messages from the store | Received, checked as genuine, repeats dropped | Not built |
 | 12 | The engine underneath | A lasting list of what goes out and what came in, every attempt logged, retries, a stop for a person, order kept | **Outgoing half released in 0.2.0 (14 Nov).** Incoming half not built |
 | 13 | Reconciliation | Regular comparison of both sides, a list of differences with an owner | Not built |
-| 14 | Monitoring | One screen of history, errors and alerts | **Overview built on `feat/0.3-overview` (17 Nov)**: six counts of what needs a person, each opening its list. No alerts yet: nobody is told when a count goes up |
+| 14 | Monitoring | One screen of history, errors and alerts | **Overview released in 0.3.0 (17 Nov)**: six counts of what needs a person, each opening its list. No alerts yet: nobody is told when a count goes up |
 | 15 | Markets | Ghana, Nigeria, Togo, Benin, Côte d'Ivoire; a market is not a store or a currency | Not built. Recommended in the documents, not adopted by Frank |
 
 Settled by Frank in the documents: two apps; this app does the sending, order import, availability, id records and reconciliation; three flows (catalogue out, stock and prices out, orders and payments in); several stores from the beginning; ERPNext is the authority for stock. Recommended only: the market model, Medusa and Shopify, the detailed lists of record types.
