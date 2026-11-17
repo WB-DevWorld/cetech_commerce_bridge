@@ -93,6 +93,38 @@ check(
 	dict(job) if job else "missing",
 )
 
+# From 0.3.0: the overview the app's tile opens, its counts and its menu.
+if frappe.db.exists("Workspace", "Store App Overview"):
+	import cetech_commerce_bridge.hooks as hooks
+
+	cards = frappe.get_all("Number Card", filters={"module": "Commerce Bridge"}, pluck="name")
+	check(
+		"the store app's tile opens the overview",
+		hooks.app_home == "/desk/store-app-overview",
+		hooks.app_home,
+	)
+	check("the overview's six counts are there", len(cards) == 6, sorted(cards))
+	broken = []
+	for card in cards:
+		doc = frappe.get_doc("Number Card", card)
+		try:
+			from frappe.desk.doctype.number_card.number_card import get_result
+
+			get_result(doc, doc.filters_json)
+		except Exception as exc:
+			broken.append(f"{card}: {type(exc).__name__}")
+	check("every count can be counted", not broken, broken or "")
+	labels = frappe.get_all(
+		"Sidebar Item", filters={"parent": "Commerce Bridge", "type": "Link"}, pluck="label", order_by="idx"
+	)
+	check(
+		"the menu names things in words",
+		labels == ["Overview", "Outgoing Changes", "Send Attempts", "Store Profiles", "Captured Plans"],
+		labels,
+	)
+else:
+	print("note: no overview on this site; it comes with store app 0.3.0")
+
 by_status = dict(frappe.db.sql(f"select status, count(*) from `tab{CHANGE}` group by status"))
 print(f"note: changes on the list: {by_status or 'none'}; attempts recorded: {frappe.db.count(ATTEMPT)}")
 unexplained = frappe.db.count(CHANGE, {"status": "Waiting", "held_for": ("in", ("", None))})
