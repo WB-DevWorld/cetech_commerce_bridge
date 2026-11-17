@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**The overview.** The store app's tile now opens a home page, `Store App Overview`, in place of the list of store profiles. Upgrading: `bench migrate`. It adds one page, six counts and a menu, and changes no record.
+
+- Six counts: Changes Needing Attention, Changes Not Confirmed, Store Reference Problems, Changes Waiting to Go, Changes Sent Today, Store Profiles. Clicking a number opens exactly those records. A count is shown only to someone who may read what it counts: a PIM Manager sees all six, an Editor, Reviewer or Viewer sees Store Profiles.
+- A menu that names things in words: Store App (Overview); Sending (Outgoing Changes, Send Attempts); Store plans (Store Profiles, Captured Plans). It replaces Frappe's computed menu, which showed the long record type names (finding 6 of the live walk of 13 November).
+- Not changed: the record types' own names, which still show as page titles and on the Add button ("Add PIM WooCommerce Publication Profile"). Renaming them is a separate step.
+
 ## 0.2.0 — 2026-11-14
 
 The first part of the foundation for sending. Built on the same cetech_pim 0.14.2 image as 0.1.2 (`pim-0.14.2-on-0557b4dd`).

@@ -32,6 +32,7 @@ ERPNext stays the authority for Items, stock, prices and accounts. Neither app w
 | Sealed plan for review | `woocommerce/plan_snapshots.py` | Captures one plan with the inputs that produced it, and says later whether it is still current |
 | Profile rules | `woocommerce/profile.py` | One product on one sales surface in one language: Simple or Variable, and which listings take part |
 | Send list | `cetech_commerce_bridge/sending/` | Keeps every change meant for a store until the store has confirmed it: order, retries, a stop for a person. Has no sender, so it sends nothing. `docs/SEND_LIST.md` |
+| Overview and menu | `commerce_bridge/workspace/`, `number_card/`, `sidebar/` | The home page the tile opens: six counts of what needs a person, and a menu in words. Not released yet |
 | Record types | `commerce_bridge/doctype/` | `PIM WooCommerce Publication Profile`, `PIM WooCommerce Profile Listing`, `PIM WooCommerce Plan Snapshot`, `PIM WooCommerce Plan Snapshot Source`, `Bridge Outgoing Change`, `Bridge Send Attempt` |
 | Screens | `public/js/` | The Capture button on a profile and the review screen of a captured plan |
 

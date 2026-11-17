@@ -64,6 +64,21 @@ Not kept here yet: the store's references for orders, customers, payments and de
 
 PIM Manager and System Manager may read the list and the attempts, and use the buttons. Nobody may create, change or delete a line by hand. PIM Editor, Reviewer and Viewer do not see the list.
 
+## The overview
+
+The store app's tile opens the overview (`Store App Overview`, not released yet). It counts what needs a person; clicking a number opens exactly those changes.
+
+| Count | What it counts |
+| --- | --- |
+| Changes Needing Attention | Changes that stopped: refused by the store, or failed as often as allowed |
+| Changes Not Confirmed | Changes sent whose answer did not come back; someone has to look at the store |
+| Store Reference Problems | Changes that reached the store but whose reference there does not agree with the PIM's |
+| Changes Waiting to Go | Changes Waiting or Will Retry |
+| Changes Sent Today | Changes that reached the store today |
+| Store Profiles | Store plan profiles; the one count every catalogue role sees |
+
+A count is shown only to someone who may read what it counts, so an Editor sees Store Profiles alone. The menu names things in words: Store App (Overview); Sending (Outgoing Changes, Send Attempts); Store plans (Store Profiles, Captured Plans).
+
 ## For whoever builds on it
 
 Code: `cetech_commerce_bridge/sending/`.
@@ -106,6 +121,7 @@ The worker (`sending/worker.py`, `process_due`) runs from the scheduler every fe
 
 - A sender for any store, and anything that puts a change on the list.
 - The other direction: messages that come in from a store.
-- The regular comparison of both sides, and one screen of everything that needs attention.
+- The regular comparison of both sides.
+- Alerts: nobody is told when a count goes up; a PIM Manager has to look.
 - Telling the PIM what became of a product's change (its Sync Log).
 - Sending a change at once when it is listed; today it waits for the next round.
