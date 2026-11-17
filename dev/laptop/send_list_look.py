@@ -8,9 +8,10 @@ stand-in answers in place of a store. Run inside a container that has this app, 
     SEND_LIST_SITE=sendlist.localhost ../env/bin/python ../apps/cetech_commerce_bridge/dev/laptop/send_list_look.py login
     SEND_LIST_SITE=sendlist.localhost ../env/bin/python ../apps/cetech_commerce_bridge/dev/laptop/send_list_look.py remove
 
-`seed` makes two example stores, two example categories, a PIM Manager login without a
-password, and the changes.
-`login` prints the path of a link that signs that login in once, good for ten minutes.
+`seed` makes two example stores, two example categories, a PIM Manager and a PIM Editor login
+without a password, and the changes.
+`login` prints the path of a link that signs the Manager login in once, good for ten minutes;
+`login editor` does the same for a PIM Editor login, for a look at what an Editor is shown.
 `remove` deletes the changes, the stores and the categories, and disables the login.
 """
 
@@ -26,6 +27,7 @@ SYSTEM = "look_shop_system"
 LIVE_STORE = "look_shop"
 QUIET_STORE = "look_shop_not_live"
 LOGIN = "look.manager@sendlist.test"
+EDITOR = "look.editor@sendlist.test"
 CATEGORIES = (("look_hand_tools", "Example: Hand Tools"), ("look_power_tools", "Example: Power Tools"))
 
 
@@ -147,10 +149,14 @@ def seed():
 		print(f"{row.status:16} {row.held_for or '':34} {row.title}")
 
 
-def login():
+def login(who="manager"):
 	from frappe.www.login import _generate_temporary_login_link
 
-	link = _generate_temporary_login_link(LOGIN, 10)
+	email = EDITOR if who == "editor" else LOGIN
+	if frappe.db.exists("User", email):
+		_enable(email)
+		frappe.db.commit()
+	link = _generate_temporary_login_link(email, 10)
 	print(link[link.index("/api/method") :])
 
 
@@ -170,10 +176,11 @@ def remove():
 	for code, _title in CATEGORIES:
 		frappe.db.delete("PIM Category", {"name": code})
 	frappe.db.delete("PIM External System", {"name": SYSTEM})
-	if frappe.db.exists("User", LOGIN):
-		frappe.db.set_value("User", LOGIN, "enabled", 0)
+	for email in (LOGIN, EDITOR):
+		if frappe.db.exists("User", email):
+			frappe.db.set_value("User", email, "enabled", 0)
 	frappe.db.commit()
-	print(f"removed {len(names)} changes, the two example stores, and disabled {LOGIN}")
+	print(f"removed {len(names)} changes, the two example stores, and disabled the look logins")
 
 
 def _stores():
@@ -222,21 +229,29 @@ def _categories():
 		frappe.get_doc({"doctype": "PIM External Entity Mapping", **held, "external_id": "55"}).insert()
 
 
+def _enable(email):
+	"""Switch a look login on again. The site remembers a login as switched off until its
+	remembered copy is cleared; without this the sign-in link answers with an error page."""
+	frappe.db.set_value("User", email, "enabled", 1)
+	frappe.clear_cache(user=email)
+
+
 def _login():
-	if frappe.db.exists("User", LOGIN):
-		frappe.db.set_value("User", LOGIN, "enabled", 1)
-		return
-	frappe.get_doc(
-		{
-			"doctype": "User",
-			"email": LOGIN,
-			"first_name": "Look",
-			"last_name": "Manager",
-			"send_welcome_email": 0,
-			"user_type": "System User",
-			"roles": [{"doctype": "Has Role", "role": "PIM Manager"}],
-		}
-	).insert(ignore_permissions=True)
+	for email, last_name, role in ((LOGIN, "Manager", "PIM Manager"), (EDITOR, "Editor", "PIM Editor")):
+		if frappe.db.exists("User", email):
+			_enable(email)
+			continue
+		frappe.get_doc(
+			{
+				"doctype": "User",
+				"email": email,
+				"first_name": "Look",
+				"last_name": last_name,
+				"send_welcome_email": 0,
+				"user_type": "System User",
+				"roles": [{"doctype": "Has Role", "role": role}],
+			}
+		).insert(ignore_permissions=True)
 
 
 if __name__ == "__main__":
@@ -249,6 +264,9 @@ if __name__ == "__main__":
 	frappe.connect()
 	frappe.set_user("Administrator")
 	try:
-		{"seed": seed, "login": login, "remove": remove}[command]()
+		if command == "login":
+			login(sys.argv[2] if len(sys.argv) > 2 else "manager")
+		else:
+			{"seed": seed, "remove": remove}[command]()
 	finally:
 		frappe.destroy()

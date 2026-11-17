@@ -1,0 +1,128 @@
+{
+ "app": "cetech_commerce_bridge",
+ "charts": [],
+ "content": "[{\"id\": \"card_changes_needing_attention\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Changes Needing Attention\", \"col\": 4}}, {\"id\": \"card_changes_not_confirmed\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Changes Not Confirmed\", \"col\": 4}}, {\"id\": \"card_store_reference_problems\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Store Reference Problems\", \"col\": 4}}, {\"id\": \"card_changes_waiting_to_go\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Changes Waiting to Go\", \"col\": 4}}, {\"id\": \"card_changes_sent_today\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Changes Sent Today\", \"col\": 4}}, {\"id\": \"card_store_profiles\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Store Profiles\", \"col\": 4}}, {\"id\": \"section_sending\", \"type\": \"card\", \"data\": {\"card_name\": \"Sending\", \"col\": 6}}, {\"id\": \"section_store_plans\", \"type\": \"card\", \"data\": {\"card_name\": \"Store plans\", \"col\": 6}}]",
+ "creation": "2026-11-17 00:00:00",
+ "docstatus": 0,
+ "doctype": "Workspace",
+ "for_user": "",
+ "hide_custom": 0,
+ "icon": "shopping-bag",
+ "idx": 0,
+ "is_hidden": 0,
+ "label": "Store App Overview",
+ "links": [
+  {
+   "description": "Every change meant for a store, and every attempt to send one. For a PIM Manager.",
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Sending",
+   "link_count": 2,
+   "onboard": 0,
+   "type": "Card Break"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Outgoing Changes",
+   "link_count": 0,
+   "link_to": "Bridge Outgoing Change",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Send Attempts",
+   "link_count": 0,
+   "link_to": "Bridge Send Attempt",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "description": "What a store would be given for a product's approved listings. Nothing is sent from here.",
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Store plans",
+   "link_count": 2,
+   "onboard": 0,
+   "type": "Card Break"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Store Profiles",
+   "link_count": 0,
+   "link_to": "PIM WooCommerce Publication Profile",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Captured Plans",
+   "link_count": 0,
+   "link_to": "PIM WooCommerce Plan Snapshot",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  }
+ ],
+ "modified": "2026-11-17 00:00:00",
+ "modified_by": "Administrator",
+ "module": "Commerce Bridge",
+ "name": "Store App Overview",
+ "number_cards": [
+  {
+   "label": "Changes Needing Attention",
+   "number_card_name": "Changes Needing Attention"
+  },
+  {
+   "label": "Changes Not Confirmed",
+   "number_card_name": "Changes Not Confirmed"
+  },
+  {
+   "label": "Store Reference Problems",
+   "number_card_name": "Store Reference Problems"
+  },
+  {
+   "label": "Changes Waiting to Go",
+   "number_card_name": "Changes Waiting to Go"
+  },
+  {
+   "label": "Changes Sent Today",
+   "number_card_name": "Changes Sent Today"
+  },
+  {
+   "label": "Store Profiles",
+   "number_card_name": "Store Profiles"
+  }
+ ],
+ "owner": "Administrator",
+ "parent_page": "",
+ "public": 1,
+ "roles": [
+  {
+   "role": "PIM Viewer"
+  },
+  {
+   "role": "PIM Editor"
+  },
+  {
+   "role": "PIM Reviewer"
+  },
+  {
+   "role": "PIM Manager"
+  },
+  {
+   "role": "System Manager"
+  }
+ ],
+ "sequence_id": 26.0,
+ "standard": 1,
+ "title": "Store App Overview",
+ "type": "Workspace"
+}

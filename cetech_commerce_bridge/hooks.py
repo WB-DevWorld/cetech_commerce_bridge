@@ -12,9 +12,9 @@ app_license = "mit"
 # The PIM never imports this app.
 required_apps = ["cetech_pim"]
 
-# Apps screen. The route is the list of store plans' profiles, the first thing a Manager opens here.
+# Apps screen. The route is the overview: counts of what needs a person, and the way to the lists.
 app_logo_url = "/assets/cetech_commerce_bridge/images/cetech-commerce-bridge-logo.svg"
-app_home = "/desk/pim-woocommerce-publication-profile"
+app_home = "/desk/store-app-overview"
 
 add_to_apps_screen = [
 	{

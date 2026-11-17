@@ -203,11 +203,17 @@ class TestKeepingTheStoresReference(StoreIdCase):
 	def test_a_reference_that_cannot_be_written_leaves_the_change_sent_and_says_so(self):
 		StandInSender.answers = [SendResult(OUTCOME_SENT, external_reference="417")]
 		name = self.list_for()
-		with patch(
-			"cetech_commerce_bridge.sending.store_ids.record_external_identity",
-			side_effect=frappe.PermissionError("not for this login"),
+		# frappe.log_error writes on a connection of its own, so a row it writes outlives the
+		# test's rollback. Stand in for it and check it was asked to write one.
+		with (
+			patch(
+				"cetech_commerce_bridge.sending.store_ids.record_external_identity",
+				side_effect=frappe.PermissionError("not for this login"),
+			),
+			patch("cetech_commerce_bridge.sending.store_ids.frappe.log_error") as logged,
 		):
 			self.assertEqual(process_change(name, commit=False), "sent")
+		logged.assert_called_once()
 		self.assertEqual(self.value(name, "status"), SENT)
 		self.assertEqual(self.mappings(), [])
 		self.assertEqual(self.value(name, "reference_recorded"), 0)
