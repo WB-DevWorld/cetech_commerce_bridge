@@ -20,7 +20,7 @@ test("every result has a line and a colour", () => {
 test("a connection never tested says so, and offers the test", () => {
 	const view = page.describe({ last_test_result: "Not Tested" }, true);
 	assert.match(view.text, /only reads/);
-	assert.deepEqual(view.buttons, ["test"]);
+	assert.deepEqual(view.buttons, ["test", "check_again"]);
 });
 
 test("the test is offered only to someone who may test, and not on unsaved changes", () => {

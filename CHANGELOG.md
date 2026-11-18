@@ -30,6 +30,8 @@ Upgrading: `bench migrate`. It adds two record types, three indexes, two counts 
 - Never kept: cost, stock figures, sales counts, key-shaped fields. Nothing is created in the PIM or in ERPNext; nothing is changed at the store.
 - Each reading is an `Bridge Import Run` with its numbers; it can be stopped. Reading again counts unchanged and changed products, and marks the ones the store no longer has.
 - One more count on the overview (Store Products to Match) and a Bringing in section in the menu.
+- **Check the products again** matches every kept product again from what is kept, without asking the store.
+- A variation that WooCommerce shows with its main product's SKU has no SKU of its own; a SKU that is only the store's own number is named as such.
 
 ## 0.3.2 — 2026-11-18
 

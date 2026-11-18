@@ -12,7 +12,9 @@ On the store's **Store Connection**, once **Test the connection** says Works, a 
 
 One **Store Product** for each product and each variation, named after the store and the store's number for it (`staging_shop-1234`), with:
 - what the store calls it, its SKU, its status at the store, prices, categories, brands, attributes, the number of pictures, and the whole record as the store gave it;
-- **not** kept: any cost (the PIM never holds cost, decision D5), stock figures (ERPNext is the authority for stock), the number of sales, or any key-shaped field.
+- **not** kept: any cost (the PIM never holds cost, decision D5), including WooCommerce 11's own `cost_of_goods_sold`; stock figures under any name, including a theme's (WoodMart's `woodmart_total_stock_quantity`), because ERPNext is the authority for stock; the number of sales; any key-shaped field. A tick box, The Store Keeps a Cost, says whether there was a cost figure.
+
+A store builds each product of a page in full before it answers. The staging shop takes about half a second a product, so products are read 25 to a page; its whole catalogue (4,633 products, 4,798 variations, 1,289 requests) took 54 minutes.
 
 ## How it matches
 
@@ -39,7 +41,11 @@ Each store product lists, in words, what has to be put right before it is taken 
 - no regular price (simple products and variations);
 - no picture;
 - an attribute that is a numbered copy of another (`pa_size-4` beside `pa_size`): it should be one attribute;
-- the store keeps a cost for it (left out).
+- the store keeps a cost for it (left out; noted only when there is a figure);
+- the SKU is only the store's own number for it, not a real SKU;
+- a variation with no SKU of its own: WooCommerce shows such a variation with its main product's SKU, and the import does not take that for the variation's own.
+
+**Check the products again**, on the Store Connection, matches every kept product again and lists again what to tidy, from what is kept, without asking the store. Use it after products have been added to the PIM. On the staging shop it takes about a minute for 9,431 items.
 
 On the overview, **Store Products to Match** counts the ones with No Match or More Than One Possible. In the menu: Bringing in (Store Products, Import Runs).
 

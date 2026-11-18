@@ -34,6 +34,7 @@ from cetech_commerce_bridge.woocommerce.catalogue_import import (
 	PRODUCT,
 	RUN,
 	clean,
+	recheck,
 	run_import,
 	start_import,
 	stop_import,
@@ -364,6 +365,83 @@ class TestWhatToTidy(ImportCase):
 		self.assertEqual(self.line(1).problem_count, 3)
 		self.assertIn("numbered copy of size", self.line(2).problems)
 		self.assertIn("same SKU is on another product", self.line(3).problems)
+
+
+class TestWhatIsReallyItsOwnSku(ImportCase):
+	def variable(self, parent_sku, variation_skus):
+		return StandInStore(
+			[product(2, parent_sku, "variable")],
+			{
+				2: [
+					{
+						"id": 20 + n,
+						"sku": sku,
+						"regular_price": "5",
+						"status": "publish",
+						"attributes": [{"name": "Size", "option": f"{n} L"}],
+					}
+					for n, sku in enumerate(variation_skus, start=1)
+				]
+			},
+		)
+
+	def test_a_variation_showing_its_main_products_sku_has_none_of_its_own(self):
+		self.run_with(self.variable("PAINT-2", ["PAINT-2", "PAINT-2", "PAINT-2-4L"]))
+		first, third = self.line(21), self.line(23)
+		self.assertIsNone(first.sku)
+		self.assertEqual(first.match_status, NO_SKU)
+		self.assertIn("No SKU of its own", first.problems)
+		self.assertIn("PAINT-2", first.problems)
+		self.assertNotIn("same SKU", first.problems)
+		self.assertNotIn("same SKU", self.line(2).problems or "")
+		self.assertEqual(third.sku, "PAINT-2-4L")
+
+	def test_a_sku_that_is_only_the_stores_number_is_named(self):
+		self.run_with(StandInStore([product(8651, "8651"), product(8652, "REAL-1")]))
+		self.assertIn("only the store's own number", self.line(8651).problems)
+		self.assertNotIn("own number", self.line(8652).problems or "")
+
+
+class TestCheckingAgain(ImportCase):
+	def test_check_again_matches_from_what_is_kept_without_asking_the_store(self):
+		self.run_with(StandInStore([product(1, "SHOP-Z", cost_of_goods_sold={"total_value": 4})]))
+		self.assertEqual(self.line(1).match_status, NO_MATCH)
+		self.assertEqual(self.line(1).cost_at_store, 1)
+		_sku, offer = self.catalogue("imp_g")
+		frappe.db.set_value("PIM Sellable Offer", offer.name, "store_sku", "SHOP-Z")
+		before = frappe.db.get_value(PRODUCT, f"{self.store}-1", ["last_run", "last_seen_on", "content_hash"])
+		self.assertEqual(recheck(self.store, commit=False), 1)
+		line = self.line(1)
+		self.assertEqual((line.match_status, line.matched_record), (MATCHED, offer.name))
+		self.assertIn("keeps a cost", line.problems)
+		self.assertEqual(
+			frappe.db.get_value(PRODUCT, line.name, ["last_run", "last_seen_on", "content_hash"]), before
+		)
+
+	def test_check_again_does_not_count_a_borrowed_sku_as_shared(self):
+		store = StandInStore(
+			[product(2, "P-2", "variable")],
+			{2: [{"id": 21, "sku": "P-2", "regular_price": "5", "status": "publish", "attributes": []}]},
+		)
+		self.run_with(store)
+		# As kept before the import knew about borrowed SKUs: the variation still carries its main product's.
+		frappe.db.set_value(PRODUCT, f"{self.store}-21", "sku", "P-2")
+		run = frappe.db.get_value(RUN, {"external_instance": self.store}, "name")
+		frappe.db.set_value(RUN, run, "status", "Finished")
+		recheck(self.store, commit=False)
+		self.assertNotIn("same SKU", self.line(2).problems or "")
+		self.assertIsNone(self.line(21).sku)
+		self.assertEqual(frappe.db.get_value(RUN, run, "no_sku"), 1)
+
+	def test_check_again_reads_variations_against_their_own_main_product(self):
+		store = StandInStore(
+			[product(2, "P-2", "variable")],
+			{2: [{"id": 21, "sku": "P-2", "regular_price": "5", "status": "publish", "attributes": []}]},
+		)
+		self.run_with(store)
+		frappe.db.set_value(PRODUCT, f"{self.store}-21", {"problems": None, "problem_count": 0})
+		recheck(self.store, commit=False)
+		self.assertIn("No SKU of its own", self.line(21).problems)
 
 
 class TestWhoMayStartIt(ImportCase):

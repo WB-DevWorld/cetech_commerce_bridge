@@ -26,6 +26,7 @@
   "erpnext_item",
   "tidy_section",
   "problems",
+  "cost_at_store",
   "store_section",
   "slug",
   "permalink",
@@ -195,6 +196,14 @@
    "description": "What the import found that has to be put right before this product is taken into the PIM. Nothing has been changed at the store."
   },
   {
+   "fieldname": "cost_at_store",
+   "fieldtype": "Check",
+   "label": "The Store Keeps a Cost",
+   "default": "0",
+   "read_only": 1,
+   "description": "Ticked when the store holds a cost figure for it. The figure itself is never brought in."
+  },
+  {
    "fieldname": "store_section",
    "fieldtype": "Section Break",
    "label": "At the Store",
@@ -312,7 +321,7 @@
  "in_create": 1,
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-18 19:00:00.000000",
+ "modified": "2026-11-18 21:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Product",

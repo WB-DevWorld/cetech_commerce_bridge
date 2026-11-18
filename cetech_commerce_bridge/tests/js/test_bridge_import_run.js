@@ -26,7 +26,7 @@ test("a running import may be stopped by a manager, once", () => {
 });
 
 test("products can be brought in only over a connection that works", () => {
-	assert.deepEqual(connection.describe({ last_test_result: "Works" }, true).buttons, ["test", "import"]);
-	assert.deepEqual(connection.describe({ last_test_result: "Refused" }, true).buttons, ["test"]);
+	assert.deepEqual(connection.describe({ last_test_result: "Works" }, true).buttons, ["test", "import", "check_again"]);
+	assert.deepEqual(connection.describe({ last_test_result: "Refused" }, true).buttons, ["test", "check_again"]);
 	assert.equal(connection.IMPORT, "cetech_commerce_bridge.woocommerce.catalogue_import.start_import");
 });

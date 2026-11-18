@@ -17,6 +17,7 @@ not kept: the PIM never holds cost (decision D5), and ERPNext is the authority f
 """
 
 import hashlib
+import json
 import re
 import time
 
@@ -242,13 +243,10 @@ def keep(store, record, run, parent=None):
 	name = f"{store}-{store_id}"
 	now = now_datetime()
 	kind = "Variation" if parent else KINDS.get(str(record.get("type") or ""), "Simple")
-	sku = str(record.get("sku") or "").strip()[:140]
-	match = match_record(store, kind, store_id, sku)
 	values = {
 		"title": _title(record, parent),
 		"kind": kind,
 		"parent_product": f"{store}-{parent['id']}" if parent else None,
-		"sku": sku or None,
 		"store_status": str(record.get("status") or "")[:20] or None,
 		"slug": str(record.get("slug") or "")[:140] or None,
 		"permalink": str(record.get("permalink") or "")[:500] or None,
@@ -259,15 +257,11 @@ def keep(store, record, run, parent=None):
 		"attributes_text": _attributes_text(record),
 		"image_count": len(record.get("images") or ([record["image"]] if record.get("image") else [])),
 		"modified_at_store": _when(record.get("date_modified_gmt")),
-		"problems": None,
-		"problem_count": 0,
 		"gone_from_store": 0,
 		"last_seen_on": now,
 		"last_run": run,
-		**match,
+		**assess(store, record, parent, name, kind, cost_dropped),
 	}
-	found = problems(record, kind, sku, cost_dropped, store, name)
-	values.update(problems="\n".join(found) or None, problem_count=len(found))
 	existing = frappe.db.get_value(PRODUCT, name, "content_hash")
 	if existing is None:
 		doc = frappe.get_doc(
@@ -291,6 +285,94 @@ def keep(store, record, run, parent=None):
 		PRODUCT, name, {**values, "content_hash": digest, "store_record": canonical_json(kept)}
 	)
 	return "changed"
+
+
+def assess(store, record, parent, name, kind, cost_found):
+	"""Its own SKU, its match in the PIM, and what to tidy. Asks nothing of the store."""
+	sku, inherited = own_sku(record, parent)
+	store_id = str(record.get("id"))
+	found = problems(record, kind, sku, cost_found, store, name, inherited=inherited)
+	return {
+		"sku": sku or None,
+		"cost_at_store": 1 if cost_found else 0,
+		"problems": "\n".join(found) or None,
+		"problem_count": len(found),
+		**match_record(store, kind, store_id, sku),
+	}
+
+
+def own_sku(record, parent):
+	"""The SKU that is really this one's, and the main product's SKU when that was shown instead.
+
+	WooCommerce hands out a variation that has no SKU of its own with its main product's SKU.
+	"""
+	sku = str(record.get("sku") or "").strip()[:140]
+	parent_sku = str((parent or {}).get("sku") or "").strip()[:140]
+	if parent and sku and sku == parent_sku:
+		return "", parent_sku
+	return sku, None
+
+
+@frappe.whitelist(methods=["POST"])
+def check_again(store):
+	"""Match every kept product of a store again, and list again what to tidy. Reads nothing from the store."""
+	_check_manager()
+	frappe.enqueue(
+		"cetech_commerce_bridge.woocommerce.catalogue_import.recheck",
+		queue="long",
+		timeout=2 * 3600,
+		job_id=f"bridge_recheck::{store}",
+		enqueue_after_commit=True,
+		store=store,
+	)
+	return "Started"
+
+
+def recheck(store, commit=True):
+	"""What `check_again` runs. Main products first, so a variation can be compared with its own."""
+	rows = frappe.db.sql(
+		f"""
+		select name, kind, parent_product, cost_at_store, problems
+		from `tab{PRODUCT}`
+		where external_instance = %s
+		order by (kind = 'Variation') asc, name asc
+		""",
+		store,
+		as_dict=True,
+	)
+	records = {}
+
+	def record_of(name):
+		if name not in records:
+			records[name] = json.loads(frappe.db.get_value(PRODUCT, name, "store_record") or "{}")
+		return records[name]
+
+	# First every line's own SKU, so that "the same SKU on another product" compares real SKUs
+	# only, and not a main product's SKU that its variations were shown with.
+	for row in rows:
+		parent = record_of(row.parent_product) if row.parent_product else None
+		sku, _inherited = own_sku(record_of(row.name), parent)
+		frappe.db.set_value(PRODUCT, row.name, "sku", sku or None, update_modified=False)
+	for number, row in enumerate(rows, start=1):
+		parent = record_of(row.parent_product) if row.parent_product else None
+		# Records kept before 18 Nov 2026 said so only in the tidy list.
+		cost = bool(row.cost_at_store) or "keeps a cost" in (row.problems or "")
+		frappe.db.set_value(
+			PRODUCT,
+			row.name,
+			assess(store, record_of(row.name), parent, row.name, row.kind, cost),
+			update_modified=False,
+		)
+		if commit and number % 200 == 0:
+			frappe.db.commit()
+	# The latest finished run shows the matches as they stand now, not as they were.
+	latest = frappe.db.get_value(
+		RUN, {"external_instance": store, "status": "Finished"}, "name", order_by="creation desc"
+	)
+	if latest:
+		_update_run(latest, **_match_counts(store))
+	_save(commit)
+	return len(rows)
 
 
 def clean(record):
@@ -388,10 +470,14 @@ def match_record(store, kind, store_id, sku):
 	return {**_unmatched(NO_MATCH), "erpnext_item": erpnext_item}
 
 
-def problems(record, kind, sku, cost_dropped, store, name):
+def problems(record, kind, sku, cost_dropped, store, name, inherited=None):
 	"""What has to be put right before this product can be taken into the PIM, in plain words."""
 	found = []
-	if not sku and kind != "Variable":
+	if inherited:
+		found.append(
+			_("No SKU of its own: the store shows the main product's SKU ({0}) for it.").format(inherited)
+		)
+	elif not sku and kind != "Variable":
 		found.append(_("No SKU at the store."))
 	elif not sku:
 		found.append(_("No SKU on the main product at the store."))
@@ -399,6 +485,8 @@ def problems(record, kind, sku, cost_dropped, store, name):
 		PRODUCT, {"external_instance": store, "sku": sku, "name": ("!=", name), "gone_from_store": 0}
 	):
 		found.append(_("The same SKU is on another product at the store: {0}.").format(sku))
+	if sku and sku == str(record.get("id")):
+		found.append(_("The SKU is only the store's own number for it, not a real SKU."))
 	if kind in ("Simple", "Variation") and not str(record.get("regular_price") or "").strip():
 		found.append(_("No regular price at the store."))
 	if kind != "Variation" and not record.get("images"):

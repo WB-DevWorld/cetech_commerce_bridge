@@ -23,6 +23,7 @@
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
 	const METHOD = "cetech_commerce_bridge.woocommerce.connection.test_connection";
 	const IMPORT = "cetech_commerce_bridge.woocommerce.catalogue_import.start_import";
+	const CHECK_AGAIN = "cetech_commerce_bridge.woocommerce.catalogue_import.check_again";
 
 	const TEXT = {
 		"Not Tested":
@@ -44,8 +45,8 @@
 			buttons:
 				canTest && doc && !doc.__unsaved
 					? result === "Works"
-						? ["test", "import"]
-						: ["test"]
+						? ["test", "import", "check_again"]
+						: ["test", "check_again"]
 					: [],
 		};
 	}
@@ -78,6 +79,7 @@
 				});
 			});
 		}
+		add_check_again(frm, view);
 		if (view.buttons.includes("import")) {
 			frm.add_custom_button(translate("Bring in products (read only)"), function () {
 				frappe.confirm(
@@ -99,6 +101,29 @@
 				);
 			});
 		}
+	}
+
+	function add_check_again(frm, view) {
+		if (!view.buttons.includes("check_again")) {
+			return;
+		}
+		const frappe = globalThis.frappe;
+		frm.add_custom_button(translate("Check the products again"), function () {
+			frappe.confirm(
+				translate(
+					"Match every product already brought in from this store to the PIM again, and list again what to tidy? Nothing is asked of the store. It runs in the background."
+				),
+				function () {
+					frappe.call({
+						method: CHECK_AGAIN,
+						args: { store: frm.doc.external_instance },
+						callback() {
+							frappe.show_alert({ message: translate("Checking again in the background."), indicator: "blue" });
+						},
+					});
+				}
+			);
+		});
 	}
 
 	// A store's key is not a login password. Frappe's strength meter would send what is typed
@@ -127,6 +152,7 @@
 	return {
 		METHOD: METHOD,
 		IMPORT: IMPORT,
+		CHECK_AGAIN: CHECK_AGAIN,
 		TEXT: TEXT,
 		COLOUR: COLOUR,
 		KEY_FIELDS: KEY_FIELDS,
