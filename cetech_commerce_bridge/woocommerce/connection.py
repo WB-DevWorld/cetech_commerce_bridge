@@ -1,0 +1,78 @@
+# Copyright (c) 2026, CETECH Ghana
+# License: MIT. See license.txt
+
+"""Test a store's connection: read two small things from the store, and write down what came back.
+
+Reads the store's status (its WooCommerce version and currency) and the number of its products.
+Changes nothing at the store. Keeps none of what the store sent but those three facts.
+"""
+
+import frappe
+from cetech_pim.publication.sync_log import safe_error_message
+from frappe import _
+from frappe.utils import now_datetime
+
+from cetech_commerce_bridge.sending import MANAGER_ROLES
+from cetech_commerce_bridge.woocommerce.client import (
+	CONNECTION,
+	ReadOnlyClient,
+	StoreRefused,
+	StoreUnreachable,
+)
+
+WORKS = "Works"
+REFUSED = "Refused"
+UNREACHABLE = "Could Not Reach"
+
+
+@frappe.whitelist(methods=["POST"])
+def test_connection(name):
+	"""Try the connection now. Returns the result in the words of the Result box."""
+	user = frappe.session.user
+	if user != "Administrator" and not (MANAGER_ROLES & set(frappe.get_roles(user))):
+		frappe.throw(
+			_("Your login may not test a store's connection. Ask a PIM Manager."), frappe.PermissionError
+		)
+	if not frappe.db.exists(CONNECTION, name):
+		frappe.throw(_("This connection does not exist. Load the page again."), frappe.DoesNotExistError)
+
+	values = {"store_version": None, "store_currency": None, "products_at_store": None}
+	try:
+		client = ReadOnlyClient(name)
+		status = client.get("system_status").data or {}
+		products = client.get("products", {"per_page": 1, "status": "any", "_fields": "id"})
+		environment = status.get("environment") or {}
+		settings = status.get("settings") or {}
+		values.update(
+			store_version=str(environment.get("version") or "")[:40] or None,
+			store_currency=str(settings.get("currency") or "")[:10] or None,
+			products_at_store=products.total,
+		)
+		result, note = WORKS, _("The store answered and accepted the key.")
+	except StoreUnreachable as exc:
+		result, note = (
+			UNREACHABLE,
+			_("The store did not answer ({0}). Check its address and that it is up.").format(exc),
+		)
+	except StoreRefused as exc:
+		if exc.status in (401, 403):
+			note = _(
+				"The store did not accept the key ({0}). Check that it was copied whole and not revoked."
+			).format(exc)
+		else:
+			note = _("The store answered with a refusal: {0}").format(exc)
+		result = REFUSED
+	doc = frappe.get_doc(CONNECTION, name)
+	doc.update(
+		{
+			**values,
+			"last_test_result": result,
+			"last_tested_on": now_datetime(),
+			"last_tested_by": user,
+			"last_test_note": safe_error_message(note),
+		}
+	)
+	doc.flags.from_connection_test = True
+	doc.flags.ignore_permissions = True
+	doc.save()
+	return result

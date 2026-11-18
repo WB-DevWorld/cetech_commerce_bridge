@@ -19,6 +19,9 @@ OWNED = (
 	"PIM WooCommerce Plan Snapshot Source",
 	"Bridge Outgoing Change",
 	"Bridge Send Attempt",
+	"Bridge Incoming Message",
+	"Bridge Handling Attempt",
+	"Bridge Store Connection",
 )
 
 
@@ -71,26 +74,58 @@ class TestBridgeApp(PIMTestCase):
 		)
 		self.assertIsInstance(get_adapter("woocommerce"), WooCommerceAdapter)
 
-	def test_nothing_here_can_reach_a_store_yet(self):
-		"""No web client and no credential field until the owner names a staging store (D13)."""
+	def test_only_the_read_only_client_reaches_a_store(self):
+		"""Since the owner named the staging shop (18 Nov 2026): one client, and it only reads.
+
+		Nothing may create, change or delete anything at a store until the first sender, on the
+		owner's word. The key is kept only on a Bridge Store Connection, in a Password field.
+		"""
 		root = Path(__file__).resolve().parents[1]
+		client = root / "woocommerce" / "client.py"
+		connection = (
+			root / "commerce_bridge" / "doctype" / "bridge_store_connection" / "bridge_store_connection.py"
+		)
 		for path in root.rglob("*.py"):
 			if "tests" in path.parts:
 				continue
 			text = path.read_text(encoding="utf-8").lower()
-			self.assertNotRegex(text, r"(?m)^\s*(import requests|from requests)\b", path.name)
+			if path != client:
+				self.assertNotRegex(text, r"(?m)^\s*(import requests|from requests)\b", path.name)
+				self.assertNotIn("wp-json", text, path.name)
 			self.assertNotRegex(text, r"(?m)^\s*(import httpx|from httpx)\b", path.name)
 			self.assertNotRegex(text, r"(?m)^\s*(import urllib\.request|from urllib\.request)\b", path.name)
 			self.assertNotRegex(text, r"(?m)^\s*(import aiohttp|from aiohttp)\b", path.name)
-			self.assertNotIn("wp-json", text, path.name)
-			self.assertNotIn("consumer_key", text, path.name)
-			self.assertNotIn("consumer_secret", text, path.name)
+			if path not in (client, connection):
+				self.assertNotIn("consumer_key", text, path.name)
+				self.assertNotIn("consumer_secret", text, path.name)
+		text = client.read_text(encoding="utf-8")
+		for writing in (
+			"requests.post",
+			"requests.put",
+			"requests.patch",
+			"requests.delete",
+			"requests.request",
+			"method=",
+		):
+			self.assertNotIn(writing, text)
+		self.assertEqual(text.count("requests.get("), 1)
 		for doctype in OWNED:
 			for field in frappe.get_meta(doctype).fields:
+				if doctype == "Bridge Store Connection" and field.fieldname in (
+					"consumer_key",
+					"consumer_secret",
+				):
+					self.assertEqual(field.fieldtype, "Password")
+					continue
 				self.assertNotEqual(field.fieldtype, "Password", f"{doctype}.{field.fieldname}")
 		# The send list exists, and has nobody to hand a change to.
 		self.assertFalse(getattr(hooks, "commerce_bridge_senders", None))
 		self.assertEqual(frappe.get_hooks("commerce_bridge_senders") or {}, {})
+		# The incoming list exists, and nothing may check a store's message or act on one yet.
+		self.assertFalse(getattr(hooks, "commerce_bridge_receivers", None))
+		self.assertEqual(frappe.get_hooks("commerce_bridge_receivers") or {}, {})
+		self.assertFalse(getattr(hooks, "commerce_bridge_handlers", None))
+		self.assertEqual(frappe.get_hooks("commerce_bridge_handlers") or {}, {})
 
 	def test_the_tile_is_shown_to_people_who_may_read_store_plans(self):
 		from cetech_pim.tests.factories import make_user

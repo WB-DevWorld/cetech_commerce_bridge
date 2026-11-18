@@ -60,8 +60,15 @@ has_permission = {
 # A change goes to the sender registered for its kind of store under `commerce_bridge_senders`.
 # No sender is registered: nothing is sent to any store until the owner names a staging store
 # (decision D13). Until then every change on the list waits and says why.
+#
+# The incoming list works the same way: every message from a store is kept first, then handed
+# to the handler for its kind (cetech_commerce_bridge.receiving). No receiver and no handler is
+# registered: the door turns every message away, and a kept message waits and says why.
 scheduler_events = {
-	"all": ["cetech_commerce_bridge.sending.worker.process_due"],
+	"all": [
+		"cetech_commerce_bridge.sending.worker.process_due",
+		"cetech_commerce_bridge.receiving.worker.process_due",
+	],
 }
 
 # CETECH PIM

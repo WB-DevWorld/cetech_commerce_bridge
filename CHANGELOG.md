@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+**The incoming list.** The other half of the engine the send list began: every message from a store is kept first, then dealt with. **Nothing comes in and nothing is acted on by this version.** No receiver (the part that checks a message is genuine) and no handler (the part that acts on one kind of message) exists. The door turns every request away and keeps nothing; a message put on the list waits and says why. `docs/INCOMING_LIST.md` describes it.
+
+Upgrading: `bench migrate`. It adds two record types, three indexes, two counts on the overview and a menu section, and changes no existing record.
+
+- Two record types: `Bridge Incoming Message` (one message from one store, with its status) and `Bridge Handling Attempt` (one attempt and what came of it). PIM Manager and System Manager may read them; nobody may create, change or delete one by hand.
+- `cetech_commerce_bridge/receiving/`:
+  - put a message on the list (`inbox.record_message`); a repeat is kept once and counted;
+  - work the list (`worker.process_due`), scheduled with the send list's round; messages about one thing are dealt with in the order they happened; a handler's work is kept only when it succeeds;
+  - the door a store sends to (`door.receive`), and the contracts for a receiver and a handler.
+- A field in a message shaped like a key or password is kept as "(not kept)".
+- On the page of a message, for a PIM Manager: Try again now, Set aside (with a reason).
+- The overview has two more counts, Messages Needing Attention and Messages Waiting. The menu has a Receiving section: Incoming Messages, Handling Attempts.
+- The guard in `tests/test_bridge_app.py` now fails if a receiver or a handler is registered.
+
+**A store's connection, read only.** Frank named the staging shop on 18 November (decision D13). A store can now be given a connection: a `Bridge Store Connection` holds the store's WooCommerce key, encrypted in Frappe's password store, and **Test the connection** reads two small things from the store (its status, and how many products it has) and writes down what came back. `docs/STORE_CONNECTION.md` describes it.
+
+- Only a System Manager may enter or change a key; a PIM Manager may read the connection and test it. The key is never shown again, never logged, never put in an error.
+- The address has to be https. A key pasted into the wrong box is caught (WooCommerce keys start `ck_` and `cs_`). A new key shows Not Tested until it is tried.
+- All talk with a store goes through one client, `woocommerce/client.py`, and it can only read. The guard in `tests/test_bridge_app.py` was changed on purpose: it fails if anything else opens a web connection, if the client gains a way to write, or if a key field appears anywhere else.
+- Still no sender, receiver or handler: nothing is sent, and nothing that comes in is acted on.
+
 ## 0.3.2 — 2026-11-18
 
 No change to this app. Built on the cetech_pim 0.14.4 image (`pim-0.14.4-on-0557b4dd`), which closes three ERPNext routes to an item's cost and stock for catalogue staff. Upgrading from 0.3.1: `bench migrate` and nothing else.

@@ -1,0 +1,78 @@
+# The incoming list
+
+Every message from a store goes onto one list first, and stays there until it has been dealt with. A message is news from a store: an order was placed, a payment came in, a product changed at the store. This is the other half of the engine the send list began (`docs/SEND_LIST.md`), and what orders, payments, customers and deliveries will stand on.
+
+**In this version nothing comes in and nothing is acted on.** The list, its rules, its door and its screens exist. Two parts do not:
+
+- a *receiver*, which checks that a message really came from the store;
+- a *handler*, which acts on one kind of message.
+
+Without a receiver, the door turns every request away and keeps nothing of it. Without a handler, a message on the list waits and says so. Tests fail if a receiver or a handler appears before the owner says so.
+
+The staging shop sends no messages at all for now. Its safety plugin stops every WooCommerce webhook (`../Claude outputs/staging_shop_audit_2026-11-18/00_READ_ME_FIRST.md`). So the first messages will be *fetched* from the shop on a timer, and put on this same list.
+
+## What it promises
+
+| Promise | How |
+| --- | --- |
+| A message is not lost | It is a saved record (`Bridge Incoming Message`) before anything acts on it |
+| A repeat is dropped | The same store's message number twice is one line; Times Received counts the repeats. Without a number, the same content about the same thing is one line |
+| A message is not acted on twice by two workers | A worker takes a message in one statement and saves that before it acts, as on the send list |
+| Messages about one thing are dealt with in order | A later message about the same order waits until the earlier one is finished. "Earlier" goes by the store's clock when both messages say when they happened |
+| All or nothing | The handler's work and the message's new status are saved together. A failure, a refusal or a stop part way keeps nothing of the handler's work |
+| A failure is tried again, not for ever | 1, 5, 15, 60, then 240 minutes; after five failed attempts it stops for a person |
+| Every attempt leaves a record | One `Bridge Handling Attempt` for each, never changed, never deleted |
+| No key or password is kept | Any field in a message shaped like one (`password`, `consumer_secret` and the rest of the PIM's list) is kept as "(not kept)" |
+| The door trusts nothing | Unknown store, switched-off store, or no receiver: 404 and nothing kept. A message that fails the receiver's check: 401 and nothing kept. At most 300 requests a minute from one address |
+
+## The stages of a message
+
+| Status | Meaning | What a PIM Manager can do |
+| --- | --- | --- |
+| Received | Kept, not dealt with yet. Held Because says why, when something holds it | Set aside |
+| Being Handled | Being dealt with at this moment | Nothing; load the page again |
+| Handled | Done. What Was Done says how | Nothing |
+| Will Retry | The last attempt failed and nothing of it was kept; the next is after the time shown | Try again now, Set aside |
+| Needs Attention | It failed as often as allowed, or cannot be acted on as it is | Try again now, Set aside |
+| Set Aside | A PIM Manager decided to leave it alone; the Note says why | Nothing |
+
+What can hold a received message: **Nothing Handles This Kind Yet** (no handler for its kind), **Store Switched Off** (Enabled unticked on the store's External Instance or its External System), **An Earlier Message Is Not Finished**.
+
+## Who sees it
+
+As with the send list: PIM Manager and System Manager may read it and use the buttons; nobody may create, change or delete a line by hand. Messages can carry customers' names and addresses, so Editors, Reviewers and Viewers do not see the list.
+
+On the overview: Messages Needing Attention, and Messages Waiting (Received or Will Retry). In the menu: Receiving (Incoming Messages, Handling Attempts).
+
+## For whoever builds on it
+
+Code: `cetech_commerce_bridge/receiving/`.
+
+Put a fetched message on the list:
+
+```python
+from cetech_commerce_bridge.receiving.inbox import record_message
+
+record_message(
+	external_instance="staging_shop",  # the PIM External Instance
+	topic="order.created",             # the kind of message: dotted, lower-case
+	event_id="8812",                   # the store's own number for it, when it has one
+	business_key="order:1042",         # the one thing it is about; messages about it go in order
+	occurred_on="2026-11-18 10:04:00", # when the store says it happened
+	payload={...},                     # as the store gave it
+)
+```
+
+A handler, registered in `hooks.py` under `commerce_bridge_handlers` by kind of message, takes the message as a dict and returns a `HandleResult` (`receiving/handlers.py` says when to answer Handled, Failed or Refused).
+
+A receiver, registered under `commerce_bridge_receivers` by the System Code of the store's External System, checks the store's signature and returns `Arrival` records (`receiving/receivers.py`). The door's address is:
+
+    POST /api/method/cetech_commerce_bridge.receiving.door.receive?store=<External Instance>
+
+The round (`receiving/worker.py`, `process_due`) runs from the scheduler with the send list's.
+
+## Not built yet
+
+- Fetching messages from a store on a timer.
+- A receiver and a handler for any kind of store or message.
+- Clearing out the content of old handled messages, which can hold personal data. How long to keep them is the owner's decision.

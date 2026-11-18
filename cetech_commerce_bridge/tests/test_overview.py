@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 
 import frappe
+from cetech_pim.tests.base import PIMTestCase
 from cetech_pim.tests.factories import make_user
 from frappe.desk.doctype.number_card.number_card import get_result
 from frappe.utils import add_days, now_datetime
@@ -25,7 +26,8 @@ SEND_LIST_CARDS = (
 	"Changes Waiting to Go",
 	"Changes Sent Today",
 )
-ALL_CARDS = (*SEND_LIST_CARDS, "Store Profiles")
+INCOMING_CARDS = ("Messages Needing Attention", "Messages Waiting")
+ALL_CARDS = (*SEND_LIST_CARDS, *INCOMING_CARDS, "Store Profiles")
 
 
 def load(relative):
@@ -43,7 +45,7 @@ class TestTheOverviewAsShipped(SendListCase):
 		self.assertEqual(hooks.add_to_apps_screen[0]["route"], hooks.app_home)
 		self.assertEqual(frappe.db.get_value("Workspace", WORKSPACE, "module"), "Commerce Bridge")
 
-	def test_the_overview_shows_its_six_counts_in_order(self):
+	def test_the_overview_shows_its_eight_counts_in_order(self):
 		workspace = load("workspace/store_app_overview/store_app_overview.json")
 		cards = [row["number_card_name"] for row in workspace["number_cards"]]
 		self.assertEqual(cards, list(ALL_CARDS))
@@ -75,7 +77,16 @@ class TestTheOverviewAsShipped(SendListCase):
 			self.assertTrue(frappe.db.exists(target, row["link_to"]), row["link_to"])
 		labels = [row["label"] for row in sidebar["items"] if row["type"] == "Link"]
 		self.assertEqual(
-			labels, ["Overview", "Outgoing Changes", "Send Attempts", "Store Profiles", "Captured Plans"]
+			labels,
+			[
+				"Overview",
+				"Outgoing Changes",
+				"Send Attempts",
+				"Incoming Messages",
+				"Handling Attempts",
+				"Store Profiles",
+				"Captured Plans",
+			],
 		)
 		# The menu says what a thing is in words, not by the long record type names.
 		self.assertFalse([label for label in labels if label.startswith(("PIM ", "Bridge "))])
@@ -145,7 +156,31 @@ class TestWhoSeesWhichCount(SendListCase):
 		for card in ALL_CARDS:
 			self.assertTrue(frappe.has_permission("Number Card", doc=card, user=self.manager.name), card)
 
-	def test_an_editor_sees_the_store_profiles_and_not_the_send_list(self):
+	def test_an_editor_sees_the_store_profiles_and_neither_list(self):
 		self.assertTrue(frappe.has_permission("Number Card", doc="Store Profiles", user=self.editor.name))
-		for card in SEND_LIST_CARDS:
+		for card in (*SEND_LIST_CARDS, *INCOMING_CARDS):
 			self.assertFalse(frappe.has_permission("Number Card", doc=card, user=self.editor.name), card)
+
+
+class TestWhatTheIncomingCountsCount(PIMTestCase):
+	def test_each_count_counts_its_own_messages_only(self):
+		from cetech_pim.tests.factories import make_instance, make_system
+
+		from cetech_commerce_bridge.receiving import MESSAGE
+		from cetech_commerce_bridge.receiving.inbox import record_message
+
+		system = make_system("overview_inbox_shop", "Overview Inbox Shop")
+		store = make_instance("overview_inbox_store", "Overview Inbox Store", system.name)
+		before = {card: count(card) for card in INCOMING_CARDS}
+		for number, status in enumerate(
+			("Received", "Will Retry", "Needs Attention", "Handled", "Set Aside", "Being Handled")
+		):
+			name = record_message(
+				external_instance=store.name,
+				topic="order.created",
+				payload={"n": number},
+				event_id=str(number),
+			)["name"]
+			frappe.db.set_value(MESSAGE, name, "status", status)
+		grown = {card: count(card) - before[card] for card in INCOMING_CARDS}
+		self.assertEqual(grown, {"Messages Needing Attention": 1, "Messages Waiting": 2})
