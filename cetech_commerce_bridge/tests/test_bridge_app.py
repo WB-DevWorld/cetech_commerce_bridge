@@ -76,6 +76,13 @@ class TestBridgeApp(PIMTestCase):
 		)
 		self.assertIsInstance(get_adapter("woocommerce"), WooCommerceAdapter)
 
+	def test_the_manager_can_choose_woocommerce_as_the_kind_of_store(self):
+		"""The PIM's decision D28: a new store system is a choice, and this app offers its kind."""
+		from cetech_pim.services.external import read_store_system_choices, store_system_choices
+
+		self.assertEqual(store_system_choices().get("woocommerce"), "WooCommerce")
+		self.assertIn({"value": "woocommerce", "label": "WooCommerce"}, read_store_system_choices())
+
 	def test_only_the_read_only_client_reaches_a_store(self):
 		"""Since the owner named the staging shop (18 Nov 2026): one client, and it only reads.
 

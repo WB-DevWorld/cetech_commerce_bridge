@@ -213,3 +213,4 @@ Rule 2 stays as written. The send list has no sender, no web client and no field
   - Ran: 180 + 27 Python tests, 39 JS tests, Ruff, `check_send_list.py`: all passed.
   - Earlier stopped or failed runs on the laptop (`7nikrcnlqi`, `9rvvh1ok7a`, `cuv0epo0f1`) are kept as records of those faults.
   - Open with Frank: how products are taken into the PIM (matching by name, brand and attributes with a person confirming; new CETECH SKUs), the attribute map, and release of 0.4.0.
+- 2026-11-18 (the same session, evening): on Frank's "Yes, push and build", branch `feat/0.3.3-store-kind`: `pim_store_systems = {"woocommerce": "WooCommerce"}` in `hooks.py`, so the PIM's External System form offers WooCommerce as the kind of store (the PIM's D28). `dev/PIM_REF` names the PIM's branch `feat/0.15-retire-and-plain-setup-codes` until the release. Laptop: 140 Python tests (113 + 27), 25 JS tests, Ruff clean. Not released.
