@@ -42,7 +42,7 @@ Other kinds of store (Shopify, Medusa) and other plugins of a WooCommerce store 
 
 ## Requirements
 
-Frappe 16.52.0, ERPNext 16.51.1, Python 3.14, Node 24, MariaDB 11.8, Redis 8.6, and `cetech_pim` 0.14.0 or later.
+Frappe 16.52.0, ERPNext 16.53.0 (16.51.1 before 18 November 2026), Python 3.14, Node 24, MariaDB 11.8, Redis 8.6, and `cetech_pim` 0.14.0 or later.
 
 ## Install
 
