@@ -104,7 +104,8 @@ if frappe.db.exists("Workspace", "Store App Overview"):
 		hooks.app_home,
 	)
 	incoming = bool(frappe.db.exists("DocType", "Bridge Incoming Message"))
-	expected_cards = 8 if incoming else 6
+	importing = bool(frappe.db.exists("DocType", "Bridge Store Product"))
+	expected_cards = 9 if importing else 8 if incoming else 6
 	check(f"the overview's {expected_cards} counts are there", len(cards) == expected_cards, sorted(cards))
 	broken = []
 	for card in cards:
@@ -121,7 +122,8 @@ if frappe.db.exists("Workspace", "Store App Overview"):
 	)
 	receiving = ["Incoming Messages", "Handling Attempts"] if incoming else []
 	connections = ["Store Connections"] if frappe.db.exists("DocType", "Bridge Store Connection") else []
-	expected = ["Overview", *connections, "Outgoing Changes", "Send Attempts", *receiving]
+	bringing_in = ["Store Products", "Import Runs"] if importing else []
+	expected = ["Overview", *connections, "Outgoing Changes", "Send Attempts", *receiving, *bringing_in]
 	check("the menu names things in words", labels == [*expected, "Store Profiles", "Captured Plans"], labels)
 else:
 	print("note: no overview on this site; it comes with store app 0.3.0")

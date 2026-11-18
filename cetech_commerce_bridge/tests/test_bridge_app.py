@@ -22,6 +22,8 @@ OWNED = (
 	"Bridge Incoming Message",
 	"Bridge Handling Attempt",
 	"Bridge Store Connection",
+	"Bridge Store Product",
+	"Bridge Import Run",
 )
 
 

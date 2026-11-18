@@ -38,6 +38,7 @@ Rules 10 (plain-English reports: done, next, left), 11 (small finished slices, `
 | 10 | The overview: the page the tile opens, six counts, a menu in words (job 14 below, started) | Done, released in 0.3.0 on 17 Nov on Frank's "Yes, release 0.3.0" |
 | 11 | Read-only audit of the staging shop (step 3 of the order below) | Done 18 Nov, first pass: `../Claude outputs/staging_shop_audit_2026-11-18/00_READ_ME_FIRST.md` |
 | 12 | The incoming list (job 12, incoming half; job 11 started) and a store's connection that only reads (job 1, started) | Built on `feat/0.4-incoming`, 18 Nov. Not released. No receiver, no handler, no sender |
+| 13 | Bringing the staging shop's products in, read only (job 3, first half) | Built on `feat/0.4-incoming`, 18 Nov, and run against staging from the laptop. Not released |
 
 Open with Frank: whether the "Pack size" choice stays on a store plan (D22). The move changed nothing about it.
 
@@ -49,7 +50,7 @@ Frank, 14 Nov: "my concern is the commerce bridge... there is more work to be do
 |---|-----|----------------------------|-------|
 | 1 | Store connections | Address, keys held safely, a connection test, what may be done; several stores from the start | **Started on `feat/0.4-incoming` (18 Nov)**: one connection per store, the key in Password fields, a test that reads. Not tried against staging: no key exists there yet |
 | 2 | The store's ids | Which store product, variation, order and customer belongs to which PIM or ERPNext record, per store | **For PIM records: released in 0.2.0 (14 Nov).** The send list reads the PIM's table before a change goes and fills it when one arrives (`sending/store_ids.py`). Nothing sends yet, so nothing fills it on a real site. For orders, customers, payments and deliveries: not built; they come with those steps |
-| 3 | Bring in existing products | The store's products copied in as they are, matched to PIM products, SEO text and translations kept | Not built |
+| 3 | Bring in existing products | The store's products copied in as they are, matched to PIM products, SEO text and translations kept | **First half built on `feat/0.4-incoming` (18 Nov)**: every product and variation read into a holding list (`Bridge Store Product`), matched to the PIM, with what to tidy. Read only; creates nothing. Not yet: taking a product into the PIM, Yoast SEO text, categories and attributes matched |
 | 4 | Send approved products | Hidden drafts to staging, read back, result told to the PIM, pictures and categories | Plan only (0.1.0) |
 | 5 | Stock | ERPNext to the store, one way; what may be sold, not the raw count | Not built |
 | 6 | Prices and terms | Price lists, wholesale group prices, quantity discounts, B2BKing's behaviour kept | Not built |

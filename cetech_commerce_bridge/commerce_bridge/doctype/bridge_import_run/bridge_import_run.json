@@ -1,0 +1,251 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-11-18 00:00:00",
+ "description": "One reading of a store's products into the holding list. Reads only.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "external_instance",
+  "status",
+  "stop_requested",
+  "column_break_who",
+  "started_by",
+  "started_on",
+  "finished_on",
+  "read_section",
+  "products_read",
+  "variations_read",
+  "requests_made",
+  "column_break_read",
+  "new_records",
+  "changed_records",
+  "unchanged_records",
+  "gone_records",
+  "match_section",
+  "matched",
+  "more_than_one",
+  "column_break_match",
+  "no_match",
+  "no_sku",
+  "needs_tidying",
+  "error_section",
+  "error"
+ ],
+ "fields": [
+  {
+   "fieldname": "external_instance",
+   "fieldtype": "Link",
+   "label": "Store",
+   "read_only": 1,
+   "options": "PIM External Instance",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "label": "Status",
+   "read_only": 1,
+   "options": "Waiting\nRunning\nFinished\nStopped\nFailed",
+   "default": "Waiting",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "description": "Waiting: it starts in a moment. Running: reading the store now. Finished: every product was read. Stopped: a PIM Manager stopped it. Failed: the store could not be read; Error says why."
+  },
+  {
+   "fieldname": "stop_requested",
+   "fieldtype": "Check",
+   "label": "Stop Asked For",
+   "read_only": 1,
+   "default": "0"
+  },
+  {
+   "fieldname": "column_break_who",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "started_by",
+   "fieldtype": "Link",
+   "label": "Started By",
+   "read_only": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "started_on",
+   "fieldtype": "Datetime",
+   "label": "Started On",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "finished_on",
+   "fieldtype": "Datetime",
+   "label": "Finished On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "read_section",
+   "fieldtype": "Section Break",
+   "label": "Read"
+  },
+  {
+   "fieldname": "products_read",
+   "fieldtype": "Int",
+   "label": "Products Read",
+   "read_only": 1,
+   "default": "0",
+   "non_negative": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "variations_read",
+   "fieldtype": "Int",
+   "label": "Variations Read",
+   "read_only": 1,
+   "default": "0",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "requests_made",
+   "fieldtype": "Int",
+   "label": "Requests to the Store",
+   "read_only": 1,
+   "default": "0",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "column_break_read",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "new_records",
+   "fieldtype": "Int",
+   "label": "New",
+   "read_only": 1,
+   "default": "0",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "changed_records",
+   "fieldtype": "Int",
+   "label": "Changed",
+   "read_only": 1,
+   "default": "0",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "unchanged_records",
+   "fieldtype": "Int",
+   "label": "Unchanged",
+   "read_only": 1,
+   "default": "0",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "gone_records",
+   "fieldtype": "Int",
+   "label": "Gone From the Store",
+   "read_only": 1,
+   "default": "0",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "match_section",
+   "fieldtype": "Section Break",
+   "label": "Matched"
+  },
+  {
+   "fieldname": "matched",
+   "fieldtype": "Int",
+   "label": "Matched",
+   "read_only": 1,
+   "default": "0",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "more_than_one",
+   "fieldtype": "Int",
+   "label": "More Than One Possible",
+   "read_only": 1,
+   "default": "0",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "column_break_match",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "no_match",
+   "fieldtype": "Int",
+   "label": "No Match",
+   "read_only": 1,
+   "default": "0",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "no_sku",
+   "fieldtype": "Int",
+   "label": "No SKU",
+   "read_only": 1,
+   "default": "0",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "needs_tidying",
+   "fieldtype": "Int",
+   "label": "Need Tidying",
+   "read_only": 1,
+   "default": "0",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "error_section",
+   "fieldtype": "Section Break",
+   "label": "Error"
+  },
+  {
+   "fieldname": "error",
+   "fieldtype": "Small Text",
+   "label": "Error",
+   "read_only": 1
+  }
+ ],
+ "in_create": 1,
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-11-18 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Commerce Bridge",
+ "name": "Bridge Import Run",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "email": 0,
+   "export": 1,
+   "permlevel": 0,
+   "print": 0,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager"
+  },
+  {
+   "email": 0,
+   "export": 1,
+   "permlevel": 0,
+   "print": 0,
+   "read": 1,
+   "report": 1,
+   "role": "PIM Manager"
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 0,
+ "autoname": "hash",
+ "naming_rule": "Random",
+ "search_fields": "external_instance,status",
+ "title_field": "external_instance"
+}

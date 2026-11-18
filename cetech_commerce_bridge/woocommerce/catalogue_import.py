@@ -1,0 +1,503 @@
+# Copyright (c) 2026, CETECH Ghana
+# License: MIT. See license.txt
+
+"""Bring a WooCommerce store's products into a holding list, and match each to the PIM. Reads only.
+
+The first step of moving the existing catalogue into the PIM (job 3 in this app's CLAUDE.md).
+Each product and each variation becomes one `Bridge Store Product`, as the store has it, with:
+
+- the PIM record it matches, found in this order: the store's number already kept in the PIM
+  (`PIM External Entity Mapping`), then its SKU as a listing's store SKU, as a CETECH SKU, or as
+  an ERPNext item code held on a CETECH SKU. When several PIM records fit, none is chosen;
+- what has to be tidied before it can be taken into the PIM (no SKU, a numbered copy of an
+  attribute, no picture...).
+
+Nothing is created or changed in the PIM, in ERPNext or at the store. Cost and stock figures are
+not kept: the PIM never holds cost (decision D5), and ERPNext is the authority for stock.
+"""
+
+import hashlib
+import re
+import time
+
+import frappe
+from cetech_pim.publication.canonical import canonical_json
+from frappe import _
+from frappe.utils import cint, get_datetime, now_datetime
+
+from cetech_commerce_bridge.receiving.inbox import without_secrets
+from cetech_commerce_bridge.sending import MANAGER_ROLES
+from cetech_commerce_bridge.woocommerce.client import (
+	CONNECTION,
+	ReadOnlyClient,
+	StoreRefused,
+	StoreUnreachable,
+)
+
+PRODUCT = "Bridge Store Product"
+RUN = "Bridge Import Run"
+MAPPING = "PIM External Entity Mapping"
+PAGE_SIZE = 100
+RETRY_WAITS = (2, 5, 15)  # seconds between tries of one request
+PAUSE = 0.05  # seconds between requests: kind to a small server
+
+MATCHED = "Matched"
+MORE_THAN_ONE = "More Than One Possible"
+NO_MATCH = "No Match"
+NO_SKU = "No SKU"
+
+KINDS = {"simple": "Simple", "variable": "Variable", "grouped": "Grouped", "external": "External"}
+# Never kept: what a product cost, and stock figures. Matched on the field's name.
+COST_KEY = re.compile(r"cost|cogs|purchase[ _-]?price|buying[ _-]?price|margin|supplier[ _-]?price", re.I)
+STOCK_FIELDS = ("stock_quantity", "low_stock_amount", "total_sales")
+DROPPED_FIELDS = ("_links", *STOCK_FIELDS)
+NUMBERED_COPY = re.compile(r"^(pa_)?(?P<base>[a-z0-9-]+?)-(?P<n>\d+)$")
+
+
+# Starting and stopping
+# ---------------------
+
+
+@frappe.whitelist(methods=["POST"])
+def start_import(store):
+	"""Start reading one store's products in the background. Returns the run's name."""
+	_check_manager()
+	if not frappe.db.exists(CONNECTION, store):
+		frappe.throw(
+			_("Store {0} has no connection. A System Manager adds one under Store Connections.").format(
+				store
+			),
+			frappe.ValidationError,
+		)
+	running = frappe.db.get_value(RUN, {"external_instance": store, "status": ("in", ("Waiting", "Running"))})
+	if running:
+		frappe.throw(
+			_(
+				"An import of this store is already under way ({0}). Wait for it to finish, or stop it."
+			).format(running),
+			frappe.ValidationError,
+		)
+	run = frappe.get_doc(
+		{
+			"doctype": RUN,
+			"external_instance": store,
+			"status": "Waiting",
+			"started_by": frappe.session.user,
+			"started_on": now_datetime(),
+		}
+	)
+	run.flags.from_import = True
+	run.insert(ignore_permissions=True)
+	frappe.enqueue(
+		"cetech_commerce_bridge.woocommerce.catalogue_import.run_import",
+		queue="long",
+		timeout=4 * 3600,
+		job_id=f"bridge_import::{run.name}",
+		enqueue_after_commit=True,
+		run=run.name,
+	)
+	return run.name
+
+
+@frappe.whitelist(methods=["POST"])
+def stop_import(run):
+	"""Ask a running import to stop after the page it is on. What it has read is kept."""
+	_check_manager()
+	status = frappe.db.get_value(RUN, run, "status")
+	if status not in ("Waiting", "Running"):
+		frappe.throw(
+			_("This import is {0}, so it cannot be stopped.").format(_(status or "?")), frappe.ValidationError
+		)
+	_update_run(run, stop_requested=1)
+	return "Stop asked for"
+
+
+# The run
+# -------
+
+
+def run_import(run, client=None, commit=True):
+	"""Read every product and variation of the run's store. Writes only to the holding list."""
+	store = frappe.db.get_value(RUN, run, "external_instance")
+	counts = dict.fromkeys(
+		(
+			"products_read",
+			"variations_read",
+			"requests_made",
+			"new_records",
+			"changed_records",
+			"unchanged_records",
+		),
+		0,
+	)
+	_update_run(run, status="Running", started_on=now_datetime())
+	_save(commit)
+	try:
+		client = client or ReadOnlyClient(store)
+		page, finished = 1, False
+		while True:
+			if cint(frappe.db.get_value(RUN, run, "stop_requested")):
+				break
+			answer = _read(
+				client,
+				"products",
+				{"per_page": PAGE_SIZE, "page": page, "status": "any", "orderby": "id", "order": "asc"},
+				counts,
+			)
+			products = answer.data or []
+			for product in products:
+				outcome = keep(store, product, run)
+				counts["products_read"] += 1
+				counts[f"{outcome}_records"] += 1
+				if product.get("type") == "variable":
+					for variation in _variations(client, product["id"], counts):
+						outcome = keep(store, variation, run, parent=product)
+						counts["variations_read"] += 1
+						counts[f"{outcome}_records"] += 1
+			_update_run(run, **counts)
+			_save(commit)
+			if (
+				not products
+				or (answer.pages is not None and page >= answer.pages)
+				or len(products) < PAGE_SIZE
+			):
+				finished = True
+				break
+			page += 1
+	except (StoreUnreachable, StoreRefused) as exc:
+		return _failed(run, exc, counts, commit)
+	except Exception as exc:
+		# Anything else: the run must not stay Running for ever. Kept in the error log too.
+		frappe.log_error(title=f"Store import {run} stopped", reference_doctype=RUN, reference_name=run)
+		if not commit:
+			raise
+		return _failed(run, exc, counts, commit)
+	gone = _mark_gone(store, run) if finished else 0
+	_update_run(
+		run,
+		status="Finished" if finished else "Stopped",
+		finished_on=now_datetime(),
+		gone_records=gone,
+		**counts,
+		**_match_counts(store),
+	)
+	_save(commit)
+	return "Finished" if finished else "Stopped"
+
+
+def _variations(client, product_id, counts):
+	page = 1
+	while True:
+		answer = _read(
+			client, f"products/{cint(product_id)}/variations", {"per_page": PAGE_SIZE, "page": page}, counts
+		)
+		rows = answer.data or []
+		yield from rows
+		if not rows or (answer.pages is not None and page >= answer.pages) or len(rows) < PAGE_SIZE:
+			return
+		page += 1
+
+
+def _read(client, path, params, counts):
+	"""One request, tried again after a short wait when the store does not answer or is busy."""
+	for attempt, wait in enumerate((0, *RETRY_WAITS)):
+		if wait:
+			time.sleep(wait)
+		try:
+			counts["requests_made"] += 1
+			answer = client.get(path, params)
+			time.sleep(PAUSE)
+			return answer
+		except StoreUnreachable:
+			if attempt == len(RETRY_WAITS):
+				raise
+		except StoreRefused as exc:
+			if exc.status not in (429, 500, 502, 503, 504) or attempt == len(RETRY_WAITS):
+				raise
+
+
+# One product
+# -----------
+
+
+def keep(store, record, run, parent=None):
+	"""Put one product or variation in the holding list. Returns new, changed or unchanged."""
+	kept, cost_dropped = clean(record)
+	store_id = str(record.get("id"))
+	digest = hashlib.sha256(canonical_json(kept).encode("utf-8")).hexdigest()
+	name = f"{store}-{store_id}"
+	now = now_datetime()
+	kind = "Variation" if parent else KINDS.get(str(record.get("type") or ""), "Simple")
+	sku = str(record.get("sku") or "").strip()[:140]
+	match = match_record(store, kind, store_id, sku)
+	values = {
+		"title": _title(record, parent),
+		"kind": kind,
+		"parent_product": f"{store}-{parent['id']}" if parent else None,
+		"sku": sku or None,
+		"store_status": str(record.get("status") or "")[:20] or None,
+		"slug": str(record.get("slug") or "")[:140] or None,
+		"permalink": str(record.get("permalink") or "")[:500] or None,
+		"regular_price": str(record.get("regular_price") or "")[:20] or None,
+		"sale_price": str(record.get("sale_price") or "")[:20] or None,
+		"categories": _names(record.get("categories")),
+		"brands": _names(record.get("brands")),
+		"attributes_text": _attributes_text(record),
+		"image_count": len(record.get("images") or ([record["image"]] if record.get("image") else [])),
+		"modified_at_store": _when(record.get("date_modified_gmt")),
+		"problems": None,
+		"problem_count": 0,
+		"gone_from_store": 0,
+		"last_seen_on": now,
+		"last_run": run,
+		**match,
+	}
+	found = problems(record, kind, sku, cost_dropped, store, name)
+	values.update(problems="\n".join(found) or None, problem_count=len(found))
+	existing = frappe.db.get_value(PRODUCT, name, "content_hash")
+	if existing is None:
+		doc = frappe.get_doc(
+			{
+				"doctype": PRODUCT,
+				"external_instance": store,
+				"store_id": store_id,
+				"content_hash": digest,
+				"store_record": canonical_json(kept),
+				"first_seen_on": now,
+				**values,
+			}
+		)
+		doc.flags.from_import = True
+		doc.insert(ignore_permissions=True)
+		return "new"
+	if existing == digest:
+		frappe.db.set_value(PRODUCT, name, values, update_modified=False)
+		return "unchanged"
+	frappe.db.set_value(
+		PRODUCT, name, {**values, "content_hash": digest, "store_record": canonical_json(kept)}
+	)
+	return "changed"
+
+
+def clean(record):
+	"""The record without links, stock figures, cost or key-shaped fields. Returns it, and whether cost was dropped."""
+	kept = {key: value for key, value in record.items() if key not in DROPPED_FIELDS}
+	cost_dropped = False
+	meta = []
+	for row in kept.get("meta_data") or []:
+		key = str((row or {}).get("key") or "")
+		if COST_KEY.search(key):
+			cost_dropped = True
+			continue
+		meta.append({"key": key, "value": (row or {}).get("value")})
+	if "meta_data" in kept:
+		kept["meta_data"] = meta
+	for key in list(kept):
+		if COST_KEY.search(key):
+			cost_dropped = True
+			kept.pop(key)
+	return without_secrets(kept), cost_dropped
+
+
+def match_record(store, kind, store_id, sku):
+	"""The PIM record this store product is, as far as can be told without a person."""
+	entity_types = ("variation",) if kind == "Variation" else ("product",)
+	mapped = frappe.get_all(
+		MAPPING,
+		filters={
+			"external_instance": store,
+			"external_id": store_id,
+			"external_entity_type": ("in", entity_types),
+		},
+		fields=["internal_doctype", "internal_name"],
+		distinct=True,
+	)
+	if len(mapped) == 1:
+		return _matched(
+			mapped[0].internal_doctype, mapped[0].internal_name, "The store's number, kept in the PIM"
+		)
+	if len(mapped) > 1:
+		return _several([(row.internal_doctype, row.internal_name) for row in mapped])
+	erpnext_item = frappe.db.get_value("Item", sku, "name") if sku else None
+	if not sku:
+		return {**_unmatched(NO_SKU), "erpnext_item": None}
+	# A listing's store SKU is what the store sells, and it starts as the CETECH SKU's code: so a
+	# listing wins over its own SKU, and CETECH SKUs are looked at only when no listing fits.
+	offers = frappe.get_all("PIM Sellable Offer", filters={"store_sku": sku}, pluck="name")
+	if len(offers) == 1:
+		return {
+			**_matched("PIM Sellable Offer", offers[0], "SKU, as a listing's store SKU"),
+			"erpnext_item": erpnext_item,
+		}
+	if len(offers) > 1:
+		return {**_several([("PIM Sellable Offer", name) for name in offers]), "erpnext_item": erpnext_item}
+	by_code = frappe.get_all("PIM SKU", filters={"sku_code": sku}, pluck="name")
+	by_item = frappe.get_all("PIM SKU", filters={"item_code": sku}, pluck="name")
+	skus = sorted(set(by_code) | set(by_item))
+	if len(skus) == 1:
+		how = (
+			"SKU, as a CETECH SKU" if skus[0] in by_code else "SKU, as the ERPNext item code of a CETECH SKU"
+		)
+		return {**_matched("PIM SKU", skus[0], how), "erpnext_item": erpnext_item}
+	if len(skus) > 1:
+		return {**_several([("PIM SKU", name) for name in skus]), "erpnext_item": erpnext_item}
+	return {**_unmatched(NO_MATCH), "erpnext_item": erpnext_item}
+
+
+def problems(record, kind, sku, cost_dropped, store, name):
+	"""What has to be put right before this product can be taken into the PIM, in plain words."""
+	found = []
+	if not sku and kind != "Variable":
+		found.append(_("No SKU at the store."))
+	elif not sku:
+		found.append(_("No SKU on the main product at the store."))
+	elif frappe.db.exists(
+		PRODUCT, {"external_instance": store, "sku": sku, "name": ("!=", name), "gone_from_store": 0}
+	):
+		found.append(_("The same SKU is on another product at the store: {0}.").format(sku))
+	if kind in ("Simple", "Variation") and not str(record.get("regular_price") or "").strip():
+		found.append(_("No regular price at the store."))
+	if kind != "Variation" and not record.get("images"):
+		found.append(_("No picture."))
+	for attribute in record.get("attributes") or []:
+		slug = str(attribute.get("slug") or "").strip().lower()
+		numbered = NUMBERED_COPY.match(slug)
+		if numbered and slug.startswith("pa_"):
+			found.append(
+				_("Attribute {0} is a numbered copy of {1}; it should be one attribute.").format(
+					attribute.get("name") or slug, numbered["base"]
+				)
+			)
+	if cost_dropped:
+		found.append(_("The store keeps a cost for it. Cost was left out: the PIM does not hold cost."))
+	return found
+
+
+# Inside
+# ------
+
+
+def _matched(doctype, name, how):
+	return {
+		"match_status": MATCHED,
+		"matched_doctype": doctype,
+		"matched_record": name,
+		"matched_by": how,
+		"possible_matches": None,
+	}
+
+
+def _several(pairs):
+	return {
+		"match_status": MORE_THAN_ONE,
+		"matched_doctype": None,
+		"matched_record": None,
+		"matched_by": None,
+		"possible_matches": "\n".join(f"{doctype}: {name}" for doctype, name in sorted(set(pairs)))[:2000],
+	}
+
+
+def _unmatched(status):
+	return {
+		"match_status": status,
+		"matched_doctype": None,
+		"matched_record": None,
+		"matched_by": None,
+		"possible_matches": None,
+	}
+
+
+def _title(record, parent):
+	name = str(record.get("name") or "").strip()
+	if parent:
+		options = ", ".join(
+			str(a.get("option") or "") for a in record.get("attributes") or [] if a.get("option")
+		)
+		name = (
+			f"{parent.get('name') or ''} ({options})" if options else (name or str(parent.get("name") or ""))
+		)
+	return (name or f"#{record.get('id')}")[:140]
+
+
+def _names(rows):
+	names = [str(row.get("name") or "") for row in rows or [] if isinstance(row, dict) and row.get("name")]
+	return "\n".join(names)[:2000] or None
+
+
+def _attributes_text(record):
+	lines = []
+	for attribute in record.get("attributes") or []:
+		if attribute.get("option") is not None:
+			lines.append(f"{attribute.get('name')}: {attribute.get('option')}")
+		else:
+			lines.append(
+				f"{attribute.get('name')}: {', '.join(str(o) for o in attribute.get('options') or [])}"
+			)
+	return "\n".join(lines)[:2000] or None
+
+
+def _when(text):
+	try:
+		return get_datetime(text) if text else None
+	except Exception:
+		return None
+
+
+def _mark_gone(store, run):
+	"""Products the store no longer has: kept, and marked."""
+	names = frappe.get_all(
+		PRODUCT,
+		filters={"external_instance": store, "last_run": ("!=", run), "gone_from_store": 0},
+		pluck="name",
+	)
+	for name in names:
+		frappe.db.set_value(PRODUCT, name, "gone_from_store", 1, update_modified=False)
+	return len(names)
+
+
+def _match_counts(store):
+	rows = dict(
+		frappe.db.sql(
+			f"select match_status, count(*) from `tab{PRODUCT}` where external_instance = %s and gone_from_store = 0 group by match_status",
+			store,
+		)
+	)
+	tidy = frappe.db.count(
+		PRODUCT, {"external_instance": store, "gone_from_store": 0, "problem_count": (">", 0)}
+	)
+	return {
+		"matched": cint(rows.get(MATCHED)),
+		"more_than_one": cint(rows.get(MORE_THAN_ONE)),
+		"no_match": cint(rows.get(NO_MATCH)),
+		"no_sku": cint(rows.get(NO_SKU)),
+		"needs_tidying": tidy,
+	}
+
+
+def _failed(run, exc, counts, commit):
+	if commit:
+		frappe.db.rollback()
+	_update_run(run, status="Failed", finished_on=now_datetime(), error=_said(exc), **counts)
+	_save(commit)
+	return "Failed"
+
+
+def _update_run(run, **values):
+	frappe.db.set_value(RUN, run, values)
+
+
+def _said(exc):
+	return (f"{type(exc).__name__}: {exc}")[:500]
+
+
+def _check_manager():
+	user = frappe.session.user
+	if user != "Administrator" and not (MANAGER_ROLES & set(frappe.get_roles(user))):
+		frappe.throw(
+			_("Your login may not import a store's products. Ask a PIM Manager."), frappe.PermissionError
+		)
+
+
+def _save(commit):
+	if commit:
+		frappe.db.commit()

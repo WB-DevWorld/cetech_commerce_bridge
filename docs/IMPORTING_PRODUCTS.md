@@ -1,0 +1,50 @@
+# Bringing a store's products in
+
+The first step of moving the existing WooCommerce catalogue into the PIM (job 3 in `CLAUDE.md`). The documents ask for a governed migration: copy the store's products into holding records, match them to the PIM, and tidy them before anything is created. "Do not blindly turn every WooCommerce product or variation into a new ERPNext Item."
+
+**This step only reads.** It changes nothing at the store, creates nothing in the PIM and creates nothing in ERPNext.
+
+## How to run it
+
+On the store's **Store Connection**, once **Test the connection** says Works, a PIM Manager presses **Bring in products (read only)**. The import runs in the background; its **Import Run** page shows the numbers growing, and **Stop this import** stops it after the page it is on. Running it again later reads the store afresh: unchanged products are counted as unchanged, changed ones are updated, and products the store no longer has are marked Gone From the Store, never deleted.
+
+## What it keeps
+
+One **Store Product** for each product and each variation, named after the store and the store's number for it (`staging_shop-1234`), with:
+- what the store calls it, its SKU, its status at the store, prices, categories, brands, attributes, the number of pictures, and the whole record as the store gave it;
+- **not** kept: any cost (the PIM never holds cost, decision D5), stock figures (ERPNext is the authority for stock), the number of sales, or any key-shaped field.
+
+## How it matches
+
+In this order, and it stops at the first that answers:
+
+1. **The store's number already kept in the PIM** (`PIM External Entity Mapping` for this store, as a product or a variation).
+2. **The SKU as a listing's store SKU** (`PIM Sellable Offer`). A listing's store SKU starts as its CETECH SKU's code, so a listing wins over its own SKU.
+3. Only when no listing fits: **the SKU as a CETECH SKU** (`PIM SKU`), or as the **ERPNext item code** a CETECH SKU holds.
+
+| Match | Meaning |
+| --- | --- |
+| Matched | One PIM record fits; PIM Record says which, Matched By says how |
+| More Than One Possible | Several fit at the same step; Possible Matches lists them. None is chosen: a person decides |
+| No Match | Nothing in the PIM has this SKU yet. The usual case for a catalogue that has not been moved |
+| No SKU | The store gives it none |
+
+**ERPNext Item With This Code** shows an ERPNext Item whose code is the SKU, when there is one. It is only shown, so that nobody makes a second Item for the same thing.
+
+## What to tidy
+
+Each store product lists, in words, what has to be put right before it is taken into the PIM:
+- no SKU at the store;
+- the same SKU on another product at the store;
+- no regular price (simple products and variations);
+- no picture;
+- an attribute that is a numbered copy of another (`pa_size-4` beside `pa_size`): it should be one attribute;
+- the store keeps a cost for it (left out).
+
+On the overview, **Store Products to Match** counts the ones with No Match or More Than One Possible. In the menu: Bringing in (Store Products, Import Runs).
+
+## Not built yet
+
+- Taking a matched or tidied product into the PIM. That is the next step, product by product or in small batches, with a person approving.
+- SEO text from Yoast: WooCommerce's API does not hand it out with the product. It needs a second read, from WordPress's own API.
+- Matching categories and attributes to the PIM's own.

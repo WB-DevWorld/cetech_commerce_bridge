@@ -23,6 +23,14 @@ Upgrading: `bench migrate`. It adds two record types, three indexes, two counts 
 - All talk with a store goes through one client, `woocommerce/client.py`, and it can only read. The guard in `tests/test_bridge_app.py` was changed on purpose: it fails if anything else opens a web connection, if the client gains a way to write, or if a key field appears anywhere else.
 - Still no sender, receiver or handler: nothing is sent, and nothing that comes in is acted on.
 
+**Bringing a store's products in, read only.** The first step of moving the existing catalogue into the PIM. On a working Store Connection, **Bring in products (read only)** reads every product and variation of the store, in the background, into a holding list (`Bridge Store Product`), and matches each to the PIM. `docs/IMPORTING_PRODUCTS.md` describes it.
+
+- Matching, first answer wins: the store's number already kept in the PIM; the SKU as a listing's store SKU; only then the SKU as a CETECH SKU or as the ERPNext item code held on one. When several fit, none is chosen.
+- Each product says what to tidy before it can be taken in: no SKU, a shared SKU, no price, no picture, a numbered copy of an attribute, a cost kept at the store.
+- Never kept: cost, stock figures, sales counts, key-shaped fields. Nothing is created in the PIM or in ERPNext; nothing is changed at the store.
+- Each reading is an `Bridge Import Run` with its numbers; it can be stopped. Reading again counts unchanged and changed products, and marks the ones the store no longer has.
+- One more count on the overview (Store Products to Match) and a Bringing in section in the menu.
+
 ## 0.3.2 — 2026-11-18
 
 No change to this app. Built on the cetech_pim 0.14.4 image (`pim-0.14.4-on-0557b4dd`), which closes three ERPNext routes to an item's cost and stock for catalogue staff. Upgrading from 0.3.1: `bench migrate` and nothing else.

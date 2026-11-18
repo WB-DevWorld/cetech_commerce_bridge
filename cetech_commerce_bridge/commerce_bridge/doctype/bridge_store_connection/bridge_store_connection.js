@@ -22,6 +22,7 @@
 	}
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
 	const METHOD = "cetech_commerce_bridge.woocommerce.connection.test_connection";
+	const IMPORT = "cetech_commerce_bridge.woocommerce.catalogue_import.start_import";
 
 	const TEXT = {
 		"Not Tested":
@@ -40,7 +41,12 @@
 		return {
 			text: TEXT[result] || "",
 			colour: COLOUR[result] || "gray",
-			buttons: canTest && doc && !doc.__unsaved ? ["test"] : [],
+			buttons:
+				canTest && doc && !doc.__unsaved
+					? result === "Works"
+						? ["test", "import"]
+						: ["test"]
+					: [],
 		};
 	}
 
@@ -72,6 +78,27 @@
 				});
 			});
 		}
+		if (view.buttons.includes("import")) {
+			frm.add_custom_button(translate("Bring in products (read only)"), function () {
+				frappe.confirm(
+					translate(
+						"Read every product and variation of this store into the holding list, and match each to the PIM? Nothing is changed at the store, in the PIM or in ERPNext. It runs in the background and can take some minutes."
+					),
+					function () {
+						frappe.call({
+							method: IMPORT,
+							args: { store: frm.doc.external_instance },
+							freeze: true,
+							callback(r) {
+								if (r.message) {
+									frappe.set_route("Form", "Bridge Import Run", r.message);
+								}
+							},
+						});
+					}
+				);
+			});
+		}
 	}
 
 	// A store's key is not a login password. Frappe's strength meter would send what is typed
@@ -99,6 +126,7 @@
 
 	return {
 		METHOD: METHOD,
+		IMPORT: IMPORT,
 		TEXT: TEXT,
 		COLOUR: COLOUR,
 		KEY_FIELDS: KEY_FIELDS,

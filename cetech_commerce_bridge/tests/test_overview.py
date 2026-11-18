@@ -27,7 +27,8 @@ SEND_LIST_CARDS = (
 	"Changes Sent Today",
 )
 INCOMING_CARDS = ("Messages Needing Attention", "Messages Waiting")
-ALL_CARDS = (*SEND_LIST_CARDS, *INCOMING_CARDS, "Store Profiles")
+IMPORT_CARDS = ("Store Products to Match",)
+ALL_CARDS = (*SEND_LIST_CARDS, *INCOMING_CARDS, *IMPORT_CARDS, "Store Profiles")
 
 
 def load(relative):
@@ -45,7 +46,7 @@ class TestTheOverviewAsShipped(SendListCase):
 		self.assertEqual(hooks.add_to_apps_screen[0]["route"], hooks.app_home)
 		self.assertEqual(frappe.db.get_value("Workspace", WORKSPACE, "module"), "Commerce Bridge")
 
-	def test_the_overview_shows_its_eight_counts_in_order(self):
+	def test_the_overview_shows_its_nine_counts_in_order(self):
 		workspace = load("workspace/store_app_overview/store_app_overview.json")
 		cards = [row["number_card_name"] for row in workspace["number_cards"]]
 		self.assertEqual(cards, list(ALL_CARDS))
@@ -85,6 +86,8 @@ class TestTheOverviewAsShipped(SendListCase):
 				"Send Attempts",
 				"Incoming Messages",
 				"Handling Attempts",
+				"Store Products",
+				"Import Runs",
 				"Store Profiles",
 				"Captured Plans",
 			],
@@ -159,7 +162,7 @@ class TestWhoSeesWhichCount(SendListCase):
 
 	def test_an_editor_sees_the_store_profiles_and_neither_list(self):
 		self.assertTrue(frappe.has_permission("Number Card", doc="Store Profiles", user=self.editor.name))
-		for card in (*SEND_LIST_CARDS, *INCOMING_CARDS):
+		for card in (*SEND_LIST_CARDS, *INCOMING_CARDS, *IMPORT_CARDS):
 			self.assertFalse(frappe.has_permission("Number Card", doc=card, user=self.editor.name), card)
 
 
