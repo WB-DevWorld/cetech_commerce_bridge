@@ -88,6 +88,8 @@ class TestTheOverviewAsShipped(SendListCase):
 				"Handling Attempts",
 				"Store Products",
 				"Import Runs",
+				"The Map",
+				"Intake Batches",
 				"Store Profiles",
 				"Captured Plans",
 			],

@@ -123,6 +123,8 @@ if frappe.db.exists("Workspace", "Store App Overview"):
 	receiving = ["Incoming Messages", "Handling Attempts"] if incoming else []
 	connections = ["Store Connections"] if frappe.db.exists("DocType", "Bridge Store Connection") else []
 	bringing_in = ["Store Products", "Import Runs"] if importing else []
+	if frappe.db.exists("DocType", "Bridge Map Line"):
+		bringing_in += ["The Map", "Intake Batches"]
 	expected = ["Overview", *connections, "Outgoing Changes", "Send Attempts", *receiving, *bringing_in]
 	check("the menu names things in words", labels == [*expected, "Store Profiles", "Captured Plans"], labels)
 else:

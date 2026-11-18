@@ -51,6 +51,6 @@ On the overview, **Store Products to Match** counts the ones with No Match or Mo
 
 ## Not built yet
 
-- Taking a matched or tidied product into the PIM. That is the next step, product by product or in small batches, with a person approving.
+- Taking a product into the PIM as new. Matching to PIM products already there, in approved batches, is in `docs/INTAKE.md`.
 - SEO text from Yoast: WooCommerce's API does not hand it out with the product. It needs a second read, from WordPress's own API.
-- Matching categories and attributes to the PIM's own.
+- Categories, attributes and brands are mapped to the PIM's in The Map (`docs/INTAKE.md`).

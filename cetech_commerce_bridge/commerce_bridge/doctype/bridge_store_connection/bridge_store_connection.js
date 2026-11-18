@@ -80,6 +80,7 @@
 			});
 		}
 		add_check_again(frm, view);
+		add_intake(frm, view);
 		if (view.buttons.includes("import")) {
 			frm.add_custom_button(translate("Bring in products (read only)"), function () {
 				frappe.confirm(
@@ -99,7 +100,7 @@
 						});
 					}
 				);
-			});
+			}, translate("Bringing in"));
 		}
 	}
 
@@ -123,7 +124,47 @@
 					});
 				}
 			);
-		});
+		}, translate("Bringing in"));
+	}
+
+	function add_intake(frm, view) {
+		if (!view.buttons.includes("check_again")) {
+			return;
+		}
+		const frappe = globalThis.frappe;
+		const store = frm.doc.external_instance;
+		frm.add_custom_button(
+			translate("Update the map"),
+			function () {
+				frappe.call({
+					method: "cetech_commerce_bridge.woocommerce.intake.update_map",
+					args: { store: store },
+					freeze: true,
+					callback(r) {
+						const c = r.message || {};
+						frappe.show_alert({
+							message: translate("Map updated: {0} new lines, {1} suggested.").replace("{0}", c.new || 0).replace("{1}", c.suggested || 0),
+							indicator: "green",
+						});
+						frappe.set_route("List", "Bridge Map Line", { external_instance: store });
+					},
+				});
+			},
+			translate("Bringing in")
+		);
+		frm.add_custom_button(
+			translate("Suggest matches"),
+			function () {
+				frappe.call({
+					method: "cetech_commerce_bridge.woocommerce.intake.suggest_matches",
+					args: { store: store },
+					callback() {
+						frappe.show_alert({ message: translate("Suggesting in the background."), indicator: "blue" });
+					},
+				});
+			},
+			translate("Bringing in")
+		);
 	}
 
 	// A store's key is not a login password. Frappe's strength meter would send what is typed

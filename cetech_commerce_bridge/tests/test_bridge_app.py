@@ -24,6 +24,9 @@ OWNED = (
 	"Bridge Store Connection",
 	"Bridge Store Product",
 	"Bridge Import Run",
+	"Bridge Map Line",
+	"Bridge Intake Batch",
+	"Bridge Intake Batch Item",
 )
 
 

@@ -24,6 +24,14 @@
   "column_break_match",
   "possible_matches",
   "erpnext_item",
+  "suggestion_section",
+  "suggestion",
+  "suggested_model",
+  "suggestion_score",
+  "column_break_suggestion",
+  "suggestion_reason",
+  "intake_state",
+  "intake_batch",
   "tidy_section",
   "problems",
   "cost_at_store",
@@ -62,7 +70,7 @@
    "read_only": 1,
    "options": "Not Matched Yet\nMatched\nMore Than One Possible\nNo Match\nNo SKU",
    "default": "Not Matched Yet",
-   "in_list_view": 1,
+   "in_list_view": 0,
    "in_standard_filter": 1,
    "search_index": 1,
    "description": "Matched: one PIM record fits. More Than One Possible: several fit, and a person decides. No Match: nothing in the PIM has this SKU yet. No SKU: the store gives it none, so it cannot be matched by SKU."
@@ -112,7 +120,8 @@
    "fieldtype": "Link",
    "label": "Variation Of",
    "read_only": 1,
-   "options": "Bridge Store Product"
+   "options": "Bridge Store Product",
+   "search_index": 1
   },
   {
    "fieldname": "sku",
@@ -182,6 +191,64 @@
    "read_only": 1,
    "options": "Item",
    "description": "An ERPNext Item whose code is this SKU, if there is one. Read only: nothing is made in ERPNext."
+  },
+  {
+   "fieldname": "suggestion_section",
+   "fieldtype": "Section Break",
+   "label": "Suggestion"
+  },
+  {
+   "fieldname": "suggestion",
+   "fieldtype": "Select",
+   "label": "Suggestion",
+   "read_only": 1,
+   "options": "\nSame Product\nPossibly the Same\nNew to the PIM",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "description": "Same Product: one PIM product fits clearly. Possibly the Same: one fits, but not clearly; look before confirming. New to the PIM: nothing in the PIM is like it.",
+   "search_index": 1
+  },
+  {
+   "fieldname": "suggested_model",
+   "fieldtype": "Link",
+   "label": "Suggested PIM Product",
+   "read_only": 1,
+   "options": "PIM Product Model",
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "suggestion_score",
+   "fieldtype": "Percent",
+   "label": "How Close",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_suggestion",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "suggestion_reason",
+   "fieldtype": "Small Text",
+   "label": "Why",
+   "read_only": 1
+  },
+  {
+   "fieldname": "intake_state",
+   "fieldtype": "Select",
+   "label": "Intake",
+   "read_only": 1,
+   "options": "Waiting\nMatched by a Person\nLeft for Later",
+   "default": "Waiting",
+   "in_standard_filter": 1,
+   "description": "Waiting: nobody has decided. Matched by a Person: confirmed in an intake batch. Left for Later: set aside in an intake batch.",
+   "search_index": 1
+  },
+  {
+   "fieldname": "intake_batch",
+   "fieldtype": "Link",
+   "label": "Intake Batch",
+   "read_only": 1,
+   "options": "Bridge Intake Batch"
   },
   {
    "fieldname": "tidy_section",
@@ -321,7 +388,7 @@
  "in_create": 1,
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-18 21:00:00.000000",
+ "modified": "2026-11-19 03:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Product",

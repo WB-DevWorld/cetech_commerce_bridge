@@ -1,0 +1,190 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-11-19 00:00:00",
+ "description": "One category, attribute or brand as a store has it, and the PIM record it becomes. Filled from the products brought in; a PIM Manager confirms or corrects it.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "shop_name",
+  "kind",
+  "state",
+  "product_count",
+  "column_break_what",
+  "external_instance",
+  "shop_key",
+  "sample_values",
+  "pim_section",
+  "pim_family",
+  "pim_category",
+  "pim_attribute",
+  "brand",
+  "column_break_pim",
+  "suggestion_note",
+  "decided_by",
+  "decided_on"
+ ],
+ "fields": [
+  {
+   "fieldname": "shop_name",
+   "fieldtype": "Data",
+   "label": "At the Store",
+   "read_only": 1,
+   "in_list_view": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "kind",
+   "fieldtype": "Select",
+   "label": "Kind",
+   "read_only": 1,
+   "options": "Category\nAttribute\nBrand",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "state",
+   "fieldtype": "Select",
+   "label": "State",
+   "options": "To Map\nSuggested\nMapped\nLeave Out",
+   "default": "To Map",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "reqd": 1,
+   "description": "To Map: nobody has said yet. Suggested: the store app found a PIM record with the same name; a person confirms it. Mapped: a person said which PIM record it is. Leave Out: not taken into the PIM."
+  },
+  {
+   "fieldname": "product_count",
+   "fieldtype": "Int",
+   "label": "Products Using It",
+   "read_only": 1,
+   "in_list_view": 1,
+   "non_negative": 1
+  },
+  {
+   "fieldname": "column_break_what",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "external_instance",
+   "fieldtype": "Link",
+   "label": "Store",
+   "read_only": 1,
+   "options": "PIM External Instance",
+   "reqd": 1,
+   "in_standard_filter": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "shop_key",
+   "fieldtype": "Data",
+   "label": "Store's Key",
+   "read_only": 1,
+   "reqd": 1,
+   "description": "The store's number or name for it."
+  },
+  {
+   "fieldname": "sample_values",
+   "fieldtype": "Small Text",
+   "label": "Examples",
+   "read_only": 1,
+   "description": "For an attribute: values it takes. For a category or a brand: products in it."
+  },
+  {
+   "fieldname": "pim_section",
+   "fieldtype": "Section Break",
+   "label": "In the PIM"
+  },
+  {
+   "fieldname": "pim_family",
+   "fieldtype": "Link",
+   "label": "PIM Family",
+   "options": "PIM Product Family",
+   "depends_on": "eval:doc.kind=='Category'",
+   "description": "The kind of product a store product in this category becomes in the PIM."
+  },
+  {
+   "fieldname": "pim_category",
+   "fieldtype": "Link",
+   "label": "PIM Category",
+   "options": "PIM Category",
+   "depends_on": "eval:doc.kind=='Category'"
+  },
+  {
+   "fieldname": "pim_attribute",
+   "fieldtype": "Link",
+   "label": "PIM Attribute",
+   "options": "PIM Attribute",
+   "depends_on": "eval:doc.kind=='Attribute'",
+   "description": "Several store attributes may go to one PIM attribute: size, size-1 to size-9 all become Size."
+  },
+  {
+   "fieldname": "brand",
+   "fieldtype": "Link",
+   "label": "Brand",
+   "options": "Brand",
+   "depends_on": "eval:doc.kind=='Brand'"
+  },
+  {
+   "fieldname": "column_break_pim",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "suggestion_note",
+   "fieldtype": "Small Text",
+   "label": "Why Suggested",
+   "read_only": 1
+  },
+  {
+   "fieldname": "decided_by",
+   "fieldtype": "Link",
+   "label": "Decided By",
+   "read_only": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "decided_on",
+   "fieldtype": "Datetime",
+   "label": "Decided On",
+   "read_only": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-11-19 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Commerce Bridge",
+ "name": "Bridge Map Line",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "email": 0,
+   "export": 1,
+   "permlevel": 0,
+   "print": 0,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "write": 1
+  },
+  {
+   "email": 0,
+   "export": 1,
+   "permlevel": 0,
+   "print": 0,
+   "read": 1,
+   "report": 1,
+   "role": "PIM Manager",
+   "write": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 0,
+ "in_create": 1,
+ "search_fields": "shop_name,kind,state",
+ "title_field": "shop_name",
+ "show_title_field_in_link": 1
+}

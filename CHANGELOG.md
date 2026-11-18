@@ -33,6 +33,13 @@ Upgrading: `bench migrate`. It adds two record types, three indexes, two counts 
 - **Check the products again** matches every kept product again from what is kept, without asking the store.
 - A variation that WooCommerce shows with its main product's SKU has no SKU of its own; a SKU that is only the store's own number is named as such.
 
+**From the holding list towards the PIM, in bulk.** `docs/INTAKE.md`. Nothing creates a PIM product, an ERPNext Item, or anything at the store.
+
+- **The Map** (`Bridge Map Line`): every category, attribute and brand the store uses, and the PIM family, category, attribute or brand it becomes. Lines with the same name as a PIM record are suggested; a PIM Manager confirms them together, corrects them, or leaves them out. A line a person decided is never changed by the store app.
+- **Suggestions** on each store product: Same Product, Possibly the Same, or New to the PIM, with how close and why. From the name (without the selling line, numbers read apart), the brand and the family. Same Product only when every word of the PIM product's name is in the store's, nothing else is close, and no other store product is close to it.
+- **Intake batches** (`Bridge Intake Batch`): tick store products and confirm their suggested PIM products, or leave them for later, at most 200 at a time. Confirming keeps the store's number in the PIM through the PIM's own route. Every batch says who approved what, and can be undone.
+- In the menu: The Map, Intake Batches. On the Store Connection, a Bringing in button group.
+
 ## 0.3.3 — 2026-11-18
 
 Needs cetech_pim 0.15.0 beside it, and is built on its image (`pim-0.15.0-on-95bf8e08`). Upgrading from 0.3.2: `bench migrate` and nothing else; no patch, no record changed.
