@@ -4,7 +4,7 @@ The link between CETECH PIM and the stores and sales channels outside it. A Frap
 
 ## Status
 
-Version 0.3.0, released on 17 November 2026 (tag `v0.3.0`). The first slice was 0.1.0, on 13 November. It holds three things. The WooCommerce plan, moved out of `cetech_pim` (0.13.0), says what a WooCommerce store would be given for approved listings. The send list, from 0.2.0, is the lasting list of changes meant for a store, and it reads and keeps the store's own reference for a PIM record (`docs/SEND_LIST.md`). The overview, new in 0.3.0, is what the app's tile opens: counts of what needs a person. **Nothing is sent anywhere.** The send list has nobody to hand a change to: no sender for any store exists. There is no connection to any store and no credential in this app yet.
+Version 0.3.1, released on 18 November 2026 (tag `v0.3.1`). The first slice was 0.1.0, on 13 November. It holds three things. The WooCommerce plan, moved out of `cetech_pim` (0.13.0), says what a WooCommerce store would be given for approved listings. The send list, from 0.2.0, is the lasting list of changes meant for a store, and it reads and keeps the store's own reference for a PIM record (`docs/SEND_LIST.md`). The overview, new in 0.3.0, is what the app's tile opens: counts of what needs a person. **Nothing is sent anywhere.** The send list has nobody to hand a change to: no sender for any store exists. There is no connection to any store and no credential in this app yet.
 
 `CLAUDE.md` holds the rules, the decisions and a dated progress log. `docs/DELIVERY.md` describes how a change gets from a branch to the practice site and what to read if the work has paused.
 
