@@ -237,10 +237,10 @@
    "fieldtype": "Select",
    "label": "Intake",
    "read_only": 1,
-   "options": "Waiting\nMatched by a Person\nLeft for Later",
+   "options": "Waiting\nMatched by a Person\nLeft for Later\nTaken In as New",
    "default": "Waiting",
    "in_standard_filter": 1,
-   "description": "Waiting: nobody has decided. Matched by a Person: confirmed in an intake batch. Left for Later: set aside in an intake batch.",
+   "description": "Waiting: nobody has decided. Matched by a Person: confirmed in an intake batch. Left for Later: set aside in an intake batch. Taken In as New: made in the PIM as a new product in an intake batch.",
    "search_index": 1
   },
   {
@@ -388,7 +388,7 @@
  "in_create": 1,
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-19 03:00:00.000000",
+ "modified": "2026-11-19 05:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Product",

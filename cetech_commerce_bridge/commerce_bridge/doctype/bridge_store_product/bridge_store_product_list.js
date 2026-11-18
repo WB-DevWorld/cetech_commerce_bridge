@@ -13,6 +13,9 @@ frappe.listview_settings["Bridge Store Product"] = {
 		if (doc.intake_state === "Matched by a Person") {
 			return [__("Matched by a Person"), "green", "intake_state,=,Matched by a Person"];
 		}
+		if (doc.intake_state === "Taken In as New") {
+			return [__("Taken In as New"), "green", "intake_state,=,Taken In as New"];
+		}
 		if (doc.intake_state === "Left for Later") {
 			return [__("Left for Later"), "gray", "intake_state,=,Left for Later"];
 		}
@@ -43,6 +46,13 @@ frappe.listview_settings["Bridge Store Product"] = {
 		};
 		listview.page.add_actions_menu_item(__("Confirm suggested matches"), () =>
 			run("cetech_commerce_bridge.woocommerce.intake.confirm_matches", __("Confirm the suggested PIM product"), "{0} matched in batch {1}.")
+		);
+		listview.page.add_actions_menu_item(__("Take in as new"), () =>
+			run(
+				"cetech_commerce_bridge.woocommerce.take_in.take_in_as_new",
+				__("Make a new PIM product, with its items and their ERPNext Items,"),
+				"{0} taken in as new in batch {1}."
+			)
 		);
 		listview.page.add_actions_menu_item(__("Leave for later"), () =>
 			run("cetech_commerce_bridge.woocommerce.intake.leave_for_later", __("Leave for later"), "{0} left for later in batch {1}.")

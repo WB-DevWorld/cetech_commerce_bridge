@@ -7,7 +7,9 @@ frappe.ui.form.on("Bridge Intake Batch", {
 			frappe.session.user === "Administrator" || frappe.user.has_role("PIM Manager") || frappe.user.has_role("System Manager");
 		if (frm.doc.status === "Done") {
 			frm.set_intro(
-				frm.doc.action === "Confirm Matches"
+				frm.doc.action === "Take In As New"
+					? __("These store products were made in the PIM as new draft products, with their items and ERPNext Items. Made by This Batch lists each record. Undo this batch removes them, as long as none is in use or approved.")
+					: frm.doc.action === "Confirm Matches"
 					? __("These store products were matched to PIM products, and the store's number for each was kept in the PIM. Undo this batch puts them back as they were.")
 					: __("These store products were left for later. Undo this batch puts them back as waiting."),
 				"blue"

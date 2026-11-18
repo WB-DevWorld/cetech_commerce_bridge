@@ -39,6 +39,7 @@ Upgrading: `bench migrate`. It adds two record types, three indexes, two counts 
 - **Suggestions** on each store product: Same Product, Possibly the Same, or New to the PIM, with how close and why. From the name (without the selling line, numbers read apart), the brand and the family. Same Product only when every word of the PIM product's name is in the store's, nothing else is close, and no other store product is close to it.
 - **Intake batches** (`Bridge Intake Batch`): tick store products and confirm their suggested PIM products, or leave them for later, at most 200 at a time. Confirming keeps the store's number in the PIM through the PIM's own route. Every batch says who approved what, and can be undone.
 - In the menu: The Map, Intake Batches. On the Store Connection, a Bringing in button group.
+- **Take in as new** (`woocommerce/take_in.py`): a store product with nothing like it in the PIM becomes a draft PIM product with one item per variation, each with its ERPNext Item made by the PIM (`cetech_pim.services.items.create_sku_with_item`, the PIM's D14, moved on 19 Nov 2026). Uses only confirmed map lines; reads measurements and choices into the PIM's types; checks the whole batch before writing; undo removes what it made unless it is in use or approved. Needs cetech_pim 0.16; `dev/PIM_REF` names its work branch until it is released.
 
 ## 0.3.3 — 2026-11-18
 

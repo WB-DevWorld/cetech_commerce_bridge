@@ -13,7 +13,8 @@
   "before_matched_doctype",
   "before_matched_record",
   "before_matched_by",
-  "before_intake_state"
+  "before_intake_state",
+  "created"
  ],
  "fields": [
   {
@@ -69,11 +70,18 @@
    "fieldtype": "Data",
    "label": "Intake Before",
    "read_only": 1
+  },
+  {
+   "fieldname": "created",
+   "fieldtype": "Small Text",
+   "label": "Made by This Batch",
+   "read_only": 1,
+   "description": "For Take In As New: the PIM product, its items and their ERPNext Items, and the store numbers kept."
   }
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-19 00:00:00.000000",
+ "modified": "2026-11-19 05:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Intake Batch Item",

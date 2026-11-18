@@ -439,15 +439,12 @@ def undo_batch(batch):
 	doc = frappe.get_doc(BATCH, batch)
 	if doc.status != "Done":
 		frappe.throw(_("This batch has already been undone."), frappe.ValidationError)
-	for item in doc.items:
-		current = frappe.db.get_value(PRODUCT, item.store_product, "intake_batch")
-		if current != doc.name:
-			frappe.throw(
-				_("Store product {0} was decided again in a later batch ({1}). Undo that one first.").format(
-					item.store_product, current
-				),
-				frappe.ValidationError,
-			)
+	if doc.action == "Take In As New":
+		from cetech_commerce_bridge.woocommerce.take_in import undo_take_in
+
+		_check_not_decided_again(doc)
+		return undo_take_in(batch)
+	_check_not_decided_again(doc)
 	for item in doc.items:
 		if item.mapping and frappe.db.exists(MAPPING, item.mapping):
 			frappe.delete_doc(MAPPING, item.mapping, ignore_permissions=True, force=True)
@@ -468,6 +465,18 @@ def undo_batch(batch):
 		BATCH, doc.name, {"status": "Undone", "undone_by": frappe.session.user, "undone_on": now_datetime()}
 	)
 	return "Undone"
+
+
+def _check_not_decided_again(doc):
+	for item in doc.items:
+		current = frappe.db.get_value(PRODUCT, item.store_product, "intake_batch")
+		if current != doc.name:
+			frappe.throw(
+				_("Store product {0} was decided again in a later batch ({1}). Undo that one first.").format(
+					item.store_product, current
+				),
+				frappe.ValidationError,
+			)
 
 
 def _rows_for_batch(names):

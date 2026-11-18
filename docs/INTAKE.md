@@ -53,6 +53,17 @@ A batch is refused, before anything is written, when:
 - a line has no suggestion;
 - one PIM product would get two store products, in the batch or because one is already kept.
 
-## Not built: taking a product in as new
+## 4. Taking products in as new
 
-A store product with nothing like it in the PIM would become a new PIM product. Its main record (a Product Model, with its family, brand, category and attribute values from the map) can be made without ERPNext. Its CETECH SKU cannot: in the PIM a SKU is tied to an ERPNext Item, and the PIM does not create Items (its decisions D1 and D14). This waits for the owner's decision.
+For a store product with nothing like it in the PIM. Frank moved the PIM's decision D14 on 19 Nov 2026: the PIM makes the ERPNext Item for a new item, behind a switch in PIM Settings (ERPNext Items, off by default). Needs cetech_pim with that change (its 0.16).
+
+Tick store products and choose **Take in as new** (Actions menu, or Intake on a product's page). For each one:
+
+- a new **draft** PIM product, named as the store names it without the selling line, in the PIM family and category of its mapped category, with its mapped brand;
+- one PIM item (SKU) for a simple product, one for each variation of a variable product, each with the values its family's variant dimensions need, read from the store's attributes through the mapped attributes. A measurement is read as a number and a unit the PIM allows for it ("50mm" as 50 Millimeter); a choice must be one of the PIM's choices ("Cream");
+- each item's ERPNext Item, made by the PIM's own function `cetech_pim.services.items.create_sku_with_item` (code = the item's CT- code, D21; never a price, cost or stock record). This app writes no ERPNext record itself;
+- the store's numbers kept in the PIM: the product's for the PIM product, each variation's for its item.
+
+**Only confirmed map lines are used**, never a suggestion alone. Every product of a batch is checked first. If one cannot be taken in (its category not mapped to a family, a value that cannot be read, a choice the PIM does not have, the switch off), **nothing is**, and each reason is listed in words.
+
+**Undo this batch** puts the store products back, then removes what the batch made, newest first: the store numbers, each item, its ERPNext Item, the product. It removes nothing by force. Once something it made is in use or approved, the undo is refused and nothing is removed. The batch keeps a written list of what it made (Made by This Batch).

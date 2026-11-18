@@ -19,6 +19,7 @@
 	const METHODS = {
 		confirm: "cetech_commerce_bridge.woocommerce.intake.confirm_matches",
 		later: "cetech_commerce_bridge.woocommerce.intake.leave_for_later",
+		take_in: "cetech_commerce_bridge.woocommerce.take_in.take_in_as_new",
 	};
 
 	function describe(doc, canDecide) {
@@ -32,7 +33,7 @@
 		if (doc.suggested_model) {
 			buttons.push("confirm");
 		}
-		buttons.push("choose", "later");
+		buttons.push("choose", "take_in", "later");
 		return { buttons: buttons };
 	}
 
@@ -57,6 +58,17 @@
 						(values) => call(METHODS.confirm, { pim_product: values.pim_product }),
 						__("Match to another PIM product"),
 						__("Match")
+					),
+				__("Intake")
+			);
+		}
+		if (view.buttons.includes("take_in")) {
+			frm.add_custom_button(
+				__("Take in as new"),
+				() =>
+					frappe.confirm(
+						__("Make this store product in the PIM as a new draft product, with its items and their ERPNext Items? It can be undone from its intake batch."),
+						() => call(METHODS.take_in, {})
 					),
 				__("Intake")
 			);
