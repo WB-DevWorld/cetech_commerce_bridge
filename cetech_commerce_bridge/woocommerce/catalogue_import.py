@@ -37,7 +37,10 @@ from cetech_commerce_bridge.woocommerce.client import (
 PRODUCT = "Bridge Store Product"
 RUN = "Bridge Import Run"
 MAPPING = "PIM External Entity Mapping"
-PAGE_SIZE = 100
+# A store builds each product of a page in full before it answers: on the staging shop about half
+# a second each (18 Nov 2026), so 100 at once can outlast the client's wait. Variations are quick.
+PAGE_SIZE = 25
+VARIATION_PAGE_SIZE = 100
 RETRY_WAITS = (2, 5, 15)  # seconds between tries of one request
 PAUSE = 0.05  # seconds between requests: kind to a small server
 
@@ -136,7 +139,12 @@ def run_import(run, client=None, commit=True):
 		client = client or ReadOnlyClient(store)
 		page, finished = 1, False
 		while True:
-			if cint(frappe.db.get_value(RUN, run, "stop_requested")):
+			# Read the stop flag, then end that transaction at once. A transaction that has read the
+			# run may not later write to it if a PIM Manager asked to stop in between: the database
+			# refuses ("record has changed since last read").
+			stop = cint(frappe.db.get_value(RUN, run, "stop_requested"))
+			_save(commit)
+			if stop:
 				break
 			answer = _read(
 				client,
@@ -154,6 +162,7 @@ def run_import(run, client=None, commit=True):
 						outcome = keep(store, variation, run, parent=product)
 						counts["variations_read"] += 1
 						counts[f"{outcome}_records"] += 1
+			_save(commit)  # the page's products first, then the run's numbers on their own
 			_update_run(run, **counts)
 			_save(commit)
 			if (
@@ -189,11 +198,14 @@ def _variations(client, product_id, counts):
 	page = 1
 	while True:
 		answer = _read(
-			client, f"products/{cint(product_id)}/variations", {"per_page": PAGE_SIZE, "page": page}, counts
+			client,
+			f"products/{cint(product_id)}/variations",
+			{"per_page": VARIATION_PAGE_SIZE, "page": page},
+			counts,
 		)
 		rows = answer.data or []
 		yield from rows
-		if not rows or (answer.pages is not None and page >= answer.pages) or len(rows) < PAGE_SIZE:
+		if not rows or (answer.pages is not None and page >= answer.pages) or len(rows) < VARIATION_PAGE_SIZE:
 			return
 		page += 1
 

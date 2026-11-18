@@ -232,7 +232,7 @@ class TestWhatIsKept(ImportCase):
 		store = StandInStore([product(n, f"S-{n}") for n in range(1, 251)])
 		run, _result = self.run_with(store)
 		self.assertEqual(frappe.db.get_value(RUN, run, "products_read"), 250)
-		self.assertEqual(store.asked, ["products"] * 3)
+		self.assertEqual(store.asked, ["products"] * 10)
 
 	def test_a_store_that_stops_answering_fails_the_run_and_says_why(self):
 		with patch.object(catalogue_import.time, "sleep"):

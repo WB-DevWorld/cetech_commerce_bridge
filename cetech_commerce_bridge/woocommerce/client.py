@@ -20,7 +20,7 @@ from frappe.utils.password import get_decrypted_password
 
 CONNECTION = "Bridge Store Connection"
 API_ROOT = "/wp-json/wc/v3/"
-TIMEOUT = (5, 25)  # seconds to connect, seconds to wait for an answer
+TIMEOUT = (5, 60)  # seconds to connect, seconds to wait for an answer
 USER_AGENT = "CETECH-Store-App"
 
 
