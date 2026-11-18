@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.4.0 — 2026-11-19
+
+Needs cetech_pim 0.16.0 beside it, and is built on its image. Upgrading from 0.3.3: `bench migrate` and nothing else; no patch, no existing record changed. It adds eight record types (Bridge Incoming Message, Bridge Handling Attempt, Bridge Store Connection, Bridge Store Product, Bridge Import Run, Bridge Map Line, Bridge Intake Batch and its item lines), their indexes, three counts on the overview, menu sections, and a second scheduled round. Still nothing is sent to any store, and nothing that comes in is acted on.
+
+After the upgrade nothing reaches a store until a System Manager adds a Store Connection with a key, and nothing is taken into the PIM as new until a PIM Manager switches on "The PIM Makes ERPNext Items" in PIM Settings and chooses the item group for new Items.
+
 **The incoming list.** The other half of the engine the send list began: every message from a store is kept first, then dealt with. **Nothing comes in and nothing is acted on by this version.** No receiver (the part that checks a message is genuine) and no handler (the part that acts on one kind of message) exists. The door turns every request away and keeps nothing; a message put on the list waits and says why. `docs/INCOMING_LIST.md` describes it.
 
 Upgrading: `bench migrate`. It adds two record types, three indexes, two counts on the overview and a menu section, and changes no existing record.
