@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.3.2 — 2026-11-18
+
+No change to this app. Built on the cetech_pim 0.14.4 image (`pim-0.14.4-on-0557b4dd`), which closes three ERPNext routes to an item's cost and stock for catalogue staff. Upgrading from 0.3.1: `bench migrate` and nothing else.
+
 ## 0.3.1 — 2026-11-18
 
 Built on the cetech_pim 0.14.3 image (`pim-0.14.3-on-0557b4dd`) and needs it. Upgrading from 0.3.0: `bench migrate` and nothing else; no patch, no record changed.
