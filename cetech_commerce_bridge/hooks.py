@@ -32,6 +32,12 @@ doctype_js = {
 	"PIM WooCommerce Plan Snapshot": "public/js/woocommerce_plan_snapshot.js",
 }
 
+# Kinds of store
+# --------------
+# The kinds of store this app works with. The PIM offers them as the System Code of a new
+# PIM External System (its decision D28), so the Manager chooses one and types no code.
+pim_store_systems = {"woocommerce": "WooCommerce"}
+
 # Installation
 # ------------
 

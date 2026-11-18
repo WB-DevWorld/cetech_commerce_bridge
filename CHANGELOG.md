@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+Needs cetech_pim 0.15.0 beside it, and is built on its image. Upgrading from 0.3.2: `bench migrate` and nothing else; no patch, no record changed.
+
+- **WooCommerce is offered as a kind of store.** The PIM's External System form now offers System Code as a choice from the kinds of store the installed apps declare (the PIM's decision D28). This app declares one, WooCommerce (`pim_store_systems` in `hooks.py`). Nothing is sent to a store, as before.
+
 ## 0.3.2 — 2026-11-18
 
 No change to this app. Built on the cetech_pim 0.14.4 image (`pim-0.14.4-on-0557b4dd`), which closes three ERPNext routes to an item's cost and stock for catalogue staff. Upgrading from 0.3.1: `bench migrate` and nothing else.
