@@ -12,7 +12,7 @@ Everything about one kind of store or sales channel: what it would be given, and
 All twelve rules of `cetech_pim/CLAUDE.md`. Said again for this app, because it is the one that will one day send:
 
 1. Nothing here writes an ERPNext Item, stock, price or ledger record.
-2. Nothing is sent to any store. No web client, no credential field, no transport, until Frank names a staging store and gives the word (D13). `tests/test_bridge_app.py` holds this line. Never touch cetechbpa.com, the old ERPNext, or the CETECH Delivery Engine plugin.
+2. Nothing is sent to any store. Frank named the staging shop on 18 Nov 2026: `staging.cetechbpa.com`, server `ubuntu@91.134.51.204` (D13). Since then one client may *read* from a store (`woocommerce/client.py`) and one record holds a store's key (`Bridge Store Connection`, Password fields, System Manager only). Writing to a store, a sender, a receiver or a handler waits for his word. `tests/test_bridge_app.py` holds this line. On the staging server: read freely, change nothing without his word. Never touch cetechbpa.com (the live shop), the old ERPNext, or the CETECH Delivery Engine plugin.
 3. The practice site `pim.cetechbpa.com`: looking is fine; every change needs Frank's go-ahead each time; he presses Deploy.
 4. No credential in the repository, in the project folder, or in a commit.
 5. Changes go to both remotes, same commits, no force-push: `origin` (janelove-tech/cetech_commerce_bridge) and `wbdevworld` (WB-DevWorld/cetech_commerce_bridge). Work branches and their draft pull requests may be pushed without asking (D19); `main`, tags and releases on Frank's word.
@@ -36,6 +36,8 @@ Rules 10 (plain-English reports: done, next, left), 11 (small finished slices, `
 | 8 | The practice site | Done 13 Nov on Frank's Deploy and word, twice: 0.1.0 at 17:59 UTC, and 0.1.1 next to cetech_pim 0.14.1 at 19:13 UTC |
 | 9 | The send list (job 12 below, outgoing half) and the store's reference for a PIM record (job 2 below) | Done, released in 0.2.0 on 14 Nov on Frank's "Yes, release 0.2.0". No sender exists; nothing is sent |
 | 10 | The overview: the page the tile opens, six counts, a menu in words (job 14 below, started) | Done, released in 0.3.0 on 17 Nov on Frank's "Yes, release 0.3.0" |
+| 11 | Read-only audit of the staging shop (step 3 of the order below) | Done 18 Nov, first pass: `../Claude outputs/staging_shop_audit_2026-11-18/00_READ_ME_FIRST.md` |
+| 12 | The incoming list (job 12, incoming half; job 11 started) and a store's connection that only reads (job 1, started) | Built on `feat/0.4-incoming`, 18 Nov. Not released. No receiver, no handler, no sender |
 
 Open with Frank: whether the "Pack size" choice stays on a store plan (D22). The move changed nothing about it.
 
@@ -45,7 +47,7 @@ Frank, 14 Nov: "my concern is the commerce bridge... there is more work to be do
 
 | # | Job | What the documents ask for | State |
 |---|-----|----------------------------|-------|
-| 1 | Store connections | Address, keys held safely, a connection test, what may be done; several stores from the start | Not built. Waits for a named staging store (D13) |
+| 1 | Store connections | Address, keys held safely, a connection test, what may be done; several stores from the start | **Started on `feat/0.4-incoming` (18 Nov)**: one connection per store, the key in Password fields, a test that reads. Not tried against staging: no key exists there yet |
 | 2 | The store's ids | Which store product, variation, order and customer belongs to which PIM or ERPNext record, per store | **For PIM records: released in 0.2.0 (14 Nov).** The send list reads the PIM's table before a change goes and fills it when one arrives (`sending/store_ids.py`). Nothing sends yet, so nothing fills it on a real site. For orders, customers, payments and deliveries: not built; they come with those steps |
 | 3 | Bring in existing products | The store's products copied in as they are, matched to PIM products, SEO text and translations kept | Not built |
 | 4 | Send approved products | Hidden drafts to staging, read back, result told to the PIM, pictures and categories | Plan only (0.1.0) |
@@ -55,8 +57,8 @@ Frank, 14 Nov: "my concern is the commerce bridge... there is more work to be do
 | 8 | Customers | Store customers and companies matched to ERPNext, with wholesale groups | Not built |
 | 9 | Payments | Paystack references checked, nothing recorded twice, refunds | Not built |
 | 10 | Delivery | Requests to the Delivery Engine; dispatch, tracking, proof of delivery back | Not built. Rule 2 says not to touch that plugin |
-| 11 | Messages from the store | Received, checked as genuine, repeats dropped | Not built |
-| 12 | The engine underneath | A lasting list of what goes out and what came in, every attempt logged, retries, a stop for a person, order kept | **Outgoing half released in 0.2.0 (14 Nov).** Incoming half not built |
+| 11 | Messages from the store | Received, checked as genuine, repeats dropped | **Started on `feat/0.4-incoming` (18 Nov)**: the door, the check as a receiver's job, repeats dropped. No receiver. Staging sends no webhooks (its safety plugin), so the first messages will be fetched |
+| 12 | The engine underneath | A lasting list of what goes out and what came in, every attempt logged, retries, a stop for a person, order kept | **Outgoing half released in 0.2.0 (14 Nov).** Incoming half built on `feat/0.4-incoming` (18 Nov), not released |
 | 13 | Reconciliation | Regular comparison of both sides, a list of differences with an owner | Not built |
 | 14 | Monitoring | One screen of history, errors and alerts | **Overview released in 0.3.0 (17 Nov)**: six counts of what needs a person, each opening its list. No alerts yet: nobody is told when a count goes up |
 | 15 | Markets | Ghana, Nigeria, Togo, Benin, Côte d'Ivoire; a market is not a store or a currency | Not built. Recommended in the documents, not adopted by Frank |
@@ -193,3 +195,11 @@ Rule 2 stays as written. The send list has no sender, no web client and no field
 - 2026-11-18 (the same session, about 12:30 UTC): on Frank's "Yes, merge and build", `main` here moved to `cf0f553` on both remotes (pull request 8 merged); the check is green on `main`. The ERPNext 16.53.0 base is published (`sha256:95bf8e08...`, see `cetech_pim/CLAUDE.md`). Local log commits rebased onto the new `main`, not pushed.
 - 2026-11-18 (the same session, about 15:00 UTC): on Frank's "Yes, go on", this app's workflow `Suite image`, by hand with `v0.3.2` on the PIM 0.14.4 image built on the ERPNext 16.53.0 base (run 44330352770): `bridge-0.3.2-on-61eeedf5`, `sha256:178df018...`, the image for the site. Rehearsed clean on a copy on the server. `dev/image/BASE_IMAGE` names the new PIM image on branch `image/pim-0.14.4-on-erpnext-16.53.0` (draft pull request 9, green), not merged. Details: `cetech_pim/CLAUDE.md`. Local commit on `main`, not pushed.
 - 2026-11-18 (the same session, 15:19 UTC): Frank said "Deployed, go on". The practice site runs this app at 0.3.2 on ERPNext 16.53.0: migrate 61 seconds, counts unchanged, all checks and all send list checks passed. Details: `cetech_pim/CLAUDE.md`. Local commit on `main`, not pushed.
+- 2026-11-18 (the second session): Frank asked "i need you to fully work and complete the bridge app for me". Mid-turn he named the staging shop: "staging shop should be the staging server... accesible via staging.cetechbpa.com on browser and ssh ubuntu@91.134.51.204 via SSH", and added "other relevant plugins mentioned in the source docs may be installed later".
+  - Branch `feat/0.4-incoming`, cut from `main` (`423b444`, 0.3.2 plus records) with `records/after-0.3.0` merged in (the CLAUDE.md clash kept every line, in time order).
+  - Read-only audit of the staging shop: `../Claude outputs/staging_shop_audit_2026-11-18/00_READ_ME_FIRST.md`. Nothing changed on the server; counts only of orders and customers; no key read. Found: WordPress 7.1.4, WooCommerce 11.2.1 with HPOS, WoodMart; email and webhooks stopped by `staging-safety.php`; every payment method off; no REST key; B2BKing, ACF, Rank Math, VitePOS installed but off; WPML absent; Yoast active; pictures in MinIO; 3,763 published products, 4,797 variations, 570 without SKU, 14,016 completed orders, 1,101 customers (it looks like a copy of the live shop); search engines not discouraged.
+  - Built: the incoming list (`receiving/`, `docs/INCOMING_LIST.md`) and a store's connection that only reads (`woocommerce/client.py`, `woocommerce/connection.py`, `docs/STORE_CONNECTION.md`). The guard in `tests/test_bridge_app.py` changed on purpose: one client, reading only; a key field only on `Bridge Store Connection`; still no sender, receiver or handler. Broken on purpose twice to see it fail (an `import requests` elsewhere; a `requests.post` in the client): it failed both times.
+  - Ran on `sendlist.localhost` (cetech_pim 0.14.4, copied from `main`): 151 + 27 Python tests, 35 JS tests, Ruff clean, `check_send_list.py` all passed (it now checks the incoming list and the menu when they exist, and still passes on a site without them).
+  - Browser look as the throwaway PIM Manager: the overview's eight counts matched the examples; the list of messages; a stopped message's page, Set aside with a note; the connection page, the key shown only as stars, no Test pressed (the example address reaches nothing). One fault of mine found and fixed: the tests' round picked up the look's example messages; the tests now set a site's own waiting messages aside inside their transaction.
+  - Not pressed: Test the connection against staging. It needs a read-only REST key that Frank makes in the staging WooCommerce and types into a connection himself.
+  - Open with Frank: the read-only key; whether staging's customers and orders are anonymised before the store app reads orders; whether staging should discourage search engines; his word to release this as 0.4.0.
