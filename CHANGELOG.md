@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **A captured plan made on example products goes with them.** A captured plan still cannot be deleted by hand, by anyone. It now lets itself go when the PIM's **Remove example products** deletes it, which the PIM marks on each record it removes (`cetech_pim.services.examples.REMOVAL_FLAG`). Needs cetech_pim 0.14.3, which follows a removal from the example products through their snapshots to the plans built on them. Found on the practice site on 14 November, where the removal stopped on a captured plan and changed nothing.
+
 ## 0.3.0 — 2026-11-17
 
 Built on the same cetech_pim 0.14.2 image as 0.2.0 (`pim-0.14.2-on-0557b4dd`). A site still on 0.1.2 can go straight to 0.3.0 with one `bench migrate`: it adds the send list of 0.2.0 and the overview together.
