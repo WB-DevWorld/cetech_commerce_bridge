@@ -80,6 +80,7 @@ class TestTheOverviewAsShipped(SendListCase):
 			labels,
 			[
 				"Overview",
+				"Store Connections",
 				"Outgoing Changes",
 				"Send Attempts",
 				"Incoming Messages",

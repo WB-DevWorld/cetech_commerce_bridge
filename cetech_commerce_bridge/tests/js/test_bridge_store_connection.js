@@ -1,0 +1,35 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+
+global.frappe = { ui: { form: { on() {} } } };
+
+const DOCTYPE_DIR = path.resolve(__dirname, "..", "..", "commerce_bridge", "doctype", "bridge_store_connection");
+const page = require(path.join(DOCTYPE_DIR, "bridge_store_connection.js"));
+const meta = JSON.parse(fs.readFileSync(path.join(DOCTYPE_DIR, "bridge_store_connection.json"), "utf8"));
+const results = meta.fields.find((field) => field.fieldname === "last_test_result").options.split("\n");
+
+test("every result has a line and a colour", () => {
+	for (const result of results) {
+		assert.ok(page.TEXT[result], result);
+		assert.ok(page.COLOUR[result], result);
+	}
+});
+
+test("a connection never tested says so, and offers the test", () => {
+	const view = page.describe({ last_test_result: "Not Tested" }, true);
+	assert.match(view.text, /only reads/);
+	assert.deepEqual(view.buttons, ["test"]);
+});
+
+test("the test is offered only to someone who may test, and not on unsaved changes", () => {
+	assert.deepEqual(page.describe({ last_test_result: "Works" }, false).buttons, []);
+	assert.deepEqual(page.describe({ last_test_result: "Works", __unsaved: 1 }, true).buttons, []);
+});
+
+test("the key fields are password fields", () => {
+	for (const name of ["consumer_key", "consumer_secret"]) {
+		assert.equal(meta.fields.find((field) => field.fieldname === name).fieldtype, "Password");
+	}
+});

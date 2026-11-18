@@ -120,12 +120,9 @@ if frappe.db.exists("Workspace", "Store App Overview"):
 		"Sidebar Item", filters={"parent": "Commerce Bridge", "type": "Link"}, pluck="label", order_by="idx"
 	)
 	receiving = ["Incoming Messages", "Handling Attempts"] if incoming else []
-	check(
-		"the menu names things in words",
-		labels
-		== ["Overview", "Outgoing Changes", "Send Attempts", *receiving, "Store Profiles", "Captured Plans"],
-		labels,
-	)
+	connections = ["Store Connections"] if frappe.db.exists("DocType", "Bridge Store Connection") else []
+	expected = ["Overview", *connections, "Outgoing Changes", "Send Attempts", *receiving]
+	check("the menu names things in words", labels == [*expected, "Store Profiles", "Captured Plans"], labels)
 else:
 	print("note: no overview on this site; it comes with store app 0.3.0")
 

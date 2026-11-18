@@ -99,6 +99,11 @@ class IncomingListCase(PIMTestCase):
 		StandInHandler.answers = []
 		StandInHandler.received = []
 		StandInHandler.write = False
+		# A site may hold messages of its own (examples for a look, say). Inside this test's
+		# transaction, which is undone afterwards, they are out of the round's way.
+		frappe.db.sql(
+			f"update `tab{MESSAGE}` set status = 'Set Aside' where status in ('Received', 'Will Retry')"
+		)
 		self.system = make_system(SYSTEM_CODE, "Incoming List Shop")
 		self.store = make_instance("inbox_store", "Incoming List Store", self.system.name)
 
