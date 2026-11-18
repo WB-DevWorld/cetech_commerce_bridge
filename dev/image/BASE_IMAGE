@@ -1,6 +1,6 @@
-ghcr.io/wb-devworld/cetech-frappe-suite-pim@sha256:61eeedf57e3643259350ef2e5947e4040c5d3372757e0d3c5213774616b885ef
+ghcr.io/wb-devworld/cetech-frappe-suite-pim@sha256:6d96e9e715b0caa1bba49feba6a76eb36bdbbae3e979fa5b492e5287a4e37c08
 # The first line is the suite image this app is added to, with its digest. It must hold
 # cetech_pim 0.14.0 or later (the first version without the WooCommerce part).
-# The line above is pim-0.14.4-on-95bf8e08, published on 18 Nov 2026 (ERPNext 16.53.0).
+# The line above is pim-0.15.0-on-95bf8e08, published on 18 Nov 2026 (ERPNext 16.53.0).
 # After each release of cetech_pim, put the digest of its new image here and release this app
 # again, so that the image the site runs holds both.
