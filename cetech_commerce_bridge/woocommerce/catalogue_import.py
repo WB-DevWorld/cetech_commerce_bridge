@@ -52,8 +52,10 @@ NO_SKU = "No SKU"
 KINDS = {"simple": "Simple", "variable": "Variable", "grouped": "Grouped", "external": "External"}
 # Never kept: what a product cost, and stock figures. Matched on the field's name.
 COST_KEY = re.compile(r"cost|cogs|purchase[ _-]?price|buying[ _-]?price|margin|supplier[ _-]?price", re.I)
-STOCK_FIELDS = ("stock_quantity", "low_stock_amount", "total_sales")
-DROPPED_FIELDS = ("_links", *STOCK_FIELDS)
+# Stock figures and sales counts, by WooCommerce's names and by any plugin's (WoodMart keeps
+# `woodmart_total_stock_quantity` among a product's extra fields).
+STOCK_KEY = re.compile(r"stock_quantity|stock_qty|low_stock_amount|total_sales", re.I)
+DROPPED_FIELDS = ("_links",)
 NUMBERED_COPY = re.compile(r"^(pa_)?(?P<base>[a-z0-9-]+?)-(?P<n>\d+)$")
 
 
@@ -292,23 +294,53 @@ def keep(store, record, run, parent=None):
 
 
 def clean(record):
-	"""The record without links, stock figures, cost or key-shaped fields. Returns it, and whether cost was dropped."""
-	kept = {key: value for key, value in record.items() if key not in DROPPED_FIELDS}
-	cost_dropped = False
-	meta = []
-	for row in kept.get("meta_data") or []:
-		key = str((row or {}).get("key") or "")
-		if COST_KEY.search(key):
-			cost_dropped = True
+	"""The record without links, stock figures, cost or key-shaped fields.
+
+	Returns it, and whether a cost with a value was left out. WooCommerce 11 carries its own
+	`cost_of_goods_sold` on every product, empty or not: it is always left out, and counted as a
+	cost kept at the store only when it holds a value.
+	"""
+	kept = {}
+	cost_found = False
+	for key, value in record.items():
+		if key in DROPPED_FIELDS or STOCK_KEY.search(key):
 			continue
-		meta.append({"key": key, "value": (row or {}).get("value")})
-	if "meta_data" in kept:
-		kept["meta_data"] = meta
-	for key in list(kept):
 		if COST_KEY.search(key):
-			cost_dropped = True
-			kept.pop(key)
-	return without_secrets(kept), cost_dropped
+			cost_found = cost_found or _has_value(value)
+			continue
+		kept[key] = value
+	if isinstance(kept.get("meta_data"), list):
+		meta = []
+		for row in kept["meta_data"]:
+			key = str((row or {}).get("key") or "")
+			value = (row or {}).get("value")
+			if STOCK_KEY.search(key):
+				continue
+			if COST_KEY.search(key):
+				cost_found = cost_found or _has_value(value)
+				continue
+			meta.append({"key": key, "value": value})
+		kept["meta_data"] = meta
+	return without_secrets(kept), cost_found
+
+
+def _has_value(value):
+	"""True when there is a figure in it that is not empty and not nought."""
+	if isinstance(value, dict):
+		return any(_has_value(child) for child in value.values())
+	if isinstance(value, list):
+		return any(_has_value(child) for child in value)
+	if isinstance(value, bool) or value is None:
+		return False
+	if isinstance(value, int | float):
+		return value != 0
+	text = str(value).strip()
+	if not text:
+		return False
+	try:
+		return float(text) != 0
+	except ValueError:
+		return True
 
 
 def match_record(store, kind, store_id, sku):

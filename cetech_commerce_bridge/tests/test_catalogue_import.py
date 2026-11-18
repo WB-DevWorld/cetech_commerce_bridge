@@ -201,6 +201,36 @@ class TestWhatIsKept(ImportCase):
 		self.assertNotIn("37", json.loads(line.store_record).get("stock_quantity", "") or "")
 		self.assertIn("Cost was left out", line.problems)
 
+	def test_woocommerces_own_cost_field_is_always_left_out_and_noted_only_with_a_value(self):
+		empty = {"values": [], "total_value": 0, "defined_value_is_additive": False}
+		kept, found = clean(product(1, "A-1", cost_of_goods_sold=empty))
+		self.assertNotIn("cost_of_goods_sold", kept)
+		self.assertFalse(found)
+		kept, found = clean(
+			product(2, "A-2", cost_of_goods_sold={"values": [{"defined_value": 6.5}], "total_value": 6.5})
+		)
+		self.assertNotIn("cost_of_goods_sold", kept)
+		self.assertTrue(found)
+		_kept, found = clean(product(3, "A-3", meta_data=[{"key": "cost price", "value": ""}]))
+		self.assertFalse(found)
+
+	def test_a_plugins_stock_figure_is_left_out_too(self):
+		kept, _found = clean(
+			product(
+				1,
+				"A-1",
+				meta_data=[
+					{"key": "woodmart_total_stock_quantity", "value": "12"},
+					{"key": "keep_me", "value": "x"},
+				],
+			)
+		)
+		self.assertEqual([row["key"] for row in kept["meta_data"]], ["keep_me"])
+
+	def test_an_empty_cost_is_not_a_thing_to_tidy(self):
+		self.run_with(StandInStore([product(1, "A-1", cost_of_goods_sold={"values": [], "total_value": 0})]))
+		self.assertNotIn("cost", self.line(1).problems or "")
+
 	def test_a_long_variation_address_is_kept_whole(self):
 		address = "https://shop.example.com/buy/vest/?attribute_pa_colour=lemon-green&attribute_pa_size-1=extra-extra-extra-large&attribute_pa_product-type=with-pocket"
 		self.run_with(StandInStore([product(1, "A-1", permalink=address)]))
