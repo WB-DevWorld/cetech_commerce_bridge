@@ -33,3 +33,18 @@ test("the key fields are password fields", () => {
 		assert.equal(meta.fields.find((field) => field.fieldname === name).fieldtype, "Password");
 	}
 });
+
+test("the key boxes have no strength meter, so nothing typed is sent to be rated", () => {
+	const calls = [];
+	const hidden = [];
+	const control = (name) => ({
+		disable_password_checks() {
+			calls.push(name);
+		},
+		indicator: { addClass: (cls) => hidden.push(`${name}:${cls}`) },
+	});
+	page.quiet_key_fields({ fields_dict: { consumer_key: control("consumer_key"), consumer_secret: control("consumer_secret") } });
+	assert.deepEqual(calls, ["consumer_key", "consumer_secret"]);
+	assert.deepEqual(hidden, ["consumer_key:hidden", "consumer_secret:hidden"]);
+	assert.deepEqual(page.KEY_FIELDS, ["consumer_key", "consumer_secret"]);
+});

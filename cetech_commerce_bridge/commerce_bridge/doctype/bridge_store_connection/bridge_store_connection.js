@@ -11,7 +11,11 @@
 	root.cetechBridgeStoreConnection = api;
 	if (root.frappe && root.frappe.ui && root.frappe.ui.form) {
 		root.frappe.ui.form.on("Bridge Store Connection", {
+			onload(frm) {
+				api.quiet_key_fields(frm);
+			},
 			refresh(frm) {
+				api.quiet_key_fields(frm);
 				api.mount(frm);
 			},
 		});
@@ -70,6 +74,22 @@
 		}
 	}
 
+	// A store's key is not a login password. Frappe's strength meter would send what is typed
+	// to the server to rate it, and call a key "Excellent" or "Weak". Neither is wanted here.
+	const KEY_FIELDS = ["consumer_key", "consumer_secret"];
+
+	function quiet_key_fields(frm) {
+		KEY_FIELDS.forEach(function (name) {
+			const control = frm.fields_dict && frm.fields_dict[name];
+			if (control && typeof control.disable_password_checks === "function") {
+				control.disable_password_checks();
+				if (control.indicator) {
+					control.indicator.addClass("hidden");
+				}
+			}
+		});
+	}
+
 	function translate(text) {
 		if (typeof globalThis.__ === "function") {
 			return globalThis.__(text);
@@ -77,5 +97,13 @@
 		return text;
 	}
 
-	return { METHOD: METHOD, TEXT: TEXT, COLOUR: COLOUR, describe: describe, mount: mount };
+	return {
+		METHOD: METHOD,
+		TEXT: TEXT,
+		COLOUR: COLOUR,
+		KEY_FIELDS: KEY_FIELDS,
+		describe: describe,
+		mount: mount,
+		quiet_key_fields: quiet_key_fields,
+	};
 });
