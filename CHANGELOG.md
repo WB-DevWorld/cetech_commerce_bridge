@@ -4,13 +4,17 @@
 
 ## 0.5.0 — 2026-11-19
 
-Built on the same cetech_pim 0.16.0 image as 0.4.0 (`pim-0.16.0-on-95bf8e08`). Upgrading from 0.4.0: `bench migrate` and nothing else; no patch, no existing record changed. Nothing is compared with a store until Compare Every Day is ticked on its connection; alerts start on their own (switched off on the Alerts page).
+Built on the cetech_pim 0.17.0 image of 0.4.1 (`pim-0.17.0-on-043b0e7b`: Frappe 16.60.2, ERPNext 16.60.0). Upgrading from 0.4.1 or 0.4.0: `bench migrate` and nothing else; no patch, no existing record changed. Nothing is compared with a store until Compare Every Day is ticked on its connection; alerts start on their own (switched off on the Alerts page).
 
 **Watching: the regular comparison and alerts** (`docs/WATCHING.md`). Both only read from the store. Upgrading: `bench migrate`; it adds two record types (Bridge Difference, Bridge Alerts), fields on Store Connection, Import Run and Store Product, a count on the overview, a Watching section in the menu, an hourly and a daily round. No existing record changes.
 
 - **The regular comparison:** with Compare Every Day ticked on a store's connection, once a day the store app reads only what the store changed since the last reading (WooCommerce's "changed after"), updates the holding list, and lists Differences for a person: new at the store, changed after it was matched, the product count differs, a store number the PIM keeps that points at nothing. Found again, a difference stays one line; not found again, it becomes No Longer True. Seen and Resolved, with a note; Assign To gives it an owner. Compare with the store now on the connection.
 - **Alerts:** every hour, when a count of what needs a person has gone up, every PIM Manager gets one notification in the bell. No email. Switched off on the Alerts page.
 - **Suggestions leave out the PIM's example products.** A store product was suggested to an example product ("Possibly the Same", the gloves on the practice site, 19 Nov 2026). The products made by the PIM's Load example products, as its PIM Example Record lists them, are no longer looked at. A person can still match to one by hand.
+
+## 0.4.1 — 2026-11-19
+
+No change to this app's code. Built on the cetech_pim 0.17.0 image (`pim-0.17.0-on-043b0e7b`), which stands on a new base: Frappe 16.60.2, ERPNext 16.60.0, and the other apps at their releases for Frappe 16 (see the PIM's changelog). This app's full suite passes on those versions. Its GitHub check now installs Frappe 16.60.2 and ERPNext 16.60.0. Upgrading from 0.4.0: `bench migrate` with the new image, which runs the other apps' own upgrade steps too; take a backup first.
 
 ## 0.4.0 — 2026-11-19
 

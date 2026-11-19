@@ -4,7 +4,7 @@ The link between CETECH PIM and the stores and sales channels outside it. A Frap
 
 ## Status
 
-Version 0.5.0, released on 19 November 2026 (tag `v0.5.0`), beside cetech_pim 0.16.0. The first slice was 0.1.0, on 13 November. It holds: the WooCommerce plan (what a store would be given for approved listings); the send list and the incoming list, the lasting lists of what goes out and what comes in (`docs/SEND_LIST.md`, `docs/INCOMING_LIST.md`); the overview the app's tile opens; a store's connection, which only reads (`docs/STORE_CONNECTION.md`); bringing a store's products into a holding list (`docs/IMPORTING_PRODUCTS.md`); and the intake towards the PIM: the map, suggestions, and approved batches that confirm matches or take products in as new (`docs/INTAKE.md`). Since 0.5.0 it also watches: a daily comparison with each store that asks for it, listing differences for a person, and hourly alerts to PIM Managers in the bell (`docs/WATCHING.md`). **Nothing is sent anywhere**: there is no sender, receiver or handler, and the one client that talks to a store only reads.
+Version 0.5.0, released on 19 November 2026 (tag `v0.5.0`), beside cetech_pim 0.17.0. The first slice was 0.1.0, on 13 November. It holds: the WooCommerce plan (what a store would be given for approved listings); the send list and the incoming list, the lasting lists of what goes out and what comes in (`docs/SEND_LIST.md`, `docs/INCOMING_LIST.md`); the overview the app's tile opens; a store's connection, which only reads (`docs/STORE_CONNECTION.md`); bringing a store's products into a holding list (`docs/IMPORTING_PRODUCTS.md`); and the intake towards the PIM: the map, suggestions, and approved batches that confirm matches or take products in as new (`docs/INTAKE.md`). Since 0.5.0 it also watches: a daily comparison with each store that asks for it, listing differences for a person, and hourly alerts to PIM Managers in the bell (`docs/WATCHING.md`). **Nothing is sent anywhere**: there is no sender, receiver or handler, and the one client that talks to a store only reads.
 
 `CLAUDE.md` holds the rules, the decisions and a dated progress log. `docs/DELIVERY.md` describes how a change gets from a branch to the practice site and what to read if the work has paused.
 
@@ -47,7 +47,7 @@ Other kinds of store (Shopify, Medusa) and other plugins of a WooCommerce store 
 
 ## Requirements
 
-Frappe 16.52.0, ERPNext 16.53.0 (16.51.1 before 18 November 2026), Python 3.14, Node 24, MariaDB 11.8, Redis 8.6, and `cetech_pim` 0.16.0 or later.
+Frappe 16.60.2 and ERPNext 16.60.0 (from 0.4.1, 19 November 2026; before that Frappe 16.52.0 and ERPNext 16.53.0), Python 3.14, Node 24, MariaDB 11.8, Redis 8.6, and `cetech_pim` 0.16.0 or later.
 
 ## Install
 
