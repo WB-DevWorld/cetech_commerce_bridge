@@ -1,4 +1,5 @@
-"""Checks of the send list after `bench migrate`, from store app 0.2.0 on; of the incoming list from 0.4.0.
+"""Checks of the send list after `bench migrate`, from store app 0.2.0 on; of the incoming list from 0.4.0;
+of the sender from 0.6.0.
 
     ../env/bin/python check_send_list.py <site>         the checks. Reads only
     ../env/bin/python check_send_list.py <site> try     also, on a throwaway copy only: put one
@@ -75,11 +76,36 @@ for doctype in (CHANGE, ATTEMPT):
 	secrets = [field.fieldname for field in meta.fields if field.fieldtype == "Password"]
 	check(f"{doctype}: no field for a password or key", not secrets, secrets or "")
 
+# From 0.6.0 the WooCommerce sender is registered. It sends only to a store that is Live and
+# whose Store Connection has a Read and Write key with Sending to This Store Is Allowed ticked.
 check(
-	"no sender is registered: nothing can be sent to any store",
-	registered_senders() == {},
-	registered_senders() or "",
+	"the WooCommerce sender is the only sender",
+	registered_senders() == {"woocommerce": "cetech_commerce_bridge.woocommerce.sender.Sender"},
+	registered_senders() or "none",
 )
+open_stores = []
+if frappe.db.has_column("Bridge Store Connection", "sending_allowed"):
+	for row in frappe.get_all(
+		"Bridge Store Connection",
+		filters={"sending_allowed": 1, "key_access": "Read and Write"},
+		fields=["name", "external_instance"],
+	):
+		instance = frappe.db.get_value(
+			"PIM External Instance", row.external_instance, ["enabled", "outbound_mode"], as_dict=True
+		)
+		if instance and instance.enabled and instance.outbound_mode == "Live":
+			open_stores.append(row.external_instance)
+# Not a failure: a store becomes open on the owner's word. Said plainly, so that whoever reads
+# the checks knows whether this site can send.
+print(
+	"note "
+	+ (
+		"stores this site may send to: " + ", ".join(open_stores)
+		if open_stores
+		else "this site may send to no store: none is Live with sending allowed"
+	)
+)
+print(f"note send attempts made on this site so far: {frappe.db.count(ATTEMPT)}")
 
 job = frappe.db.get_value(
 	"Scheduled Job Type",
