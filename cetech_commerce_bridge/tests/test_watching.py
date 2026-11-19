@@ -206,6 +206,17 @@ class TestAlerts(ComparisonCase):
 		self.assertEqual(monitoring.check(), {})
 		self.assertEqual(self.notes(), [])
 
+	def test_alerts_start_switched_on_even_after_the_round_has_run(self):
+		from cetech_commerce_bridge.install import ensure_alerts_default
+
+		frappe.db.delete("Singles", {"doctype": monitoring.SETTINGS})
+		monitoring.check()
+		ensure_alerts_default()
+		self.assertEqual(frappe.db.get_single_value(monitoring.SETTINGS, "alerts_on"), 1)
+		frappe.db.set_single_value(monitoring.SETTINGS, "alerts_on", 0)
+		ensure_alerts_default()
+		self.assertEqual(frappe.db.get_single_value(monitoring.SETTINGS, "alerts_on"), 0)
+
 	def test_switched_off_nobody_is_told_but_the_counts_are_kept(self):
 		frappe.db.set_single_value(monitoring.SETTINGS, "alerts_on", 0)
 		self.first_reading([product(1, "A-1")])

@@ -52,6 +52,21 @@ def after_migrate():
 def ensure_bridge_setup():
 	ensure_indexes()
 	ensure_locale_default()
+	ensure_alerts_default()
+
+
+def ensure_alerts_default():
+	"""Alerts start switched on, as the Alerts page says.
+
+	A page of settings takes its starting values only when someone first saves it. The hourly
+	round saves its counts there before anyone has, and the switch then read as off. So the
+	switch is written here when it has never been written. A switch a person turned off stays off.
+	"""
+	if not frappe.db.exists("DocType", "Bridge Alerts"):
+		return
+	if frappe.db.sql("select 1 from `tabSingles` where doctype = 'Bridge Alerts' and field = 'alerts_on'"):
+		return
+	frappe.db.set_single_value("Bridge Alerts", "alerts_on", 1)
 
 
 LOCALE_FIELDS = (("PIM WooCommerce Publication Profile", "locale"),)

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Alerts start switched on, as the Alerts page says.** On the practice site the switch read as off after 0.5.0: a page of settings takes its starting values only when someone saves it, and the hourly round had saved its counts first. The setup run at each upgrade now writes the switch when it was never written; a switch a person turned off stays off. The tests had always switched it on themselves, which hid this.
+
 - **A suggestion never stops a PIM product being deleted.** On the practice site three store products still held the example "Heavy Duty Gloves" as their suggestion (from before 0.5.0), and that link stopped the PIM's Remove example products. Now, when a PIM product is deleted, every suggestion pointing at it is cleared first (a `doc_events` hook on PIM Product Model). A match a person confirmed still stops the deletion, on purpose.
 
 ## 0.5.0 — 2026-11-19
