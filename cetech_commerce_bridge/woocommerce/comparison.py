@@ -12,7 +12,9 @@ Once a day, for each store whose connection works and has Compare Every Day tick
    - Changed at the Store after It Was Matched: a product a person matched or took in, which the
      store has changed since;
    - Product Count Differs: the store says it has more or fewer products than the holding list;
-   - Store Number Points at Nothing: a store number the PIM keeps that the store no longer has.
+   - Store Number Points at Nothing: a store number the PIM keeps that the store no longer has;
+   - Gone from the Store: a product in the holding list the store no longer has. Found by asking
+     the store for the numbers of all its products, nothing else; only a complete answer is used.
 
 A difference found again stays one line; one not found again by the next comparison becomes No
 Longer True. Nothing is changed at the store or in the PIM.
@@ -39,6 +41,8 @@ NEW = "New at the Store"
 CHANGED = "Changed at the Store after It Was Matched"
 COUNT = "Product Count Differs"
 NOTHING = "Store Number Points at Nothing"
+GONE = "Gone from the Store"
+SWEEP_PAGE = 100
 # Kinds worked out afresh every time: one not found again is No Longer True.
 RECOMPUTED = (COUNT, NOTHING)
 DECIDED_INTAKE = ("Matched by a Person", "Taken In as New")
@@ -124,7 +128,7 @@ def run_comparison(run, client=None, commit=True):
 def find_differences(store, run, client=None):
 	"""List what differs after a reading. Returns how many of each kind were found."""
 	started = frappe.db.get_value(RUN, run, "started_on")
-	found = {NEW: 0, CHANGED: 0, COUNT: 0, NOTHING: 0}
+	found = {NEW: 0, CHANGED: 0, COUNT: 0, NOTHING: 0, GONE: 0}
 	seen_now = set()
 
 	for row in frappe.get_all(
@@ -181,6 +185,9 @@ def find_differences(store, run, client=None):
 			)
 			found[COUNT] += 1
 
+	if client:
+		found[GONE] = _find_gone(store, run, client, seen_now)
+
 	kept_ids = set(
 		frappe.get_all(PRODUCT, filters={"external_instance": store, "gone_from_store": 0}, pluck="store_id")
 	)
@@ -207,6 +214,60 @@ def find_differences(store, run, client=None):
 
 	_no_longer_true(store, seen_now)
 	return found
+
+
+def _find_gone(store, run, client, seen_now):
+	"""Products in the holding list the store no longer has: marked gone, and listed. Reads only."""
+	numbers = _store_numbers(client)
+	if not numbers:
+		# No complete answer, or an empty one: nothing is taken for gone on that.
+		return 0
+	gone = 0
+	for row in frappe.get_all(
+		PRODUCT,
+		filters={"external_instance": store, "kind": ("!=", "Variation"), "gone_from_store": 0},
+		fields=["name", "title", "store_id", "matched_doctype", "matched_record"],
+	):
+		if str(row.store_id) in numbers:
+			continue
+		frappe.db.set_value(PRODUCT, row.name, "gone_from_store", 1, update_modified=False)
+		frappe.db.sql(f"update `tab{PRODUCT}` set gone_from_store = 1 where parent_product = %s", row.name)
+		matched = (
+			_(" It was matched to {0} {1}; that PIM record is left as it is.").format(
+				row.matched_doctype, row.matched_record
+			)
+			if row.matched_record
+			else ""
+		)
+		_record(
+			store,
+			GONE,
+			row.name,
+			run,
+			row.title,
+			_("The store no longer has {0} (store number {1}).").format(row.title, row.store_id) + matched,
+			seen_now,
+			row,
+		)
+		gone += 1
+	return gone
+
+
+def _store_numbers(client):
+	"""The numbers of every product at the store, or None when the answer was not complete."""
+	params = {"per_page": SWEEP_PAGE, "status": "any", "_fields": "id", "orderby": "id", "order": "asc"}
+	try:
+		first = client.get("products", {**params, "page": 1})
+		numbers = {str(row.get("id")) for row in first.data or [] if isinstance(row, dict)}
+		for page in range(2, (first.pages or 1) + 1):
+			answer = client.get("products", {**params, "page": page})
+			numbers |= {str(row.get("id")) for row in answer.data or [] if isinstance(row, dict)}
+	except (StoreUnreachable, StoreRefused):
+		return None
+	if first.total is not None and len(numbers) != first.total:
+		# The store changed while it was being asked, or did not give every page.
+		return None
+	return numbers
 
 
 def _record(store, kind, subject, run, title, detail, seen_now, row=None):

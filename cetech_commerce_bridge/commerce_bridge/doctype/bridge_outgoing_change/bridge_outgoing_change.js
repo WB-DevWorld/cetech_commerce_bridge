@@ -40,7 +40,7 @@
 		"An Earlier Change Is Not Finished":
 			"An earlier change to the same thing has not finished, and this one goes out after it. Find the earlier one in the list: it may be waiting for a decision.",
 		"Its Main Record Is Not at the Store Yet":
-			"This is part of a product, such as one choice of a product with choices. It waits until the main product is at the store, and goes out after it.",
+			"It needs another record at the store first: the main product of a choice, or the category above a category. It waits until that one is at the store, and goes out after it.",
 		"No Connection to This Store":
 			"The store app has no connection to this store. The change waits until a System Manager adds the store's Store Connection, with its key.",
 		"Sending Not Allowed for This Store":

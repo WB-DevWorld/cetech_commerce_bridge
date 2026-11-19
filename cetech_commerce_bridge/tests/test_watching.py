@@ -22,6 +22,7 @@ from cetech_commerce_bridge.woocommerce.comparison import (
 	CHANGED,
 	COUNT,
 	DIFFERENCE,
+	GONE,
 	NEW,
 	NOTHING,
 	compare_now,
@@ -36,13 +37,17 @@ from cetech_commerce_bridge.woocommerce.intake import confirm_matches, suggest
 class RecordingStore(StandInStore):
 	"""Also remembers the filters it was asked with."""
 
-	def __init__(self, products, variations=None, total=None):
+	def __init__(self, products, variations=None, total=None, everything=None):
 		super().__init__(products, variations)
 		self.params = []
 		self.total = total
+		# What the whole store holds, for the sweep of product numbers; the changed ones otherwise.
+		self.everything = everything
 
 	def get(self, path, params=None):
 		self.params.append(dict(params or {}))
+		if self.everything is not None and "_fields" in (params or {}):
+			return StandInStore(self.everything).get(path, params)
 		answer = super().get(path, params)
 		if self.total is not None and path == "products" and (params or {}).get("per_page") == 1:
 			answer = type(answer)(data=answer.data, total=self.total, pages=answer.pages)
@@ -79,6 +84,15 @@ class ComparisonCase(ImportCase):
 
 
 class TestTheComparison(ComparisonCase):
+	def first_reading_with_choices(self):
+		parent = product(20, "", kind="variable")
+		choices = {
+			20: [dict(product(21, "C-21"), type="variation"), dict(product(22, "C-22"), type="variation")]
+		}
+		run, _result = self.run_with(StandInStore([product(1, "A-1"), parent], choices))
+		frappe.db.set_value(RUN, run, "started_on", now_datetime() - timedelta(days=1))
+		return run
+
 	def test_a_changes_only_reading_asks_the_store_for_what_changed(self):
 		self.first_reading([product(1, "A-1")])
 		run = self.changes_run()
@@ -92,7 +106,11 @@ class TestTheComparison(ComparisonCase):
 	def test_a_changes_only_reading_does_not_take_unread_products_for_gone(self):
 		self.first_reading([product(1, "A-1"), product(2, "A-2")])
 		run_comparison(
-			self.changes_run(), client=RecordingStore([product(1, "A-1", regular_price="11")]), commit=False
+			self.changes_run(),
+			client=RecordingStore(
+				[product(1, "A-1", regular_price="11")], everything=[product(1, "A-1"), product(2, "A-2")]
+			),
+			commit=False,
 		)
 		self.assertEqual(frappe.db.get_value(PRODUCT, f"{self.store}-2", "gone_from_store"), 0)
 
@@ -148,6 +166,47 @@ class TestTheComparison(ComparisonCase):
 		nothing = self.differences(kind=NOTHING)
 		self.assertEqual(len(nothing), 1)
 		self.assertIn("777", nothing[0].detail)
+
+	def test_a_product_deleted_at_the_store_is_marked_gone_and_listed(self):
+		self.first_reading([product(1, "A-1"), product(2, "A-2"), product(3, "A-3")])
+		store = RecordingStore([], everything=[product(1, "A-1"), product(3, "A-3")])
+		found = find_differences(self.store, self.changes_run(), store)
+		self.assertEqual(found[GONE], 1)
+		self.assertEqual(frappe.db.get_value(PRODUCT, f"{self.store}-2", "gone_from_store"), 1)
+		self.assertEqual(frappe.db.get_value(PRODUCT, f"{self.store}-1", "gone_from_store"), 0)
+		gone = self.differences(kind=GONE)
+		self.assertEqual([(d.state, d.store_product) for d in gone], [("Open", f"{self.store}-2")])
+		self.assertIn("no longer has", gone[0].detail)
+		sweep = [p for p in store.params if "_fields" in p]
+		self.assertEqual(sweep[0]["_fields"], "id")
+		# Found again the next day: still one line, nothing marked twice.
+		find_differences(self.store, self.changes_run(), store)
+		self.assertEqual(len(self.differences(kind=GONE)), 1)
+
+	def test_its_choices_go_with_a_deleted_product(self):
+		self.first_reading_with_choices()
+		find_differences(self.store, self.changes_run(), RecordingStore([], everything=[product(1, "A-1")]))
+		self.assertEqual(
+			frappe.get_all(PRODUCT, filters={"parent_product": f"{self.store}-20"}, pluck="gone_from_store"),
+			[1, 1],
+		)
+
+	def test_an_answer_that_is_not_complete_takes_nothing_for_gone(self):
+		self.first_reading([product(1, "A-1"), product(2, "A-2")])
+
+		class Short(RecordingStore):
+			def get(self, path, params=None):
+				answer = super().get(path, params)
+				if "_fields" in (params or {}):
+					return type(answer)(data=answer.data, total=2, pages=answer.pages)
+				return answer
+
+		found = find_differences(self.store, self.changes_run(), Short([], everything=[product(1, "A-1")]))
+		self.assertEqual(found[GONE], 0)
+		self.assertEqual(frappe.db.get_value(PRODUCT, f"{self.store}-2", "gone_from_store"), 0)
+		# An empty answer, the same.
+		found = find_differences(self.store, self.changes_run(), RecordingStore([], everything=[]))
+		self.assertEqual(found[GONE], 0)
 
 	def test_a_difference_found_again_stays_one_line(self):
 		self.first_reading([product(1, "A-1")])

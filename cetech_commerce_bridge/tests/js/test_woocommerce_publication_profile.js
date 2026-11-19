@@ -127,3 +127,36 @@ test("the words after sending say when nothing new was listed", function () {
 	assert.match(profile.sentWords({ listed: 1, already: 0 }), /wait, and the list says why/);
 	assert.match(profile.sentWords(null), /put on the send list/);
 });
+
+test("the missing-categories button is for a Manager, asks first, and says what it listed", function () {
+	const added = [];
+	const calls = [];
+	let shown = null;
+	const frm = {
+		doc: { name: "PIM-WOO-00002", external_instance: "staging_shop" },
+		is_new() { return false; },
+		add_custom_button(label, handler, group) { added.push([label, group, handler]); },
+	};
+	function desk(roles) {
+		return {
+			session: { user: "someone@example.com" },
+			user: { has_role(role) { return roles.includes(role); } },
+			confirm(question, yes) { calls.push(question); yes(); },
+			call(options) {
+				calls.push(options.method);
+				options.callback({ message: { listed: 2, already: 0 } });
+			},
+			msgprint(message) { shown = message; },
+		};
+	}
+	profile.addCategoriesButton(frm, desk(["PIM Editor"]));
+	assert.deepEqual(added, []);
+	profile.addCategoriesButton(frm, desk(["PIM Manager"]));
+	assert.deepEqual(added.map((row) => [row[0], row[1]]), [["Send missing categories", "Publication"]]);
+	added[0][2]();
+	assert.match(calls[0], /not made twice/);
+	assert.equal(calls[1], "cetech_commerce_bridge.woocommerce.publishing.send_missing_categories");
+	assert.match(shown.message, /Each goes after the one above it/);
+	assert.match(profile.categoryWords({ listed: 0, already: 0 }), /has every category/);
+	assert.match(profile.categoryWords({ listed: 0, already: 2 }), /already on the send list/);
+});

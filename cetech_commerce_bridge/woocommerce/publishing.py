@@ -3,6 +3,9 @@
 
 """Put an approved product on the send list, from its store plan (its WooCommerce profile).
 
+A PIM Manager presses Send missing categories on a profile when the store lacks one of the
+product's categories, and Send to the store when the plan can go.
+
 A PIM Manager presses Send to the store on a profile. The plan is built from the approved
 snapshots, as Capture plan for review builds it. Only a plan that can go as it is goes: every
 listing prepared, every category and picture known at the store. Then:
@@ -26,12 +29,13 @@ from frappe import _
 from cetech_commerce_bridge.sending import store_ids
 from cetech_commerce_bridge.sending.outbox import enqueue_change
 from cetech_commerce_bridge.woocommerce.plan import preflight_woocommerce_plan
-from cetech_commerce_bridge.woocommerce.sender import PRODUCT, VARIATION
+from cetech_commerce_bridge.woocommerce.sender import CATEGORY, PRODUCT, VARIATION
 
 PROFILE = "PIM WooCommerce Publication Profile"
 MODEL = "PIM Product Model"
 LISTING = "PIM Listing"
 SKU = "PIM SKU"
+PIM_CATEGORY = "PIM Category"
 OFFER = "PIM Sellable Offer"
 SENDERS = frozenset({"PIM Manager", "System Manager"})
 
@@ -39,8 +43,7 @@ SENDERS = frozenset({"PIM Manager", "System Manager"})
 @frappe.whitelist(methods=["POST"])
 def send_to_store(profile_name):
 	"""Put this profile's product on the send list. Returns what was listed."""
-	if frappe.session.user != "Administrator" and not SENDERS.intersection(frappe.get_roles()):
-		frappe.throw(_("Only a PIM Manager may send a product to a store."), frappe.PermissionError)
+	_require_sender()
 	plan = preflight_woocommerce_plan(profile_name)
 	if not plan.get("transportable"):
 		frappe.throw(_why_not(plan), frappe.ValidationError, title=_("Not ready to send"))
@@ -71,6 +74,73 @@ def send_to_store(profile_name):
 		"already": len([row for row in listed if not row["created"]]),
 		"changes": [row["name"] for row in listed],
 	}
+
+
+@frappe.whitelist(methods=["POST"])
+def send_missing_categories(profile_name):
+	"""Put the categories this product needs and the store lacks on the send list, parents first.
+
+	A category the PIM holds no store number for is created at the store, under its parent; its
+	number is then kept in the PIM, and Send to the store can go. Returns what was listed.
+	"""
+	_require_sender()
+	plan = preflight_woocommerce_plan(profile_name)
+	if not plan.get("transformable"):
+		frappe.throw(_why_not(plan), frappe.ValidationError, title=_("Not ready to send"))
+	instance = frappe.db.get_value(PROFILE, profile_name, "external_instance")
+	codes = [
+		row["category_code"] for row in plan.get("taxonomy_dependencies") or [] if not row.get("resolved")
+	]
+	missing = {}
+	for code in codes:
+		name = frappe.db.get_value(PIM_CATEGORY, {"category_code": code}, "name")
+		while name and name not in missing and not _category_number(instance, name):
+			row = frappe.db.get_value(
+				PIM_CATEGORY,
+				name,
+				["name", "category_name", "description", "parent_pim_category", "lft"],
+				as_dict=True,
+			)
+			missing[name] = row
+			name = row.parent_pim_category
+	listed = []
+	for row in sorted(missing.values(), key=lambda item: item.lft or 0):
+		document = {"name": row.category_name}
+		if row.description:
+			document["description"] = row.description
+		payload = {"profile": profile_name, "document": document}
+		if row.parent_pim_category:
+			payload["waits_for"] = {
+				"doctype": PIM_CATEGORY,
+				"name": row.parent_pim_category,
+				"entity_type": "category",
+			}
+		listed.append(
+			enqueue_change(
+				external_instance=instance,
+				operation=CATEGORY,
+				business_key=f"category:{PIM_CATEGORY}:{row.name}",
+				payload=payload,
+				title=row.category_name,
+				subject_doctype=PIM_CATEGORY,
+				subject_name=row.name,
+				store_entity_type="category",
+			)
+		)
+	return {
+		"listed": len([row for row in listed if row["created"]]),
+		"already": len([row for row in listed if not row["created"]]),
+		"changes": [row["name"] for row in listed],
+	}
+
+
+def _category_number(instance, category):
+	return store_ids.reference_of(instance, PIM_CATEGORY, category, "category")
+
+
+def _require_sender():
+	if frappe.session.user != "Administrator" and not SENDERS.intersection(frappe.get_roles()):
+		frappe.throw(_("Only a PIM Manager may send to a store."), frappe.PermissionError)
 
 
 def _list(instance, operation, subject, entity_type, document, common, waits=None, parent=None):
@@ -117,6 +187,8 @@ def _why_not(plan):
 	]
 	if not reasons:
 		reasons = [_("The plan cannot go as it is.")]
+	if any(row.get("dependency_type") == "category" for row in plan.get("unresolved_dependencies") or []):
+		reasons.append(_("For a category the store does not have, use Send missing categories first."))
 	return (
 		_("This product cannot be sent yet:")
 		+ "<br>"

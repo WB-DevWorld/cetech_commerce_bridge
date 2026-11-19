@@ -14,6 +14,8 @@ Until then a change waits on the send list, and goes out when the last lock open
 
 1. The product and its listing are approved and the listing is prepared, as for **Capture plan for review**.
 2. The product's store plan (its **WooCommerce Publication Profile**) can go as it is: every category and picture has its number at the store. Capture plan for review says what is missing.
+   - A category the store has: map it on The Map (from 0.6.0 that keeps its number).
+   - A category the store does not have: **Send missing categories** on the profile (from 0.7.0). It puts each missing category of the product's path on the send list, the one above first; a category waits until the one above it is at the store. At the store, a category of the same name under the same parent is never made twice: the change stops for a person, who maps it on The Map. A category the store has is never changed.
 3. On the profile, a PIM Manager presses **Send to the store**, under Publication, and says yes.
 
 That puts the product on the send list:
@@ -52,7 +54,6 @@ Each attempt is kept, with what the store said and the reading back.
 ## Not yet
 
 - Uploading a picture the store does not have. A picture needs its number at the store first (an External Entity Mapping of kind media), or a public web address. WooCommerce's key cannot upload files; that needs a WordPress application password, a later step.
-- Categories the store does not have are not created.
 - Telling the PIM's Sync Log what became of a sending (its Create and Update lines are not open to this app yet).
 - Prices, stock, orders: later steps of the order agreed on 14 November.
 

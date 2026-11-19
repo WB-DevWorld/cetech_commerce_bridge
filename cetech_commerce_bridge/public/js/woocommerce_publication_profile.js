@@ -16,6 +16,7 @@
 			refresh(frm) {
 				api.addCaptureButton(frm, root.frappe);
 				api.addSendButton(frm, root.frappe);
+				api.addCategoriesButton(frm, root.frappe);
 			},
 		});
 	}
@@ -138,7 +139,58 @@
 		);
 	}
 
+	function categoryWords(answer) {
+		const listed = (answer && answer.listed) || 0;
+		const already = (answer && answer.already) || 0;
+		if (!listed && !already) {
+			return __("The store has every category this product needs. Nothing was added.");
+		}
+		if (!listed) {
+			return __("These categories are already on the send list. Nothing new was added.");
+		}
+		return __(
+			"Categories put on the send list: {0}. Each goes after the one above it. When they are at the store, use Send to the store.",
+			[listed]
+		);
+	}
+
+	function addCategoriesButton(frm, frappe) {
+		if (!mayManage(frappe) || frm.is_new()) {
+			return;
+		}
+		frm.add_custom_button(
+			__("Send missing categories"),
+			() => {
+				frappe.confirm(
+					__(
+						"Create at {0} the categories this product needs and the store does not have? A category the store already has under the same name is not made twice: it is mapped on The Map instead.",
+						[frm.doc.external_instance]
+					),
+					() => {
+						frappe.call({
+							method: "cetech_commerce_bridge.woocommerce.publishing.send_missing_categories",
+							args: { profile_name: frm.doc.name },
+							freeze: true,
+							callback(response) {
+								if (response.message) {
+									frappe.msgprint({
+										title: __("Categories"),
+										message: categoryWords(response.message),
+										indicator: "blue",
+									});
+								}
+							},
+						});
+					}
+				);
+			},
+			__("Publication")
+		);
+	}
+
 	return {
+		categoryWords: categoryWords,
+		addCategoriesButton: addCategoriesButton,
 		sentWords: sentWords,
 		addSendButton: addSendButton,
 		listingFilters: listingFilters,

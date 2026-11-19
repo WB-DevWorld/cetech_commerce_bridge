@@ -12,9 +12,11 @@ from unittest.mock import patch
 
 import frappe
 import requests
+from cetech_pim.publication.snapshots import prepare_publication_snapshot
 from cetech_pim.tests.base import PIMTestCase
 from cetech_pim.tests.factories import (
 	make_attribute,
+	make_category,
 	make_family,
 	make_group,
 	make_instance,
@@ -40,8 +42,8 @@ from cetech_commerce_bridge.sending.store_ids import reference_of
 from cetech_commerce_bridge.sending.worker import process_change
 from cetech_commerce_bridge.tests import test_woocommerce
 from cetech_commerce_bridge.woocommerce.client import SendingNotAllowed, StoreWriter
-from cetech_commerce_bridge.woocommerce.publishing import send_to_store
-from cetech_commerce_bridge.woocommerce.sender import PRODUCT, VARIATION
+from cetech_commerce_bridge.woocommerce.publishing import send_missing_categories, send_to_store
+from cetech_commerce_bridge.woocommerce.sender import CATEGORY, PRODUCT, VARIATION
 
 CONNECTION = "Bridge Store Connection"
 MODEL = "PIM Product Model"
@@ -69,6 +71,7 @@ class StandInStore:
 
 	def __init__(self):
 		self.products = {}
+		self.categories = {}
 		self.next_id = 500
 		self.writes = []
 		self.reads = []
@@ -94,6 +97,14 @@ class StandInStore:
 			return (
 				Answer(200, found) if found else Answer(404, {"code": "woocommerce_rest_product_invalid_id"})
 			)
+		if path == "products/categories":
+			rows = [
+				row
+				for row in self.categories.values()
+				if (params or {}).get("search", "").lower() in row["name"].lower()
+				and ("parent" not in (params or {}) or row["parent"] == params["parent"])
+			]
+			return Answer(200, rows)
 		if path == "products":
 			rows = list(self.products.values())
 			for field in ("sku", "slug"):
@@ -110,6 +121,10 @@ class StandInStore:
 			if isinstance(trouble, Exception):
 				raise trouble
 			return Answer(trouble, {"code": "trouble"})
+		if method == "POST" and path == "products/categories":
+			body = dict(json, id=self._number())
+			self.categories[body["id"]] = body
+			return Answer(201, body)
 		if method == "POST" and re.fullmatch(r"products(/\d+/variations)?", path):
 			body = dict(json, id=self._number())
 			self.products[body["id"]] = body
@@ -388,6 +403,57 @@ class TestVariations(SenderCase):
 		return make_sku(model.name, item.name, variant_label="Red").name
 
 
+class TestCategories(SenderCase):
+	def setUp(self):
+		super().setUp()
+		self.connect()
+		self.top = make_category("sender_tools_cat", "Tools", is_group=1).name
+		self.drills = make_category("sender_drills_cat", "Drills", parent=self.top).name
+
+	def category_change(self, category, name, parent=None):
+		payload = {"document": {"name": name}}
+		if parent:
+			payload["waits_for"] = {"doctype": "PIM Category", "name": parent, "entity_type": "category"}
+		return enqueue_change(
+			external_instance=self.store.name,
+			operation=CATEGORY,
+			business_key=f"category:PIM Category:{category}",
+			payload=payload,
+			subject_doctype="PIM Category",
+			subject_name=category,
+			store_entity_type="category",
+		)["name"]
+
+	def test_a_category_goes_after_the_one_above_it_and_under_it(self):
+		top = self.category_change(self.top, "Tools")
+		drills = self.category_change(self.drills, "Drills", parent=self.top)
+		self.assertEqual(held_reason(drills), HELD_WAITS_FOR)
+		self.assertEqual(process_change(top, commit=False), "sent")
+		top_number = frappe.db.get_value(CHANGE, top, "external_reference")
+		self.assertEqual(reference_of(self.store.name, "PIM Category", self.top, "category"), top_number)
+		self.assertEqual(self.shop.categories[int(top_number)]["parent"], 0)
+		self.assertIsNone(held_reason(drills))
+		self.assertEqual(process_change(drills, commit=False), "sent")
+		number = frappe.db.get_value(CHANGE, drills, "external_reference")
+		self.assertEqual(self.shop.categories[int(number)]["parent"], int(top_number))
+		self.assertIn(f"under number {top_number}", self.attempt(drills).error_message)
+
+	def test_a_category_the_store_has_under_the_same_name_is_not_made_twice(self):
+		self.shop.categories[90] = {"id": 90, "name": "Tools", "parent": 0}
+		name = self.category_change(self.top, "Tools")
+		self.assertEqual(process_change(name, commit=False), "refused")
+		self.assertEqual(frappe.db.get_value(CHANGE, name, "last_error_code"), "already_at_store")
+		self.assertIn("The Map", frappe.db.get_value(CHANGE, name, "last_error"))
+		self.assertEqual(self.shop.writes, [])
+
+	def test_a_category_the_pim_has_a_number_for_is_never_changed(self):
+		make_mapping(self.store.name, "PIM Category", self.top, "91", entity_type="category")
+		name = self.category_change(self.top, "Tools")
+		self.assertEqual(process_change(name, commit=False), "sent")
+		self.assertEqual(self.shop.writes, [])
+		self.assertIn("left as it is", self.attempt(name).error_message)
+
+
 class TestSendToTheStore(PIMTestCase):
 	"""The button on a store plan: what goes on the list, and what does not."""
 
@@ -440,6 +506,30 @@ class TestSendToTheStore(PIMTestCase):
 		self.assertEqual(
 			(change.subject_doctype, change.subject_name), ("PIM Listing", built["listing"].name)
 		)
+
+	def test_missing_categories_go_on_the_list_parents_first(self):
+		built = self._catalogue("sendcats", "SENDCATS Pump")
+		top = make_category("sendcats_water", "Water", is_group=1).name
+		pumps = frappe.get_doc("PIM Category", {"category_code": "sendcats_pumps"})
+		pumps.parent_pim_category = top
+		pumps.save()
+		built["model"] = self._approve(built["model"], built["editor"], built["reviewer"], built["manager"])
+		built["listing"] = self._approve(
+			built["listing"], built["editor"], built["reviewer"], built["manager"]
+		)
+		prepare_publication_snapshot(built["listing"].name)
+		profile = self._profile(built, "Simple", [built["listing"].name])
+		with self.assertRaises(frappe.ValidationError) as caught:
+			send_to_store(profile.name)
+		self.assertIn("Send missing categories first", str(caught.exception))
+		answer = send_missing_categories(profile.name)
+		self.assertEqual(answer["listed"], 2)
+		first, second = (frappe.get_doc(CHANGE, name) for name in answer["changes"])
+		self.assertEqual((first.subject_name, first.operation), (top, CATEGORY))
+		self.assertEqual(second.subject_name, pumps.name)
+		self.assertEqual(json.loads(second.payload)["waits_for"]["name"], top)
+		self.assertNotIn("waits_for", json.loads(first.payload))
+		self.assertEqual(send_missing_categories(profile.name)["already"], 2)
 
 	def test_a_product_not_ready_is_refused_with_the_reasons(self):
 		built = self._approved("sendblocked", title="Blocked Pump")

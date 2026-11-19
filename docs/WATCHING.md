@@ -19,6 +19,7 @@ Code: `cetech_commerce_bridge/woocommerce/comparison.py`.
 | Changed at the Store after It Was Matched | A product a person matched or took in, which the store has changed since. Look whether the PIM needs the change too |
 | Product Count Differs | The store says it has more or fewer products than the holding list. A full reading (Bring in products) settles which are new or gone |
 | Store Number Points at Nothing | The PIM keeps a store number the store no longer has |
+| Gone from the Store | A product in the holding list the store no longer has (from 0.7.0). It is marked gone, with its choices; a PIM record it was matched to is left as it is |
 
 **What happens to a difference over time:**
 - A difference found again stays one line, with its last date.
@@ -30,7 +31,9 @@ Code: `cetech_commerce_bridge/woocommerce/comparison.py`.
 
 **How cheap it is:** on the staging shop on 19 Nov 2026, nothing had changed since the last reading. The comparison took one request and three seconds.
 
-**What it does not see:** a change made only to a variation, if WooCommerce does not count it as a change to the main product, and products deleted at the store. Product Count Differs points to both; a full reading (Bring in products) catches them.
+**Products deleted at the store** (from 0.7.0): after the reading, the store is asked for the numbers of all its products, and nothing else (100 to a page: about 50 short requests for the staging shop). A product the holding list has and the store no longer lists is marked gone. Only a complete answer is used: if a page fails, or the count changes while it is being asked, or the answer is empty, nothing is taken for gone that day.
+
+**What it does not see:** a change made only to a variation, if WooCommerce does not count it as a change to the main product, and a variation deleted from a product that is still there. Product Count Differs does not point to these; a full reading (Bring in products) catches them.
 
 ## Alerts
 

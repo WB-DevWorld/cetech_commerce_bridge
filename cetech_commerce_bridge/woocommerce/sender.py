@@ -21,6 +21,9 @@ What it does with a change:
   status or the visibility: a product that is live at the store stays live, a draft stays a
   draft. An empty list of pictures, categories or attributes is left out, so that it never
   clears what the store has.
+- **A category the store does not have** (`catalogue.category.create`). It looks for one of the
+  same name under the same parent first; if there is one, it creates nothing and a person maps
+  it on The Map. Otherwise it creates it. A category the store has is never changed.
 - It never deletes anything, and never sends a price or a stock figure (the plan has none).
 
 It writes nothing to the database. The send list records what came of each attempt.
@@ -51,7 +54,8 @@ from cetech_commerce_bridge.woocommerce.client import (
 
 PRODUCT = "catalogue.product.save"
 VARIATION = "catalogue.variation.save"
-OPERATIONS = (PRODUCT, VARIATION)
+CATEGORY = "catalogue.category.create"
+OPERATIONS = (PRODUCT, VARIATION, CATEGORY)
 
 # Set only when the store does not have the record yet. Never sent to change one it has.
 ON_CREATE_ONLY = ("status", "catalog_visibility")
@@ -99,6 +103,8 @@ class Sender:
 			return SendResult(
 				OUTCOME_REFUSED, error_code="empty_change", message="The change holds nothing to send."
 			)
+		if operation == CATEGORY:
+			return _category(writer, document, store)
 		base = "products"
 		if operation == VARIATION:
 			parent = store.get("waits_for_reference")
@@ -118,6 +124,73 @@ class Sender:
 			return _create(writer, base, document, operation)
 		except ValueError as exc:
 			return SendResult(OUTCOME_REFUSED, error_code="bad_reference", message=str(exc))
+
+
+def _category(writer, document, store):
+	"""Create a category the store does not have, under its parent. Never changes one it has."""
+	known = store.get("known_reference")
+	if known:
+		return SendResult(
+			OUTCOME_SENT,
+			external_reference=str(known),
+			message=f"The store already has this category as number {known}. It was left as it is.",
+		)
+	try:
+		parent = _number(store["waits_for_reference"]) if store.get("waits_for_reference") else 0
+	except ValueError as exc:
+		return SendResult(OUTCOME_REFUSED, error_code="bad_reference", message=str(exc))
+	name = _plain(document.get("name"))
+	if not name:
+		return SendResult(OUTCOME_REFUSED, error_code="empty_change", message="The category has no name.")
+	try:
+		found = (
+			writer.get("products/categories", {"search": name, "parent": parent, "per_page": 100}).data or []
+		)
+	except StoreUnreachable as exc:
+		return SendResult(OUTCOME_FAILED, error_code="unreachable", message=_unreachable(exc))
+	except StoreRefused as exc:
+		return _refused(exc, sent=False)
+	same = [
+		row
+		for row in found
+		if isinstance(row, dict)
+		and _plain(row.get("name")).lower() == name.lower()
+		and int(row.get("parent") or 0) == parent
+	]
+	if same:
+		numbers = ", ".join(str(row.get("id")) for row in same)
+		return SendResult(
+			OUTCOME_REFUSED,
+			error_code="already_at_store",
+			message=(
+				f"The store already has a category {name} there (number {numbers}). Nothing was created. "
+				"Map it to this PIM category on The Map, so that the PIM keeps its number."
+			),
+		)
+	body = {"name": name, "parent": parent}
+	if document.get("description"):
+		body["description"] = document["description"]
+	try:
+		answer = writer.create("products/categories", body)
+	except StoreUnreachable as exc:
+		return SendResult(OUTCOME_FAILED, error_code="unreachable", message=_unreachable(exc))
+	except AnswerLost as exc:
+		return _lost(exc)
+	except StoreRefused as exc:
+		return _refused(exc, sent=True)
+	number = answer.data.get("id") if isinstance(answer.data, dict) else None
+	if not number:
+		return SendResult(
+			OUTCOME_NOT_CONFIRMED,
+			error_code="no_number",
+			message="The store answered without the category's number. Look at the store before going on.",
+		)
+	where = f"under number {parent}" if parent else "at the top"
+	return SendResult(
+		OUTCOME_SENT,
+		external_reference=str(number),
+		message=f"Created at the store as category number {number}, {where}.",
+	)
 
 
 def _create(writer, base, document, operation):

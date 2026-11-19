@@ -55,7 +55,7 @@
    "fieldtype": "Select",
    "label": "Kind",
    "read_only": 1,
-   "options": "New at the Store\nChanged at the Store after It Was Matched\nProduct Count Differs\nStore Number Points at Nothing",
+   "options": "New at the Store\nChanged at the Store after It Was Matched\nProduct Count Differs\nStore Number Points at Nothing\nGone from the Store",
    "in_list_view": 1,
    "in_standard_filter": 1
   },
@@ -177,7 +177,7 @@
  "in_create": 1,
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-19 03:00:00.000000",
+ "modified": "2026-11-19 22:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Difference",
