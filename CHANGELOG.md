@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 — 2026-11-19
 
-Upgrading: `bench migrate`; one new choice in a Difference's Kind. No patch, no existing record changed.
+On the same image base as 0.6.0 (`pim-0.17.0-on-043b0e7b`: cetech_pim 0.17.0, Frappe 16.60.2, ERPNext 16.60.0). Upgrading from 0.6.0: `bench migrate`; one new choice in a Difference's Kind. No patch, no existing record changed.
 
 - **Products deleted at the store** are found by the daily comparison. After the reading it asks the store for the numbers of all its products, and nothing else. A product the holding list has and the store no longer lists is marked gone, with its choices, and listed as a Difference, Gone from the Store. Only a complete answer is used.
 - **Send missing categories** on a store plan, for a PIM Manager: the categories of the product's path that the store lacks go on the send list, the one above first, and are created at the store under it. A category of the same name under the same parent is never made twice, and a category the store has is never changed. Behind the same three locks as sending a product.
