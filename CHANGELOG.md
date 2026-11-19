@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Suggestions leave out the PIM's example products.** A store product was suggested to an example product ("Possibly the Same", the gloves on the practice site, 19 Nov 2026). The products made by the PIM's Load example products, as its PIM Example Record lists them, are no longer looked at. A person can still match to one by hand.
+
 ## 0.4.0 — 2026-11-19
 
 Needs cetech_pim 0.16.0 beside it, and is built on its image. Upgrading from 0.3.3: `bench migrate` and nothing else; no patch, no existing record changed. It adds eight record types (Bridge Incoming Message, Bridge Handling Attempt, Bridge Store Connection, Bridge Store Product, Bridge Import Run, Bridge Map Line, Bridge Intake Batch and its item lines), their indexes, three counts on the overview, menu sections, and a second scheduled round. Still nothing is sent to any store, and nothing that comes in is acted on.

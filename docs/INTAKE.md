@@ -30,7 +30,7 @@ How close is worked out from:
 - **the brand:** from the map, or the brand's name in the store's title;
 - **the family:** from the map.
 
-Variations go with their main product. A PIM product is one store product, so when several store products are close to one PIM product, none of them is "Same Product".
+The PIM's example products (from Load example products) are never suggested. Variations go with their main product. A PIM product is one store product, so when several store products are close to one PIM product, none of them is "Same Product".
 
 Tried on the laptop against the staging shop's 4,633 products and the 18 pilot products made as PIM products: every one of the 18 store products pointed at its own PIM product, 13 of them as Same Product. Corded rotary hammers, which earlier counted as the same as the cordless one, are now only Possibly the Same.
 

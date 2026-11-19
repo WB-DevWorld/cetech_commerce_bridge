@@ -33,6 +33,7 @@ from cetech_commerce_bridge.woocommerce.catalogue_import import MATCHED, PRODUCT
 LINE = "Bridge Map Line"
 BATCH = "Bridge Intake Batch"
 MODEL = "PIM Product Model"
+EXAMPLE_RECORD = "PIM Example Record"
 MAPPING = "PIM External Entity Mapping"
 BATCH_LIMIT = 200
 
@@ -615,8 +616,13 @@ def _finish_batch(batch):
 
 
 def _models():
+	"""The PIM products a store product can be suggested to. Not the PIM's example products: they
+	only show staff how the PIM works, and a store product is never one of them."""
 	models = {}
+	examples = _example_products()
 	for row in frappe.get_all(MODEL, fields=["name", "product_name", "brand", "product_family"]):
+		if row.name in examples:
+			continue
 		brand_token = _normal(row.brand) if row.brand else ""
 		models[row.name] = {
 			"name": row.name,
@@ -627,6 +633,13 @@ def _models():
 			"family": row.product_family,
 		}
 	return models
+
+
+def _example_products():
+	"""The products the PIM's Load example products made, as its PIM Example Record lists them."""
+	if not frappe.db.exists("DocType", EXAMPLE_RECORD):
+		return set()
+	return set(frappe.get_all(EXAMPLE_RECORD, filters={"reference_doctype": MODEL}, pluck="reference_name"))
 
 
 def _mapped(store, kind, field):

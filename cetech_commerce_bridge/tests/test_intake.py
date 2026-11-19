@@ -158,6 +158,20 @@ class TestSuggestions(IntakeCase):
 		suggest(self.store, commit=False)
 		self.assertEqual(self.value(1, "suggestion"), POSSIBLY)
 
+	def test_the_pims_example_products_are_never_suggested(self):
+		frappe.get_doc(
+			{
+				"doctype": "PIM Example Record",
+				"reference_doctype": MODEL,
+				"reference_name": self.hammer,
+				"sequence": 1,
+			}
+		).insert(ignore_permissions=True)
+		self.shop(product(1, "1", name="ZORVEX Cordless Rotary Hammer"))
+		suggest(self.store, commit=False)
+		self.assertNotEqual(self.value(1, "suggested_model"), self.hammer)
+		self.assertNotEqual(self.value(1, "suggestion"), SAME)
+
 	def test_something_unlike_anything_in_the_pim_is_new(self):
 		self.shop(product(1, "1", name="Garden Wheelbarrow"))
 		suggest(self.store, commit=False)
