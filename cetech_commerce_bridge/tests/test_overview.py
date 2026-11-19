@@ -27,7 +27,7 @@ SEND_LIST_CARDS = (
 	"Changes Sent Today",
 )
 INCOMING_CARDS = ("Messages Needing Attention", "Messages Waiting")
-IMPORT_CARDS = ("Store Products to Match",)
+IMPORT_CARDS = ("Store Products to Match", "Open Differences")
 ALL_CARDS = (*SEND_LIST_CARDS, *INCOMING_CARDS, *IMPORT_CARDS, "Store Profiles")
 
 
@@ -46,7 +46,7 @@ class TestTheOverviewAsShipped(SendListCase):
 		self.assertEqual(hooks.add_to_apps_screen[0]["route"], hooks.app_home)
 		self.assertEqual(frappe.db.get_value("Workspace", WORKSPACE, "module"), "Commerce Bridge")
 
-	def test_the_overview_shows_its_nine_counts_in_order(self):
+	def test_the_overview_shows_its_ten_counts_in_order(self):
 		workspace = load("workspace/store_app_overview/store_app_overview.json")
 		cards = [row["number_card_name"] for row in workspace["number_cards"]]
 		self.assertEqual(cards, list(ALL_CARDS))
@@ -90,6 +90,8 @@ class TestTheOverviewAsShipped(SendListCase):
 				"Import Runs",
 				"The Map",
 				"Intake Batches",
+				"Differences",
+				"Alerts",
 				"Store Profiles",
 				"Captured Plans",
 			],

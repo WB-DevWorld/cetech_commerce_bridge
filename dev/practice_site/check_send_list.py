@@ -105,7 +105,8 @@ if frappe.db.exists("Workspace", "Store App Overview"):
 	)
 	incoming = bool(frappe.db.exists("DocType", "Bridge Incoming Message"))
 	importing = bool(frappe.db.exists("DocType", "Bridge Store Product"))
-	expected_cards = 9 if importing else 8 if incoming else 6
+	watching = bool(frappe.db.exists("DocType", "Bridge Difference"))
+	expected_cards = 10 if watching else 9 if importing else 8 if incoming else 6
 	check(f"the overview's {expected_cards} counts are there", len(cards) == expected_cards, sorted(cards))
 	broken = []
 	for card in cards:
@@ -125,6 +126,8 @@ if frappe.db.exists("Workspace", "Store App Overview"):
 	bringing_in = ["Store Products", "Import Runs"] if importing else []
 	if frappe.db.exists("DocType", "Bridge Map Line"):
 		bringing_in += ["The Map", "Intake Batches"]
+	if frappe.db.exists("DocType", "Bridge Difference"):
+		bringing_in += ["Differences", "Alerts"]
 	expected = ["Overview", *connections, "Outgoing Changes", "Send Attempts", *receiving, *bringing_in]
 	check("the menu names things in words", labels == [*expected, "Store Profiles", "Captured Plans"], labels)
 else:

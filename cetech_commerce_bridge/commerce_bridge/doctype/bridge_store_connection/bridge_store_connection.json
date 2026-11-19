@@ -23,7 +23,11 @@
   "column_break_test",
   "store_version",
   "store_currency",
-  "products_at_store"
+  "products_at_store",
+  "compare_section",
+  "compare_daily",
+  "column_break_compare",
+  "last_compared_on"
  ],
  "fields": [
   {
@@ -135,11 +139,33 @@
    "label": "Products at the Store",
    "read_only": 1,
    "non_negative": 1
+  },
+  {
+   "fieldname": "compare_section",
+   "fieldtype": "Section Break",
+   "label": "Regular Comparison"
+  },
+  {
+   "fieldname": "compare_daily",
+   "fieldtype": "Check",
+   "label": "Compare Every Day",
+   "default": "0",
+   "description": "Once a day, read what the store changed since the last reading, and list for a person what differs. It only reads; the connection has to work."
+  },
+  {
+   "fieldname": "column_break_compare",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "last_compared_on",
+   "fieldtype": "Datetime",
+   "label": "Last Compared On",
+   "read_only": 1
   }
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-18 00:00:00.000000",
+ "modified": "2026-11-19 03:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Connection",

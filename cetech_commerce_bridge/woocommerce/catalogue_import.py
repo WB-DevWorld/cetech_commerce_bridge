@@ -20,11 +20,13 @@ import hashlib
 import json
 import re
 import time
+from datetime import UTC, timedelta
+from zoneinfo import ZoneInfo
 
 import frappe
 from cetech_pim.publication.canonical import canonical_json
 from frappe import _
-from frappe.utils import cint, get_datetime, now_datetime
+from frappe.utils import cint, get_datetime, get_system_timezone, now_datetime
 
 from cetech_commerce_bridge.receiving.inbox import without_secrets
 from cetech_commerce_bridge.sending import MANAGER_ROLES
@@ -124,7 +126,8 @@ def stop_import(run):
 
 def run_import(run, client=None, commit=True):
 	"""Read every product and variation of the run's store. Writes only to the holding list."""
-	store = frappe.db.get_value(RUN, run, "external_instance")
+	store, scope, since = frappe.db.get_value(RUN, run, ["external_instance", "scope", "changes_since"])
+	changes_only = scope == "Changes Only" and since
 	counts = dict.fromkeys(
 		(
 			"products_read",
@@ -152,7 +155,14 @@ def run_import(run, client=None, commit=True):
 			answer = _read(
 				client,
 				"products",
-				{"per_page": PAGE_SIZE, "page": page, "status": "any", "orderby": "id", "order": "asc"},
+				{
+					"per_page": PAGE_SIZE,
+					"page": page,
+					"status": "any",
+					"orderby": "id",
+					"order": "asc",
+					**(_changed_after(since) if changes_only else {}),
+				},
 				counts,
 			)
 			products = answer.data or []
@@ -184,7 +194,8 @@ def run_import(run, client=None, commit=True):
 		if not commit:
 			raise
 		return _failed(run, exc, counts, commit)
-	gone = _mark_gone(store, run) if finished else 0
+	# A reading of changes only cannot tell what the store no longer has.
+	gone = _mark_gone(store, run) if finished and not changes_only else 0
 	_update_run(
 		run,
 		status="Finished" if finished else "Stopped",
@@ -195,6 +206,16 @@ def run_import(run, client=None, commit=True):
 	)
 	_save(commit)
 	return "Finished" if finished else "Stopped"
+
+
+def _changed_after(since):
+	"""WooCommerce's filter for what changed after a moment, in GMT, with a margin.
+
+	A product read twice is no harm: it counts as unchanged the second time.
+	"""
+	moment = get_datetime(since) - timedelta(minutes=15)
+	utc = moment.replace(tzinfo=ZoneInfo(get_system_timezone())).astimezone(UTC)
+	return {"modified_after": utc.strftime("%Y-%m-%dT%H:%M:%S"), "dates_are_gmt": "true"}
 
 
 def _variations(client, product_id, counts):
@@ -269,6 +290,7 @@ def keep(store, record, run, parent=None):
 				"doctype": PRODUCT,
 				"external_instance": store,
 				"store_id": store_id,
+				"changed_in_run": run,
 				"content_hash": digest,
 				"store_record": canonical_json(kept),
 				"first_seen_on": now,
@@ -282,7 +304,9 @@ def keep(store, record, run, parent=None):
 		frappe.db.set_value(PRODUCT, name, values, update_modified=False)
 		return "unchanged"
 	frappe.db.set_value(
-		PRODUCT, name, {**values, "content_hash": digest, "store_record": canonical_json(kept)}
+		PRODUCT,
+		name,
+		{**values, "content_hash": digest, "store_record": canonical_json(kept), "changed_in_run": run},
 	)
 	return "changed"
 

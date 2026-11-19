@@ -52,6 +52,7 @@
   "last_seen_on",
   "column_break_technical",
   "last_run",
+  "changed_in_run",
   "store_record"
  ],
  "fields": [
@@ -377,6 +378,15 @@
    "options": "Bridge Import Run"
   },
   {
+   "fieldname": "changed_in_run",
+   "fieldtype": "Link",
+   "label": "Last Changed in Run",
+   "read_only": 1,
+   "options": "Bridge Import Run",
+   "search_index": 1,
+   "description": "The reading in which this product was new or different from what was kept."
+  },
+  {
    "fieldname": "store_record",
    "fieldtype": "Code",
    "label": "As the Store Has It",
@@ -388,7 +398,7 @@
  "in_create": 1,
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-19 05:00:00.000000",
+ "modified": "2026-11-19 03:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Product",

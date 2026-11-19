@@ -1,0 +1,215 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "hash",
+ "creation": "2026-11-19 03:00:00",
+ "description": "One difference the regular comparison found between a store and what the store app and the PIM hold. A PIM Manager looks, puts it right, and marks it.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "title",
+  "state",
+  "kind",
+  "column_break_what",
+  "external_instance",
+  "store_product",
+  "pim_doctype",
+  "pim_record",
+  "detail_section",
+  "detail",
+  "column_break_detail",
+  "first_found_on",
+  "last_found_on",
+  "found_in_run",
+  "decision_section",
+  "decided_by",
+  "decided_on",
+  "column_break_decision",
+  "decision_note",
+  "technical_section",
+  "difference_key"
+ ],
+ "fields": [
+  {
+   "fieldname": "title",
+   "fieldtype": "Data",
+   "label": "Difference",
+   "read_only": 1,
+   "in_list_view": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "state",
+   "fieldtype": "Select",
+   "label": "State",
+   "read_only": 1,
+   "options": "Open\nSeen\nResolved\nNo Longer True",
+   "default": "Open",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "search_index": 1,
+   "description": "Open: nobody has looked yet. Seen: a person has looked and is on it. Resolved: a person put it right or decided it needs nothing. No Longer True: the next comparison did not find it again."
+  },
+  {
+   "fieldname": "kind",
+   "fieldtype": "Select",
+   "label": "Kind",
+   "read_only": 1,
+   "options": "New at the Store\nChanged at the Store after It Was Matched\nProduct Count Differs\nStore Number Points at Nothing",
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "column_break_what",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "external_instance",
+   "fieldtype": "Link",
+   "label": "Store",
+   "read_only": 1,
+   "options": "PIM External Instance",
+   "reqd": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "store_product",
+   "fieldtype": "Link",
+   "label": "Store Product",
+   "read_only": 1,
+   "options": "Bridge Store Product"
+  },
+  {
+   "fieldname": "pim_doctype",
+   "fieldtype": "Link",
+   "label": "PIM Record Type",
+   "read_only": 1,
+   "options": "DocType"
+  },
+  {
+   "fieldname": "pim_record",
+   "fieldtype": "Dynamic Link",
+   "label": "PIM Record",
+   "read_only": 1,
+   "options": "pim_doctype"
+  },
+  {
+   "fieldname": "detail_section",
+   "fieldtype": "Section Break",
+   "label": "What Was Found"
+  },
+  {
+   "fieldname": "detail",
+   "fieldtype": "Small Text",
+   "label": "Detail",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_detail",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "first_found_on",
+   "fieldtype": "Datetime",
+   "label": "First Found On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_found_on",
+   "fieldtype": "Datetime",
+   "label": "Last Found On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "found_in_run",
+   "fieldtype": "Link",
+   "label": "Found in Run",
+   "read_only": 1,
+   "options": "Bridge Import Run"
+  },
+  {
+   "fieldname": "decision_section",
+   "fieldtype": "Section Break",
+   "label": "Decision by a Person",
+   "collapsible": 1,
+   "collapsible_depends_on": "eval:doc.decided_by"
+  },
+  {
+   "fieldname": "decided_by",
+   "fieldtype": "Link",
+   "label": "Decided By",
+   "read_only": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "decided_on",
+   "fieldtype": "Datetime",
+   "label": "Decided On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_decision",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "decision_note",
+   "fieldtype": "Small Text",
+   "label": "Note",
+   "read_only": 1
+  },
+  {
+   "fieldname": "technical_section",
+   "fieldtype": "Section Break",
+   "label": "Technical",
+   "collapsible": 1
+  },
+  {
+   "fieldname": "difference_key",
+   "fieldtype": "Data",
+   "label": "Key",
+   "read_only": 1,
+   "unique": 1,
+   "reqd": 1,
+   "length": 140,
+   "description": "What makes two findings the same difference."
+  }
+ ],
+ "in_create": 1,
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-11-19 03:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Commerce Bridge",
+ "name": "Bridge Difference",
+ "naming_rule": "Random",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "email": 0,
+   "export": 1,
+   "permlevel": 0,
+   "print": 0,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "write": 0
+  },
+  {
+   "email": 0,
+   "export": 1,
+   "permlevel": 0,
+   "print": 0,
+   "read": 1,
+   "report": 1,
+   "role": "PIM Manager",
+   "write": 0
+  }
+ ],
+ "search_fields": "title,kind,state",
+ "show_title_field_in_link": 1,
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "title",
+ "track_changes": 0
+}

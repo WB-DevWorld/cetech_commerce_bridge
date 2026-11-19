@@ -1,0 +1,49 @@
+# Watching: the regular comparison and alerts
+
+Two things that keep a person told without anyone having to look (jobs 13 and 14 in `CLAUDE.md`). Both only read from the store.
+
+## The regular comparison
+
+Code: `cetech_commerce_bridge/woocommerce/comparison.py`.
+
+**Turning it on:** on a store's Store Connection, tick **Compare Every Day**. The connection has to work (Test the connection says Works), and the store's products must have been brought in at least once.
+
+**What it does, once a day:**
+1. It asks the store only for what it changed since the last reading. WooCommerce's own "changed after" filter is used, in GMT, with 15 minutes to spare. This is a reading of the kind **Changes Only**, an Import Run like any other.
+2. It updates the holding list.
+3. It writes down what differs, as **Differences** (Store App, Watching):
+
+| Kind | Meaning |
+| --- | --- |
+| New at the Store | A product the holding list did not have |
+| Changed at the Store after It Was Matched | A product a person matched or took in, which the store has changed since. Look whether the PIM needs the change too |
+| Product Count Differs | The store says it has more or fewer products than the holding list. A full reading (Bring in products) settles which are new or gone |
+| Store Number Points at Nothing | The PIM keeps a store number the store no longer has |
+
+**What happens to a difference over time:**
+- A difference found again stays one line, with its last date.
+- The last two kinds are worked out afresh every time: one not found again becomes **No Longer True**.
+- A PIM Manager marks differences **Seen** or **Resolved** (with a note): on their page, or several at once from the list's Actions menu.
+- **Assign To** (Actions) gives a difference an owner.
+
+**To compare at once:** Bringing in, **Compare with the store now**, on the Store Connection.
+
+**How cheap it is:** on the staging shop on 19 Nov 2026, nothing had changed since the last reading. The comparison took one request and three seconds.
+
+**What it does not see:** a change made only to a variation, if WooCommerce does not count it as a change to the main product, and products deleted at the store. Product Count Differs points to both; a full reading (Bring in products) catches them.
+
+## Alerts
+
+Code: `cetech_commerce_bridge/monitoring.py`. Settings: **Alerts** (Store App, Watching).
+
+**What is counted, every hour:**
+- changes needing attention;
+- changes not confirmed;
+- store reference problems;
+- messages needing attention;
+- open differences;
+- failed readings of a store.
+
+**Who is told:** when any count has gone up since the last hour, every PIM Manager gets **one** notification in the bell (top right). It says which counts went up, from what to what, and opens the overview. A count that stays the same or goes down tells nobody. No email is sent.
+
+**Switching it off:** untick "Tell PIM Managers When Something Needs Them" on the Alerts page. The counting goes on, so turning it on again does not alert about old news.

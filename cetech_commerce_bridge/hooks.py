@@ -70,11 +70,17 @@ has_permission = {
 # The incoming list works the same way: every message from a store is kept first, then handed
 # to the handler for its kind (cetech_commerce_bridge.receiving). No receiver and no handler is
 # registered: the door turns every message away, and a kept message waits and says why.
+#
+# Every hour, PIM Managers are told when a count of what needs a person has gone up
+# (cetech_commerce_bridge.monitoring). Every day, each store with Compare Every Day ticked is
+# compared with the holding list and the PIM (cetech_commerce_bridge.woocommerce.comparison).
 scheduler_events = {
 	"all": [
 		"cetech_commerce_bridge.sending.worker.process_due",
 		"cetech_commerce_bridge.receiving.worker.process_due",
 	],
+	"hourly": ["cetech_commerce_bridge.monitoring.check"],
+	"daily": ["cetech_commerce_bridge.woocommerce.comparison.compare_due_stores"],
 }
 
 # CETECH PIM

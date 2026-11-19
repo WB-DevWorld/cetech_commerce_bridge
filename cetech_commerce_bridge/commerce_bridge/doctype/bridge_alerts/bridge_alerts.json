@@ -1,0 +1,74 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-11-19 03:00:00",
+ "description": "Whether PIM Managers are told when something needs them, and what was counted last time.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "alerts_on",
+  "last_checked_on",
+  "column_break_counts",
+  "last_counts"
+ ],
+ "fields": [
+  {
+   "fieldname": "alerts_on",
+   "fieldtype": "Check",
+   "label": "Tell PIM Managers When Something Needs Them",
+   "default": "1",
+   "description": "Every hour the store app counts what needs a person. When a count has gone up, every PIM Manager gets a notification in the bell, top right. No email is sent."
+  },
+  {
+   "fieldname": "last_checked_on",
+   "fieldtype": "Datetime",
+   "label": "Last Counted On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_counts",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "last_counts",
+   "fieldtype": "Code",
+   "label": "Counts Last Time",
+   "read_only": 1,
+   "options": "JSON"
+  }
+ ],
+ "issingle": 1,
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-11-19 03:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Commerce Bridge",
+ "name": "Bridge Alerts",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "email": 0,
+   "export": 1,
+   "permlevel": 0,
+   "print": 0,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "write": 1
+  },
+  {
+   "email": 0,
+   "export": 1,
+   "permlevel": 0,
+   "print": 0,
+   "read": 1,
+   "report": 1,
+   "role": "PIM Manager",
+   "write": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

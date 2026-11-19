@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+**Watching: the regular comparison and alerts** (`docs/WATCHING.md`). Both only read from the store. Upgrading: `bench migrate`; it adds two record types (Bridge Difference, Bridge Alerts), fields on Store Connection, Import Run and Store Product, a count on the overview, a Watching section in the menu, an hourly and a daily round. No existing record changes.
+
+- **The regular comparison:** with Compare Every Day ticked on a store's connection, once a day the store app reads only what the store changed since the last reading (WooCommerce's "changed after"), updates the holding list, and lists Differences for a person: new at the store, changed after it was matched, the product count differs, a store number the PIM keeps that points at nothing. Found again, a difference stays one line; not found again, it becomes No Longer True. Seen and Resolved, with a note; Assign To gives it an owner. Compare with the store now on the connection.
+- **Alerts:** every hour, when a count of what needs a person has gone up, every PIM Manager gets one notification in the bell. No email. Switched off on the Alerts page.
 - **Suggestions leave out the PIM's example products.** A store product was suggested to an example product ("Possibly the Same", the gloves on the practice site, 19 Nov 2026). The products made by the PIM's Load example products, as its PIM Example Record lists them, are no longer looked at. A person can still match to one by hand.
 
 ## 0.4.0 — 2026-11-19

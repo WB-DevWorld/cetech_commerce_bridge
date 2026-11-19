@@ -153,6 +153,21 @@
 			translate("Bringing in")
 		);
 		frm.add_custom_button(
+			translate("Compare with the store now"),
+			function () {
+				frappe.call({
+					method: "cetech_commerce_bridge.woocommerce.comparison.compare_now",
+					args: { store: store },
+					callback(r) {
+						if (r.message) {
+							frappe.set_route("Form", "Bridge Import Run", r.message);
+						}
+					},
+				});
+			},
+			translate("Bringing in")
+		);
+		frm.add_custom_button(
 			translate("Suggest matches"),
 			function () {
 				frappe.call({

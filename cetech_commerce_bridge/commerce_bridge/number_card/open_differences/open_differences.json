@@ -1,0 +1,20 @@
+{
+ "creation": "2026-11-19 04:00:00",
+ "docstatus": 0,
+ "doctype": "Number Card",
+ "document_type": "Bridge Difference",
+ "filters_json": "[[\"Bridge Difference\", \"state\", \"=\", \"Open\"]]",
+ "function": "Count",
+ "idx": 0,
+ "is_public": 1,
+ "is_standard": 1,
+ "label": "Open Differences",
+ "modified": "2026-11-19 04:00:00",
+ "modified_by": "Administrator",
+ "module": "Commerce Bridge",
+ "name": "Open Differences",
+ "owner": "Administrator",
+ "show_percentage_stats": 0,
+ "stats_time_interval": "Monthly",
+ "type": "Document Type"
+}

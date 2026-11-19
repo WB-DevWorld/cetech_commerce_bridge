@@ -9,6 +9,8 @@
   "external_instance",
   "status",
   "stop_requested",
+  "scope",
+  "changes_since",
   "column_break_who",
   "started_by",
   "started_on",
@@ -60,6 +62,22 @@
    "label": "Stop Asked For",
    "read_only": 1,
    "default": "0"
+  },
+  {
+   "fieldname": "scope",
+   "fieldtype": "Select",
+   "label": "What Was Read",
+   "read_only": 1,
+   "options": "Everything\nChanges Only",
+   "default": "Everything",
+   "in_list_view": 1,
+   "description": "Everything: every product and variation of the store. Changes Only: the regular comparison, which reads what the store changed since the last reading."
+  },
+  {
+   "fieldname": "changes_since",
+   "fieldtype": "Datetime",
+   "label": "Changes Since",
+   "read_only": 1
   },
   {
    "fieldname": "column_break_who",
@@ -215,7 +233,7 @@
  "in_create": 1,
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-18 00:00:00.000000",
+ "modified": "2026-11-19 03:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Import Run",

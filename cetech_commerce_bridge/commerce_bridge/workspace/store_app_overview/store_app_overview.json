@@ -1,7 +1,7 @@
 {
  "app": "cetech_commerce_bridge",
  "charts": [],
- "content": "[{\"id\": \"card_changes_needing_attention\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Changes Needing Attention\", \"col\": 4}}, {\"id\": \"card_changes_not_confirmed\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Changes Not Confirmed\", \"col\": 4}}, {\"id\": \"card_store_reference_problems\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Store Reference Problems\", \"col\": 4}}, {\"id\": \"card_changes_waiting_to_go\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Changes Waiting to Go\", \"col\": 4}}, {\"id\": \"card_changes_sent_today\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Changes Sent Today\", \"col\": 4}}, {\"id\": \"card_messages_needing_attention\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Messages Needing Attention\", \"col\": 4}}, {\"id\": \"card_messages_waiting\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Messages Waiting\", \"col\": 4}}, {\"id\": \"card_store_products_to_match\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Store Products to Match\", \"col\": 4}}, {\"id\": \"card_store_profiles\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Store Profiles\", \"col\": 4}}, {\"id\": \"section_sending\", \"type\": \"card\", \"data\": {\"card_name\": \"Sending\", \"col\": 6}}, {\"id\": \"section_receiving\", \"type\": \"card\", \"data\": {\"card_name\": \"Receiving\", \"col\": 6}}, {\"id\": \"section_bringing_in\", \"type\": \"card\", \"data\": {\"card_name\": \"Bringing in\", \"col\": 6}}, {\"id\": \"section_store_plans\", \"type\": \"card\", \"data\": {\"card_name\": \"Store plans\", \"col\": 6}}]",
+ "content": "[{\"id\": \"card_changes_needing_attention\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Changes Needing Attention\", \"col\": 4}}, {\"id\": \"card_changes_not_confirmed\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Changes Not Confirmed\", \"col\": 4}}, {\"id\": \"card_store_reference_problems\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Store Reference Problems\", \"col\": 4}}, {\"id\": \"card_changes_waiting_to_go\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Changes Waiting to Go\", \"col\": 4}}, {\"id\": \"card_changes_sent_today\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Changes Sent Today\", \"col\": 4}}, {\"id\": \"card_messages_needing_attention\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Messages Needing Attention\", \"col\": 4}}, {\"id\": \"card_messages_waiting\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Messages Waiting\", \"col\": 4}}, {\"id\": \"card_store_products_to_match\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Store Products to Match\", \"col\": 4}}, {\"id\": \"card_open_differences\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Open Differences\", \"col\": 4}}, {\"id\": \"card_store_profiles\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Store Profiles\", \"col\": 4}}, {\"id\": \"section_sending\", \"type\": \"card\", \"data\": {\"card_name\": \"Sending\", \"col\": 6}}, {\"id\": \"section_receiving\", \"type\": \"card\", \"data\": {\"card_name\": \"Receiving\", \"col\": 6}}, {\"id\": \"section_bringing_in\", \"type\": \"card\", \"data\": {\"card_name\": \"Bringing in\", \"col\": 6}}, {\"id\": \"section_watching\", \"type\": \"card\", \"data\": {\"card_name\": \"Watching\", \"col\": 6}}, {\"id\": \"section_store_plans\", \"type\": \"card\", \"data\": {\"card_name\": \"Store plans\", \"col\": 6}}]",
  "creation": "2026-11-17 00:00:00",
  "docstatus": 0,
  "doctype": "Workspace",
@@ -120,6 +120,35 @@
    "type": "Link"
   },
   {
+   "description": "What the regular comparison found, and when PIM Managers are told. For a PIM Manager.",
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Watching",
+   "link_count": 2,
+   "onboard": 0,
+   "type": "Card Break"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Differences",
+   "link_count": 0,
+   "link_to": "Bridge Difference",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Alerts",
+   "link_count": 0,
+   "link_to": "Bridge Alerts",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
    "description": "What a store would be given for a product's approved listings. Nothing is sent from here.",
    "hidden": 0,
    "is_query_report": 0,
@@ -149,7 +178,7 @@
    "type": "Link"
   }
  ],
- "modified": "2026-11-19 02:00:00",
+ "modified": "2026-11-19 04:00:00",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Store App Overview",
@@ -185,6 +214,10 @@
   {
    "label": "Store Products to Match",
    "number_card_name": "Store Products to Match"
+  },
+  {
+   "label": "Open Differences",
+   "number_card_name": "Open Differences"
   },
   {
    "label": "Store Profiles",

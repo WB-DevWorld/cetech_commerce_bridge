@@ -27,6 +27,8 @@ OWNED = (
 	"Bridge Map Line",
 	"Bridge Intake Batch",
 	"Bridge Intake Batch Item",
+	"Bridge Difference",
+	"Bridge Alerts",
 )
 
 
