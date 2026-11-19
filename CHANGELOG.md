@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.4.1 — 2026-11-19
+
+No change to this app's code. Built on the cetech_pim 0.17.0 image (`pim-0.17.0-on-043b0e7b`), which stands on a new base: Frappe 16.60.2, ERPNext 16.60.0, and the other apps at their releases for Frappe 16 (see the PIM's changelog). This app's full suite passes on those versions. Its GitHub check now installs Frappe 16.60.2 and ERPNext 16.60.0. Upgrading from 0.4.0: `bench migrate` with the new image, which runs the other apps' own upgrade steps too; take a backup first.
+
 ## 0.4.0 — 2026-11-19
 
 Needs cetech_pim 0.16.0 beside it, and is built on its image. Upgrading from 0.3.3: `bench migrate` and nothing else; no patch, no existing record changed. It adds eight record types (Bridge Incoming Message, Bridge Handling Attempt, Bridge Store Connection, Bridge Store Product, Bridge Import Run, Bridge Map Line, Bridge Intake Batch and its item lines), their indexes, three counts on the overview, menu sections, and a second scheduled round. Still nothing is sent to any store, and nothing that comes in is acted on.
