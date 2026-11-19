@@ -10,6 +10,7 @@ Code: `cetech_commerce_bridge/woocommerce/intake.py`. On the store's Store Conne
 
 - Tick suggested lines and choose **Confirm suggestions** (Actions menu) to accept them together.
 - Open a line to choose its PIM record by hand; it becomes **Mapped**. Or set it to **Leave Out**.
+- A store category mapped to a **PIM category** keeps the store's category number in the PIM (from 0.6.0). That is what sending a product in that category needs. The PIM keeps one number for one category: when several store categories are mapped to the same PIM category, the first one's number is kept, and products are sent to that one. A line mapped before 0.6.0 keeps its number when it is saved again.
 - Several store attributes may go to one PIM attribute: `size`, `size-1` up to `size-9` all become Size.
 - The store app never changes a line a person decided. Running Update the map again only refreshes counts and examples.
 

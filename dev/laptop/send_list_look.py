@@ -91,6 +91,7 @@ def seed():
 	with (
 		patch("cetech_commerce_bridge.sending.senders.registered_senders", return_value={SYSTEM: "stand-in"}),
 		patch("cetech_commerce_bridge.sending.senders.get_sender", return_value=stand_in),
+		patch("cetech_commerce_bridge.sending.senders.sender_held_reason", return_value=None),
 	):
 		for title, key in (
 			("Example: Safety Boots, sent", "product:safety-boots"),

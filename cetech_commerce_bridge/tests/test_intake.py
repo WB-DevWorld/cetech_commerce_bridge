@@ -7,7 +7,14 @@ No store is reached: the store products are brought in from a stand-in, as in th
 """
 
 import frappe
-from cetech_pim.tests.factories import make_attribute, make_family, make_group, make_model, make_user
+from cetech_pim.tests.factories import (
+	make_attribute,
+	make_category,
+	make_family,
+	make_group,
+	make_model,
+	make_user,
+)
 
 from cetech_commerce_bridge.tests.test_catalogue_import import ImportCase, StandInStore, product
 from cetech_commerce_bridge.woocommerce.catalogue_import import MATCHED, PRODUCT
@@ -122,6 +129,54 @@ class TestTheMap(IntakeCase):
 		done = confirm_map_lines([f"{self.store}-c-31", f"{self.store}-b-7"])
 		self.assertEqual(done, 2)
 		self.assertEqual(frappe.db.get_value(LINE, f"{self.store}-b-7", "state"), "Mapped")
+
+
+class TestCategoryNumbers(IntakeCase):
+	"""A confirmed category line keeps the store's category number in the PIM, for sending."""
+
+	def number_of(self, category):
+		return frappe.db.get_value(
+			"PIM External Entity Mapping",
+			{"external_instance": self.store, "internal_doctype": "PIM Category", "internal_name": category},
+			"external_id",
+		)
+
+	def line_for(self, number, name):
+		self.shop(product(number, str(number), categories=[{"id": number, "name": name}]))
+		build_map(self.store)
+		return frappe.get_doc(LINE, f"{self.store}-c-{number}")
+
+	def test_mapping_a_store_category_to_a_pim_category_keeps_its_number(self):
+		category = make_category("intake_hammers_cat", "Hammers").name
+		line = self.line_for(41, "Hammers at the store")
+		self.assertIsNone(self.number_of(category))
+		line.pim_category = category
+		line.save()
+		self.assertEqual(self.number_of(category), "41")
+
+	def test_a_second_store_category_for_the_same_pim_category_is_not_kept(self):
+		category = make_category("intake_drills_cat", "Drills").name
+		first = self.line_for(42, "Drills")
+		first.pim_category = category
+		first.save()
+		self.shop(product(43, "43", categories=[{"id": 43, "name": "More drills"}]))
+		build_map(self.store)
+		second = frappe.get_doc(LINE, f"{self.store}-c-43")
+		second.pim_category = category
+		second.save()
+		self.assertEqual(second.state, "Mapped")
+		self.assertEqual(self.number_of(category), "42")
+
+	def test_a_number_another_pim_category_holds_is_not_kept_twice(self):
+		one = make_category("intake_one_cat", "One").name
+		two = make_category("intake_two_cat", "Two").name
+		line = self.line_for(44, "One or two")
+		line.pim_category = one
+		line.save()
+		line.pim_category = two
+		line.save()
+		self.assertEqual((self.number_of(one), self.number_of(two)), ("44", None))
+		self.assertEqual(frappe.db.get_value(LINE, line.name, "pim_category"), two)
 
 
 class TestSuggestions(IntakeCase):
