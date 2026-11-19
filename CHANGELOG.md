@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.5.1 — 2026-11-19
+
+On the same image base as 0.5.0 (`pim-0.17.0-on-043b0e7b`: cetech_pim 0.17.0, Frappe 16.60.2, ERPNext 16.60.0). Upgrading from 0.5.0: `bench migrate` and nothing else; no patch, no new field or record type. The setup run at the upgrade switches alerts on where the switch was never written; nothing else changes.
 
 - **Alerts start switched on, as the Alerts page says.** On the practice site the switch read as off after 0.5.0: a page of settings takes its starting values only when someone saves it, and the hourly round had saved its counts first. The setup run at each upgrade now writes the switch when it was never written; a switch a person turned off stays off. The tests had always switched it on themselves, which hid this.
 

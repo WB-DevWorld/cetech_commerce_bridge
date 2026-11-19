@@ -46,4 +46,6 @@ Code: `cetech_commerce_bridge/monitoring.py`. Settings: **Alerts** (Store App, W
 
 **Who is told:** when any count has gone up since the last hour, every PIM Manager gets **one** notification in the bell (top right). It says which counts went up, from what to what, and opens the overview. A count that stays the same or goes down tells nobody. No email is sent.
 
+Alerts start switched on: each upgrade switches them on if nobody has ever set the switch.
+
 **Switching it off:** untick "Tell PIM Managers When Something Needs Them" on the Alerts page. The counting goes on, so turning it on again does not alert about old news.

@@ -32,6 +32,8 @@ How close is worked out from:
 
 The PIM's example products (from Load example products) are never suggested. Variations go with their main product. A PIM product is one store product, so when several store products are close to one PIM product, none of them is "Same Product".
 
+A suggestion is only the store app's guess, so it never stands in the way of deleting a PIM product: when one is deleted, every suggestion pointing at it is cleared, and Suggest matches will look again. A match a person confirmed does stop the deletion.
+
 Tried on the laptop against the staging shop's 4,633 products and the 18 pilot products made as PIM products: every one of the 18 store products pointed at its own PIM product, 13 of them as Same Product. Corded rotary hammers, which earlier counted as the same as the cordless one, are now only Possibly the Same.
 
 ## 3. Intake batches
