@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 — 2026-11-19
+
+On the same image base as 0.5.1 (`pim-0.17.0-on-043b0e7b`: cetech_pim 0.17.0, Frappe 16.60.2, ERPNext 16.60.0). Upgrading from 0.5.1: `bench migrate` and nothing else; it adds one field. Nothing is sent to any store after the upgrade: no store is Live with sending allowed.
 
 **Sending a product to a store** (`docs/SENDING_PRODUCTS.md`), on Frank's "Build the sender" (19 Nov 2026). Nothing goes to a store until its External Instance is Live and a System Manager ticks the new **Sending to This Store Is Allowed** on its Store Connection, with a key made for Read and Write. Upgrading: `bench migrate`; it adds that one field. No patch, no existing record changed.
 
