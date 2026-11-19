@@ -190,6 +190,24 @@ class TestSuggestions(IntakeCase):
 		)
 
 
+class TestDeletingAPimProduct(IntakeCase):
+	def test_a_suggestion_never_stops_a_pim_product_being_deleted(self):
+		self.shop(product(1, "1", name="ZORVEX Cordless Rotary Hammer"))
+		suggest(self.store, commit=False)
+		self.assertEqual(self.value(1, "suggested_model"), self.hammer)
+		frappe.delete_doc(MODEL, self.hammer, ignore_permissions=True)
+		self.assertFalse(frappe.db.exists(MODEL, self.hammer))
+		self.assertIsNone(self.value(1, "suggested_model"))
+		self.assertIn("was deleted", self.value(1, "suggestion_reason"))
+
+	def test_a_match_a_person_confirmed_still_protects_its_pim_product(self):
+		self.shop(product(1, "1", name="ZORVEX Cordless Rotary Hammer"))
+		suggest(self.store, commit=False)
+		confirm_matches([f"{self.store}-1"])
+		with self.assertRaises(frappe.LinkExistsError):
+			frappe.delete_doc(MODEL, self.hammer, ignore_permissions=True)
+
+
 class TestIntakeBatches(IntakeCase):
 	def suggested(self):
 		self.shop(

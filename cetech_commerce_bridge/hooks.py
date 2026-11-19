@@ -44,6 +44,9 @@ pim_store_systems = {"woocommerce": "WooCommerce"}
 # When a Manager changes the catalogue's main language, a new profile starts in it too.
 doc_events = {
 	"PIM Settings": {"on_update": "cetech_commerce_bridge.install.ensure_locale_default"},
+	# A store product's suggested PIM product is only the store app's guess. When that PIM
+	# product is deleted, the guess goes with it, so that it never stands in the way.
+	"PIM Product Model": {"on_trash": "cetech_commerce_bridge.woocommerce.intake.forget_suggestions_of"},
 }
 
 after_install = "cetech_commerce_bridge.install.after_install"

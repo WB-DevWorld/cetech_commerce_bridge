@@ -312,6 +312,21 @@ def _not_clear_when_shared(store):
 	return changed
 
 
+def forget_suggestions_of(doc, method=None):
+	"""A PIM product is being deleted: clear every suggestion that points at it.
+
+	Frappe runs this before it checks what links to the product, so a suggestion, which is only
+	the store app's guess, never stops a deletion (the PIM's Remove example products among
+	them). A match a person confirmed is kept, and still stops it.
+	"""
+	frappe.db.sql(
+		f"""update `tab{PRODUCT}`
+		set suggestion = '', suggested_model = null, suggestion_score = 0, suggestion_reason = %(why)s
+		where suggested_model = %(name)s""",
+		{"name": doc.name, "why": _("The suggested PIM product was deleted. Suggest matches again.")},
+	)
+
+
 def closeness(shop, model):
 	"""How close a store product is to a PIM product, from 0 to 1: the name most, then brand and family."""
 	a, b = shop["tokens"], model["tokens"]

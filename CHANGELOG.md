@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **A suggestion never stops a PIM product being deleted.** On the practice site three store products still held the example "Heavy Duty Gloves" as their suggestion (from before 0.5.0), and that link stopped the PIM's Remove example products. Now, when a PIM product is deleted, every suggestion pointing at it is cleared first (a `doc_events` hook on PIM Product Model). A match a person confirmed still stops the deletion, on purpose.
+
 ## 0.5.0 — 2026-11-19
 
 Built on the cetech_pim 0.17.0 image of 0.4.1 (`pim-0.17.0-on-043b0e7b`: Frappe 16.60.2, ERPNext 16.60.0). Upgrading from 0.4.1 or 0.4.0: `bench migrate` and nothing else; no patch, no existing record changed. Nothing is compared with a store until Compare Every Day is ticked on its connection; alerts start on their own (switched off on the Alerts page).
