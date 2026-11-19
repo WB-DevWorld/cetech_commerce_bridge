@@ -1,0 +1,285 @@
+# Copyright (c) 2026, CETECH Ghana
+# License: MIT. See license.txt
+
+"""From the holding list towards the PIM: the map, suggestions, and approved batches.
+
+No store is reached: the store products are brought in from a stand-in, as in the import tests.
+"""
+
+import frappe
+from cetech_pim.tests.factories import make_attribute, make_family, make_group, make_model, make_user
+
+from cetech_commerce_bridge.tests.test_catalogue_import import ImportCase, StandInStore, product
+from cetech_commerce_bridge.woocommerce.catalogue_import import MATCHED, PRODUCT
+from cetech_commerce_bridge.woocommerce.intake import (
+	BATCH,
+	LINE,
+	MAPPING,
+	MODEL,
+	NEW,
+	POSSIBLY,
+	SAME,
+	build_map,
+	confirm_map_lines,
+	confirm_matches,
+	leave_for_later,
+	suggest,
+	undo_batch,
+)
+
+
+def brand(name):
+	if not frappe.db.exists("Brand", name):
+		frappe.get_doc({"doctype": "Brand", "brand": name}).insert(ignore_permissions=True)
+	return name
+
+
+class IntakeCase(ImportCase):
+	def setUp(self):
+		super().setUp()
+		group = make_group("intake_group", "Intake")
+		size = make_attribute("intake_size", "Drill Size", group.name, "Text")
+		self.family = make_family("intake_drills", "Rotary Hammers", [{"attribute": size.name}]).name
+		self.hammer = make_model(
+			"intake_hammer",
+			"ZORVEX Cordless Rotary Hammer",
+			self.family,
+			brand=brand("ZORVEX"),
+			no_manufacturer_model=1,
+		).name
+		self.tape = make_model(
+			"intake_tape", "QUILLEX Insulation Tape 18 mm", self.family, no_manufacturer_model=1
+		).name
+
+	def shop(self, *products, variations=None):
+		self.run_with(StandInStore(list(products), variations or {}))
+
+	def value(self, number, field):
+		return frappe.db.get_value(PRODUCT, f"{self.store}-{number}", field)
+
+
+class TestTheMap(IntakeCase):
+	def test_the_map_is_filled_from_the_products_and_suggests_same_names(self):
+		self.shop(
+			product(
+				1,
+				"A",
+				categories=[{"id": 31, "name": "Rotary Hammers"}],
+				brands=[{"id": 7, "name": "ZORVEX"}],
+				attributes=[
+					{"id": 4, "name": "Drill Size ", "slug": "pa_drill-size-3", "options": ["10 mm"]}
+				],
+			),
+			product(2, "B", categories=[{"id": 32, "name": "Garden &amp; Outdoor"}], brands=[]),
+		)
+		counts = build_map(self.store)
+		self.assertEqual(counts["new"], 4)
+		family = frappe.get_doc(LINE, f"{self.store}-c-31")
+		self.assertEqual(
+			(family.state, family.pim_family, family.product_count), ("Suggested", self.family, 1)
+		)
+		self.assertIn("Same name", family.suggestion_note)
+		self.assertEqual(
+			frappe.db.get_value(LINE, f"{self.store}-b-7", ["state", "brand"]), ("Suggested", "ZORVEX")
+		)
+		attribute = frappe.get_doc(LINE, f"{self.store}-a-pa_drill-size-3")
+		self.assertEqual(attribute.pim_attribute, "intake_size")
+		self.assertIn("10 mm", attribute.sample_values)
+		garden = frappe.get_doc(LINE, f"{self.store}-c-32")
+		self.assertEqual((garden.state, garden.shop_name), ("To Map", "Garden & Outdoor"))
+
+	def test_a_line_a_person_decided_is_never_changed_by_the_store_app(self):
+		self.shop(product(1, "A", categories=[{"id": 31, "name": "Rotary Hammers"}]))
+		build_map(self.store)
+		line = frappe.get_doc(LINE, f"{self.store}-c-31")
+		line.state = "Leave Out"
+		line.save()
+		self.assertEqual((line.state, line.pim_family, line.decided_by), ("Leave Out", None, "Administrator"))
+		build_map(self.store)
+		self.assertEqual(frappe.db.get_value(LINE, line.name, "state"), "Leave Out")
+
+	def test_choosing_a_pim_record_maps_the_line(self):
+		self.shop(product(1, "A", categories=[{"id": 33, "name": "Power Tools"}]))
+		build_map(self.store)
+		line = frappe.get_doc(LINE, f"{self.store}-c-33")
+		line.pim_family = self.family
+		line.save()
+		self.assertEqual(line.state, "Mapped")
+		line.shop_name = "Something else"
+		with self.assertRaises(frappe.ValidationError):
+			line.save()
+
+	def test_suggestions_are_confirmed_together(self):
+		self.shop(
+			product(
+				1,
+				"A",
+				categories=[{"id": 31, "name": "Rotary Hammers"}],
+				brands=[{"id": 7, "name": "ZORVEX"}],
+			)
+		)
+		build_map(self.store)
+		done = confirm_map_lines([f"{self.store}-c-31", f"{self.store}-b-7"])
+		self.assertEqual(done, 2)
+		self.assertEqual(frappe.db.get_value(LINE, f"{self.store}-b-7", "state"), "Mapped")
+
+
+class TestSuggestions(IntakeCase):
+	def test_the_same_product_with_a_selling_line_after_a_dash(self):
+		self.shop(
+			product(
+				1,
+				"1",
+				name="Zorvex Cordless Rotary Hammer – Drills through concrete",  # noqa: RUF001 (the en dash the store uses)
+				brands=[{"id": 7, "name": "ZORVEX"}],
+			)
+		)
+		build_map(self.store)
+		suggest(self.store, commit=False)
+		self.assertEqual((self.value(1, "suggestion"), self.value(1, "suggested_model")), (SAME, self.hammer))
+		self.assertIn("Same brand", self.value(1, "suggestion_reason"))
+
+	def test_a_word_of_the_pim_name_missing_makes_it_only_possibly_the_same(self):
+		self.shop(product(1, "1", name="1500W ZORVEX Rotary Hammer"))
+		suggest(self.store, commit=False)
+		self.assertEqual(
+			(self.value(1, "suggestion"), self.value(1, "suggested_model")), (POSSIBLY, self.hammer)
+		)
+		self.assertIn("cordless", self.value(1, "suggestion_reason"))
+
+	def test_numbers_written_together_are_read_apart(self):
+		self.shop(product(1, "1", name="QUILLEX Insulation Tape 18mm (10 rolls)"))
+		suggest(self.store, commit=False)
+		self.assertEqual((self.value(1, "suggestion"), self.value(1, "suggested_model")), (SAME, self.tape))
+
+	def test_two_pim_products_with_the_same_name_make_it_only_possibly_the_same(self):
+		make_model("intake_hammer_2", "ZORVEX Cordless Rotary Hammer", self.family, no_manufacturer_model=1)
+		self.shop(product(1, "1", name="ZORVEX Cordless Rotary Hammer"))
+		suggest(self.store, commit=False)
+		self.assertEqual(self.value(1, "suggestion"), POSSIBLY)
+
+	def test_something_unlike_anything_in_the_pim_is_new(self):
+		self.shop(product(1, "1", name="Garden Wheelbarrow"))
+		suggest(self.store, commit=False)
+		self.assertEqual((self.value(1, "suggestion"), self.value(1, "suggested_model")), (NEW, None))
+
+	def test_variations_follow_their_main_product(self):
+		self.shop(
+			product(2, "P", "variable", name="ZORVEX Cordless Rotary Hammer"),
+			variations={
+				2: [{"id": 21, "sku": "P-1", "regular_price": "5", "status": "publish", "attributes": []}]
+			},
+		)
+		suggest(self.store, commit=False)
+		self.assertEqual(
+			(self.value(21, "suggestion"), self.value(21, "suggested_model")), (SAME, self.hammer)
+		)
+
+
+class TestIntakeBatches(IntakeCase):
+	def suggested(self):
+		self.shop(
+			product(1, "1", name="ZORVEX Cordless Rotary Hammer", brands=[{"id": 7, "name": "ZORVEX"}]),
+			product(2, "2", name="Garden Wheelbarrow"),
+			product(3, "3", "variable", name="QUILLEX Insulation Tape 18 mm"),
+			variations={
+				3: [{"id": 31, "sku": "T-1", "regular_price": "5", "status": "publish", "attributes": []}]
+			},
+		)
+		suggest(self.store, commit=False)
+
+	def test_confirming_matches_keeps_the_stores_number_in_the_pim(self):
+		self.suggested()
+		batch = confirm_matches([f"{self.store}-1", f"{self.store}-3"])
+		self.assertEqual(self.value(1, "match_status"), MATCHED)
+		self.assertEqual(self.value(1, "matched_record"), self.hammer)
+		self.assertEqual(self.value(1, "intake_state"), "Matched by a Person")
+		self.assertEqual(self.value(31, "intake_state"), "Matched by a Person")
+		mapping = frappe.db.get_value(
+			MAPPING,
+			{"external_instance": self.store, "external_id": "1", "external_entity_type": "product"},
+			["internal_doctype", "internal_name"],
+		)
+		self.assertEqual(mapping, (MODEL, self.hammer))
+		doc = frappe.get_doc(BATCH, batch)
+		self.assertEqual((doc.action, doc.item_count, len(doc.items)), ("Confirm Matches", 2, 2))
+
+	def test_a_person_may_choose_another_pim_product(self):
+		self.suggested()
+		confirm_matches([f"{self.store}-2"], pim_product=self.tape)
+		self.assertEqual(self.value(2, "matched_record"), self.tape)
+
+	def test_nothing_without_a_suggestion_is_confirmed(self):
+		self.suggested()
+		with self.assertRaises(frappe.ValidationError):
+			confirm_matches([f"{self.store}-1", f"{self.store}-2"])
+		self.assertNotEqual(self.value(1, "match_status"), MATCHED)
+
+	def test_what_a_batch_refuses(self):
+		self.suggested()
+		with self.assertRaises(frappe.ValidationError):
+			confirm_matches([f"{self.store}-31"])  # a variation
+		with self.assertRaises(frappe.ValidationError):
+			confirm_matches([f"{self.store}-{n}" for n in range(201)])
+		leave_for_later([f"{self.store}-2"])
+		with self.assertRaises(frappe.ValidationError):
+			leave_for_later([f"{self.store}-2"])  # already decided
+
+	def test_two_store_products_for_one_pim_product_are_not_both_same(self):
+		self.shop(
+			product(1, "1", name="ZORVEX Cordless Rotary Hammer"),
+			product(2, "2", name="ZORVEX Cordless Rotary Hammer - Red"),
+		)
+		suggest(self.store, commit=False)
+		self.assertEqual((self.value(1, "suggestion"), self.value(2, "suggestion")), (POSSIBLY, POSSIBLY))
+		self.assertIn("can be only one", self.value(1, "suggestion_reason"))
+
+	def test_a_batch_says_plainly_when_one_pim_product_is_chosen_twice(self):
+		self.shop(
+			product(1, "1", name="ZORVEX Cordless Rotary Hammer"),
+			product(2, "2", name="ZORVEX Cordless Rotary Hammer - Red"),
+		)
+		suggest(self.store, commit=False)
+		with self.assertRaises(frappe.ValidationError) as caught:
+			confirm_matches([f"{self.store}-1", f"{self.store}-2"])
+		self.assertIn("keep one ticked", str(caught.exception))
+		self.assertFalse(frappe.db.exists(MAPPING, {"external_instance": self.store}))
+		confirm_matches([f"{self.store}-1"])
+		with self.assertRaises(frappe.ValidationError) as caught:
+			confirm_matches([f"{self.store}-2"])
+		self.assertIn("already belongs to store product 1", str(caught.exception))
+
+	def test_undo_puts_everything_back_and_removes_the_stores_number(self):
+		self.suggested()
+		batch = confirm_matches([f"{self.store}-1"])
+		self.assertEqual(undo_batch(batch), "Undone")
+		self.assertEqual(self.value(1, "intake_state"), "Waiting")
+		self.assertNotEqual(self.value(1, "match_status"), MATCHED)
+		self.assertFalse(frappe.db.exists(MAPPING, {"external_instance": self.store, "external_id": "1"}))
+		self.assertEqual(frappe.db.get_value(BATCH, batch, "status"), "Undone")
+		with self.assertRaises(frappe.ValidationError):
+			undo_batch(batch)
+
+	def test_a_batch_cannot_be_undone_under_a_later_one(self):
+		self.suggested()
+		first = leave_for_later([f"{self.store}-1"])
+		undo_batch(first)
+		second = confirm_matches([f"{self.store}-1"])
+		with self.assertRaises(frappe.ValidationError):
+			undo_batch(first)
+		self.assertEqual(frappe.db.get_value(BATCH, second, "status"), "Done")
+
+	def test_an_editor_may_not_approve(self):
+		self.suggested()
+		editor = make_user("intake.editor@example.com", "PIM Editor")
+		frappe.set_user(editor.name)
+		self.addCleanup(frappe.set_user, "Administrator")
+		with self.assertRaises(frappe.PermissionError):
+			confirm_matches([f"{self.store}-1"])
+
+	def test_nothing_is_created_in_the_pim_or_erpnext(self):
+		self.suggested()
+		before = {doctype: frappe.db.count(doctype) for doctype in (MODEL, "PIM SKU", "Item")}
+		confirm_matches([f"{self.store}-1"])
+		leave_for_later([f"{self.store}-2"])
+		self.assertEqual(before, {doctype: frappe.db.count(doctype) for doctype in before})

@@ -1,7 +1,7 @@
 {
  "app": "cetech_commerce_bridge",
  "charts": [],
- "content": "[{\"id\": \"card_changes_needing_attention\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Changes Needing Attention\", \"col\": 4}}, {\"id\": \"card_changes_not_confirmed\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Changes Not Confirmed\", \"col\": 4}}, {\"id\": \"card_store_reference_problems\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Store Reference Problems\", \"col\": 4}}, {\"id\": \"card_changes_waiting_to_go\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Changes Waiting to Go\", \"col\": 4}}, {\"id\": \"card_changes_sent_today\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Changes Sent Today\", \"col\": 4}}, {\"id\": \"card_store_profiles\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Store Profiles\", \"col\": 4}}, {\"id\": \"section_sending\", \"type\": \"card\", \"data\": {\"card_name\": \"Sending\", \"col\": 6}}, {\"id\": \"section_store_plans\", \"type\": \"card\", \"data\": {\"card_name\": \"Store plans\", \"col\": 6}}]",
+ "content": "[{\"id\": \"card_changes_needing_attention\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Changes Needing Attention\", \"col\": 4}}, {\"id\": \"card_changes_not_confirmed\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Changes Not Confirmed\", \"col\": 4}}, {\"id\": \"card_store_reference_problems\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Store Reference Problems\", \"col\": 4}}, {\"id\": \"card_changes_waiting_to_go\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Changes Waiting to Go\", \"col\": 4}}, {\"id\": \"card_changes_sent_today\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Changes Sent Today\", \"col\": 4}}, {\"id\": \"card_messages_needing_attention\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Messages Needing Attention\", \"col\": 4}}, {\"id\": \"card_messages_waiting\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Messages Waiting\", \"col\": 4}}, {\"id\": \"card_store_products_to_match\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Store Products to Match\", \"col\": 4}}, {\"id\": \"card_store_profiles\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Store Profiles\", \"col\": 4}}, {\"id\": \"section_sending\", \"type\": \"card\", \"data\": {\"card_name\": \"Sending\", \"col\": 6}}, {\"id\": \"section_receiving\", \"type\": \"card\", \"data\": {\"card_name\": \"Receiving\", \"col\": 6}}, {\"id\": \"section_bringing_in\", \"type\": \"card\", \"data\": {\"card_name\": \"Bringing in\", \"col\": 6}}, {\"id\": \"section_store_plans\", \"type\": \"card\", \"data\": {\"card_name\": \"Store plans\", \"col\": 6}}]",
  "creation": "2026-11-17 00:00:00",
  "docstatus": 0,
  "doctype": "Workspace",
@@ -42,6 +42,84 @@
    "type": "Link"
   },
   {
+   "description": "Every message from a store, and every attempt to deal with one. For a PIM Manager.",
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Receiving",
+   "link_count": 2,
+   "onboard": 0,
+   "type": "Card Break"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Incoming Messages",
+   "link_count": 0,
+   "link_to": "Bridge Incoming Message",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Handling Attempts",
+   "link_count": 0,
+   "link_to": "Bridge Handling Attempt",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "description": "A store's existing products, read into a holding list and matched to the PIM. Nothing is changed anywhere. For a PIM Manager.",
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Bringing in",
+   "link_count": 4,
+   "onboard": 0,
+   "type": "Card Break"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Store Products",
+   "link_count": 0,
+   "link_to": "Bridge Store Product",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Import Runs",
+   "link_count": 0,
+   "link_to": "Bridge Import Run",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "The Map",
+   "link_count": 0,
+   "link_to": "Bridge Map Line",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Intake Batches",
+   "link_count": 0,
+   "link_to": "Bridge Intake Batch",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
    "description": "What a store would be given for a product's approved listings. Nothing is sent from here.",
    "hidden": 0,
    "is_query_report": 0,
@@ -71,7 +149,7 @@
    "type": "Link"
   }
  ],
- "modified": "2026-11-17 00:00:00",
+ "modified": "2026-11-19 02:00:00",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Store App Overview",
@@ -95,6 +173,18 @@
   {
    "label": "Changes Sent Today",
    "number_card_name": "Changes Sent Today"
+  },
+  {
+   "label": "Messages Needing Attention",
+   "number_card_name": "Messages Needing Attention"
+  },
+  {
+   "label": "Messages Waiting",
+   "number_card_name": "Messages Waiting"
+  },
+  {
+   "label": "Store Products to Match",
+   "number_card_name": "Store Products to Match"
   },
   {
    "label": "Store Profiles",

@@ -1,0 +1,179 @@
+# Copyright (c) 2026, CETECH Ghana
+# License: MIT. See license.txt
+
+"""A store's connection: the key is kept encrypted, the test only reads, and says what it found.
+
+No store is reached. The web answers here are stand-ins.
+"""
+
+from unittest.mock import patch
+
+import frappe
+import requests
+from cetech_pim.tests.base import PIMTestCase
+from cetech_pim.tests.factories import make_instance, make_system, make_user
+from frappe.utils.password import get_decrypted_password
+
+from cetech_commerce_bridge.woocommerce.client import ReadOnlyClient, StoreRefused
+from cetech_commerce_bridge.woocommerce.connection import test_connection as try_connection
+
+CONNECTION = "Bridge Store Connection"
+GET = "cetech_commerce_bridge.woocommerce.client.requests.get"
+KEY = "ck_" + "1" * 40
+SECRET = "cs_" + "2" * 40
+
+
+class Answer:
+	def __init__(self, status=200, body=None, headers=None):
+		self.status_code = status
+		self._body = body if body is not None else {}
+		self.headers = headers or {}
+
+	def json(self):
+		if isinstance(self._body, Exception):
+			raise self._body
+		return self._body
+
+
+def shop(path_answers):
+	"""A stand-in for requests.get that answers by the last part of the address."""
+	calls = []
+
+	def get(url, **kwargs):
+		calls.append({"url": url, **kwargs})
+		for ending, answer in path_answers.items():
+			if url.endswith(ending):
+				if isinstance(answer, Exception):
+					raise answer
+				return answer
+		return Answer(404, {"code": "rest_no_route"})
+
+	get.calls = calls
+	return get
+
+
+GOOD = {
+	"system_status": Answer(200, {"environment": {"version": "11.2.1"}, "settings": {"currency": "GHS"}}),
+	"products": Answer(200, [{"id": 1}], {"X-WP-Total": "4633", "X-WP-TotalPages": "4633"}),
+}
+
+
+class ConnectionCase(PIMTestCase):
+	def setUp(self):
+		super().setUp()
+		system = make_system("connection_shop", "Connection Shop")
+		self.store = make_instance("connection_store", "Connection Store", system.name)
+		frappe.db.set_value("PIM External Instance", self.store.name, "base_url", "https://shop.example.com/")
+
+	def connect(self, key=KEY, secret=SECRET):
+		doc = frappe.get_doc(
+			{
+				"doctype": CONNECTION,
+				"external_instance": self.store.name,
+				"consumer_key": key,
+				"consumer_secret": secret,
+			}
+		)
+		doc.insert(ignore_permissions=True)
+		return doc.name
+
+	def row(self, name, field):
+		return frappe.db.get_value(CONNECTION, name, field)
+
+
+class TestKeepingTheKey(ConnectionCase):
+	def test_the_key_is_kept_encrypted_and_not_in_the_record(self):
+		name = self.connect()
+		self.assertNotEqual(self.row(name, "consumer_key"), KEY)
+		self.assertNotIn(KEY, str(frappe.db.sql(f"select * from `tab{CONNECTION}` where name=%s", name)))
+		self.assertEqual(get_decrypted_password(CONNECTION, name, "consumer_key"), KEY)
+		self.assertEqual(get_decrypted_password(CONNECTION, name, "consumer_secret"), SECRET)
+		self.assertEqual(self.row(name, "store_address"), "https://shop.example.com/")
+		self.assertEqual(self.row(name, "last_test_result"), "Not Tested")
+
+	def test_a_store_without_https_is_refused(self):
+		frappe.db.set_value("PIM External Instance", self.store.name, "base_url", "http://shop.example.com")
+		with self.assertRaises(frappe.ValidationError):
+			self.connect()
+
+	def test_a_key_in_the_wrong_box_is_caught(self):
+		with self.assertRaises(frappe.ValidationError):
+			self.connect(key=SECRET, secret=KEY)
+
+	def test_a_new_key_has_not_been_tested(self):
+		name = self.connect()
+		with patch(GET, shop(GOOD)):
+			try_connection(name)
+		self.assertEqual(self.row(name, "last_test_result"), "Works")
+		doc = frappe.get_doc(CONNECTION, name)
+		doc.consumer_key = "ck_" + "3" * 40
+		doc.save(ignore_permissions=True)
+		self.assertEqual(self.row(name, "last_test_result"), "Not Tested")
+		self.assertIsNone(self.row(name, "store_version"))
+
+	def test_only_a_system_manager_may_enter_a_key(self):
+		meta = frappe.get_meta(CONNECTION)
+		writers = {row.role for row in meta.permissions if row.write or row.create}
+		readers = {row.role for row in meta.permissions if row.read}
+		self.assertEqual(writers, {"System Manager"})
+		self.assertEqual(readers, {"System Manager", "PIM Manager"})
+
+
+class TestTheConnectionTest(ConnectionCase):
+	def test_a_working_connection_says_what_it_found(self):
+		name = self.connect()
+		get = shop(GOOD)
+		with patch(GET, get):
+			self.assertEqual(try_connection(name), "Works")
+		self.assertEqual(self.row(name, "store_version"), "11.2.1")
+		self.assertEqual(self.row(name, "store_currency"), "GHS")
+		self.assertEqual(self.row(name, "products_at_store"), 4633)
+		self.assertEqual(self.row(name, "last_tested_by"), "Administrator")
+		self.assertEqual(
+			[call["url"] for call in get.calls],
+			[
+				"https://shop.example.com/wp-json/wc/v3/system_status",
+				"https://shop.example.com/wp-json/wc/v3/products",
+			],
+		)
+		self.assertEqual(get.calls[0]["auth"], (KEY, SECRET))
+		self.assertFalse(get.calls[0]["allow_redirects"])
+
+	def test_a_refused_key_says_so_without_the_key(self):
+		name = self.connect()
+		refused = {"system_status": Answer(401, {"code": "woocommerce_rest_cannot_view"})}
+		with patch(GET, shop(refused)):
+			self.assertEqual(try_connection(name), "Refused")
+		note = self.row(name, "last_test_note")
+		self.assertIn("did not accept the key", note)
+		self.assertIn("woocommerce_rest_cannot_view", note)
+		self.assertNotIn(KEY, note)
+		self.assertNotIn(SECRET, note)
+
+	def test_a_store_that_does_not_answer(self):
+		name = self.connect()
+		with patch(GET, shop({"system_status": requests.ConnectTimeout("timed out")})):
+			self.assertEqual(try_connection(name), "Could Not Reach")
+		self.assertIn("ConnectTimeout", self.row(name, "last_test_note"))
+
+	def test_an_editor_may_not_test(self):
+		name = self.connect()
+		editor = make_user("connection.editor@example.com", "PIM Editor")
+		frappe.set_user(editor.name)
+		self.addCleanup(frappe.set_user, "Administrator")
+		with self.assertRaises(frappe.PermissionError):
+			try_connection(name)
+
+	def test_the_client_stays_inside_the_stores_api(self):
+		name = self.connect()
+		client = ReadOnlyClient(name)
+		for path in ("../../wp-admin", "https://elsewhere.example.com/x"):
+			with self.subTest(path=path), self.assertRaises(ValueError):
+				client.get(path)
+
+	def test_without_a_key_nothing_is_asked(self):
+		name = self.connect(key=None, secret=None)
+		get = shop(GOOD)
+		with patch(GET, get), self.assertRaises(StoreRefused):
+			ReadOnlyClient(name).get("products")
+		self.assertEqual(get.calls, [])

@@ -1,0 +1,397 @@
+# Copyright (c) 2026, CETECH Ghana
+# License: MIT. See license.txt
+
+"""Take store products into the PIM as new products, in an approved batch that can be undone.
+
+For a store product with nothing like it in the PIM. Uses only map lines a person confirmed:
+
+- the PIM family and category from the product's mapped categories, the brand from its mapped
+  brand;
+- one PIM item (SKU) for a simple product, one for each variation of a variable product, with
+  the values the family's variant dimensions need, read from the store's attributes through the
+  mapped attributes ("50mm" as 50 Millimeter, "Cream" as the colour option Cream).
+
+The PIM product is made as a draft. Each item and its ERPNext Item are made by the PIM's own
+function (`cetech_pim.services.items.create_sku_with_item`, the PIM's decision D14), so this
+app still writes no ERPNext record itself. The store's numbers are kept in the PIM.
+
+Every product of a batch is checked before anything is written. When one cannot be taken in,
+nothing is, and each reason is said in words.
+"""
+
+import json
+import re
+
+import frappe
+from cetech_pim.publication.identity import record_external_identity
+from frappe import _
+from frappe.utils import flt, now_datetime
+
+from cetech_commerce_bridge.woocommerce.catalogue_import import MATCHED, PRODUCT
+from cetech_commerce_bridge.woocommerce.intake import (
+	BATCH,
+	LINE,
+	MAPPING,
+	MODEL,
+	WAITING,
+	_check_manager,
+	_clean,
+	_core_name,
+	_finish_batch,
+	_names,
+	_new_batch,
+	_normal,
+	_remember,
+	_rows_for_batch,
+)
+
+TAKE_IN = "Take In As New"
+TAKEN_IN = "Taken In as New"
+SKU = "PIM SKU"
+NUMBER = re.compile(r"^\s*([0-9]+(?:[.,][0-9]+)?)\s*(.*?)\s*$")
+# Unit words a store writes, and the ERPNext unit they mean, when the unit has no symbol.
+UNIT_WORDS = {
+	"mm": "millimeter",
+	"millimetre": "millimeter",
+	"cm": "centimeter",
+	"centimetre": "centimeter",
+	"m": "meter",
+	"metre": "meter",
+	"metres": "meter",
+	"l": "litre",
+	"ltr": "litre",
+	"liter": "litre",
+	"litres": "litre",
+	"kg": "kg",
+	"kgs": "kg",
+	"g": "gram",
+	"w": "watt",
+	"v": "volt",
+	"in": "inch",
+	"inches": "inch",
+	'"': "inch",
+	"nm": "newton meter",
+	"n.m": "newton meter",
+}
+
+
+class CannotTakeIn(Exception):
+	"""Why one store product cannot be taken in, in words."""
+
+
+@frappe.whitelist(methods=["POST"])
+def take_in_as_new(names):
+	"""Make each of these store products in the PIM as a new product, as one batch."""
+	_check_manager()
+	if not pim_makes_items():
+		frappe.throw(
+			_(
+				"The PIM does not make ERPNext Items on this site yet, so new products cannot get their items. A PIM Manager switches it on in PIM Settings, under ERPNext Items."
+			),
+			frappe.ValidationError,
+		)
+	rows = _rows_for_batch(_names(names))
+	plans, problems = [], []
+	for row in rows:
+		try:
+			plans.append(plan(row))
+		except CannotTakeIn as reason:
+			problems.append(f"{row.title}: {reason}")
+	if problems:
+		frappe.throw(
+			_("Nothing was taken in. Put these right first, or untick them:")
+			+ "<br><br>"
+			+ "<br>".join(frappe.utils.escape_html(problem) for problem in problems[:30]),
+			frappe.ValidationError,
+		)
+	batch = _new_batch(rows, TAKE_IN)
+	for row, made in zip(rows, plans, strict=True):
+		created = _make(row, made, batch.name)
+		_remember(batch, row, created["model"], created["mapping"])
+		batch.items[-1].created = "\n".join(created["records"])
+	_finish_batch(batch)
+	return batch.name
+
+
+def pim_makes_items():
+	"""True when this site's PIM makes ERPNext Items (its decision D14, from cetech_pim 0.16)."""
+	try:
+		from cetech_pim.services.items import settings
+	except ImportError:
+		return False
+	return bool(settings().enabled)
+
+
+def plan(row):
+	"""Everything needed to take one store product in, worked out without writing. Raises CannotTakeIn."""
+	from cetech_pim.services.variants import family_variant_dimensions
+
+	record = json.loads(frappe.db.get_value(PRODUCT, row.name, "store_record") or "{}")
+	store = row.external_instance
+	categories = _confirmed(store, "Category")
+	family = category = None
+	for entry in record.get("categories") or []:
+		line = categories.get(str(entry.get("id")))
+		if line:
+			family = family or line.pim_family
+			category = category or line.pim_category
+	if not family:
+		names = ", ".join(_clean(entry.get("name")) for entry in record.get("categories") or []) or _("none")
+		raise CannotTakeIn(
+			_("none of its categories ({0}) is mapped to a PIM family yet. Map one in The Map.").format(names)
+		)
+	brands = _confirmed(store, "Brand")
+	brand = next(
+		(brands[str(b.get("id"))].brand for b in record.get("brands") or [] if str(b.get("id")) in brands),
+		None,
+	)
+	dimensions = family_variant_dimensions(family)
+	attributes = {key: line.pim_attribute for key, line in _confirmed(store, "Attribute").items()}
+
+	if row.kind == "Variable":
+		variations = frappe.get_all(
+			PRODUCT,
+			filters={"parent_product": row.name, "gone_from_store": 0},
+			fields=["name", "store_id", "store_record"],
+			order_by="store_id asc",
+		)
+		if not variations:
+			raise CannotTakeIn(_("the store gives no variations for it."))
+		items = [(v.name, v.store_id, json.loads(v.store_record or "{}")) for v in variations]
+	else:
+		items = [(None, None, record)]
+
+	planned, seen = [], set()
+	for line_name, store_id, item in items:
+		values = {}
+		for dimension in dimensions:
+			text = _shop_value(item, attributes, dimension.attribute, single=row.kind != "Variable")
+			if text is None:
+				raise CannotTakeIn(
+					_(
+						"no {0} for {1}: the store's attribute for it is not mapped to {0}, or has no value."
+					).format(dimension.attribute_name, _clean(item.get("name")) or _("it"))
+				)
+			values[dimension.attribute] = read_value(dimension, text)
+		combination = json.dumps(values, sort_keys=True, default=str)
+		if dimensions and combination in seen:
+			raise CannotTakeIn(_("two of its variations have the same values: {0}.").format(combination))
+		seen.add(combination)
+		label = None
+		if not dimensions and row.kind == "Variable":
+			label = _clean(
+				", ".join(str(a.get("option") or "") for a in item.get("attributes") or [])
+			) or str(store_id)
+		planned.append({"store_product": line_name, "store_id": store_id, "values": values, "label": label})
+	name = _clean(_core_name(record.get("name") or row.title))[:140]
+	if not name:
+		raise CannotTakeIn(_("it has no name at the store."))
+	return {"name": name, "family": family, "category": category, "brand": brand, "items": planned}
+
+
+def read_value(dimension, text):
+	"""A store's value as the PIM's attribute takes it. Raises CannotTakeIn when it cannot be read."""
+	kind = dimension.data_type
+	text = _clean(text)
+	if kind == "Select":
+		wanted = _normal(text)
+		for option in frappe.get_all(
+			"PIM Attribute Option",
+			filters={"attribute": dimension.attribute, "enabled": 1},
+			fields=["name", "option_code", "option_label"],
+		):
+			if wanted in (_normal(option.option_label), _normal(option.option_code)):
+				return option.name
+		raise CannotTakeIn(
+			_(
+				"{0} '{1}' is not one of the PIM's choices for {0}. Add it as a choice, or correct it at the store."
+			).format(dimension.attribute_name, text)
+		)
+	if kind == "Measurement":
+		found = NUMBER.match(text)
+		if not found:
+			raise CannotTakeIn(
+				_("{0} '{1}' is not a number with a unit.").format(dimension.attribute_name, text)
+			)
+		value = flt(found.group(1).replace(",", "."))
+		uom = _unit(dimension.attribute, found.group(2))
+		if not uom:
+			raise CannotTakeIn(
+				_("{0} '{1}': the unit '{2}' is not one the PIM allows for {0}.").format(
+					dimension.attribute_name, text, found.group(2) or _("none")
+				)
+			)
+		return {"value": value, "uom": uom}
+	if kind in ("Integer", "Decimal"):
+		found = NUMBER.match(text)
+		if not found:
+			raise CannotTakeIn(_("{0} '{1}' is not a number.").format(dimension.attribute_name, text))
+		return found.group(1).replace(",", ".")
+	if kind == "Boolean":
+		if _normal(text) in ("yes", "true", "1"):
+			return 1
+		if _normal(text) in ("no", "false", "0"):
+			return 0
+		raise CannotTakeIn(_("{0} '{1}' is not yes or no.").format(dimension.attribute_name, text))
+	if kind == "Text":
+		return text
+	raise CannotTakeIn(_("{0} cannot be filled from the store.").format(dimension.attribute_name))
+
+
+@frappe.whitelist(methods=["POST"])
+def undo_take_in(batch):
+	"""Remove what a Take In As New batch made, newest first, while none of it is in use."""
+	_check_manager()
+	doc = frappe.get_doc(BATCH, batch)
+	if doc.action != TAKE_IN or doc.status != "Done":
+		frappe.throw(_("This is not a Take In As New batch that can be undone."), frappe.ValidationError)
+	frappe.db.savepoint("bridge_undo_take_in")
+	try:
+		for item in doc.items:
+			# First the store products, which point at what the batch made; then what it made.
+			frappe.db.set_value(
+				PRODUCT,
+				item.store_product,
+				{
+					"match_status": item.before_match_status or "Not Matched Yet",
+					"matched_doctype": None,
+					"matched_record": None,
+					"matched_by": None,
+					"intake_state": item.before_intake_state or WAITING,
+					"intake_batch": None,
+				},
+			)
+			frappe.db.sql(
+				f"""update `tab{PRODUCT}` set intake_state = %s, intake_batch = null, match_status = 'Not Matched Yet',
+				matched_doctype = null, matched_record = null, matched_by = null where parent_product = %s""",
+				(item.before_intake_state or WAITING, item.store_product),
+			)
+			# The batch keeps what it made in words (Made by This Batch), not as a link that would
+			# stop it being removed. Nothing is forced past the PIM's own rules on deleting.
+			frappe.db.set_value(item.doctype, item.name, {"pim_record": None, "mapping": None})
+			for line in reversed((item.created or "").split("\n")):
+				if not line.strip():
+					continue
+				doctype, name = line.split(": ", 1)
+				if frappe.db.exists(doctype, name):
+					frappe.delete_doc(doctype, name, ignore_permissions=True, force=doctype == MAPPING)
+	except (frappe.LinkExistsError, frappe.ValidationError, frappe.PermissionError) as exc:
+		frappe.db.rollback(save_point="bridge_undo_take_in")
+		frappe.throw(
+			_(
+				"This batch cannot be undone: something it made is now in use or approved ({0}). Nothing was removed."
+			).format(frappe.utils.escape_html(str(exc))[:300]),
+			frappe.ValidationError,
+		)
+	frappe.db.set_value(
+		BATCH, doc.name, {"status": "Undone", "undone_by": frappe.session.user, "undone_on": now_datetime()}
+	)
+	return "Undone"
+
+
+# Inside
+# ------
+
+
+def _make(row, made, batch):
+	from cetech_pim.services.items import create_sku_with_item
+
+	records = []
+	model = frappe.get_doc(
+		{
+			"doctype": MODEL,
+			"product_name": made["name"],
+			"product_family": made["family"],
+			"primary_category": made["category"],
+			"brand": made["brand"],
+			"no_manufacturer_model": 1,
+			"lifecycle_status": "Draft",
+		}
+	).insert()
+	records.append(f"{MODEL}: {model.name}")
+	mapping = record_external_identity(row.external_instance, MODEL, model.name, row.store_id, "product")
+	records.append(f"{MAPPING}: {mapping.name}")
+	for item in made["items"]:
+		result = create_sku_with_item(
+			model.name, variant_values=item["values"] or None, variant_label=item["label"]
+		)
+		# Undone newest first: the SKU, which links the Item, has to go before the Item.
+		records.append(f"Item: {result['erp_item']}")
+		records.append(f"{SKU}: {result['sku']}")
+		if item["store_product"]:
+			kept = record_external_identity(
+				row.external_instance, SKU, result["sku"], item["store_id"], "variation"
+			)
+			records.append(f"{MAPPING}: {kept.name}")
+			frappe.db.set_value(
+				PRODUCT,
+				item["store_product"],
+				{
+					"match_status": MATCHED,
+					"matched_doctype": SKU,
+					"matched_record": result["sku"],
+					"matched_by": _("Taken in as new by {0} in intake batch {1}").format(
+						frappe.session.user, batch
+					),
+					"intake_state": TAKEN_IN,
+					"intake_batch": batch,
+				},
+			)
+	frappe.db.set_value(
+		PRODUCT,
+		row.name,
+		{
+			"match_status": MATCHED,
+			"matched_doctype": MODEL,
+			"matched_record": model.name,
+			"matched_by": _("Taken in as new by {0} in intake batch {1}").format(frappe.session.user, batch),
+			"intake_state": TAKEN_IN,
+			"intake_batch": batch,
+		},
+	)
+	return {"model": model.name, "mapping": mapping.name, "records": records}
+
+
+def _confirmed(store, kind):
+	"""Store key to map line, for lines a person mapped. Suggestions alone are not used."""
+	return {
+		line.shop_key: line
+		for line in frappe.get_all(
+			LINE,
+			filters={"external_instance": store, "kind": kind, "state": "Mapped"},
+			fields=["shop_key", "pim_family", "pim_category", "pim_attribute", "brand"],
+		)
+	}
+
+
+def _shop_value(item, attributes, pim_attribute, single):
+	"""The store's value for one PIM attribute: a variation's option, or a simple product's one option."""
+	for attribute in item.get("attributes") or []:
+		key = attribute.get("slug") or f"local:{_normal(attribute.get('name'))}"
+		if attributes.get(key) != pim_attribute:
+			continue
+		if attribute.get("option") not in (None, ""):
+			return str(attribute["option"])
+		options = attribute.get("options") or []
+		if single and len(options) == 1:
+			return str(options[0])
+	return None
+
+
+def _unit(attribute, written):
+	"""The ERPNext unit a store's unit word means, among those the PIM allows for the attribute."""
+	written = _normal(written).replace(" ", "")
+	if not written:
+		return None
+	allowed = frappe.get_all("PIM Attribute Unit", filters={"parent": attribute}, pluck="uom")
+	units = frappe.get_all(
+		"UOM", filters={"name": ("in", allowed)} if allowed else {"enabled": 1}, fields=["name", "symbol"]
+	)
+	meant = UNIT_WORDS.get(written, written)
+	for unit in units:
+		if written in (_normal(unit.symbol).replace(" ", ""), _normal(unit.name).replace(" ", "")):
+			return unit.name
+	for unit in units:
+		if _normal(unit.name) == meant or _normal(unit.name).rstrip("s") == meant:
+			return unit.name
+	return None

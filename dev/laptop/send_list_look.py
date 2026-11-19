@@ -147,6 +147,62 @@ def seed():
 		order_by="creation asc",
 	):
 		print(f"{row.status:16} {row.held_for or '':34} {row.title}")
+	if frappe.db.exists("DocType", "Bridge Incoming Message"):
+		_incoming()
+
+
+def _incoming():
+	"""From 0.4.0: one example message in every status, and an example connection.
+
+	The connection's key is made up here and reaches nothing: the address is example.com.
+	"""
+	from cetech_commerce_bridge.receiving import MESSAGE
+	from cetech_commerce_bridge.receiving.inbox import record_message, set_aside
+
+	examples = (
+		("order.created", "order:1001", "Received", None),
+		("order.updated", "order:1002", "Will Retry", "The order's customer is not known yet."),
+		("payment.completed", "order:1003", "Needs Attention", "No order 1003 in ERPNext."),
+		("order.created", "order:1004", "Handled", None),
+		("order.created", "order:1005", "Set Aside", None),
+	)
+	for number, (topic, about, status, error) in enumerate(examples, start=1):
+		name = record_message(
+			external_instance=LIVE_STORE,
+			topic=topic,
+			business_key=about,
+			event_id=f"look-{number}",
+			payload={"id": 1000 + number, "status": "processing", "total": "250.00", "currency": "GHS"},
+		)["name"]
+		if status == "Set Aside":
+			set_aside(name, note="Example: a test order placed on the shop.")
+		elif status != "Received":
+			frappe.db.set_value(
+				MESSAGE,
+				name,
+				{
+					"status": status,
+					"held_for": "",
+					"attempts": 5 if status == "Needs Attention" else 1,
+					"last_error": error,
+					"result_note": "Example: the order was recorded." if status == "Handled" else None,
+				},
+			)
+	frappe.db.set_value("PIM External Instance", LIVE_STORE, "base_url", "https://look-shop.example.com")
+	if not frappe.db.exists("Bridge Store Connection", LIVE_STORE):
+		frappe.get_doc(
+			{
+				"doctype": "Bridge Store Connection",
+				"external_instance": LIVE_STORE,
+				"consumer_key": "ck_" + frappe.generate_hash(length=40),
+				"consumer_secret": "cs_" + frappe.generate_hash(length=40),
+			}
+		).insert(ignore_permissions=True)
+	frappe.db.commit()
+	for row in frappe.get_all(
+		MESSAGE, filters={"external_instance": LIVE_STORE}, fields=["title", "status", "held_for"]
+	):
+		print(f"message {row.status:16} {row.held_for or '':32} {row.title}")
 
 
 def login(who="manager"):
@@ -169,6 +225,18 @@ def remove():
 	if names:
 		frappe.db.delete(ATTEMPT, {"outgoing_change": ("in", names)})
 		frappe.db.delete(CHANGE, {"name": ("in", names)})
+	if frappe.db.exists("DocType", "Bridge Incoming Message"):
+		messages = frappe.get_all(
+			"Bridge Incoming Message",
+			filters={"external_instance": ("in", (LIVE_STORE, QUIET_STORE))},
+			pluck="name",
+		)
+		if messages:
+			frappe.db.delete("Bridge Handling Attempt", {"incoming_message": ("in", messages)})
+			frappe.db.delete("Bridge Incoming Message", {"name": ("in", messages)})
+		for store in (LIVE_STORE, QUIET_STORE):
+			if frappe.db.exists("Bridge Store Connection", store):
+				frappe.delete_doc("Bridge Store Connection", store, ignore_permissions=True, force=True)
 	for store in (LIVE_STORE, QUIET_STORE):
 		frappe.db.delete("PIM External Entity Mapping", {"external_instance": store})
 		frappe.db.delete("PIM Sync Log", {"external_instance": store})

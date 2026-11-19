@@ -1,0 +1,355 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "hash",
+ "creation": "2026-11-18 00:00:00",
+ "description": "One message from a store, kept until it has been dealt with. Written by the incoming list, not by hand.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "title",
+  "status",
+  "held_for",
+  "column_break_what",
+  "external_instance",
+  "topic",
+  "business_key",
+  "event_id",
+  "arrival_section",
+  "how",
+  "genuine",
+  "occurred_on",
+  "column_break_arrival",
+  "received_on",
+  "last_received_on",
+  "times_received",
+  "handling_section",
+  "attempts",
+  "max_attempts",
+  "next_attempt_after",
+  "column_break_handling",
+  "handled_on",
+  "result_note",
+  "last_error_code",
+  "last_error",
+  "decision_section",
+  "decided_by",
+  "decided_on",
+  "column_break_decision",
+  "decision_note",
+  "technical_section",
+  "idempotency_key",
+  "payload_hash",
+  "correlation_id",
+  "column_break_technical",
+  "claimed_on",
+  "claim_token",
+  "payload"
+ ],
+ "fields": [
+  {
+   "fieldname": "title",
+   "fieldtype": "Data",
+   "label": "Message",
+   "read_only": 1,
+   "in_list_view": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "label": "Status",
+   "read_only": 1,
+   "default": "Received",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "reqd": 1,
+   "search_index": 1,
+   "options": "Received\nBeing Handled\nHandled\nWill Retry\nNeeds Attention\nSet Aside",
+   "description": "Received: kept, not dealt with yet. Being Handled: being dealt with now. Handled: done. Will Retry: dealing with it failed and it will be tried again. Needs Attention: it failed as often as allowed, or cannot be acted on, and a PIM Manager has to decide. Set Aside: a PIM Manager decided to leave it alone."
+  },
+  {
+   "fieldname": "held_for",
+   "fieldtype": "Data",
+   "label": "Held Because",
+   "read_only": 1,
+   "in_list_view": 1,
+   "description": "Why a received message is not being dealt with. Empty when nothing holds it."
+  },
+  {
+   "fieldname": "column_break_what",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "external_instance",
+   "fieldtype": "Link",
+   "label": "Store",
+   "read_only": 1,
+   "options": "PIM External Instance",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "topic",
+   "fieldtype": "Data",
+   "label": "Kind of Message",
+   "read_only": 1,
+   "in_standard_filter": 1,
+   "reqd": 1,
+   "description": "What kind of news this is, such as order.created."
+  },
+  {
+   "fieldname": "business_key",
+   "fieldtype": "Data",
+   "label": "What It Is About",
+   "read_only": 1,
+   "description": "The one thing the message is about, such as order:1042. Messages about the same thing are dealt with in the order they happened."
+  },
+  {
+   "fieldname": "event_id",
+   "fieldtype": "Data",
+   "label": "Store's Message Number",
+   "read_only": 1,
+   "description": "The store's own number for this message. The same number from the same store is the same message."
+  },
+  {
+   "fieldname": "arrival_section",
+   "fieldtype": "Section Break",
+   "label": "Arrival"
+  },
+  {
+   "fieldname": "how",
+   "fieldtype": "Select",
+   "label": "How It Came",
+   "read_only": 1,
+   "options": "Sent by the Store\nFetched from the Store",
+   "reqd": 1
+  },
+  {
+   "fieldname": "genuine",
+   "fieldtype": "Check",
+   "label": "Checked as Genuine",
+   "read_only": 1,
+   "default": "0",
+   "description": "Ticked when the store's signature on the message was checked and matched."
+  },
+  {
+   "fieldname": "occurred_on",
+   "fieldtype": "Datetime",
+   "label": "Happened On",
+   "read_only": 1,
+   "description": "When the store says it happened."
+  },
+  {
+   "fieldname": "column_break_arrival",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "received_on",
+   "fieldtype": "Datetime",
+   "label": "First Received On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_received_on",
+   "fieldtype": "Datetime",
+   "label": "Last Received On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "times_received",
+   "fieldtype": "Int",
+   "label": "Times Received",
+   "read_only": 1,
+   "default": "1",
+   "non_negative": 1,
+   "description": "A store may send the same message more than once. It is kept once and counted here."
+  },
+  {
+   "fieldname": "handling_section",
+   "fieldtype": "Section Break",
+   "label": "Handling"
+  },
+  {
+   "fieldname": "attempts",
+   "fieldtype": "Int",
+   "label": "Attempts Made",
+   "read_only": 1,
+   "default": "0",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "max_attempts",
+   "fieldtype": "Int",
+   "label": "Attempts Allowed",
+   "read_only": 1,
+   "default": "5",
+   "non_negative": 1,
+   "description": "After this many failed attempts the message stops and needs a PIM Manager."
+  },
+  {
+   "fieldname": "next_attempt_after",
+   "fieldtype": "Datetime",
+   "label": "Next Attempt After",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_handling",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "handled_on",
+   "fieldtype": "Datetime",
+   "label": "Handled On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "result_note",
+   "fieldtype": "Small Text",
+   "label": "What Was Done",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_error_code",
+   "fieldtype": "Data",
+   "label": "Last Error Code",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_error",
+   "fieldtype": "Small Text",
+   "label": "Last Error",
+   "read_only": 1
+  },
+  {
+   "fieldname": "decision_section",
+   "fieldtype": "Section Break",
+   "label": "Decision by a Person",
+   "collapsible": 1,
+   "collapsible_depends_on": "eval:doc.decided_by"
+  },
+  {
+   "fieldname": "decided_by",
+   "fieldtype": "Link",
+   "label": "Decided By",
+   "read_only": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "decided_on",
+   "fieldtype": "Datetime",
+   "label": "Decided On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_decision",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "decision_note",
+   "fieldtype": "Small Text",
+   "label": "Note",
+   "read_only": 1
+  },
+  {
+   "fieldname": "technical_section",
+   "fieldtype": "Section Break",
+   "label": "Technical",
+   "collapsible": 1
+  },
+  {
+   "fieldname": "idempotency_key",
+   "fieldtype": "Data",
+   "label": "Repeat Guard",
+   "read_only": 1,
+   "length": 64,
+   "no_copy": 1,
+   "reqd": 1,
+   "unique": 1,
+   "description": "The same message twice has the same guard and is kept once."
+  },
+  {
+   "fieldname": "payload_hash",
+   "fieldtype": "Data",
+   "label": "Content Fingerprint",
+   "read_only": 1,
+   "length": 64
+  },
+  {
+   "fieldname": "correlation_id",
+   "fieldtype": "Data",
+   "label": "Trace Number",
+   "read_only": 1,
+   "description": "The same number is on every record that belongs to one piece of work."
+  },
+  {
+   "fieldname": "column_break_technical",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "claimed_on",
+   "fieldtype": "Datetime",
+   "label": "Handling Started On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "claim_token",
+   "fieldtype": "Data",
+   "label": "Claim",
+   "read_only": 1,
+   "hidden": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "payload",
+   "fieldtype": "Code",
+   "label": "Content",
+   "read_only": 1,
+   "options": "JSON",
+   "description": "The message as the store sent it. Any field shaped like a key or password is replaced by (not kept)."
+  }
+ ],
+ "in_create": 1,
+ "index_web_pages_for_search": 0,
+ "links": [
+  {
+   "link_doctype": "Bridge Handling Attempt",
+   "link_fieldname": "incoming_message"
+  }
+ ],
+ "modified": "2026-11-18 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Commerce Bridge",
+ "name": "Bridge Incoming Message",
+ "naming_rule": "Random",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "email": 1,
+   "export": 1,
+   "permlevel": 0,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager"
+  },
+  {
+   "email": 1,
+   "export": 1,
+   "permlevel": 0,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "PIM Manager"
+  }
+ ],
+ "search_fields": "title,status,external_instance",
+ "show_title_field_in_link": 1,
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "title",
+ "track_changes": 0
+}

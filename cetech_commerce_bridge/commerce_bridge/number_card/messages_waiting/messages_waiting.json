@@ -1,0 +1,20 @@
+{
+ "creation": "2026-11-18 00:00:00",
+ "docstatus": 0,
+ "doctype": "Number Card",
+ "document_type": "Bridge Incoming Message",
+ "filters_json": "[[\"Bridge Incoming Message\", \"status\", \"in\", [\"Received\", \"Will Retry\"]]]",
+ "function": "Count",
+ "idx": 0,
+ "is_public": 1,
+ "is_standard": 1,
+ "label": "Messages Waiting",
+ "modified": "2026-11-18 00:00:00",
+ "modified_by": "Administrator",
+ "module": "Commerce Bridge",
+ "name": "Messages Waiting",
+ "owner": "Administrator",
+ "show_percentage_stats": 0,
+ "stats_time_interval": "Monthly",
+ "type": "Document Type"
+}

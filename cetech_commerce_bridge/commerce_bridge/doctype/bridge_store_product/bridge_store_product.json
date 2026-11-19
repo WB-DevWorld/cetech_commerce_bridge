@@ -1,0 +1,424 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-11-18 00:00:00",
+ "description": "One product or variation as a store has it, brought in by an import to be matched to the PIM. Changes nothing in the PIM, in ERPNext or at the store.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "title",
+  "match_status",
+  "problem_count",
+  "column_break_what",
+  "external_instance",
+  "store_id",
+  "kind",
+  "parent_product",
+  "sku",
+  "store_status",
+  "gone_from_store",
+  "match_section",
+  "matched_doctype",
+  "matched_record",
+  "matched_by",
+  "column_break_match",
+  "possible_matches",
+  "erpnext_item",
+  "suggestion_section",
+  "suggestion",
+  "suggested_model",
+  "suggestion_score",
+  "column_break_suggestion",
+  "suggestion_reason",
+  "intake_state",
+  "intake_batch",
+  "tidy_section",
+  "problems",
+  "cost_at_store",
+  "store_section",
+  "slug",
+  "permalink",
+  "regular_price",
+  "sale_price",
+  "column_break_store",
+  "categories",
+  "brands",
+  "attributes_text",
+  "image_count",
+  "modified_at_store",
+  "technical_section",
+  "content_hash",
+  "first_seen_on",
+  "last_seen_on",
+  "column_break_technical",
+  "last_run",
+  "store_record"
+ ],
+ "fields": [
+  {
+   "fieldname": "title",
+   "fieldtype": "Data",
+   "label": "Product",
+   "read_only": 1,
+   "in_list_view": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "match_status",
+   "fieldtype": "Select",
+   "label": "Match",
+   "read_only": 1,
+   "options": "Not Matched Yet\nMatched\nMore Than One Possible\nNo Match\nNo SKU",
+   "default": "Not Matched Yet",
+   "in_list_view": 0,
+   "in_standard_filter": 1,
+   "search_index": 1,
+   "description": "Matched: one PIM record fits. More Than One Possible: several fit, and a person decides. No Match: nothing in the PIM has this SKU yet. No SKU: the store gives it none, so it cannot be matched by SKU."
+  },
+  {
+   "fieldname": "problem_count",
+   "fieldtype": "Int",
+   "label": "Things to Tidy",
+   "read_only": 1,
+   "default": "0",
+   "non_negative": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "column_break_what",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "external_instance",
+   "fieldtype": "Link",
+   "label": "Store",
+   "read_only": 1,
+   "options": "PIM External Instance",
+   "reqd": 1,
+   "in_standard_filter": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "store_id",
+   "fieldtype": "Data",
+   "label": "Store's Number",
+   "read_only": 1,
+   "reqd": 1,
+   "in_list_view": 1,
+   "description": "The store's own number for this product or variation."
+  },
+  {
+   "fieldname": "kind",
+   "fieldtype": "Select",
+   "label": "Kind",
+   "read_only": 1,
+   "options": "Simple\nVariable\nGrouped\nExternal\nVariation",
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "parent_product",
+   "fieldtype": "Link",
+   "label": "Variation Of",
+   "read_only": 1,
+   "options": "Bridge Store Product",
+   "search_index": 1
+  },
+  {
+   "fieldname": "sku",
+   "fieldtype": "Data",
+   "label": "SKU at the Store",
+   "read_only": 1,
+   "in_standard_filter": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "store_status",
+   "fieldtype": "Data",
+   "label": "Status at the Store",
+   "read_only": 1,
+   "in_standard_filter": 1,
+   "description": "publish: on sale. pending: waiting for review at the store. draft, private: not shown."
+  },
+  {
+   "fieldname": "gone_from_store",
+   "fieldtype": "Check",
+   "label": "Gone From the Store",
+   "read_only": 1,
+   "default": "0",
+   "description": "Ticked when the last full import did not find it at the store any more."
+  },
+  {
+   "fieldname": "match_section",
+   "fieldtype": "Section Break",
+   "label": "Match in the PIM"
+  },
+  {
+   "fieldname": "matched_doctype",
+   "fieldtype": "Link",
+   "label": "PIM Record Type",
+   "read_only": 1,
+   "options": "DocType"
+  },
+  {
+   "fieldname": "matched_record",
+   "fieldtype": "Dynamic Link",
+   "label": "PIM Record",
+   "read_only": 1,
+   "options": "matched_doctype"
+  },
+  {
+   "fieldname": "matched_by",
+   "fieldtype": "Data",
+   "label": "Matched By",
+   "read_only": 1,
+   "description": "How the match was found: the store's number kept in the PIM, or the SKU."
+  },
+  {
+   "fieldname": "column_break_match",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "possible_matches",
+   "fieldtype": "Small Text",
+   "label": "Possible Matches",
+   "read_only": 1,
+   "description": "When more than one PIM record fits: which ones."
+  },
+  {
+   "fieldname": "erpnext_item",
+   "fieldtype": "Link",
+   "label": "ERPNext Item With This Code",
+   "read_only": 1,
+   "options": "Item",
+   "description": "An ERPNext Item whose code is this SKU, if there is one. Read only: nothing is made in ERPNext."
+  },
+  {
+   "fieldname": "suggestion_section",
+   "fieldtype": "Section Break",
+   "label": "Suggestion"
+  },
+  {
+   "fieldname": "suggestion",
+   "fieldtype": "Select",
+   "label": "Suggestion",
+   "read_only": 1,
+   "options": "\nSame Product\nPossibly the Same\nNew to the PIM",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "description": "Same Product: one PIM product fits clearly. Possibly the Same: one fits, but not clearly; look before confirming. New to the PIM: nothing in the PIM is like it.",
+   "search_index": 1
+  },
+  {
+   "fieldname": "suggested_model",
+   "fieldtype": "Link",
+   "label": "Suggested PIM Product",
+   "read_only": 1,
+   "options": "PIM Product Model",
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "suggestion_score",
+   "fieldtype": "Percent",
+   "label": "How Close",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_suggestion",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "suggestion_reason",
+   "fieldtype": "Small Text",
+   "label": "Why",
+   "read_only": 1
+  },
+  {
+   "fieldname": "intake_state",
+   "fieldtype": "Select",
+   "label": "Intake",
+   "read_only": 1,
+   "options": "Waiting\nMatched by a Person\nLeft for Later\nTaken In as New",
+   "default": "Waiting",
+   "in_standard_filter": 1,
+   "description": "Waiting: nobody has decided. Matched by a Person: confirmed in an intake batch. Left for Later: set aside in an intake batch. Taken In as New: made in the PIM as a new product in an intake batch.",
+   "search_index": 1
+  },
+  {
+   "fieldname": "intake_batch",
+   "fieldtype": "Link",
+   "label": "Intake Batch",
+   "read_only": 1,
+   "options": "Bridge Intake Batch"
+  },
+  {
+   "fieldname": "tidy_section",
+   "fieldtype": "Section Break",
+   "label": "Needs Tidying"
+  },
+  {
+   "fieldname": "problems",
+   "fieldtype": "Small Text",
+   "label": "What to Tidy",
+   "read_only": 1,
+   "description": "What the import found that has to be put right before this product is taken into the PIM. Nothing has been changed at the store."
+  },
+  {
+   "fieldname": "cost_at_store",
+   "fieldtype": "Check",
+   "label": "The Store Keeps a Cost",
+   "default": "0",
+   "read_only": 1,
+   "description": "Ticked when the store holds a cost figure for it. The figure itself is never brought in."
+  },
+  {
+   "fieldname": "store_section",
+   "fieldtype": "Section Break",
+   "label": "At the Store",
+   "collapsible": 1
+  },
+  {
+   "fieldname": "slug",
+   "fieldtype": "Data",
+   "label": "Address Name",
+   "read_only": 1
+  },
+  {
+   "fieldname": "permalink",
+   "fieldtype": "Data",
+   "label": "Page at the Store",
+   "read_only": 1,
+   "options": "URL",
+   "length": 500
+  },
+  {
+   "fieldname": "regular_price",
+   "fieldtype": "Data",
+   "label": "Regular Price",
+   "read_only": 1,
+   "length": 40
+  },
+  {
+   "fieldname": "sale_price",
+   "fieldtype": "Data",
+   "label": "Sale Price",
+   "read_only": 1,
+   "length": 40
+  },
+  {
+   "fieldname": "column_break_store",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "categories",
+   "fieldtype": "Small Text",
+   "label": "Categories",
+   "read_only": 1
+  },
+  {
+   "fieldname": "brands",
+   "fieldtype": "Small Text",
+   "label": "Brands",
+   "read_only": 1
+  },
+  {
+   "fieldname": "attributes_text",
+   "fieldtype": "Small Text",
+   "label": "Attributes",
+   "read_only": 1
+  },
+  {
+   "fieldname": "image_count",
+   "fieldtype": "Int",
+   "label": "Pictures",
+   "read_only": 1,
+   "default": "0",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "modified_at_store",
+   "fieldtype": "Datetime",
+   "label": "Last Changed at the Store",
+   "read_only": 1
+  },
+  {
+   "fieldname": "technical_section",
+   "fieldtype": "Section Break",
+   "label": "Technical",
+   "collapsible": 1
+  },
+  {
+   "fieldname": "content_hash",
+   "fieldtype": "Data",
+   "label": "Content Fingerprint",
+   "read_only": 1,
+   "length": 64
+  },
+  {
+   "fieldname": "first_seen_on",
+   "fieldtype": "Datetime",
+   "label": "First Brought In",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_seen_on",
+   "fieldtype": "Datetime",
+   "label": "Last Seen",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_technical",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "last_run",
+   "fieldtype": "Link",
+   "label": "Last Import Run",
+   "read_only": 1,
+   "options": "Bridge Import Run"
+  },
+  {
+   "fieldname": "store_record",
+   "fieldtype": "Code",
+   "label": "As the Store Has It",
+   "read_only": 1,
+   "options": "JSON",
+   "description": "The product as the store gave it, without cost, stock figures or any key-shaped field."
+  }
+ ],
+ "in_create": 1,
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-11-19 05:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Commerce Bridge",
+ "name": "Bridge Store Product",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "email": 0,
+   "export": 1,
+   "permlevel": 0,
+   "print": 0,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager"
+  },
+  {
+   "email": 0,
+   "export": 1,
+   "permlevel": 0,
+   "print": 0,
+   "read": 1,
+   "report": 1,
+   "role": "PIM Manager"
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 0,
+ "naming_rule": "By script",
+ "search_fields": "title,sku,store_id,match_status",
+ "show_title_field_in_link": 1,
+ "title_field": "title"
+}

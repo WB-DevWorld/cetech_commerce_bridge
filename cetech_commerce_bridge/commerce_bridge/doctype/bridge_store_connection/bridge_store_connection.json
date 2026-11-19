@@ -1,0 +1,176 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "field:external_instance",
+ "creation": "2026-11-18 00:00:00",
+ "description": "How the store app reaches one store: the store's key, kept encrypted, and the last test. Only a System Manager may enter or change a key.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "external_instance",
+  "store_address",
+  "column_break_store",
+  "key_access",
+  "key_section",
+  "consumer_key",
+  "column_break_key",
+  "consumer_secret",
+  "test_section",
+  "last_test_result",
+  "last_tested_on",
+  "last_tested_by",
+  "last_test_note",
+  "column_break_test",
+  "store_version",
+  "store_currency",
+  "products_at_store"
+ ],
+ "fields": [
+  {
+   "fieldname": "external_instance",
+   "fieldtype": "Link",
+   "label": "Store",
+   "options": "PIM External Instance",
+   "reqd": 1,
+   "unique": 1,
+   "in_list_view": 1,
+   "set_only_once": 1,
+   "description": "The store this connection is for. Its address comes from the store's External Instance."
+  },
+  {
+   "fieldname": "store_address",
+   "fieldtype": "Data",
+   "label": "Store Address",
+   "read_only": 1,
+   "fetch_from": "external_instance.base_url",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "column_break_store",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "key_access",
+   "fieldtype": "Select",
+   "label": "What the Key May Do",
+   "options": "Read Only\nRead and Write",
+   "default": "Read Only",
+   "reqd": 1,
+   "description": "As chosen when the key was made in the store. This version of the store app only reads, whatever the key allows."
+  },
+  {
+   "fieldname": "key_section",
+   "fieldtype": "Section Break",
+   "label": "The Store's Key",
+   "description": "Made in WooCommerce under Settings, Advanced, REST API. Typed here by the person who made it. It is kept encrypted and never shown again."
+  },
+  {
+   "fieldname": "consumer_key",
+   "fieldtype": "Password",
+   "label": "Consumer Key",
+   "length": 140
+  },
+  {
+   "fieldname": "column_break_key",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "consumer_secret",
+   "fieldtype": "Password",
+   "label": "Consumer Secret",
+   "length": 140
+  },
+  {
+   "fieldname": "test_section",
+   "fieldtype": "Section Break",
+   "label": "Last Test"
+  },
+  {
+   "fieldname": "last_test_result",
+   "fieldtype": "Select",
+   "label": "Result",
+   "options": "Not Tested\nWorks\nRefused\nCould Not Reach",
+   "default": "Not Tested",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "last_tested_on",
+   "fieldtype": "Datetime",
+   "label": "Tested On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_tested_by",
+   "fieldtype": "Link",
+   "label": "Tested By",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_test_note",
+   "fieldtype": "Small Text",
+   "label": "What the Store Said",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_test",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "store_version",
+   "fieldtype": "Data",
+   "label": "WooCommerce Version",
+   "read_only": 1
+  },
+  {
+   "fieldname": "store_currency",
+   "fieldtype": "Data",
+   "label": "Store Currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "products_at_store",
+   "fieldtype": "Int",
+   "label": "Products at the Store",
+   "read_only": 1,
+   "non_negative": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-11-18 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Commerce Bridge",
+ "name": "Bridge Store Connection",
+ "naming_rule": "By fieldname",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "email": 0,
+   "export": 0,
+   "permlevel": 0,
+   "print": 0,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "create": 1,
+   "write": 1,
+   "delete": 1
+  },
+  {
+   "email": 0,
+   "export": 0,
+   "permlevel": 0,
+   "print": 0,
+   "read": 1,
+   "report": 1,
+   "role": "PIM Manager"
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "external_instance",
+ "track_changes": 1
+}

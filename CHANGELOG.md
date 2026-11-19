@@ -2,6 +2,51 @@
 
 ## Unreleased
 
+## 0.4.0 — 2026-11-19
+
+Needs cetech_pim 0.16.0 beside it, and is built on its image. Upgrading from 0.3.3: `bench migrate` and nothing else; no patch, no existing record changed. It adds eight record types (Bridge Incoming Message, Bridge Handling Attempt, Bridge Store Connection, Bridge Store Product, Bridge Import Run, Bridge Map Line, Bridge Intake Batch and its item lines), their indexes, three counts on the overview, menu sections, and a second scheduled round. Still nothing is sent to any store, and nothing that comes in is acted on.
+
+After the upgrade nothing reaches a store until a System Manager adds a Store Connection with a key, and nothing is taken into the PIM as new until a PIM Manager switches on "The PIM Makes ERPNext Items" in PIM Settings and chooses the item group for new Items.
+
+**The incoming list.** The other half of the engine the send list began: every message from a store is kept first, then dealt with. **Nothing comes in and nothing is acted on by this version.** No receiver (the part that checks a message is genuine) and no handler (the part that acts on one kind of message) exists. The door turns every request away and keeps nothing; a message put on the list waits and says why. `docs/INCOMING_LIST.md` describes it.
+
+Upgrading: `bench migrate`. It adds two record types, three indexes, two counts on the overview and a menu section, and changes no existing record.
+
+- Two record types: `Bridge Incoming Message` (one message from one store, with its status) and `Bridge Handling Attempt` (one attempt and what came of it). PIM Manager and System Manager may read them; nobody may create, change or delete one by hand.
+- `cetech_commerce_bridge/receiving/`:
+  - put a message on the list (`inbox.record_message`); a repeat is kept once and counted;
+  - work the list (`worker.process_due`), scheduled with the send list's round; messages about one thing are dealt with in the order they happened; a handler's work is kept only when it succeeds;
+  - the door a store sends to (`door.receive`), and the contracts for a receiver and a handler.
+- A field in a message shaped like a key or password is kept as "(not kept)".
+- On the page of a message, for a PIM Manager: Try again now, Set aside (with a reason).
+- The overview has two more counts, Messages Needing Attention and Messages Waiting. The menu has a Receiving section: Incoming Messages, Handling Attempts.
+- The guard in `tests/test_bridge_app.py` now fails if a receiver or a handler is registered.
+
+**A store's connection, read only.** Frank named the staging shop on 18 November (decision D13). A store can now be given a connection: a `Bridge Store Connection` holds the store's WooCommerce key, encrypted in Frappe's password store, and **Test the connection** reads two small things from the store (its status, and how many products it has) and writes down what came back. `docs/STORE_CONNECTION.md` describes it.
+
+- Only a System Manager may enter or change a key; a PIM Manager may read the connection and test it. The key is never shown again, never logged, never put in an error.
+- The address has to be https. A key pasted into the wrong box is caught (WooCommerce keys start `ck_` and `cs_`). A new key shows Not Tested until it is tried.
+- All talk with a store goes through one client, `woocommerce/client.py`, and it can only read. The guard in `tests/test_bridge_app.py` was changed on purpose: it fails if anything else opens a web connection, if the client gains a way to write, or if a key field appears anywhere else.
+- Still no sender, receiver or handler: nothing is sent, and nothing that comes in is acted on.
+
+**Bringing a store's products in, read only.** The first step of moving the existing catalogue into the PIM. On a working Store Connection, **Bring in products (read only)** reads every product and variation of the store, in the background, into a holding list (`Bridge Store Product`), and matches each to the PIM. `docs/IMPORTING_PRODUCTS.md` describes it.
+
+- Matching, first answer wins: the store's number already kept in the PIM; the SKU as a listing's store SKU; only then the SKU as a CETECH SKU or as the ERPNext item code held on one. When several fit, none is chosen.
+- Each product says what to tidy before it can be taken in: no SKU, a shared SKU, no price, no picture, a numbered copy of an attribute, a cost kept at the store.
+- Never kept: cost, stock figures, sales counts, key-shaped fields. Nothing is created in the PIM or in ERPNext; nothing is changed at the store.
+- Each reading is an `Bridge Import Run` with its numbers; it can be stopped. Reading again counts unchanged and changed products, and marks the ones the store no longer has.
+- One more count on the overview (Store Products to Match) and a Bringing in section in the menu.
+- **Check the products again** matches every kept product again from what is kept, without asking the store.
+- A variation that WooCommerce shows with its main product's SKU has no SKU of its own; a SKU that is only the store's own number is named as such.
+
+**From the holding list towards the PIM, in bulk.** `docs/INTAKE.md`. Nothing creates a PIM product, an ERPNext Item, or anything at the store.
+
+- **The Map** (`Bridge Map Line`): every category, attribute and brand the store uses, and the PIM family, category, attribute or brand it becomes. Lines with the same name as a PIM record are suggested; a PIM Manager confirms them together, corrects them, or leaves them out. A line a person decided is never changed by the store app.
+- **Suggestions** on each store product: Same Product, Possibly the Same, or New to the PIM, with how close and why. From the name (without the selling line, numbers read apart), the brand and the family. Same Product only when every word of the PIM product's name is in the store's, nothing else is close, and no other store product is close to it.
+- **Intake batches** (`Bridge Intake Batch`): tick store products and confirm their suggested PIM products, or leave them for later, at most 200 at a time. Confirming keeps the store's number in the PIM through the PIM's own route. Every batch says who approved what, and can be undone.
+- In the menu: The Map, Intake Batches. On the Store Connection, a Bringing in button group.
+- **Take in as new** (`woocommerce/take_in.py`): a store product with nothing like it in the PIM becomes a draft PIM product with one item per variation, each with its ERPNext Item made by the PIM (`cetech_pim.services.items.create_sku_with_item`, the PIM's D14, moved on 19 Nov 2026). Uses only confirmed map lines; reads measurements and choices into the PIM's types; checks the whole batch before writing; undo removes what it made unless it is in use or approved. Needs cetech_pim 0.16; `dev/PIM_REF` names its work branch until it is released.
+
 ## 0.3.3 — 2026-11-18
 
 Needs cetech_pim 0.15.0 beside it, and is built on its image (`pim-0.15.0-on-95bf8e08`). Upgrading from 0.3.2: `bench migrate` and nothing else; no patch, no record changed.

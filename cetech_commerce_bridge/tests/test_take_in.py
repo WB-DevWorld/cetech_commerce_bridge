@@ -1,0 +1,219 @@
+# Copyright (c) 2026, CETECH Ghana
+# License: MIT. See license.txt
+
+"""Taking store products into the PIM as new products, in batches that can be undone.
+
+Needs cetech_pim with the PIM making ERPNext Items (its D14, 0.16). No store is reached.
+"""
+
+import frappe
+from cetech_pim.tests.factories import (
+	default_uom,
+	ensure_uom,
+	leaf_item_group,
+	make_attribute,
+	make_family,
+	make_group,
+	make_option,
+	make_user,
+)
+
+from cetech_commerce_bridge.tests.test_catalogue_import import ImportCase, StandInStore, product
+from cetech_commerce_bridge.woocommerce.catalogue_import import MATCHED, PRODUCT
+from cetech_commerce_bridge.woocommerce.intake import BATCH, LINE, MAPPING, MODEL, build_map, undo_batch
+from cetech_commerce_bridge.woocommerce.take_in import TAKEN_IN, take_in_as_new
+
+
+class TakeInCase(ImportCase):
+	def setUp(self):
+		super().setUp()
+		if not frappe.get_meta("PIM Settings").has_field("make_erp_items"):
+			self.skipTest("this cetech_pim does not make ERPNext Items yet (its 0.16)")
+		group = make_group("takein_group", "Take In")
+		ensure_uom("Millimeter")
+		self.size = make_attribute(
+			"takein_size", "Bit Size", group.name, "Measurement", allowed_units=[{"uom": "Millimeter"}]
+		).name
+		self.colour = make_attribute("takein_colour", "Coat Colour", group.name, "Select").name
+		make_option(self.colour, "cream", "Cream")
+		self.plain = make_family("takein_plain", "Plain Things", []).name
+		self.bits = make_family(
+			"takein_bits", "Drill Bits", [{"attribute": self.size, "variant_dimension": 1}]
+		).name
+		self.paint = make_family(
+			"takein_paint", "Coat Paint", [{"attribute": self.colour, "variant_dimension": 1}]
+		).name
+		self.switch(1)
+
+	def switch(self, on):
+		settings = frappe.get_single("PIM Settings")
+		settings.make_erp_items = on
+		settings.new_item_group = leaf_item_group()
+		settings.new_item_stock_uom = default_uom()
+		settings.save(ignore_permissions=True)
+
+	def mapped(self, kind, key, **target):
+		line = frappe.get_doc(LINE, f"{self.store}-{kind[0].lower()}-{key}")
+		line.update(target)
+		line.save()
+
+	def value(self, number, field):
+		return frappe.db.get_value(PRODUCT, f"{self.store}-{number}", field)
+
+	def bits_product(self, sizes=("50mm", "60mm")):
+		self.run_with(
+			StandInStore(
+				[
+					product(
+						2,
+						"",
+						"variable",
+						name="Masonry Drill Bit – for concrete",  # noqa: RUF001 (the en dash the store uses)
+						categories=[{"id": 41, "name": "Drill Bits"}],
+						attributes=[{"id": 9, "name": "Size", "slug": "pa_size-8", "options": list(sizes)}],
+					)
+				],
+				{
+					2: [
+						{
+							"id": 20 + n,
+							"sku": "",
+							"regular_price": "5",
+							"status": "publish",
+							"attributes": [{"id": 9, "name": "Size", "slug": "pa_size-8", "option": size}],
+						}
+						for n, size in enumerate(sizes, start=1)
+					]
+				},
+			)
+		)
+		build_map(self.store)
+		self.mapped("Category", "41", pim_family=self.bits)
+		self.mapped("Attribute", "pa_size-8", pim_attribute=self.size)
+
+
+class TestTakingIn(TakeInCase):
+	def test_a_simple_product_becomes_a_draft_pim_product_with_its_item(self):
+		self.run_with(
+			StandInStore(
+				[product(1, "", name="Garden Rake - strong", categories=[{"id": 40, "name": "Garden"}])]
+			)
+		)
+		build_map(self.store)
+		self.mapped("Category", "40", pim_family=self.plain)
+		batch = take_in_as_new([f"{self.store}-1"])
+		model = self.value(1, "matched_record")
+		self.assertEqual(self.value(1, "intake_state"), TAKEN_IN)
+		self.assertEqual(self.value(1, "match_status"), MATCHED)
+		self.assertEqual(
+			frappe.db.get_value(MODEL, model, ["product_name", "product_family", "lifecycle_status"]),
+			("Garden Rake", self.plain, "Draft"),
+		)
+		skus = frappe.get_all("PIM SKU", filters={"product_model": model}, fields=["sku_code", "erp_item"])
+		self.assertEqual(len(skus), 1)
+		self.assertEqual(skus[0].erp_item, skus[0].sku_code)
+		self.assertTrue(frappe.db.exists("Item", skus[0].erp_item))
+		self.assertEqual(
+			frappe.db.get_value(
+				MAPPING, {"external_instance": self.store, "external_id": "1"}, "internal_name"
+			),
+			model,
+		)
+		self.assertIn("Item: ", frappe.get_doc(BATCH, batch).items[0].created)
+
+	def test_a_variable_product_gets_one_item_per_variation_with_its_size(self):
+		self.bits_product()
+		take_in_as_new([f"{self.store}-2"])
+		model = self.value(2, "matched_record")
+		values = frappe.get_all(
+			"PIM Product Attribute Value",
+			filters={"parenttype": "PIM SKU", "attribute": self.size},
+			fields=["parent", "measurement_value", "measurement_uom"],
+		)
+		mine = {
+			row.measurement_value
+			for row in values
+			if frappe.db.get_value("PIM SKU", row.parent, "product_model") == model
+		}
+		self.assertEqual(mine, {50.0, 60.0})
+		self.assertEqual({row.measurement_uom for row in values}, {"Millimeter"})
+		self.assertEqual(self.value(21, "matched_doctype"), "PIM SKU")
+		self.assertEqual(self.value(21, "intake_state"), TAKEN_IN)
+		self.assertTrue(
+			frappe.db.exists(
+				MAPPING,
+				{"external_instance": self.store, "external_id": "21", "external_entity_type": "variation"},
+			)
+		)
+
+	def test_nothing_is_taken_in_when_one_product_cannot_be(self):
+		self.bits_product(sizes=("50mm", "half an inch"))
+		before = frappe.db.count(MODEL)
+		with self.assertRaises(frappe.ValidationError) as caught:
+			take_in_as_new([f"{self.store}-2"])
+		self.assertIn("not a number with a unit", str(caught.exception))
+		self.assertEqual(frappe.db.count(MODEL), before)
+		self.assertEqual(self.value(2, "intake_state"), "Waiting")
+
+	def test_a_choice_the_pim_does_not_have_is_named(self):
+		self.run_with(
+			StandInStore(
+				[
+					product(
+						3,
+						"",
+						name="Coat Paint",
+						categories=[{"id": 42, "name": "Paint"}],
+						attributes=[
+							{"id": 8, "name": "Colour", "slug": "pa_colour", "options": ["Lemon Green"]}
+						],
+					)
+				]
+			)
+		)
+		build_map(self.store)
+		self.mapped("Category", "42", pim_family=self.paint)
+		self.mapped("Attribute", "pa_colour", pim_attribute=self.colour)
+		with self.assertRaises(frappe.ValidationError) as caught:
+			take_in_as_new([f"{self.store}-3"])
+		self.assertIn("Lemon Green", str(caught.exception))
+		self.assertIn("is not one of the PIM", str(caught.exception))
+
+	def test_only_confirmed_map_lines_are_used(self):
+		self.run_with(
+			StandInStore(
+				[product(1, "", name="Drill Bits Set", categories=[{"id": 43, "name": "Drill Bits"}])]
+			)
+		)
+		build_map(self.store)
+		self.assertEqual(frappe.db.get_value(LINE, f"{self.store}-c-43", "state"), "Suggested")
+		with self.assertRaises(frappe.ValidationError) as caught:
+			take_in_as_new([f"{self.store}-1"])
+		self.assertIn("is mapped to a PIM family yet", str(caught.exception))
+
+	def test_with_the_pims_switch_off_nothing_is_taken_in(self):
+		self.switch(0)
+		self.bits_product()
+		with self.assertRaises(frappe.ValidationError) as caught:
+			take_in_as_new([f"{self.store}-2"])
+		self.assertIn("does not make ERPNext Items", str(caught.exception))
+
+	def test_undo_removes_what_the_batch_made(self):
+		self.bits_product()
+		before = {doctype: frappe.db.count(doctype) for doctype in (MODEL, "PIM SKU", "Item", MAPPING)}
+		batch = take_in_as_new([f"{self.store}-2"])
+		self.assertEqual(frappe.db.count("PIM SKU"), before["PIM SKU"] + 2)
+		self.assertEqual(undo_batch(batch), "Undone")
+		self.assertEqual(before, {doctype: frappe.db.count(doctype) for doctype in before})
+		self.assertEqual(
+			(self.value(2, "intake_state"), self.value(21, "intake_state")), ("Waiting", "Waiting")
+		)
+		self.assertEqual(frappe.db.get_value(BATCH, batch, "status"), "Undone")
+
+	def test_an_editor_may_not_take_in(self):
+		self.bits_product()
+		editor = make_user("takein.editor@example.com", "PIM Editor")
+		frappe.set_user(editor.name)
+		self.addCleanup(frappe.set_user, "Administrator")
+		with self.assertRaises(frappe.PermissionError):
+			take_in_as_new([f"{self.store}-2"])

@@ -1,0 +1,94 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-11-19 00:00:00",
+ "description": "One store product in an intake batch, and what it was before.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "store_product",
+  "pim_record",
+  "mapping",
+  "before_match_status",
+  "before_matched_doctype",
+  "before_matched_record",
+  "before_matched_by",
+  "before_intake_state",
+  "created"
+ ],
+ "fields": [
+  {
+   "fieldname": "store_product",
+   "fieldtype": "Link",
+   "label": "Store Product",
+   "read_only": 1,
+   "options": "Bridge Store Product",
+   "in_list_view": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "pim_record",
+   "fieldtype": "Link",
+   "label": "PIM Product",
+   "read_only": 1,
+   "options": "PIM Product Model",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "mapping",
+   "fieldtype": "Link",
+   "label": "Store Number Kept As",
+   "read_only": 1,
+   "options": "PIM External Entity Mapping"
+  },
+  {
+   "fieldname": "before_match_status",
+   "fieldtype": "Data",
+   "label": "Match Before",
+   "read_only": 1
+  },
+  {
+   "fieldname": "before_matched_doctype",
+   "fieldtype": "Data",
+   "label": "PIM Record Type Before",
+   "read_only": 1
+  },
+  {
+   "fieldname": "before_matched_record",
+   "fieldtype": "Data",
+   "label": "PIM Record Before",
+   "read_only": 1
+  },
+  {
+   "fieldname": "before_matched_by",
+   "fieldtype": "Data",
+   "label": "Matched By Before",
+   "read_only": 1
+  },
+  {
+   "fieldname": "before_intake_state",
+   "fieldtype": "Data",
+   "label": "Intake Before",
+   "read_only": 1
+  },
+  {
+   "fieldname": "created",
+   "fieldtype": "Small Text",
+   "label": "Made by This Batch",
+   "read_only": 1,
+   "description": "For Take In As New: the PIM product, its items and their ERPNext Items, and the store numbers kept."
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-11-19 05:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Commerce Bridge",
+ "name": "Bridge Intake Batch Item",
+ "owner": "Administrator",
+ "permissions": [],
+ "states": [],
+ "track_changes": 0,
+ "istable": 1,
+ "editable_grid": 0
+}

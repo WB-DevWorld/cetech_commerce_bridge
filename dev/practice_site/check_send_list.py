@@ -1,4 +1,4 @@
-"""Checks of the send list after `bench migrate`, from store app 0.2.0 on.
+"""Checks of the send list after `bench migrate`, from store app 0.2.0 on; of the incoming list from 0.4.0.
 
     ../env/bin/python check_send_list.py <site>         the checks. Reads only
     ../env/bin/python check_send_list.py <site> try     also, on a throwaway copy only: put one
@@ -93,10 +93,96 @@ check(
 	dict(job) if job else "missing",
 )
 
+# From 0.3.0: the overview the app's tile opens, its counts and its menu.
+if frappe.db.exists("Workspace", "Store App Overview"):
+	import cetech_commerce_bridge.hooks as hooks
+
+	cards = frappe.get_all("Number Card", filters={"module": "Commerce Bridge"}, pluck="name")
+	check(
+		"the store app's tile opens the overview",
+		hooks.app_home == "/desk/store-app-overview",
+		hooks.app_home,
+	)
+	incoming = bool(frappe.db.exists("DocType", "Bridge Incoming Message"))
+	importing = bool(frappe.db.exists("DocType", "Bridge Store Product"))
+	expected_cards = 9 if importing else 8 if incoming else 6
+	check(f"the overview's {expected_cards} counts are there", len(cards) == expected_cards, sorted(cards))
+	broken = []
+	for card in cards:
+		doc = frappe.get_doc("Number Card", card)
+		try:
+			from frappe.desk.doctype.number_card.number_card import get_result
+
+			get_result(doc, doc.filters_json)
+		except Exception as exc:
+			broken.append(f"{card}: {type(exc).__name__}")
+	check("every count can be counted", not broken, broken or "")
+	labels = frappe.get_all(
+		"Sidebar Item", filters={"parent": "Commerce Bridge", "type": "Link"}, pluck="label", order_by="idx"
+	)
+	receiving = ["Incoming Messages", "Handling Attempts"] if incoming else []
+	connections = ["Store Connections"] if frappe.db.exists("DocType", "Bridge Store Connection") else []
+	bringing_in = ["Store Products", "Import Runs"] if importing else []
+	if frappe.db.exists("DocType", "Bridge Map Line"):
+		bringing_in += ["The Map", "Intake Batches"]
+	expected = ["Overview", *connections, "Outgoing Changes", "Send Attempts", *receiving, *bringing_in]
+	check("the menu names things in words", labels == [*expected, "Store Profiles", "Captured Plans"], labels)
+else:
+	print("note: no overview on this site; it comes with store app 0.3.0")
+
 by_status = dict(frappe.db.sql(f"select status, count(*) from `tab{CHANGE}` group by status"))
 print(f"note: changes on the list: {by_status or 'none'}; attempts recorded: {frappe.db.count(ATTEMPT)}")
 unexplained = frappe.db.count(CHANGE, {"status": "Waiting", "held_for": ("in", ("", None))})
 check("every waiting change says why it waits", unexplained == 0, unexplained)
+
+# From 0.4.0: the incoming list, its door, and nothing that checks or acts on a message yet.
+if frappe.db.exists("DocType", "Bridge Incoming Message"):
+	from cetech_commerce_bridge.receiving import HANDLING, MESSAGE
+	from cetech_commerce_bridge.receiving.handlers import registered_handlers
+	from cetech_commerce_bridge.receiving.receivers import registered_receivers
+
+	for doctype in (MESSAGE, HANDLING):
+		meta = frappe.get_meta(doctype)
+		readers = {row.role for row in meta.permissions if row.read}
+		writers = {row.role for row in meta.permissions if row.create or row.write or row.delete}
+		check(f"{doctype}: belongs to the store app", meta.module == "Commerce Bridge", meta.module)
+		check(
+			f"{doctype}: only a PIM Manager or System Manager may read",
+			readers == set(MANAGER_ROLES),
+			readers,
+		)
+		check(f"{doctype}: nobody may create, change or delete one by hand", not writers, writers or "")
+	absent = [
+		spec[2]
+		for spec in BRIDGE_INDEXES
+		if spec[0] in (MESSAGE, HANDLING)
+		and not one(
+			"select count(*) from information_schema.statistics "
+			"where table_schema = database() and table_name = %s and index_name = %s",
+			(f"tab{spec[0]}", spec[2]),
+		)
+	]
+	check("the incoming list's three indexes are there", not absent, absent or "")
+	check(
+		"nothing checks or acts on a store's message: the door turns everything away",
+		registered_receivers() == {} and registered_handlers() == {},
+		{**registered_receivers(), **registered_handlers()} or "",
+	)
+	round_job = frappe.db.get_value(
+		"Scheduled Job Type",
+		{"method": "cetech_commerce_bridge.receiving.worker.process_due"},
+		["frequency", "stopped"],
+		as_dict=True,
+	)
+	check(
+		"the round that works the incoming list is scheduled",
+		bool(round_job) and not round_job.stopped,
+		dict(round_job) if round_job else "missing",
+	)
+	by_status = dict(frappe.db.sql(f"select status, count(*) from `tab{MESSAGE}` group by status"))
+	print(f"note: messages on the incoming list: {by_status or 'none'}")
+else:
+	print("note: no incoming list on this site; it comes with store app 0.4.0")
 
 if TRY:
 	from cetech_commerce_bridge.sending.outbox import enqueue_change

@@ -30,6 +30,14 @@ BRIDGE_INDEXES = (
 		"bridge_change_scope",
 	),
 	("Bridge Send Attempt", ("outgoing_change", "attempt_number"), "bridge_attempt_of_change"),
+	# The incoming list: what is due, and the messages about one thing at one store in order.
+	("Bridge Incoming Message", ("status", "next_attempt_after"), "bridge_message_due"),
+	(
+		"Bridge Incoming Message",
+		("external_instance", "business_key", "occurred_on"),
+		"bridge_message_scope",
+	),
+	("Bridge Handling Attempt", ("incoming_message", "attempt_number"), "bridge_handling_of_message"),
 )
 
 
