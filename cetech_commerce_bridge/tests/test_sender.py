@@ -1,0 +1,499 @@
+# Copyright (c) 2026, CETECH Ghana
+# License: MIT. See license.txt
+
+"""The WooCommerce sender, and Send to the store on a store plan.
+
+No store is reached: a stand-in answers as WooCommerce does, and remembers what it was sent.
+"""
+
+import json
+import re
+from unittest.mock import patch
+
+import frappe
+import requests
+from cetech_pim.tests.base import PIMTestCase
+from cetech_pim.tests.factories import (
+	make_attribute,
+	make_family,
+	make_group,
+	make_instance,
+	make_mapping,
+	make_model,
+	make_system,
+	make_user,
+)
+
+from cetech_commerce_bridge.sending import (
+	CHANGE,
+	HELD_NO_CONNECTION,
+	HELD_SENDING_NOT_ALLOWED,
+	HELD_STORE_NOT_LIVE,
+	HELD_WAITS_FOR,
+	NEEDS_ATTENTION,
+	NOT_CONFIRMED,
+	SENT,
+	WILL_RETRY,
+)
+from cetech_commerce_bridge.sending.outbox import enqueue_change, held_reason
+from cetech_commerce_bridge.sending.store_ids import reference_of
+from cetech_commerce_bridge.sending.worker import process_change
+from cetech_commerce_bridge.tests import test_woocommerce
+from cetech_commerce_bridge.woocommerce.client import SendingNotAllowed, StoreWriter
+from cetech_commerce_bridge.woocommerce.publishing import send_to_store
+from cetech_commerce_bridge.woocommerce.sender import PRODUCT, VARIATION
+
+CONNECTION = "Bridge Store Connection"
+MODEL = "PIM Product Model"
+SKU = "PIM SKU"
+KEY = "ck_" + "3" * 40
+SECRET = "cs_" + "4" * 40
+GET = "cetech_commerce_bridge.woocommerce.client.requests.get"
+WRITE = "cetech_commerce_bridge.woocommerce.client.requests.request"
+SENDERS = "cetech_commerce_bridge.sending.senders.registered_senders"
+REAL_SENDER = "cetech_commerce_bridge.woocommerce.sender.Sender"
+
+
+class Answer:
+	def __init__(self, status=200, body=None):
+		self.status_code = status
+		self._body = body if body is not None else {}
+		self.headers = {}
+
+	def json(self):
+		return self._body
+
+
+class StandInStore:
+	"""Answers as a WooCommerce store would, from what it holds. Deletes nothing, ever."""
+
+	def __init__(self):
+		self.products = {}
+		self.next_id = 500
+		self.writes = []
+		self.reads = []
+		self.write_trouble = None
+
+	def add(self, **product):
+		product.setdefault("id", self._number())
+		product.setdefault("status", "publish")
+		product.setdefault("catalog_visibility", "visible")
+		self.products[product["id"]] = product
+		return product["id"]
+
+	def _number(self):
+		self.next_id += 1
+		return self.next_id
+
+	def get(self, url, params=None, **kwargs):
+		path = url.split("/wp-json/wc/v3/", 1)[1]
+		self.reads.append((path, dict(params or {})))
+		one = re.fullmatch(r"products(?:/\d+/variations)?/(\d+)", path)
+		if one:
+			found = self.products.get(int(one.group(1)))
+			return (
+				Answer(200, found) if found else Answer(404, {"code": "woocommerce_rest_product_invalid_id"})
+			)
+		if path == "products":
+			rows = list(self.products.values())
+			for field in ("sku", "slug"):
+				if (params or {}).get(field):
+					rows = [row for row in rows if row.get(field) == params[field]]
+			return Answer(200, rows)
+		return Answer(404, {"code": "rest_no_route"})
+
+	def request(self, method, url, json=None, **kwargs):
+		path = url.split("/wp-json/wc/v3/", 1)[1]
+		self.writes.append((method, path, json))
+		if self.write_trouble:
+			trouble = self.write_trouble
+			if isinstance(trouble, Exception):
+				raise trouble
+			return Answer(trouble, {"code": "trouble"})
+		if method == "POST" and re.fullmatch(r"products(/\d+/variations)?", path):
+			body = dict(json, id=self._number())
+			self.products[body["id"]] = body
+			return Answer(201, body)
+		one = re.fullmatch(r"products(?:/\d+/variations)?/(\d+)", path)
+		if method == "PUT" and one:
+			number = int(one.group(1))
+			if number not in self.products:
+				return Answer(404, {"code": "woocommerce_rest_product_invalid_id"})
+			self.products[number].update(json)
+			return Answer(200, self.products[number])
+		return Answer(404, {"code": "rest_no_route"})
+
+
+class SenderCase(PIMTestCase):
+	def setUp(self):
+		super().setUp()
+		code = "woocommerce"
+		system = frappe.db.get_value("PIM External System", {"system_code": code}, "name")
+		self.system = system or make_system(code, "WooCommerce").name
+		self.store = make_instance(
+			"sender_store",
+			"Sender Store",
+			self.system,
+			outbound_mode="Live",
+			base_url="https://shop.example.com/",
+		)
+		self.shop = StandInStore()
+		for target, stand_in in ((GET, self.shop.get), (WRITE, self.shop.request)):
+			patcher = patch(target, side_effect=stand_in)
+			patcher.start()
+			self.addCleanup(patcher.stop)
+
+	def connect(self, access="Read and Write", allowed=1):
+		doc = frappe.get_doc(
+			{
+				"doctype": CONNECTION,
+				"external_instance": self.store.name,
+				"consumer_key": KEY,
+				"consumer_secret": SECRET,
+				"key_access": access,
+				"sending_allowed": allowed,
+			}
+		).insert(ignore_permissions=True)
+		return doc.name
+
+	def model(self, name="Sender Hammer"):
+		if not getattr(self, "_family", None):
+			group = make_group("sender_group", "Sender")
+			size = make_attribute("sender_size", "Size", group.name, "Text")
+			self._family = make_family("sender_tools", "Sender Tools", [{"attribute": size.name}]).name
+		self._models = getattr(self, "_models", 0) + 1
+		return make_model(f"sender_model_{self._models}", name, self._family, no_manufacturer_model=1)
+
+	def product_change(self, model, document=None, **kwargs):
+		document = document or {
+			"name": "Sender Hammer",
+			"sku": "CT-900001",
+			"slug": "sender-hammer",
+			"type": "simple",
+			"status": "draft",
+			"catalog_visibility": "hidden",
+			"description": "Long",
+			"images": [],
+			"categories": [{"id": 15}],
+		}
+		return enqueue_change(
+			external_instance=self.store.name,
+			operation=kwargs.pop("operation", PRODUCT),
+			business_key=kwargs.pop("business_key", f"product:{MODEL}:{model}"),
+			payload={"document": document, **kwargs.pop("extra", {})},
+			title=document.get("name"),
+			subject_doctype=kwargs.pop("subject_doctype", MODEL),
+			subject_name=model,
+			store_entity_type=kwargs.pop("entity_type", "product"),
+		)["name"]
+
+	def attempt(self, name):
+		return frappe.get_all(
+			"Bridge Send Attempt",
+			filters={"outgoing_change": name},
+			fields=["outcome", "error_code", "error_message", "external_reference"],
+			order_by="attempt_number desc",
+			limit=1,
+		)[0]
+
+
+class TestWhenAStoreMayBeSentTo(SenderCase):
+	def test_without_a_connection_the_change_waits_and_says_why(self):
+		model = self.model()
+		name = self.product_change(model.name)
+		self.assertEqual(frappe.db.get_value(CHANGE, name, "held_for"), HELD_NO_CONNECTION)
+		self.assertEqual(process_change(name, commit=False), "held")
+		self.assertEqual(self.shop.writes, [])
+
+	def test_a_read_only_key_or_an_unticked_switch_holds_every_change(self):
+		connection = self.connect(access="Read Only", allowed=0)
+		name = self.product_change(self.model().name)
+		self.assertEqual(held_reason(name), HELD_SENDING_NOT_ALLOWED)
+		frappe.db.set_value(CONNECTION, connection, "key_access", "Read and Write")
+		self.assertEqual(held_reason(name), HELD_SENDING_NOT_ALLOWED)
+		self.assertEqual(process_change(name, commit=False), "held")
+		self.assertEqual(self.shop.writes, [])
+
+	def test_a_store_that_is_not_live_holds_even_with_sending_allowed(self):
+		self.connect()
+		frappe.db.set_value("PIM External Instance", self.store.name, "outbound_mode", "Dry Run")
+		name = self.product_change(self.model().name)
+		self.assertEqual(held_reason(name), HELD_STORE_NOT_LIVE)
+		self.assertEqual(process_change(name, commit=False), "held")
+		self.assertEqual(self.shop.writes, [])
+
+	def test_sending_cannot_be_allowed_with_a_read_only_key(self):
+		with self.assertRaises(frappe.ValidationError):
+			self.connect(access="Read Only", allowed=1)
+
+	def test_the_writing_client_refuses_a_store_that_does_not_allow_it(self):
+		connection = self.connect(access="Read and Write", allowed=0)
+		with self.assertRaises(SendingNotAllowed):
+			StoreWriter(connection)
+		self.assertEqual(self.shop.writes, [])
+
+
+class TestCreating(SenderCase):
+	def setUp(self):
+		super().setUp()
+		self.connect()
+
+	def test_a_new_product_is_created_as_a_hidden_draft_read_back_and_its_number_kept(self):
+		model = self.model()
+		name = self.product_change(model.name)
+		self.assertEqual(process_change(name, commit=False), "sent")
+		self.assertEqual(len(self.shop.writes), 1)
+		method, path, body = self.shop.writes[0]
+		self.assertEqual((method, path), ("POST", "products"))
+		self.assertEqual((body["status"], body["catalog_visibility"]), ("draft", "hidden"))
+		for absent in ("regular_price", "price", "stock_quantity", "manage_stock"):
+			self.assertNotIn(absent, body)
+		number = frappe.db.get_value(CHANGE, name, "external_reference")
+		self.assertEqual(frappe.db.get_value(CHANGE, name, "status"), SENT)
+		self.assertEqual(reference_of(self.store.name, MODEL, model.name, "product"), number)
+		attempt = self.attempt(name)
+		self.assertIn(f"Created at the store as number {number} (draft, hidden)", attempt.error_message)
+		self.assertIn("Read back: as sent", attempt.error_message)
+		self.assertIn((f"products/{number}", {}), self.shop.reads)
+
+	def test_a_product_the_store_already_has_is_not_made_twice(self):
+		self.shop.add(name="Hammer at the store", sku="CT-900001")
+		name = self.product_change(self.model().name)
+		self.assertEqual(process_change(name, commit=False), "refused")
+		self.assertEqual(self.shop.writes, [])
+		self.assertEqual(frappe.db.get_value(CHANGE, name, "status"), NEEDS_ATTENTION)
+		self.assertEqual(frappe.db.get_value(CHANGE, name, "last_error_code"), "already_at_store")
+		self.assertIn("Match it to this PIM product", frappe.db.get_value(CHANGE, name, "last_error"))
+
+	def test_without_a_sku_the_web_address_is_looked_up_first(self):
+		self.shop.add(name="Main product", slug="sender-hammer")
+		document = {"name": "Sender Hammer", "slug": "sender-hammer", "type": "variable"}
+		name = self.product_change(self.model().name, document=document)
+		self.assertEqual(process_change(name, commit=False), "refused")
+		self.assertEqual(self.shop.writes, [])
+		self.assertIn("web address sender-hammer", frappe.db.get_value(CHANGE, name, "last_error"))
+
+	def test_a_store_that_says_something_else_than_was_sent_is_reported(self):
+		original = self.shop.request
+
+		def renamed(method, url, json=None, **kwargs):
+			answer = original(method, url, json=json, **kwargs)
+			self.shop.products[answer._body["id"]]["name"] = "Hammer (renamed)"
+			return answer
+
+		self.shop.request = renamed
+		patcher = patch(WRITE, side_effect=renamed)
+		patcher.start()
+		self.addCleanup(patcher.stop)
+		name = self.product_change(self.model().name)
+		self.assertEqual(process_change(name, commit=False), "sent")
+		self.assertIn(
+			"name: sent Sender Hammer, the store shows Hammer (renamed)", self.attempt(name).error_message
+		)
+
+
+class TestChanging(SenderCase):
+	def setUp(self):
+		super().setUp()
+		self.connect()
+		self.model_doc = self.model()
+		self.number = self.shop.add(name="Old name", sku="CT-900001", images=[{"id": 7}])
+		make_mapping(self.store.name, MODEL, self.model_doc.name, str(self.number), entity_type="product")
+
+	def test_a_product_the_store_has_is_changed_but_its_status_and_pictures_are_left(self):
+		name = self.product_change(self.model_doc.name)
+		self.assertEqual(process_change(name, commit=False), "sent")
+		self.assertEqual(len(self.shop.writes), 1)
+		method, path, body = self.shop.writes[0]
+		self.assertEqual((method, path), ("PUT", f"products/{self.number}"))
+		self.assertNotIn("status", body)
+		self.assertNotIn("catalog_visibility", body)
+		self.assertNotIn("images", body)
+		product = self.shop.products[self.number]
+		self.assertEqual((product["name"], product["status"]), ("Sender Hammer", "publish"))
+		self.assertEqual(product["images"], [{"id": 7}])
+		self.assertEqual(frappe.db.get_value(CHANGE, name, "external_reference"), str(self.number))
+		self.assertIn("Changed at the store", self.attempt(name).error_message)
+
+	def test_a_product_gone_from_the_store_stops_for_a_person(self):
+		del self.shop.products[self.number]
+		name = self.product_change(self.model_doc.name)
+		self.assertEqual(process_change(name, commit=False), "refused")
+		self.assertEqual(frappe.db.get_value(CHANGE, name, "last_error_code"), "not_at_store")
+
+
+class TestWhenTheLineOrTheStoreFails(SenderCase):
+	def setUp(self):
+		super().setUp()
+		self.connect()
+
+	def outcome(self, trouble):
+		self.shop.write_trouble = trouble
+		name = self.product_change(self.model().name)
+		process_change(name, commit=False)
+		return frappe.db.get_value(CHANGE, name, ["status", "last_error_code"], as_dict=True)
+
+	def test_no_answer_after_sending_is_never_sent_again_on_a_guess(self):
+		self.assertEqual(self.outcome(requests.ReadTimeout("slow")).status, NOT_CONFIRMED)
+
+	def test_a_store_that_could_not_be_reached_is_tried_again(self):
+		row = self.outcome(requests.ConnectTimeout("no line"))
+		self.assertEqual((row.status, row.last_error_code), (WILL_RETRY, "unreachable"))
+
+	def test_a_busy_store_is_tried_again(self):
+		self.assertEqual(self.outcome(503).status, WILL_RETRY)
+
+	def test_a_store_that_broke_while_handling_it_needs_a_person_to_look(self):
+		self.assertEqual(self.outcome(500).status, NOT_CONFIRMED)
+
+	def test_a_key_the_store_does_not_accept_stops_for_a_person(self):
+		row = self.outcome(401)
+		self.assertEqual((row.status, row.last_error_code), (NEEDS_ATTENTION, "http_401"))
+
+
+class TestVariations(SenderCase):
+	def setUp(self):
+		super().setUp()
+		self.connect()
+
+	def test_a_variation_waits_for_its_main_product_then_goes_under_it(self):
+		model = self.model()
+		sku_name = self._sku(model)
+		document = {"sku": "CT-900002", "description": "Red", "status": "draft", "attributes": []}
+		name = self.product_change(
+			sku_name,
+			document=document,
+			operation=VARIATION,
+			business_key=f"variation:{SKU}:{sku_name}",
+			subject_doctype=SKU,
+			entity_type="variation",
+			extra={"waits_for": {"doctype": MODEL, "name": model.name, "entity_type": "product"}},
+		)
+		self.assertEqual(held_reason(name), HELD_WAITS_FOR)
+		self.assertEqual(process_change(name, commit=False), "held")
+		self.assertEqual(self.shop.writes, [])
+		parent = self.shop.add(name="Main", type="variable")
+		make_mapping(self.store.name, MODEL, model.name, str(parent), entity_type="product")
+		self.assertIsNone(held_reason(name))
+		self.assertEqual(process_change(name, commit=False), "sent")
+		method, path, _body = self.shop.writes[0]
+		self.assertEqual((method, path), ("POST", f"products/{parent}/variations"))
+		number = frappe.db.get_value(CHANGE, name, "external_reference")
+		self.assertEqual(reference_of(self.store.name, SKU, sku_name, "variation"), number)
+
+	def _sku(self, model):
+		from cetech_pim.tests.factories import make_item, make_sku
+
+		item = make_item("SENDER-RED", item_name="Sender Red")
+		return make_sku(model.name, item.name, variant_label="Red").name
+
+
+class TestSendToTheStore(PIMTestCase):
+	"""The button on a store plan: what goes on the list, and what does not."""
+
+	# The plan tests' helpers, without their tests: an approved product with a store plan.
+	_catalogue = test_woocommerce.TestWooCommerceProvider._catalogue
+	_approved = test_woocommerce.TestWooCommerceProvider._approved
+	_approve = test_woocommerce.TestWooCommerceProvider._approve
+	_act = test_woocommerce.TestWooCommerceProvider._act
+	_profile = test_woocommerce.TestWooCommerceProvider._profile
+
+	def ready(self, code):
+		built = self._approved(code, title=f"{code.upper()} Pump")
+		profile = self._profile(built, "Simple", [built["listing"].name])
+		category = frappe.db.get_value("PIM Category", {"category_code": f"{code}_pumps"}, "name")
+		make_mapping(
+			built["instance"].name, "PIM Category", category, "15", entity_type="category", locale="en-GH"
+		)
+		for role, number in (("primary_image", "88"), ("alternate_image", "89")):
+			asset = frappe.db.get_value(
+				"PIM Product Media", {"product_model": built["model"].name, "media_role": role}, "media_asset"
+			)
+			make_mapping(
+				built["instance"].name, "PIM Media Asset", asset, number, entity_type="media", locale="en-GH"
+			)
+		return built, profile
+
+	def test_a_ready_product_goes_on_the_list_once_and_waits_for_the_store(self):
+		built, profile = self.ready("sendpump")
+		frappe.set_user(built["manager"].name)
+		self.addCleanup(frappe.set_user, "Administrator")
+		first = send_to_store(profile.name)
+		self.assertEqual((first["listed"], first["already"]), (1, 0))
+		change = frappe.get_doc(CHANGE, first["changes"][0])
+		self.assertEqual(change.operation, PRODUCT)
+		self.assertEqual((change.subject_doctype, change.subject_name), (MODEL, built["model"].name))
+		self.assertEqual(change.store_entity_type, "product")
+		document = json.loads(change.payload)["document"]
+		self.assertEqual((document["status"], document["catalog_visibility"]), ("draft", "hidden"))
+		self.assertEqual(document["categories"], [{"id": 15}])
+		self.assertTrue(change.held_for, "a store with no WooCommerce sender or connection holds it")
+		again = send_to_store(profile.name)
+		self.assertEqual((again["listed"], again["already"]), (0, 1))
+
+	def test_a_product_matched_to_its_listing_keeps_its_number_there(self):
+		built, profile = self.ready("sendlisted")
+		make_mapping(
+			built["instance"].name, "PIM Listing", built["listing"].name, "77", entity_type="product"
+		)
+		change = frappe.get_doc(CHANGE, send_to_store(profile.name)["changes"][0])
+		self.assertEqual(
+			(change.subject_doctype, change.subject_name), ("PIM Listing", built["listing"].name)
+		)
+
+	def test_a_product_not_ready_is_refused_with_the_reasons(self):
+		built = self._approved("sendblocked", title="Blocked Pump")
+		profile = self._profile(built, "Simple", [built["listing"].name])
+		with self.assertRaises(frappe.ValidationError) as caught:
+			send_to_store(profile.name)
+		self.assertIn("cannot be sent yet", str(caught.exception))
+		self.assertEqual(frappe.db.count(CHANGE, {"external_instance": built["instance"].name}), 0)
+
+	def test_only_a_manager_may_send(self):
+		built, profile = self.ready("sendeditor")
+		frappe.set_user(built["editor"].name)
+		self.addCleanup(frappe.set_user, "Administrator")
+		with self.assertRaises(frappe.PermissionError):
+			send_to_store(profile.name)
+
+	def test_end_to_end_with_the_real_sender_against_a_stand_in_store(self):
+		built, profile = self.ready("sendlive")
+		instance = built["instance"].name
+		frappe.db.set_value(
+			"PIM External Instance",
+			instance,
+			{"outbound_mode": "Live", "base_url": "https://shop.example.com/"},
+		)
+		frappe.get_doc(
+			{
+				"doctype": CONNECTION,
+				"external_instance": instance,
+				"consumer_key": KEY,
+				"consumer_secret": SECRET,
+				"key_access": "Read and Write",
+				"sending_allowed": 1,
+			}
+		).insert(ignore_permissions=True)
+		shop = StandInStore()
+		code = frappe.db.get_value(
+			"PIM External System",
+			frappe.db.get_value("PIM External Instance", instance, "external_system"),
+			"system_code",
+		)
+		for target, stand_in in ((GET, shop.get), (WRITE, shop.request), (SENDERS, None)):
+			patcher = (
+				patch(SENDERS, return_value={code: REAL_SENDER})
+				if target == SENDERS
+				else patch(target, side_effect=stand_in)
+			)
+			patcher.start()
+			self.addCleanup(patcher.stop)
+		name = send_to_store(profile.name)["changes"][0]
+		self.assertEqual(process_change(name, commit=False), "sent")
+		((method, path, body),) = shop.writes
+		self.assertEqual(
+			(method, path, body["status"], body["name"]), ("POST", "products", "draft", "SENDLIVE Pump")
+		)
+		self.assertEqual(body["images"][0]["id"], 88)
+		number = frappe.db.get_value(CHANGE, name, "external_reference")
+		self.assertEqual(reference_of(instance, MODEL, built["model"].name, "product"), number)

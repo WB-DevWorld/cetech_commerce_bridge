@@ -222,11 +222,13 @@ class TestListingAChange(SendListCase):
 
 
 class TestWhatHoldsAChange(SendListCase):
-	def test_no_sender_is_installed_in_this_version(self):
-		"""The real registry, not a stand-in: nothing can be sent to any store yet (D13)."""
-		self.assertEqual(registered_senders(), {})
-		self.assertIsNone(get_sender("woocommerce"))
-		self.assertEqual(frappe.get_hooks("commerce_bridge_senders") or {}, {})
+	def test_only_the_woocommerce_sender_is_installed(self):
+		"""The real registry, not a stand-in: one sender, for WooCommerce stores (0.6.0)."""
+		self.assertEqual(
+			registered_senders(), {"woocommerce": "cetech_commerce_bridge.woocommerce.sender.Sender"}
+		)
+		self.assertIsNotNone(get_sender("woocommerce"))
+		self.assertIsNone(get_sender(SYSTEM_CODE))
 
 	def test_with_no_sender_the_change_waits_and_says_why(self):
 		name = self.list_change()

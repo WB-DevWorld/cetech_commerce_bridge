@@ -26,6 +26,7 @@ from cetech_commerce_bridge.sending import (
 	HELD_NO_SENDER,
 	HELD_STORE_NOT_LIVE,
 	HELD_STORE_OFF,
+	HELD_WAITS_FOR,
 	MANAGER_ROLES,
 	NEEDS_ATTENTION,
 	NOT_CONFIRMED,
@@ -182,7 +183,23 @@ def held_reason(name):
 		return held
 	if _earlier_unfinished(name, change):
 		return HELD_EARLIER_CHANGE
+	waits = waits_for(name)
+	if waits and not store_ids.reference_of(change.external_instance, **waits):
+		return HELD_WAITS_FOR
 	return None
+
+
+def waits_for(name):
+	"""The record whose store reference this change needs first, or None.
+
+	A change names it in its payload as ``waits_for``: ``{"doctype", "name", "entity_type"}``.
+	A variation, for one, needs its main product to be at the store.
+	"""
+	payload = frappe.parse_json(frappe.db.get_value(CHANGE, name, "payload") or "{}") or {}
+	waits = payload.get("waits_for") if isinstance(payload, dict) else None
+	if not isinstance(waits, dict) or not waits.get("doctype") or not waits.get("name"):
+		return None
+	return {"doctype": waits["doctype"], "name": waits["name"], "entity_type": waits.get("entity_type")}
 
 
 def store_held_reason(external_instance):
@@ -196,9 +213,10 @@ def store_held_reason(external_instance):
 		return HELD_STORE_OFF
 	if instance.outbound_mode != "Live":
 		return HELD_STORE_NOT_LIVE
-	if system_code_of(external_instance) not in senders.registered_senders():
+	code = system_code_of(external_instance)
+	if code not in senders.registered_senders():
 		return HELD_NO_SENDER
-	return None
+	return senders.sender_held_reason(code, external_instance)
 
 
 def system_code_of(external_instance):

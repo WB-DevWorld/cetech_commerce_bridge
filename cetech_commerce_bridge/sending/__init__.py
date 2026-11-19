@@ -39,6 +39,10 @@ HELD_NO_SENDER = "No Sender Installed"
 HELD_STORE_OFF = "Store Switched Off"
 HELD_STORE_NOT_LIVE = "Store Not Live"
 HELD_EARLIER_CHANGE = "An Earlier Change Is Not Finished"
+HELD_WAITS_FOR = "Its Main Record Is Not at the Store Yet"
+# Said by a store's sender (its store_held_reason), in these words.
+HELD_NO_CONNECTION = "No Connection to This Store"
+HELD_SENDING_NOT_ALLOWED = "Sending Not Allowed for This Store"
 
 OUTCOME_SENT = "Sent"
 OUTCOME_FAILED = "Failed"

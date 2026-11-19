@@ -1,11 +1,12 @@
 # Copyright (c) 2026, CETECH Ghana
 # License: MIT. See license.txt
 
-"""The one place where the store app talks to a WooCommerce store. It only reads.
+"""The one place where the store app talks to a WooCommerce store.
 
-Every request goes through `ReadOnlyClient.get`. There is no way here to create, change or
-delete anything at a store: the guard in `tests/test_bridge_app.py` fails if one appears.
-Writing comes with the first sender, on the owner's word.
+Reading goes through `ReadOnlyClient.get`. Creating and changing go through `StoreWriter`, and
+only for a store whose connection has a key made for Read and Write and has "Sending to This
+Store Is Allowed" ticked by a System Manager. Nothing here can delete anything at a store: the
+guard in `tests/test_bridge_app.py` fails if a way appears.
 
 The key is read from the store's `Bridge Store Connection`, from Frappe's encrypted password
 store, at the moment of the request. It is never written to a log, an error or a record.
@@ -16,16 +17,28 @@ from dataclasses import dataclass
 import frappe
 import requests
 from frappe import _
+from frappe.utils import cint
 from frappe.utils.password import get_decrypted_password
 
 CONNECTION = "Bridge Store Connection"
 API_ROOT = "/wp-json/wc/v3/"
 TIMEOUT = (5, 60)  # seconds to connect, seconds to wait for an answer
 USER_AGENT = "CETECH-Store-App"
+READ_AND_WRITE = "Read and Write"
+# The only ways the store app changes a store: create (POST) and change (PUT). Never delete.
+WRITE_METHODS = ("POST", "PUT")
 
 
 class StoreUnreachable(Exception):
 	"""The store did not answer: the address is wrong, the server is down, or the line dropped."""
+
+
+class AnswerLost(Exception):
+	"""The request went out, and no answer came back. The store may have acted on it."""
+
+
+class SendingNotAllowed(Exception):
+	"""This store's connection does not allow sending: no Read and Write key, or not switched on."""
 
 
 class StoreRefused(Exception):
@@ -57,18 +70,13 @@ class ReadOnlyClient:
 
 	def get(self, path, params=None):
 		"""Read one page from the store. Raises StoreUnreachable or StoreRefused."""
-		path = str(path).lstrip("/")
-		if ".." in path or "://" in path:
-			raise ValueError("a path inside the store's API is expected")
-		key = get_decrypted_password(CONNECTION, self.connection, "consumer_key", raise_exception=False)
-		secret = get_decrypted_password(CONNECTION, self.connection, "consumer_secret", raise_exception=False)
-		if not key or not secret:
-			raise StoreRefused(0, "No key has been entered for this store.")
+		url = self._url(path)
+		auth = self._auth()
 		try:
 			response = requests.get(
-				self.base + API_ROOT + path,
+				url,
 				params=params or {},
-				auth=(key, secret),
+				auth=auth,
 				timeout=TIMEOUT,
 				headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
 				allow_redirects=False,
@@ -86,6 +94,86 @@ class ReadOnlyClient:
 			total=_number(response.headers.get("X-WP-Total")),
 			pages=_number(response.headers.get("X-WP-TotalPages")),
 		)
+
+	def _url(self, path):
+		path = str(path).lstrip("/")
+		if ".." in path or "://" in path:
+			raise ValueError("a path inside the store's API is expected")
+		return self.base + API_ROOT + path
+
+	def _auth(self):
+		key = get_decrypted_password(CONNECTION, self.connection, "consumer_key", raise_exception=False)
+		secret = get_decrypted_password(CONNECTION, self.connection, "consumer_secret", raise_exception=False)
+		if not key or not secret:
+			raise StoreRefused(0, "No key has been entered for this store.")
+		return (key, secret)
+
+
+class StoreWriter(ReadOnlyClient):
+	"""Creates and changes records at one store. Reads as well, as the reading client does.
+
+	Refuses to be made for a store whose connection does not allow sending. Raises
+	StoreUnreachable when the request certainly did not reach the store, AnswerLost when it may
+	have, and StoreRefused when the store answered no.
+	"""
+
+	def __init__(self, connection):
+		super().__init__(connection)
+		allowed = frappe.db.get_value(
+			CONNECTION, self.connection, ["key_access", "sending_allowed"], as_dict=True
+		)
+		if allowed.key_access != READ_AND_WRITE or not cint(allowed.sending_allowed):
+			raise SendingNotAllowed(
+				"Sending to this store is not allowed: its connection needs a key made for Read and Write, "
+				"and Sending to This Store Is Allowed ticked."
+			)
+
+	def create(self, path, body):
+		return self._write("POST", path, body)
+
+	def change(self, path, body):
+		return self._write("PUT", path, body)
+
+	def _write(self, method, path, body):
+		if method not in WRITE_METHODS:
+			raise ValueError("the store app only creates and changes at a store")
+		url = self._url(path)
+		auth = self._auth()
+		try:
+			response = requests.request(
+				method,
+				url,
+				json=body,
+				auth=auth,
+				timeout=TIMEOUT,
+				headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
+				allow_redirects=False,
+			)
+		except requests.RequestException as exc:
+			if _never_left(exc):
+				raise StoreUnreachable(type(exc).__name__) from None
+			raise AnswerLost(type(exc).__name__) from None
+		if response.status_code not in (200, 201):
+			raise StoreRefused(response.status_code, _store_says(response))
+		try:
+			data = response.json()
+		except ValueError:
+			raise AnswerLost("The store's answer was not readable.") from None
+		return Answer(data=data, total=None, pages=None)
+
+
+def _never_left(exc):
+	"""True when the request certainly did not reach the store: no connection was ever made."""
+	if isinstance(
+		exc, requests.ConnectTimeout | requests.exceptions.SSLError | requests.exceptions.InvalidURL
+	):
+		return True
+	if isinstance(exc, requests.ConnectionError):
+		text = repr(exc)
+		return any(
+			sign in text for sign in ("NewConnectionError", "NameResolutionError", "Connection refused")
+		)
+	return False
 
 
 def _store_says(response):

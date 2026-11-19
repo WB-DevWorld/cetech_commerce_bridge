@@ -11,6 +11,7 @@
   "store_address",
   "column_break_store",
   "key_access",
+  "sending_allowed",
   "key_section",
   "consumer_key",
   "column_break_key",
@@ -60,7 +61,14 @@
    "options": "Read Only\nRead and Write",
    "default": "Read Only",
    "reqd": 1,
-   "description": "As chosen when the key was made in the store. This version of the store app only reads, whatever the key allows."
+   "description": "As chosen when the key was made in the store. Reading needs either. Sending needs a key made for Read and Write."
+  },
+  {
+   "fieldname": "sending_allowed",
+   "fieldtype": "Check",
+   "default": "0",
+   "label": "Sending to This Store Is Allowed",
+   "description": "Only with a key made for Read and Write. Until this is ticked, nothing is sent to this store: changes for it wait on the send list. The store's External Instance has to be set to Live as well."
   },
   {
    "fieldname": "key_section",
@@ -165,7 +173,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-19 03:00:00.000000",
+ "modified": "2026-11-19 21:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Connection",

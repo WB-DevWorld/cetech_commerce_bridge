@@ -1,5 +1,6 @@
-// The store profile form: which records its boxes offer, and the button that captures a plan.
-// This script saves nothing by itself and sends nothing to a store.
+// The store profile form: which records its boxes offer, the button that captures a plan, and
+// the button that puts the product on the send list. This script saves nothing by itself and
+// sends nothing to a store: the send list does, when the store allows it.
 
 (function (root, factory) {
 	const api = factory();
@@ -14,6 +15,7 @@
 			},
 			refresh(frm) {
 				api.addCaptureButton(frm, root.frappe);
+				api.addSendButton(frm, root.frappe);
 			},
 		});
 	}
@@ -81,7 +83,64 @@
 		);
 	}
 
+	function mayManage(frappe) {
+		return (
+			frappe.session.user === "Administrator" ||
+			frappe.user.has_role("PIM Manager") ||
+			frappe.user.has_role("System Manager")
+		);
+	}
+
+	// Words for what Send to the store did, from the server's answer.
+	function sentWords(answer) {
+		const listed = (answer && answer.listed) || 0;
+		const already = (answer && answer.already) || 0;
+		if (!listed && already) {
+			return __("This product is already on the send list as it is now. Nothing new was added.");
+		}
+		return __(
+			"{0} change(s) put on the send list. They go to the store when it is Live and its connection allows sending; until then they wait, and the list says why.",
+			[listed]
+		);
+	}
+
+	function addSendButton(frm, frappe) {
+		if (!mayManage(frappe) || frm.is_new()) {
+			return;
+		}
+		frm.add_custom_button(
+			__("Send to the store"),
+			() => {
+				frappe.confirm(
+					__(
+						"Put this product on the send list for {0}? A product the store does not have is created there as a hidden draft. One it has is changed: its words, pictures and categories, never its price, stock or whether it shows.",
+						[frm.doc.external_instance]
+					),
+					() => {
+						frappe.call({
+							method: "cetech_commerce_bridge.woocommerce.publishing.send_to_store",
+							args: { profile_name: frm.doc.name },
+							freeze: true,
+							callback(response) {
+								if (response.message) {
+									frappe.msgprint({
+										title: __("On the send list"),
+										message: sentWords(response.message),
+										indicator: "blue",
+									});
+								}
+							},
+						});
+					}
+				);
+			},
+			__("Publication")
+		);
+	}
+
 	return {
+		sentWords: sentWords,
+		addSendButton: addSendButton,
 		listingFilters: listingFilters,
 		surfaceFilters: surfaceFilters,
 		setQueries: setQueries,

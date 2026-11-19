@@ -1,0 +1,301 @@
+# Copyright (c) 2026, CETECH Ghana
+# License: MIT. See license.txt
+
+"""The WooCommerce sender: hands one product or variation from the send list to a store.
+
+It is the send list's sender for stores of the kind ``woocommerce`` (`hooks.py`). Nothing goes
+unless all of these hold, and the send list says which one is missing:
+
+- the store's External Instance and its External System are enabled, and the instance is Live;
+- the store has a Bridge Store Connection with a key made for Read and Write;
+- a System Manager ticked Sending to This Store Is Allowed on that connection.
+
+What it does with a change:
+
+- **A record the store does not have yet** (the PIM holds no store number for it). It first
+  looks at the store for the same SKU, or the same slug when there is no SKU. If the store has
+  one, it creates nothing and stops for a person: the existing product is matched first, so
+  the PIM keeps its number. Otherwise it creates the record as a hidden draft, and reads it
+  back.
+- **A record the store has** (the PIM holds its number). It changes the copy, never the
+  status or the visibility: a product that is live at the store stays live, a draft stays a
+  draft. An empty list of pictures, categories or attributes is left out, so that it never
+  clears what the store has.
+- It never deletes anything, and never sends a price or a stock figure (the plan has none).
+
+It writes nothing to the database. The send list records what came of each attempt.
+"""
+
+import html
+
+import frappe
+
+from cetech_commerce_bridge.sending import (
+	HELD_NO_CONNECTION,
+	HELD_SENDING_NOT_ALLOWED,
+	OUTCOME_FAILED,
+	OUTCOME_NOT_CONFIRMED,
+	OUTCOME_REFUSED,
+	OUTCOME_SENT,
+)
+from cetech_commerce_bridge.sending.senders import SendResult
+from cetech_commerce_bridge.woocommerce.client import (
+	CONNECTION,
+	READ_AND_WRITE,
+	AnswerLost,
+	SendingNotAllowed,
+	StoreRefused,
+	StoreUnreachable,
+	StoreWriter,
+)
+
+PRODUCT = "catalogue.product.save"
+VARIATION = "catalogue.variation.save"
+OPERATIONS = (PRODUCT, VARIATION)
+
+# Set only when the store does not have the record yet. Never sent to change one it has.
+ON_CREATE_ONLY = ("status", "catalog_visibility")
+# Left out when empty, so that an empty list never clears what the store holds.
+NOT_WHEN_EMPTY = ("images", "categories", "attributes", "default_attributes")
+# A store that says it is busy or down for a moment: nothing was done, try later.
+BUSY = (429, 503)
+# A store that broke while it may have been acting on the request.
+UNSURE = (500, 502, 504)
+WAIT_FOR_MAIN_PRODUCT_SECONDS = 300
+
+
+class Sender:
+	@staticmethod
+	def store_held_reason(external_instance):
+		"""Why nothing may go to this store now, or None. Reads only."""
+		connection = _connection_of(external_instance)
+		if not connection:
+			return HELD_NO_CONNECTION
+		if connection.key_access != READ_AND_WRITE or not connection.sending_allowed:
+			return HELD_SENDING_NOT_ALLOWED
+		return None
+
+	def send(self, change):
+		operation = change.get("operation")
+		if operation not in OPERATIONS:
+			return SendResult(
+				OUTCOME_REFUSED,
+				error_code="unknown_operation",
+				message=f"The WooCommerce sender does not know the kind of change {operation}.",
+			)
+		store = change.get("store") or {}
+		connection = _connection_of(store.get("external_instance"))
+		if not connection:
+			return SendResult(OUTCOME_FAILED, error_code="no_connection", message=HELD_NO_CONNECTION)
+		try:
+			writer = StoreWriter(connection.name)
+		except SendingNotAllowed as exc:
+			return SendResult(OUTCOME_FAILED, error_code="sending_not_allowed", message=str(exc))
+		except StoreRefused as exc:
+			return SendResult(OUTCOME_REFUSED, error_code="store_address", message=str(exc))
+
+		document = dict((change.get("payload") or {}).get("document") or {})
+		if not document:
+			return SendResult(
+				OUTCOME_REFUSED, error_code="empty_change", message="The change holds nothing to send."
+			)
+		base = "products"
+		if operation == VARIATION:
+			parent = store.get("waits_for_reference")
+			if not parent:
+				return SendResult(
+					OUTCOME_FAILED,
+					error_code="main_product_missing",
+					message="Its main product is not at the store yet.",
+					retry_after_seconds=WAIT_FOR_MAIN_PRODUCT_SECONDS,
+				)
+			base = f"products/{_number(parent)}/variations"
+
+		known = store.get("known_reference")
+		try:
+			if known:
+				return _change(writer, base, _number(known), document)
+			return _create(writer, base, document, operation)
+		except ValueError as exc:
+			return SendResult(OUTCOME_REFUSED, error_code="bad_reference", message=str(exc))
+
+
+def _create(writer, base, document, operation):
+	"""Create the record as a hidden draft, unless the store already has it."""
+	try:
+		already = _already_at_store(writer, document, operation)
+	except StoreUnreachable as exc:
+		return SendResult(OUTCOME_FAILED, error_code="unreachable", message=_unreachable(exc))
+	except StoreRefused as exc:
+		return _refused(exc, sent=False)
+	if already:
+		return SendResult(OUTCOME_REFUSED, error_code="already_at_store", message=already)
+
+	document = {key: value for key, value in document.items() if value is not None}
+	if operation == PRODUCT:
+		document["status"] = "draft"
+		document["catalog_visibility"] = "hidden"
+	try:
+		answer = writer.create(base, document)
+	except StoreUnreachable as exc:
+		return SendResult(OUTCOME_FAILED, error_code="unreachable", message=_unreachable(exc))
+	except AnswerLost as exc:
+		return _lost(exc)
+	except StoreRefused as exc:
+		return _refused(exc, sent=True)
+	return _sent(writer, base, answer.data, document, created=True)
+
+
+def _change(writer, base, number, document):
+	"""Change the copy of a record the store has. Its status and visibility stay as they are."""
+	document = {
+		key: value
+		for key, value in document.items()
+		if key not in ON_CREATE_ONLY and value is not None and not (key in NOT_WHEN_EMPTY and not value)
+	}
+	try:
+		answer = writer.change(f"{base}/{number}", document)
+	except StoreUnreachable as exc:
+		return SendResult(OUTCOME_FAILED, error_code="unreachable", message=_unreachable(exc))
+	except AnswerLost as exc:
+		return _lost(exc)
+	except StoreRefused as exc:
+		if exc.status == 404:
+			return SendResult(
+				OUTCOME_REFUSED,
+				error_code="not_at_store",
+				message=(
+					f"The store has no record number {number} any more. Find out what happened to it at the "
+					"store; correct or remove the store number in the PIM, then send again."
+				),
+			)
+		return _refused(exc, sent=True)
+	return _sent(writer, base, answer.data, document, created=False)
+
+
+def _already_at_store(writer, document, operation):
+	"""Words for a person when the store already has this record, or None. Reads only."""
+	sku = (document.get("sku") or "").strip()
+	if sku:
+		found = writer.get("products", {"sku": sku, "status": "any", "per_page": 5}).data or []
+		if operation == VARIATION and not found:
+			return None
+		if found:
+			numbers = ", ".join(str(row.get("id")) for row in found if isinstance(row, dict))
+			return (
+				f"The store already has a product with SKU {sku} (number {numbers}). Nothing was created. "
+				"Match it to this PIM product in Store Products, so that the PIM keeps its number, then send "
+				"again: the store's product will then be changed, not made twice."
+			)
+		return None
+	slug = (document.get("slug") or "").strip()
+	if operation == PRODUCT and slug:
+		found = writer.get("products", {"slug": slug, "status": "any", "per_page": 5}).data or []
+		if found:
+			numbers = ", ".join(str(row.get("id")) for row in found if isinstance(row, dict))
+			return (
+				f"The store already has a product with the web address {slug} (number {numbers}). Nothing "
+				"was created. Match it to this PIM product in Store Products, then send again."
+			)
+	return None
+
+
+def _sent(writer, base, data, document, created):
+	"""The store confirmed. Read the record back and say how it compares with what was sent."""
+	number = data.get("id") if isinstance(data, dict) else None
+	if not number:
+		return SendResult(
+			OUTCOME_NOT_CONFIRMED,
+			error_code="no_number",
+			message="The store answered without the record's number. Look at the store before going on.",
+		)
+	done = "Created" if created else "Changed"
+	try:
+		back = writer.get(f"{base}/{number}").data or {}
+	except (StoreUnreachable, StoreRefused):
+		return SendResult(
+			OUTCOME_SENT,
+			external_reference=str(number),
+			message=f"{done} at the store as number {number}. Reading it back did not answer.",
+		)
+	return SendResult(
+		OUTCOME_SENT, external_reference=str(number), message=_read_back(done, number, back, document)
+	)
+
+
+def _read_back(done, number, back, document):
+	differ = []
+	for field, label in (("name", "name"), ("sku", "SKU"), ("status", "status"), ("type", "kind")):
+		if field not in document:
+			continue
+		sent, shown = _plain(document.get(field)), _plain(back.get(field))
+		if sent != shown:
+			differ.append(f"{label}: sent {sent or '(none)'}, the store shows {shown or '(none)'}")
+	state = ", ".join(str(back.get(key)) for key in ("status", "catalog_visibility") if back.get(key))
+	where = f"{done} at the store as number {number}" + (f" ({state})" if state else "")
+	if differ:
+		return f"{where}. Read back, it differs: " + "; ".join(differ) + "."
+	return f"{where}. Read back: as sent."
+
+
+def _refused(exc, sent):
+	status = exc.status or 0
+	if status in BUSY:
+		return SendResult(
+			OUTCOME_FAILED,
+			error_code=f"http_{status}",
+			message=f"The store was busy: {exc}. Tried again later.",
+			retry_after_seconds=120,
+		)
+	if sent and status in UNSURE:
+		return SendResult(
+			OUTCOME_NOT_CONFIRMED,
+			error_code=f"http_{status}",
+			message=f"The store broke while handling the change ({exc}). Look at the store before going on.",
+		)
+	if status in (401, 403):
+		return SendResult(
+			OUTCOME_REFUSED,
+			error_code=f"http_{status}",
+			message=f"The store did not accept the key for this ({exc}). Check that the key is made for Read and Write.",
+		)
+	if not sent and status in UNSURE:
+		return SendResult(OUTCOME_FAILED, error_code=f"http_{status}", message=f"The store broke: {exc}.")
+	return SendResult(OUTCOME_REFUSED, error_code=f"http_{status}", message=f"The store said no: {exc}.")
+
+
+def _lost(exc):
+	return SendResult(
+		OUTCOME_NOT_CONFIRMED,
+		error_code="answer_lost",
+		message=(
+			f"The change went out and no answer came back ({exc}). Look at the store: if the record is "
+			"there, say It arrived and give its number."
+		),
+	)
+
+
+def _unreachable(exc):
+	return f"The store could not be reached ({exc}). Nothing was sent."
+
+
+def _connection_of(external_instance):
+	if not external_instance:
+		return None
+	return frappe.db.get_value(
+		CONNECTION,
+		{"external_instance": external_instance},
+		["name", "key_access", "sending_allowed"],
+		as_dict=True,
+	)
+
+
+def _number(reference):
+	text = str(reference or "").strip()
+	if not text.isdigit():
+		raise ValueError(f"The store number {text or '(none)'} the PIM holds is not a WooCommerce number.")
+	return int(text)
+
+
+def _plain(value):
+	return html.unescape(str(value or "")).strip()

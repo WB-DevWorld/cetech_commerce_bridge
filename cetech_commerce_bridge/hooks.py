@@ -38,6 +38,11 @@ doctype_js = {
 # PIM External System (its decision D28), so the Manager chooses one and types no code.
 pim_store_systems = {"woocommerce": "WooCommerce"}
 
+# The send list hands a change for a store of that kind to its sender. Nothing goes to a store
+# until its External Instance is Live and its Bridge Store Connection allows sending, with a key
+# made for Read and Write (woocommerce/sender.py).
+commerce_bridge_senders = {"woocommerce": "cetech_commerce_bridge.woocommerce.sender.Sender"}
+
 # Installation
 # ------------
 

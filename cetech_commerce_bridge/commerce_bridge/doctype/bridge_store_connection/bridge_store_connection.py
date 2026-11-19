@@ -41,6 +41,14 @@ class BridgeStoreConnection(Document):
 					self.set(field, None)
 				self.last_test_result = "Not Tested"
 		self._check_key_shape()
+		if self.sending_allowed and self.key_access != "Read and Write":
+			frappe.throw(
+				_(
+					"Sending needs a key made for Read and Write. Make one in the store, enter it here and set "
+					"What the Key May Do to Read and Write, or untick Sending to This Store Is Allowed."
+				),
+				frappe.ValidationError,
+			)
 
 	def _check_key_shape(self):
 		"""WooCommerce keys start ck_ and cs_. Catch a key pasted into the wrong box, without showing it."""

@@ -43,6 +43,20 @@ def mappable_doctypes():
 	return tuple(option for option in options.split("\n") if option)
 
 
+def reference_of(external_instance, doctype, name, entity_type=None, locale=None):
+	"""The reference the PIM holds for one record at one store, or None. Reads only."""
+	filters = {"external_instance": external_instance, "internal_doctype": doctype, "internal_name": name}
+	if entity_type:
+		filters["external_entity_type"] = entity_type
+	for language in [locale, None] if locale else [None]:
+		found = frappe.db.get_value(
+			MAPPING, {**filters, "locale": language or ("is", "not set")}, "external_id"
+		)
+		if found:
+			return found
+	return None
+
+
 def known_reference(change):
 	"""The reference the PIM holds for the record this change is about, or None.
 

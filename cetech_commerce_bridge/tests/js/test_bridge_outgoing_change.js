@@ -77,7 +77,7 @@ function heldReasons() {
 
 test("every reason for holding a change has a line that says what ends it", () => {
 	const reasons = heldReasons();
-	assert.equal(reasons.length, 4);
+	assert.equal(reasons.length, 7);
 	assert.deepEqual(Object.keys(page.HELD).sort(), reasons.slice().sort());
 	for (const reason of reasons) {
 		const view = page.describe({ status: "Waiting", held_for: reason }, true);

@@ -2,7 +2,7 @@
 
 Every change meant for a store goes onto one list first, and stays there until the store has confirmed it. This is the part of the store app that everything that sends will stand on: products, pictures, stock, prices, messages about an order.
 
-**In this version nothing is sent.** The list, its rules and its screens exist. The part that talks to a store, a *sender*, does not: none is installed, so every change put on the list waits and says so. A test fails if a sender, a web client or a field for a key appears before the owner names a staging store (decision D13 in `cetech_pim/CLAUDE.md`). Nothing puts a change on the list yet either; the first one will be the sending of an approved product.
+From 0.6.0 there is a sender for WooCommerce stores, and **Send to the store** on a product's store plan puts the product on the list (`docs/SENDING_PRODUCTS.md`). Nothing goes until the store is Live and its connection allows sending; until then a change waits and says why.
 
 ## What it promises
 
@@ -41,6 +41,9 @@ What can hold a waiting change:
 | Store Switched Off | Enabled ticked on the store's External Instance and on its External System |
 | Store Not Live | Outbound Mode set to Live on the store's External Instance. Disabled and Dry Run both hold |
 | An Earlier Change Is Not Finished | The earlier change to the same thing is sent, cancelled or settled |
+| Its Main Record Is Not at the Store Yet | The record it belongs to, such as the main product of a choice, is at the store and the PIM holds its number |
+| No Connection to This Store | A System Manager adds the store's Store Connection |
+| Sending Not Allowed for This Store | A System Manager enters a key made for Read and Write and ticks Sending to This Store Is Allowed |
 
 A change held for a store that is not live is not thrown away. It goes out when the store is set to Live. A PIM Manager who does not want that cancels it first.
 
@@ -119,7 +122,7 @@ The worker (`sending/worker.py`, `process_due`) runs from the scheduler every fe
 
 ## Not built yet
 
-- A sender for any store, and anything that puts a change on the list.
+- A sender for any kind of store other than WooCommerce, and changes other than a product's content (prices, stock, messages about an order).
 - The other direction: messages that come in from a store.
 - The regular comparison of both sides.
 - Alerts: nobody is told when a count goes up; a PIM Manager has to look.

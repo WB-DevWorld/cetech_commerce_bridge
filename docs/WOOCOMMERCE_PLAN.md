@@ -20,7 +20,7 @@ WooCommerce REST
 
 Up to 0.8.2 the PIM contract is `1.0` and the WooCommerce adapter contract is its own `1.0`; on `pilot/0.9` both are `1.1`, from 0.10.0 both are `1.2`, and from 0.13.0 both are `1.3` (plain pack codes in the PIM contract; units in full and packs told apart without a lettered code in the adapter contract). Changing how the adapter writes a desired document changes the adapter contract, not the PIM contract.
 
-The adapter is registered in application code under the provider code `woocommerce`. A profile cannot store a Python path. `PublicationTransport` is a protocol only. There is no sender, no credential field, and no WooCommerce client.
+The adapter is registered in application code under the provider code `woocommerce`. A profile cannot store a Python path. `PublicationTransport` is a protocol only. From 0.6.0 the WooCommerce sender (`woocommerce/sender.py`) sends a plan's documents through the send list; see `docs/SENDING_PRODUCTS.md`. Before that there was no sender, no credential field, and no WooCommerce client.
 
 ## Topology
 

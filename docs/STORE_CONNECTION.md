@@ -1,6 +1,6 @@
 # A store's connection
 
-How the store app reaches one store. From 18 November 2026, when Frank named the staging shop (`staging.cetechbpa.com`, decision D13). **It only reads.** Nothing in the store app can create, change or delete anything at a store until the first sender, on the owner's word.
+How the store app reaches one store. From 18 November 2026, when Frank named the staging shop (`staging.cetechbpa.com`, decision D13). It reads, and from 0.6.0 it can create and change products, but only where a System Manager has allowed sending on the connection, with a key made for Read and Write (`docs/SENDING_PRODUCTS.md`). Nothing in the store app can delete anything at a store.
 
 ## Setting one up
 
@@ -8,6 +8,8 @@ How the store app reaches one store. From 18 November 2026, when Frank named the
 2. In the PIM, as a System Manager: open the store's **PIM External Instance** and check that its Base URL is the store's address with https.
 3. Open **Store Connections** and add one for that store. Paste the Consumer Key and the Consumer Secret into their boxes, and save. The person who made the key types it; it is never sent by chat or kept in a file.
 4. Press **Test the connection**. Works means the store answered and accepted the key. The page then shows the store's WooCommerce version, its currency and how many products it has.
+
+For sending, the key is made with **Read/Write** permission instead, What the Key May Do is set to Read and Write, and **Sending to This Store Is Allowed** is ticked. Both are a System Manager's, on the owner's word. Untick it to stop sending at once; changes then wait on the send list.
 
 The key is kept encrypted by Frappe and is never shown again. To change it, paste a new one; the connection then shows Not Tested until it is tried. To stop the store app reaching the store at all, revoke the key in WooCommerce.
 
@@ -28,4 +30,4 @@ A System Manager enters and changes keys. A PIM Manager may open a connection an
 
 ## For whoever builds on it
 
-All talk with a store goes through `woocommerce/client.py`, `ReadOnlyClient(connection).get(path, params)`. It reads the key at the moment of the request, sends it only over https, follows no redirect, stays inside the store's `/wp-json/wc/v3/`, and raises `StoreUnreachable` or `StoreRefused`. The guard in `tests/test_bridge_app.py` fails if anything else opens a web connection, if the client gains a way to write, or if a key field appears outside `Bridge Store Connection`. Adding writing is the step that needs the owner's word, and the guard is changed with it, on purpose.
+All talk with a store goes through `woocommerce/client.py`: `ReadOnlyClient(connection).get(path, params)` to read, and `StoreWriter(connection).create(path, body)` or `.change(path, body)` to write, which refuses a connection that does not allow sending. Both read the key at the moment of the request, send it only over https, follow no redirect, stay inside the store's `/wp-json/wc/v3/`, and raise `StoreUnreachable` (it certainly did not reach the store), `AnswerLost` (it may have) or `StoreRefused`. The guard in `tests/test_bridge_app.py` fails if anything else opens a web connection, if the client gains a way to delete, or if a key field appears outside `Bridge Store Connection`.

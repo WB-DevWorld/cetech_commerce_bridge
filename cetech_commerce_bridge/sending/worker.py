@@ -42,7 +42,12 @@ from cetech_commerce_bridge.sending import (
 	senders,
 	store_ids,
 )
-from cetech_commerce_bridge.sending.outbox import held_reason, store_held_reason, system_code_of
+from cetech_commerce_bridge.sending.outbox import (
+	held_reason,
+	store_held_reason,
+	system_code_of,
+	waits_for,
+)
 from cetech_commerce_bridge.sending.senders import SendResult
 
 BATCH = 50
@@ -261,8 +266,17 @@ def _for_sender(change, attempt_number):
 			# What the PIM already holds as the store's reference for this record, or None.
 			# With one, change the record the store has. Without one, the store has none yet.
 			"known_reference": store_ids.known_reference(change),
+			"external_instance": change.external_instance,
+			# For a change that waits for another record (a variation for its main product):
+			# that record's reference at the store.
+			"waits_for_reference": _waits_for_reference(change),
 		},
 	}
+
+
+def _waits_for_reference(change):
+	waits = waits_for(change.name)
+	return store_ids.reference_of(change.external_instance, **waits) if waits else None
 
 
 def _record(change, attempt_number, started_on, duration_ms, result):

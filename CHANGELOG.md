@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+**Sending a product to a store** (`docs/SENDING_PRODUCTS.md`), on Frank's "Build the sender" (19 Nov 2026). Nothing goes to a store until its External Instance is Live and a System Manager ticks the new **Sending to This Store Is Allowed** on its Store Connection, with a key made for Read and Write. Upgrading: `bench migrate`; it adds that one field. No patch, no existing record changed.
+
+- **Send to the store** on a product's store plan (WooCommerce Publication Profile), for a PIM Manager: a plan that can go as it is goes on the send list; a product with choices as its main product and one change for each choice.
+- **The WooCommerce sender.** A product the store does not have is created as a hidden draft, after asking the store for the same SKU or web address (if it has one, nothing is created and a person matches it first), and read back. A product the store has is changed: words, pictures, categories and attributes, never its status or visibility, and an empty list never clears the store's. No price, no stock, no deletion.
+- **The send list** gains three reasons to hold a change: No Connection to This Store, Sending Not Allowed for This Store, Its Main Record Is Not at the Store Yet. A store's sender can now say why its store is held.
+- **The store client** gains `StoreWriter` (create and change only), which refuses a connection that does not allow sending, and tells "certainly did not reach the store" from "may have".
+
 ## 0.5.1 — 2026-11-19
 
 On the same image base as 0.5.0 (`pim-0.17.0-on-043b0e7b`: cetech_pim 0.17.0, Frappe 16.60.2, ERPNext 16.60.0). Upgrading from 0.5.0: `bench migrate` and nothing else; no patch, no new field or record type. The setup run at the upgrade switches alerts on where the switch was never written; nothing else changes.

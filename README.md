@@ -31,9 +31,10 @@ ERPNext stays the authority for Items, stock, prices and accounts. Neither app w
 | Plan from records | `woocommerce/plan.py` | Loads the snapshots and local store ids for one profile and builds the plan. Writes nothing |
 | Sealed plan for review | `woocommerce/plan_snapshots.py` | Captures one plan with the inputs that produced it, and says later whether it is still current |
 | Profile rules | `woocommerce/profile.py` | One product on one sales surface in one language: Simple or Variable, and which listings take part |
-| Send list | `cetech_commerce_bridge/sending/` | Keeps every change meant for a store until the store has confirmed it: order, retries, a stop for a person. Has no sender, so it sends nothing. `docs/SEND_LIST.md` |
+| Send list | `cetech_commerce_bridge/sending/` | Keeps every change meant for a store until the store has confirmed it: order, retries, a stop for a person. `docs/SEND_LIST.md` |
+| Sending products | `woocommerce/publishing.py`, `woocommerce/sender.py` | Send to the store on a store plan: a new product is created as a hidden draft and read back, one the store has is changed (never its status, price or stock). Only where the store is Live and its connection allows sending. `docs/SENDING_PRODUCTS.md` |
 | Incoming list | `cetech_commerce_bridge/receiving/` | Keeps every message from a store until it has been dealt with: repeats dropped, order kept, all-or-nothing handling, a stop for a person. Has no receiver and no handler, so nothing comes in. `docs/INCOMING_LIST.md`. |
-| Store connection | `woocommerce/client.py`, `woocommerce/connection.py` | Holds one store's key, encrypted, and tests it by reading. The only code that talks to a store; it can only read. `docs/STORE_CONNECTION.md`. |
+| Store connection | `woocommerce/client.py`, `woocommerce/connection.py` | Holds one store's key, encrypted, and tests it by reading. The only code that talks to a store; it reads, and creates and changes only where sending is allowed. It never deletes. `docs/STORE_CONNECTION.md`. |
 | Bringing products in | `woocommerce/catalogue_import.py` | Reads a store's products and variations into a holding list and matches each to the PIM; lists what to tidy. Creates nothing anywhere. `docs/IMPORTING_PRODUCTS.md`. |
 | Intake towards the PIM | `woocommerce/intake.py` | The map of a store's categories, attributes and brands to the PIM's; suggested PIM products for each store product; confirmed, or taken in as new, in approved batches that can be undone (`woocommerce/take_in.py`; the PIM makes the ERPNext Items, its D14). `docs/INTAKE.md`. |
 | Watching | `woocommerce/comparison.py`, `monitoring.py` | The regular comparison with a store (Differences) and hourly alerts to PIM Managers in the bell. Reads only. `docs/WATCHING.md` |
@@ -74,7 +75,7 @@ The Python tests use the PIM's own test helpers (`cetech_pim.tests`). The laptop
 ## Boundaries that do not bend
 
 - Nothing in this app writes an ERPNext Item, stock, price or ledger record.
-- Nothing is sent to a store until the owner names a staging store and gives the word (decision D13 in `cetech_pim/CLAUDE.md`). `tests/test_bridge_app.py` fails if a web client or a credential field appears in the code before then.
+- Nothing is sent to a store unless its External Instance is Live and a System Manager has allowed sending on its Store Connection, with a key made for Read and Write. Nothing is ever deleted at a store. `tests/test_bridge_app.py` fails if another web client, a way to delete, or a credential field outside the connection appears.
 - No credential in the repository.
 
 ## License

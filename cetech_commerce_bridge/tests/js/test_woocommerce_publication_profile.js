@@ -80,3 +80,50 @@ test("the capture button is for a saved profile and for a Manager", function () 
 	profile.addCaptureButton(frmFor(false), desk("manager@example.com", ["PIM Manager"]));
 	assert.deepEqual(added, [["Capture plan for review", "Publication"]]);
 });
+
+test("the send button is for a saved profile and for a Manager, and asks before listing", function () {
+	const added = [];
+	const calls = [];
+	let shown = null;
+	function frmFor(isNew) {
+		return {
+			doc: { name: "PIM-WOO-00001", external_instance: "staging_shop" },
+			is_new() { return isNew; },
+			add_custom_button(label, handler, group) { added.push([label, group, handler]); },
+		};
+	}
+	function desk(user, roles) {
+		return {
+			session: { user: user },
+			user: { has_role(role) { return roles.includes(role); } },
+			confirm(question, yes) { calls.push(["confirm", question]); yes(); },
+			call(options) {
+				calls.push(["call", options.method, options.args]);
+				options.callback({ message: { listed: 2, already: 0 } });
+			},
+			msgprint(message) { shown = message; },
+		};
+	}
+	profile.addSendButton(frmFor(false), desk("editor@example.com", ["PIM Editor"]));
+	profile.addSendButton(frmFor(true), desk("manager@example.com", ["PIM Manager"]));
+	assert.deepEqual(added, []);
+	const manager = desk("manager@example.com", ["PIM Manager"]);
+	profile.addSendButton(frmFor(false), manager);
+	assert.deepEqual(added.map((row) => [row[0], row[1]]), [["Send to the store", "Publication"]]);
+	added[0][2]();
+	assert.equal(calls[0][0], "confirm");
+	assert.match(calls[0][1], /hidden draft/);
+	assert.match(calls[0][1], /never its price, stock or whether it shows/);
+	assert.deepEqual(calls[1], [
+		"call",
+		"cetech_commerce_bridge.woocommerce.publishing.send_to_store",
+		{ profile_name: "PIM-WOO-00001" },
+	]);
+	assert.match(shown.message, /put on the send list/);
+});
+
+test("the words after sending say when nothing new was listed", function () {
+	assert.match(profile.sentWords({ listed: 0, already: 3 }), /already on the send list/);
+	assert.match(profile.sentWords({ listed: 1, already: 0 }), /wait, and the list says why/);
+	assert.match(profile.sentWords(null), /put on the send list/);
+});

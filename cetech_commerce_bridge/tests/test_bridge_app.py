@@ -88,11 +88,12 @@ class TestBridgeApp(PIMTestCase):
 		self.assertEqual(store_system_choices().get("woocommerce"), "WooCommerce")
 		self.assertIn({"value": "woocommerce", "label": "WooCommerce"}, read_store_system_choices())
 
-	def test_only_the_read_only_client_reaches_a_store(self):
-		"""Since the owner named the staging shop (18 Nov 2026): one client, and it only reads.
+	def test_only_the_store_client_reaches_a_store(self):
+		"""Since the owner named the staging shop (18 Nov 2026): one client reaches a store.
 
-		Nothing may create, change or delete anything at a store until the first sender, on the
-		owner's word. The key is kept only on a Bridge Store Connection, in a Password field.
+		It reads, and since 0.6.0 (the owner's "Build the sender", 19 Nov 2026) it creates and
+		changes, never deletes, and only where a store's connection allows sending. The key is
+		kept only on a Bridge Store Connection, in a Password field.
 		"""
 		root = Path(__file__).resolve().parents[1]
 		client = root / "woocommerce" / "client.py"
@@ -118,11 +119,16 @@ class TestBridgeApp(PIMTestCase):
 			"requests.put",
 			"requests.patch",
 			"requests.delete",
-			"requests.request",
-			"method=",
+			'"DELETE"',
+			'"PATCH"',
 		):
 			self.assertNotIn(writing, text)
+		# One way to read, one way to write; the writing way creates and changes, never deletes.
 		self.assertEqual(text.count("requests.get("), 1)
+		self.assertEqual(text.count("requests.request("), 1)
+		from cetech_commerce_bridge.woocommerce import client as store_client
+
+		self.assertEqual(store_client.WRITE_METHODS, ("POST", "PUT"))
 		for doctype in OWNED:
 			for field in frappe.get_meta(doctype).fields:
 				if doctype == "Bridge Store Connection" and field.fieldname in (
@@ -132,9 +138,11 @@ class TestBridgeApp(PIMTestCase):
 					self.assertEqual(field.fieldtype, "Password")
 					continue
 				self.assertNotEqual(field.fieldtype, "Password", f"{doctype}.{field.fieldname}")
-		# The send list exists, and has nobody to hand a change to.
-		self.assertFalse(getattr(hooks, "commerce_bridge_senders", None))
-		self.assertEqual(frappe.get_hooks("commerce_bridge_senders") or {}, {})
+		# The send list has one sender, for WooCommerce stores, on the owner's word (19 Nov 2026).
+		# It sends only where a store's connection allows it (tests/test_sender.py).
+		self.assertEqual(
+			hooks.commerce_bridge_senders, {"woocommerce": "cetech_commerce_bridge.woocommerce.sender.Sender"}
+		)
 		# The incoming list exists, and nothing may check a store's message or act on one yet.
 		self.assertFalse(getattr(hooks, "commerce_bridge_receivers", None))
 		self.assertEqual(frappe.get_hooks("commerce_bridge_receivers") or {}, {})

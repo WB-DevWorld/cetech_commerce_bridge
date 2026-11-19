@@ -8,9 +8,8 @@ in that store's folder. It registers in this app's ``hooks.py``:
 
     commerce_bridge_senders = {"woocommerce": "cetech_commerce_bridge.woocommerce.sender.Sender"}
 
-The key is the System Code of the store's PIM External System. No sender is registered in this
-version, on purpose: nothing is sent to any store until the owner names a staging store
-(decision D13 in cetech_pim/CLAUDE.md).
+The key is the System Code of the store's PIM External System. The WooCommerce sender is the
+first (0.6.0). It sends nothing until the store's connection allows it and the store is Live.
 
 Rules for whoever writes a sender:
 
@@ -63,9 +62,25 @@ def registered_senders():
 	return {code: paths[-1] for code, paths in registered.items() if paths}
 
 
+def sender_class(system_code):
+	"""The sender's class for one kind of store, or None when none is installed."""
+	path = registered_senders().get(system_code)
+	return frappe.get_attr(path) if path else None
+
+
 def get_sender(system_code):
 	"""The sender for one kind of store, or None when none is installed."""
-	path = registered_senders().get(system_code)
-	if not path:
-		return None
-	return frappe.get_attr(path)()
+	found = sender_class(system_code)
+	return found() if found else None
+
+
+def sender_held_reason(system_code, external_instance):
+	"""What the store's own sender says holds this store, or None.
+
+	A sender may say why nothing can go to a store now, in words for the Held Because box, with
+	a static method ``store_held_reason(external_instance)``: no connection to the store, or
+	sending not switched on there. It reads only.
+	"""
+	found = sender_class(system_code)
+	check = getattr(found, "store_held_reason", None) if found else None
+	return check(external_instance) if check else None
