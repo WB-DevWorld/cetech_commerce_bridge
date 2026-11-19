@@ -43,6 +43,9 @@ class SendResult:
 	error_code: str | None = None
 	message: str | None = None
 	retry_after_seconds: int | None = None
+	# The store's numbers for other PIM records the change made there, such as its pictures:
+	# dicts of doctype, name, entity_type and reference. Kept in the PIM when the change is Sent.
+	more_references: tuple = ()
 
 	def __post_init__(self):
 		if self.outcome not in OUTCOMES:

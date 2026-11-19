@@ -6,6 +6,7 @@ Upgrading: `bench migrate`; one new choice in a Difference's Kind. No patch, no 
 
 - **Products deleted at the store** are found by the daily comparison. After the reading it asks the store for the numbers of all its products, and nothing else. A product the holding list has and the store no longer lists is marked gone, with its choices, and listed as a Difference, Gone from the Store. Only a complete answer is used.
 - **Send missing categories** on a store plan, for a PIM Manager: the categories of the product's path that the store lacks go on the send list, the one above first, and are created at the store under it. A category of the same name under the same parent is never made twice, and a category the store has is never changed. Behind the same three locks as sending a product.
+- **Pictures go to the store** (on Frank's choice, 19 Nov 2026). A picture the store does not have is given to WooCommerce as a short-lived link to this site, which WooCommerce fetches: good for 30 minutes, sealed with the site's own secret, one picture only, "not found" for anything else. The number the store gives each picture is kept in the PIM. A store plan whose only gap is such pictures can now be sent. No new password.
 - **SEO text** was looked at again, on the staging shop's products: none has a title or description of its own, so nothing is brought in (`docs/IMPORTING_PRODUCTS.md`).
 
 ## 0.6.0 — 2026-11-19

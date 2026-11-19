@@ -43,6 +43,9 @@ pim_store_systems = {"woocommerce": "WooCommerce"}
 # made for Read and Write (woocommerce/sender.py).
 commerce_bridge_senders = {"woocommerce": "cetech_commerce_bridge.woocommerce.sender.Sender"}
 
+# The short-lived links through which a store fetches a product's pictures (woocommerce/picture_links.py).
+page_renderer = ["cetech_commerce_bridge.woocommerce.picture_links.PictureLink"]
+
 # Installation
 # ------------
 

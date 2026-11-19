@@ -13,7 +13,7 @@ Until then a change waits on the send list, and goes out when the last lock open
 ## Sending one product
 
 1. The product and its listing are approved and the listing is prepared, as for **Capture plan for review**.
-2. The product's store plan (its **WooCommerce Publication Profile**) can go as it is: every category and picture has its number at the store. Capture plan for review says what is missing.
+2. The product's store plan (its **WooCommerce Publication Profile**) can go as it is: every category has its number at the store. Capture plan for review says what is missing. Pictures do not stop it (from 0.7.0): see Pictures below.
    - A category the store has: map it on The Map (from 0.6.0 that keeps its number).
    - A category the store does not have: **Send missing categories** on the profile (from 0.7.0). It puts each missing category of the product's path on the send list, the one above first; a category waits until the one above it is at the store. At the store, a category of the same name under the same parent is never made twice: the change stops for a person, who maps it on The Map. A category the store has is never changed.
 3. On the profile, a PIM Manager presses **Send to the store**, under Publication, and says yes.
@@ -38,6 +38,26 @@ Never sent: a price, a stock figure, a deletion. The plan holds no price or stoc
 
 The store's number is kept in the PIM against the record that already holds one, so both sides agree: a new simple product and a main product against the PIM product (as Store Products matches them), a new choice against its SKU (as Take in as new records it).
 
+## Pictures
+
+From 0.7.0, on Frank's choice of the short-lived link (19 Nov 2026). WooCommerce's key cannot upload a file, but WooCommerce fetches a picture from a web address it is given. So:
+
+| The picture | What the store is sent |
+| --- | --- |
+| The store has it (the PIM holds its number, kind media) | Its number |
+| The store does not have it, and it is a file on this site | A link to it, made at the moment of sending, good for **30 minutes** |
+
+The link (`woocommerce/picture_links.py`), `https://<this site>/bridge-picture/<picture>/<until>/<seal>/<file name>`:
+
+- opens that one picture, an enabled PIM Media Asset of the kind Image with a file, and nothing else;
+- carries a seal made with this site's own secret, so it cannot be made up or changed;
+- ends in the file's name, which WooCommerce needs;
+- answers "not found" when it is wrong, too old, or for anything else; turns away more than 120 requests a minute from one address; tells browsers and search engines not to keep it.
+
+The store answers with a number for each picture it fetched; the number is kept in the PIM, so next time the picture goes by its number and is not fetched again. If the store could not fetch a picture, or would not take it, nothing is created and the change stops for a person.
+
+The store has to be able to reach this site: on 19 Nov 2026 the staging server reached `pim.cetechbpa.com` in 0.3 seconds, and takes uploads of up to 100 MB. The link starts with this site's own address (Frappe's `host_name`), which has to be the https address the store can reach.
+
 ## When something goes wrong
 
 | What happened | What the change shows |
@@ -48,12 +68,12 @@ The store's number is kept in the PIM against the record that already holds one,
 | The store did not accept the key (401, 403) | Needs Attention: check that the key is made for Read and Write |
 | The store already has the product, by SKU or web address | Needs Attention: match it in Store Products, then Try again now |
 | The store no longer has the number the PIM holds | Needs Attention |
+| The store could not fetch a picture, or would not take it | Needs Attention, picture_not_fetched: check that the store can reach this site, then Try again now |
 
 Each attempt is kept, with what the store said and the reading back.
 
 ## Not yet
 
-- Uploading a picture the store does not have. A picture needs its number at the store first (an External Entity Mapping of kind media), or a public web address. WooCommerce's key cannot upload files; that needs a WordPress application password, a later step.
 - Telling the PIM's Sync Log what became of a sending (its Create and Update lines are not open to this app yet).
 - Prices, stock, orders: later steps of the order agreed on 14 November.
 

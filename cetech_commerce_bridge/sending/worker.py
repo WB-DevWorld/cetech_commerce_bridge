@@ -334,6 +334,7 @@ def _record(change, attempt_number, started_on, duration_ms, result):
 	attempt.insert(ignore_permissions=True)
 	if result.outcome == OUTCOME_SENT:
 		store_ids.keep_reference(change.name)
+		store_ids.keep_more_references(change.name, result.more_references)
 
 
 def _save(commit):

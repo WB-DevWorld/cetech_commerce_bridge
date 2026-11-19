@@ -51,6 +51,7 @@ from cetech_commerce_bridge.woocommerce.client import (
 	StoreUnreachable,
 	StoreWriter,
 )
+from cetech_commerce_bridge.woocommerce.picture_links import make_link
 
 PRODUCT = "catalogue.product.save"
 VARIATION = "catalogue.variation.save"
@@ -209,6 +210,10 @@ def _create(writer, base, document, operation):
 		document["status"] = "draft"
 		document["catalog_visibility"] = "hidden"
 	try:
+		document, pictures = _with_picture_links(document)
+	except frappe.ValidationError as exc:
+		return SendResult(OUTCOME_REFUSED, error_code="picture", message=str(exc))
+	try:
 		answer = writer.create(base, document)
 	except StoreUnreachable as exc:
 		return SendResult(OUTCOME_FAILED, error_code="unreachable", message=_unreachable(exc))
@@ -216,7 +221,7 @@ def _create(writer, base, document, operation):
 		return _lost(exc)
 	except StoreRefused as exc:
 		return _refused(exc, sent=True)
-	return _sent(writer, base, answer.data, document, created=True)
+	return _sent(writer, base, answer.data, document, created=True, pictures=pictures)
 
 
 def _change(writer, base, number, document):
@@ -226,6 +231,10 @@ def _change(writer, base, number, document):
 		for key, value in document.items()
 		if key not in ON_CREATE_ONLY and value is not None and not (key in NOT_WHEN_EMPTY and not value)
 	}
+	try:
+		document, pictures = _with_picture_links(document)
+	except frappe.ValidationError as exc:
+		return SendResult(OUTCOME_REFUSED, error_code="picture", message=str(exc))
 	try:
 		answer = writer.change(f"{base}/{number}", document)
 	except StoreUnreachable as exc:
@@ -243,7 +252,44 @@ def _change(writer, base, number, document):
 				),
 			)
 		return _refused(exc, sent=True)
-	return _sent(writer, base, answer.data, document, created=False)
+	return _sent(writer, base, answer.data, document, created=False, pictures=pictures)
+
+
+def _with_picture_links(document):
+	"""Give each picture the store does not have yet as a fresh 30-minute link.
+
+	Returns the document to send, and which PIM picture is at which place in its picture list.
+	"""
+	images = document.get("images")
+	if not images:
+		return document, []
+	sent, pictures = [], []
+	for index, image in enumerate(sorted(images, key=lambda row: row.get("position") or 0)):
+		image = dict(image)
+		asset = image.pop("pim_media_asset", None)
+		if asset:
+			image["src"] = make_link(asset)
+			pictures.append((index, asset))
+		sent.append(image)
+	return {**document, "images": sent}, pictures
+
+
+def _picture_numbers(data, pictures):
+	"""The store's numbers for the pictures it fetched, by their place in the list."""
+	images = (data or {}).get("images") or [] if isinstance(data, dict) else []
+	found = []
+	for index, asset in pictures:
+		number = images[index].get("id") if index < len(images) and isinstance(images[index], dict) else None
+		if number:
+			found.append(
+				{
+					"doctype": "PIM Media Asset",
+					"name": asset,
+					"entity_type": "media",
+					"reference": str(number),
+				}
+			)
+	return tuple(found)
 
 
 def _already_at_store(writer, document, operation):
@@ -273,7 +319,7 @@ def _already_at_store(writer, document, operation):
 	return None
 
 
-def _sent(writer, base, data, document, created):
+def _sent(writer, base, data, document, created, pictures=()):
 	"""The store confirmed. Read the record back and say how it compares with what was sent."""
 	number = data.get("id") if isinstance(data, dict) else None
 	if not number:
@@ -283,16 +329,22 @@ def _sent(writer, base, data, document, created):
 			message="The store answered without the record's number. Look at the store before going on.",
 		)
 	done = "Created" if created else "Changed"
+	numbers = _picture_numbers(data, pictures)
+	fetched = f" The store fetched {len(numbers)} picture(s) and gave them numbers." if numbers else ""
 	try:
 		back = writer.get(f"{base}/{number}").data or {}
 	except (StoreUnreachable, StoreRefused):
 		return SendResult(
 			OUTCOME_SENT,
 			external_reference=str(number),
-			message=f"{done} at the store as number {number}. Reading it back did not answer.",
+			message=f"{done} at the store as number {number}. Reading it back did not answer.{fetched}",
+			more_references=numbers,
 		)
 	return SendResult(
-		OUTCOME_SENT, external_reference=str(number), message=_read_back(done, number, back, document)
+		OUTCOME_SENT,
+		external_reference=str(number),
+		message=_read_back(done, number, back, document) + fetched,
+		more_references=numbers,
 	)
 
 
@@ -325,6 +377,15 @@ def _refused(exc, sent):
 			OUTCOME_NOT_CONFIRMED,
 			error_code=f"http_{status}",
 			message=f"The store broke while handling the change ({exc}). Look at the store before going on.",
+		)
+	if status == 400 and "image" in str(exc).lower():
+		return SendResult(
+			OUTCOME_REFUSED,
+			error_code="picture_not_fetched",
+			message=(
+				f"The store could not fetch or would not take a picture ({exc}). Nothing was created. Check that "
+				"the store can reach this site and accepts the picture's kind of file, then Try again now."
+			),
 		)
 	if status in (401, 403):
 		return SendResult(

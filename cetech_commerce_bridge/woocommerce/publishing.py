@@ -28,6 +28,7 @@ from frappe import _
 
 from cetech_commerce_bridge.sending import store_ids
 from cetech_commerce_bridge.sending.outbox import enqueue_change
+from cetech_commerce_bridge.woocommerce.picture_links import linkable_picture
 from cetech_commerce_bridge.woocommerce.plan import preflight_woocommerce_plan
 from cetech_commerce_bridge.woocommerce.sender import CATEGORY, PRODUCT, VARIATION
 
@@ -45,8 +46,9 @@ def send_to_store(profile_name):
 	"""Put this profile's product on the send list. Returns what was listed."""
 	_require_sender()
 	plan = preflight_woocommerce_plan(profile_name)
-	if not plan.get("transportable"):
+	if not plan.get("transportable") and not _only_private_pictures_missing(plan):
 		frappe.throw(_why_not(plan), frappe.ValidationError, title=_("Not ready to send"))
+	plan = _with_private_pictures(plan)
 	profile = frappe.get_doc(PROFILE, profile_name)
 	instance = profile.external_instance
 	common = {"profile": profile.name, "plan_hash": plan.get("provider_document_hash")}
@@ -132,6 +134,41 @@ def send_missing_categories(profile_name):
 		"already": len([row for row in listed if not row["created"]]),
 		"changes": [row["name"] for row in listed],
 	}
+
+
+def _only_private_pictures_missing(plan):
+	"""True when all the plan lacks is the store's number for pictures this site can link to."""
+	if not plan.get("transformable") or plan.get("blocking_dependencies"):
+		return False
+	missing = plan.get("unresolved_dependencies") or []
+	return bool(missing) and all(
+		row.get("dependency_type") == "media" and linkable_picture(row.get("code")) for row in missing
+	)
+
+
+def _with_private_pictures(plan):
+	"""The plan, with each picture the store lacks given as a placeholder the sender links to.
+
+	A picture the store has goes by its number, as the plan has it. One it lacks goes as
+	``{"pim_media_asset": ...}``; the sender turns that into a 30-minute link at the moment of
+	sending, and keeps the number the store gives it.
+	"""
+	images = []
+	for row in plan.get("media_dependencies") or []:
+		if row.get("image"):
+			image = dict(row["image"])
+		elif row.get("asset_code") and linkable_picture(row["asset_code"]):
+			picture = linkable_picture(row["asset_code"])
+			image = {"pim_media_asset": row["asset_code"], "name": picture.file_name or row["asset_code"]}
+		else:
+			continue
+		image["position"] = len(images)
+		images.append(image)
+	for key in ("simple_product", "variable_parent"):
+		part = plan.get(key)
+		if part and part.get("document") is not None:
+			part["document"] = {**part["document"], "images": images}
+	return plan
 
 
 def _category_number(instance, category):

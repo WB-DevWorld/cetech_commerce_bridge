@@ -124,6 +124,49 @@ def keep_reference(name):
 	)
 
 
+def keep_more_references(name, references):
+	"""After a change was sent: keep the store's numbers for the other records it made there.
+
+	Never raises. One that cannot be kept (the PIM holds another number for the record, or the
+	number belongs to another record) is left as it is, and named in Reference Problem.
+	"""
+	if not references:
+		return
+	instance = frappe.db.get_value(CHANGE, name, "external_instance")
+	problems = []
+	for ref in references:
+		reference = str(ref.get("reference") or "").strip()
+		if not reference or not ref.get("doctype") or not ref.get("name"):
+			continue
+		held = reference_of(instance, ref["doctype"], ref["name"], ref.get("entity_type"))
+		if held == reference:
+			continue
+		if held:
+			problems.append(
+				_("{0} {1}: the store gave number {2}, the PIM holds {3}.").format(
+					ref["doctype"], ref["name"], reference, held
+				)
+			)
+			continue
+		frappe.db.savepoint(SAVEPOINT)
+		try:
+			record_external_identity(
+				instance, ref["doctype"], ref["name"], reference, external_entity_type=ref.get("entity_type")
+			)
+		except Exception:
+			frappe.db.rollback(save_point=SAVEPOINT)
+			frappe.clear_last_message()
+			problems.append(
+				_("{0} {1}: the store's number {2} could not be kept.").format(
+					ref["doctype"], ref["name"], reference
+				)
+			)
+	if problems:
+		before = frappe.db.get_value(CHANGE, name, "id_problem")
+		text = " ".join([before or "", *problems]).strip()
+		frappe.db.set_value(CHANGE, name, "id_problem", text[:1000], update_modified=False)
+
+
 @frappe.whitelist(methods=["POST"])
 def settle_reference(name, note=None):
 	"""A PIM Manager has looked into a reference that did not agree, and put it right or left it."""

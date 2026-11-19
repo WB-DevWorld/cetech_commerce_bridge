@@ -21,7 +21,9 @@ from cetech_pim.tests.factories import (
 	make_group,
 	make_instance,
 	make_mapping,
+	make_media_asset,
 	make_model,
+	make_private_file,
 	make_system,
 	make_user,
 )
@@ -125,6 +127,10 @@ class StandInStore:
 			body = dict(json, id=self._number())
 			self.categories[body["id"]] = body
 			return Answer(201, body)
+		if json and json.get("images"):
+			json = dict(
+				json, images=[dict(image, id=image.get("id") or self._number()) for image in json["images"]]
+			)
 		if method == "POST" and re.fullmatch(r"products(/\d+/variations)?", path):
 			body = dict(json, id=self._number())
 			self.products[body["id"]] = body
@@ -305,6 +311,56 @@ class TestCreating(SenderCase):
 		self.assertIn(
 			"name: sent Sender Hammer, the store shows Hammer (renamed)", self.attempt(name).error_message
 		)
+
+
+class TestPictures(SenderCase):
+	def setUp(self):
+		super().setUp()
+		self.connect()
+		picture = make_private_file("sender drill.png", content=b"\x89PNG-sender")
+		self.asset = make_media_asset("sender_drill_pic", "Drill", file=picture.name).name
+
+	def test_a_picture_the_store_lacks_goes_as_a_link_and_its_number_is_kept(self):
+		document = {
+			"name": "Sender Drill",
+			"sku": "CT-900009",
+			"type": "simple",
+			"images": [{"pim_media_asset": self.asset, "name": "sender drill.png", "position": 0}],
+		}
+		name = self.product_change(self.model().name, document=document)
+		self.assertEqual(process_change(name, commit=False), "sent")
+		_method, _path, body = self.shop.writes[0]
+		image = body["images"][0]
+		self.assertNotIn("pim_media_asset", image)
+		self.assertIn("/bridge-picture/sender_drill_pic/", image["src"])
+		self.assertTrue(image["src"].endswith("/sender-drill.png"))
+		number = self.shop.products[int(frappe.db.get_value(CHANGE, name, "external_reference"))]["images"][
+			0
+		]["id"]
+		self.assertEqual(reference_of(self.store.name, "PIM Media Asset", self.asset, "media"), str(number))
+		self.assertIn("fetched 1 picture", self.attempt(name).error_message)
+
+	def test_a_picture_the_store_could_not_fetch_stops_for_a_person(self):
+		self.shop.write_trouble = 400
+		original = self.shop.request
+
+		def no_picture(method, url, json=None, **kwargs):
+			self.shop.writes.append((method, url, json))
+			return Answer(400, {"code": "woocommerce_product_image_upload_error"})
+
+		patcher = patch(WRITE, side_effect=no_picture)
+		patcher.start()
+		self.addCleanup(patcher.stop)
+		del original
+		document = {
+			"name": "Sender Drill",
+			"sku": "CT-900010",
+			"images": [{"pim_media_asset": self.asset, "position": 0}],
+		}
+		name = self.product_change(self.model().name, document=document)
+		self.assertEqual(process_change(name, commit=False), "refused")
+		self.assertEqual(frappe.db.get_value(CHANGE, name, "last_error_code"), "picture_not_fetched")
+		self.assertIsNone(reference_of(self.store.name, "PIM Media Asset", self.asset, "media"))
 
 
 class TestChanging(SenderCase):
@@ -496,6 +552,19 @@ class TestSendToTheStore(PIMTestCase):
 		self.assertTrue(change.held_for, "a store with no WooCommerce sender or connection holds it")
 		again = send_to_store(profile.name)
 		self.assertEqual((again["listed"], again["already"]), (0, 1))
+
+	def test_private_pictures_the_store_lacks_do_not_stop_a_product(self):
+		built = self._approved("sendpics", title="SENDPICS Pump")
+		profile = self._profile(built, "Simple", [built["listing"].name])
+		category = frappe.db.get_value("PIM Category", {"category_code": "sendpics_pumps"}, "name")
+		make_mapping(
+			built["instance"].name, "PIM Category", category, "15", entity_type="category", locale="en-GH"
+		)
+		change = frappe.get_doc(CHANGE, send_to_store(profile.name)["changes"][0])
+		images = json.loads(change.payload)["document"]["images"]
+		self.assertEqual([image["position"] for image in images], [0, 1])
+		self.assertTrue(all(image.get("pim_media_asset") for image in images))
+		self.assertTrue(all("src" not in image for image in images))
 
 	def test_a_product_matched_to_its_listing_keeps_its_number_there(self):
 		built, profile = self.ready("sendlisted")
