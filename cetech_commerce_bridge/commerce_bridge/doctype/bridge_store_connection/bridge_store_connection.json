@@ -34,7 +34,16 @@
   "stock_warehouses",
   "column_break_stock",
   "last_stock_on",
-  "last_stock_note"
+  "last_stock_note",
+  "orders_section",
+  "order_company",
+  "order_warehouse",
+  "order_price_list",
+  "column_break_orders",
+  "delivery_account",
+  "tax_account",
+  "orders_read_until",
+  "last_orders_note"
  ],
  "fields": [
   {
@@ -209,11 +218,66 @@
    "fieldtype": "Small Text",
    "label": "What Was Found",
    "read_only": 1
+  },
+  {
+   "fieldname": "orders_section",
+   "fieldtype": "Section Break",
+   "label": "Orders"
+  },
+  {
+   "fieldname": "order_company",
+   "fieldtype": "Link",
+   "label": "Company for Orders",
+   "options": "Company",
+   "description": "The company whose draft Sales Orders the store's orders become."
+  },
+  {
+   "fieldname": "order_warehouse",
+   "fieldtype": "Link",
+   "label": "Warehouse for Order Lines",
+   "options": "Warehouse"
+  },
+  {
+   "fieldname": "order_price_list",
+   "fieldtype": "Link",
+   "label": "Selling Price List",
+   "options": "Price List",
+   "description": "Only to fill the Sales Order: each line keeps the price the store accepted."
+  },
+  {
+   "fieldname": "column_break_orders",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "delivery_account",
+   "fieldtype": "Link",
+   "label": "Account for Delivery Charges",
+   "options": "Account",
+   "description": "Where a store order's delivery charge goes in the Sales Order. Without one, an order with a delivery charge waits for a person."
+  },
+  {
+   "fieldname": "tax_account",
+   "fieldtype": "Link",
+   "label": "Account for Tax",
+   "options": "Account",
+   "description": "Where a store order's tax goes. Without one, an order with tax waits for a person."
+  },
+  {
+   "fieldname": "orders_read_until",
+   "fieldtype": "Datetime",
+   "label": "Orders Read Until",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_orders_note",
+   "fieldtype": "Small Text",
+   "label": "What the Last Reading Found",
+   "read_only": 1
   }
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-20 09:00:00.000000",
+ "modified": "2026-11-20 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Connection",

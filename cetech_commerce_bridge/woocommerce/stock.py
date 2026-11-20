@@ -141,7 +141,7 @@ def store_records(store):
 		filters={"external_instance": store, "external_entity_type": ("in", ("product", "variation"))},
 		fields=["internal_doctype", "internal_name", "external_id", "external_entity_type"],
 	):
-		item, pack, model = _item_of(mapping.internal_doctype, mapping.internal_name)
+		item, pack, model = item_of(mapping.internal_doctype, mapping.internal_name)
 		number = mapping.external_id
 		if mapping.external_entity_type == "variation":
 			parent = reference_of(store, MODEL, model, "product") if model else None
@@ -164,7 +164,7 @@ def store_records(store):
 	return records
 
 
-def _item_of(doctype, name):
+def item_of(doctype, name):
 	"""(ERPNext Item, pack size, PIM product) for a PIM record that holds a store number."""
 	if doctype == LISTING:
 		offer = frappe.db.get_value(LISTING, name, "sellable_offer")

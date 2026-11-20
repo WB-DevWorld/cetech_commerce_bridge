@@ -16,6 +16,12 @@ ABBR = "BTC"
 
 def test_company():
 	"""The tests' own company, with its chart of accounts and warehouses."""
+	if not frappe.db.exists("Warehouse Type", "Transit"):
+		# A site with ERPNext installed but never set up (GitHub's test site): the basic records
+		# ERPNext's setup wizard makes (warehouse types, customer groups, territories, price lists).
+		from erpnext.setup.setup_wizard.operations.install_fixtures import install
+
+		install("Ghana" if frappe.db.exists("Country", "Ghana") else None)
 	if not frappe.db.exists("Company", COMPANY):
 		currency = "GHS" if frappe.db.exists("Currency", "GHS") else "USD"
 		frappe.db.set_value("Currency", currency, "enabled", 1)
@@ -70,3 +76,57 @@ def _fiscal_year():
 			"year_end_date": add_days(getdate(f"{today.year + 1}-01-01"), -1),
 		}
 	).insert(ignore_permissions=True)
+
+
+PRICE_LIST = "_Bridge Test Selling"
+
+
+def currency():
+	"""The tests' company's currency."""
+	return frappe.db.get_value("Company", test_company(), "default_currency")
+
+
+def selling_setup():
+	"""A selling price list, a customer group and a territory, as a site set up for selling has."""
+	if not frappe.db.exists("Price List", PRICE_LIST):
+		frappe.get_doc(
+			{"doctype": "Price List", "price_list_name": PRICE_LIST, "selling": 1, "currency": currency()}
+		).insert(ignore_permissions=True)
+	for doctype, root, leaf, parent_field in (
+		("Customer Group", "All Customer Groups", "_Bridge Customers", "parent_customer_group"),
+		("Territory", "All Territories", "_Bridge Territory", "parent_territory"),
+	):
+		name_field = frappe.scrub(doctype) + "_name"
+		if not frappe.db.exists(doctype, root):
+			frappe.get_doc({"doctype": doctype, name_field: root, "is_group": 1}).insert(
+				ignore_permissions=True
+			)
+		if not frappe.db.exists(doctype, leaf):
+			frappe.get_doc({"doctype": doctype, name_field: leaf, "is_group": 0, parent_field: root}).insert(
+				ignore_permissions=True
+			)
+
+
+def account(name, account_type):
+	"""A ledger account of the tests' company for a charge: Chargeable (income) or Tax (liability)."""
+	company = test_company()
+	full = f"{name} - {ABBR}"
+	if not frappe.db.exists("Account", full):
+		root_type = "Liability" if account_type == "Tax" else "Income"
+		parent = frappe.db.get_value(
+			"Account",
+			{"company": company, "is_group": 1, "root_type": root_type},
+			"name",
+			order_by="lft desc",
+		)
+		frappe.get_doc(
+			{
+				"doctype": "Account",
+				"account_name": name,
+				"company": company,
+				"parent_account": parent,
+				"account_type": account_type,
+				"is_group": 0,
+			}
+		).insert(ignore_permissions=True)
+	return full

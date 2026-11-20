@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+On Frank's choices of 20 Nov 2026. Upgrading: `bench migrate`; it adds the Store Order record type, a small warehouse list, and Stock and Orders sections on Store Connection. No patch, no existing record changed. Nothing is sent and nothing is read until a person turns it on.
+
+- **Stock to the store** (`docs/STOCK.md`): "what may be sold", stock on hand in the warehouses chosen on the connection less what Sales Orders reserve, in whole packs, never below nought. Worked out every hour for a store with Send Stock Figures ticked; a figure that changed goes on the send list and is sent like a product, behind the same three locks. Reads ERPNext only.
+- **Orders from the store** (`docs/ORDERS.md`): Bring in orders (read only) keeps the store's orders as Store Orders; Make draft Sales Orders turns paid ones into **draft** Sales Orders at the prices the store accepted, with delivery and tax as charges, the customer found by email or made with a Contact. The store's total is never changed: a different total waits for a person. An order cancelled at the store after its draft was made waits for a person. Nothing is submitted; nothing is written to the store. Reading the staging shop's real orders waits for Frank's word.
+
 ## 0.7.0 — 2026-11-19
 
 On the same image base as 0.6.0 (`pim-0.17.0-on-043b0e7b`: cetech_pim 0.17.0, Frappe 16.60.2, ERPNext 16.60.0). Upgrading from 0.6.0: `bench migrate`; one new choice in a Difference's Kind. No patch, no existing record changed.

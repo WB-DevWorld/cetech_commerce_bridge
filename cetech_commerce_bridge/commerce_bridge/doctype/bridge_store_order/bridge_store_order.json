@@ -1,0 +1,303 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-11-20 10:00:00",
+ "description": "One order from a store, as the store has it, and the draft Sales Order made from it.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "title",
+  "intake_state",
+  "problem",
+  "column_break_what",
+  "external_instance",
+  "store_order_id",
+  "order_number",
+  "store_status",
+  "date_created",
+  "date_paid",
+  "customer_section",
+  "customer_name",
+  "customer_email",
+  "customer_phone",
+  "column_break_customer",
+  "customer",
+  "sales_order",
+  "money_section",
+  "currency",
+  "total",
+  "shipping_total",
+  "total_tax",
+  "discount_total",
+  "column_break_money",
+  "payment_method_title",
+  "transaction_id",
+  "erpnext_total",
+  "record_section",
+  "first_seen_on",
+  "last_read_on",
+  "store_record"
+ ],
+ "fields": [
+  {
+   "fieldname": "title",
+   "fieldtype": "Data",
+   "label": "Title",
+   "read_only": 1,
+   "in_list_view": 0
+  },
+  {
+   "fieldname": "intake_state",
+   "fieldtype": "Select",
+   "label": "State",
+   "options": "Waiting\nMade\nNeeds a Person\nNot for ERPNext",
+   "default": "Waiting",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "problem",
+   "fieldtype": "Small Text",
+   "label": "What Needs a Person",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_what",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "external_instance",
+   "fieldtype": "Link",
+   "label": "Store",
+   "options": "PIM External Instance",
+   "in_standard_filter": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "store_order_id",
+   "fieldtype": "Data",
+   "label": "Store's Order Number",
+   "read_only": 1
+  },
+  {
+   "fieldname": "order_number",
+   "fieldtype": "Data",
+   "label": "Order Number at the Store",
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "store_status",
+   "fieldtype": "Data",
+   "label": "Status at the Store",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "date_created",
+   "fieldtype": "Datetime",
+   "label": "Ordered On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "date_paid",
+   "fieldtype": "Datetime",
+   "label": "Paid On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "customer_section",
+   "fieldtype": "Section Break",
+   "label": "Customer"
+  },
+  {
+   "fieldname": "customer_name",
+   "fieldtype": "Data",
+   "label": "Customer's Name",
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "customer_email",
+   "fieldtype": "Data",
+   "label": "Email",
+   "options": "Email",
+   "read_only": 1
+  },
+  {
+   "fieldname": "customer_phone",
+   "fieldtype": "Data",
+   "label": "Phone",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_customer",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "customer",
+   "fieldtype": "Link",
+   "label": "ERPNext Customer",
+   "options": "Customer",
+   "read_only": 1
+  },
+  {
+   "fieldname": "sales_order",
+   "fieldtype": "Link",
+   "label": "Draft Sales Order",
+   "options": "Sales Order",
+   "read_only": 1
+  },
+  {
+   "fieldname": "money_section",
+   "fieldtype": "Section Break",
+   "label": "Money, as the Store Accepted It"
+  },
+  {
+   "fieldname": "currency",
+   "fieldtype": "Data",
+   "label": "Currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "total",
+   "fieldtype": "Float",
+   "label": "Total at the Store",
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "shipping_total",
+   "fieldtype": "Float",
+   "label": "Delivery",
+   "read_only": 1
+  },
+  {
+   "fieldname": "total_tax",
+   "fieldtype": "Float",
+   "label": "Tax",
+   "read_only": 1
+  },
+  {
+   "fieldname": "discount_total",
+   "fieldtype": "Float",
+   "label": "Discounts",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_money",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "payment_method_title",
+   "fieldtype": "Data",
+   "label": "Paid By",
+   "read_only": 1
+  },
+  {
+   "fieldname": "transaction_id",
+   "fieldtype": "Data",
+   "label": "Payment Reference",
+   "read_only": 1
+  },
+  {
+   "fieldname": "erpnext_total",
+   "fieldtype": "Float",
+   "label": "Total in the Sales Order",
+   "read_only": 1
+  },
+  {
+   "fieldname": "record_section",
+   "fieldtype": "Section Break",
+   "label": "What the Store Holds",
+   "collapsible": 1
+  },
+  {
+   "fieldname": "first_seen_on",
+   "fieldtype": "Datetime",
+   "label": "First Read On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_read_on",
+   "fieldtype": "Datetime",
+   "label": "Last Read On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "store_record",
+   "fieldtype": "Code",
+   "label": "The Store's Record",
+   "options": "JSON",
+   "read_only": 1
+  }
+ ],
+ "modified": "2026-11-20 10:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Commerce Bridge",
+ "name": "Bridge Store Order",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1,
+   "export": 0,
+   "email": 0,
+   "print": 0,
+   "permlevel": 0
+  },
+  {
+   "role": "Sales Manager",
+   "read": 1,
+   "report": 1,
+   "export": 0,
+   "email": 0,
+   "print": 0,
+   "permlevel": 0
+  },
+  {
+   "role": "Sales User",
+   "read": 1,
+   "report": 1,
+   "export": 0,
+   "email": 0,
+   "print": 0,
+   "permlevel": 0
+  },
+  {
+   "role": "PIM Manager",
+   "read": 1,
+   "report": 1,
+   "export": 0,
+   "email": 0,
+   "print": 0,
+   "permlevel": 0
+  }
+ ],
+ "search_fields": "order_number,customer_name,customer_email",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [
+  {
+   "title": "Waiting",
+   "color": "Blue"
+  },
+  {
+   "title": "Made",
+   "color": "Green"
+  },
+  {
+   "title": "Needs a Person",
+   "color": "Orange"
+  },
+  {
+   "title": "Not for ERPNext",
+   "color": "Gray"
+  }
+ ],
+ "title_field": "title",
+ "track_changes": 1
+}

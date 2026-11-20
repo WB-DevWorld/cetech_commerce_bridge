@@ -167,6 +167,49 @@
 			},
 			translate("Bringing in")
 		);
+		frm.add_custom_button(
+			translate("Bring in orders (read only)"),
+			function () {
+				frappe.confirm(
+					translate(
+						"Read this store's orders into Store Orders? It reads only, but it brings in the customers' names, emails, phones and addresses."
+					),
+					function () {
+						frappe.call({
+							method: "cetech_commerce_bridge.woocommerce.orders.bring_in_orders",
+							args: { store: store },
+							callback() {
+								frappe.show_alert({ message: translate("Reading orders in the background."), indicator: "blue" });
+							},
+						});
+					}
+				);
+			},
+			translate("Orders")
+		);
+		frm.add_custom_button(
+			translate("Make draft Sales Orders"),
+			function () {
+				frappe.call({
+					method: "cetech_commerce_bridge.woocommerce.orders.make_sales_orders",
+					args: { store: store },
+					freeze: true,
+					callback(r) {
+						if (r.message) {
+							frappe.msgprint({
+								title: translate("Store orders"),
+								message: translate(
+									"Draft Sales Orders made: {0}. Waiting for a person: {1}. Not paid yet: {2}. Nothing was submitted.",
+									[r.message["Made"], r.message["Needs a Person"], r.message["Waiting"]]
+								),
+								indicator: "blue",
+							});
+						}
+					},
+				});
+			},
+			translate("Orders")
+		);
 		if (frm.doc.send_stock) {
 			frm.add_custom_button(
 				translate("Send stock figures now"),

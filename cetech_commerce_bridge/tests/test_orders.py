@@ -1,0 +1,254 @@
+# Copyright (c) 2026, CETECH Ghana
+# License: MIT. See license.txt
+
+"""Orders from the store: read into a holding list, made into draft Sales Orders.
+
+No store is reached and no real order is read: the orders here are made up for the test.
+"""
+
+import frappe
+from cetech_pim.tests.base import PIMTestCase
+from cetech_pim.tests.factories import (
+	make_attribute,
+	make_family,
+	make_group,
+	make_instance,
+	make_item,
+	make_mapping,
+	make_model,
+	make_sku,
+	make_system,
+	make_user,
+)
+
+from cetech_commerce_bridge.tests import erp
+from cetech_commerce_bridge.woocommerce.client import Answer
+from cetech_commerce_bridge.woocommerce.orders import (
+	MADE,
+	NEEDS_A_PERSON,
+	NOT_FOR_ERPNEXT,
+	ORDER,
+	WAITING,
+	make_sales_order,
+	make_sales_orders,
+	read_orders,
+)
+
+CONNECTION = "Bridge Store Connection"
+
+
+def order(number, status="processing", lines=None, **extra):
+	return {
+		"id": number,
+		"number": str(number),
+		"status": status,
+		"currency": erp.currency(),
+		"date_created_gmt": "2026-11-20T08:00:00",
+		"date_paid_gmt": "2026-11-20T08:01:00",
+		"total": extra.pop("total", "250.00"),
+		"shipping_total": extra.pop("shipping_total", "0.00"),
+		"total_tax": extra.pop("total_tax", "0.00"),
+		"discount_total": "0.00",
+		"payment_method_title": "Paystack",
+		"transaction_id": f"T{number}",
+		"customer_ip_address": "203.0.113.9",
+		"billing": {
+			"first_name": "Ama",
+			"last_name": "Mensah",
+			"email": extra.pop("email", "ama@example.com"),
+			"phone": "0200000000",
+			"company": "",
+		},
+		"line_items": lines
+		if lines is not None
+		else [
+			{
+				"name": "Drill",
+				"product_id": 901,
+				"variation_id": 0,
+				"quantity": 2,
+				"total": "250.00",
+				"sku": "ORD-DRILL",
+			}
+		],
+		"_links": {"self": [{"href": "x"}]},
+		**extra,
+	}
+
+
+class Shop:
+	def __init__(self, orders):
+		self.orders = orders
+		self.asked = []
+
+	def get(self, path, params=None):
+		self.asked.append((path, dict(params or {})))
+		return Answer(data=self.orders, total=len(self.orders), pages=1)
+
+
+class OrdersCase(PIMTestCase):
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		erp.test_company()
+		erp.selling_setup()
+		frappe.db.commit()
+
+	def setUp(self):
+		super().setUp()
+		system = make_system("orders_shop", "Orders Shop")
+		self.store = make_instance(
+			"orders_store", "Orders Store", system.name, base_url="https://shop.example.com"
+		).name
+		self.warehouse = erp.warehouse("Bridge Orders")
+		self.connection = (
+			frappe.get_doc(
+				{
+					"doctype": CONNECTION,
+					"external_instance": self.store,
+					"order_company": erp.COMPANY,
+					"order_warehouse": self.warehouse,
+					"order_price_list": erp.PRICE_LIST,
+				}
+			)
+			.insert(ignore_permissions=True)
+			.name
+		)
+		group = make_group("orders_group", "Orders")
+		size = make_attribute("orders_size", "Size", group.name, "Text")
+		family = make_family("orders_tools", "Order Tools", [{"attribute": size.name}]).name
+		model = make_model("orders_drill", "Order Drill", family, no_manufacturer_model=1).name
+		self.item = make_item("ORD-DRILL", item_name="Order Drill").name
+		make_sku(model, self.item)
+		make_mapping(self.store, "PIM Product Model", model, "901", entity_type="product")
+
+	def read(self, *orders):
+		return read_orders(self.store, client=Shop(list(orders)), commit=False)
+
+	def state(self, number):
+		return frappe.db.get_value(
+			ORDER,
+			f"{self.store}-o-{number}",
+			["intake_state", "problem", "sales_order", "customer"],
+			as_dict=True,
+		)
+
+
+class TestReadingOrders(OrdersCase):
+	def test_orders_are_kept_as_the_store_has_them_without_what_is_not_needed(self):
+		counts = self.read(order(1001), order(1002, status="cancelled"))
+		self.assertEqual((counts["read"], counts["new"]), (2, 2))
+		kept = frappe.get_doc(ORDER, f"{self.store}-o-1001")
+		self.assertEqual((kept.intake_state, kept.store_status, kept.total), (WAITING, "processing", 250))
+		self.assertEqual((kept.customer_name, kept.customer_email), ("Ama Mensah", "ama@example.com"))
+		self.assertNotIn("customer_ip_address", kept.store_record)
+		self.assertNotIn("_links", kept.store_record)
+		self.assertEqual(self.state(1002).intake_state, NOT_FOR_ERPNEXT)
+		self.assertEqual(
+			frappe.db.get_value(CONNECTION, self.connection, "last_orders_note"),
+			"2 orders read: 2 new, 0 changed.",
+		)
+
+	def test_the_next_reading_asks_only_for_what_changed(self):
+		self.read(order(1003))
+		shop = Shop([order(1003, status="completed")])
+		read_orders(self.store, client=shop, commit=False)
+		self.assertIn("modified_after", shop.asked[0][1])
+		self.assertEqual(shop.asked[0][1]["dates_are_gmt"], "true")
+		self.assertEqual(frappe.db.get_value(ORDER, f"{self.store}-o-1003", "store_status"), "completed")
+
+	def test_an_order_cancelled_after_its_sales_order_was_made_needs_a_person(self):
+		self.read(order(1004))
+		make_sales_order(f"{self.store}-o-1004")
+		self.read(order(1004, status="cancelled"))
+		state = self.state(1004)
+		self.assertEqual(state.intake_state, NEEDS_A_PERSON)
+		self.assertIn("cancelled", state.problem)
+
+	def test_a_store_order_cannot_be_changed_or_deleted_by_hand(self):
+		self.read(order(1005))
+		doc = frappe.get_doc(ORDER, f"{self.store}-o-1005")
+		doc.total = 1
+		with self.assertRaises(frappe.ValidationError):
+			doc.save()
+		with self.assertRaises(frappe.ValidationError):
+			frappe.delete_doc(ORDER, doc.name, ignore_permissions=True)
+
+
+class TestDraftSalesOrders(OrdersCase):
+	def test_a_paid_order_becomes_a_draft_sales_order_at_the_stores_prices(self):
+		self.read(order(2001))
+		self.assertEqual(make_sales_order(f"{self.store}-o-2001"), MADE)
+		state = self.state(2001)
+		sales_order = frappe.get_doc("Sales Order", state.sales_order)
+		self.assertEqual(sales_order.docstatus, 0)
+		self.assertEqual(sales_order.company, erp.COMPANY)
+		self.assertEqual(
+			[(row.item_code, row.qty, row.rate) for row in sales_order.items], [(self.item, 2, 125)]
+		)
+		self.assertEqual(sales_order.grand_total, 250)
+		self.assertIn("2001", sales_order.po_no)
+		contact = frappe.db.get_value("Contact Email", {"email_id": "ama@example.com"}, "parent")
+		self.assertTrue(contact)
+		# Made once only, and the same customer for the next order with the same email.
+		self.assertEqual(make_sales_order(f"{self.store}-o-2001"), "skipped")
+		self.read(order(2002))
+		make_sales_order(f"{self.store}-o-2002")
+		self.assertEqual(self.state(2002).customer, state.customer)
+
+	def test_delivery_and_tax_go_to_the_chosen_accounts(self):
+		frappe.db.set_value(
+			CONNECTION,
+			self.connection,
+			{
+				"delivery_account": erp.account("Bridge Delivery", "Chargeable"),
+				"tax_account": erp.account("Bridge VAT", "Tax"),
+			},
+		)
+		self.read(order(2003, total="280.00", shipping_total="20.00", total_tax="10.00"))
+		self.assertEqual(make_sales_order(f"{self.store}-o-2003"), MADE)
+		sales_order = frappe.get_doc("Sales Order", self.state(2003).sales_order)
+		self.assertEqual(sorted(row.tax_amount for row in sales_order.taxes), [10, 20])
+		self.assertEqual(sales_order.grand_total, 280)
+
+	def test_delivery_with_no_account_chosen_waits_for_a_person(self):
+		self.read(order(2004, total="270.00", shipping_total="20.00"))
+		self.assertEqual(make_sales_order(f"{self.store}-o-2004"), NEEDS_A_PERSON)
+		self.assertIn("Delivery", self.state(2004).problem)
+		self.assertIsNone(self.state(2004).sales_order)
+
+	def test_a_line_with_no_erpnext_item_waits_for_a_person(self):
+		lines = [
+			{
+				"name": "Mystery",
+				"product_id": 999,
+				"variation_id": 0,
+				"quantity": 1,
+				"total": "250.00",
+				"sku": "NOPE",
+			}
+		]
+		self.read(order(2005, lines=lines))
+		self.assertEqual(make_sales_order(f"{self.store}-o-2005"), NEEDS_A_PERSON)
+		self.assertIn("Mystery", self.state(2005).problem)
+
+	def test_a_total_that_comes_out_different_is_never_changed_but_flagged(self):
+		self.read(order(2006, total="999.00"))
+		self.assertEqual(make_sales_order(f"{self.store}-o-2006"), NEEDS_A_PERSON)
+		state = self.state(2006)
+		self.assertTrue(state.sales_order)
+		self.assertIn("999", state.problem)
+		self.assertEqual(frappe.db.get_value(ORDER, f"{self.store}-o-2006", "total"), 999)
+
+	def test_an_order_not_paid_yet_waits(self):
+		self.read(order(2007, status="pending"))
+		self.assertEqual(make_sales_orders(store=self.store)[WAITING], 1)
+		self.assertIn("not been paid", self.state(2007).problem)
+
+	def test_only_a_sales_manager_may_make_them(self):
+		self.read(order(2008))
+		user = make_user("orders.editor@example.com", "PIM Manager")
+		frappe.set_user(user.name)
+		self.addCleanup(frappe.set_user, "Administrator")
+		with self.assertRaises(frappe.PermissionError):
+			make_sales_orders(store=self.store)

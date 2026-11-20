@@ -1,0 +1,425 @@
+# Copyright (c) 2026, CETECH Ghana
+# License: MIT. See license.txt
+
+"""Orders from the store: read into a holding list, then made into draft Sales Orders by a person.
+
+Frank's choice (20 Nov 2026): orders become **draft** Sales Orders, which a person checks and
+submits; the store's total is kept as the store accepted it.
+
+1. **Bring in orders (read only)** on a Store Connection reads the store's orders changed since
+   the last reading into `Bridge Store Order`. It only reads from the store. Reading a store's
+   real orders brings in its customers' names and addresses; on the staging shop that waits for
+   Frank's word.
+2. **Make draft Sales Orders** turns each waiting order into a draft Sales Order:
+   - only an order the store has been paid for, or is handling (processing, on-hold, completed);
+   - each line's product is found through the store number the PIM keeps (or an ERPNext Item
+     whose code is the line's SKU); a line with no product stops the order for a person;
+   - the customer is found by email (an ERPNext Contact linked to a Customer), or made, with a
+     Contact;
+   - each line keeps the price the store accepted; delivery and tax go as charges to the accounts
+     chosen on the connection; rounding is off;
+   - the store's total is never changed: when the Sales Order's total differs, the order says so
+     and waits for a person.
+3. An order cancelled or refunded at the store after its Sales Order was made waits for a person.
+
+Nothing is submitted, paid, delivered or posted: drafts only. Nothing is written to the store.
+"""
+
+import json
+from datetime import timedelta
+
+import frappe
+from frappe import _
+from frappe.utils import flt, get_datetime, getdate, now_datetime
+
+from cetech_commerce_bridge.receiving.inbox import without_secrets
+from cetech_commerce_bridge.woocommerce.client import (
+	CONNECTION,
+	ReadOnlyClient,
+	StoreRefused,
+	StoreUnreachable,
+)
+from cetech_commerce_bridge.woocommerce.stock import item_of
+
+ORDER = "Bridge Store Order"
+MAPPING = "PIM External Entity Mapping"
+READERS = frozenset({"System Manager", "Sales Manager"})
+PAGE_SIZE = 25
+SPARE_MINUTES = 15
+
+WAITING = "Waiting"
+MADE = "Made"
+NEEDS_A_PERSON = "Needs a Person"
+NOT_FOR_ERPNEXT = "Not for ERPNext"
+
+TO_MAKE = ("processing", "on-hold", "completed")
+NOT_PAID_YET = ("pending", "failed", "checkout-draft")
+WITHDRAWN = ("cancelled", "refunded", "trash")
+DROPPED = ("_links", "customer_ip_address", "customer_user_agent", "payment_url", "cart_hash")
+
+
+# Reading
+# -------
+
+
+@frappe.whitelist(methods=["POST"])
+def bring_in_orders(store):
+	"""Read the store's orders in the background. Reads only from the store."""
+	_check(READERS)
+	frappe.enqueue(
+		"cetech_commerce_bridge.woocommerce.orders.read_orders",
+		queue="long",
+		timeout=2 * 3600,
+		job_id=f"bridge_orders::{store}",
+		enqueue_after_commit=True,
+		store=store,
+	)
+	return "Started"
+
+
+def read_orders(store, client=None, commit=True):
+	"""Read every order changed since the last reading. Returns counts of what was found."""
+	client = client or ReadOnlyClient(store)
+	since = frappe.db.get_value(CONNECTION, store, "orders_read_until")
+	started = now_datetime()
+	params = {"per_page": PAGE_SIZE, "orderby": "id", "order": "asc"}
+	if since:
+		after = get_datetime(since) - timedelta(minutes=SPARE_MINUTES)
+		params.update(modified_after=after.strftime("%Y-%m-%dT%H:%M:%S"), dates_are_gmt="true")
+	counts = {"read": 0, "new": 0, "changed": 0}
+	page = 1
+	try:
+		while True:
+			answer = client.get("orders", {**params, "page": page})
+			for record in answer.data or []:
+				counts["read"] += 1
+				counts[keep_order(store, record)] += 1
+			if commit:
+				frappe.db.commit()
+			if page >= (answer.pages or 1):
+				break
+			page += 1
+	except (StoreUnreachable, StoreRefused) as exc:
+		_note(store, _("The reading stopped: {0}. What was read is kept.").format(exc), None, commit)
+		return counts
+	_note(
+		store,
+		_("{0} orders read: {1} new, {2} changed.").format(counts["read"], counts["new"], counts["changed"]),
+		started,
+		commit,
+	)
+	return counts
+
+
+def keep_order(store, record):
+	"""Keep one order as the store has it. Returns new, changed or read."""
+	record = {key: value for key, value in record.items() if key not in DROPPED}
+	record = without_secrets(record)
+	number = str(record.get("id") or "")
+	name = f"{store}-o-{number}"
+	billing = record.get("billing") or {}
+	status = str(record.get("status") or "")
+	values = {
+		"title": _("Order {0}: {1}").format(record.get("number") or number, _person(billing))[:140],
+		"external_instance": store,
+		"store_order_id": number,
+		"order_number": str(record.get("number") or number),
+		"store_status": status,
+		"date_created": _when(record.get("date_created_gmt") or record.get("date_created")),
+		"date_paid": _when(record.get("date_paid_gmt") or record.get("date_paid")),
+		"customer_name": _person(billing),
+		"customer_email": (billing.get("email") or "").strip().lower() or None,
+		"customer_phone": billing.get("phone") or None,
+		"currency": record.get("currency"),
+		"total": flt(record.get("total")),
+		"shipping_total": flt(record.get("shipping_total")),
+		"total_tax": flt(record.get("total_tax")),
+		"discount_total": flt(record.get("discount_total")),
+		"payment_method_title": record.get("payment_method_title"),
+		"transaction_id": record.get("transaction_id") or None,
+		"last_read_on": now_datetime(),
+		"store_record": json.dumps(record, sort_keys=True, default=str),
+	}
+	existing = frappe.db.get_value(ORDER, name, ["intake_state", "sales_order", "store_status"], as_dict=True)
+	if not existing:
+		doc = frappe.get_doc(
+			{
+				"doctype": ORDER,
+				**values,
+				"first_seen_on": now_datetime(),
+				"intake_state": NOT_FOR_ERPNEXT if status in WITHDRAWN else WAITING,
+			}
+		)
+		doc.name = name
+		doc.flags.from_orders = True
+		doc.insert(ignore_permissions=True, set_name=name)
+		return "new"
+	if existing.sales_order and status in WITHDRAWN and existing.store_status != status:
+		values.update(
+			intake_state=NEEDS_A_PERSON,
+			problem=_(
+				"The store says this order is now {0}, after its draft Sales Order {1} was made. Cancel or change the Sales Order."
+			).format(status, existing.sales_order),
+		)
+	elif not existing.sales_order:
+		values["intake_state"] = (
+			NOT_FOR_ERPNEXT
+			if status in WITHDRAWN
+			else (WAITING if existing.intake_state == NOT_FOR_ERPNEXT else existing.intake_state)
+		)
+	doc = frappe.get_doc(ORDER, name)
+	doc.update(values)
+	doc.flags.from_orders = True
+	doc.save(ignore_permissions=True)
+	return "changed" if existing.store_status != status else "read"
+
+
+# Making draft Sales Orders
+# -------------------------
+
+
+@frappe.whitelist(methods=["POST"])
+def make_sales_orders(names=None, store=None):
+	"""Make draft Sales Orders for these waiting orders, or for all of one store's. Returns counts."""
+	_check(READERS)
+	if isinstance(names, str):
+		names = frappe.parse_json(names) if names.strip().startswith("[") else [names]
+	if not names:
+		names = frappe.get_all(
+			ORDER, filters={"external_instance": store, "intake_state": WAITING}, pluck="name"
+		)
+	counts = {MADE: 0, NEEDS_A_PERSON: 0, WAITING: 0, "skipped": 0}
+	for name in names:
+		state = make_sales_order(name)
+		counts[state if state in counts else "skipped"] += 1
+	return counts
+
+
+def make_sales_order(name):
+	"""One draft Sales Order for one waiting order. Returns the order's state afterwards."""
+	order = frappe.get_doc(ORDER, name)
+	if order.sales_order or order.intake_state not in (WAITING, NEEDS_A_PERSON):
+		return "skipped"
+	if order.store_status in NOT_PAID_YET:
+		return _set(
+			order,
+			WAITING,
+			_("The store has not been paid for this order yet ({0}).").format(order.store_status),
+		)
+	if order.store_status not in TO_MAKE:
+		return _set(order, NOT_FOR_ERPNEXT, None)
+	connection = frappe.db.get_value(
+		CONNECTION,
+		order.external_instance,
+		["order_company", "order_warehouse", "order_price_list", "delivery_account", "tax_account"],
+		as_dict=True,
+	)
+	if not connection or not connection.order_company or not connection.order_warehouse:
+		return _set(
+			order,
+			NEEDS_A_PERSON,
+			_("Choose the Company for Orders and the Warehouse for Order Lines on the Store Connection."),
+		)
+	record = json.loads(order.store_record or "{}")
+	problems = []
+	if record.get("fee_lines"):
+		problems.append(
+			_(
+				"The order has fees ({0}); a Sales Order line or charge for them has to be chosen by a person."
+			).format(len(record["fee_lines"]))
+		)
+	lines = []
+	for line in record.get("line_items") or []:
+		item, pack = _line_item(order.external_instance, line)
+		quantity = flt(line.get("quantity"))
+		if not item or quantity <= 0:
+			problems.append(
+				_("No ERPNext Item for the line {0} (SKU {1}).").format(
+					line.get("name"), line.get("sku") or "-"
+				)
+			)
+			continue
+		units = quantity * (flt(pack) or 1)
+		rate = flt(line.get("total")) / units
+		lines.append(
+			{"item_code": item, "qty": units, "rate": rate, "price_list_rate": rate, "discount_percentage": 0}
+		)
+	taxes = []
+	for amount, account, label in (
+		(order.shipping_total, connection.delivery_account, _("Delivery, as charged by the store")),
+		(order.total_tax, connection.tax_account, _("Tax, as charged by the store")),
+	):
+		if flt(amount) == 0:
+			continue
+		if not account:
+			problems.append(
+				_("{0} of {1} has no account chosen on the Store Connection.").format(label, amount)
+			)
+			continue
+		taxes.append(
+			{
+				"charge_type": "Actual",
+				"account_head": account,
+				"description": label,
+				"tax_amount": flt(amount),
+			}
+		)
+	if problems or not lines:
+		return _set(order, NEEDS_A_PERSON, " ".join(problems) or _("The order has no lines."))
+
+	customer = _customer(order, record)
+	day = getdate(order.date_created or now_datetime())
+	price_list = connection.order_price_list or frappe.db.get_single_value(
+		"Selling Settings", "selling_price_list"
+	)
+	sales_order = frappe.get_doc(
+		{
+			"doctype": "Sales Order",
+			"company": connection.order_company,
+			"customer": customer,
+			"transaction_date": day,
+			"delivery_date": day,
+			"currency": order.currency,
+			"selling_price_list": price_list,
+			"ignore_pricing_rule": 1,
+			"disable_rounded_total": 1,
+			"set_warehouse": connection.order_warehouse,
+			"po_no": _("Store order {0}").format(order.order_number)[:140],
+			"po_date": day,
+			"items": [
+				{**line, "warehouse": connection.order_warehouse, "delivery_date": day} for line in lines
+			],
+			"taxes": taxes,
+		}
+	)
+	sales_order.flags.ignore_permissions = True
+	sales_order.insert()
+	# The price the store accepted, kept: ERPNext may have filled a rate of its own.
+	for row, line in zip(sales_order.items, lines, strict=True):
+		row.rate = line["rate"]
+		row.price_list_rate = line["rate"]
+		row.discount_percentage = 0
+	sales_order.save()
+	differs = abs(flt(sales_order.grand_total) - flt(order.total)) > 0.005
+	order.sales_order = sales_order.name
+	order.customer = customer
+	order.erpnext_total = sales_order.grand_total
+	if differs:
+		return _set(
+			order,
+			NEEDS_A_PERSON,
+			_(
+				"The Sales Order's total is {0}; the store accepted {1}. The store's total is not changed: check the Sales Order before submitting it."
+			).format(sales_order.grand_total, order.total),
+		)
+	return _set(order, MADE, None)
+
+
+def _line_item(store, line):
+	"""(ERPNext Item, pack size) for one order line, through the store number the PIM keeps, or its SKU."""
+	for number, entity in ((line.get("variation_id"), "variation"), (line.get("product_id"), "product")):
+		if not number:
+			continue
+		mapping = frappe.db.get_value(
+			MAPPING,
+			{"external_instance": store, "external_entity_type": entity, "external_id": str(number)},
+			["internal_doctype", "internal_name"],
+			as_dict=True,
+		)
+		if mapping:
+			item, pack, _model = item_of(mapping.internal_doctype, mapping.internal_name)
+			if item:
+				return item, pack
+	sku = (line.get("sku") or "").strip()
+	if sku and frappe.db.exists("Item", sku):
+		return sku, 1
+	return None, 1
+
+
+def _customer(order, record):
+	"""The ERPNext Customer for this order: found by email, or made, with a Contact."""
+	email = order.customer_email
+	if email:
+		found = frappe.db.sql(
+			"""select link.link_name from `tabContact Email` email
+			join `tabDynamic Link` link on link.parent = email.parent and link.parenttype = 'Contact'
+			where email.email_id = %s and link.link_doctype = 'Customer' limit 1""",
+			email,
+		)
+		if found:
+			return found[0][0]
+	billing = record.get("billing") or {}
+	company = (billing.get("company") or "").strip()
+	customer = frappe.get_doc(
+		{
+			"doctype": "Customer",
+			"customer_name": (company or order.customer_name or email or _("Store customer"))[:140],
+			"customer_type": "Company" if company else "Individual",
+			"customer_group": _default("customer_group", "Customer Group"),
+			"territory": _default("territory", "Territory"),
+		}
+	)
+	customer.flags.ignore_permissions = True
+	customer.insert()
+	contact = {
+		"doctype": "Contact",
+		"first_name": (billing.get("first_name") or order.customer_name or email or _("Store customer"))[
+			:140
+		],
+		"last_name": billing.get("last_name") or None,
+		"links": [{"link_doctype": "Customer", "link_name": customer.name}],
+	}
+	if email:
+		contact["email_ids"] = [{"email_id": email, "is_primary": 1}]
+	if order.customer_phone:
+		contact["phone_nos"] = [{"phone": order.customer_phone, "is_primary_phone": 1}]
+	frappe.get_doc(contact).insert(ignore_permissions=True)
+	return customer.name
+
+
+def _default(field, doctype):
+	chosen = frappe.db.get_single_value("Selling Settings", field)
+	if chosen:
+		return chosen
+	return frappe.db.get_value(doctype, {"is_group": 0}, "name", order_by="creation asc")
+
+
+# Inside
+# ------
+
+
+def _set(order, state, problem):
+	order.intake_state = state
+	order.problem = problem
+	order.flags.from_orders = True
+	order.save(ignore_permissions=True)
+	return state
+
+
+def _person(billing):
+	name = " ".join(part for part in (billing.get("first_name"), billing.get("last_name")) if part).strip()
+	return (name or billing.get("company") or billing.get("email") or "").strip()[:140]
+
+
+def _when(value):
+	if not value:
+		return None
+	try:
+		return get_datetime(str(value).replace("T", " ")[:19])
+	except Exception:
+		return None
+
+
+def _note(store, text, until, commit):
+	values = {"last_orders_note": text}
+	if until:
+		values["orders_read_until"] = until
+	frappe.db.set_value(CONNECTION, store, values, update_modified=False)
+	if commit:
+		frappe.db.commit()
+
+
+def _check(roles):
+	user = frappe.session.user
+	if user != "Administrator" and not (roles & set(frappe.get_roles(user))):
+		frappe.throw(_("Your login may not do this. Ask a Sales Manager."), frappe.PermissionError)
