@@ -28,7 +28,13 @@
   "compare_section",
   "compare_daily",
   "column_break_compare",
-  "last_compared_on"
+  "last_compared_on",
+  "stock_section",
+  "send_stock",
+  "stock_warehouses",
+  "column_break_stock",
+  "last_stock_on",
+  "last_stock_note"
  ],
  "fields": [
   {
@@ -169,11 +175,45 @@
    "fieldtype": "Datetime",
    "label": "Last Compared On",
    "read_only": 1
+  },
+  {
+   "fieldname": "stock_section",
+   "fieldtype": "Section Break",
+   "label": "Stock"
+  },
+  {
+   "fieldname": "send_stock",
+   "fieldtype": "Check",
+   "label": "Send Stock Figures to This Store",
+   "default": "0",
+   "description": "Every hour, tell the store how many of each product it has can be sold: stock on hand in the warehouses below, less what is promised to Sales Orders. Only for products the store has, and only while sending to this store is allowed. Nothing is changed in ERPNext."
+  },
+  {
+   "fieldname": "stock_warehouses",
+   "fieldtype": "Table MultiSelect",
+   "label": "Warehouses Whose Stock the Store Shows",
+   "options": "Bridge Stock Warehouse"
+  },
+  {
+   "fieldname": "column_break_stock",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "last_stock_on",
+   "fieldtype": "Datetime",
+   "label": "Stock Figures Last Worked Out",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_stock_note",
+   "fieldtype": "Small Text",
+   "label": "What Was Found",
+   "read_only": 1
   }
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-19 21:00:00.000000",
+ "modified": "2026-11-20 09:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Connection",

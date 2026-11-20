@@ -24,7 +24,9 @@ What it does with a change:
 - **A category the store does not have** (`catalogue.category.create`). It looks for one of the
   same name under the same parent first; if there is one, it creates nothing and a person maps
   it on The Map. Otherwise it creates it. A category the store has is never changed.
-- It never deletes anything, and never sends a price or a stock figure (the plan has none).
+- **A stock figure** (`stock.level.save`, from `woocommerce/stock.py`): how many can be sold, for a
+  product the store has. It never creates a product.
+- It never deletes anything, and never sends a price.
 
 It writes nothing to the database. The send list records what came of each attempt.
 """
@@ -56,7 +58,8 @@ from cetech_commerce_bridge.woocommerce.picture_links import make_link
 PRODUCT = "catalogue.product.save"
 VARIATION = "catalogue.variation.save"
 CATEGORY = "catalogue.category.create"
-OPERATIONS = (PRODUCT, VARIATION, CATEGORY)
+STOCK = "stock.level.save"
+OPERATIONS = (PRODUCT, VARIATION, CATEGORY, STOCK)
 
 # Set only when the store does not have the record yet. Never sent to change one it has.
 ON_CREATE_ONLY = ("status", "catalog_visibility")
@@ -100,10 +103,12 @@ class Sender:
 			return SendResult(OUTCOME_REFUSED, error_code="store_address", message=str(exc))
 
 		document = dict((change.get("payload") or {}).get("document") or {})
-		if not document:
+		if not document and operation != STOCK:
 			return SendResult(
 				OUTCOME_REFUSED, error_code="empty_change", message="The change holds nothing to send."
 			)
+		if operation == STOCK:
+			return _stock(writer, change.get("payload") or {})
 		if operation == CATEGORY:
 			return _category(writer, document, store)
 		base = "products"
@@ -125,6 +130,41 @@ class Sender:
 			return _create(writer, base, document, operation)
 		except ValueError as exc:
 			return SendResult(OUTCOME_REFUSED, error_code="bad_reference", message=str(exc))
+
+
+def _stock(writer, payload):
+	"""Tell the store how many of a product it has can be sold. Only for a product the store has."""
+	path = str(payload.get("path") or "")
+	quantity = payload.get("stock_quantity")
+	if not path.startswith("products/") or ".." in path or not isinstance(quantity, int) or quantity < 0:
+		return SendResult(
+			OUTCOME_REFUSED, error_code="bad_stock", message="The stock change is not complete."
+		)
+	try:
+		answer = writer.change(path, {"manage_stock": True, "stock_quantity": quantity})
+	except StoreUnreachable as exc:
+		return SendResult(OUTCOME_FAILED, error_code="unreachable", message=_unreachable(exc))
+	except AnswerLost as exc:
+		return _lost(exc)
+	except StoreRefused as exc:
+		if exc.status == 404:
+			return SendResult(
+				OUTCOME_REFUSED,
+				error_code="not_at_store",
+				message=f"The store has no product at {path} any more. Check the store number the PIM keeps.",
+			)
+		return _refused(exc, sent=True)
+	shown = (answer.data or {}).get("stock_quantity") if isinstance(answer.data, dict) else None
+	number = path.rsplit("/", 1)[-1]
+	if shown != quantity:
+		return SendResult(
+			OUTCOME_SENT,
+			external_reference=number,
+			message=f"Stock {quantity} sent; the store shows {shown}.",
+		)
+	return SendResult(
+		OUTCOME_SENT, external_reference=number, message=f"The store shows {quantity} that can be sold."
+	)
 
 
 def _category(writer, document, store):

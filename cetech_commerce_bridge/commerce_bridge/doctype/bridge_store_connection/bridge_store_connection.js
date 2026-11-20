@@ -167,6 +167,28 @@
 			},
 			translate("Bringing in")
 		);
+		if (frm.doc.send_stock) {
+			frm.add_custom_button(
+				translate("Send stock figures now"),
+				function () {
+					frappe.call({
+						method: "cetech_commerce_bridge.woocommerce.stock.send_stock_now",
+						args: { store: store },
+						freeze: true,
+						callback(r) {
+							if (r.message) {
+								frm.reload_doc();
+								frappe.show_alert({
+									message: translate("{0} figures put on the send list.", [r.message.listed]),
+									indicator: "blue",
+								});
+							}
+						},
+					});
+				},
+				translate("Sending")
+			);
+		}
 		frm.add_custom_button(
 			translate("Suggest matches"),
 			function () {

@@ -90,7 +90,10 @@ scheduler_events = {
 		"cetech_commerce_bridge.sending.worker.process_due",
 		"cetech_commerce_bridge.receiving.worker.process_due",
 	],
-	"hourly": ["cetech_commerce_bridge.monitoring.check"],
+	"hourly": [
+		"cetech_commerce_bridge.monitoring.check",
+		"cetech_commerce_bridge.woocommerce.stock.queue_due_stores",
+	],
 	"daily": ["cetech_commerce_bridge.woocommerce.comparison.compare_due_stores"],
 }
 

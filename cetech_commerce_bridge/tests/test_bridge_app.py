@@ -29,6 +29,7 @@ OWNED = (
 	"Bridge Intake Batch Item",
 	"Bridge Difference",
 	"Bridge Alerts",
+	"Bridge Stock Warehouse",
 )
 
 
