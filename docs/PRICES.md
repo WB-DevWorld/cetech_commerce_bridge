@@ -1,0 +1,44 @@
+# Prices to the store
+
+On Frank's choice of 20 November 2026, "one price list": the store shows each product's **normal price** from one ERPNext price list. One way only, from ERPNext to the store. ERPNext is read, never changed.
+
+## The price
+
+For each product the store has (the PIM keeps the store's number for it), the item's price in the price list chosen on the store's connection:
+
+- the price for everyone: not a customer's or a supplier's own price, and not a batch's;
+- valid today;
+- in the item's own unit, or with no unit given;
+- for a pack offer, the item's price times the pack's quantity (a box of 50 at 0.40 each is 20.00);
+- written as WooCommerce writes a price: two figures after the point.
+
+Which ERPNext Item a store product has is worked out as for stock (`docs/STOCK.md`). A product with choices has no price of its own: each choice has its price.
+
+**A product with no price in the list keeps the store's price.** A price of nought is never sent: the store app never empties a price or sets it to nought. **Sale prices and wholesale prices stay at the store**: the store app does not touch them.
+
+## Turning it on
+
+On the store's **Store Connection**, section Prices (a System Manager):
+
+1. choose the **Price List for the Store's Prices**: a selling price list in the store's currency;
+2. tick **Send Prices to This Store**.
+
+Every hour the prices are worked out; one that differs from the last one listed goes on the send list (`price.regular.save`). A newer price takes the place of one that has not gone yet. **Send prices now**, under Sending on the connection, works them out at once. The connection shows when they were last worked out, and what was found.
+
+A price list in another currency than the store's gives no price at all, and the connection says so.
+
+The prices go only while sending to the store is allowed, like a product: the store Live, a key made for Read and Write, and Sending to This Store Is Allowed (`docs/SENDING_PRODUCTS.md`). Until then they wait on the send list, and only the newest for each product will go.
+
+## What the store is told
+
+`regular_price`, for that product or choice, and nothing else. The answer is read: the change says what the store shows. A product the store no longer has stops for a person. A product or choice sent from a store plan is still sent without a price; the price goes only as a change of its own.
+
+## Not yet
+
+- Wholesale prices and B2BKing's group prices (B2BKing is installed on the staging shop but switched off).
+- Sale prices and their dates.
+- Quantity discounts.
+
+## For whoever builds on it
+
+`woocommerce/prices.py`: `queue_due_stores` (hourly), `send_prices_now`, `queue_prices`, `store_price`. The sender's `_price` (`woocommerce/sender.py`) refuses an empty price, nought, or more than two figures after the point before anything goes. Tests: `tests/test_prices.py`.

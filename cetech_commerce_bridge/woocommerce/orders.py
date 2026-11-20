@@ -22,6 +22,16 @@ submits; the store's total is kept as the store accepted it.
      and waits for a person.
 3. An order cancelled or refunded at the store after its Sales Order was made waits for a person.
 
+Payments (Frank's choice of 20 Nov 2026, "check references only"): each order keeps its payment
+method and reference. Before a draft is made, an order waits for a person when its payment
+reference is also on another store order, when the store refunded part of it, or when it says it
+was paid by Paystack but holds no reference. A Sales Manager who has checked it presses The
+payment is right, with a note. Nothing is recorded as paid in ERPNext: nothing goes into its books.
+
+Addresses: the order's billing address, and its delivery address when it has one, become ERPNext
+Addresses of the customer (an address the customer already has is used again), and the draft
+Sales Order names them.
+
 Nothing is submitted, paid, delivered or posted: drafts only. Nothing is written to the store.
 """
 
@@ -56,6 +66,8 @@ TO_MAKE = ("processing", "on-hold", "completed")
 NOT_PAID_YET = ("pending", "failed", "checkout-draft")
 WITHDRAWN = ("cancelled", "refunded", "trash")
 DROPPED = ("_links", "customer_ip_address", "customer_user_agent", "payment_url", "cart_hash")
+# Payment methods that always leave a reference at the store when they are paid.
+REFERENCE_EXPECTED = ("paystack",)
 
 
 # Reading
@@ -136,11 +148,15 @@ def keep_order(store, record):
 		"total_tax": flt(record.get("total_tax")),
 		"discount_total": flt(record.get("discount_total")),
 		"payment_method_title": record.get("payment_method_title"),
-		"transaction_id": record.get("transaction_id") or None,
+		"transaction_id": (str(record.get("transaction_id") or "").strip() or None),
+		"payment_method": record.get("payment_method") or None,
+		"refunded_total": _refunded(record),
 		"last_read_on": now_datetime(),
 		"store_record": json.dumps(record, sort_keys=True, default=str),
 	}
-	existing = frappe.db.get_value(ORDER, name, ["intake_state", "sales_order", "store_status"], as_dict=True)
+	existing = frappe.db.get_value(
+		ORDER, name, ["intake_state", "sales_order", "store_status", "refunded_total"], as_dict=True
+	)
 	if not existing:
 		doc = frappe.get_doc(
 			{
@@ -160,6 +176,14 @@ def keep_order(store, record):
 			problem=_(
 				"The store says this order is now {0}, after its draft Sales Order {1} was made. Cancel or change the Sales Order."
 			).format(status, existing.sales_order),
+		)
+	elif existing.sales_order and values["refunded_total"] > flt(existing.refunded_total) + 0.005:
+		values.update(
+			intake_state=NEEDS_A_PERSON,
+			payment_problem=1,
+			problem=_(
+				"The store refunded {0} of this order after its draft Sales Order {1} was made. Change the Sales Order to what is still to be sent."
+			).format(values["refunded_total"], existing.sales_order),
 		)
 	elif not existing.sales_order:
 		values["intake_state"] = (
@@ -208,6 +232,10 @@ def make_sales_order(name):
 		)
 	if order.store_status not in TO_MAKE:
 		return _set(order, NOT_FOR_ERPNEXT, None)
+	payment = None if order.payment_checked_on else payment_problem(order)
+	order.payment_problem = 1 if payment else 0
+	if payment:
+		return _set(order, NEEDS_A_PERSON, payment)
 	connection = frappe.db.get_value(
 		CONNECTION,
 		order.external_instance,
@@ -268,6 +296,8 @@ def make_sales_order(name):
 		return _set(order, NEEDS_A_PERSON, " ".join(problems) or _("The order has no lines."))
 
 	customer = _customer(order, record)
+	billing = _address(customer, record.get("billing") or {}, "Billing", order)
+	shipping = _address(customer, record.get("shipping") or {}, "Shipping", order) or billing
 	day = getdate(order.date_created or now_datetime())
 	price_list = connection.order_price_list or frappe.db.get_single_value(
 		"Selling Settings", "selling_price_list"
@@ -284,6 +314,8 @@ def make_sales_order(name):
 			"ignore_pricing_rule": 1,
 			"disable_rounded_total": 1,
 			"set_warehouse": connection.order_warehouse,
+			"customer_address": billing,
+			"shipping_address_name": shipping,
 			"po_no": _("Store order {0}").format(order.order_number)[:140],
 			"po_date": day,
 			"items": [
@@ -313,6 +345,105 @@ def make_sales_order(name):
 			).format(sales_order.grand_total, order.total),
 		)
 	return _set(order, MADE, None)
+
+
+# Payments
+# --------
+
+
+def payment_problem(order):
+	"""Why this order's payment needs a person to check it, or None."""
+	if flt(order.refunded_total) > 0:
+		return _(
+			"The store refunded {0} of this order. Check what is still to be sent before its Sales Order is made."
+		).format(order.refunded_total)
+	method = " ".join(filter(None, (order.payment_method, order.payment_method_title))).lower()
+	if not order.transaction_id:
+		if any(word in method for word in REFERENCE_EXPECTED):
+			return _(
+				"The store says this order was paid with {0}, but it holds no payment reference. Check the payment in Paystack."
+			).format(order.payment_method_title or order.payment_method)
+		return None
+	other = frappe.db.get_value(
+		ORDER,
+		{"transaction_id": order.transaction_id, "name": ("!=", order.name)},
+		"order_number",
+	)
+	if other:
+		return _(
+			"The payment reference {0} is also on store order {1}. One payment never counts for two orders: check it in Paystack."
+		).format(order.transaction_id, other)
+	return None
+
+
+@frappe.whitelist(methods=["POST"])
+def accept_payment(name, note):
+	"""A Sales Manager has checked this order's payment. The next Make draft Sales Orders goes on."""
+	_check(READERS)
+	note = " ".join(str(note or "").split())[:500]
+	if not note:
+		frappe.throw(_("Say what was checked, in a few words."), frappe.ValidationError)
+	order = frappe.get_doc(ORDER, name)
+	if not order.payment_problem:
+		frappe.throw(_("This order's payment has nothing to check."), frappe.ValidationError)
+	order.payment_problem = 0
+	order.payment_checked_by = frappe.session.user
+	order.payment_checked_on = now_datetime()
+	order.payment_check_note = note
+	return _set(order, MADE if order.sales_order else WAITING, None)
+
+
+def _refunded(record):
+	return round(sum(abs(flt(refund.get("total"))) for refund in record.get("refunds") or []), 2)
+
+
+# Addresses
+# ---------
+
+
+def _address(customer, block, kind, order):
+	"""An ERPNext Address of the customer for one of the order's addresses, or None when it has none.
+
+	An address the customer already has, with the same first line, town and postcode, is used again.
+	"""
+	line1 = (block.get("address_1") or "").strip()[:240]
+	city = (block.get("city") or "").strip()[:140]
+	code = (block.get("country") or "").strip().lower()
+	country = frappe.db.get_value("Country", {"code": code}, "name") if code else None
+	if not line1 or not city or not country:
+		return None
+	postcode = (block.get("postcode") or "").strip()[:140]
+	found = frappe.db.sql(
+		"""select address.name from `tabAddress` address
+		join `tabDynamic Link` link on link.parent = address.name and link.parenttype = 'Address'
+		where link.link_doctype = 'Customer' and link.link_name = %s
+			and address.address_type = %s and address.address_line1 = %s and address.city = %s
+			and ifnull(address.pincode, '') = %s and address.disabled = 0
+		limit 1""",
+		(customer, kind, line1, city, postcode),
+	)
+	if found:
+		return found[0][0]
+	phone = block.get("phone") or (order.customer_phone if kind == "Billing" else None)
+	address = frappe.get_doc(
+		{
+			"doctype": "Address",
+			"address_title": (_person(block) or order.customer_name or customer)[:140],
+			"address_type": kind,
+			"address_line1": line1,
+			"address_line2": (block.get("address_2") or "").strip()[:240] or None,
+			"city": city,
+			"state": (block.get("state") or "").strip()[:140] or None,
+			"pincode": postcode or None,
+			"country": country,
+			"email_id": order.customer_email if kind == "Billing" else None,
+			"phone": (phone or "")[:140] or None,
+			"links": [{"link_doctype": "Customer", "link_name": customer}],
+		}
+	)
+	address.flags.ignore_permissions = True
+	address.insert()
+	return address.name
 
 
 def _line_item(store, line):

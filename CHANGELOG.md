@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+On Frank's choices of 20 Nov 2026 ("one price list", "check references only"). Upgrading: `bench migrate`; it adds a Prices section on Store Connection and payment fields on Store Order. No patch, no existing record changed. No price is sent until a person turns it on.
+
+- **Prices to the store** (`docs/PRICES.md`): each product's normal price from the price list chosen on the connection, a pack at its quantity times the item's price. Worked out every hour for a store with Send Prices ticked, sent like a product behind the same three locks. A product with no price keeps the store's; nought or an empty price is never sent; sale and wholesale prices stay at the store. Reads ERPNext only.
+- **Payments on store orders** (`docs/ORDERS.md`): each order keeps its payment method, reference and refunds. Before a draft Sales Order is made, an order waits for a person when its payment reference is also on another order, when it was partly refunded, or when it says Paystack and holds no reference; a refund after the draft was made, the same. A Sales Manager presses The payment is right, with a note. Nothing goes into ERPNext's books.
+- **Addresses from orders**: the billing address, and a delivery address of its own, become the customer's ERPNext Addresses (one the customer has is used again), named on the draft Sales Order. An address without a country is left out.
+- **Choices in the daily comparison** (`docs/WATCHING.md`): for each matched product with choices, the store is asked for its choices' numbers and dates. A choice deleted at the store is Gone from the Store; one changed is read again and listed when it was matched; a new one is New at the Store.
+
 ## 0.8.0 — 2026-11-20
 
 On the same image base as 0.7.0 (`pim-0.17.0-on-043b0e7b`: cetech_pim 0.17.0, Frappe 16.60.2, ERPNext 16.60.0). On Frank's choices of 20 Nov 2026. Upgrading from 0.7.0: `bench migrate`; it adds the Store Order record type, a small warehouse list, and Stock and Orders sections on Store Connection. No patch, no existing record changed. Nothing is sent and nothing is read until a person turns it on.

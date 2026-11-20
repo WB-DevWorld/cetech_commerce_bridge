@@ -50,6 +50,23 @@ class BridgeStoreConnection(Document):
 				frappe.ValidationError,
 			)
 
+		if self.send_prices:
+			self._check_price_list()
+
+	def _check_price_list(self):
+		if not self.store_price_list:
+			frappe.throw(
+				_("Choose the Price List for the Store's Prices, or untick Send Prices to This Store."),
+				frappe.ValidationError,
+			)
+		if not frappe.db.get_value("Price List", self.store_price_list, "selling"):
+			frappe.throw(
+				_("{0} is not a selling price list. Choose one used for selling.").format(
+					self.store_price_list
+				),
+				frappe.ValidationError,
+			)
+
 	def _check_key_shape(self):
 		"""WooCommerce keys start ck_ and cs_. Catch a key pasted into the wrong box, without showing it."""
 		pairs = (("consumer_key", "ck_", _("Consumer Key")), ("consumer_secret", "cs_", _("Consumer Secret")))

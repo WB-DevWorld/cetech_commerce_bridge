@@ -33,7 +33,14 @@ Code: `cetech_commerce_bridge/woocommerce/comparison.py`.
 
 **Products deleted at the store** (from 0.7.0): after the reading, the store is asked for the numbers of all its products, and nothing else (100 to a page: about 50 short requests for the staging shop). A product the holding list has and the store no longer lists is marked gone. Only a complete answer is used: if a page fails, or the count changes while it is being asked, or the answer is empty, nothing is taken for gone that day.
 
-**What it does not see:** a change made only to a variation, if WooCommerce does not count it as a change to the main product, and a variation deleted from a product that is still there. Product Count Differs does not point to these; a full reading (Bring in products) catches them.
+**Choices (variations)** (from 0.9.0): WooCommerce does not always count a change to a choice as a change to its main product. So, for each product with choices that a person matched or took in (or one of whose choices they did), the store is asked for its choices' numbers and dates, and nothing else: one short request for each such product.
+
+- A choice the store no longer has is marked gone and listed as **Gone from the Store**.
+- A choice changed at the store since it was read is read again, whole, and listed as **Changed at the Store after It Was Matched**.
+- A choice new at the store is kept and listed as **New at the Store**.
+- Only a complete answer is used: if the answer is short or empty, nothing about that product's choices is decided that day.
+
+**What it does not see:** the choices of products nobody has matched. A full reading (Bring in products) catches them.
 
 ## Alerts
 

@@ -7,6 +7,7 @@ No store is reached: the store is a stand-in, as in the import tests.
 """
 
 import json
+import re
 from datetime import timedelta
 from unittest.mock import patch
 
@@ -18,6 +19,7 @@ from cetech_commerce_bridge import monitoring
 from cetech_commerce_bridge.tests.test_catalogue_import import ImportCase, StandInStore, product
 from cetech_commerce_bridge.woocommerce import comparison
 from cetech_commerce_bridge.woocommerce.catalogue_import import PRODUCT, RUN
+from cetech_commerce_bridge.woocommerce.client import Answer
 from cetech_commerce_bridge.woocommerce.comparison import (
 	CHANGED,
 	COUNT,
@@ -238,6 +240,104 @@ class TestTheComparison(ComparisonCase):
 		self.addCleanup(frappe.set_user, "Administrator")
 		with self.assertRaises(frappe.PermissionError):
 			mark([name], "Seen")
+
+
+class ChoiceStore(RecordingStore):
+	"""Also answers for one product's choices: their numbers and dates, or one choice whole."""
+
+	def __init__(self, choices, products=None, everything=None):
+		super().__init__(products or [], everything=everything)
+		self.choices = choices
+
+	def get(self, path, params=None):
+		found = re.fullmatch(r"products/(\d+)/variations(?:/(\d+))?", path)
+		if not found:
+			return super().get(path, params)
+		self.params.append(dict(params or {}, path=path))
+		rows = self.choices.get(int(found.group(1)), [])
+		if found.group(2):
+			one = next((row for row in rows if row["id"] == int(found.group(2))), None)
+			return Answer(data=one, total=None, pages=None)
+		short = [{"id": row["id"], "date_modified_gmt": row["date_modified_gmt"]} for row in rows]
+		return Answer(data=short, total=len(short), pages=1)
+
+
+def choice(number, sku, **extra):
+	return dict(product(number, sku), type="variation", **extra)
+
+
+class TestChoices(ComparisonCase):
+	def setUp(self):
+		super().setUp()
+		parent = product(20, "", kind="variable")
+		self.first = {20: [choice(21, "C-21"), choice(22, "C-22")]}
+		run, _result = self.run_with(StandInStore([product(1, "A-1"), parent], self.first))
+		frappe.db.set_value(RUN, run, "started_on", now_datetime() - timedelta(days=1))
+
+	def matched(self, name):
+		frappe.db.set_value(PRODUCT, f"{self.store}-{name}", "intake_state", "Matched by a Person")
+
+	def test_a_choice_changed_at_the_store_is_read_again_and_listed(self):
+		self.matched(20)
+		later = {
+			20: [
+				choice(21, "C-21", regular_price="12.00", date_modified_gmt="2026-11-19T10:00:00"),
+				choice(22, "C-22"),
+			]
+		}
+		store = ChoiceStore(later)
+		found = find_differences(self.store, self.changes_run(), store)
+		self.assertEqual(found[CHANGED], 1)
+		self.assertEqual(frappe.db.get_value(PRODUCT, f"{self.store}-21", "regular_price"), "12.00")
+		changed = self.differences(kind=CHANGED)
+		self.assertEqual(changed[0].store_product, f"{self.store}-21")
+		self.assertIn("choice", changed[0].detail)
+		asked = [p for p in store.params if p.get("path") == "products/20/variations"]
+		self.assertEqual(asked[0]["_fields"], "id,date_modified_gmt")
+		# Only the changed choice is read whole.
+		self.assertEqual(
+			[p["path"] for p in store.params if p.get("path", "").count("/") == 3],
+			["products/20/variations/21"],
+		)
+
+	def test_a_choice_deleted_at_the_store_is_marked_gone_and_listed(self):
+		self.matched(22)
+		found = find_differences(self.store, self.changes_run(), ChoiceStore({20: [choice(21, "C-21")]}))
+		self.assertEqual(found[GONE], 1)
+		self.assertEqual(frappe.db.get_value(PRODUCT, f"{self.store}-22", "gone_from_store"), 1)
+		self.assertEqual(frappe.db.get_value(PRODUCT, f"{self.store}-21", "gone_from_store"), 0)
+		self.assertIn("choice", self.differences(kind=GONE)[0].detail)
+
+	def test_a_new_choice_at_the_store_is_kept_and_listed(self):
+		self.matched(20)
+		more = {20: [*self.first[20], choice(23, "C-23", date_modified_gmt="2026-11-19T10:00:00")]}
+		found = find_differences(self.store, self.changes_run(), ChoiceStore(more))
+		self.assertEqual(found[NEW], 1)
+		self.assertTrue(frappe.db.exists(PRODUCT, f"{self.store}-23"))
+		self.assertEqual(
+			frappe.db.get_value(PRODUCT, f"{self.store}-23", "parent_product"), f"{self.store}-20"
+		)
+
+	def test_products_nobody_matched_are_not_asked_about(self):
+		store = ChoiceStore({20: [choice(21, "C-21")]})
+		self.assertEqual(find_differences(self.store, self.changes_run(), store)[GONE], 0)
+		self.assertFalse([p for p in store.params if "variations" in p.get("path", "")])
+
+	def test_an_empty_or_short_answer_takes_no_choice_for_gone(self):
+		self.matched(20)
+		self.assertEqual(find_differences(self.store, self.changes_run(), ChoiceStore({20: []}))[GONE], 0)
+
+		class Short(ChoiceStore):
+			def get(self, path, params=None):
+				answer = super().get(path, params)
+				if path == "products/20/variations":
+					return Answer(data=answer.data, total=5, pages=1)
+				return answer
+
+		self.assertEqual(
+			find_differences(self.store, self.changes_run(), Short({20: [choice(21, "C-21")]}))[GONE], 0
+		)
+		self.assertEqual(frappe.db.get_value(PRODUCT, f"{self.store}-22", "gone_from_store"), 0)
 
 
 class TestAlerts(ComparisonCase):

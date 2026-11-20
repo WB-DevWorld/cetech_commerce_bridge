@@ -34,7 +34,7 @@ Pressing again with nothing changed adds nothing. After a change in the PIM, pre
 | Does not have the product yet (the PIM holds no store number for it) | First the store is asked for a product with the same SKU, or, with no SKU, the same web address. If it has one, nothing is created: the change stops for a person, who matches that product in **Store Products** and sends again. Otherwise the product is **created as a hidden draft**. It is then read back, and the attempt says whether the store shows what was sent |
 | Has the product (the PIM holds its number, from an earlier sending or from a match in Store Products) | Its words, pictures, categories and attributes are **changed**. Its status and its visibility are never sent: a product that is live stays live, a draft stays a draft. An empty list of pictures or categories is left out, so it never clears what the store has |
 
-Never sent: a price, a stock figure, a deletion. The plan holds no price or stock, and the store app has no way to delete.
+Never sent with a product: a price, a stock figure. The plan holds no price or stock; prices (`docs/PRICES.md`) and stock figures (`docs/STOCK.md`) go as changes of their own. Never sent at all: a deletion. The store app has no way to delete.
 
 The store's number is kept in the PIM against the record that already holds one, so both sides agree: a new simple product and a main product against the PIM product (as Store Products matches them), a new choice against its SKU (as Take in as new records it).
 

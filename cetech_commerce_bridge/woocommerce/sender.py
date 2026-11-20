@@ -26,12 +26,17 @@ What it does with a change:
   it on The Map. Otherwise it creates it. A category the store has is never changed.
 - **A stock figure** (`stock.level.save`, from `woocommerce/stock.py`): how many can be sold, for a
   product the store has. It never creates a product.
-- It never deletes anything, and never sends a price.
+- **A price** (`price.regular.save`, from `woocommerce/prices.py`): the normal price from the price
+  list chosen on the connection, for a product the store has. It never empties a price or sets
+  one to nought, and never touches a sale price.
+- It never deletes anything. A product or variation is sent without a price; a price goes only
+  as a change of its own.
 
 It writes nothing to the database. The send list records what came of each attempt.
 """
 
 import html
+import re
 
 import frappe
 
@@ -59,7 +64,10 @@ PRODUCT = "catalogue.product.save"
 VARIATION = "catalogue.variation.save"
 CATEGORY = "catalogue.category.create"
 STOCK = "stock.level.save"
-OPERATIONS = (PRODUCT, VARIATION, CATEGORY, STOCK)
+PRICE = "price.regular.save"
+OPERATIONS = (PRODUCT, VARIATION, CATEGORY, STOCK, PRICE)
+# What WooCommerce takes as a price: digits, and at most two after the point. Never empty.
+PRICE_SHAPE = re.compile(r"^\d{1,10}(\.\d{1,2})?$")
 
 # Set only when the store does not have the record yet. Never sent to change one it has.
 ON_CREATE_ONLY = ("status", "catalog_visibility")
@@ -103,12 +111,14 @@ class Sender:
 			return SendResult(OUTCOME_REFUSED, error_code="store_address", message=str(exc))
 
 		document = dict((change.get("payload") or {}).get("document") or {})
-		if not document and operation != STOCK:
+		if not document and operation not in (STOCK, PRICE):
 			return SendResult(
 				OUTCOME_REFUSED, error_code="empty_change", message="The change holds nothing to send."
 			)
 		if operation == STOCK:
 			return _stock(writer, change.get("payload") or {})
+		if operation == PRICE:
+			return _price(writer, change.get("payload") or {})
 		if operation == CATEGORY:
 			return _category(writer, document, store)
 		base = "products"
@@ -165,6 +175,46 @@ def _stock(writer, payload):
 	return SendResult(
 		OUTCOME_SENT, external_reference=number, message=f"The store shows {quantity} that can be sold."
 	)
+
+
+def _price(writer, payload):
+	"""Tell the store a product's normal price. Only for a product the store has; never empty or nought."""
+	path = str(payload.get("path") or "")
+	price = str(payload.get("regular_price") or "")
+	if not path.startswith("products/") or ".." in path or not PRICE_SHAPE.match(price) or float(price) <= 0:
+		return SendResult(
+			OUTCOME_REFUSED, error_code="bad_price", message="The price change is not complete."
+		)
+	try:
+		answer = writer.change(path, {"regular_price": price})
+	except StoreUnreachable as exc:
+		return SendResult(OUTCOME_FAILED, error_code="unreachable", message=_unreachable(exc))
+	except AnswerLost as exc:
+		return _lost(exc)
+	except StoreRefused as exc:
+		if exc.status == 404:
+			return SendResult(
+				OUTCOME_REFUSED,
+				error_code="not_at_store",
+				message=f"The store has no product at {path} any more. Check the store number the PIM keeps.",
+			)
+		return _refused(exc, sent=True)
+	shown = (answer.data or {}).get("regular_price") if isinstance(answer.data, dict) else None
+	number = path.rsplit("/", 1)[-1]
+	if shown is None or _same_price(shown, price) is False:
+		return SendResult(
+			OUTCOME_SENT,
+			external_reference=number,
+			message=f"Price {price} sent; the store shows {shown}.",
+		)
+	return SendResult(OUTCOME_SENT, external_reference=number, message=f"The store shows the price {price}.")
+
+
+def _same_price(shown, price):
+	try:
+		return abs(float(shown) - float(price)) < 0.005
+	except (TypeError, ValueError):
+		return False
 
 
 def _category(writer, document, store):

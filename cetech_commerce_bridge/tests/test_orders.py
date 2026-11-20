@@ -29,6 +29,7 @@ from cetech_commerce_bridge.woocommerce.orders import (
 	NOT_FOR_ERPNEXT,
 	ORDER,
 	WAITING,
+	accept_payment,
 	make_sales_order,
 	make_sales_orders,
 	read_orders,
@@ -252,3 +253,115 @@ class TestDraftSalesOrders(OrdersCase):
 		self.addCleanup(frappe.set_user, "Administrator")
 		with self.assertRaises(frappe.PermissionError):
 			make_sales_orders(store=self.store)
+
+
+class TestPayments(OrdersCase):
+	def test_a_payment_reference_on_two_orders_waits_for_a_person_until_checked(self):
+		self.read(order(3001))
+		self.assertEqual(make_sales_order(f"{self.store}-o-3001"), MADE)
+		self.read(order(3002, transaction_id="T3001"))
+		self.assertEqual(make_sales_order(f"{self.store}-o-3002"), NEEDS_A_PERSON)
+		state = self.state(3002)
+		self.assertIn("T3001", state.problem)
+		self.assertIsNone(state.sales_order)
+		self.assertEqual(frappe.db.get_value(ORDER, f"{self.store}-o-3002", "payment_problem"), 1)
+		with self.assertRaises(frappe.ValidationError):
+			accept_payment(f"{self.store}-o-3002", "  ")
+		self.assertEqual(accept_payment(f"{self.store}-o-3002", "Two payments in Paystack"), WAITING)
+		self.assertEqual(make_sales_order(f"{self.store}-o-3002"), MADE)
+		kept = frappe.get_doc(ORDER, f"{self.store}-o-3002")
+		self.assertEqual(
+			(kept.payment_check_note, kept.payment_checked_by), ("Two payments in Paystack", "Administrator")
+		)
+
+	def test_paystack_with_no_reference_waits_but_cash_on_delivery_does_not(self):
+		self.read(
+			order(3003, transaction_id=""),
+			order(3004, transaction_id="", payment_method="cod", payment_method_title="Cash on delivery"),
+		)
+		self.assertEqual(make_sales_order(f"{self.store}-o-3003"), NEEDS_A_PERSON)
+		self.assertIn("no payment reference", self.state(3003).problem)
+		self.assertEqual(make_sales_order(f"{self.store}-o-3004"), MADE)
+
+	def test_a_refund_before_the_draft_waits_for_a_person(self):
+		self.read(order(3005, refunds=[{"id": 1, "reason": "", "total": "-50.00"}]))
+		self.assertEqual(frappe.db.get_value(ORDER, f"{self.store}-o-3005", "refunded_total"), 50)
+		self.assertEqual(make_sales_order(f"{self.store}-o-3005"), NEEDS_A_PERSON)
+		self.assertIn("50", self.state(3005).problem)
+
+	def test_a_refund_after_the_draft_waits_for_a_person_and_nothing_is_changed(self):
+		self.read(order(3006))
+		make_sales_order(f"{self.store}-o-3006")
+		sales_order = self.state(3006).sales_order
+		self.read(order(3006, refunds=[{"id": 2, "reason": "", "total": "-125.00"}]))
+		state = self.state(3006)
+		self.assertEqual(state.intake_state, NEEDS_A_PERSON)
+		self.assertIn(sales_order, state.problem)
+		self.assertEqual(frappe.db.get_value("Sales Order", sales_order, "grand_total"), 250)
+		self.assertEqual(accept_payment(f"{self.store}-o-3006", "Sales Order changed to one drill"), MADE)
+
+	def test_only_a_sales_manager_may_say_the_payment_is_right(self):
+		self.read(order(3007), order(3008, transaction_id="T3007"))
+		# Read together, both wait: neither is taken for the true one.
+		self.assertEqual(make_sales_order(f"{self.store}-o-3007"), NEEDS_A_PERSON)
+		self.assertEqual(make_sales_order(f"{self.store}-o-3008"), NEEDS_A_PERSON)
+		user = make_user("orders.payments@example.com", "PIM Manager")
+		frappe.set_user(user.name)
+		self.addCleanup(frappe.set_user, "Administrator")
+		with self.assertRaises(frappe.PermissionError):
+			accept_payment(f"{self.store}-o-3008", "checked")
+
+	def test_nothing_is_recorded_as_paid(self):
+		before = frappe.db.count("Payment Entry")
+		self.read(order(3009))
+		make_sales_order(f"{self.store}-o-3009")
+		self.assertEqual(frappe.db.count("Payment Entry"), before)
+		self.assertEqual(frappe.db.count("GL Entry", {"voucher_no": self.state(3009).sales_order}), 0)
+
+
+ACCRA = {
+	"first_name": "Ama",
+	"last_name": "Mensah",
+	"company": "",
+	"address_1": "12 Ring Road",
+	"address_2": "",
+	"city": "Accra",
+	"state": "",
+	"postcode": "GA-100",
+	"country": "GH",
+	"email": "ama@example.com",
+	"phone": "0200000000",
+}
+
+
+class TestAddresses(OrdersCase):
+	def test_the_billing_address_becomes_the_customers_and_is_used_again(self):
+		self.read(order(4001, billing=dict(ACCRA)), order(4002, billing=dict(ACCRA)))
+		self.assertEqual(make_sales_order(f"{self.store}-o-4001"), MADE)
+		self.assertEqual(make_sales_order(f"{self.store}-o-4002"), MADE)
+		first = frappe.get_doc("Sales Order", self.state(4001).sales_order)
+		second = frappe.get_doc("Sales Order", self.state(4002).sales_order)
+		self.assertTrue(first.customer_address)
+		self.assertEqual(first.customer_address, second.customer_address)
+		self.assertEqual(first.shipping_address_name, first.customer_address)
+		address = frappe.get_doc("Address", first.customer_address)
+		self.assertEqual(
+			(address.address_line1, address.city, address.address_type), ("12 Ring Road", "Accra", "Billing")
+		)
+		self.assertEqual(frappe.db.get_value("Country", address.country, "code"), "gh")
+		self.assertEqual(address.links[0].link_name, first.customer)
+
+	def test_a_different_delivery_address_is_its_own(self):
+		shipping = dict(ACCRA, address_1="Plot 4, Spintex Road", phone="")
+		self.read(order(4003, billing=dict(ACCRA), shipping=shipping))
+		make_sales_order(f"{self.store}-o-4003")
+		sales_order = frappe.get_doc("Sales Order", self.state(4003).sales_order)
+		self.assertNotEqual(sales_order.shipping_address_name, sales_order.customer_address)
+		self.assertEqual(
+			frappe.db.get_value("Address", sales_order.shipping_address_name, "address_type"), "Shipping"
+		)
+
+	def test_an_address_with_no_country_is_left_out_and_the_order_goes_on(self):
+		self.read(order(4004, billing=dict(ACCRA, country="")))
+		self.assertEqual(make_sales_order(f"{self.store}-o-4004"), MADE)
+		self.assertFalse(frappe.db.get_value("Sales Order", self.state(4004).sales_order, "customer_address"))

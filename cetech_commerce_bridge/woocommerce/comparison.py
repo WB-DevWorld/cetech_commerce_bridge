@@ -15,19 +15,27 @@ Once a day, for each store whose connection works and has Compare Every Day tick
    - Store Number Points at Nothing: a store number the PIM keeps that the store no longer has;
    - Gone from the Store: a product in the holding list the store no longer has. Found by asking
      the store for the numbers of all its products, nothing else; only a complete answer is used.
+3. for each product with choices that a person matched or took in (or one of whose choices they
+   did), ask the store for its choices' numbers and dates: a choice deleted at the store is Gone
+   from the Store; a choice changed since it was read is read again, and is Changed at the Store
+   after It Was Matched; a new choice is New at the Store. WooCommerce does not always count a
+   change to a choice as a change to its main product, so the reading of changes alone misses
+   these.
 
 A difference found again stays one line; one not found again by the next comparison becomes No
 Longer True. Nothing is changed at the store or in the PIM.
 """
 
 import hashlib
+import json
 
 import frappe
 from frappe import _
 from frappe.utils import now_datetime
 
 from cetech_commerce_bridge.sending import MANAGER_ROLES
-from cetech_commerce_bridge.woocommerce.catalogue_import import PRODUCT, RUN, run_import
+from cetech_commerce_bridge.woocommerce.catalogue_import import PRODUCT, RUN, keep, run_import
+from cetech_commerce_bridge.woocommerce.catalogue_import import _when as when
 from cetech_commerce_bridge.woocommerce.client import (
 	CONNECTION,
 	ReadOnlyClient,
@@ -187,6 +195,8 @@ def find_differences(store, run, client=None):
 
 	if client:
 		found[GONE] = _find_gone(store, run, client, seen_now)
+		for kind, count in _check_choices(store, run, client, seen_now).items():
+			found[kind] += count
 
 	kept_ids = set(
 		frappe.get_all(PRODUCT, filters={"external_instance": store, "gone_from_store": 0}, pluck="store_id")
@@ -251,6 +261,141 @@ def _find_gone(store, run, client, seen_now):
 		)
 		gone += 1
 	return gone
+
+
+def _check_choices(store, run, client, seen_now):
+	"""The choices of matched products with choices: deleted, changed or new at the store. Reads only."""
+	found = {NEW: 0, CHANGED: 0, GONE: 0}
+	for parent in frappe.db.sql(
+		f"""select name, store_id, title, store_record, intake_state, matched_doctype, matched_record
+		from `tab{PRODUCT}` main
+		where external_instance = %(store)s and kind = 'Variable' and gone_from_store = 0
+			and (intake_state in %(decided)s or exists (
+				select 1 from `tab{PRODUCT}` choice
+				where choice.parent_product = main.name and choice.intake_state in %(decided)s))
+		order by name""",
+		{"store": store, "decided": DECIDED_INTAKE},
+		as_dict=True,
+	):
+		at_store = _choice_dates(client, parent.store_id)
+		if not at_store:
+			# No complete answer for this product, or an empty one: nothing about its choices is
+			# decided today. A product whose every choice was deleted is caught by a full reading.
+			continue
+		kept = {
+			str(row.store_id): row
+			for row in frappe.get_all(
+				PRODUCT,
+				filters={"parent_product": parent.name, "gone_from_store": 0},
+				fields=[
+					"name",
+					"store_id",
+					"title",
+					"modified_at_store",
+					"changed_in_run",
+					"intake_state",
+					"matched_doctype",
+					"matched_record",
+				],
+			)
+		}
+		decided = parent.intake_state in DECIDED_INTAKE
+		for number, row in kept.items():
+			if number in at_store:
+				continue
+			frappe.db.set_value(PRODUCT, row.name, "gone_from_store", 1, update_modified=False)
+			_record(
+				store,
+				GONE,
+				row.name,
+				run,
+				row.title,
+				_("The store no longer has the choice {0} of {1} (store number {2}).").format(
+					row.title, parent.title, number
+				)
+				+ _matched_note(row),
+				seen_now,
+				row,
+			)
+			found[GONE] += 1
+		record = None
+		for number, modified in at_store.items():
+			row = kept.get(number)
+			read_now = row and row.changed_in_run == run
+			if (
+				row
+				and not read_now
+				and (not modified or not row.modified_at_store or modified <= row.modified_at_store)
+			):
+				continue
+			if not read_now:
+				record = record or json.loads(parent.store_record or "{}")
+				try:
+					choice = client.get(f"products/{int(parent.store_id)}/variations/{int(number)}").data
+				except (StoreUnreachable, StoreRefused):
+					continue
+				if not isinstance(choice, dict) or not choice.get("id"):
+					continue
+				outcome = keep(store, choice, run, parent={**record, "id": parent.store_id})
+			else:
+				outcome = "changed"
+			if not row:
+				title = frappe.db.get_value(PRODUCT, f"{store}-{number}", "title") or number
+				_record(
+					store,
+					NEW,
+					f"{store}-{number}",
+					run,
+					title,
+					_("A new choice at the store: {0}, of {1}.").format(title, parent.title),
+					seen_now,
+					frappe._dict(name=f"{store}-{number}"),
+				)
+				found[NEW] += 1
+			elif outcome == "changed" and (decided or row.intake_state in DECIDED_INTAKE):
+				_record(
+					store,
+					CHANGED,
+					f"{row.name}|{run}",
+					run,
+					row.title,
+					_(
+						"The store changed the choice {0} of {1} after it was matched. Look whether the PIM needs the change too."
+					).format(row.title, parent.title),
+					seen_now,
+					frappe._dict(
+						name=row.name,
+						matched_doctype=row.matched_doctype or parent.matched_doctype,
+						matched_record=row.matched_record or parent.matched_record,
+					),
+				)
+				found[CHANGED] += 1
+	return found
+
+
+def _choice_dates(client, product_number):
+	"""{choice's number: when it was last changed} for one product, or None when not complete."""
+	params = {"per_page": SWEEP_PAGE, "_fields": "id,date_modified_gmt", "orderby": "id", "order": "asc"}
+	path = f"products/{int(product_number)}/variations"
+	try:
+		first = client.get(path, {**params, "page": 1})
+		rows = list(first.data or [])
+		for page in range(2, (first.pages or 1) + 1):
+			rows += list(client.get(path, {**params, "page": page}).data or [])
+	except (StoreUnreachable, StoreRefused):
+		return None
+	dates = {str(row.get("id")): when(row.get("date_modified_gmt")) for row in rows if isinstance(row, dict)}
+	if first.total is not None and len(dates) != first.total:
+		return None
+	return dates
+
+
+def _matched_note(row):
+	if not row.matched_record:
+		return ""
+	return _(" It was matched to {0} {1}; that PIM record is left as it is.").format(
+		row.matched_doctype, row.matched_record
+	)
 
 
 def _store_numbers(client):

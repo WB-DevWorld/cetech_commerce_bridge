@@ -34,6 +34,26 @@ For each draft Sales Order:
 
 **The store's total is never changed.** When the Sales Order's total is not the store's (a price that does not divide into whole pennies, a charge left out), the draft is kept and the order waits for a person, saying both totals.
 
+## Payments
+
+On Frank's choice of 20 November 2026, "check references only": each order keeps how it was paid (the method and its name at the store), the payment reference, and what the store refunded. **Nothing is recorded as paid in ERPNext**: no Payment Entry, nothing in its books.
+
+Before a draft Sales Order is made, the order waits for a person, with Payment Needs Checking ticked, when:
+
+- its payment reference is also on another store order (read together, both wait: neither is taken for the true one);
+- the store refunded part of it;
+- it says it was paid by Paystack, but holds no payment reference.
+
+Cash on delivery and other ways that leave no reference do not wait for that.
+
+A Sales Manager checks the payment in Paystack, opens the Store Order, and presses **The payment is right**, saying in a few words what was checked. The next Make draft Sales Orders goes on with it. Who checked, when, and the note are kept on the order.
+
+A refund the store makes after the draft Sales Order was made: the order waits for a person, who changes the Sales Order to what is still to be sent; nothing in it is changed by the store app.
+
+## Addresses
+
+The order's billing address, and its delivery address when it has one of its own, become ERPNext **Addresses** of the customer, and the draft Sales Order names them. An address the customer already has, with the same first line, town and postcode, is used again. An address without a first line, a town or a country is left out; the order goes on without it.
+
 ## 3. Afterwards
 
 When a later reading finds an order cancelled or refunded at the store after its draft Sales Order was made, the order waits for a person, who cancels or changes the Sales Order.
@@ -47,11 +67,11 @@ When a later reading finds an order cancelled or refunded at the store after its
 
 ## Not yet
 
-- Payments: the payment method and reference are kept; nothing is recorded as paid in ERPNext.
-- Addresses: kept in the store's record; no ERPNext Address is made.
+- Payments recorded in ERPNext: Frank chose to check references only.
+- Checking a payment with Paystack itself: the store app holds no Paystack key.
 - Telling the store anything back (an order's status): nothing is written to the store.
 - Webhooks: orders are read when a person asks. The staging shop sends no webhooks.
 
 ## For whoever builds on it
 
-`woocommerce/orders.py`: `bring_in_orders`, `read_orders`, `keep_order`, `make_sales_orders`, `make_sales_order`. Tests: `tests/test_orders.py`, with made-up orders and the tests' own company (`tests/erp.py`).
+`woocommerce/orders.py`: `bring_in_orders`, `read_orders`, `keep_order`, `make_sales_orders`, `make_sales_order`, `payment_problem`, `accept_payment`. Tests: `tests/test_orders.py`, with made-up orders and the tests' own company (`tests/erp.py`).

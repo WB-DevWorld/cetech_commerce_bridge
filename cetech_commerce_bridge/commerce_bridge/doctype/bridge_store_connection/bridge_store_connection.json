@@ -35,6 +35,12 @@
   "column_break_stock",
   "last_stock_on",
   "last_stock_note",
+  "prices_section",
+  "send_prices",
+  "store_price_list",
+  "column_break_prices",
+  "last_prices_on",
+  "last_prices_note",
   "orders_section",
   "order_company",
   "order_warehouse",
@@ -220,6 +226,41 @@
    "read_only": 1
   },
   {
+   "fieldname": "prices_section",
+   "fieldtype": "Section Break",
+   "label": "Prices"
+  },
+  {
+   "fieldname": "send_prices",
+   "fieldtype": "Check",
+   "label": "Send Prices to This Store",
+   "default": "0",
+   "description": "Every hour, give each product the store has its normal price from the price list below (a pack costs its quantity times the item's price). A product with no price there keeps the store's price. Sale and wholesale prices stay at the store. Only while sending to this store is allowed. Nothing is changed in ERPNext."
+  },
+  {
+   "fieldname": "store_price_list",
+   "fieldtype": "Link",
+   "label": "Price List for the Store's Prices",
+   "options": "Price List",
+   "description": "A selling price list in the store's currency."
+  },
+  {
+   "fieldname": "column_break_prices",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "last_prices_on",
+   "fieldtype": "Datetime",
+   "label": "Prices Last Worked Out",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_prices_note",
+   "fieldtype": "Small Text",
+   "label": "What Was Found About Prices",
+   "read_only": 1
+  },
+  {
    "fieldname": "orders_section",
    "fieldtype": "Section Break",
    "label": "Orders"
@@ -277,7 +318,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-20 10:00:00.000000",
+ "modified": "2026-11-20 16:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Connection",
