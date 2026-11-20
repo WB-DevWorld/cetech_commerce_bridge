@@ -183,7 +183,9 @@ def _price(writer, payload):
 	price = str(payload.get("regular_price") or "")
 	if not path.startswith("products/") or ".." in path or not PRICE_SHAPE.match(price) or float(price) <= 0:
 		return SendResult(
-			OUTCOME_REFUSED, error_code="bad_price", message="The price change is not complete."
+			OUTCOME_REFUSED,
+			error_code="bad_price",
+			message="The price is empty, nought, or has more than two figures after the point, so it was not sent. Check the item's price in the price list.",
 		)
 	try:
 		answer = writer.change(path, {"regular_price": price})

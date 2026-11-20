@@ -21,10 +21,10 @@
 	const ACCEPT = "cetech_commerce_bridge.woocommerce.orders.accept_payment";
 
 	const TEXT = {
-		Waiting: "Not made yet. Make draft Sales Orders on the Store Connection makes it, once the store has been paid.",
+		Waiting: "No draft Sales Order yet. Once the store has been paid, press Make draft Sales Orders on the Store Connection.",
 		Made: "A draft Sales Order exists, with the store's total. A person checks it and submits it.",
 		"Needs a Person": "This order waits for a person. What Needs a Person says why.",
-		"Not for ERPNext": "Cancelled, refunded or deleted at the store before anything was made. Nothing is needed.",
+		"Not for ERPNext": "Cancelled, refunded or deleted at the store before anything was made. Nothing needs doing.",
 	};
 
 	const COLOUR = { Waiting: "blue", Made: "green", "Needs a Person": "orange", "Not for ERPNext": "gray" };

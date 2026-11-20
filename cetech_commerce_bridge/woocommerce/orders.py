@@ -182,7 +182,7 @@ def keep_order(store, record):
 			intake_state=NEEDS_A_PERSON,
 			payment_problem=1,
 			problem=_(
-				"The store refunded {0} of this order after its draft Sales Order {1} was made. Change the Sales Order to what is still to be sent."
+				"The store refunded {0} of this order after its draft Sales Order {1} was made. Change the Sales Order to what is still to be sent, then press The payment is right."
 			).format(values["refunded_total"], existing.sales_order),
 		)
 	elif not existing.sales_order:
@@ -355,13 +355,13 @@ def payment_problem(order):
 	"""Why this order's payment needs a person to check it, or None."""
 	if flt(order.refunded_total) > 0:
 		return _(
-			"The store refunded {0} of this order. Check what is still to be sent before its Sales Order is made."
+			"The store refunded {0} of this order. Check what is still to be sent, then press The payment is right."
 		).format(order.refunded_total)
 	method = " ".join(filter(None, (order.payment_method, order.payment_method_title))).lower()
 	if not order.transaction_id:
 		if any(word in method for word in REFERENCE_EXPECTED):
 			return _(
-				"The store says this order was paid with {0}, but it holds no payment reference. Check the payment in Paystack."
+				"The store says this order was paid with {0}, but it holds no payment reference. Check the payment in Paystack, then press The payment is right."
 			).format(order.payment_method_title or order.payment_method)
 		return None
 	other = frappe.db.get_value(
@@ -371,7 +371,7 @@ def payment_problem(order):
 	)
 	if other:
 		return _(
-			"The payment reference {0} is also on store order {1}. One payment never counts for two orders: check it in Paystack."
+			"The payment reference {0} is also on store order {1}. One payment never counts for two orders: check it in Paystack, then press The payment is right."
 		).format(order.transaction_id, other)
 	return None
 
