@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+On Frank's choices of 23 Nov 2026. Upgrading: `bench migrate`; it adds a sale price list and Read Orders Every Hour on Store Connection, two counts on the overview and Store Orders in the menu. No patch, no existing record changed. Nothing new is sent or read until a person turns it on.
+
+- **Sale prices** (`docs/PRICES.md`): an optional second price list on the connection. The item's price there that runs today, or the next one to start, goes to the store as its sale price with its dates, when it is lower than the normal price. A sale the store app sent and the list no longer holds is ended at the store; a sale set at the store by hand is left alone.
+- **Orders every hour** (`docs/ORDERS.md`): with Read Orders Every Hour ticked (it needs the company and warehouse for orders), the store's orders are read every hour, and waiting orders placed from the moment it was ticked become draft Sales Orders. Older orders, and orders waiting for a person, are left to a person.
+- **Orders on the overview and in the alerts** (`docs/WATCHING.md`): two counts, Store Orders Needing a Person and Payments to Check; Store Orders in the menu. Sales Managers are now told in the bell when either count goes up; PIM Managers as before, for every count.
+- The order reading turns the site's time into GMT before asking the store for orders changed since then (it made no difference on a site in Ghana's time).
+
 ## 0.9.1 — 2026-11-23
 
 No change to this app but its image base and its version. It is built on `pim-0.18.0-on-043b0e7b` (cetech_pim 0.18.0; Frappe 16.60.2 and ERPNext 16.60.0 as before), so that the image the site runs holds the PIM release the staff test of the pilot needs. Upgrading from 0.9.0: `bench migrate`; nothing of this app changes.

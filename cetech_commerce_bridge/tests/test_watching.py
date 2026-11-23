@@ -389,3 +389,50 @@ class TestAlerts(ComparisonCase):
 		editor = make_user("watch.editor2@example.com", "PIM Editor")
 		self.assertIn(self.manager.email, monitoring.managers_to_tell())
 		self.assertNotIn(editor.email, monitoring.managers_to_tell())
+
+
+class TestOrderAlerts(ComparisonCase):
+	def setUp(self):
+		super().setUp()
+		self.manager = make_user("watch.order.manager@example.com", "PIM Manager")
+		self.sales = make_user("watch.sales@example.com", "Sales Manager")
+		frappe.db.set_single_value(
+			monitoring.SETTINGS, {"alerts_on": 1, "last_counts": json.dumps(monitoring.current_counts())}
+		)
+
+	def notes(self, user):
+		return frappe.get_all("Notification Log", filters={"for_user": user.name}, fields=["subject", "link"])
+
+	def waiting_order(self, number, payment=0):
+		frappe.get_doc(
+			{
+				"doctype": "Bridge Store Order",
+				"name": f"{self.store}-o-{number}",
+				"external_instance": self.store,
+				"store_order_id": str(number),
+				"intake_state": "Needs a Person",
+				"payment_problem": payment,
+			}
+		).db_insert()
+
+	def test_sales_managers_are_told_about_orders_only(self):
+		self.waiting_order(7001, payment=1)
+		self.first_reading([product(1, "A-1")])
+		find_differences(self.store, self.changes_run(), RecordingStore([], total=5))
+		risen = monitoring.check()
+		self.assertIn("Store orders needing a person", risen)
+		self.assertIn("Payments to check", risen)
+		(sales,) = self.notes(self.sales)
+		self.assertIn("payments to check", sales.subject)
+		self.assertNotIn("open differences", sales.subject)
+		self.assertEqual(sales.link, monitoring.ORDERS_LIST)
+		(manager,) = self.notes(self.manager)
+		self.assertIn("open differences", manager.subject)
+		self.assertIn("store orders needing a person", manager.subject)
+		self.assertEqual(manager.link, monitoring.OVERVIEW)
+
+	def test_a_sales_manager_is_not_told_about_the_catalogue(self):
+		self.first_reading([product(1, "A-1")])
+		find_differences(self.store, self.changes_run(), RecordingStore([], total=5))
+		monitoring.check()
+		self.assertEqual(self.notes(self.sales), [])

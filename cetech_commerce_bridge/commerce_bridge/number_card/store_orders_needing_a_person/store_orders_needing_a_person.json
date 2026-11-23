@@ -1,0 +1,20 @@
+{
+ "creation": "2026-11-23 16:00:00",
+ "docstatus": 0,
+ "doctype": "Number Card",
+ "document_type": "Bridge Store Order",
+ "filters_json": "[[\"Bridge Store Order\", \"intake_state\", \"=\", \"Needs a Person\"]]",
+ "function": "Count",
+ "idx": 0,
+ "is_public": 1,
+ "is_standard": 1,
+ "label": "Store Orders Needing a Person",
+ "modified": "2026-11-23 16:00:00",
+ "modified_by": "Administrator",
+ "module": "Commerce Bridge",
+ "name": "Store Orders Needing a Person",
+ "owner": "Administrator",
+ "show_percentage_stats": 0,
+ "stats_time_interval": "Monthly",
+ "type": "Document Type"
+}

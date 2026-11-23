@@ -1,7 +1,7 @@
 {
  "app": "cetech_commerce_bridge",
  "charts": [],
- "content": "[{\"id\": \"card_changes_needing_attention\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Changes Needing Attention\", \"col\": 4}}, {\"id\": \"card_changes_not_confirmed\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Changes Not Confirmed\", \"col\": 4}}, {\"id\": \"card_store_reference_problems\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Store Reference Problems\", \"col\": 4}}, {\"id\": \"card_changes_waiting_to_go\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Changes Waiting to Go\", \"col\": 4}}, {\"id\": \"card_changes_sent_today\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Changes Sent Today\", \"col\": 4}}, {\"id\": \"card_messages_needing_attention\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Messages Needing Attention\", \"col\": 4}}, {\"id\": \"card_messages_waiting\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Messages Waiting\", \"col\": 4}}, {\"id\": \"card_store_products_to_match\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Store Products to Match\", \"col\": 4}}, {\"id\": \"card_open_differences\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Open Differences\", \"col\": 4}}, {\"id\": \"card_store_profiles\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Store Profiles\", \"col\": 4}}, {\"id\": \"section_sending\", \"type\": \"card\", \"data\": {\"card_name\": \"Sending\", \"col\": 6}}, {\"id\": \"section_receiving\", \"type\": \"card\", \"data\": {\"card_name\": \"Receiving\", \"col\": 6}}, {\"id\": \"section_bringing_in\", \"type\": \"card\", \"data\": {\"card_name\": \"Bringing in\", \"col\": 6}}, {\"id\": \"section_watching\", \"type\": \"card\", \"data\": {\"card_name\": \"Watching\", \"col\": 6}}, {\"id\": \"section_store_plans\", \"type\": \"card\", \"data\": {\"card_name\": \"Store plans\", \"col\": 6}}]",
+ "content": "[{\"id\": \"card_changes_needing_attention\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Changes Needing Attention\", \"col\": 4}}, {\"id\": \"card_changes_not_confirmed\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Changes Not Confirmed\", \"col\": 4}}, {\"id\": \"card_store_reference_problems\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Store Reference Problems\", \"col\": 4}}, {\"id\": \"card_changes_waiting_to_go\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Changes Waiting to Go\", \"col\": 4}}, {\"id\": \"card_changes_sent_today\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Changes Sent Today\", \"col\": 4}}, {\"id\": \"card_messages_needing_attention\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Messages Needing Attention\", \"col\": 4}}, {\"id\": \"card_messages_waiting\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Messages Waiting\", \"col\": 4}}, {\"id\": \"card_store_orders_needing_a_person\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Store Orders Needing a Person\", \"col\": 4}}, {\"id\": \"card_payments_to_check\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Payments to Check\", \"col\": 4}}, {\"id\": \"card_store_products_to_match\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Store Products to Match\", \"col\": 4}}, {\"id\": \"card_open_differences\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Open Differences\", \"col\": 4}}, {\"id\": \"card_store_profiles\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Store Profiles\", \"col\": 4}}, {\"id\": \"section_sending\", \"type\": \"card\", \"data\": {\"card_name\": \"Sending\", \"col\": 6}}, {\"id\": \"section_receiving\", \"type\": \"card\", \"data\": {\"card_name\": \"Receiving\", \"col\": 6}}, {\"id\": \"section_bringing_in\", \"type\": \"card\", \"data\": {\"card_name\": \"Bringing in\", \"col\": 6}}, {\"id\": \"section_watching\", \"type\": \"card\", \"data\": {\"card_name\": \"Watching\", \"col\": 6}}, {\"id\": \"section_store_plans\", \"type\": \"card\", \"data\": {\"card_name\": \"Store plans\", \"col\": 6}}]",
  "creation": "2026-11-17 00:00:00",
  "docstatus": 0,
  "doctype": "Workspace",
@@ -178,7 +178,7 @@
    "type": "Link"
   }
  ],
- "modified": "2026-11-19 04:00:00",
+ "modified": "2026-11-23 16:00:00",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Store App Overview",
@@ -210,6 +210,14 @@
   {
    "label": "Messages Waiting",
    "number_card_name": "Messages Waiting"
+  },
+  {
+   "label": "Store Orders Needing a Person",
+   "number_card_name": "Store Orders Needing a Person"
+  },
+  {
+   "label": "Payments to Check",
+   "number_card_name": "Payments to Check"
   },
   {
    "label": "Store Products to Match",

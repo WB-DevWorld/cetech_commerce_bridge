@@ -15,9 +15,9 @@
   {
    "fieldname": "alerts_on",
    "fieldtype": "Check",
-   "label": "Tell PIM Managers When Something Needs Them",
+   "label": "Tell People When Something Needs Them",
    "default": "1",
-   "description": "Every hour the store app counts what needs a person. When a count has gone up, every PIM Manager gets a notification in the bell, top right. No email is sent."
+   "description": "Every hour the store app counts what needs a person. When a count has gone up, people get a notification in the bell, top right: PIM Managers for every count, Sales Managers for store orders waiting for a person and payments to check. No email is sent."
   },
   {
    "fieldname": "last_checked_on",
@@ -40,7 +40,7 @@
  "issingle": 1,
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-19 03:00:00.000000",
+ "modified": "2026-11-23 16:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Alerts",

@@ -22,6 +22,10 @@ submits; the store's total is kept as the store accepted it.
      and waits for a person.
 3. An order cancelled or refunded at the store after its Sales Order was made waits for a person.
 
+Every hour (Frank's choice of 23 Nov 2026), for a store whose connection has Read Orders Every Hour
+ticked, the store app does steps 1 and 2 by itself, but makes drafts only of the orders placed from
+the moment the tick was set. Older orders, and orders that wait for a person, are left to a person.
+
 Payments (Frank's choice of 20 Nov 2026, "check references only"): each order keeps its payment
 method and reference. Before a draft is made, an order waits for a person when its payment
 reference is also on another store order, when the store refunded part of it, or when it says it
@@ -36,11 +40,12 @@ Nothing is submitted, paid, delivered or posted: drafts only. Nothing is written
 """
 
 import json
-from datetime import timedelta
+from datetime import UTC, timedelta
+from zoneinfo import ZoneInfo
 
 import frappe
 from frappe import _
-from frappe.utils import flt, get_datetime, getdate, now_datetime
+from frappe.utils import flt, get_datetime, get_system_timezone, getdate, now_datetime
 
 from cetech_commerce_bridge.receiving.inbox import without_secrets
 from cetech_commerce_bridge.woocommerce.client import (
@@ -89,6 +94,69 @@ def bring_in_orders(store):
 	return "Started"
 
 
+def read_due_stores():
+	"""Scheduler, hourly: read the orders of every store whose connection asks for it."""
+	for store in frappe.get_all(CONNECTION, filters={"read_orders_hourly": 1}, pluck="external_instance"):
+		frappe.enqueue(
+			"cetech_commerce_bridge.woocommerce.orders.read_and_make",
+			queue="long",
+			timeout=2 * 3600,
+			job_id=f"bridge_orders::{store}",
+			deduplicate=True,
+			store=store,
+		)
+
+
+def read_and_make(store, client=None, commit=True):
+	"""Read the store's orders, then make draft Sales Orders for the waiting orders placed since
+	Read Orders Every Hour was ticked. Older orders, and orders waiting for a person, are left to a
+	person. Returns counts of what was read and made."""
+	connection = frappe.db.get_value(
+		CONNECTION, store, ["read_orders_hourly", "hourly_orders_from"], as_dict=True
+	)
+	if not connection or not connection.read_orders_hourly or not connection.hourly_orders_from:
+		return {}
+	counts = read_orders(store, client=client, commit=commit)
+	names = frappe.get_all(
+		ORDER,
+		filters={
+			"external_instance": store,
+			"intake_state": WAITING,
+			"date_created": (">=", in_gmt(connection.hourly_orders_from)),
+		},
+		pluck="name",
+		order_by="date_created asc",
+	)
+	made = {MADE: 0, NEEDS_A_PERSON: 0}
+	for name in names:
+		state = make_sales_order(name)
+		if state in made:
+			made[state] += 1
+		if commit:
+			frappe.db.commit()
+	if made[MADE] or made[NEEDS_A_PERSON]:
+		note = frappe.db.get_value(CONNECTION, store, "last_orders_note") or ""
+		_note(
+			store,
+			(
+				note
+				+ " "
+				+ _(
+					"{0} draft Sales Orders made; {1} orders wait for a person (Store Orders, State Needs a Person)."
+				).format(made[MADE], made[NEEDS_A_PERSON])
+			).strip(),
+			None,
+			commit,
+		)
+	return {**counts, "made": made[MADE], "needs_a_person": made[NEEDS_A_PERSON]}
+
+
+def in_gmt(value):
+	"""A date and time of this site, as GMT (the store's order dates are kept in GMT)."""
+	moment = get_datetime(value).replace(tzinfo=ZoneInfo(get_system_timezone()))
+	return moment.astimezone(UTC).replace(tzinfo=None)
+
+
 def read_orders(store, client=None, commit=True):
 	"""Read every order changed since the last reading. Returns counts of what was found."""
 	client = client or ReadOnlyClient(store)
@@ -96,7 +164,7 @@ def read_orders(store, client=None, commit=True):
 	started = now_datetime()
 	params = {"per_page": PAGE_SIZE, "orderby": "id", "order": "asc"}
 	if since:
-		after = get_datetime(since) - timedelta(minutes=SPARE_MINUTES)
+		after = in_gmt(since) - timedelta(minutes=SPARE_MINUTES)
 		params.update(modified_after=after.strftime("%Y-%m-%dT%H:%M:%S"), dates_are_gmt="true")
 	counts = {"read": 0, "new": 0, "changed": 0}
 	page = 1

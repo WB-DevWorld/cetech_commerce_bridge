@@ -38,6 +38,7 @@
   "prices_section",
   "send_prices",
   "store_price_list",
+  "sale_price_list",
   "column_break_prices",
   "last_prices_on",
   "last_prices_note",
@@ -45,10 +46,12 @@
   "order_company",
   "order_warehouse",
   "order_price_list",
+  "read_orders_hourly",
   "column_break_orders",
   "delivery_account",
   "tax_account",
   "orders_read_until",
+  "hourly_orders_from",
   "last_orders_note"
  ],
  "fields": [
@@ -235,7 +238,7 @@
    "fieldtype": "Check",
    "label": "Send Prices to This Store",
    "default": "0",
-   "description": "Every hour, give each product the store has its normal price from the price list below (a pack costs its quantity times the item's price). A product with no price there keeps the store's price. Sale and wholesale prices stay at the store. Only while sending to this store is allowed. Nothing is changed in ERPNext."
+   "description": "Every hour, give each product the store has its normal price from the price list below (a pack costs its quantity times the item's price), and its sale price from the sale price list when one is chosen. A product with no price there keeps the store's price. Wholesale prices stay at the store. Only while sending to this store is allowed. Nothing is changed in ERPNext."
   },
   {
    "fieldname": "store_price_list",
@@ -243,6 +246,13 @@
    "label": "Price List for the Store's Prices",
    "options": "Price List",
    "description": "A selling price list in the store's currency."
+  },
+  {
+   "fieldname": "sale_price_list",
+   "fieldtype": "Link",
+   "label": "Price List for Sale Prices",
+   "options": "Price List",
+   "description": "Leave empty to keep the store's own sale prices. Or choose a second selling price list in the same currency: a price there that runs today, or the next one to start, becomes the store's sale price, from its Valid From to its Valid Upto date, when it is lower than the normal price. To end a sale early, set its Valid Upto to today."
   },
   {
    "fieldname": "column_break_prices",
@@ -286,6 +296,13 @@
    "description": "Only to fill the Sales Order: each line keeps the price the store accepted."
   },
   {
+   "fieldname": "read_orders_hourly",
+   "fieldtype": "Check",
+   "label": "Read Orders Every Hour",
+   "default": "0",
+   "description": "Every hour, read the store's new and changed orders, as Bring in orders does, and make draft Sales Orders for those placed from the moment this was ticked. Needs the Company for Orders and the Warehouse for Order Lines. Only reads from the store; nothing is submitted."
+  },
+  {
    "fieldname": "column_break_orders",
    "fieldtype": "Column Break"
   },
@@ -310,6 +327,13 @@
    "read_only": 1
   },
   {
+   "fieldname": "hourly_orders_from",
+   "fieldtype": "Datetime",
+   "label": "Hourly Drafts for Orders Placed From",
+   "read_only": 1,
+   "description": "Set when Read Orders Every Hour is ticked. Older orders become drafts only when a person asks."
+  },
+  {
    "fieldname": "last_orders_note",
    "fieldtype": "Small Text",
    "label": "What the Last Reading Found",
@@ -318,7 +342,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-20 16:00:00.000000",
+ "modified": "2026-11-23 16:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Connection",

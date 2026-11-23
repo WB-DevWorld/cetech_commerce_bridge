@@ -132,7 +132,13 @@ if frappe.db.exists("Workspace", "Store App Overview"):
 	incoming = bool(frappe.db.exists("DocType", "Bridge Incoming Message"))
 	importing = bool(frappe.db.exists("DocType", "Bridge Store Product"))
 	watching = bool(frappe.db.exists("DocType", "Bridge Difference"))
+	# From 0.10.0: two order counts, and Store Orders in the menu.
+	order_counts = bool(
+		frappe.db.exists("DocType", "Bridge Store Connection")
+		and frappe.get_meta("Bridge Store Connection").has_field("read_orders_hourly")
+	)
 	expected_cards = 10 if watching else 9 if importing else 8 if incoming else 6
+	expected_cards += 2 if order_counts else 0
 	check(f"the overview's {expected_cards} counts are there", len(cards) == expected_cards, sorted(cards))
 	broken = []
 	for card in cards:
@@ -154,7 +160,16 @@ if frappe.db.exists("Workspace", "Store App Overview"):
 		bringing_in += ["The Map", "Intake Batches"]
 	if frappe.db.exists("DocType", "Bridge Difference"):
 		bringing_in += ["Differences", "Alerts"]
-	expected = ["Overview", *connections, "Outgoing Changes", "Send Attempts", *receiving, *bringing_in]
+	orders = ["Store Orders"] if order_counts else []
+	expected = [
+		"Overview",
+		*connections,
+		"Outgoing Changes",
+		"Send Attempts",
+		*receiving,
+		*orders,
+		*bringing_in,
+	]
 	check("the menu names things in words", labels == [*expected, "Store Profiles", "Captured Plans"], labels)
 else:
 	print("note: no overview on this site; it comes with store app 0.3.0")

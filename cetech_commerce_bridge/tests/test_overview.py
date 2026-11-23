@@ -27,8 +27,9 @@ SEND_LIST_CARDS = (
 	"Changes Sent Today",
 )
 INCOMING_CARDS = ("Messages Needing Attention", "Messages Waiting")
+ORDER_CARDS = ("Store Orders Needing a Person", "Payments to Check")
 IMPORT_CARDS = ("Store Products to Match", "Open Differences")
-ALL_CARDS = (*SEND_LIST_CARDS, *INCOMING_CARDS, *IMPORT_CARDS, "Store Profiles")
+ALL_CARDS = (*SEND_LIST_CARDS, *INCOMING_CARDS, *ORDER_CARDS, *IMPORT_CARDS, "Store Profiles")
 
 
 def load(relative):
@@ -46,7 +47,7 @@ class TestTheOverviewAsShipped(SendListCase):
 		self.assertEqual(hooks.add_to_apps_screen[0]["route"], hooks.app_home)
 		self.assertEqual(frappe.db.get_value("Workspace", WORKSPACE, "module"), "Commerce Bridge")
 
-	def test_the_overview_shows_its_ten_counts_in_order(self):
+	def test_the_overview_shows_its_twelve_counts_in_order(self):
 		workspace = load("workspace/store_app_overview/store_app_overview.json")
 		cards = [row["number_card_name"] for row in workspace["number_cards"]]
 		self.assertEqual(cards, list(ALL_CARDS))
@@ -86,6 +87,7 @@ class TestTheOverviewAsShipped(SendListCase):
 				"Send Attempts",
 				"Incoming Messages",
 				"Handling Attempts",
+				"Store Orders",
 				"Store Products",
 				"Import Runs",
 				"The Map",
@@ -166,7 +168,7 @@ class TestWhoSeesWhichCount(SendListCase):
 
 	def test_an_editor_sees_the_store_profiles_and_neither_list(self):
 		self.assertTrue(frappe.has_permission("Number Card", doc="Store Profiles", user=self.editor.name))
-		for card in (*SEND_LIST_CARDS, *INCOMING_CARDS, *IMPORT_CARDS):
+		for card in (*SEND_LIST_CARDS, *INCOMING_CARDS, *ORDER_CARDS, *IMPORT_CARDS):
 			self.assertFalse(frappe.has_permission("Number Card", doc=card, user=self.editor.name), card)
 
 
@@ -192,3 +194,32 @@ class TestWhatTheIncomingCountsCount(PIMTestCase):
 			frappe.db.set_value(MESSAGE, name, "status", status)
 		grown = {card: count(card) - before[card] for card in INCOMING_CARDS}
 		self.assertEqual(grown, {"Messages Needing Attention": 1, "Messages Waiting": 2})
+
+
+class TestWhatTheOrderCountsCount(PIMTestCase):
+	def test_orders_waiting_for_a_person_and_payments_to_check(self):
+		from cetech_pim.tests.factories import make_instance, make_system
+
+		system = make_system("overview_orders_shop", "Overview Orders Shop")
+		store = make_instance("overview_orders_store", "Overview Orders Store", system.name)
+		before = {card: count(card) for card in ORDER_CARDS}
+		for number, (state, payment) in enumerate(
+			(("Waiting", 0), ("Made", 0), ("Needs a Person", 0), ("Needs a Person", 1), ("Waiting", 1))
+		):
+			frappe.get_doc(
+				{
+					"doctype": "Bridge Store Order",
+					"name": f"{store.name}-o-{900 + number}",
+					"external_instance": store.name,
+					"store_order_id": str(900 + number),
+					"intake_state": state,
+					"payment_problem": payment,
+				}
+			).db_insert()
+		grown = {card: count(card) - before[card] for card in ORDER_CARDS}
+		self.assertEqual(grown, {"Store Orders Needing a Person": 2, "Payments to Check": 1})
+
+	def test_a_sales_manager_sees_the_order_counts(self):
+		sales = make_user("overview.sales@example.com", "Sales Manager")
+		for card in ORDER_CARDS:
+			self.assertTrue(frappe.has_permission("Number Card", doc=card, user=sales.name), card)

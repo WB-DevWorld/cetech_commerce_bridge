@@ -94,6 +94,7 @@ scheduler_events = {
 		"cetech_commerce_bridge.monitoring.check",
 		"cetech_commerce_bridge.woocommerce.stock.queue_due_stores",
 		"cetech_commerce_bridge.woocommerce.prices.queue_due_stores",
+		"cetech_commerce_bridge.woocommerce.orders.read_due_stores",
 	],
 	"daily": ["cetech_commerce_bridge.woocommerce.comparison.compare_due_stores"],
 }

@@ -176,3 +176,170 @@ class TestSendingPrices(PriceCase):
 		self.addCleanup(frappe.set_user, "Administrator")
 		with self.assertRaises(frappe.PermissionError):
 			send_prices_now(self.store.name)
+
+
+SALE_LIST = "_Bridge Test Sale"
+
+
+class SaleCase(PriceCase):
+	def setUp(self):
+		super().setUp()
+		if not frappe.db.exists("Price List", SALE_LIST):
+			frappe.get_doc(
+				{
+					"doctype": "Price List",
+					"price_list_name": SALE_LIST,
+					"selling": 1,
+					"currency": erp.currency(),
+				}
+			).insert(ignore_permissions=True)
+		doc = frappe.get_doc(CONNECTION, self.connection)
+		doc.sale_price_list = SALE_LIST
+		doc.save(ignore_permissions=True)
+
+	def sale_changes(self):
+		from cetech_commerce_bridge.woocommerce.prices import SALE
+
+		return frappe.get_all(
+			CHANGE,
+			filters={"external_instance": self.store.name, "operation": SALE},
+			fields=["name", "status", "payload"],
+			order_by="creation asc",
+		)
+
+
+class TestTheSale(SaleCase):
+	def test_the_sale_running_today_with_its_dates(self):
+		from cetech_commerce_bridge.woocommerce.prices import store_sale
+
+		_model, item = self.simple("sal-a", 921)
+		self.assertIsNone(store_sale(item, SALE_LIST))
+		start, end = add_days(nowdate(), -2), add_days(nowdate(), 5)
+		self.price(item, 8, price_list=SALE_LIST, valid_from=start, valid_upto=end)
+		self.assertEqual(
+			store_sale(item, SALE_LIST, pack=2),
+			{
+				"sale_price": "16.00",
+				"date_on_sale_from": f"{start}T00:00:00",
+				"date_on_sale_to": f"{end}T23:59:59",
+			},
+		)
+
+	def test_the_next_sale_when_none_runs_and_never_one_that_ended(self):
+		from cetech_commerce_bridge.woocommerce.prices import store_sale
+
+		_model, item = self.simple("sal-b", 922)
+		self.price(
+			item,
+			7,
+			price_list=SALE_LIST,
+			valid_from=add_days(nowdate(), -9),
+			valid_upto=add_days(nowdate(), -1),
+		)
+		self.assertIsNone(store_sale(item, SALE_LIST))
+		later = add_days(nowdate(), 20)
+		self.price(item, 6, price_list=SALE_LIST, valid_from=add_days(nowdate(), 30))
+		self.price(item, 5, price_list=SALE_LIST, valid_from=later)
+		sale = store_sale(item, SALE_LIST)
+		self.assertEqual(
+			(sale["sale_price"], sale["date_on_sale_from"], sale["date_on_sale_to"]),
+			("5.00", f"{later}T00:00:00", None),
+		)
+
+
+class TestSalesOnTheList(SaleCase):
+	def test_a_sale_goes_on_the_list_once_and_only_when_lower(self):
+		_model, item = self.simple("sal-c", 923)
+		self.price(item, 20)
+		sale = self.price(item, 25, price_list=SALE_LIST)
+		counts = queue_prices(self.store.name, commit=False)
+		self.assertEqual((counts["sales_listed"], counts["sales_not_lower"]), (0, 1))
+		self.assertEqual(self.sale_changes(), [])
+		sale.price_list_rate = 15
+		sale.save(ignore_permissions=True)
+		counts = queue_prices(self.store.name, commit=False)
+		self.assertEqual(counts["sales_listed"], 1)
+		payload = json.loads(self.sale_changes()[0].payload)
+		self.assertEqual((payload["path"], payload["sale_price"]), ("products/923", "15.00"))
+		self.assertEqual(queue_prices(self.store.name, commit=False)["sales_listed"], 0)
+		self.assertIn(
+			"Sale prices from", frappe.db.get_value(CONNECTION, self.connection, "last_prices_note")
+		)
+
+	def test_a_sale_taken_out_of_the_list_is_ended_once(self):
+		_model, item = self.simple("sal-d", 924)
+		self.price(item, 20)
+		sale = self.price(item, 12, price_list=SALE_LIST)
+		queue_prices(self.store.name, commit=False)
+		sale.delete(ignore_permissions=True)
+		counts = queue_prices(self.store.name, commit=False)
+		self.assertEqual(counts["sales_ended"], 1)
+		last = json.loads(self.sale_changes()[-1].payload)
+		self.assertEqual(
+			(last["sale_price"], last["date_on_sale_from"], last["date_on_sale_to"]), ("", None, None)
+		)
+		self.assertEqual(queue_prices(self.store.name, commit=False)["sales_ended"], 0)
+
+	def test_a_sale_the_store_app_never_sent_is_left_alone(self):
+		_model, item = self.simple("sal-e", 925)
+		self.price(item, 20)
+		counts = queue_prices(self.store.name, commit=False)
+		self.assertEqual((counts["sales_listed"], counts["sales_ended"]), (0, 0))
+		self.assertEqual(self.sale_changes(), [])
+
+	def test_the_sale_list_has_to_be_a_second_selling_list_in_the_same_currency(self):
+		doc = frappe.get_doc(CONNECTION, self.connection)
+		doc.sale_price_list = erp.PRICE_LIST
+		with self.assertRaises(frappe.ValidationError):
+			doc.save(ignore_permissions=True)
+
+
+class TestSendingSales(SaleCase):
+	def test_the_store_is_told_the_sale_price_and_dates_and_nothing_else(self):
+		_model, item = self.simple("sal-f", 926)
+		self.shop.add(id=926, name="Sale F", sku="SAL-F", regular_price="20.00", sale_price="")
+		self.price(item, 20)
+		end = add_days(nowdate(), 3)
+		self.price(item, 14.5, price_list=SALE_LIST, valid_upto=end)
+		queue_prices(self.store.name, commit=False)
+		name = self.sale_changes()[0].name
+		self.assertEqual(process_change(name, commit=False), "sent")
+		self.assertEqual(
+			self.shop.writes,
+			[
+				(
+					"PUT",
+					"products/926",
+					{
+						"sale_price": "14.50",
+						# ERPNext gives an Item Price today as Valid From when none is given.
+						"date_on_sale_from": f"{nowdate()}T00:00:00",
+						"date_on_sale_to": f"{end}T23:59:59",
+					},
+				)
+			],
+		)
+		self.assertEqual(self.shop.products[926]["regular_price"], "20.00")
+
+	def test_a_bad_sale_is_refused_before_anything_goes(self):
+		from cetech_commerce_bridge.woocommerce.prices import SALE
+
+		self.shop.add(id=927, name="Sale G", sku="SAL-G", regular_price="18.00")
+		for number, payload in enumerate(
+			(
+				{"sale_price": "0"},
+				{"sale_price": "12.345"},
+				{"sale_price": "10", "date_on_sale_to": "tomorrow"},
+				{"sale_price": "", "date_on_sale_to": "2026-12-01T23:59:59"},
+			)
+		):
+			name = enqueue_change(
+				external_instance=self.store.name,
+				operation=SALE,
+				business_key=f"sale:product:927:{number}",
+				payload={"path": "products/927", **payload},
+				title="Bad sale",
+			)["name"]
+			self.assertEqual(process_change(name, commit=False), "refused")
+			self.assertEqual(frappe.db.get_value(CHANGE, name, "last_error_code"), "bad_sale")
+		self.assertEqual(self.shop.writes, [])

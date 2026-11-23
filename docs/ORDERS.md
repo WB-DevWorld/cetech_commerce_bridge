@@ -12,6 +12,17 @@ Kept for each order: its number and status at the store, when it was ordered and
 
 A Store Order is filled by the store app only: nobody changes or deletes one by hand.
 
+## Every hour, when ticked
+
+On Frank's choice of 23 November 2026. Under Orders on the connection, **Read Orders Every Hour** (off until someone ticks it; it needs the Company for Orders and the Warehouse for Order Lines first). Then every hour the store app does what the two buttons do:
+
+1. it reads the store's new and changed orders (step 1 below);
+2. it makes draft Sales Orders (step 2 below), **but only of waiting orders placed from the moment the tick was set** (shown as Hourly Drafts for Orders Placed From). Older orders are kept as Store Orders and left to a person, so that a shop's years of old orders never all become drafts at once.
+
+An order that waits for a person is not tried again by the hour: a person settles it. An order the store has not been paid for yet is looked at again each hour, and becomes a draft once it is paid. The connection's note says what the last hour read and made.
+
+Ticking it means reading the store's real orders every hour: for the staging shop, as for the button, that waits for Frank's word.
+
 ## 2. Make draft Sales Orders
 
 Under Orders, **Make draft Sales Orders** goes through the store's waiting orders:
@@ -70,8 +81,8 @@ When a later reading finds an order cancelled or refunded at the store after its
 - Payments recorded in ERPNext: Frank chose to check references only.
 - Checking a payment with Paystack itself: the store app holds no Paystack key.
 - Telling the store anything back (an order's status): nothing is written to the store.
-- Webhooks: orders are read when a person asks. The staging shop sends no webhooks.
+- Webhooks: orders are read when a person asks, or every hour when ticked. The staging shop sends no webhooks.
 
 ## For whoever builds on it
 
-`woocommerce/orders.py`: `bring_in_orders`, `read_orders`, `keep_order`, `make_sales_orders`, `make_sales_order`, `payment_problem`, `accept_payment`. Tests: `tests/test_orders.py`, with made-up orders and the tests' own company (`tests/erp.py`).
+`woocommerce/orders.py`: `bring_in_orders`, `read_due_stores` (hourly), `read_and_make`, `read_orders`, `keep_order`, `make_sales_orders`, `make_sales_order`, `payment_problem`, `accept_payment`. Tests: `tests/test_orders.py`, with made-up orders and the tests' own company (`tests/erp.py`).

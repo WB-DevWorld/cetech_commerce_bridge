@@ -38,8 +38,8 @@ ERPNext stays the authority for Items, stock, prices and accounts. Neither app w
 | Bringing products in | `woocommerce/catalogue_import.py` | Reads a store's products and variations into a holding list and matches each to the PIM; lists what to tidy. Creates nothing anywhere. `docs/IMPORTING_PRODUCTS.md`. |
 | Intake towards the PIM | `woocommerce/intake.py` | The map of a store's categories, attributes and brands to the PIM's; suggested PIM products for each store product; confirmed, or taken in as new, in approved batches that can be undone (`woocommerce/take_in.py`; the PIM makes the ERPNext Items, its D14). `docs/INTAKE.md`. |
 | Stock | `woocommerce/stock.py` | What may be sold, from the warehouses chosen per store, sent every hour like a product. Reads ERPNext only. `docs/STOCK.md` |
-| Prices | `woocommerce/prices.py` | Each product's normal price from the price list chosen per store, sent every hour like a product. Reads ERPNext only. `docs/PRICES.md` |
-| Orders | `woocommerce/orders.py` | The store's orders read into Store Orders, and made into draft Sales Orders at the store's prices, with the customer's addresses; a different total, a payment reference on two orders, or a refund waits for a person. `docs/ORDERS.md` |
+| Prices | `woocommerce/prices.py` | Each product's normal price from the price list chosen per store, and its sale price with its dates from a second list when one is chosen, sent every hour like a product. Reads ERPNext only. `docs/PRICES.md` |
+| Orders | `woocommerce/orders.py` | The store's orders read into Store Orders, and made into draft Sales Orders at the store's prices, with the customer's addresses; a different total, a payment reference on two orders, or a refund waits for a person. Every hour when ticked, for orders placed from then on. `docs/ORDERS.md` |
 | Watching | `woocommerce/comparison.py`, `monitoring.py` | The regular comparison with a store (Differences) and hourly alerts to PIM Managers in the bell. Reads only. `docs/WATCHING.md` |
 | Overview and menu | `commerce_bridge/workspace/`, `number_card/`, `sidebar/` | The home page the tile opens: counts of what needs a person (eight from the incoming list on), and a menu in words |
 | Record types | `commerce_bridge/doctype/` | `PIM WooCommerce Publication Profile`, `PIM WooCommerce Profile Listing`, `PIM WooCommerce Plan Snapshot`, `PIM WooCommerce Plan Snapshot Source`, `Bridge Outgoing Change`, `Bridge Send Attempt`, `Bridge Incoming Message`, `Bridge Handling Attempt`, `Bridge Store Connection`, `Bridge Store Product`, `Bridge Import Run`, `Bridge Map Line`, `Bridge Intake Batch`, `Bridge Difference`, `Bridge Alerts` |
@@ -77,7 +77,7 @@ The Python tests use the PIM's own test helpers (`cetech_pim.tests`). The laptop
 
 ## Boundaries that do not bend
 
-- Nothing in this app writes an ERPNext Item, stock, price or ledger record. From 0.8.0 it makes draft Sales Orders, Customers and Contacts from a store's orders when a person asks, and from 0.9.0 their Addresses; it never submits one, and records no payment.
+- Nothing in this app writes an ERPNext Item, stock, price or ledger record. From 0.8.0 it makes draft Sales Orders, Customers and Contacts from a store's orders when a person asks (or every hour, once a person has ticked it), and from 0.9.0 their Addresses; it never submits one, and records no payment.
 - Nothing is sent to a store unless its External Instance is Live and a System Manager has allowed sending on its Store Connection, with a key made for Read and Write. Nothing is ever deleted at a store. `tests/test_bridge_app.py` fails if another web client, a way to delete, or a credential field outside the connection appears.
 - No credential in the repository.
 

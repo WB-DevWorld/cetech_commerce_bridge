@@ -365,3 +365,104 @@ class TestAddresses(OrdersCase):
 		self.read(order(4004, billing=dict(ACCRA, country="")))
 		self.assertEqual(make_sales_order(f"{self.store}-o-4004"), MADE)
 		self.assertFalse(frappe.db.get_value("Sales Order", self.state(4004).sales_order, "customer_address"))
+
+
+class TestReadingEveryHour(OrdersCase):
+	def tick(self, when="2026-11-19 00:00:00"):
+		doc = frappe.get_doc(CONNECTION, self.connection)
+		doc.read_orders_hourly = 1
+		doc.save(ignore_permissions=True)
+		frappe.db.set_value(CONNECTION, self.connection, "hourly_orders_from", when)
+
+	def run_hour(self, *orders):
+		from cetech_commerce_bridge.woocommerce.orders import read_and_make
+
+		return read_and_make(self.store, client=Shop(list(orders)), commit=False)
+
+	def test_untouched_nothing_is_read_by_itself(self):
+		from cetech_commerce_bridge.woocommerce.orders import read_due_stores
+
+		queued = []
+		self.patch_enqueue(queued)
+		read_due_stores()
+		self.assertEqual([q for q in queued if q.get("store") == self.store], [])
+		self.assertEqual(self.run_hour(order(1501)), {})
+		self.assertIsNone(self.state(1501))
+
+	def test_ticked_the_hourly_round_reads_and_makes_drafts_of_new_orders(self):
+		from cetech_commerce_bridge.woocommerce.orders import read_due_stores
+
+		self.tick()
+		queued = []
+		self.patch_enqueue(queued)
+		read_due_stores()
+		mine = [q for q in queued if q.get("store") == self.store]
+		self.assertEqual(len(mine), 1)
+		self.assertTrue(mine[0]["deduplicate"])
+		counts = self.run_hour(order(1502))
+		self.assertEqual((counts["new"], counts["made"]), (1, 1))
+		state = self.state(1502)
+		self.assertEqual(state.intake_state, MADE)
+		self.assertEqual(frappe.db.get_value("Sales Order", state.sales_order, "docstatus"), 0)
+		self.assertIn(
+			"1 draft Sales Orders made", frappe.db.get_value(CONNECTION, self.connection, "last_orders_note")
+		)
+
+	def test_orders_placed_before_the_tick_are_kept_and_left_to_a_person(self):
+		self.tick(when="2026-11-21 12:00:00")
+		counts = self.run_hour(order(1503))
+		self.assertEqual((counts["new"], counts["made"]), (1, 0))
+		self.assertEqual(self.state(1503).intake_state, WAITING)
+		self.assertIsNone(self.state(1503).sales_order)
+
+	def test_an_order_waiting_for_a_person_is_not_tried_again_by_the_round(self):
+		self.tick()
+		self.run_hour(
+			order(
+				1504, lines=[{"name": "Unknown", "product_id": 7, "quantity": 1, "total": "5.00", "sku": ""}]
+			)
+		)
+		self.assertEqual(self.state(1504).intake_state, NEEDS_A_PERSON)
+		problem = self.state(1504).problem
+		counts = self.run_hour()
+		self.assertEqual(counts["made"] + counts["needs_a_person"], 0)
+		self.assertEqual(self.state(1504).problem, problem)
+
+	def test_the_tick_needs_the_company_and_warehouse_and_remembers_when_it_was_set(self):
+		doc = frappe.get_doc(CONNECTION, self.connection)
+		doc.order_warehouse = None
+		doc.read_orders_hourly = 1
+		with self.assertRaises(frappe.ValidationError):
+			doc.save(ignore_permissions=True)
+		doc = frappe.get_doc(CONNECTION, self.connection)
+		doc.read_orders_hourly = 1
+		doc.save(ignore_permissions=True)
+		first = doc.hourly_orders_from
+		self.assertTrue(first)
+		doc.order_price_list = erp.PRICE_LIST
+		doc.save(ignore_permissions=True)
+		self.assertEqual(doc.hourly_orders_from, first)
+
+	def patch_enqueue(self, queued):
+		from unittest import mock
+
+		patcher = mock.patch(
+			"cetech_commerce_bridge.woocommerce.orders.frappe.enqueue",
+			side_effect=lambda method, **kw: queued.append(kw),
+		)
+		patcher.start()
+		self.addCleanup(patcher.stop)
+
+
+class TestTimes(OrdersCase):
+	def test_a_site_time_is_turned_into_gmt_for_the_store(self):
+		from cetech_commerce_bridge.woocommerce.orders import in_gmt
+
+		with __import__("unittest").mock.patch(
+			"cetech_commerce_bridge.woocommerce.orders.get_system_timezone", return_value="Africa/Lagos"
+		):
+			self.assertEqual(str(in_gmt("2026-11-20 09:00:00")), "2026-11-20 08:00:00")
+		with __import__("unittest").mock.patch(
+			"cetech_commerce_bridge.woocommerce.orders.get_system_timezone", return_value="Africa/Accra"
+		):
+			self.assertEqual(str(in_gmt("2026-11-20 09:00:00")), "2026-11-20 09:00:00")

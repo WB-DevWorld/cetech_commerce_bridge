@@ -52,6 +52,50 @@ class BridgeStoreConnection(Document):
 
 		if self.send_prices:
 			self._check_price_list()
+		if self.sale_price_list:
+			self._check_sale_price_list()
+		self._check_hourly_orders()
+
+	def _check_sale_price_list(self):
+		if not frappe.db.get_value("Price List", self.sale_price_list, "selling"):
+			frappe.throw(
+				_("{0} is not a selling price list. Choose one used for selling.").format(
+					self.sale_price_list
+				),
+				frappe.ValidationError,
+			)
+		if self.store_price_list and self.sale_price_list == self.store_price_list:
+			frappe.throw(
+				_(
+					"The Price List for Sale Prices is the same as the one for the store's prices. Choose a second list, or leave it empty."
+				),
+				frappe.ValidationError,
+			)
+		normal = self.store_price_list and frappe.db.get_value(
+			"Price List", self.store_price_list, "currency"
+		)
+		sale = frappe.db.get_value("Price List", self.sale_price_list, "currency")
+		if normal and sale != normal:
+			frappe.throw(
+				_(
+					"The Price List for Sale Prices is in {0}, the one for the store's prices in {1}. Choose a sale list in {1}."
+				).format(sale, normal),
+				frappe.ValidationError,
+			)
+
+	def _check_hourly_orders(self):
+		if not self.read_orders_hourly:
+			return
+		if not self.order_company or not self.order_warehouse:
+			frappe.throw(
+				_(
+					"Choose the Company for Orders and the Warehouse for Order Lines first, or untick Read Orders Every Hour."
+				),
+				frappe.ValidationError,
+			)
+		before = self.get_doc_before_save()
+		if before is None or not before.read_orders_hourly or not self.hourly_orders_from:
+			self.hourly_orders_from = frappe.utils.now_datetime()
 
 	def _check_price_list(self):
 		if not self.store_price_list:

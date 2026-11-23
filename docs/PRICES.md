@@ -14,7 +14,7 @@ For each product the store has (the PIM keeps the store's number for it), the it
 
 Which ERPNext Item a store product has is worked out as for stock (`docs/STOCK.md`). A product with choices has no price of its own: each choice has its price.
 
-**A product with no price in the list keeps the store's price.** A price of nought is never sent: the store app never empties a price or sets it to nought. **Sale prices and wholesale prices stay at the store**: the store app does not touch them.
+**A product with no price in the list keeps the store's price.** A price of nought is never sent: the store app never empties a price or sets it to nought. **Wholesale prices stay at the store**: the store app does not touch them. Sale prices: see below.
 
 ## Turning it on
 
@@ -29,16 +29,30 @@ A price list in another currency than the store's gives no price at all, and the
 
 The prices go only while sending to the store is allowed, like a product: the store Live, a key made for Read and Write, and Sending to This Store Is Allowed (`docs/SENDING_PRODUCTS.md`). Until then they wait on the send list, and only the newest for each product will go.
 
+## Sale prices
+
+On Frank's choice of 23 November 2026, "a second price list". Choose a **Price List for Sale Prices** on the connection, under Prices: a second selling price list, in the same currency as the first. Left empty, the store keeps its own sale prices.
+
+For each product that has a normal price, the item's price in the sale list, for everyone and in the item's own unit (as above):
+
+- the one that runs today (Valid From today or earlier, Valid Upto today or later, or none); else the next one to start;
+- one that has ended is no sale;
+- for a pack offer, times the pack's quantity;
+- **only when it is lower than the normal price**; a higher or equal one is left out, and the connection's note counts it.
+
+The store is told `sale_price` with `date_on_sale_from` (Valid From, from the start of the day) and `date_on_sale_to` (Valid Upto, to the end of the day), as `price.sale.save`. The store itself shows the sale only between those dates. ERPNext gives an Item Price today as its Valid From when none is entered.
+
+**Ending a sale.** When the list holds no running or coming sale for a product any more, and the last sale the store app sent for it has not ended, the store is told to end it (an empty sale price and no dates). To end a sale early, set its Valid Upto to today, or delete the Item Price. **A sale price someone set at the store, and the store app never sent, is left as it is.**
+
 ## What the store is told
 
-`regular_price`, for that product or choice, and nothing else. The answer is read: the change says what the store shows. A product the store no longer has stops for a person. A product or choice sent from a store plan is still sent without a price; the price goes only as a change of its own.
+`regular_price`, for that product or choice, and nothing else; for a sale, `sale_price` and its two dates, and nothing else. The answer is read: the change says what the store shows. A product the store no longer has stops for a person. A product or choice sent from a store plan is still sent without a price; the price goes only as a change of its own.
 
 ## Not yet
 
-- Wholesale prices and B2BKing's group prices (B2BKing is installed on the staging shop but switched off).
-- Sale prices and their dates.
+- Wholesale prices and B2BKing's group prices. Read on 23 Nov 2026: the staging shop has only B2BKing's free core plugin, switched off, and it holds no group, no group price, no customer in a group and no setting. The live shop, of which staging is a copy, does not use it either. So there is nothing to build from yet.
 - Quantity discounts.
 
 ## For whoever builds on it
 
-`woocommerce/prices.py`: `queue_due_stores` (hourly), `send_prices_now`, `queue_prices`, `store_price`. The sender's `_price` (`woocommerce/sender.py`) refuses an empty price, nought, or more than two figures after the point before anything goes. Tests: `tests/test_prices.py`.
+`woocommerce/prices.py`: `queue_due_stores` (hourly), `send_prices_now`, `queue_prices`, `store_price`, `store_sale`, `last_sale`. The sender's `_price` (`woocommerce/sender.py`) refuses an empty price, nought, or more than two figures after the point before anything goes; `_sale` refuses nought, more than two figures, a date that is not a whole day and time, and dates without a price. Tests: `tests/test_prices.py`.

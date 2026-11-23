@@ -28,7 +28,9 @@ What it does with a change:
   product the store has. It never creates a product.
 - **A price** (`price.regular.save`, from `woocommerce/prices.py`): the normal price from the price
   list chosen on the connection, for a product the store has. It never empties a price or sets
-  one to nought, and never touches a sale price.
+  one to nought.
+- **A sale price** (`price.sale.save`, from the sale price list chosen on the connection): the sale
+  price and its start and end dates, or the end of a sale the store app had sent. Nothing else.
 - It never deletes anything. A product or variation is sent without a price; a price goes only
   as a change of its own.
 
@@ -65,9 +67,12 @@ VARIATION = "catalogue.variation.save"
 CATEGORY = "catalogue.category.create"
 STOCK = "stock.level.save"
 PRICE = "price.regular.save"
-OPERATIONS = (PRODUCT, VARIATION, CATEGORY, STOCK, PRICE)
+SALE = "price.sale.save"
+OPERATIONS = (PRODUCT, VARIATION, CATEGORY, STOCK, PRICE, SALE)
 # What WooCommerce takes as a price: digits, and at most two after the point. Never empty.
 PRICE_SHAPE = re.compile(r"^\d{1,10}(\.\d{1,2})?$")
+# A sale's start or end, as the store app writes it: a day and a time, no zone.
+DATE_SHAPE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$")
 
 # Set only when the store does not have the record yet. Never sent to change one it has.
 ON_CREATE_ONLY = ("status", "catalog_visibility")
@@ -111,7 +116,7 @@ class Sender:
 			return SendResult(OUTCOME_REFUSED, error_code="store_address", message=str(exc))
 
 		document = dict((change.get("payload") or {}).get("document") or {})
-		if not document and operation not in (STOCK, PRICE):
+		if not document and operation not in (STOCK, PRICE, SALE):
 			return SendResult(
 				OUTCOME_REFUSED, error_code="empty_change", message="The change holds nothing to send."
 			)
@@ -119,6 +124,8 @@ class Sender:
 			return _stock(writer, change.get("payload") or {})
 		if operation == PRICE:
 			return _price(writer, change.get("payload") or {})
+		if operation == SALE:
+			return _sale(writer, change.get("payload") or {})
 		if operation == CATEGORY:
 			return _category(writer, document, store)
 		base = "products"
@@ -210,6 +217,59 @@ def _price(writer, payload):
 			message=f"Price {price} sent; the store shows {shown}.",
 		)
 	return SendResult(OUTCOME_SENT, external_reference=number, message=f"The store shows the price {price}.")
+
+
+def _sale(writer, payload):
+	"""Tell the store a product's sale price and its dates, or that the sale ends. Nothing else."""
+	path = str(payload.get("path") or "")
+	sale = str(payload.get("sale_price") or "")
+	dates = [payload.get("date_on_sale_from"), payload.get("date_on_sale_to")]
+	if (
+		not path.startswith("products/")
+		or ".." in path
+		or (sale and (not PRICE_SHAPE.match(sale) or float(sale) <= 0))
+		or any(date and not DATE_SHAPE.match(str(date)) for date in dates)
+		or (not sale and any(dates))
+	):
+		return SendResult(
+			OUTCOME_REFUSED,
+			error_code="bad_sale",
+			message="The sale price is nought or has more than two figures after the point, or a sale date is not complete, so it was not sent. Check the item's price and its Valid From and Valid Upto in the sale price list.",
+		)
+	body = {"sale_price": sale, "date_on_sale_from": dates[0] or "", "date_on_sale_to": dates[1] or ""}
+	try:
+		answer = writer.change(path, body)
+	except StoreUnreachable as exc:
+		return SendResult(OUTCOME_FAILED, error_code="unreachable", message=_unreachable(exc))
+	except AnswerLost as exc:
+		return _lost(exc)
+	except StoreRefused as exc:
+		if exc.status == 404:
+			return SendResult(
+				OUTCOME_REFUSED,
+				error_code="not_at_store",
+				message=f"The store has no product at {path} any more. Check the store number the PIM keeps.",
+			)
+		return _refused(exc, sent=True)
+	shown = (answer.data or {}).get("sale_price") if isinstance(answer.data, dict) else None
+	number = path.rsplit("/", 1)[-1]
+	if not sale:
+		if shown:
+			return SendResult(
+				OUTCOME_SENT,
+				external_reference=number,
+				message=f"The end of the sale was sent, but the store still shows the sale price {shown}. Look at the product at the store.",
+			)
+		return SendResult(OUTCOME_SENT, external_reference=number, message="The sale ended at the store.")
+	if shown is None or _same_price(shown, sale) is False:
+		return SendResult(
+			OUTCOME_SENT,
+			external_reference=number,
+			message=f"Sale price {sale} sent; the store shows {shown}.",
+		)
+	return SendResult(
+		OUTCOME_SENT, external_reference=number, message=f"The store shows the sale price {sale}."
+	)
 
 
 def _same_price(shown, price):
