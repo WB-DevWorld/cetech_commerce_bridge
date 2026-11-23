@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.1 — 2026-11-23
+
+No change to this app but its image base and its version. It is built on `pim-0.18.0-on-043b0e7b` (cetech_pim 0.18.0; Frappe 16.60.2 and ERPNext 16.60.0 as before), so that the image the site runs holds the PIM release the staff test of the pilot needs. Upgrading from 0.9.0: `bench migrate`; nothing of this app changes.
+
 ## 0.9.0 — 2026-11-20
 
 On the same image base as 0.8.0 (`pim-0.17.0-on-043b0e7b`: cetech_pim 0.17.0, Frappe 16.60.2, ERPNext 16.60.0). On Frank's choices of 20 Nov 2026 ("one price list", "check references only"). Upgrading from 0.8.0: `bench migrate`; it adds a Prices section on Store Connection and payment fields on Store Order. No patch, no existing record changed. No price is sent until a person turns it on.
