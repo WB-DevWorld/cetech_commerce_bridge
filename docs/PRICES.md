@@ -23,6 +23,8 @@ On the store's **Store Connection**, section Prices (a System Manager):
 1. choose the **Price List for the Store's Prices**: a selling price list in the store's currency;
 2. tick **Send Prices to This Store**.
 
+ERPNext lets only some roles read price lists (Sales User, Sales Master Manager, and the buying and manufacturing roles); System Manager and Sales Manager alone are not among them. A login without one of them is refused when it picks a list in these boxes ("Insufficient Permission for Price List"). Give the person who sets this up Sales User or Sales Master Manager as well. Seen on the laptop on 23 Nov 2026.
+
 Every hour the prices are worked out; one that differs from the last one listed goes on the send list (`price.regular.save`). A newer price takes the place of one that has not gone yet. **Send prices now**, under Sending on the connection, works them out at once. The connection shows when they were last worked out, and what was found.
 
 A price list in another currency than the store's gives no price at all, and the connection says so.
