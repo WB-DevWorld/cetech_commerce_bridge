@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased (0.11)
+## 0.11.0 — 2026-11-25
 
-Upgrading from 0.10.0: `bench migrate`; it adds Store Customers; a customer number, delivery method, customer's note and Dealt With by Hand on Store Order; a day count and a drafts day on Store Connection; a daily job. No patch, no existing record changed. Nothing is cleared until a person sets the days. **Make draft Sales Orders makes no draft until Drafts Only for Orders Placed From is chosen on the connection.**
+On the image base `pim-0.18.2-on-043b0e7b` (cetech_pim 0.18.2, Frappe 16.60.2, ERPNext 16.60.0). On Frank's "continue with completing the development of the commerce bridge... tackle multiple things at once" of 25 Nov 2026. Upgrading from 0.10.0: `bench migrate`; it adds Store Customers; a customer number, delivery method, customer's note and Dealt With by Hand on Store Order; a day count and a drafts day on Store Connection; a daily job. No patch, no existing record changed. Nothing is cleared until a person sets the days. **Make draft Sales Orders makes no draft until Drafts Only for Orders Placed From is chosen on the connection.**
 
 - **Orders in a state the store app does not know** (`docs/ORDERS.md`): an order in another plugin's state (a till's "in the kitchen", say) waits for a person, saying the state, where it used to be marked Not for ERPNext without a word. When the store moves it on, the next reading puts it back to waiting.
 - **Dealt With by Hand**: a Sales Manager who has done what an order waiting for a person needs presses it and says what was done. The order leaves Store Orders Needing a Person (and Payments to Check); nothing more is made from it; who, when and what stay on it. Before this, nothing could take an order out of that count.
