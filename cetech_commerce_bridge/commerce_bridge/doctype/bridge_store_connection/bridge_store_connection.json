@@ -316,7 +316,7 @@
    "fieldtype": "Int",
    "label": "Clear Customers' Details After (Days)",
    "default": "0",
-   "description": "0 means never. Otherwise, once a day, the store app clears what it no longer needs. From this store's orders that became a draft Sales Order, were dealt with by hand or are Not for ERPNext, and were not read or changed for this many days: the store's record and the customer's name, email and phone (an ERPNext Customer keeps its own). From this store's messages that were handled or set aside that long ago: their content. Order numbers, states, dates, money, payment references and links stay."
+   "description": "0 means never. Otherwise, once a day, the store app clears what it no longer needs. From this store's orders that became a draft Sales Order, were dealt with by hand or are Not for ERPNext, and were not read or changed for this many days: the store's record and the customer's name, email, phone and note (an ERPNext Customer and Sales Order keep their own). From this store's messages that were handled or set aside that long ago: their content. Order numbers, states, dates, money, payment references and links stay."
   },
   {
    "fieldname": "column_break_orders",

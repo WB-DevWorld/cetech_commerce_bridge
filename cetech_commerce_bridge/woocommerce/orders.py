@@ -50,7 +50,7 @@ from zoneinfo import ZoneInfo
 
 import frappe
 from frappe import _
-from frappe.utils import flt, get_datetime, get_system_timezone, getdate, now_datetime
+from frappe.utils import escape_html, flt, get_datetime, get_system_timezone, getdate, now_datetime
 
 from cetech_commerce_bridge.receiving.inbox import without_secrets
 from cetech_commerce_bridge.woocommerce.client import (
@@ -81,6 +81,8 @@ KNOWN = TO_MAKE + NOT_PAID_YET + WITHDRAWN
 DROPPED = ("_links", "customer_ip_address", "customer_user_agent", "payment_url", "cart_hash")
 # Payment methods that always leave a reference at the store when they are paid.
 REFERENCE_EXPECTED = ("paystack",)
+# The longest customer's note kept from the store's checkout.
+NOTE_LENGTH = 1000
 
 
 # Reading
@@ -231,6 +233,8 @@ def keep_order(store, record):
 		"transaction_id": (str(record.get("transaction_id") or "").strip() or None),
 		"payment_method": record.get("payment_method") or None,
 		"refunded_total": _refunded(record),
+		"delivery_method": _delivery_method(record),
+		"customer_note": _customer_note(record),
 		"last_read_on": now_datetime(),
 		"store_record": json.dumps(record, sort_keys=True, default=str),
 		# A new reading fills again what the store app had cleared (cetech_commerce_bridge.keeping).
@@ -455,6 +459,7 @@ def make_sales_order(name):
 		row.price_list_rate = line["rate"]
 		row.discount_percentage = 0
 	sales_order.save()
+	_tell_sales_order(sales_order, order, record)
 	differs = abs(flt(sales_order.grand_total) - flt(order.total)) > 0.005
 	order.sales_order = sales_order.name
 	order.customer = customer
@@ -468,6 +473,38 @@ def make_sales_order(name):
 			).format(sales_order.grand_total, order.total),
 		)
 	return _set(order, MADE, None)
+
+
+def _delivery_method(record):
+	"""How the order is to reach the customer: the store's names of its delivery lines, or None."""
+	titles = []
+	for line in record.get("shipping_lines") or []:
+		title = " ".join(str(line.get("method_title") or line.get("method_id") or "").split())
+		if title and title not in titles:
+			titles.append(title)
+	return ", ".join(titles)[:140] or None
+
+
+def _customer_note(record):
+	"""What the customer wrote at the store's checkout, trimmed, or None."""
+	note = str(record.get("customer_note") or "").replace("\r\n", "\n").strip()
+	return note[:NOTE_LENGTH].strip() or None
+
+
+def _tell_sales_order(sales_order, order, record):
+	"""Say on the draft Sales Order, as a comment, how it is to be delivered and what the customer
+	wrote, when the store says either. Nothing else of the Sales Order is touched."""
+	# An order read before these were kept has them in the store's record only.
+	order.delivery_method = order.delivery_method or _delivery_method(record)
+	order.customer_note = order.customer_note or _customer_note(record)
+	parts = []
+	if order.delivery_method:
+		parts.append(_("delivery method {0}").format(escape_html(order.delivery_method)))
+	if order.customer_note:
+		note = escape_html(order.customer_note).replace("\n", "<br>")
+		parts.append(_('the customer\'s note "{0}"').format(note))
+	if parts:
+		sales_order.add_comment("Comment", _("From the store: {0}.").format("; ".join(parts)))
 
 
 # Payments

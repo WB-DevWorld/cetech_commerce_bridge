@@ -585,3 +585,74 @@ class TestTimes(OrdersCase):
 			"cetech_commerce_bridge.woocommerce.orders.get_system_timezone", return_value="Africa/Accra"
 		):
 			self.assertEqual(str(in_gmt("2026-11-20 09:00:00")), "2026-11-20 09:00:00")
+
+
+PICKUP = [{"id": 1, "method_id": "local_pickup", "method_title": "Local pickup", "total": "0.00"}]
+
+
+class TestDeliveryMethodAndNote(OrdersCase):
+	"""How the order is to reach the customer, and what they wrote at checkout, reach the draft."""
+
+	def comments(self, sales_order):
+		return frappe.get_all(
+			"Comment",
+			filters={
+				"reference_doctype": "Sales Order",
+				"reference_name": sales_order,
+				"comment_type": "Comment",
+			},
+			pluck="content",
+		)
+
+	def test_both_are_kept_with_the_order(self):
+		lines = [*PICKUP, {"id": 2, "method_id": "flat_rate", "method_title": " Flat  rate "}]
+		self.read(order(6001, shipping_lines=lines, customer_note="  Please call before you come.\r\n  "))
+		kept = frappe.get_doc(ORDER, f"{self.store}-o-6001")
+		self.assertEqual(kept.delivery_method, "Local pickup, Flat rate")
+		self.assertEqual(kept.customer_note, "Please call before you come.")
+		self.read(order(6002, customer_note="x" * 5000))
+		kept = frappe.get_doc(ORDER, f"{self.store}-o-6002")
+		self.assertIsNone(kept.delivery_method)
+		self.assertEqual(len(kept.customer_note), 1000)
+
+	def test_the_draft_gets_a_comment_with_both_and_nothing_else_changes(self):
+		self.read(order(6003, shipping_lines=PICKUP, customer_note="Ring <b>twice</b>\nat the gate"))
+		self.assertEqual(make_sales_order(f"{self.store}-o-6003"), MADE)
+		sales_order = frappe.get_doc("Sales Order", self.state(6003).sales_order)
+		comments = self.comments(sales_order.name)
+		self.assertEqual(len(comments), 1)
+		self.assertIn("From the store: delivery method Local pickup; the customer's note", comments[0])
+		self.assertIn("at the gate", comments[0])
+		# What the customer wrote is shown as words, never as part of the page.
+		self.assertNotIn("<b>", comments[0])
+		self.assertEqual(
+			[(row.item_code, row.qty, row.rate) for row in sales_order.items], [(self.item, 2, 125)]
+		)
+		self.assertEqual((sales_order.grand_total, len(sales_order.taxes)), (250, 0))
+
+	def test_only_what_the_store_says_and_no_comment_when_it_says_neither(self):
+		self.read(order(6004, shipping_lines=PICKUP), order(6005, customer_note="Leave it with the guard"))
+		self.read(order(6006, customer_note="   "))
+		for number in (6004, 6005, 6006):
+			self.assertEqual(make_sales_order(f"{self.store}-o-{number}"), MADE)
+		(pickup,) = self.comments(self.state(6004).sales_order)
+		self.assertEqual(pickup, "From the store: delivery method Local pickup.")
+		(note,) = self.comments(self.state(6005).sales_order)
+		self.assertIn("From the store: the customer's note", note)
+		self.assertNotIn("delivery method", note)
+		self.assertEqual(self.comments(self.state(6006).sales_order), [])
+
+	def test_an_order_read_before_they_were_kept_takes_them_from_the_stores_record(self):
+		self.read(order(6007, shipping_lines=PICKUP, customer_note="Call first"))
+		frappe.db.set_value(
+			ORDER,
+			f"{self.store}-o-6007",
+			{"delivery_method": None, "customer_note": None},
+			update_modified=False,
+		)
+		self.assertEqual(make_sales_order(f"{self.store}-o-6007"), MADE)
+		kept = frappe.get_doc(ORDER, f"{self.store}-o-6007")
+		self.assertEqual((kept.delivery_method, kept.customer_note), ("Local pickup", "Call first"))
+		(comment,) = self.comments(kept.sales_order)
+		self.assertIn("Local pickup", comment)
+		self.assertIn("Call first", comment)

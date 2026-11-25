@@ -145,6 +145,28 @@ class TestStoreOrders(KeepingCase):
 		# Cleared once: the next day finds nothing more to clear.
 		self.assertEqual(self.clear(), {"orders": 0, "messages": 0})
 
+	def test_the_customers_note_is_cleared_and_the_delivery_method_stays(self):
+		pickup = [{"id": 1, "method_id": "local_pickup", "method_title": "Local pickup"}]
+		self.read(order(3110, shipping_lines=pickup, customer_note="Ama will collect at noon"))
+		self.assertEqual(make_sales_order(self.name(3110)), MADE)
+		self.age_order(3110, DAYS + 5)
+		self.keep_for(DAYS)
+		self.assertEqual(self.clear()["orders"], 1)
+		cleared = frappe.get_doc(ORDER, self.name(3110))
+		self.assertIsNone(cleared.customer_note)
+		self.assertEqual(cleared.delivery_method, "Local pickup")
+		# The comment on the Sales Order is ERPNext's own record: the store app does not touch it.
+		self.assertTrue(
+			frappe.db.exists(
+				"Comment",
+				{
+					"reference_doctype": "Sales Order",
+					"reference_name": cleared.sales_order,
+					"content": ("like", "%collect at noon%"),
+				},
+			)
+		)
+
 	def test_a_recent_order_and_one_waiting_or_needing_a_person_are_left_alone(self):
 		self.made(3201, days=DAYS - 1)
 		self.read(order(3202))
@@ -194,6 +216,7 @@ class TestStoreOrders(KeepingCase):
 					{
 						"changed": [
 							["customer_email", "old@example.com", "ama@example.com"],
+							["customer_note", "Call me", "Call me first"],
 							["intake_state", "Waiting", "Made"],
 						],
 						"added": [],
