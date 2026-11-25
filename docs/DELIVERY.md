@@ -57,6 +57,7 @@ To carry on: read `CLAUDE.md`, bring up the laptop stack (`dev/laptop/README.md`
 
 | Thing | State | What it waits for |
 |-------|-------|-------------------|
-| Sending anything to a store | Not built. A test fails if a web client or a credential field appears | The owner names a staging store (decision D13) |
-| The upgrade script on the real site | `dev/practice_site/upgrade_site.sh` is written and has the steps the rehearsal ran. It has not itself run | The owner's Deploy of the first image that holds both apps |
-| Shopify, Medusa, WPML, currency plugins, prices, stock, orders | Not built | The pilot, and the audit of the staging store |
+| Sending to a store | Built (products from 0.6.0, stock from 0.8.0, prices from 0.9.0). Nothing goes until a store is Live, its key is made for Read and Write and Sending to This Store Is Allowed is ticked (`docs/SENDING_PRODUCTS.md`) | The owner's word for the staging shop |
+| Wholesale prices, quantity discounts | Not built. The staging shop has no wholesale or quantity-discount set-up to build from (read 23 and 25 Nov 2026) | CETECH setting B2BKing up, or saying how wholesale is sold today |
+| Delivery | Not built | The CETECH Delivery Engine plugin is not to be touched |
+| Shopify, Medusa, WPML, currency plugins, markets | Not built | The owner's choice |

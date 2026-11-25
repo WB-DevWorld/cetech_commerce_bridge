@@ -1,0 +1,98 @@
+# Copyright (c) 2026, CETECH Ghana
+# License: MIT. See license.txt
+
+"""An order in a state the store app does not know, and an order a person has dealt with by hand.
+
+No store is reached and no real order is read: the orders here are made up for the test.
+"""
+
+import frappe
+from cetech_pim.tests.factories import make_user
+
+from cetech_commerce_bridge.tests.test_orders import OrdersCase, order
+from cetech_commerce_bridge.woocommerce.orders import (
+	DEALT_WITH,
+	MADE,
+	NEEDS_A_PERSON,
+	NOT_FOR_ERPNEXT,
+	ORDER,
+	deal_with,
+	make_sales_orders,
+)
+
+
+class TestStatesTheStoreAppDoesNotKnow(OrdersCase):
+	def test_an_order_in_another_plugins_state_waits_for_a_person_and_is_not_dropped(self):
+		self.read(order(3001, status="vt_in_kitchen"))
+		counts = make_sales_orders(store=self.store)
+		self.assertEqual(counts[NEEDS_A_PERSON], 1)
+		state = self.state(3001)
+		self.assertEqual(state.intake_state, NEEDS_A_PERSON)
+		self.assertIn("vt_in_kitchen", state.problem)
+		self.assertFalse(state.sales_order)
+
+	def test_cancelled_refunded_and_binned_orders_are_still_not_for_erpnext(self):
+		for number, status in ((3002, "cancelled"), (3003, "refunded"), (3004, "trash")):
+			self.read(order(number, status=status))
+		make_sales_orders(store=self.store)
+		for number in (3002, 3003, 3004):
+			self.assertEqual(self.state(number).intake_state, NOT_FOR_ERPNEXT, number)
+
+	def test_once_the_store_marks_it_processing_the_next_round_makes_the_draft(self):
+		self.read(order(3005, status="vt_preparing"))
+		make_sales_orders(store=self.store)
+		self.read(order(3005, status="processing"))
+		make_sales_orders(store=self.store)
+		self.assertEqual(self.state(3005).intake_state, MADE)
+
+
+class TestDealtWithByHand(OrdersCase):
+	def waiting_for_a_person(self, number):
+		self.read(order(number, status="vt_kitchen_deny"))
+		make_sales_orders(store=self.store)
+		return f"{self.store}-o-{number}"
+
+	def test_a_sales_manager_marks_it_dealt_with_and_it_leaves_the_count(self):
+		name = self.waiting_for_a_person(3101)
+		self.assertEqual(deal_with(name, "  Refused in the kitchen;  nothing to sell. "), DEALT_WITH)
+		doc = frappe.get_doc(ORDER, name)
+		self.assertEqual(doc.intake_state, DEALT_WITH)
+		self.assertEqual(doc.dealt_with_note, "Refused in the kitchen; nothing to sell.")
+		self.assertEqual(doc.dealt_with_by, frappe.session.user)
+		self.assertTrue(doc.dealt_with_on)
+		self.assertIn("vt_kitchen_deny", doc.problem)
+		self.assertEqual(frappe.db.count(ORDER, {"name": name, "intake_state": NEEDS_A_PERSON}), 0)
+
+	def test_nothing_is_made_from_it_afterwards_even_when_read_again(self):
+		name = self.waiting_for_a_person(3102)
+		deal_with(name, "Made the Sales Order by hand.")
+		self.read(order(3102, status="processing"))
+		make_sales_orders(store=self.store)
+		doc = frappe.get_doc(ORDER, name)
+		self.assertEqual(doc.intake_state, DEALT_WITH)
+		self.assertFalse(doc.sales_order)
+
+	def test_it_needs_a_few_words_and_an_order_that_waits_for_a_person(self):
+		name = self.waiting_for_a_person(3103)
+		with self.assertRaises(frappe.ValidationError):
+			deal_with(name, "   ")
+		self.read(order(3104))
+		make_sales_orders(store=self.store)
+		with self.assertRaises(frappe.ValidationError):
+			deal_with(f"{self.store}-o-3104", "Nothing.")
+
+	def test_a_payment_to_check_that_is_dealt_with_leaves_payments_to_check(self):
+		self.read(order(3105, transaction_id="SAME"), order(3106, transaction_id="SAME"))
+		make_sales_orders(store=self.store)
+		name = f"{self.store}-o-3105"
+		self.assertEqual(frappe.db.get_value(ORDER, name, "payment_problem"), 1)
+		deal_with(name, "A copy of order 3106; nothing to sell.")
+		self.assertEqual(frappe.db.get_value(ORDER, name, "payment_problem"), 0)
+
+	def test_only_a_sales_manager_may_mark_it(self):
+		name = self.waiting_for_a_person(3107)
+		clerk = make_user("dealt.clerk@example.com", "Sales User")
+		frappe.set_user(clerk.name)
+		self.addCleanup(frappe.set_user, "Administrator")
+		with self.assertRaises(frappe.PermissionError):
+			deal_with(name, "Nothing.")

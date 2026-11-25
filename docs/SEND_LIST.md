@@ -122,9 +122,8 @@ The worker (`sending/worker.py`, `process_due`) runs from the scheduler every fe
 
 ## Not built yet
 
-- A sender for any kind of store other than WooCommerce, and changes other than a product's content (prices, stock, messages about an order).
-- The other direction: messages that come in from a store.
-- The regular comparison of both sides.
-- Alerts: nobody is told when a count goes up; a PIM Manager has to look.
+- A sender for any kind of store other than WooCommerce, and messages about an order (WooCommerce's sender takes products, choices, categories, stock and prices).
 - Telling the PIM what became of a product's change (its Sync Log).
+
+Built since this list was first written: the incoming list (`docs/INCOMING_LIST.md`), the regular comparison and the alerts (`docs/WATCHING.md`), the WooCommerce sender (`docs/SENDING_PRODUCTS.md`).
 - Sending a change at once when it is listed; today it waits for the next round.

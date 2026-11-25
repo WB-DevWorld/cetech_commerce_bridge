@@ -1,9 +1,9 @@
 // Copyright (c) 2026, CETECH Ghana
 // License: MIT. See license.txt
 
-// The page of one store order: a line that says where it stands, and, when its payment needs
-// checking, the button a Sales Manager presses once it is checked. `describe` decides both and
-// touches no screen.
+// The page of one store order: a line that says where it stands, and the buttons a Sales Manager
+// presses: The payment is right, once a payment is checked; Dealt With by Hand, once an order that
+// waits for a person has been dealt with. `describe` decides both and touches no screen.
 (function (root, factory) {
 	const api = factory();
 	if (typeof module === "object" && module.exports) {
@@ -19,15 +19,26 @@
 	}
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
 	const ACCEPT = "cetech_commerce_bridge.woocommerce.orders.accept_payment";
+	const DEAL_WITH = "cetech_commerce_bridge.woocommerce.orders.deal_with";
 
 	const TEXT = {
 		Waiting: "No draft Sales Order yet. Once the store has been paid, press Make draft Sales Orders on the Store Connection.",
 		Made: "A draft Sales Order exists, with the store's total. A person checks it and submits it.",
 		"Needs a Person": "This order waits for a person. What Needs a Person says why.",
+		"Dealt With by Hand": "A person has dealt with this order. What Was Done says how. Nothing more is made from it.",
 		"Not for ERPNext": "Cancelled, refunded or deleted at the store before anything was made. Nothing needs doing.",
 	};
 
-	const COLOUR = { Waiting: "blue", Made: "green", "Needs a Person": "orange", "Not for ERPNext": "gray" };
+	const DEAL_WITH_TEXT =
+		"Once you have done what it needs, by hand in ERPNext or at the store, press Dealt With by Hand and say what you did.";
+
+	const COLOUR = {
+		Waiting: "blue",
+		Made: "green",
+		"Needs a Person": "orange",
+		"Dealt With by Hand": "gray",
+		"Not for ERPNext": "gray",
+	};
 
 	const PAYMENT_TEXT =
 		"Check the payment in Paystack. When it is right, press The payment is right and say what you checked; the next Make draft Sales Orders goes on with this order.";
@@ -39,6 +50,12 @@
 			text = text + " " + PAYMENT_TEXT;
 			if (maySell) {
 				buttons.push("accept_payment");
+			}
+		}
+		if (doc.intake_state === "Needs a Person") {
+			text = text + " " + DEAL_WITH_TEXT;
+			if (maySell) {
+				buttons.push("deal_with");
 			}
 		}
 		return { text: text.trim(), colour: COLOUR[doc.intake_state] || "gray", buttons: buttons };
@@ -55,29 +72,36 @@
 	function mount(frm) {
 		const view = describe(frm.doc, maySell());
 		frm.set_intro(translate(view.text), view.colour);
-		if (!view.buttons.includes("accept_payment")) {
-			return;
+		if (view.buttons.includes("accept_payment")) {
+			ask(frm, ACCEPT, "The payment is right", "What did you check?");
 		}
-		frm.add_custom_button(translate("The payment is right"), function () {
+		if (view.buttons.includes("deal_with")) {
+			ask(frm, DEAL_WITH, "Dealt With by Hand", "What did you do?");
+		}
+	}
+
+	// One button that asks for a few words, then calls the store app and reloads the page.
+	function ask(frm, method, title, question) {
+		frm.add_custom_button(translate(title), function () {
 			frappe.prompt(
 				[
 					{
 						fieldname: "note",
 						fieldtype: "Small Text",
-						label: translate("What did you check?"),
+						label: translate(question),
 						reqd: 1,
 					},
 				],
 				function (values) {
 					frappe.call({
-						method: ACCEPT,
+						method: method,
 						args: { name: frm.doc.name, note: values.note },
 						callback: function () {
 							frm.reload_doc();
 						},
 					});
 				},
-				translate("The payment is right")
+				translate(title)
 			);
 		});
 	}
@@ -91,6 +115,7 @@
 
 	return {
 		ACCEPT: ACCEPT,
+		DEAL_WITH: DEAL_WITH,
 		TEXT: TEXT,
 		COLOUR: COLOUR,
 		describe: describe,

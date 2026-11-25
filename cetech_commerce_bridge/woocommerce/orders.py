@@ -21,6 +21,8 @@ submits; the store's total is kept as the store accepted it.
    - the store's total is never changed: when the Sales Order's total differs, the order says so
      and waits for a person.
 3. An order cancelled or refunded at the store after its Sales Order was made waits for a person.
+   So does an order in a state the store app does not know (another plugin's). A Sales Manager
+   who has dealt with such an order presses Dealt With by Hand; nothing more is made from it.
 
 Every hour (Frank's choice of 23 Nov 2026), for a store whose connection has Read Orders Every Hour
 ticked, the store app does steps 1 and 2 by itself, but makes drafts only of the orders placed from
@@ -66,10 +68,12 @@ WAITING = "Waiting"
 MADE = "Made"
 NEEDS_A_PERSON = "Needs a Person"
 NOT_FOR_ERPNEXT = "Not for ERPNext"
+DEALT_WITH = "Dealt With by Hand"
 
 TO_MAKE = ("processing", "on-hold", "completed")
 NOT_PAID_YET = ("pending", "failed", "checkout-draft")
 WITHDRAWN = ("cancelled", "refunded", "trash")
+KNOWN = TO_MAKE + NOT_PAID_YET + WITHDRAWN
 DROPPED = ("_links", "customer_ip_address", "customer_user_agent", "payment_url", "cart_hash")
 # Payment methods that always leave a reference at the store when they are paid.
 REFERENCE_EXPECTED = ("paystack",)
@@ -254,11 +258,19 @@ def keep_order(store, record):
 			).format(values["refunded_total"], existing.sales_order),
 		)
 	elif not existing.sales_order:
-		values["intake_state"] = (
-			NOT_FOR_ERPNEXT
-			if status in WITHDRAWN
-			else (WAITING if existing.intake_state == NOT_FOR_ERPNEXT else existing.intake_state)
-		)
+		if status in WITHDRAWN:
+			values["intake_state"] = NOT_FOR_ERPNEXT
+		elif existing.intake_state == NOT_FOR_ERPNEXT:
+			values["intake_state"] = WAITING
+		elif (
+			existing.intake_state == NEEDS_A_PERSON
+			and existing.store_status not in KNOWN
+			and status != existing.store_status
+		):
+			# It waited only because the store app did not know its state; the store has moved it on.
+			values.update(intake_state=WAITING, problem=None)
+		else:
+			values["intake_state"] = existing.intake_state
 	doc = frappe.get_doc(ORDER, name)
 	doc.update(values)
 	doc.flags.from_orders = True
@@ -298,8 +310,19 @@ def make_sales_order(name):
 			WAITING,
 			_("The store has not been paid for this order yet ({0}).").format(order.store_status),
 		)
-	if order.store_status not in TO_MAKE:
+	if order.store_status in WITHDRAWN:
 		return _set(order, NOT_FOR_ERPNEXT, None)
+	if order.store_status not in TO_MAKE:
+		# A state another plugin added (a till's "in the kitchen", say): never dropped unseen.
+		return _set(
+			order,
+			NEEDS_A_PERSON,
+			_(
+				'The store marks this order "{0}", which the store app does not know. '
+				"Check it at the store, make a Sales Order by hand if it is a sale for ERPNext, "
+				"then press Dealt With by Hand."
+			).format(order.store_status),
+		)
 	payment = None if order.payment_checked_on else payment_problem(order)
 	order.payment_problem = 1 if payment else 0
 	if payment:
@@ -459,6 +482,26 @@ def accept_payment(name, note):
 	order.payment_checked_on = now_datetime()
 	order.payment_check_note = note
 	return _set(order, MADE if order.sales_order else WAITING, None)
+
+
+@frappe.whitelist(methods=["POST"])
+def deal_with(name, note):
+	"""A Sales Manager has dealt with an order that waited for a person. Nothing is made from it."""
+	_check(READERS)
+	note = " ".join(str(note or "").split())[:500]
+	if not note:
+		frappe.throw(_("Say what was done, in a few words."), frappe.ValidationError)
+	order = frappe.get_doc(ORDER, name)
+	if order.intake_state != NEEDS_A_PERSON:
+		frappe.throw(
+			_("Only an order that waits for a person can be marked as dealt with."), frappe.ValidationError
+		)
+	order.payment_problem = 0
+	order.dealt_with_by = frappe.session.user
+	order.dealt_with_on = now_datetime()
+	order.dealt_with_note = note
+	# What Needs a Person said stays on the order, so it can be seen what was dealt with.
+	return _set(order, DEALT_WITH, order.problem)
 
 
 def _refunded(record):

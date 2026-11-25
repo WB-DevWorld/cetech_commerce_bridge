@@ -51,6 +51,6 @@ On the overview, **Store Products to Match** counts the ones with No Match or Mo
 
 ## Not built yet
 
-- Taking a product into the PIM as new. Matching to PIM products already there, in approved batches, is in `docs/INTAKE.md`.
+- (Taking products in is built: matched to PIM products already there, or taken in as new, in `docs/INTAKE.md`.)
 - SEO text from Yoast: WooCommerce's API hands out only what Yoast shows on the page (`yoast_head_json`), not the fields a person typed. Looked at on 19 Nov 2026: of the staging shop's 4,633 products, none has an SEO title or description of its own (one description holds "% %"); every title is the shop's default, the product's name and " - CETECH Ghana Departmental Hardware Store". So there is nothing to bring in today. It is kept with each product, for when there is.
 - Categories, attributes and brands are mapped to the PIM's in The Map (`docs/INTAKE.md`).

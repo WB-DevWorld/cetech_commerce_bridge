@@ -75,7 +75,7 @@ Each attempt is kept, with what the store said and the reading back.
 ## Not yet
 
 - Telling the PIM's Sync Log what became of a sending (its Create and Update lines are not open to this app yet).
-- Prices, stock, orders: later steps of the order agreed on 14 November.
+- Stock and prices go the same way as a product: `docs/STOCK.md`, `docs/PRICES.md`. Orders come in: `docs/ORDERS.md`.
 
 ## For whoever builds on it
 

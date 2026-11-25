@@ -32,6 +32,7 @@ Under Orders, **Make draft Sales Orders** goes through the store's waiting order
 | Processing, on hold, completed | A draft Sales Order is made, if every line is recognised |
 | Pending, failed, checkout draft | It waits: the store has not been paid yet |
 | Cancelled, refunded, in the bin | Not for ERPNext |
+| Any other state (one another plugin added, such as a till's "in the kitchen") | It waits for a person, saying the state. It is never dropped unseen. When the store moves it on (to processing, say), the next reading puts it back to waiting |
 
 For each draft Sales Order:
 
@@ -69,11 +70,14 @@ The order's billing address, and its delivery address when it has one of its own
 
 When a later reading finds an order cancelled or refunded at the store after its draft Sales Order was made, the order waits for a person, who cancels or changes the Sales Order.
 
+**Dealt With by Hand.** Once a Sales Manager has done what an order waiting for a person needs, by hand in ERPNext or at the store, they open the Store Order, press **Dealt With by Hand** and say in a few words what they did. The order leaves the count of Store Orders Needing a Person (and Payments to Check), nothing more is made from it, and who, when and what was done are kept on it with what it had waited for. A later reading that finds it cancelled at the store marks it Not for ERPNext.
+
 | State | Meaning |
 | --- | --- |
 | Waiting | Not made yet: press Make draft Sales Orders. Or not paid yet at the store |
 | Made | A draft Sales Order exists, with the store's total |
 | Needs a Person | What Needs a Person says why |
+| Dealt With by Hand | A person has dealt with it; What Was Done says how |
 | Not for ERPNext | Cancelled, refunded or deleted at the store before anything was made |
 
 ## Not yet

@@ -21,11 +21,20 @@ test("an order whose payment needs checking says so, and offers the button to a 
 	const doc = { intake_state: "Needs a Person", payment_problem: 1 };
 	const view = page.describe(doc, true);
 	assert.match(view.text, /Paystack/);
-	assert.deepEqual(view.buttons, ["accept_payment"]);
+	assert.deepEqual(view.buttons, ["accept_payment", "deal_with"]);
 	assert.deepEqual(page.describe(doc, false).buttons, []);
 });
 
-test("an order with nothing to check about its payment offers no button", () => {
-	assert.deepEqual(page.describe({ intake_state: "Needs a Person", payment_problem: 0 }, true).buttons, []);
+test("an order with nothing to check about its payment offers no payment button", () => {
+	assert.deepEqual(page.describe({ intake_state: "Needs a Person", payment_problem: 0 }, true).buttons, ["deal_with"]);
 	assert.deepEqual(page.describe({ intake_state: "Made" }, true).buttons, []);
+});
+
+test("an order that waits for a person offers Dealt With by Hand to a Sales Manager only", () => {
+	const doc = { intake_state: "Needs a Person", payment_problem: 0 };
+	assert.match(page.describe(doc, true).text, /Dealt With by Hand/);
+	assert.deepEqual(page.describe(doc, false).buttons, []);
+	for (const state of ["Waiting", "Made", "Dealt With by Hand", "Not for ERPNext"]) {
+		assert.ok(!page.describe({ intake_state: state }, true).buttons.includes("deal_with"), state);
+	}
 });
