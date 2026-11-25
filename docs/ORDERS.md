@@ -27,7 +27,7 @@ Ticking it means reading the store's real orders every hour: for the staging sho
 
 ## 2. Make draft Sales Orders
 
-Under Orders, **Make draft Sales Orders** goes through the store's waiting orders placed on or after **Drafts Only for Orders Placed From**, a day chosen on the connection (from 0.11). Until that day is chosen the button makes no draft and says so, so that a shop's years of old orders never all become drafts at once; older orders stay as Store Orders, and the button says how many it left. An order picked by name (from the Store Orders list) is made whatever its day. Every hour, when ticked, also starts no earlier than that day.
+Under Orders, **Make draft Sales Orders** goes through the store's waiting orders placed on or after **Drafts Only for Orders Placed From**, a day chosen on the connection (from 0.11). Until that day is chosen the button makes no draft and says so, so that a shop's years of old orders never all become drafts at once; older orders stay as Store Orders, and the button says how many it left. One order can also be made from its own page with **Make its draft Sales Order**, whatever its day: an order still waiting, or one that waited for a person once what it waited for is put right (a missing product matched, an account chosen). Not while its payment waits to be checked. Every hour, when ticked, also starts no earlier than that day.
 
 Under Orders, **Make draft Sales Orders** sorts the orders like this:
 

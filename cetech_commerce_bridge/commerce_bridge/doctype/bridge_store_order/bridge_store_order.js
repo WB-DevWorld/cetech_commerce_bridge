@@ -20,9 +20,11 @@
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
 	const ACCEPT = "cetech_commerce_bridge.woocommerce.orders.accept_payment";
 	const DEAL_WITH = "cetech_commerce_bridge.woocommerce.orders.deal_with";
+	const MAKE = "cetech_commerce_bridge.woocommerce.orders.make_sales_orders";
 
 	const TEXT = {
-		Waiting: "No draft Sales Order yet. Once the store has been paid, press Make draft Sales Orders on the Store Connection.",
+		Waiting:
+			"No draft Sales Order yet. Once the store has been paid, press Make its draft Sales Order here, or Make draft Sales Orders on the Store Connection.",
 		Made: "A draft Sales Order exists, with the store's total. A person checks it and submits it.",
 		"Needs a Person": "This order waits for a person. What Needs a Person says why.",
 		"Dealt With by Hand": "A person has dealt with this order. What Was Done says how. Nothing more is made from it.",
@@ -31,6 +33,9 @@
 
 	const DEAL_WITH_TEXT =
 		"Once you have done what it needs, by hand in ERPNext or at the store, press Dealt With by Hand and say what you did.";
+
+	const MAKE_TEXT =
+		"Once what it waited for is put right, press Make its draft Sales Order. If it needs something done by hand instead, do it in ERPNext or at the store, then press Dealt With by Hand and say what you did.";
 
 	const COLOUR = {
 		Waiting: "blue",
@@ -52,11 +57,19 @@
 				buttons.push("accept_payment");
 			}
 		}
+		// A draft can be made, or made again, from this page: no draft yet and no payment to check.
+		const mayMake =
+			!doc.sales_order &&
+			!doc.payment_problem &&
+			(doc.intake_state === "Waiting" || doc.intake_state === "Needs a Person");
 		if (doc.intake_state === "Needs a Person") {
-			text = text + " " + DEAL_WITH_TEXT;
-			if (maySell) {
-				buttons.push("deal_with");
-			}
+			text = text + " " + (mayMake ? MAKE_TEXT : DEAL_WITH_TEXT);
+		}
+		if (maySell && mayMake) {
+			buttons.push("make");
+		}
+		if (maySell && doc.intake_state === "Needs a Person") {
+			buttons.push("deal_with");
 		}
 		return { text: text.trim(), colour: COLOUR[doc.intake_state] || "gray", buttons: buttons };
 	}
@@ -74,6 +87,18 @@
 		frm.set_intro(translate(view.text), view.colour);
 		if (view.buttons.includes("accept_payment")) {
 			ask(frm, ACCEPT, "The payment is right", "What did you check?");
+		}
+		if (view.buttons.includes("make")) {
+			frm.add_custom_button(translate("Make its draft Sales Order"), function () {
+				frappe.call({
+					method: MAKE,
+					args: { names: [frm.doc.name] },
+					freeze: true,
+					callback: function () {
+						frm.reload_doc();
+					},
+				});
+			});
 		}
 		if (view.buttons.includes("deal_with")) {
 			ask(frm, DEAL_WITH, "Dealt With by Hand", "What did you do?");
@@ -116,6 +141,7 @@
 	return {
 		ACCEPT: ACCEPT,
 		DEAL_WITH: DEAL_WITH,
+		MAKE: MAKE,
 		TEXT: TEXT,
 		COLOUR: COLOUR,
 		describe: describe,
