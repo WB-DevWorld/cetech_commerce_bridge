@@ -16,6 +16,7 @@
   "store_status",
   "date_created",
   "date_paid",
+  "details_cleared_on",
   "customer_section",
   "customer_name",
   "customer_email",
@@ -114,6 +115,14 @@
    "fieldtype": "Datetime",
    "label": "Paid On",
    "read_only": 1
+  },
+  {
+   "fieldname": "details_cleared_on",
+   "fieldtype": "Datetime",
+   "label": "Details Cleared On",
+   "read_only": 1,
+   "depends_on": "details_cleared_on",
+   "description": "The store's record and the customer's name, email and phone were cleared, after the days set on the Store Connection. The ERPNext Customer keeps its own. A new reading of this order from the store fills them again."
   },
   {
    "fieldname": "customer_section",
@@ -288,7 +297,7 @@
    "read_only": 1
   }
  ],
- "modified": "2026-11-20 16:00:00.000000",
+ "modified": "2026-11-25 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Order",

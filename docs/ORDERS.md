@@ -12,6 +12,8 @@ Kept for each order: its number and status at the store, when it was ordered and
 
 A Store Order is filled by the store app only: nobody changes or deletes one by hand.
 
+Once an order is settled, its customer's details can be cleared after a number of days set on the connection, off until someone sets it: `docs/PERSONAL_DATA.md`.
+
 ## Every hour, when ticked
 
 On Frank's choice of 23 November 2026. Under Orders on the connection, **Read Orders Every Hour** (off until someone ticks it; it needs the Company for Orders and the Warehouse for Order Lines first). Then every hour the store app does what the two buttons do:

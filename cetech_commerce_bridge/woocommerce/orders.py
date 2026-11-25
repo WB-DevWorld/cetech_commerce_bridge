@@ -221,6 +221,8 @@ def keep_order(store, record):
 		"refunded_total": _refunded(record),
 		"last_read_on": now_datetime(),
 		"store_record": json.dumps(record, sort_keys=True, default=str),
+		# A new reading fills again what the store app had cleared (cetech_commerce_bridge.keeping).
+		"details_cleared_on": None,
 	}
 	existing = frappe.db.get_value(
 		ORDER, name, ["intake_state", "sales_order", "store_status", "refunded_total"], as_dict=True
