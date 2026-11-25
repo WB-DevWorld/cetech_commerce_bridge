@@ -495,14 +495,56 @@ def accept_payment(name, note):
 def deal_with(name, note):
 	"""A Sales Manager has dealt with an order that waited for a person. Nothing is made from it."""
 	_check(READERS)
-	note = " ".join(str(note or "").split())[:500]
-	if not note:
-		frappe.throw(_("Say what was done, in a few words."), frappe.ValidationError)
+	note = _what_was_done(note)
 	order = frappe.get_doc(ORDER, name)
 	if order.intake_state != NEEDS_A_PERSON:
 		frappe.throw(
 			_("Only an order that waits for a person can be marked as dealt with."), frappe.ValidationError
 		)
+	return _deal_with(order, note)
+
+
+MOST_DEALT_WITH_AT_ONCE = 500
+
+
+@frappe.whitelist(methods=["POST"])
+def deal_with_many(names, note):
+	"""Dealt With by Hand for many ticked orders at once, with one note. Returns counts.
+
+	An order that does not wait for a person is left as it was and counted, never refused.
+	"""
+	_check(READERS)
+	if isinstance(names, str):
+		names = frappe.parse_json(names) if names.strip().startswith("[") else [names]
+	names = list(dict.fromkeys(str(name) for name in names or [] if name))
+	if not names:
+		frappe.throw(_("Tick the store orders first."), frappe.ValidationError)
+	if len(names) > MOST_DEALT_WITH_AT_ONCE:
+		frappe.throw(
+			_(
+				"{0} store orders are ticked. At most {1} can be marked at once: tick fewer, and mark the rest after."
+			).format(len(names), MOST_DEALT_WITH_AT_ONCE),
+			frappe.ValidationError,
+		)
+	note = _what_was_done(note)
+	counts = {"marked": 0, "skipped": 0}
+	for name in names:
+		if frappe.db.get_value(ORDER, name, "intake_state") != NEEDS_A_PERSON:
+			counts["skipped"] += 1
+			continue
+		_deal_with(frappe.get_doc(ORDER, name), note)
+		counts["marked"] += 1
+	return counts
+
+
+def _what_was_done(note):
+	note = " ".join(str(note or "").split())[:500]
+	if not note:
+		frappe.throw(_("Say what was done, in a few words."), frappe.ValidationError)
+	return note
+
+
+def _deal_with(order, note):
 	order.payment_problem = 0
 	order.dealt_with_by = frappe.session.user
 	order.dealt_with_on = now_datetime()

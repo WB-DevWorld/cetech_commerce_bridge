@@ -13,10 +13,12 @@ from cetech_commerce_bridge.tests.test_orders import OrdersCase, order
 from cetech_commerce_bridge.woocommerce.orders import (
 	DEALT_WITH,
 	MADE,
+	MOST_DEALT_WITH_AT_ONCE,
 	NEEDS_A_PERSON,
 	NOT_FOR_ERPNEXT,
 	ORDER,
 	deal_with,
+	deal_with_many,
 	make_sales_orders,
 )
 
@@ -96,3 +98,83 @@ class TestDealtWithByHand(OrdersCase):
 		self.addCleanup(frappe.set_user, "Administrator")
 		with self.assertRaises(frappe.PermissionError):
 			deal_with(name, "Nothing.")
+
+
+class TestDealtWithByHandForMany(OrdersCase):
+	def waiting_for_a_person(self, *numbers):
+		self.read(*(order(number, status="vt_in_kitchen") for number in numbers))
+		make_sales_orders(store=self.store)
+		return [f"{self.store}-o-{number}" for number in numbers]
+
+	def test_several_orders_are_marked_with_one_note(self):
+		names = self.waiting_for_a_person(3201, 3202, 3203)
+		counts = deal_with_many(names, "  Old till orders;  served in the shop. ")
+		self.assertEqual(counts, {"marked": 3, "skipped": 0})
+		for name in names:
+			doc = frappe.get_doc(ORDER, name)
+			self.assertEqual(doc.intake_state, DEALT_WITH)
+			self.assertEqual(doc.dealt_with_note, "Old till orders; served in the shop.")
+			self.assertEqual(doc.dealt_with_by, frappe.session.user)
+			self.assertTrue(doc.dealt_with_on)
+			self.assertIn("vt_in_kitchen", doc.problem)
+
+	def test_names_may_come_as_the_list_sends_them(self):
+		names = self.waiting_for_a_person(3204, 3205)
+		self.assertEqual(deal_with_many(frappe.as_json(names), "Served.")["marked"], 2)
+
+	def test_orders_that_do_not_wait_for_a_person_are_left_and_counted(self):
+		waiting = self.waiting_for_a_person(3211)
+		self.read(order(3212), order(3213, status="cancelled"))
+		make_sales_orders(store=self.store)
+		made, cancelled = f"{self.store}-o-3212", f"{self.store}-o-3213"
+		self.assertEqual(frappe.db.get_value(ORDER, made, "intake_state"), MADE)
+		deal_with(self.waiting_for_a_person(3214)[0], "Done before.")
+		done_before = f"{self.store}-o-3214"
+		counts = deal_with_many(
+			[*waiting, made, cancelled, done_before, waiting[0], "no-such-order"], "Served."
+		)
+		self.assertEqual(counts, {"marked": 1, "skipped": 4})
+		self.assertEqual(frappe.db.get_value(ORDER, made, "intake_state"), MADE)
+		self.assertEqual(frappe.db.get_value(ORDER, cancelled, "intake_state"), NOT_FOR_ERPNEXT)
+		self.assertEqual(frappe.db.get_value(ORDER, done_before, "dealt_with_note"), "Done before.")
+		self.assertFalse(frappe.db.get_value(ORDER, made, "dealt_with_note"))
+
+	def test_it_needs_a_few_words_said_as_for_one_order(self):
+		names = self.waiting_for_a_person(3221)
+		with self.assertRaises(frappe.ValidationError) as refused:
+			deal_with_many(names, "   ")
+		self.assertIn("Say what was done, in a few words.", str(refused.exception))
+		self.assertEqual(frappe.db.get_value(ORDER, names[0], "intake_state"), NEEDS_A_PERSON)
+
+	def test_nothing_ticked_is_refused(self):
+		with self.assertRaises(frappe.ValidationError) as refused:
+			deal_with_many([], "Served.")
+		self.assertIn("Tick the store orders first.", str(refused.exception))
+
+	def test_more_than_the_most_at_once_is_refused_and_nothing_is_marked(self):
+		names = self.waiting_for_a_person(3231)
+		too_many = names + [f"{self.store}-o-{number}" for number in range(MOST_DEALT_WITH_AT_ONCE)]
+		with self.assertRaises(frappe.ValidationError) as refused:
+			deal_with_many(too_many, "Served.")
+		self.assertIn(f"At most {MOST_DEALT_WITH_AT_ONCE} can be marked at once", str(refused.exception))
+		self.assertIn("tick fewer", str(refused.exception))
+		self.assertEqual(frappe.db.get_value(ORDER, names[0], "intake_state"), NEEDS_A_PERSON)
+
+	def test_only_a_sales_manager_may_mark_them(self):
+		names = self.waiting_for_a_person(3241)
+		clerk = make_user("dealt.many.clerk@example.com", "Sales User")
+		frappe.set_user(clerk.name)
+		self.addCleanup(frappe.set_user, "Administrator")
+		with self.assertRaises(frappe.PermissionError):
+			deal_with_many(names, "Served.")
+		frappe.set_user("Administrator")
+		self.assertEqual(frappe.db.get_value(ORDER, names[0], "intake_state"), NEEDS_A_PERSON)
+
+	def test_a_sales_manager_may_mark_them(self):
+		names = self.waiting_for_a_person(3251)
+		manager = make_user("dealt.many.manager@example.com", "Sales Manager")
+		frappe.set_user(manager.name)
+		self.addCleanup(frappe.set_user, "Administrator")
+		self.assertEqual(deal_with_many(names, "Served.")["marked"], 1)
+		frappe.set_user("Administrator")
+		self.assertEqual(frappe.db.get_value(ORDER, names[0], "dealt_with_by"), manager.name)

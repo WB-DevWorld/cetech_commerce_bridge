@@ -74,7 +74,7 @@ The order's billing address, and its delivery address when it has one of its own
 
 When a later reading finds an order cancelled or refunded at the store after its draft Sales Order was made, the order waits for a person, who cancels or changes the Sales Order.
 
-**Dealt With by Hand.** Once a Sales Manager has done what an order waiting for a person needs, by hand in ERPNext or at the store, they open the Store Order, press **Dealt With by Hand** and say in a few words what they did. The order leaves the count of Store Orders Needing a Person (and Payments to Check), nothing more is made from it, and who, when and what was done are kept on it with what it had waited for. A later reading that finds it cancelled at the store marks it Not for ERPNext.
+**Dealt With by Hand.** Once a Sales Manager has done what an order waiting for a person needs, by hand in ERPNext or at the store, they open the Store Order, press **Dealt With by Hand** and say in a few words what they did. The order leaves the count of Store Orders Needing a Person (and Payments to Check), nothing more is made from it, and who, when and what was done are kept on it with what it had waited for. A later reading that finds it cancelled at the store marks it Not for ERPNext. Many orders that wait for the same reason (a till plugin's old states, say) can be marked at once: on the Store Orders list, tick them, choose Actions, Dealt With by Hand, and say once what was done; at most 500 at a time, and a ticked order that does not wait for a person is left as it was and counted.
 
 | State | Meaning |
 | --- | --- |
