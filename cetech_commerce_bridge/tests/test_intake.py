@@ -208,7 +208,9 @@ class TestSuggestions(IntakeCase):
 		self.assertEqual((self.value(1, "suggestion"), self.value(1, "suggested_model")), (SAME, self.tape))
 
 	def test_two_pim_products_with_the_same_name_make_it_only_possibly_the_same(self):
-		make_model("intake_hammer_2", "ZORVEX Cordless Rotary Hammer", self.family, no_manufacturer_model=1)
+		# In a family of its own: from cetech_pim 0.18.1 one family holds one product of a name.
+		other = make_family("intake_hammers_other", "Rotary Hammers, Other", []).name
+		make_model("intake_hammer_2", "ZORVEX Cordless Rotary Hammer", other, no_manufacturer_model=1)
 		self.shop(product(1, "1", name="ZORVEX Cordless Rotary Hammer"))
 		suggest(self.store, commit=False)
 		self.assertEqual(self.value(1, "suggestion"), POSSIBLY)
