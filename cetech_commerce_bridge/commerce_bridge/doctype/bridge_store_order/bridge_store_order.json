@@ -22,6 +22,7 @@
   "customer_email",
   "customer_phone",
   "store_customer_id",
+  "customer_note",
   "column_break_customer",
   "customer",
   "sales_order",
@@ -29,6 +30,7 @@
   "currency",
   "total",
   "shipping_total",
+  "delivery_method",
   "total_tax",
   "discount_total",
   "column_break_money",
@@ -128,7 +130,7 @@
    "label": "Details Cleared On",
    "read_only": 1,
    "depends_on": "details_cleared_on",
-   "description": "The store's record and the customer's name, email and phone were cleared, after the days set on the Store Connection. The ERPNext Customer keeps its own. A new reading of this order from the store fills them again."
+   "description": "The store's record and the customer's name, email, phone and note were cleared, after the days set on the Store Connection. The ERPNext Customer keeps its own. A new reading of this order from the store fills them again."
   },
   {
    "fieldname": "customer_section",
@@ -160,6 +162,13 @@
    "fieldtype": "Data",
    "label": "Store's Customer Number",
    "description": "Empty when the customer bought without an account at the store.",
+   "read_only": 1
+  },
+  {
+   "fieldname": "customer_note",
+   "fieldtype": "Small Text",
+   "label": "Customer's Note",
+   "description": "What the customer wrote at the store's checkout. It also goes on the draft Sales Order, as a comment.",
    "read_only": 1
   },
   {
@@ -202,6 +211,13 @@
    "fieldname": "shipping_total",
    "fieldtype": "Float",
    "label": "Delivery",
+   "read_only": 1
+  },
+  {
+   "fieldname": "delivery_method",
+   "fieldtype": "Data",
+   "label": "Delivery Method",
+   "description": "How the customer chose to get the order at the store's checkout, such as Local pickup or Flat rate. It also goes on the draft Sales Order, as a comment.",
    "read_only": 1
   },
   {
@@ -340,7 +356,7 @@
    "read_only": 1
   }
  ],
- "modified": "2026-11-25 14:00:00.000000",
+ "modified": "2026-11-25 16:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Order",
