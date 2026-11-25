@@ -14,8 +14,11 @@ submits; the store's total is kept as the store accepted it.
    - only an order the store has been paid for, or is handling (processing, on-hold, completed);
    - each line's product is found through the store number the PIM keeps (or an ERPNext Item
      whose code is the line's SKU); a line with no product stops the order for a person;
-   - the customer is found by email (an ERPNext Contact linked to a Customer), or made, with a
-     Contact;
+   - the customer is found by the store's customer number, when the store app has kept it for
+     this store (`Bridge Store Customer`); else by email (an ERPNext Contact linked to a
+     Customer); else made, with a Contact. The number is then kept with that Customer, so that a
+     customer who changes their email at the store keeps one Customer. A guest is found by email
+     only;
    - each line keeps the price the store accepted; delivery and tax go as charges to the accounts
      chosen on the connection; rounding is off;
    - the store's total is never changed: when the Sales Order's total differs, the order says so
@@ -57,6 +60,7 @@ from cetech_commerce_bridge.woocommerce.client import (
 from cetech_commerce_bridge.woocommerce.stock import item_of
 
 ORDER = "Bridge Store Order"
+STORE_CUSTOMER = "Bridge Store Customer"
 MAPPING = "PIM External Entity Mapping"
 READERS = frozenset({"System Manager", "Sales Manager"})
 PAGE_SIZE = 25
@@ -210,6 +214,7 @@ def keep_order(store, record):
 		"customer_name": _person(billing),
 		"customer_email": (billing.get("email") or "").strip().lower() or None,
 		"customer_phone": billing.get("phone") or None,
+		"store_customer_id": _customer_number(record.get("customer_id")),
 		"currency": record.get("currency"),
 		"total": flt(record.get("total")),
 		"shipping_total": flt(record.get("shipping_total")),
@@ -536,17 +541,84 @@ def _line_item(store, line):
 
 
 def _customer(order, record):
-	"""The ERPNext Customer for this order: found by email, or made, with a Contact."""
+	"""The ERPNext Customer for this order.
+
+	By the store's customer number, when the store app keeps it for this store with a Customer that
+	still exists; else by email (an ERPNext Contact linked to a Customer); else a Customer is made,
+	with a Contact. The number is then kept with the Customer used. A guest (no number) is found by
+	email only. When the number and the email point to different Customers, the number wins: a
+	customer may change their email at the store, not their number.
+	"""
+	# An order read before 0.11 has no number of its own yet: it is in the store's record.
+	number = order.store_customer_id or _customer_number(record.get("customer_id"))
+	order.store_customer_id = number
+	customer = _kept_customer(order.external_instance, number) if number else None
+	customer = customer or _customer_by_email(order.customer_email) or _new_customer(order, record)
+	if number:
+		_keep_customer(order, number, customer)
+	return customer
+
+
+def _customer_number(value):
+	"""The store's customer number, or None for a guest (WooCommerce gives a guest 0)."""
+	number = str(value or "").strip()
+	return None if number in ("", "0") else number
+
+
+def _kept_customer(store, number):
+	customer = frappe.db.get_value(
+		STORE_CUSTOMER, {"external_instance": store, "store_customer_id": number}, "customer"
+	)
+	return customer if customer and frappe.db.exists("Customer", customer) else None
+
+
+def _keep_customer(order, number, customer):
+	"""Keep, or bring up to date, which Customer this store's customer number belongs to."""
+	name = frappe.db.get_value(
+		STORE_CUSTOMER, {"external_instance": order.external_instance, "store_customer_id": number}
+	)
+	values = {
+		# No name here: the ERPNext Customer holds it, and the store app keeps no second copy.
+		"title": _("Customer {0}").format(number)[:140],
+		"customer": customer,
+		"last_used_on": now_datetime(),
+		"last_store_order": order.name,
+	}
+	if name:
+		doc = frappe.get_doc(STORE_CUSTOMER, name)
+		doc.update(values)
+		doc.flags.from_orders = True
+		doc.save(ignore_permissions=True)
+		return
+	doc = frappe.get_doc(
+		{
+			"doctype": STORE_CUSTOMER,
+			**values,
+			"external_instance": order.external_instance,
+			"store_customer_id": number,
+			"first_used_on": values["last_used_on"],
+		}
+	)
+	name = f"{order.external_instance}-c-{number}"
+	doc.flags.from_orders = True
+	doc.insert(ignore_permissions=True, set_name=name)
+
+
+def _customer_by_email(email):
+	if not email:
+		return None
+	found = frappe.db.sql(
+		"""select link.link_name from `tabContact Email` email
+		join `tabDynamic Link` link on link.parent = email.parent and link.parenttype = 'Contact'
+		where email.email_id = %s and link.link_doctype = 'Customer' limit 1""",
+		email,
+	)
+	return found[0][0] if found else None
+
+
+def _new_customer(order, record):
+	"""A new ERPNext Customer for this order, with a Contact holding its email and phone."""
 	email = order.customer_email
-	if email:
-		found = frappe.db.sql(
-			"""select link.link_name from `tabContact Email` email
-			join `tabDynamic Link` link on link.parent = email.parent and link.parenttype = 'Contact'
-			where email.email_id = %s and link.link_doctype = 'Customer' limit 1""",
-			email,
-		)
-		if found:
-			return found[0][0]
 	billing = record.get("billing") or {}
 	company = (billing.get("company") or "").strip()
 	customer = frappe.get_doc(

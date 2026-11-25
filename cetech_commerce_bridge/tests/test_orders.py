@@ -28,6 +28,7 @@ from cetech_commerce_bridge.woocommerce.orders import (
 	NEEDS_A_PERSON,
 	NOT_FOR_ERPNEXT,
 	ORDER,
+	STORE_CUSTOMER,
 	WAITING,
 	accept_payment,
 	make_sales_order,
@@ -365,6 +366,123 @@ class TestAddresses(OrdersCase):
 		self.read(order(4004, billing=dict(ACCRA, country="")))
 		self.assertEqual(make_sales_order(f"{self.store}-o-4004"), MADE)
 		self.assertFalse(frappe.db.get_value("Sales Order", self.state(4004).sales_order, "customer_address"))
+
+
+class TestStoreCustomers(OrdersCase):
+	"""Which ERPNext Customer each of a store's customer numbers is (jobs 2 and 8)."""
+
+	def made(self, number, **extra):
+		self.read(order(number, **extra))
+		self.assertEqual(make_sales_order(f"{self.store}-o-{number}"), MADE)
+		return self.state(number).customer
+
+	def kept(self, number):
+		return frappe.db.get_value(
+			STORE_CUSTOMER,
+			{"external_instance": self.store, "store_customer_id": str(number)},
+			["name", "customer", "first_used_on", "last_used_on", "last_store_order"],
+			as_dict=True,
+		)
+
+	def test_the_stores_customer_number_is_kept_with_the_customer(self):
+		customer = self.made(5001, customer_id=57)
+		self.assertEqual(frappe.db.get_value(ORDER, f"{self.store}-o-5001", "store_customer_id"), "57")
+		kept = self.kept(57)
+		self.assertEqual(kept.customer, customer)
+		self.assertEqual(kept.last_store_order, f"{self.store}-o-5001")
+		self.assertTrue(kept.first_used_on)
+		self.assertEqual(kept.first_used_on, kept.last_used_on)
+
+	def test_a_returning_customer_with_a_new_email_keeps_one_customer(self):
+		first = self.made(5002, customer_id=58, email="kofi@example.com")
+		kept = self.kept(58)
+		again = self.made(5003, customer_id=58, email="kofi.new@example.com")
+		self.assertEqual(again, first)
+		self.assertEqual(frappe.db.count(STORE_CUSTOMER, {"external_instance": self.store}), 1)
+		later = self.kept(58)
+		self.assertEqual((later.name, later.first_used_on), (kept.name, kept.first_used_on))
+		self.assertEqual(later.last_store_order, f"{self.store}-o-5003")
+		# No second Customer was made for the new email.
+		self.assertFalse(frappe.db.exists("Contact Email", {"email_id": "kofi.new@example.com"}))
+
+	def test_the_number_wins_when_the_email_belongs_to_another_customer(self):
+		mine = self.made(5004, customer_id=60, email="esi@example.com")
+		other = self.made(5005, customer_id=0, email="shared@example.com")
+		self.assertNotEqual(mine, other)
+		self.assertEqual(self.made(5006, customer_id=60, email="shared@example.com"), mine)
+		# The order is not held up for it.
+		self.assertFalse(self.state(5006).problem)
+
+	def test_a_guest_is_found_by_email_and_nothing_is_kept(self):
+		before = frappe.db.count(STORE_CUSTOMER)
+		first = self.made(5007, customer_id=0, email="guest@example.com")
+		self.assertIsNone(frappe.db.get_value(ORDER, f"{self.store}-o-5007", "store_customer_id"))
+		self.assertEqual(self.made(5008, email="guest@example.com"), first)
+		self.assertEqual(frappe.db.count(STORE_CUSTOMER), before)
+
+	def test_a_kept_customer_that_was_deleted_falls_back_to_the_email(self):
+		gone = self.made(5009, customer_id=61, email="yaw@example.com")
+		found = self.made(5010, customer_id=0, email="yaw.new@example.com")
+		frappe.delete_doc("Customer", gone, force=True, ignore_permissions=True)
+		self.assertFalse(frappe.db.exists("Customer", gone))
+		self.assertEqual(self.made(5011, customer_id=61, email="yaw.new@example.com"), found)
+		self.assertEqual(self.kept(61).customer, found)
+
+	def test_the_number_is_kept_per_store(self):
+		system = frappe.db.get_value("PIM External Instance", self.store, "external_system")
+		second = make_instance(
+			"orders_store_two", "Orders Store Two", system, base_url="https://two.example.com"
+		).name
+		frappe.get_doc(
+			{
+				"doctype": CONNECTION,
+				"external_instance": second,
+				"order_company": erp.COMPANY,
+				"order_warehouse": self.warehouse,
+				"order_price_list": erp.PRICE_LIST,
+			}
+		).insert(ignore_permissions=True)
+		mine = self.made(5012, customer_id=62, email="abena@example.com")
+		# Customer 62 of the second store is someone else.
+		elsewhere = order(5012, customer_id=62, email="kwame@example.com", transaction_id="T5012-two")
+		read_orders(second, client=Shop([elsewhere]), commit=False)
+		self.assertEqual(make_sales_order(f"{second}-o-5012"), MADE)
+		theirs = frappe.db.get_value(ORDER, f"{second}-o-5012", "customer")
+		self.assertNotEqual(theirs, mine)
+		self.assertEqual(self.kept(62).customer, mine)
+		self.assertEqual(
+			frappe.db.get_value(
+				STORE_CUSTOMER, {"external_instance": second, "store_customer_id": "62"}, "customer"
+			),
+			theirs,
+		)
+
+	def test_a_store_customer_cannot_be_made_changed_or_deleted_by_hand(self):
+		self.made(5013, customer_id=63)
+		doc = frappe.get_doc(STORE_CUSTOMER, self.kept(63).name)
+		doc.customer = None
+		with self.assertRaises(frappe.ValidationError):
+			doc.save(ignore_permissions=True)
+		with self.assertRaises(frappe.ValidationError):
+			frappe.delete_doc(STORE_CUSTOMER, doc.name, ignore_permissions=True)
+		with self.assertRaises(frappe.ValidationError):
+			frappe.get_doc(
+				{"doctype": STORE_CUSTOMER, "external_instance": self.store, "store_customer_id": "64"}
+			).insert(ignore_permissions=True)
+		# Read by those who may read store orders; nobody may make, change or delete one.
+		meta = frappe.get_meta(STORE_CUSTOMER)
+		order_meta = frappe.get_meta(ORDER)
+		self.assertEqual(
+			{row.role for row in meta.permissions if row.read},
+			{row.role for row in order_meta.permissions if row.read},
+		)
+		self.assertFalse(
+			[
+				row.role
+				for row in meta.permissions
+				if row.create or row.write or row.delete or row.get("import")
+			]
+		)
 
 
 class TestReadingEveryHour(OrdersCase):

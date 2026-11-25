@@ -40,6 +40,8 @@ For each draft Sales Order:
 - **Each line keeps the price the store accepted** (after its discounts). Pricing rules are off; rounding is off.
 - **Delivery and tax** go as charges to the Account for Delivery Charges and the Account for Tax chosen on the connection. Without the account, an order with that charge waits for a person. Fees: the order waits for a person.
 - **The customer** is found by email (an ERPNext Contact linked to a Customer). If none, a Customer is made (a company if the order names one) with a Contact holding the email and phone.
+
+  From 0.11: a customer with an account at the store has a customer number there, which each Store Order keeps (Store's Customer Number). The first time a draft Sales Order is made for that number, the store app keeps which ERPNext Customer it went to, in **Store Customers** (`Bridge Store Customer`, one line per store and number, with when it was first and last used). From then on that customer's orders go to the same Customer, even after they change their email at the store; when the number and the email point to different Customers, the number wins and the order goes on. If that Customer has been deleted, the order is found by email again (or a Customer is made) and the line is brought up to date. A guest, who has no number, is found by email only, as before. Store Customers are filled by the store app only: nobody makes, changes or deletes one by hand. Sales and PIM Managers, Sales Users and System Managers may read them.
 - The store's order number goes in the Sales Order's Customer's Purchase Order box.
 - **Nothing is submitted.** A person opens the draft, checks it, and submits it.
 
