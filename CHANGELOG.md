@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased (0.11)
+
+Upgrading from 0.10.0: `bench migrate`; it adds Store Customers, a customer number and Dealt With by Hand on Store Order, a day count on Store Connection and a daily job. No patch, no existing record changed. Nothing is cleared until a person sets the days.
+
+- **Orders in a state the store app does not know** (`docs/ORDERS.md`): an order in another plugin's state (a till's "in the kitchen", say) waits for a person, saying the state, where it used to be marked Not for ERPNext without a word. When the store moves it on, the next reading puts it back to waiting.
+- **Dealt With by Hand**: a Sales Manager who has done what an order waiting for a person needs presses it and says what was done. The order leaves Store Orders Needing a Person (and Payments to Check); nothing more is made from it; who, when and what stay on it. Before this, nothing could take an order out of that count.
+- **Store Customers** (`docs/ORDERS.md`): each Store Order keeps the store's customer number. The first draft Sales Order for a number keeps its ERPNext Customer, and that customer's later orders go to the same Customer even after they change their email at the store. Guests are found by email, as before. In the menu under Orders.
+- **Clearing customers' details** (`docs/PERSONAL_DATA.md`): on a Store Connection, Clear Customers' Details After (Days), 0 (never) until a person sets it. Then, once a day, settled store orders lose the store's record and the customer's name, email and phone, and finished messages their content, when nothing has happened to them for that long. Nothing in ERPNext is touched.
+- Docs: the out-of-date "not built yet" lists brought up to date.
+
 ## 0.10.0 — 2026-11-23
 
 On the same image base as 0.9.1 (`pim-0.18.0-on-043b0e7b`: cetech_pim 0.18.0, Frappe 16.60.2, ERPNext 16.60.0). On Frank's choices of 23 Nov 2026. Upgrading from 0.9.1: `bench migrate`; it adds a sale price list and Read Orders Every Hour on Store Connection, two counts on the overview and Store Orders in the menu. No patch, no existing record changed. Nothing new is sent or read until a person turns it on.
