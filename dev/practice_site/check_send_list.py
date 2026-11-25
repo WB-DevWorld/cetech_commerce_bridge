@@ -161,6 +161,9 @@ if frappe.db.exists("Workspace", "Store App Overview"):
 	if frappe.db.exists("DocType", "Bridge Difference"):
 		bringing_in += ["Differences", "Alerts"]
 	orders = ["Store Orders"] if order_counts else []
+	# From 0.11.0: which ERPNext Customer each of a store's customer numbers is.
+	if frappe.db.exists("DocType", "Bridge Store Customer"):
+		orders.append("Store Customers")
 	expected = [
 		"Overview",
 		*connections,

@@ -38,6 +38,13 @@ BRIDGE_INDEXES = (
 		"bridge_message_scope",
 	),
 	("Bridge Handling Attempt", ("incoming_message", "attempt_number"), "bridge_handling_of_message"),
+	# One ERPNext Customer for one customer number of one store.
+	(
+		"Bridge Store Customer",
+		("external_instance", "store_customer_id"),
+		"bridge_store_customer_number",
+		True,
+	),
 )
 
 

@@ -1,0 +1,137 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-11-25 12:00:00",
+ "description": "Which ERPNext Customer a customer of a store is, by the customer number the store gives them. Kept by the store app, so that a customer who changes their email at the store keeps one Customer.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "title",
+  "external_instance",
+  "store_customer_id",
+  "column_break_who",
+  "customer",
+  "used_section",
+  "first_used_on",
+  "last_used_on",
+  "column_break_used",
+  "last_store_order"
+ ],
+ "fields": [
+  {
+   "fieldname": "title",
+   "fieldtype": "Data",
+   "label": "Title",
+   "read_only": 1
+  },
+  {
+   "fieldname": "external_instance",
+   "fieldtype": "Link",
+   "label": "Store",
+   "options": "PIM External Instance",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "store_customer_id",
+   "fieldtype": "Data",
+   "label": "Store's Customer Number",
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_who",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "customer",
+   "fieldtype": "Link",
+   "label": "ERPNext Customer",
+   "options": "Customer",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "used_section",
+   "fieldtype": "Section Break",
+   "label": "Orders"
+  },
+  {
+   "fieldname": "first_used_on",
+   "fieldtype": "Datetime",
+   "label": "First Order Made On",
+   "description": "When the first draft Sales Order for this customer was made.",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_used_on",
+   "fieldtype": "Datetime",
+   "label": "Last Order Made On",
+   "description": "When the latest draft Sales Order for this customer was made.",
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_used",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "last_store_order",
+   "fieldtype": "Link",
+   "label": "Last Store Order",
+   "options": "Bridge Store Order",
+   "read_only": 1
+  }
+ ],
+ "modified": "2026-11-25 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Commerce Bridge",
+ "name": "Bridge Store Customer",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1,
+   "export": 0,
+   "email": 0,
+   "print": 0,
+   "permlevel": 0
+  },
+  {
+   "role": "Sales Manager",
+   "read": 1,
+   "report": 1,
+   "export": 0,
+   "email": 0,
+   "print": 0,
+   "permlevel": 0
+  },
+  {
+   "role": "Sales User",
+   "read": 1,
+   "report": 1,
+   "export": 0,
+   "email": 0,
+   "print": 0,
+   "permlevel": 0
+  },
+  {
+   "role": "PIM Manager",
+   "read": 1,
+   "report": 1,
+   "export": 0,
+   "email": 0,
+   "print": 0,
+   "permlevel": 0
+  }
+ ],
+ "search_fields": "store_customer_id,customer",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "title",
+ "track_changes": 1
+}

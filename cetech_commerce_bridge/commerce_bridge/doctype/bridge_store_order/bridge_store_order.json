@@ -21,6 +21,7 @@
   "customer_name",
   "customer_email",
   "customer_phone",
+  "store_customer_id",
   "column_break_customer",
   "customer",
   "sales_order",
@@ -152,6 +153,13 @@
    "fieldname": "customer_phone",
    "fieldtype": "Data",
    "label": "Phone",
+   "read_only": 1
+  },
+  {
+   "fieldname": "store_customer_id",
+   "fieldtype": "Data",
+   "label": "Store's Customer Number",
+   "description": "Empty when the customer bought without an account at the store.",
    "read_only": 1
   },
   {
