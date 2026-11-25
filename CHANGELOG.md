@@ -2,13 +2,18 @@
 
 ## Unreleased (0.11)
 
-Upgrading from 0.10.0: `bench migrate`; it adds Store Customers, a customer number and Dealt With by Hand on Store Order, a day count on Store Connection and a daily job. No patch, no existing record changed. Nothing is cleared until a person sets the days.
+Upgrading from 0.10.0: `bench migrate`; it adds Store Customers; a customer number, delivery method, customer's note and Dealt With by Hand on Store Order; a day count and a drafts day on Store Connection; a daily job. No patch, no existing record changed. Nothing is cleared until a person sets the days. **Make draft Sales Orders makes no draft until Drafts Only for Orders Placed From is chosen on the connection.**
 
 - **Orders in a state the store app does not know** (`docs/ORDERS.md`): an order in another plugin's state (a till's "in the kitchen", say) waits for a person, saying the state, where it used to be marked Not for ERPNext without a word. When the store moves it on, the next reading puts it back to waiting.
 - **Dealt With by Hand**: a Sales Manager who has done what an order waiting for a person needs presses it and says what was done. The order leaves Store Orders Needing a Person (and Payments to Check); nothing more is made from it; who, when and what stay on it. Before this, nothing could take an order out of that count.
 - **Store Customers** (`docs/ORDERS.md`): each Store Order keeps the store's customer number. The first draft Sales Order for a number keeps its ERPNext Customer, and that customer's later orders go to the same Customer even after they change their email at the store. Guests are found by email, as before. In the menu under Orders.
 - **Clearing customers' details** (`docs/PERSONAL_DATA.md`): on a Store Connection, Clear Customers' Details After (Days), 0 (never) until a person sets it. Then, once a day, settled store orders lose the store's record and the customer's name, email and phone, and finished messages their content, when nothing has happened to them for that long. Nothing in ERPNext is touched.
+- **Drafts only from a chosen day** (`docs/ORDERS.md`): Make draft Sales Orders goes only through orders placed on or after Drafts Only for Orders Placed From, a day chosen on the connection; until it is chosen it makes no draft and says so, and it counts the older orders it left. Before, one press would have made drafts of every paid order a store ever had. Every hour, when ticked, starts no earlier than that day.
+- **Make its draft Sales Order** on a store order's own page: an order still waiting, or one that waited for a person once its cause is put right. Before, such an order could never be tried again.
+- **Dealt With by Hand for many orders** from the Store Orders list (Actions), with one note, up to 500 at once.
+- **Delivery method and the customer's note** are kept on each Store Order and go on the draft Sales Order as a comment. The note is cleared with the other customer's details.
 - Docs: the out-of-date "not built yet" lists brought up to date.
+- Tests: one intake test made two products of one name in one family, which cetech_pim 0.18.1 refuses; they are now in two families.
 
 ## 0.10.0 — 2026-11-23
 
