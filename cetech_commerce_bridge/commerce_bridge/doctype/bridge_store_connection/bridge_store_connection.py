@@ -55,6 +55,13 @@ class BridgeStoreConnection(Document):
 		if self.sale_price_list:
 			self._check_sale_price_list()
 		self._check_hourly_orders()
+		if frappe.utils.cint(self.clear_details_after_days) < 0:
+			frappe.throw(
+				_(
+					"Clear Customers' Details After (Days) cannot be below 0. Enter 0 to never clear them, or a number of days."
+				),
+				frappe.ValidationError,
+			)
 
 	def _check_sale_price_list(self):
 		if not frappe.db.get_value("Price List", self.sale_price_list, "selling"):

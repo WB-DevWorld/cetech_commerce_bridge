@@ -29,6 +29,7 @@
   "next_attempt_after",
   "column_break_handling",
   "handled_on",
+  "content_cleared_on",
   "result_note",
   "last_error_code",
   "last_error",
@@ -206,6 +207,14 @@
    "read_only": 1
   },
   {
+   "fieldname": "content_cleared_on",
+   "fieldtype": "Datetime",
+   "label": "Content Cleared On",
+   "read_only": 1,
+   "depends_on": "content_cleared_on",
+   "description": "The content was cleared, after the days set on the store's Store Connection. What the message was about, and when, are kept."
+  },
+  {
    "fieldname": "result_note",
    "fieldtype": "Small Text",
    "label": "What Was Done",
@@ -319,7 +328,7 @@
    "link_fieldname": "incoming_message"
   }
  ],
- "modified": "2026-11-18 00:00:00.000000",
+ "modified": "2026-11-25 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Incoming Message",
