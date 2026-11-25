@@ -120,17 +120,20 @@ def read_and_make(store, client=None, commit=True):
 	Read Orders Every Hour was ticked. Older orders, and orders waiting for a person, are left to a
 	person. Returns counts of what was read and made."""
 	connection = frappe.db.get_value(
-		CONNECTION, store, ["read_orders_hourly", "hourly_orders_from"], as_dict=True
+		CONNECTION, store, ["read_orders_hourly", "hourly_orders_from", "drafts_from"], as_dict=True
 	)
 	if not connection or not connection.read_orders_hourly or not connection.hourly_orders_from:
 		return {}
+	since = in_gmt(connection.hourly_orders_from)
+	if connection.drafts_from:
+		since = max(since, in_gmt(get_datetime(connection.drafts_from)))
 	counts = read_orders(store, client=client, commit=commit)
 	names = frappe.get_all(
 		ORDER,
 		filters={
 			"external_instance": store,
 			"intake_state": WAITING,
-			"date_created": (">=", in_gmt(connection.hourly_orders_from)),
+			"date_created": (">=", since),
 		},
 		pluck="name",
 		order_by="date_created asc",
@@ -295,15 +298,37 @@ def make_sales_orders(names=None, store=None):
 	_check(READERS)
 	if isinstance(names, str):
 		names = frappe.parse_json(names) if names.strip().startswith("[") else [names]
+	older = 0
 	if not names:
+		start = _drafts_start(store)
+		waiting = {"external_instance": store, "intake_state": WAITING}
 		names = frappe.get_all(
-			ORDER, filters={"external_instance": store, "intake_state": WAITING}, pluck="name"
+			ORDER,
+			filters={**waiting, "date_created": (">=", start)},
+			pluck="name",
+			order_by="date_created asc",
 		)
-	counts = {MADE: 0, NEEDS_A_PERSON: 0, WAITING: 0, "skipped": 0}
+		older = frappe.db.count(ORDER, {**waiting, "date_created": ("<", start)}) + frappe.db.count(
+			ORDER, {**waiting, "date_created": ("is", "not set")}
+		)
+	counts = {MADE: 0, NEEDS_A_PERSON: 0, WAITING: 0, "skipped": 0, "older": older}
 	for name in names:
 		state = make_sales_order(name)
 		counts[state if state in counts else "skipped"] += 1
 	return counts
+
+
+def _drafts_start(store):
+	"""The first moment, in the store's GMT, of the day from which a store's orders may become drafts."""
+	day = frappe.db.get_value(CONNECTION, store, "drafts_from")
+	if not day:
+		frappe.throw(
+			_(
+				"Choose Drafts Only for Orders Placed From on the Store Connection first. Orders placed before that day stay as Store Orders."
+			),
+			frappe.ValidationError,
+		)
+	return in_gmt(get_datetime(day))
 
 
 def make_sales_order(name):

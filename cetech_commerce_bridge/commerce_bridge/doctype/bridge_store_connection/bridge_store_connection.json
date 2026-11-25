@@ -46,6 +46,7 @@
   "order_company",
   "order_warehouse",
   "order_price_list",
+  "drafts_from",
   "read_orders_hourly",
   "clear_details_after_days",
   "column_break_orders",
@@ -298,6 +299,12 @@
    "description": "Only to fill the Sales Order: each line keeps the price the store accepted."
   },
   {
+   "fieldname": "drafts_from",
+   "fieldtype": "Date",
+   "label": "Drafts Only for Orders Placed From",
+   "description": "Make draft Sales Orders goes only through this store's orders placed on or after this day; older orders stay as Store Orders. It has to be chosen before the button makes any draft, so that years of old orders never all become drafts at once. Every hour, when ticked, also starts no earlier than this day."
+  },
+  {
    "fieldname": "read_orders_hourly",
    "fieldtype": "Check",
    "label": "Read Orders Every Hour",
@@ -357,7 +364,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-25 10:00:00.000000",
+ "modified": "2026-11-25 16:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Connection",

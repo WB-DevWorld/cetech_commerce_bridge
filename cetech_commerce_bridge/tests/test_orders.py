@@ -111,6 +111,7 @@ class OrdersCase(PIMTestCase):
 					"order_company": erp.COMPANY,
 					"order_warehouse": self.warehouse,
 					"order_price_list": erp.PRICE_LIST,
+					"drafts_from": "2026-01-01",
 				}
 			)
 			.insert(ignore_permissions=True)

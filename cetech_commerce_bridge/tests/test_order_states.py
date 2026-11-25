@@ -9,15 +9,17 @@ No store is reached and no real order is read: the orders here are made up for t
 import frappe
 from cetech_pim.tests.factories import make_user
 
-from cetech_commerce_bridge.tests.test_orders import OrdersCase, order
+from cetech_commerce_bridge.tests.test_orders import CONNECTION, OrdersCase, Shop, order
 from cetech_commerce_bridge.woocommerce.orders import (
 	DEALT_WITH,
 	MADE,
 	NEEDS_A_PERSON,
 	NOT_FOR_ERPNEXT,
 	ORDER,
+	WAITING,
 	deal_with,
 	make_sales_orders,
+	read_and_make,
 )
 
 
@@ -96,3 +98,49 @@ class TestDealtWithByHand(OrdersCase):
 		self.addCleanup(frappe.set_user, "Administrator")
 		with self.assertRaises(frappe.PermissionError):
 			deal_with(name, "Nothing.")
+
+
+class TestDraftsOnlyFromAChosenDay(OrdersCase):
+	def test_the_button_makes_no_draft_until_the_day_is_chosen(self):
+		frappe.db.set_value(CONNECTION, self.connection, "drafts_from", None)
+		self.read(order(3201))
+		with self.assertRaises(frappe.ValidationError):
+			make_sales_orders(store=self.store)
+		self.assertEqual(self.state(3201).intake_state, WAITING)
+
+	def test_orders_placed_before_the_day_stay_as_store_orders_and_are_counted(self):
+		frappe.db.set_value(CONNECTION, self.connection, "drafts_from", "2026-11-20")
+		self.read(
+			order(3202, date_created_gmt="2026-11-18T08:00:00"),
+			order(3203, date_created_gmt="2026-11-21T08:00:00"),
+		)
+		counts = make_sales_orders(store=self.store)
+		self.assertEqual(counts[MADE], 1)
+		self.assertEqual(counts["older"], 1)
+		self.assertEqual(self.state(3202).intake_state, WAITING)
+		self.assertEqual(self.state(3203).intake_state, MADE)
+
+	def test_an_order_picked_by_name_is_made_whatever_its_day(self):
+		frappe.db.set_value(CONNECTION, self.connection, "drafts_from", "2026-11-25")
+		self.read(order(3204))
+		counts = make_sales_orders(names=[f"{self.store}-o-3204"])
+		self.assertEqual(counts[MADE], 1)
+
+	def test_every_hour_starts_no_earlier_than_the_day(self):
+		frappe.db.set_value(
+			CONNECTION,
+			self.connection,
+			{
+				"read_orders_hourly": 1,
+				"hourly_orders_from": "2026-11-01 00:00:00",
+				"drafts_from": "2026-11-21",
+			},
+		)
+		result = read_and_make(
+			self.store,
+			client=Shop([order(3205), order(3206, date_created_gmt="2026-11-22T08:00:00")]),
+			commit=False,
+		)
+		self.assertEqual(result["made"], 1)
+		self.assertEqual(self.state(3205).intake_state, WAITING)
+		self.assertEqual(self.state(3206).intake_state, MADE)

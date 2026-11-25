@@ -201,8 +201,14 @@
 								frappe.msgprint({
 									title: translate("Store orders"),
 									message: translate(
-										"Draft Sales Orders made: {0}. Waiting for a person: {1}. Not paid yet: {2}. Nothing was submitted.",
-										[r.message["Made"], r.message["Needs a Person"], r.message["Waiting"]]
+										"Draft Sales Orders made: {0}. Waiting for a person: {1}. Not paid yet: {2}. Left as Store Orders, placed before {3}: {4}. Nothing was submitted.",
+										[
+											r.message["Made"],
+											r.message["Needs a Person"],
+											r.message["Waiting"],
+											frappe.datetime.str_to_user(frm.doc.drafts_from),
+											r.message["older"] || 0,
+										]
 									),
 									indicator: "blue",
 								});
