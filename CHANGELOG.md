@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Wholesale through B2BKing** (`docs/WHOLESALE.md`), all off by default. On a Store Connection, a new last section, Wholesale and Quantity Prices: Read the B2BKing groups fills a table of the store's groups (number and name), each to be paired with an ERPNext Customer Group and a price list. **Send Group Prices to This Store**: every hour, each group's price from its list goes to B2BKing's field for that group on the products the store has, only when it changed, never empty or nought (`price.group.save`). **Set Customers' Groups from the Store**: a wholesale order puts its Customer in the paired Customer Group, unless a person chose another; the Store Customer keeps the store's group. Upgrading: `bench migrate`; it adds record types Bridge B2BKing Group and Bridge Store Price Line, ten fields on Store Connection, two on Store Customer, an hourly job. No patch, no existing record changed.
+- **Store Price Lines**: Read the store's price rules lists B2BKing's published rules in words, the group prices, group sale prices and tiered prices the store's products hold beside ERPNext's, and WoodMart's quantity discounts when the shop can show them. It reads only; nothing is written to the store or to ERPNext.
+- **Quantity prices** (`docs/QUANTITY_PRICES.md`): WoodMart 8.6.8 keeps its Dynamic Discounts where neither the store's key nor WordPress's API can read or write them. The store app reads them through a small helper's route, which is written up for Frank and not installed anywhere; until then the reading says so. A test now holds that a web order at a quantity price arrives at that price.
+- The store client reads two public lists of a shop (B2BKing's groups and published rules) without the key; nothing else is read that way.
+
 ## 0.11.0 — 2026-11-25
 
 On the image base `pim-0.18.2-on-043b0e7b` (cetech_pim 0.18.2, Frappe 16.60.2, ERPNext 16.60.0). On Frank's "continue with completing the development of the commerce bridge... tackle multiple things at once" of 25 Nov 2026. Upgrading from 0.10.0: `bench migrate`; it adds Store Customers; a customer number, delivery method, customer's note and Dealt With by Hand on Store Order; a day count and a drafts day on Store Connection; a daily job. No patch, no existing record changed. Nothing is cleared until a person sets the days. **Make draft Sales Orders makes no draft until Drafts Only for Orders Placed From is chosen on the connection.**
