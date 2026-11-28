@@ -1,0 +1,336 @@
+# Copyright (c) 2026, CETECH Ghana
+# License: MIT. See license.txt
+
+"""One approved listing's sealed copy into one product of the file. Reads nothing by itself.
+
+`build_entry` takes the sealed copy (the PIM's publication payload, contract 1.3 or 1.4) and
+what the feed found out about it elsewhere (`facts`: the price, the stock, the link, the
+pictures, a GTIN). It returns the attributes in Google's names and the reasons the listing has
+to stay out, if any. Nothing is invented: a value Google needs that is not there is a reason,
+never a made-up value.
+
+How each attribute is chosen (Google's names; docs/GOOGLE_FEED.md says the same for people):
+
+- ``id``: the offer's Store SKU (``identity.store_sku``), the PIM's plain code.
+- ``title``: the product's title in the listing's language; for an item that differs from the
+  product's other items, its label after a comma ("4 l / Cream"); for a pack, the offer's name.
+- ``description``: the long description as plain text, else the short one.
+- ``brand``: the product's brand. None when the product has none: Google says not to invent one.
+- ``gtin``: an ERPNext barcode of the item that is a valid GTIN (found by the feed).
+- ``mpn``: the product's manufacturer model, for a product without items that differ.
+- ``identifier_exists``: ``no`` when there is no GTIN and not both a brand and an MPN.
+- ``google_product_category``: the Google category's number, from a 1.4 sealed copy.
+- ``product_type``: the PIM's category path, "Tools > Power tools > Drills".
+- ``color``, ``size``, ``material``, ``pattern``: from the item's variant values whose attribute
+  is called so (Colour or Color, Size, Material, Pattern), else from the product's own values.
+  When no variant value is a size and exactly one other variant value is left, it is the size
+  (a paint's Volume, "4 Litre"). Units are written in full (decision D23).
+- ``multipack``: a pack offer's quantity.
+- ``item_group_id`` is given afterwards by the feed, to items of one product that differ.
+"""
+
+import re
+from dataclasses import dataclass, field
+from html import unescape
+from html.parser import HTMLParser
+
+ATTRIBUTE_ORDER = (
+	"id",
+	"title",
+	"description",
+	"link",
+	"image_link",
+	"additional_image_link",
+	"availability",
+	"price",
+	"brand",
+	"gtin",
+	"mpn",
+	"identifier_exists",
+	"condition",
+	"google_product_category",
+	"product_type",
+	"item_group_id",
+	"color",
+	"size",
+	"material",
+	"pattern",
+	"multipack",
+)
+
+# Google attribute <- the words a PIM attribute may be called by (its name or its code's last part).
+VARIANT_ATTRIBUTES = {
+	"color": ("colour", "color", "colours", "colors"),
+	"size": ("size", "sizes"),
+	"material": ("material", "materials"),
+	"pattern": ("pattern", "patterns"),
+}
+IN_STOCK = "in_stock"
+OUT_OF_STOCK = "out_of_stock"
+NEW = "new"
+
+
+@dataclass
+class FeedEntry:
+	"""One listing's product in the file, or the reasons it stays out."""
+
+	listing: str
+	product_code: str | None = None
+	single_unit: bool = True
+	differs: bool = False
+	attributes: dict = field(default_factory=dict)
+	left_out: list = field(default_factory=list)
+	findings: list = field(default_factory=list)
+
+	@property
+	def item_id(self):
+		return self.attributes.get("id")
+
+
+def build_entry(listing, payload, facts, translate=None):
+	"""The feed entry for one listing. ``facts`` holds what the feed found outside the sealed copy.
+
+	facts: ``price`` ("12.50" or None), ``currency``, ``price_list``, ``in_stock`` (bool),
+	``link`` (or None with ``link_missing``, a sentence), ``main_picture`` (or None with
+	``picture_missing``), ``more_pictures`` (list), ``gtin`` (or None), ``item`` (ERPNext Item).
+	"""
+	_ = translate or (lambda text: text)
+	product = payload.get("product") or {}
+	content = payload.get("content") or {}
+	identity = payload.get("identity") or {}
+	offer = payload.get("offer") or {}
+	variant = payload.get("variant") or {}
+	values = [row for row in variant.get("values") or [] if isinstance(row, dict)]
+	single_unit = identity.get("single_unit")
+	single_unit = True if single_unit is None else bool(single_unit)
+	entry = FeedEntry(
+		listing=listing,
+		product_code=product.get("product_model_code"),
+		single_unit=single_unit,
+		differs=bool(values),
+	)
+	attributes = {}
+	reasons = entry.left_out
+
+	attributes["id"] = (identity.get("store_sku") or "").strip()
+	if not attributes["id"]:
+		reasons.append(
+			_(
+				"It has no Store SKU. Open its offer and save it, so that the PIM gives it one, then prepare the listing again."
+			)
+		)
+
+	base = clean_text(content.get("title") or product.get("product_name"))
+	parts = [base]
+	if values and variant.get("label"):
+		parts.append(clean_text(variant["label"]))
+	if not single_unit and offer.get("display_label"):
+		parts.append(clean_text(offer["display_label"]))
+	attributes["title"] = ", ".join(part for part in parts if part)
+	if not base:
+		reasons.append(
+			_(
+				"Its product has no title. Add the title on the product's text, have it approved, then prepare the listing again."
+			)
+		)
+
+	attributes["description"] = plain_text(content.get("long_description")) or plain_text(
+		content.get("short_description")
+	)
+	if not attributes["description"]:
+		reasons.append(
+			_(
+				"Its product has no description. Add a long description on the product's text, have it approved, then prepare the listing again."
+			)
+		)
+
+	attributes["link"] = facts.get("link") or ""
+	if not attributes["link"]:
+		reasons.append(facts.get("link_missing") or _("It has no page on the shop yet."))
+
+	attributes["image_link"] = facts.get("main_picture") or ""
+	if not attributes["image_link"]:
+		reasons.append(facts.get("picture_missing") or _("It has no main picture that anyone may open."))
+	attributes["additional_image_link"] = list(facts.get("more_pictures") or [])[:10]
+
+	if not facts.get("item"):
+		reasons.append(
+			_(
+				"Its item has no ERPNext Item, so it has no price or stock. Link the item to its ERPNext Item, then prepare the listing again."
+			)
+		)
+		attributes["availability"] = ""
+		attributes["price"] = ""
+	else:
+		attributes["availability"] = IN_STOCK if facts.get("in_stock") else OUT_OF_STOCK
+		price = facts.get("price")
+		attributes["price"] = f"{price} {facts.get('currency')}" if price else ""
+		if not price:
+			reasons.append(
+				_(
+					"Its item {0} has no price in the price list {1} for today. Give it a price there, then make the file again."
+				).format(facts.get("item"), facts.get("price_list"))
+			)
+
+	brand = clean_text(product.get("brand"))
+	attributes["brand"] = brand
+	attributes["gtin"] = facts.get("gtin") or ""
+	mpn = clean_text(product.get("manufacturer_model")) if not values else ""
+	attributes["mpn"] = mpn
+	if not attributes["gtin"] and not (brand and mpn):
+		attributes["identifier_exists"] = "no"
+	else:
+		attributes["identifier_exists"] = ""
+	attributes["condition"] = NEW
+	attributes["google_product_category"] = google_category(product.get("google_product_category"), payload)
+	attributes["product_type"] = category_path(payload)
+	attributes["item_group_id"] = ""
+	attributes.update(variant_attributes(values, payload.get("attributes") or []))
+	attributes["multipack"] = multipack(offer) if not single_unit else ""
+	entry.attributes = {name: attributes.get(name, "") for name in ATTRIBUTE_ORDER}
+	return entry
+
+
+def google_category(value, payload):
+	"""Google's category from a 1.4 sealed copy: its number, else its path. Empty for a 1.3 copy."""
+	if not value:
+		return ""
+	if isinstance(value, dict):
+		number = value.get("id")
+		if number not in (None, ""):
+			return str(number).strip()
+		locale = ((payload.get("listing") or {}).get("locale") or "").lower()
+		path = value.get("path_fr") if locale.startswith("fr") else None
+		return clean_text(path or value.get("path"))
+	return clean_text(value)
+
+
+def category_path(payload):
+	"""The PIM's primary category path as Google's product type: "Tools > Drills"."""
+	path = ((payload.get("taxonomy") or {}).get("primary_category_path")) or []
+	names = [clean_text(node.get("category_name") or node.get("category_code")) for node in path]
+	return " > ".join(name for name in names if name)
+
+
+def variant_attributes(values, product_values):
+	"""color, size, material and pattern from the item's variant values, else the product's."""
+	found = {}
+	left = []
+	for row in values:
+		kind = google_kind(row)
+		text = value_text(row)
+		if not text:
+			continue
+		if kind and kind not in found:
+			found[kind] = text
+		elif not kind:
+			left.append(text)
+	if "size" not in found and len(left) == 1:
+		found["size"] = left[0]
+	for row in product_values:
+		kind = google_kind(row)
+		if kind and kind != "size" and kind not in found:
+			text = value_text(row)
+			if text:
+				found[kind] = text
+	return {kind: found.get(kind, "") for kind in VARIANT_ATTRIBUTES}
+
+
+def google_kind(row):
+	"""The Google attribute a PIM attribute stands for, from its name or code, or None."""
+	words = {
+		_word(row.get("attribute_name")),
+		_word(str(row.get("attribute_code") or "").rsplit("_", 1)[-1]),
+		_word(row.get("attribute_code")),
+	}
+	for kind, names in VARIANT_ATTRIBUTES.items():
+		if words & set(names):
+			return kind
+	return None
+
+
+def _word(value):
+	return re.sub(r"[^a-z]", "", str(value or "").lower())
+
+
+def value_text(row):
+	"""A value as a customer reads it: a choice's words, a measurement with its unit in full."""
+	value = row.get("value")
+	if value is None or value == "" or isinstance(value, (dict, list, bool)):
+		return ""
+	if row.get("option_code"):
+		return clean_text(row.get("option_label") or value)
+	if row.get("data_type") == "Measurement" or row.get("unit"):
+		unit = clean_text(row.get("unit"))
+		return f"{number_text(value)} {unit}".strip()
+	if isinstance(value, (int, float)):
+		return number_text(value)
+	return clean_text(value)
+
+
+def number_text(value):
+	"""4.0 as "4", 2.50 as "2.5"."""
+	try:
+		number = float(value)
+	except (TypeError, ValueError):
+		return clean_text(value)
+	if number == int(number):
+		return str(int(number))
+	return f"{number:.6f}".rstrip("0").rstrip(".")
+
+
+def multipack(offer):
+	"""A pack's quantity, when it is a whole number of two or more."""
+	try:
+		quantity = float(offer.get("quantity") or 0)
+	except (TypeError, ValueError):
+		return ""
+	if quantity >= 2 and quantity == int(quantity):
+		return str(int(quantity))
+	return ""
+
+
+def clean_text(value):
+	"""One line of text: spaces run together, no control characters."""
+	if value is None:
+		return ""
+	text = re.sub(r"[\x00-\x1f\x7f]+", " ", str(value))
+	return re.sub(r"\s+", " ", text).strip()
+
+
+class _PlainText(HTMLParser):
+	BREAKS = frozenset(
+		{"p", "div", "br", "li", "ul", "ol", "h1", "h2", "h3", "h4", "h5", "h6", "tr", "table"}
+	)
+
+	def __init__(self):
+		super().__init__(convert_charrefs=True)
+		self.parts = []
+
+	def handle_starttag(self, tag, attrs):
+		if tag in self.BREAKS:
+			self.parts.append("\n")
+		if tag == "li":
+			self.parts.append("- ")
+
+	def handle_endtag(self, tag):
+		if tag in self.BREAKS:
+			self.parts.append("\n")
+
+	def handle_data(self, data):
+		self.parts.append(data)
+
+
+def plain_text(value):
+	"""The PIM's long description (written in the text editor, so HTML) as plain text.
+
+	Paragraphs and list lines stay on lines of their own; tags go; entities are read.
+	"""
+	if not value:
+		return ""
+	parser = _PlainText()
+	parser.feed(str(value))
+	parser.close()
+	text = unescape("".join(parser.parts))
+	lines = [clean_text(line) for line in text.splitlines()]
+	return "\n".join(line for line in lines if line)
