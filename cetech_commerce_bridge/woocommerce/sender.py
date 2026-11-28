@@ -31,6 +31,10 @@ What it does with a change:
   one to nought.
 - **A sale price** (`price.sale.save`, from the sale price list chosen on the connection): the sale
   price and its start and end dates, or the end of a sale the store app had sent. Nothing else.
+- **An order's status** (`order.status.save`, from `woocommerce/order_progress.py`): an order the
+  store has becomes completed once ERPNext has delivered it. It reads the order first, and changes
+  it only from processing or on hold; any other status stops for a person. Only the status is
+  sent, never anything else about the order. WooCommerce emails the customer when it happens.
 - It never deletes anything. A product or variation is sent without a price; a price goes only
   as a change of its own.
 
@@ -68,7 +72,14 @@ CATEGORY = "catalogue.category.create"
 STOCK = "stock.level.save"
 PRICE = "price.regular.save"
 SALE = "price.sale.save"
-OPERATIONS = (PRODUCT, VARIATION, CATEGORY, STOCK, PRICE, SALE)
+ORDER_STATUS = "order.status.save"
+OPERATIONS = (PRODUCT, VARIATION, CATEGORY, STOCK, PRICE, SALE, ORDER_STATUS)
+# Changes whose payload is not a document of the store's.
+NO_DOCUMENT = (STOCK, PRICE, SALE, ORDER_STATUS)
+# The only status the store app gives an order, and the only ones it changes an order from.
+ORDER_STATUSES_SET = ("completed",)
+ORDER_CHANGED_FROM = ("processing", "on-hold")
+ORDER_PATH = re.compile(r"^orders/\d{1,20}$")
 # What WooCommerce takes as a price: digits, and at most two after the point. Never empty.
 PRICE_SHAPE = re.compile(r"^\d{1,10}(\.\d{1,2})?$")
 # A sale's start or end, as the store app writes it: a day and a time, no zone.
@@ -116,10 +127,12 @@ class Sender:
 			return SendResult(OUTCOME_REFUSED, error_code="store_address", message=str(exc))
 
 		document = dict((change.get("payload") or {}).get("document") or {})
-		if not document and operation not in (STOCK, PRICE, SALE):
+		if not document and operation not in NO_DOCUMENT:
 			return SendResult(
 				OUTCOME_REFUSED, error_code="empty_change", message="The change holds nothing to send."
 			)
+		if operation == ORDER_STATUS:
+			return _order_status(writer, change.get("payload") or {})
 		if operation == STOCK:
 			return _stock(writer, change.get("payload") or {})
 		if operation == PRICE:
@@ -269,6 +282,79 @@ def _sale(writer, payload):
 		)
 	return SendResult(
 		OUTCOME_SENT, external_reference=number, message=f"The store shows the sale price {sale}."
+	)
+
+
+def _order_status(writer, payload):
+	"""Change one order's status at the store, and nothing else about it.
+
+	Only an order the store has, and only from processing or on hold: the order is read first, and
+	any other status stops for a person. An order the store already shows in that status is left as
+	it is.
+	"""
+	path = str(payload.get("path") or "")
+	status = str(payload.get("status") or "")
+	if not ORDER_PATH.match(path) or status not in ORDER_STATUSES_SET:
+		return SendResult(
+			OUTCOME_REFUSED,
+			error_code="bad_order_status",
+			message="The change of the order's status is not complete, so it was not sent.",
+		)
+	number = path.rsplit("/", 1)[-1]
+	gone = (
+		f"The store has no order number {number} any more. Look for it at the store, then Cancel this change."
+	)
+	try:
+		now = writer.get(path).data
+	except StoreUnreachable as exc:
+		return SendResult(OUTCOME_FAILED, error_code="unreachable", message=_unreachable(exc))
+	except StoreRefused as exc:
+		if exc.status == 404:
+			return SendResult(OUTCOME_REFUSED, error_code="not_at_store", message=gone)
+		return _refused(exc, sent=False)
+	current = str((now or {}).get("status") or "") if isinstance(now, dict) else ""
+	if current == status:
+		return SendResult(
+			OUTCOME_SENT,
+			external_reference=number,
+			message=f"The store already shows order {number} as {status}. Nothing was changed.",
+		)
+	if current not in ORDER_CHANGED_FROM:
+		return SendResult(
+			OUTCOME_REFUSED,
+			error_code="order_status_at_store",
+			message=(
+				f"The store shows order {number} as {current or 'having no status'}, so its status was not "
+				f"changed. Look at the order at the store; if it should be {status}, change it there by hand. "
+				"Then Cancel this change."
+			),
+		)
+	try:
+		answer = writer.change(path, {"status": status})
+	except StoreUnreachable as exc:
+		return SendResult(OUTCOME_FAILED, error_code="unreachable", message=_unreachable(exc))
+	except AnswerLost as exc:
+		return SendResult(
+			OUTCOME_NOT_CONFIRMED,
+			error_code="answer_lost",
+			message=(
+				f"The change went out and no answer came back ({exc}). Look at order {number} at the store: "
+				f"if it shows {status}, say It arrived; if not, say It did not arrive."
+			),
+		)
+	except StoreRefused as exc:
+		if exc.status == 404:
+			return SendResult(OUTCOME_REFUSED, error_code="not_at_store", message=gone)
+		return _refused(exc, sent=True)
+	shown = answer.data.get("status") if isinstance(answer.data, dict) else None
+	if shown != status:
+		return SendResult(
+			OUTCOME_SENT,
+			external_reference=number,
+			message=f"The status {status} was sent for order {number}; the store shows {shown or 'no status'}.",
+		)
+	return SendResult(
+		OUTCOME_SENT, external_reference=number, message=f"The store shows order {number} as {status}."
 	)
 
 
