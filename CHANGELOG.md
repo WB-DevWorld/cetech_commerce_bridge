@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Markets** (`docs/MARKETS.md`), off until a market is chosen on a Store Connection: a market (`Bridge Market`) holds a country, a currency, a language (en or fr), the company for orders, the warehouse for order lines, the stock warehouses, two price lists, a sales tax template and the delivery and tax accounts. A store whose connection names one takes all of these from it for orders, stock and prices, and only while the store's main currency, the market's, its company's and its price lists' currency are one; otherwise it stops for a person, saying why, and an order paid in another currency waits. Nothing is converted. The connection test also reads the store's main currency from its own settings, because a currency switcher changes the one its status reports. Upgrading: `bench migrate`; it adds Markets and a Market section at the end of Store Connection. No patch, no existing record changed.
+
 ## 0.11.0 — 2026-11-25
 
 On the image base `pim-0.18.2-on-043b0e7b` (cetech_pim 0.18.2, Frappe 16.60.2, ERPNext 16.60.0). On Frank's "continue with completing the development of the commerce bridge... tackle multiple things at once" of 25 Nov 2026. Upgrading from 0.10.0: `bench migrate`; it adds Store Customers; a customer number, delivery method, customer's note and Dealt With by Hand on Store Order; a day count and a drafts day on Store Connection; a daily job. No patch, no existing record changed. Nothing is cleared until a person sets the days. **Make draft Sales Orders makes no draft until Drafts Only for Orders Placed From is chosen on the connection.**

@@ -18,6 +18,8 @@ Which ERPNext Item a store product has is worked out as for stock (`docs/STOCK.m
 
 ## Turning it on
 
+For a store whose connection names a **Market** (from 28 Nov 2026, off until one is chosen), both price lists are the market's, and no price is worked out while the store's currencies do not agree (`docs/MARKETS.md`). Otherwise:
+
 On the store's **Store Connection**, section Prices (a System Manager):
 
 1. choose the **Price List for the Store's Prices**: a selling price list in the store's currency;

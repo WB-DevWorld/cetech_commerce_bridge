@@ -15,7 +15,7 @@ The key is kept encrypted by Frappe and is never shown again. To change it, past
 
 ## What the test does
 
-Two requests, both reading: the store's status (`system_status`) and one product (`products`, to learn how many there are). It keeps only the WooCommerce version, the currency and the number of products, and nothing else of what the store sent.
+Three requests, all reading: the store's status (`system_status`), one product (`products`, to learn how many there are) and, from 28 Nov 2026, the store's own currency setting (`settings/general/woocommerce_currency`). It keeps only the WooCommerce version, the currency the status reports, the number of products and **the store's main currency**, and nothing else of what the store sent. The two currencies can differ: a currency switcher at the store (WOOCS on the staging shop) makes the status report the currency it shows the asker, while the setting is the one the store keeps its prices in. A market is checked against the main currency (`docs/MARKETS.md`). A store that refuses the third reading leaves the main currency empty; the test still works.
 
 | Result | Meaning |
 | --- | --- |
