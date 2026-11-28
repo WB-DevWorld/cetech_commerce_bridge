@@ -581,3 +581,34 @@ class TestWhoMayMakeTheFile(FeedCase):
 			frappe.set_user("Administrator")
 		self.assertEqual(result["items_in"], 1)
 		self.assertEqual(frappe.db.get_value(FEED, feed.name, "last_made_by"), self.manager.name)
+
+
+class TestTheBenchCommand(FeedCase):
+	def test_bench_finds_the_command(self):
+		from frappe.utils.bench_helper import get_app_commands
+
+		self.assertIn("make-product-feed", get_app_commands("cetech_commerce_bridge"))
+
+	def test_a_feed_is_found_by_its_name_or_its_reference_and_none_means_every_feed(self):
+		from cetech_commerce_bridge.google_feed.feed import find_feeds
+
+		first = self.feed(feed_name="Google, Retail")
+		second = self.feed(feed_name="Google, Trade")
+		self.assertEqual(find_feeds("Google, Trade"), [second.name])
+		self.assertEqual(find_feeds(first.name), [first.name])
+		self.assertEqual(find_feeds("Nothing like it"), [])
+		self.assertEqual(
+			[name for name in find_feeds() if name in (first.name, second.name)], [first.name, second.name]
+		)
+
+	def test_the_line_it_prints_says_what_went_in_and_where_the_files_are(self):
+		from cetech_commerce_bridge.commands import describe
+
+		self.drill()
+		feed = self.feed()
+		line = describe(make_file(feed.name))
+		self.assertTrue(
+			line.startswith("1 item in the file, 0 listings left out, 0 listings not approved yet."), line
+		)
+		self.assertIn("Google's rules: Passes Google's Rules.", line)
+		self.assertIn("XML: /private/files/", line)

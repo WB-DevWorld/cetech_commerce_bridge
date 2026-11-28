@@ -53,6 +53,15 @@ def make_feed_file(feed):
 	return make_file(feed)
 
 
+def find_feeds(feed=None):
+	"""The feeds a bench command means: one by its reference or its name, or every feed."""
+	if not feed:
+		return frappe.get_all(FEED, order_by="creation asc", pluck="name")
+	if frappe.db.exists(FEED, feed):
+		return [feed]
+	return frappe.get_all(FEED, filters={"feed_name": feed}, order_by="creation asc", pluck="name")
+
+
 def check_may_make(feed):
 	user = frappe.session.user
 	allowed = user == "Administrator" or bool(MANAGER_ROLES & set(frappe.get_roles(user)))
