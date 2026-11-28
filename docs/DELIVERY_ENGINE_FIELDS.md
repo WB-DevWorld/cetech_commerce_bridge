@@ -5,6 +5,21 @@ Read on 28 November 2026 from the code of the CETECH WooCommerce Delivery Engine
 - **Staging shop**: 1.0.0-m2.6 was read at 15:29 UTC. At 15:31 UTC someone replaced it with **1.0.0-m3.0-dev.2** (schema 12), so that was read too. What follows holds for both unless it says otherwise.
 - **Training shop** (`training.cetechbpa.com`): 1.0.0-m2.4, counts only.
 - WooCommerce 11.3.1 on staging, with orders kept in WooCommerce's own order tables (HPOS).
+- **Read again at 20:47 UTC**: staging still runs 1.0.0-m3.0-dev.2 (schema 12); its folder is dated 15:31 UTC, and every one of its 1,151 files of code, schema and notes is the same, byte for byte, as the copy read at 15:34 UTC.
+
+## Which version the store app was built against
+
+Against both shapes: the one 1.0.0-m2.6 writes (record versions 1 and 2) and the one 1.0.0-m3.0-dev.2 writes (versions 2 and 3; it reads a version 4 but writes none yet). The tests hold made-up orders of each.
+
+What m3.0-dev.2 changed in what the store app relies on: **nothing it reads was renamed or taken away.** The order fields `_cetech_de_delivery_quote_snapshot`, `_cetech_de_order_delivery_snapshot_version`, `_cetech_de_shipment_creation_state`, `_cetech_de_shipment_creation_error_code`, `_cetech_de_shipment_creation_attempted_at` and `_cetech_de_cod_awaiting_shipment`, and the line field `_cetech_de_delivery_snapshot`, have the same names; the code that writes the shipment fields and the cash-on-delivery mark is unchanged, and so is the builder of the m2.6 record. What it added:
+
+- record version `3` (with a delivery promise), besides `2`, written by a new price-quote path, and a version `4` (with a fixed promotion) that it can read but does not write yet; the record's keys are the same, with one more, `delivery_quote` (the price quote);
+- on that path each line's record has no price card (`rate_card_id`, `rate_card_code` empty), and its estimate is the promise's wording;
+- new hidden fields the store app does not read: on the order `_cetech_de_delivery_quote_format`, `_cetech_de_quote_native_draft`, `_cetech_de_quote_reference`, `_cetech_de_quote_native_tax_source`; on each line `_cetech_de_delivery_quote_format`, `_cetech_de_quote_line_key`; on the delivery line `_cetech_de_quote_id`, `_cetech_de_quote_component_handle`, `_cetech_de_quote_generation`;
+- new tables of its own (quotes, promises, promotions), out of reach like its shipments;
+- when an order is paid or completed it now also works out its delivery promise; it still makes its shipments then, as before.
+
+No order placed on staging since 15:31 UTC has been read, so it is not yet seen whether that shop's checkout takes the new path.
 
 ## In short
 
@@ -18,9 +33,9 @@ Read on 28 November 2026 from the code of the CETECH WooCommerce Delivery Engine
 | Field | What it holds | Orders holding it (28 Nov 15:12) |
 | --- | --- | --- |
 | `_cetech_de_delivery_quote_snapshot` | The order's delivery record, as text in JSON (below) | staging 2, training 12 |
-| `_cetech_de_order_delivery_snapshot_version` | Which shape the record has: `1` or `2` (m2.6), `2`, `3` or `4` (m3.0) | staging 2, training 12 |
+| `_cetech_de_order_delivery_snapshot_version` | Which shape the record has: `1` or `2` (m2.6); `2` or `3` (m3.0-dev.2, which also reads a `4`) | staging 2, training 12 |
 | `_cetech_de_shipment_creation_state` | Whether the plugin made its shipment for the order: `succeeded` or `failed` | staging 1, training 5 |
-| `_cetech_de_shipment_creation_error_code` | Only when it failed: `missing_snapshot`, `malformed_group_snapshot`, `missing_order_item`, `group_item_mismatch`, `shipping_amount_mismatch`, `repository_write_failed`, `aggregate_incomplete` | staging 0, training 0 |
+| `_cetech_de_shipment_creation_error_code` | Only when it failed: `missing_snapshot`, `malformed_group_snapshot`, `missing_order_item`, `group_item_mismatch`, `shipping_amount_mismatch`, `repository_write_failed`, `aggregate_incomplete`. The Store Order says each in words, such as "the delivery charge does not match what it quoted" | staging 0, training 0 |
 | `_cetech_de_shipment_creation_attempted_at` | When it last tried (UTC) | staging 1, training 5 |
 | `_cetech_de_cod_awaiting_shipment` | `awaiting`: a cash-on-delivery order not paid yet, whose shipment staff have to make by hand in the plugin. Removed once that is done | staging 0, training 6 |
 | `_cetech_de_delivery_quote_format` | m3.0 only: `1`, `2` or `3`, the shape of the price quote inside the record | none yet |

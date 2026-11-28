@@ -231,9 +231,9 @@ def make_delivery_note(name):
 		)
 	if sales_order.status in ("Closed", "On Hold") or flt(sales_order.per_delivered) >= 100:
 		frappe.throw(
-			_("The Sales Order {0} is {1} and {2}% delivered, so no Delivery Note is made from it.").format(
-				order.sales_order, _(sales_order.status), flt(sales_order.per_delivered)
-			),
+			_(
+				"The Sales Order {0} is {1} and {2}% delivered, so no Delivery Note is made from it. If more is to be delivered, look at the Sales Order first."
+			).format(order.sales_order, _(sales_order.status), flt(sales_order.per_delivered)),
 			frappe.ValidationError,
 		)
 	draft = _draft_delivery_note(order.sales_order)
@@ -363,13 +363,27 @@ def _place(label, address):
 def _shipment(meta):
 	state = str(meta.get(SHIPMENT_STATE) or "").strip()
 	if state == "failed":
-		reason = str(meta.get(SHIPMENT_ERROR) or "").strip() or _("no reason given")
-		return _text(_("Could not be made ({0}). Look at the order in the Delivery Engine.").format(reason))
+		code = str(meta.get(SHIPMENT_ERROR) or "").strip()
+		reason = _why_not_made().get(code) or code or _("it gave no reason")
+		return _text(_("Not made: {0}. Look at the order in the Delivery Engine.").format(reason))
 	if str(meta.get(COD_AWAITING) or "").strip() == "awaiting":
 		return _text(_("To be made by hand in the Delivery Engine: cash on delivery, not paid yet."))
 	if state == "succeeded":
 		return _("Made")
 	return None
+
+
+def _why_not_made():
+	"""The Delivery Engine's reasons for not making its shipment, in words (ShipmentCreationErrorCode)."""
+	return {
+		"missing_snapshot": _("its record on the order is missing"),
+		"malformed_group_snapshot": _("its record on the order cannot be read"),
+		"missing_order_item": _("an order line is missing"),
+		"group_item_mismatch": _("the order's lines do not match its record"),
+		"shipping_amount_mismatch": _("the delivery charge does not match what it quoted"),
+		"repository_write_failed": _("it could not save the shipment"),
+		"aggregate_incomplete": _("the shipment is not complete"),
+	}
 
 
 def _text(value):

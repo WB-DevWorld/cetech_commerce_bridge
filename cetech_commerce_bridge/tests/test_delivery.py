@@ -255,7 +255,7 @@ class TestTheRecordRead(DeliveryCase):
 		)
 		self.assertEqual(
 			delivery.details(failed)["de_shipment"],
-			"Could not be made (shipping_amount_mismatch). Look at the order in the Delivery Engine.",
+			"Not made: the delivery charge does not match what it quoted. Look at the order in the Delivery Engine.",
 		)
 		waiting = engine_order(
 			6,
