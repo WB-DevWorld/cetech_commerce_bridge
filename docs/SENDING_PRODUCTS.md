@@ -46,6 +46,7 @@ From 0.7.0, on Frank's choice of the short-lived link (19 Nov 2026). WooCommerce
 | --- | --- |
 | The store has it (the PIM holds its number, kind media) | Its number |
 | The store does not have it, and it is a file on this site | A link to it, made at the moment of sending, good for **30 minutes** |
+| The store does not have it, and the PIM holds it as a web address (External URL) | That address. The number the store gives it is kept, as for a link, so the store fetches it once and not again at each sending (put right on 28 Nov 2026: before, each sending made the store fetch it again and keep one more copy) |
 
 The link (`woocommerce/picture_links.py`), `https://<this site>/bridge-picture/<picture>/<until>/<seal>/<file name>`:
 

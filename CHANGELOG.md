@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **A picture the PIM holds as a web address** (External URL) is fetched by the store once: the number the store gives it is kept, as for a link, and the next sending gives that number. Before, each sending made the store fetch it again and keep one more copy (`docs/SENDING_PRODUCTS.md`, Pictures). Found while writing the sending test sheet, 28 Nov 2026.
+
 ## 0.11.0 — 2026-11-25
 
 On the image base `pim-0.18.2-on-043b0e7b` (cetech_pim 0.18.2, Frappe 16.60.2, ERPNext 16.60.0). On Frank's "continue with completing the development of the commerce bridge... tackle multiple things at once" of 25 Nov 2026. Upgrading from 0.10.0: `bench migrate`; it adds Store Customers; a customer number, delivery method, customer's note and Dealt With by Hand on Store Order; a day count and a drafts day on Store Connection; a daily job. No patch, no existing record changed. Nothing is cleared until a person sets the days. **Make draft Sales Orders makes no draft until Drafts Only for Orders Placed From is chosen on the connection.**

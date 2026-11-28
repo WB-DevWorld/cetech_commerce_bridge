@@ -151,12 +151,17 @@ def _with_private_pictures(plan):
 
 	A picture the store has goes by its number, as the plan has it. One it lacks goes as
 	``{"pim_media_asset": ...}``; the sender turns that into a 30-minute link at the moment of
-	sending, and keeps the number the store gives it.
+	sending, and keeps the number the store gives it. A picture the PIM holds as a web address
+	of its own goes by that address, marked ``keep_number_of``, so that the sender keeps the
+	number the store gives it too, and the next sending gives the number instead of making the
+	store fetch the picture again.
 	"""
 	images = []
 	for row in plan.get("media_dependencies") or []:
 		if row.get("image"):
 			image = dict(row["image"])
+			if image.get("src") and not image.get("id") and row.get("asset_code"):
+				image["keep_number_of"] = row["asset_code"]
 		elif row.get("asset_code") and linkable_picture(row["asset_code"]):
 			picture = linkable_picture(row["asset_code"])
 			image = {"pim_media_asset": row["asset_code"], "name": picture.file_name or row["asset_code"]}

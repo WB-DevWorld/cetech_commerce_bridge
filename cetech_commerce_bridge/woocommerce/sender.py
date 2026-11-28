@@ -410,6 +410,10 @@ def _change(writer, base, number, document):
 def _with_picture_links(document):
 	"""Give each picture the store does not have yet as a fresh 30-minute link.
 
+	A picture the PIM holds as a web address of its own keeps that address; it is marked
+	``keep_number_of``, so that the number the store gives it is kept as well and it is not
+	fetched again at the next sending.
+
 	Returns the document to send, and which PIM picture is at which place in its picture list.
 	"""
 	images = document.get("images")
@@ -419,9 +423,12 @@ def _with_picture_links(document):
 	for index, image in enumerate(sorted(images, key=lambda row: row.get("position") or 0)):
 		image = dict(image)
 		asset = image.pop("pim_media_asset", None)
+		by_address = image.pop("keep_number_of", None)
 		if asset:
 			image["src"] = make_link(asset)
 			pictures.append((index, asset))
+		elif by_address and image.get("src") and not image.get("id"):
+			pictures.append((index, by_address))
 		sent.append(image)
 	return {**document, "images": sent}, pictures
 

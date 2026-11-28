@@ -340,6 +340,44 @@ class TestPictures(SenderCase):
 		self.assertEqual(reference_of(self.store.name, "PIM Media Asset", self.asset, "media"), str(number))
 		self.assertIn("fetched 1 picture", self.attempt(name).error_message)
 
+	def test_a_picture_given_by_its_address_keeps_the_number_the_store_gave_it(self):
+		address = "https://pictures.example.com/sender-drill.png"
+		asset = make_media_asset(
+			"sender_drill_address", "Drill", source_type="External URL", external_url=address
+		).name
+		document = {
+			"name": "Sender Drill",
+			"sku": "CT-900011",
+			"type": "simple",
+			"images": [{"src": address, "name": None, "position": 0, "keep_number_of": asset}],
+		}
+		name = self.product_change(self.model().name, document=document)
+		self.assertEqual(process_change(name, commit=False), "sent")
+		_method, _path, body = self.shop.writes[0]
+		self.assertEqual(body["images"], [{"src": address, "name": None, "position": 0}])
+		number = self.shop.products[int(frappe.db.get_value(CHANGE, name, "external_reference"))]["images"][
+			0
+		]["id"]
+		self.assertEqual(reference_of(self.store.name, "PIM Media Asset", asset, "media"), str(number))
+		self.assertIn("fetched 1 picture", self.attempt(name).error_message)
+
+	def test_a_picture_the_store_has_is_never_marked_to_be_fetched(self):
+		from cetech_commerce_bridge.woocommerce.publishing import _with_private_pictures
+
+		plan = {
+			"media_dependencies": [
+				{"asset_code": "by_number", "image": {"id": 41, "name": "a.png", "position": 0}},
+				{
+					"asset_code": "by_address",
+					"image": {"src": "https://pictures.example.com/b.png", "name": None, "position": 1},
+				},
+			],
+			"simple_product": {"document": {"name": "Pump"}},
+		}
+		images = _with_private_pictures(plan)["simple_product"]["document"]["images"]
+		self.assertNotIn("keep_number_of", images[0])
+		self.assertEqual(images[1]["keep_number_of"], "by_address")
+
 	def test_a_picture_the_store_could_not_fetch_stops_for_a_person(self):
 		self.shop.write_trouble = 400
 		original = self.shop.request
