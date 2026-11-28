@@ -38,6 +38,8 @@ from cetech_commerce_bridge.google_feed.gtin import gtin_problem
 
 PROBLEM = "problem"
 WARNING = "warning"
+# Said after a problem the feed should never write itself, so that a person knows whom to tell.
+FAULT = "This is a fault of the store app: tell whoever looks after it."
 
 AVAILABILITY = ("in_stock", "out_of_stock", "preorder", "backorder")
 CONDITIONS = ("new", "refurbished", "used")
@@ -138,7 +140,7 @@ def check_item(attributes, currency):
 		("price", "a price"),
 	):
 		if not value.get(name):
-			problem(name, f"It has no {words}, which Google needs for every product.")
+			problem(name, f"It has no {words}, which Google needs for every product. {FAULT}")
 	for name, limit in LIMITS.items():
 		length = len(value.get(name) or "")
 		if length > limit:
@@ -176,16 +178,16 @@ def check_item(attributes, currency):
 	if len(more) > 10:
 		problem(
 			"additional_image_link",
-			f"It has {len(more)} more pictures; Google takes at most 10. The first 10 are enough.",
+			f"It has {len(more)} more pictures; Google takes at most 10. {FAULT}",
 		)
 	for address in more:
 		_address("additional_image_link", _text(address), problem)
 	if value.get("availability") and value["availability"] not in AVAILABILITY:
-		problem("availability", f"The availability {value['availability']} is not one Google knows.")
+		problem("availability", f"The availability {value['availability']} is not one Google knows. {FAULT}")
 	if value.get("availability") in ("preorder", "backorder") and not value.get("availability_date"):
 		problem(
 			"availability",
-			"An item to be ordered ahead needs the date it can be had, which the file does not give.",
+			f"An item to be ordered ahead needs the date it can be had, which the file does not give. {FAULT}",
 		)
 	if value.get("price"):
 		_price(value["price"], currency, problem)
@@ -208,31 +210,31 @@ def check_item(attributes, currency):
 	if exists and exists not in IDENTIFIER_EXISTS:
 		problem(
 			"identifier_exists",
-			f"The value {exists} is not one Google takes for whether the product has a code.",
+			f"The value {exists} is not one Google takes for whether the product has a code. {FAULT}",
 		)
 	if exists in ("no", "false") and value.get("gtin"):
 		problem(
 			"identifier_exists",
-			"The file says the product has no code, yet it gives a GTIN. Google refuses that.",
+			f"The file says the product has no code, yet it gives a GTIN. Google refuses that. {FAULT}",
 		)
 	if value.get("condition") and value["condition"] not in CONDITIONS:
-		problem("condition", f"The condition {value['condition']} is not one Google knows.")
+		problem("condition", f"The condition {value['condition']} is not one Google knows. {FAULT}")
 	category = value.get("google_product_category") or ""
 	if category and not (re.fullmatch(r"[1-9]\d*", category) or re.search(r"[A-Za-z]", category)):
 		problem(
 			"google_product_category",
-			f"The Google category {category} is neither a category number nor a category's name.",
+			f"The Google category {category} is neither a category number nor a category's name. Correct the product's Google category in the PIM.",
 		)
 	_colour(value.get("color") or "", problem)
 	if value.get("multipack") and not (value["multipack"].isdigit() and int(value["multipack"]) >= 2):
-		problem("multipack", "The number in a pack has to be a whole number of 2 or more.")
+		problem("multipack", f"The number in a pack has to be a whole number of 2 or more. {FAULT}")
 	return found
 
 
 GTIN_WORDS = {
 	"length": "The GTIN {0} is not 8, 12, 13 or 14 digits long. Correct the barcode on the ERPNext Item.",
 	"check": "The GTIN {0} has a wrong last digit, so it is not a real GTIN. Correct the barcode on the ERPNext Item.",
-	"restricted": "The GTIN {0} is from a range shops give themselves, which Google does not take. Take it off as a GTIN, or give the real one.",
+	"restricted": "The GTIN {0} is from a range shops give themselves, which Google does not take. Give the real one on the ERPNext Item.",
 	"coupon": "The GTIN {0} is a coupon's number, which Google does not take. Correct the barcode on the ERPNext Item.",
 }
 
@@ -252,20 +254,27 @@ def _shouts(text):
 
 def _address(name, address, problem):
 	what = "link to the shop's page" if name == "link" else "picture's address"
+	fix = (
+		"Check the Shop Address on this feed and the product's Slug in the PIM."
+		if name == "link"
+		else "Give the picture a short file name of plain letters, numbers and dashes, and add it again."
+	)
 	if not address.lower().startswith(("http://", "https://")):
-		problem(name, f"The {what} {address} does not start with http:// or https://.")
+		problem(name, f"The {what} {address} does not start with http:// or https://. {fix}")
 		return
 	if not address.isascii() or re.search(r"\s", address):
-		problem(name, f"The {what} {address} has spaces or letters outside plain English in it.")
+		problem(
+			name, f"The {what} {address} has spaces, or letters with accents or other signs, in it. {fix}"
+		)
 	if len(address) > 2000:
-		problem(name, f"The {what} is {len(address)} characters long; Google takes at most 2000.")
+		problem(name, f"The {what} is {len(address)} characters long; Google takes at most 2000. {fix}")
 	if name != "link":
 		path = address.split("?", 1)[0].split("#", 1)[0].lower()
 		ending = path.rsplit("/", 1)[-1]
 		if "." in ending and not ending.endswith(PICTURE_ENDINGS):
 			problem(
 				name,
-				f"The picture {ending} is not a JPEG, WebP, PNG, GIF, BMP or TIFF file, which is what Google takes.",
+				f"The picture {ending} is not a JPEG, WebP, PNG, GIF, BMP or TIFF file, which is what Google takes. Replace it on the product with a JPEG or PNG picture.",
 			)
 
 
@@ -274,14 +283,17 @@ def _price(price, currency, problem):
 	if not match:
 		problem(
 			"price",
-			f"The price {price} is not written as Google asks, a number and the currency, such as 120.50 GHS.",
+			f"The price {price} is not written as Google asks, a number and the currency, such as 120.50 GHS. {FAULT}",
 		)
 		return
 	units, cents, code = match.groups()
 	if int(units) == 0 and int(cents or 0) == 0:
-		problem("price", "The price is nought, which Google does not take for a product.")
+		problem(
+			"price",
+			"The price is nought, which Google does not take for a product. Give the item its price in the price list.",
+		)
 	if currency and code != currency:
-		problem("price", f"The price is in {code}, but this file is in {currency}.")
+		problem("price", f"The price is in {code}, but this file is in {currency}. {FAULT}")
 
 
 def _colour(colour, problem):
@@ -320,7 +332,7 @@ def _each_id_once(entries, per_item):
 				Finding(
 					PROBLEM,
 					"id",
-					f"Its Store SKU is in the file more than once (also as {others}). Each item in the file needs its own.",
+					f"Its Store SKU is in the file more than once (also as {others}). Each item in the file needs its own: look for two listings of one offer on this sales surface and switch one off.",
 				)
 			)
 
@@ -337,7 +349,7 @@ def _groups(entries, per_item):
 				Finding(
 					PROBLEM,
 					"item_group_id",
-					"It has an item group that no other item in the file shares. Google takes an item group only for items of one product that differ.",
+					f"It has an item group that no other item in the file shares. Google takes an item group only for items of one product that differ. {FAULT}",
 				)
 			)
 			continue

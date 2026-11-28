@@ -205,7 +205,7 @@
    "fieldtype": "Attach",
    "label": "The File (XML)",
    "read_only": 1,
-   "description": "The file to give Google: XML in Google's RSS 2.0 format."
+   "description": "The file to give Google, in its XML format."
   },
   {
    "fieldname": "column_break_files",
@@ -233,7 +233,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-28 09:00:00.000000",
+ "modified": "2026-11-28 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Product Feed",

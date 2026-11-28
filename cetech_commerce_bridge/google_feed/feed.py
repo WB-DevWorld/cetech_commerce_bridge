@@ -239,7 +239,7 @@ def link_of(doc, row, payload, context):
 		return {
 			"link": None,
 			"link_missing": _(
-				"The PIM keeps no number of the shop's for this product, so its page may not be there yet. It goes in once the product is on the shop."
+				"The PIM keeps no number of the shop's for this product, so its page may not be there yet. It goes in once the product is on the shop. If its page is there already, untick Only Products the Shop Has on this feed."
 			),
 		}
 	page = doc.product_page.replace("{slug}", quote(slug, safe="-._~"))
