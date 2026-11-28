@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **A picture the PIM holds as a web address** (External URL) is fetched by the store once: the number the store gives it is kept, as for a link, and the next sending gives that number. Before, each sending made the store fetch it again and keep one more copy (`docs/SENDING_PRODUCTS.md`, Pictures). Found while writing the sending test sheet, 28 Nov 2026.
+- **A product with only one choice at the store** gets no stock figure and no price of its own: only its choice does, as for any product with choices (`docs/STOCK.md`). Before, its main product was given the figure and the price as well, because its PIM product has one SKU. Found the same day.
 
 ## 0.11.0 — 2026-11-25
 

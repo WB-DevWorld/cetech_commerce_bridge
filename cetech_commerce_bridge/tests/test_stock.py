@@ -104,6 +104,18 @@ class TestStockFigures(StockCase):
 		self.assertEqual(len(rows), 1)
 		self.assertEqual(json.loads(rows[0].payload)["path"], "products/800/variations/801")
 
+	def test_a_product_with_only_one_choice_at_the_store_gets_no_figure_of_its_own(self):
+		model = self.model("Stock Lone Paint")
+		red = make_item("STK-LONE-RED", item_name="Lone Red").name
+		red_sku = make_sku(model.name, red, variant_label="Red").name
+		make_mapping(self.store.name, MODEL, model.name, "810", entity_type="product")
+		make_mapping(self.store.name, "PIM SKU", red_sku, "811", entity_type="variation")
+		erp.stock(red, self.main, 6)
+		counts = queue_stock(self.store.name, commit=False)
+		rows = self.stock_changes()
+		self.assertEqual([json.loads(row.payload)["path"] for row in rows], ["products/810/variations/811"])
+		self.assertEqual(counts["products"], 1)
+
 	def test_a_box_offer_counts_whole_boxes(self):
 		model = self.model("Stock Screws")
 		item = make_item("STK-SCREW", item_name="Screw").name
