@@ -33,7 +33,7 @@
    "fieldtype": "Select",
    "label": "What",
    "read_only": 1,
-   "options": "Category Not Mapped\nNot a Single Product\nCould Not Be Taken In\nBrand Not Mapped\nCategory Kept as Written\nChoice Not Read\nItem Not Taken In\nCheck the Linked Item\nPicture Not Taken In\nText Kept as Written\nName Changed\nChanged at the Store",
+   "options": "Category Not Mapped\nNot a Single Product\nCould Not Be Taken In\nBrand Not Mapped\nCategory Kept as Written\nChoice Not Read\nItem Not Taken In\nCheck the Linked Item\nPicture Not Taken In\nPictures Not Fetched Yet\nText Kept as Written\nName Changed\nChanged at the Store",
    "reqd": 1,
    "in_list_view": 1,
    "in_standard_filter": 1

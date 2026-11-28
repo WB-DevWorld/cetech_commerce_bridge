@@ -13,6 +13,7 @@ Code: `cetech_commerce_bridge/woocommerce/intake.py`. On the store's Store Conne
 - A store category mapped to a **PIM category** keeps the store's category number in the PIM (from 0.6.0). That is what sending a product in that category needs. The PIM keeps one number for one category: when several store categories are mapped to the same PIM category, the first one's number is kept, and products are sent to that one. A line mapped before 0.6.0 keeps its number when it is saved again.
 - Several store attributes may go to one PIM attribute: `size`, `size-1` up to `size-9` all become Size.
 - The store app never changes a line a person decided. Running Update the map again only refreshes counts and examples.
+- **A suggestion stays a suggestion until a person confirms it.** Take in as imported (part 5) uses only Mapped lines: a product none of whose categories is mapped to a PIM family is held back and listed in Intake Exceptions with what the line suggests, and the next run takes it in once the line is confirmed. A category line's page says so, and **Products held back for this line** opens them. A suggested brand or attribute that is not confirmed is not used either: the product comes in without that brand or value, and that is listed.
 
 **Read the suggestions before confirming them.** Names do not always mean the same thing. On the staging shop every attribute called "Size" was suggested to the pilot's Size attribute, which is a clothing size; for drill bits, nails or hoses it is a different measure.
 
@@ -94,7 +95,7 @@ What a product taken in becomes:
 - a **draft** PIM product, marked by the PIM **Imported, not yet refined**, with the store and the time; the mark becomes Refined after import when the product is first sent for review;
 - its name as the store has it, without the selling line after a dash; the store's whole name as the title of its text in the PIM's main language, with the short description (as plain words), the long description (as the store wrote it) and the store's address name for it;
 - the family and category of its first category mapped to a family, the PIM categories of its other mapped categories, its mapped brand;
-- its pictures, at most 12, read from the store's own picture addresses: the main picture first, then the others, then the variations' own;
+- its pictures, at most 12, read from the store's own picture addresses: the main picture first, then the others, then the variations' own. A store's own picture is on its own host, or on WordPress's picture service under its own host (`https://i0.wp.com/staging.cetechbpa.com/wp-content/uploads/...`), read over https with the certificate checked and without the key;
 - one item for a simple product, one for each variation of a variable product, with the values of the family's variant dimensions read through the mapped attributes, as in part 4. Each item is **linked to the ERPNext Item whose code is exactly the store's SKU for it, or else its number at the store**; nothing is written to that Item. Only where no Item has either does the PIM make one (PIM Settings, ERPNext Items);
 - the store's numbers kept in the PIM: the product's for the PIM product, each variation's for its item.
 
@@ -110,7 +111,8 @@ What a product taken in becomes:
 | Choice Not Read | Taken in; a value could not be read (no unit the attribute allows, a choice the PIM does not have, no mapped attribute, values two items share). The value is left empty, and where no value could be kept the item is named with the store's choices |
 | Item Not Taken In | The item was not added: its ERPNext Item is already another product's, or its code differs from an Item's only in capitals, or the PIM could not make the Item |
 | Check the Linked Item | The item was linked, but the ERPNext Item's name has little in common with the store's, or the Item is disabled |
-| Picture Not Taken In | A picture could not be read, is not at the store's own address, is not a picture file, or is one of more than 12 |
+| Picture Not Taken In | A picture will not come: it is not one of the store's own pictures, not a picture file, larger than 15 MB, not at that address, or one of more than 12 |
+| Pictures Not Fetched Yet | The store could not hand these pictures out now (no answer, its certificate not accepted, busy), or the run was started without pictures. The addresses are kept here; the next run with pictures fetches them, once, and closes the line |
 | Text Kept as Written | The name was longer than a title takes, or the address name could not be used |
 | Name Changed | Another product of the family already had the name; this one carries its store number in brackets |
 | Changed at the Store | See the table above |
@@ -120,3 +122,11 @@ A PIM Manager ticks the lines that have been put right and chooses **Actions > D
 **Batches and undo.** The run works 50 products at a time, in the background. Each batch that took products in is an **Intake Batch** (What Was Done: Take In As Imported). **Undo this batch** removes what the batch made, newest first, and what was listed about those products, and puts the store products back as waiting: the items (an ERPNext Item the PIM made goes with its item, but not while it has a price, a stock record or variants; an Item that was already there is never touched), the pictures, the text, the store's numbers, the product. It is refused, with nothing removed, once one of the batch's products has been sent for review. Changes made by hand to a product that is still a draft are lost with it.
 
 **Stopping and going on.** **Stop after this batch** on the run's page ends the run after the batch it is on; **Go on** takes it further from the product after the last one it looked at. A run that failed (Error says why) is taken further the same way. A new run does the same: nothing is taken in twice.
+
+## 6. Codes that say something (D21) and packs sold as a choice (D22)
+
+**Codes That Say Something**, a report for a PIM Manager (in the report list, or `/desk/query-report/Codes That Say Something`), lists:
+- **D21**: every ERPNext Item whose code is not a plain number or a PIM code, with what it seems to say (a colour, a size or quantity, a pack, other letters such as a maker's model) and the PIM item that links it. Tick **Only Items of products taken in** to see only those of products taken in from a store;
+- **D22**: every store product sold with a pack or quantity choice (Quantity: Piece / Half box / Box of 200), with the choice as the store has it.
+
+It reads only. Nothing is given a new code: what to do with each is a decision for the owner.

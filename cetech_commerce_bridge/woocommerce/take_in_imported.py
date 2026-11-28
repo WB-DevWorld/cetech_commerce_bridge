@@ -93,6 +93,7 @@ CHOICE_NOT_READ = "Choice Not Read"
 ITEM_NOT_TAKEN_IN = "Item Not Taken In"
 CHECK_LINKED_ITEM = "Check the Linked Item"
 PICTURE_NOT_TAKEN_IN = "Picture Not Taken In"
+PICTURES_NOT_FETCHED = "Pictures Not Fetched Yet"
 TEXT_KEPT = "Text Kept as Written"
 NAME_CHANGED = "Name Changed"
 CHANGED_AT_STORE = "Changed at the Store"
@@ -133,7 +134,12 @@ def start_take_in(store, with_pictures=1):
 	"""Start taking every product of a store's holding list in as imported. Returns the run's name."""
 	_check_manager()
 	if not frappe.db.exists("PIM External Instance", store):
-		frappe.throw(_("Store {0} does not exist.").format(store), frappe.DoesNotExistError)
+		frappe.throw(
+			_("Store {0} does not exist. Start the take-in from the store's own Store Connection.").format(
+				store
+			),
+			frappe.DoesNotExistError,
+		)
 	if not frappe.db.exists(PRODUCT, {"external_instance": store}):
 		frappe.throw(
 			_(
@@ -365,7 +371,9 @@ def _one_product(row, context):
 		if isinstance(exc, frappe.ValidationError | frappe.PermissionError | CannotTakeIn):
 			said = _plain(exc)
 		else:
-			said = f"{type(exc).__name__}: {_plain(exc)}"
+			said = _(
+				"something unexpected went wrong, which is kept in the Error Log for whoever looks after the site."
+			)
 			frappe.log_error(
 				title=f"Take-in of {row.name}", reference_doctype=PRODUCT, reference_name=row.name
 			)
@@ -395,6 +403,7 @@ def _decide(row, context):
 	state = row.intake_state or WAITING
 	if model:
 		if state == TAKEN_IN_AS_IMPORTED:
+			_fetch_later(row, model, context)
 			return _compare_with_store(row, model, context)
 		return "already_in_pim"
 	if state == LEFT_FOR_LATER:
@@ -685,8 +694,8 @@ def _make(row, record, plan, context):
 	batch = _batch(context)
 	notes = list(plan.notes)
 	_text(model.name, record, plan, made, notes)
-	if context.with_pictures:
-		_pictures(model.name, row, record, made, notes, context)
+	# With pictures they are read now; without, their addresses are kept for a later run.
+	_pictures(model.name, row, record, made, notes, context)
 	_items(row, model.name, plan, made, notes, context)
 	for kind, written, reason, map_line in notes:
 		_note(
@@ -784,9 +793,8 @@ def _text(model, record, plan, made, notes):
 		)
 
 
-def _pictures(model, row, record, made, notes, context):
-	from cetech_pim.services.media import OTHER_PICTURE_ROLE, PRIMARY_IMAGE_ROLE, add_product_picture
-
+def _picture_addresses(row, record):
+	"""The store's picture addresses for a product: its own, then its variations'. Each once."""
 	addresses = []
 	for image in record.get("images") or []:
 		if image.get("src") and image["src"] not in addresses:
@@ -799,6 +807,12 @@ def _pictures(model, row, record, made, notes, context):
 		image = (json.loads(text or "{}").get("image")) or {}
 		if image.get("src") and image["src"] not in addresses:
 			addresses.append(image["src"])
+	return addresses
+
+
+def _pictures(model, row, record, made, notes, context):
+	"""The product's pictures, or their addresses kept for a later run when they cannot be read now."""
+	addresses = _picture_addresses(row, record)
 	if len(addresses) > MOST_PICTURES:
 		notes.append(
 			(
@@ -811,23 +825,49 @@ def _pictures(model, row, record, made, notes, context):
 			)
 		)
 		addresses = addresses[:MOST_PICTURES]
-	main = False
+	if not addresses:
+		return
+	if not context.client:
+		notes.append(
+			(
+				PICTURES_NOT_FETCHED,
+				"\n".join(addresses),
+				_(
+					"This run was started without pictures. The store's picture addresses are kept here, and the next run with pictures fetches them."
+				),
+				None,
+			)
+		)
+		return
+	later = _fetch_pictures(model, addresses, made, notes, context)
+	if later:
+		notes.append((PICTURES_NOT_FETCHED, "\n".join(later), _later_reason(later), None))
+
+
+def _fetch_pictures(model, addresses, made, notes, context):
+	"""Read and place each picture. Returns the addresses to try again later, each with why."""
+	from cetech_pim.services.media import (
+		OTHER_PICTURE_ROLE,
+		PRIMARY_IMAGE_ROLE,
+		add_product_picture,
+		has_main_picture,
+	)
+
+	main = has_main_picture(model)
+	later = {}
 	for number, address in enumerate(addresses, start=1):
-		savepoint = f"bridge_picture_{hashlib.sha1(f'{model}|{number}'.encode()).hexdigest()[:12]}"
+		savepoint = f"bridge_picture_{hashlib.sha1(f'{model}|{address}'.encode()).hexdigest()[:12]}"
 		frappe.db.savepoint(savepoint)
 		before = len(made)
 		try:
 			picture = context.client.read_picture(address)
 			ending = PICTURE_TYPES.get(picture.kind)
 			if not ending:
-				raise StoreRefused(
-					200, f"It is a {picture.kind} file, which the PIM does not take as a picture."
-				)
-			file_name = _picture_file_name(picture.file_name, ending, model, number)
+				raise StoreRefused(200, _("it is not a JPG, PNG, WebP or GIF file"))
 			saved = frappe.get_doc(
 				{
 					"doctype": "File",
-					"file_name": file_name,
+					"file_name": _picture_file_name(picture.file_name, ending, model, number),
 					"attached_to_doctype": MODEL,
 					"attached_to_name": model,
 					"content": picture.content,
@@ -847,16 +887,113 @@ def _pictures(model, row, record, made, notes, context):
 			frappe.db.rollback(save_point=savepoint)
 			del made[before:]
 			context.counts["pictures_not_taken"] += 1
+			if _worth_trying_again(exc):
+				later[address] = _picture_problem(exc)
+				continue
 			notes.append(
 				(
 					PICTURE_NOT_TAKEN_IN,
 					address,
 					_(
 						"This picture could not be taken in from the store ({0}). Add it by hand if it is wanted."
-					).format(_plain(exc)),
+					).format(_picture_problem(exc)),
 					None,
 				)
 			)
+	return later
+
+
+def _later_reason(later):
+	"""`later` is address to why, as `_fetch_pictures` gives it."""
+	said = sorted(set(later.values()) - {""})
+	return _(
+		"These pictures could not be read from the store now ({0}). Their addresses are kept here, and the next run with pictures fetches them; nothing is made twice."
+	).format("; ".join(said)[:300] or _("no answer"))
+
+
+def _picture_problem(exc):
+	"""Why a picture could not be read, in words rather than the name of an error."""
+	if isinstance(exc, StoreUnreachable):
+		if "SSL" in str(exc):
+			return _("the address could not be checked as safe: its certificate was not accepted")
+		return _("the store did not answer")
+	if isinstance(exc, StoreRefused) and exc.status in (429, 500, 502, 503, 504):
+		return _("the store was busy")
+	if isinstance(exc, StoreRefused) and 400 <= exc.status < 500:
+		return _("the store has no picture at that address")
+	if isinstance(exc, StoreRefused) and 300 <= exc.status < 400:
+		return _("the store answered with another address instead of the picture")
+	return _plain(exc)
+
+
+def _worth_trying_again(exc):
+	"""A store that did not answer, or was busy, may answer later. A refusal of the picture itself will not change."""
+	if isinstance(exc, StoreUnreachable):
+		return True
+	return isinstance(exc, StoreRefused) and exc.status in (429, 500, 502, 503, 504)
+
+
+def _fetch_later(row, model, context):
+	"""For a product taken in before: fetch the pictures kept for later, and keep them with its batch."""
+	if not context.client:
+		return
+	notes = frappe.get_all(
+		EXCEPTION,
+		filters={"store_product": row.name, "what_kind": PICTURES_NOT_FETCHED, "state": "Open"},
+		fields=["name", "written_at_store", "intake_batch"],
+		order_by="creation asc",
+	)
+	if not notes:
+		return
+	# Pictures are added to a product only while it is a draft or being enriched (cetech_pim 0.19).
+	if frappe.db.get_value(MODEL, model, "editorial_state") not in ("Draft", "Enrichment"):
+		return
+	for note in notes:
+		addresses = [line.strip() for line in (note.written_at_store or "").split("\n") if line.strip()]
+		made, found = [], []
+		later = _fetch_pictures(model, addresses, made, found, context)
+		if not made and not found:
+			continue  # nothing could be read again: nothing is written
+		_add_to_batch(row, made)
+		for kind, written, reason, map_line in found:
+			_note(
+				context,
+				row,
+				kind,
+				written,
+				reason,
+				pim_product=model,
+				map_line=map_line,
+				batch=note.intake_batch,
+			)
+		_close({"name": note.name}, _("Fetched by take-in run {0}.").format(context.run))
+		if later:
+			_note(
+				context,
+				row,
+				PICTURES_NOT_FETCHED,
+				"\n".join(later),
+				_later_reason(later),
+				pim_product=model,
+				batch=note.intake_batch,
+			)
+
+
+def _add_to_batch(row, made):
+	"""What a later run made for a product goes on the line of the batch that made the product, so its undo removes it."""
+	if not made:
+		return
+	batch = frappe.db.get_value(PRODUCT, row.name, "intake_batch")
+	line = frappe.db.get_value(
+		"Bridge Intake Batch Item",
+		{"parent": batch, "store_product": row.name},
+		["name", "created"],
+		as_dict=True,
+	)
+	if line:
+		frappe.db.set_value(
+			"Bridge Intake Batch Item", line.name, "created", "\n".join([line.created or "", *made]).strip()
+		)
 
 
 def _picture_file_name(written, ending, model, number):
@@ -1252,7 +1389,7 @@ def undo_imported_batch(batch):
 	if refined:
 		frappe.throw(
 			_(
-				"This batch cannot be undone: these of its products have been sent for review since, and undoing would lose that work: {0}. Nothing was removed."
+				"This batch cannot be undone: some of its products have been sent for review since, and undoing would lose that work: {0}. Nothing was removed."
 			).format(", ".join(refined[:10])),
 			frappe.ValidationError,
 		)

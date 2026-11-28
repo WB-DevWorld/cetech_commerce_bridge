@@ -13,6 +13,7 @@ The key is read from the store's `Bridge Store Connection`, from Frappe's encryp
 store, at the moment of the request. It is never written to a log, an error or a record.
 """
 
+import re
 from dataclasses import dataclass
 from urllib.parse import unquote, urlsplit
 
@@ -27,6 +28,8 @@ API_ROOT = "/wp-json/wc/v3/"
 TIMEOUT = (5, 60)  # seconds to connect, seconds to wait for an answer
 USER_AGENT = "CETECH-Store-App"
 READ_AND_WRITE = "Read and Write"
+# WordPress's picture service, which hands out a store's own pictures under the store's host.
+PICTURE_SERVICE = re.compile(r"^i[0-3]\.wp\.com$")
 # The largest picture of a product the store app reads from a store.
 MAX_PICTURE_BYTES = 15 * 1024 * 1024
 # The only ways the store app changes a store: create (POST) and change (PUT). Never delete.
@@ -110,13 +113,13 @@ class ReadOnlyClient:
 				raise StoreRefused(response.status_code, f"HTTP {response.status_code}")
 			kind = (response.headers.get("Content-Type") or "").split(";")[0].strip().lower()
 			if not kind.startswith("image/"):
-				raise StoreRefused(response.status_code, "The address does not give a picture.")
+				raise StoreRefused(response.status_code, "the address does not give a picture")
 			content = bytearray()
 			for chunk in response.iter_content(64 * 1024):
 				content.extend(chunk)
 				if len(content) > MAX_PICTURE_BYTES:
 					raise StoreRefused(
-						response.status_code, "The picture is larger than the store app takes."
+						response.status_code, "the picture is larger than the store app takes (15 MB)"
 					)
 		except requests.RequestException as exc:
 			raise StoreUnreachable(type(exc).__name__) from None
@@ -126,18 +129,32 @@ class ReadOnlyClient:
 		return Picture(content=bytes(content), kind=kind, file_name=name)
 
 	def _picture_url(self, address):
+		"""The address, when it is one of the store's own pictures. Raises StoreRefused otherwise.
+
+		A store's own picture is on the store's own host, or on WordPress's picture service
+		(Jetpack's `i0.wp.com` to `i3.wp.com`) under the store's own host:
+		`https://i0.wp.com/staging.cetechbpa.com/wp-content/uploads/...`. Seen on the staging
+		shop on 28 Nov 2026: every one of its 10,701 picture addresses is of that second kind.
+		"""
 		address = str(address or "").strip()
 		parts = urlsplit(address)
 		store = urlsplit(self.base)
+		store_host = (store.hostname or "").lower()
+		host = (parts.hostname or "").lower()
+		own = host == store_host and parts.port in (None, store.port)
+		served = (
+			bool(PICTURE_SERVICE.match(host))
+			and parts.port is None
+			and parts.path.lower().startswith(f"/{store_host}/")
+		)
 		if (
 			parts.scheme.lower() != "https"
-			or not parts.hostname
-			or parts.hostname.lower() != (store.hostname or "").lower()
-			or parts.port not in (None, store.port)
+			or not store_host
 			or parts.username
 			or parts.password
+			or not (own or served)
 		):
-			raise StoreRefused(0, "The picture is not at the store's own address.")
+			raise StoreRefused(0, "it is not one of the store's own pictures")
 		return address
 
 	def _fetch(self, url, params, auth, accept, stream=False):

@@ -225,9 +225,20 @@ class TestReadingAPicture(ConnectionCase):
 		self.assertNotIn(KEY, repr(calls))
 		self.assertTrue(answer.closed)
 
+	def test_a_picture_from_wordpresss_picture_service_under_the_stores_own_host_is_read(self):
+		picture, calls = self.read(
+			"https://i0.wp.com/shop.example.com/wp-content/uploads/rake.png?fit=600%2C600&ssl=1",
+			PictureAnswer(),
+		)
+		self.assertEqual(picture.file_name, "rake.png")
+		self.assertIsNone(calls[0]["auth"])
+
 	def test_an_address_elsewhere_is_never_asked(self):
 		for address in (
 			"https://elsewhere.example.com/rake.png",
+			"https://i0.wp.com/cetechbpa.com/wp-content/uploads/rake.png",
+			"https://i9.wp.com/shop.example.com/rake.png",
+			"https://i0.wp.com.example.org/shop.example.com/rake.png",
 			"http://shop.example.com/rake.png",
 			"https://user:pass@shop.example.com/rake.png",
 			"https://shop.example.com:8443/rake.png",

@@ -17,7 +17,7 @@ from cetech_commerce_bridge.tests.test_catalogue_import import StandInStore, pro
 from cetech_commerce_bridge.tests.test_take_in import TakeInCase
 from cetech_commerce_bridge.woocommerce import take_in_imported
 from cetech_commerce_bridge.woocommerce.catalogue_import import PRODUCT
-from cetech_commerce_bridge.woocommerce.client import Picture, StoreRefused
+from cetech_commerce_bridge.woocommerce.client import Picture, StoreRefused, StoreUnreachable
 from cetech_commerce_bridge.woocommerce.intake import BATCH, LINE, MAPPING, MODEL, build_map, undo_batch
 from cetech_commerce_bridge.woocommerce.take_in_imported import (
 	EXCEPTION,
@@ -39,10 +39,13 @@ class StandInPictures:
 
 	def __init__(self, refuse=()):
 		self.refuse = set(refuse)
+		self.unreachable = False
 		self.asked = []
 
 	def read_picture(self, address):
 		self.asked.append(address)
+		if self.unreachable:
+			raise StoreUnreachable("SSLError")
 		if address in self.refuse or not address.startswith("https://shop.example.com/"):
 			raise StoreRefused(0, "The picture is not at the store's own address.")
 		return Picture(content=PIXEL, kind="image/png", file_name=address.rsplit("/", 1)[-1])
@@ -120,9 +123,9 @@ class ImportedCase(TakeInCase):
 		build_map(self.store)
 		self.mapped("Category", "40", pim_family=self.plain)
 		if brand:
-			if not frappe.db.exists("Brand", "Azar"):
-				frappe.get_doc({"doctype": "Brand", "brand": "Azar"}).insert()
-			self.mapped("Brand", "5", brand="Azar")
+			if not frappe.db.exists("Brand", "Takein Test Brand"):
+				frappe.get_doc({"doctype": "Brand", "brand": "Takein Test Brand"}).insert()
+			self.mapped("Brand", "5", brand="Takein Test Brand")
 
 
 class TestTakingInAsImported(ImportedCase):
@@ -142,7 +145,7 @@ class TestTakingInAsImported(ImportedCase):
 		)
 		self.assertEqual(row.product_name, "Garden Rake 1")
 		self.assertEqual(row.product_family, self.plain)
-		self.assertEqual(row.brand, "Azar")
+		self.assertEqual(row.brand, "Takein Test Brand")
 		self.assertEqual(row.editorial_state, "Draft")
 		self.assertEqual(row.imported_state, "Imported, not yet refined")
 		self.assertEqual(row.imported_from, self.store)
@@ -260,12 +263,50 @@ class TestTakingInAsImported(ImportedCase):
 		self.assertEqual([e.written_at_store for e in listed], ["https://elsewhere.example.com/rake.png"])
 		self.assertEqual((run.pictures_taken, run.pictures_not_taken), (1, 1))
 
-	def test_without_pictures_none_is_read(self):
+	def test_without_pictures_none_is_read_and_a_later_run_fetches_them_once(self):
 		self.run_with(StandInStore([self.rake(8)]))
 		self.map_garden()
 		self.take_in(with_pictures=0)
+		model = self.model_of(8)
 		self.assertEqual(self.pictures.asked, [])
-		self.assertFalse(frappe.db.exists("PIM Product Media", {"product_model": self.model_of(8)}))
+		self.assertFalse(frappe.db.exists("PIM Product Media", {"product_model": model}))
+		kept = self.exceptions(8, what_kind="Pictures Not Fetched Yet")
+		self.assertEqual([e.written_at_store for e in kept], ["https://shop.example.com/rake-8.png"])
+
+		run, _status = self.take_in(with_pictures=1)
+		self.assertEqual((run.already_taken_in, run.pictures_taken), (1, 1))
+		self.assertTrue(
+			frappe.db.exists("PIM Product Media", {"product_model": model, "media_role": "primary_image"})
+		)
+		self.assertEqual(frappe.db.get_value(EXCEPTION, kept[0].name, "state"), "Dealt With")
+		before = self.counts()
+		self.take_in(with_pictures=1)
+		self.assertEqual(self.counts(), before)
+
+	def test_pictures_the_store_cannot_hand_out_now_are_kept_and_fetched_later(self):
+		self.run_with(StandInStore([self.rake(13)]))
+		self.map_garden()
+		self.pictures.unreachable = True
+		run, _status = self.take_in()
+		model = self.model_of(13)
+		self.assertTrue(model)
+		kept = self.exceptions(13, what_kind="Pictures Not Fetched Yet")
+		self.assertEqual(len(kept), 1)
+		self.assertIn("certificate", kept[0].reason)
+		self.assertEqual(run.pictures_not_taken, 1)
+		# Still not reachable: nothing is written.
+		before = self.counts()
+		self.take_in()
+		self.assertEqual(self.counts(), before)
+		# Reachable again: fetched once, kept with the batch that made the product.
+		self.pictures.unreachable = False
+		self.take_in()
+		self.assertEqual(frappe.db.count("PIM Product Media", {"product_model": model}), 1)
+		self.assertEqual(frappe.db.get_value(EXCEPTION, kept[0].name, "state"), "Dealt With")
+		batch = frappe.db.get_value(PRODUCT, f"{self.store}-13", "intake_batch")
+		self.assertEqual(undo_batch(batch), "Undone")
+		self.assertFalse(frappe.db.exists(MODEL, model))
+		self.assertFalse(frappe.db.exists("PIM Product Media", {"product_model": model}))
 
 	def test_an_item_already_another_products_is_listed_and_not_linked_twice(self):
 		# Two store products with one SKU: the first taken in gets the Item, the second is listed.
@@ -296,7 +337,7 @@ class TestTakingInAsImported(ImportedCase):
 		self.assertTrue(self.model_of(12))
 		held = self.exceptions(11)
 		self.assertEqual([(e.what_kind, e.held_back) for e in held], [("Could Not Be Taken In", 1)])
-		self.assertIn("the disk is full", held[0].reason)
+		self.assertIn("Error Log", held[0].reason)
 		self.assertEqual((run.taken_in, run.held_back, run.pictures_taken), (1, 1, 1))
 		self.assertEqual(frappe.get_doc(BATCH, {"take_in_run": run.name}).item_count, 1)
 
