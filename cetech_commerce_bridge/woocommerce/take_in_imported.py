@@ -1,0 +1,1327 @@
+# Copyright (c) 2026, CETECH Ghana
+# License: MIT. See license.txt
+
+"""Take in as imported: every product of a store's holding list made a draft PIM product, in bulk.
+
+For moving the existing catalogue into the PIM as it is at the store, to be refined there. Each
+main product of the holding list becomes one draft PIM product, marked by the PIM as "Imported,
+not yet refined" (`cetech_pim.services.imported`), with:
+
+- its name, and its text in the PIM's main language (the store's whole name as the title, its
+  short and long descriptions, its address name);
+- its family and category from the store's categories, and its brand, through lines of The Map
+  that a person has confirmed (Mapped). A suggestion alone is never used;
+- its pictures, read from the store's own picture addresses through the one store client
+  (`ReadOnlyClient.read_picture`), and placed with the PIM's own step (`add_product_picture`);
+- one item for a simple product, one for each variation of a variable product, with the values
+  of the family's variant dimensions read from the store's choices. Each item is linked to the
+  ERPNext Item that already has its code at the store (its SKU, then its number at the store);
+  only where none exists does the PIM make one (`cetech_pim.services.imported.take_in_item`,
+  the PIM's decision D14). This app writes no ERPNext record itself.
+
+Nothing is dropped unseen. What cannot be read into the PIM's types (a value without a unit the
+attribute allows, a brand or category that is not mapped, a picture that could not be read) is
+kept as the store wrote it and listed in Intake Exceptions with the reason. A product whose
+categories have no confirmed map line with a PIM family is not taken in: it is held back on the
+same list, and a later run takes it in once a person has confirmed the line.
+
+The run works through the holding list in batches in the background; each batch is an intake
+batch that can be undone on its own. It can be stopped and taken further, and run again after the
+store has changed: products already taken in are found by the store's number, kept in the PIM,
+and nothing is made twice. One taken in earlier and changed at the store since is listed, never
+overwritten. Nothing is read from the store but pictures, and nothing is written there.
+"""
+
+import hashlib
+import json
+import re
+from urllib.parse import unquote
+
+import frappe
+from cetech_pim.publication.identity import record_external_identity
+from frappe import _
+from frappe.utils import cint, now_datetime
+
+from cetech_commerce_bridge.woocommerce.catalogue_import import MATCHED, PRODUCT, own_sku
+from cetech_commerce_bridge.woocommerce.client import (
+	CONNECTION,
+	ReadOnlyClient,
+	StoreRefused,
+	StoreUnreachable,
+)
+from cetech_commerce_bridge.woocommerce.intake import (
+	BATCH,
+	LEFT_FOR_LATER,
+	LINE,
+	MAPPING,
+	MODEL,
+	WAITING,
+	_check_manager,
+	_check_not_decided_again,
+	_clean,
+	_core_name,
+	_names,
+	_tokens,
+)
+from cetech_commerce_bridge.woocommerce.take_in import CannotTakeIn, _shop_value, read_value
+
+RUN = "Bridge Take-In Run"
+EXCEPTION = "Bridge Intake Exception"
+ACTION = "Take In As Imported"
+TAKEN_IN_AS_IMPORTED = "Taken In as Imported"
+SKU = "PIM SKU"
+CONTENT = "PIM Localized Content"
+BATCH_SIZE = 50
+MOST_PICTURES = 12
+NAME_LENGTH = 140
+# The picture files the PIM takes, by the type the store gives them.
+PICTURE_TYPES = {
+	"image/jpeg": "jpg",
+	"image/jpg": "jpg",
+	"image/png": "png",
+	"image/webp": "webp",
+	"image/gif": "gif",
+}
+
+# What is listed, as Intake Exceptions has it.
+CATEGORY_NOT_MAPPED = "Category Not Mapped"
+NOT_SINGLE = "Not a Single Product"
+COULD_NOT = "Could Not Be Taken In"
+BRAND_NOT_MAPPED = "Brand Not Mapped"
+CATEGORY_KEPT = "Category Kept as Written"
+CHOICE_NOT_READ = "Choice Not Read"
+ITEM_NOT_TAKEN_IN = "Item Not Taken In"
+CHECK_LINKED_ITEM = "Check the Linked Item"
+PICTURE_NOT_TAKEN_IN = "Picture Not Taken In"
+TEXT_KEPT = "Text Kept as Written"
+NAME_CHANGED = "Name Changed"
+CHANGED_AT_STORE = "Changed at the Store"
+HELD_BACK_KINDS = (CATEGORY_NOT_MAPPED, NOT_SINGLE, COULD_NOT)
+
+COUNTS = (
+	"looked_at",
+	"taken_in",
+	"already_taken_in",
+	"changed_at_store",
+	"already_in_pim",
+	"left_for_later",
+	"held_back",
+	"items_linked",
+	"items_made",
+	"items_not_taken_in",
+	"pictures_taken",
+	"pictures_not_taken",
+	"exceptions_listed",
+	"batches_made",
+)
+OUTCOMES = (
+	"taken_in",
+	"already_taken_in",
+	"changed_at_store",
+	"already_in_pim",
+	"left_for_later",
+	"held_back",
+)
+
+
+# Starting, stopping, going on
+# ----------------------------
+
+
+@frappe.whitelist(methods=["POST"])
+def start_take_in(store, with_pictures=1):
+	"""Start taking every product of a store's holding list in as imported. Returns the run's name."""
+	_check_manager()
+	if not frappe.db.exists("PIM External Instance", store):
+		frappe.throw(_("Store {0} does not exist.").format(store), frappe.DoesNotExistError)
+	if not frappe.db.exists(PRODUCT, {"external_instance": store}):
+		frappe.throw(
+			_(
+				"The holding list of this store is empty. Bring in the store's products first, on its Store Connection."
+			),
+			frappe.ValidationError,
+		)
+	if not _pim_takes_imports():
+		frappe.throw(
+			_(
+				"The PIM on this site cannot take products in as imported yet: it needs the PIM release that marks imported products. Ask whoever looks after the site to update it."
+			),
+			frappe.ValidationError,
+		)
+	with_pictures = cint(with_pictures)
+	if with_pictures and not frappe.db.exists(CONNECTION, store):
+		frappe.throw(
+			_(
+				"Pictures are read from the store, and this store has no Store Connection. Start it without pictures, or ask a System Manager to add the connection."
+			),
+			frappe.ValidationError,
+		)
+	_refuse_a_second_run(store)
+	run = frappe.get_doc(
+		{
+			"doctype": RUN,
+			"external_instance": store,
+			"status": "Waiting",
+			"with_pictures": with_pictures,
+			"batch_size": BATCH_SIZE,
+			"started_by": frappe.session.user,
+			"started_on": now_datetime(),
+			"shop_products": _shop_product_count(store),
+		}
+	)
+	run.flags.from_take_in = True
+	run.insert(ignore_permissions=True)
+	_enqueue(run.name)
+	return run.name
+
+
+@frappe.whitelist(methods=["POST"])
+def stop_take_in(run):
+	"""Ask a run to stop after the batch it is on. What it has taken in stays, and Go on takes it further."""
+	_check_manager()
+	status = frappe.db.get_value(RUN, run, "status")
+	if status not in ("Waiting", "Running"):
+		frappe.throw(
+			_("This run is {0}, so there is nothing to stop.").format(_(status or "?")),
+			frappe.ValidationError,
+		)
+	if not _job_is_there(run):
+		# Nothing is working on it any more (the site was restarted, say): it stops at once.
+		_update(run, status="Stopped", stop_requested=0, finished_on=now_datetime())
+		return "Stopped"
+	_update(run, stop_requested=1)
+	return "Stop asked for"
+
+
+@frappe.whitelist(methods=["POST"])
+def go_on(run):
+	"""Take a stopped or failed run further, from the product after the last one it looked at."""
+	_check_manager()
+	doc = frappe.db.get_value(RUN, run, ["status", "external_instance"], as_dict=True)
+	if not doc or doc.status not in ("Stopped", "Failed"):
+		frappe.throw(
+			_("Only a stopped or failed run can be taken further. This one is {0}.").format(
+				_((doc or {}).get("status") or "?")
+			),
+			frappe.ValidationError,
+		)
+	_refuse_a_second_run(doc.external_instance, but=run)
+	_update(run, status="Waiting", stop_requested=0, error=None, finished_on=None)
+	_enqueue(run)
+	return "Started"
+
+
+def _pim_takes_imports():
+	"""True when this site's PIM marks imported products and links their items (cetech_pim, lane 3)."""
+	try:
+		from cetech_pim.services import imported
+	except ImportError:
+		return False
+	return hasattr(imported, "take_in_item") and frappe.get_meta(MODEL).has_field("imported_state")
+
+
+def _enqueue(run):
+	frappe.enqueue(
+		"cetech_commerce_bridge.woocommerce.take_in_imported.run_take_in",
+		queue="long",
+		timeout=8 * 3600,
+		job_id=_job_id(run),
+		enqueue_after_commit=True,
+		run=run,
+	)
+
+
+def _job_id(run):
+	return f"bridge_take_in::{run}"
+
+
+def _job_is_there(run):
+	try:
+		from frappe.utils.background_jobs import is_job_enqueued
+
+		return bool(is_job_enqueued(_job_id(run)))
+	except Exception:
+		return True
+
+
+def _refuse_a_second_run(store, but=None):
+	for other in frappe.get_all(
+		RUN, filters={"external_instance": store, "status": ("in", ("Waiting", "Running"))}, pluck="name"
+	):
+		if other != but and _job_is_there(other):
+			frappe.throw(
+				_(
+					"A take-in of this store is already under way ({0}). Wait for it to finish, or stop it."
+				).format(other),
+				frappe.ValidationError,
+			)
+
+
+# The run
+# -------
+
+
+def run_take_in(run, client=None, commit=True, batch_size=None):
+	"""Take the holding list in, a batch at a time, from where the run stands. Returns its status."""
+	doc = frappe.db.get_value(
+		RUN,
+		run,
+		["external_instance", "with_pictures", "batch_size", "last_store_product", *COUNTS],
+		as_dict=True,
+	)
+	store = doc.external_instance
+	counts = {key: cint(doc.get(key)) for key in COUNTS}
+	size = cint(batch_size or doc.batch_size or BATCH_SIZE)
+	cursor = doc.last_store_product or ""
+	_update(run, status="Running", shop_products=_shop_product_count(store))
+	_save(commit)
+	context = frappe._dict(
+		store=store, run=run, counts=counts, client=None, with_pictures=cint(doc.with_pictures)
+	)
+	finished = False
+	try:
+		if context.with_pictures:
+			context.client = client or ReadOnlyClient(store)
+		while True:
+			# Read the stop flag, then end that transaction at once (as the import does): a
+			# transaction that has read the run may not write it after a Manager asked to stop.
+			stop = cint(frappe.db.get_value(RUN, run, "stop_requested"))
+			_save(commit)
+			if stop:
+				break
+			rows = _next_rows(store, cursor, size)
+			if not rows:
+				finished = True
+				break
+			context.lines = _map_lines(store)
+			context.batch = None
+			for row in rows:
+				_one_product(row, context)
+				cursor = row.name
+			if context.batch:
+				_finish_batch(context.batch)
+				counts["batches_made"] += 1
+			_save(commit)  # the batch first, then the run's numbers on their own
+			_update(run, last_store_product=cursor, **counts)
+			_save(commit)
+	except Exception as exc:
+		frappe.log_error(title=f"Take-in {run} stopped", reference_doctype=RUN, reference_name=run)
+		if not commit:
+			raise
+		frappe.db.rollback()
+		_update(run, status="Failed", error=f"{type(exc).__name__}: {exc}"[:500])
+		_save(commit)
+		return "Failed"
+	_update(
+		run,
+		status="Finished" if finished else "Stopped",
+		stop_requested=0,
+		finished_on=now_datetime(),
+		last_store_product=cursor,
+		**counts,
+	)
+	_save(commit)
+	return "Finished" if finished else "Stopped"
+
+
+def _next_rows(store, cursor, size):
+	return frappe.db.sql(
+		f"""select name, title, kind, store_id, sku, external_instance, intake_state, match_status,
+			matched_doctype, matched_record, matched_by, content_hash, taken_in_hash, permalink
+		from `tab{PRODUCT}`
+		where external_instance = %(store)s and kind != 'Variation' and gone_from_store = 0
+			and name > %(cursor)s
+		order by name asc
+		limit %(size)s""",
+		{"store": store, "cursor": cursor, "size": size},
+		as_dict=True,
+	)
+
+
+def _shop_product_count(store):
+	return frappe.db.count(
+		PRODUCT, {"external_instance": store, "kind": ("!=", "Variation"), "gone_from_store": 0}
+	)
+
+
+def _one_product(row, context):
+	"""Decide one main product, write what it needs, and count it once."""
+	context.counts["looked_at"] += 1
+	counted = dict(context.counts)
+	had_batch = bool(context.batch)
+	savepoint = f"bridge_take_in_{hashlib.sha1(row.name.encode()).hexdigest()[:12]}"
+	frappe.db.savepoint(savepoint)
+	try:
+		outcome = _decide(row, context)
+	except Exception as exc:
+		frappe.db.rollback(save_point=savepoint)
+		# Nothing of this product is left: not its counts, not its line in the batch, not the
+		# batch itself when it was made for this product.
+		context.counts.update(counted)
+		if not had_batch:
+			context.batch = None
+		elif context.batch:
+			context.batch.items = [i for i in context.batch.items if i.store_product != row.name]
+		if isinstance(exc, frappe.ValidationError | frappe.PermissionError | CannotTakeIn):
+			said = _plain(exc)
+		else:
+			said = f"{type(exc).__name__}: {_plain(exc)}"
+			frappe.log_error(
+				title=f"Take-in of {row.name}", reference_doctype=PRODUCT, reference_name=row.name
+			)
+		_held_back(
+			context,
+			row,
+			COULD_NOT,
+			row.title,
+			_("It could not be taken in: {0} Put it right, and the next run takes it in.").format(said),
+		)
+		outcome = "held_back"
+	context.counts[outcome] += 1
+	return outcome
+
+
+def _decide(row, context):
+	model = frappe.db.get_value(
+		MAPPING,
+		{
+			"external_instance": context.store,
+			"external_entity_type": "product",
+			"external_id": row.store_id,
+			"internal_doctype": MODEL,
+		},
+		"internal_name",
+	)
+	state = row.intake_state or WAITING
+	if model:
+		if state == TAKEN_IN_AS_IMPORTED:
+			return _compare_with_store(row, model, context)
+		return "already_in_pim"
+	if state == LEFT_FOR_LATER:
+		return "left_for_later"
+	if state != WAITING:
+		return "already_in_pim"
+	if row.kind in ("Grouped", "External"):
+		_held_back(
+			context,
+			row,
+			NOT_SINGLE,
+			row.kind,
+			_(
+				"At the store this is a {0} product, which sells other products or a product elsewhere, not one of its own, so it was not taken in. Decide whether it is a product in the PIM; if it is, a PIM Editor adds it."
+			).format(_(row.kind).lower()),
+		)
+		return "held_back"
+	record = json.loads(frappe.db.get_value(PRODUCT, row.name, "store_record") or "{}")
+	plan = _plan(row, record, context)
+	if not plan:
+		return "held_back"
+	_make(row, record, plan, context)
+	_close_held_back(row, context)
+	return "taken_in"
+
+
+# Planning one product
+# --------------------
+
+
+def _map_lines(store):
+	"""Every line of The Map for a store, by kind and store key, read once for a batch."""
+	lines = {"Category": {}, "Attribute": {}, "Brand": {}}
+	for line in frappe.get_all(
+		LINE,
+		filters={"external_instance": store},
+		fields=[
+			"name",
+			"kind",
+			"shop_key",
+			"shop_name",
+			"state",
+			"pim_family",
+			"pim_category",
+			"pim_attribute",
+			"brand",
+		],
+	):
+		lines.setdefault(line.kind, {})[line.shop_key] = line
+	return lines
+
+
+def _plan(row, record, context):
+	"""What the product becomes. None when it is held back, which `_held_back` has listed."""
+	lines = context.lines
+	notes = []
+	family = category = family_line = None
+	extra, kept = [], []
+	for entry in record.get("categories") or []:
+		line = lines["Category"].get(str(entry.get("id")))
+		mapped = line if line and line.state == "Mapped" else None
+		if mapped and mapped.pim_family and not family:
+			family, family_line = mapped.pim_family, mapped
+			category = mapped.pim_category
+		elif mapped and mapped.pim_category:
+			extra.append(mapped.pim_category)
+		else:
+			kept.append((entry, line))
+	if not family:
+		_held_back(
+			context,
+			row,
+			CATEGORY_NOT_MAPPED,
+			_category_names(record) or _("none"),
+			_category_reason(record, lines["Category"]),
+			map_line=next(
+				(line.name for entry, line in kept if line),
+				None,
+			),
+		)
+		return None
+	category = category or (extra.pop(0) if extra else None)
+	extra = [name for name in dict.fromkeys(extra) if name != category]
+	if kept:
+		notes.append(
+			(
+				CATEGORY_KEPT,
+				", ".join(_clean(entry.get("name")) for entry, _line in kept),
+				_(
+					"The store also puts it in these categories, which are not mapped in The Map, so the product is not in them in the PIM. Map them, and add the product to their PIM categories by hand."
+				),
+				next((line.name for _entry, line in kept if line), None),
+			)
+		)
+
+	brand = None
+	store_brands = record.get("brands") or []
+	for entry in store_brands:
+		line = lines["Brand"].get(str(entry.get("id")))
+		if line and line.state == "Mapped" and line.brand:
+			brand = line.brand
+			break
+	if store_brands and not brand:
+		line = lines["Brand"].get(str(store_brands[0].get("id")))
+		suggested = (
+			_(" The Map suggests the brand {0}; a person confirms it there.").format(line.brand)
+			if line and line.state == "Suggested" and line.brand
+			else ""
+		)
+		notes.append(
+			(
+				BRAND_NOT_MAPPED,
+				", ".join(_clean(entry.get("name")) for entry in store_brands),
+				_(
+					"The store's brand is not mapped to an ERPNext Brand in The Map, so the product has no brand in the PIM yet.{0} Then choose the brand on the product."
+				).format(suggested),
+				line.name if line else None,
+			)
+		)
+
+	whole_name = _clean(record.get("name") or row.title)
+	name = _clean(_core_name(whole_name))[:NAME_LENGTH] or whole_name[:NAME_LENGTH]
+	if not name:
+		_held_back(
+			context,
+			row,
+			COULD_NOT,
+			row.store_id,
+			_("It has no name at the store. Give it a name there, then run the take-in again."),
+		)
+		return None
+	if len(whole_name) > NAME_LENGTH:
+		notes.append(
+			(
+				TEXT_KEPT,
+				whole_name,
+				_(
+					"The store's name is longer than the PIM's title takes ({0} letters), so the title was cut. The whole name is here."
+				).format(NAME_LENGTH),
+				None,
+			)
+		)
+	if frappe.db.exists(MODEL, {"product_name": name, "product_family": family}):
+		named = f"{name[: NAME_LENGTH - 20]} ({row.store_id})"
+		notes.append(
+			(
+				NAME_CHANGED,
+				name,
+				_(
+					"Another product of the family is already called {0}, and a family has one product of a name, so this one was named {1}, with its number at the store. Give it a name of its own, or, if the two are one product, keep one."
+				).format(name, named),
+				family_line.name,
+			)
+		)
+		name = named
+	return frappe._dict(
+		name=name,
+		title=whole_name[:NAME_LENGTH],
+		family=family,
+		category=category,
+		extra_categories=extra,
+		brand=brand,
+		notes=notes,
+		sold=_plan_items(row, record, family, context),
+	)
+
+
+def _category_names(record):
+	return ", ".join(_clean(entry.get("name")) for entry in record.get("categories") or [])
+
+
+def _category_reason(record, lines):
+	if not record.get("categories"):
+		return _(
+			"The store puts it in no category, so the PIM cannot tell its family. Put it in a category at the store, or have a PIM Editor add it by hand."
+		)
+	said = []
+	for entry in record.get("categories") or []:
+		line = lines.get(str(entry.get("id")))
+		name = _clean(entry.get("name"))
+		if not line:
+			said.append(_("{0} is not in The Map yet (Update the map)").format(name))
+		elif line.state == "Suggested":
+			suggestion = (
+				frappe.db.get_value("PIM Product Family", line.pim_family, "family_name")
+				if line.pim_family
+				else None
+			)
+			said.append(
+				_("{0} is suggested as the family {1}, which a person has not confirmed yet").format(
+					name, suggestion
+				)
+				if suggestion
+				else _("{0} is suggested, with no family, and not confirmed yet").format(name)
+			)
+		elif line.state == "Leave Out":
+			said.append(_("{0} is left out of The Map").format(name))
+		elif line.state == "Mapped":
+			said.append(_("{0} is mapped, but to no PIM family").format(name))
+		else:
+			said.append(_("{0} is not mapped yet").format(name))
+	return _(
+		"Not taken in: a product needs a PIM family, and none of its categories is mapped to one. {0}. Confirm or map the line in The Map, and the next run takes it in."
+	).format("; ".join(said))
+
+
+def _plan_items(row, record, family, context):
+	"""One planned item for each item the store sells, with its values and the codes to try."""
+	from cetech_pim.services.variants import family_variant_dimensions
+
+	dimensions = family_variant_dimensions(family)
+	attributes = {
+		key: line.pim_attribute
+		for key, line in context.lines["Attribute"].items()
+		if line.state == "Mapped" and line.pim_attribute
+	}
+	variable = row.kind == "Variable"
+	if variable:
+		variations = frappe.get_all(
+			PRODUCT,
+			filters={"parent_product": row.name, "gone_from_store": 0},
+			fields=["name", "store_id", "store_record", "title"],
+		)
+		variations.sort(key=lambda v: cint(v.store_id) or 0)
+		items = [(v.name, v.store_id, json.loads(v.store_record or "{}")) for v in variations]
+	else:
+		items = [(None, row.store_id, record)]
+	planned, missing = [], {}
+	for line_name, store_id, item in items:
+		values, unread = {}, []
+		for dimension in dimensions:
+			text = _shop_value(item, attributes, dimension.attribute, single=not variable)
+			if text is None:
+				missing[dimension.attribute] = dimension.attribute_name
+				continue
+			try:
+				values[dimension.attribute] = read_value(dimension, text)
+			except CannotTakeIn as reason:
+				unread.append((f"{dimension.attribute_name}: {_clean(text)}", str(reason)))
+		written = _choices_as_written(item) if variable else ""
+		sku, _inherited = own_sku(item, record if variable else None)
+		planned.append(
+			frappe._dict(
+				store_product=line_name,
+				store_id=store_id,
+				typed=values,
+				label=(written or str(store_id))[:NAME_LENGTH] if variable and not values else None,
+				written=written,
+				codes=[code for code in (sku, store_id) if code],
+				unread=unread,
+				name=_clean(item.get("name")) or row.title,
+			)
+		)
+	return frappe._dict(entries=planned, missing=missing, dimensions=dimensions, variable=variable)
+
+
+def _choices_as_written(item):
+	return ", ".join(
+		f"{_clean(a.get('name'))}: {_clean(a.get('option'))}"
+		for a in item.get("attributes") or []
+		if a.get("option")
+	)
+
+
+# Making one product
+# ------------------
+
+
+def _make(row, record, plan, context):
+	from cetech_pim.services.imported import mark_imported
+
+	made = []
+	model = frappe.get_doc(
+		{
+			"doctype": MODEL,
+			"product_name": plan.name,
+			"product_family": plan.family,
+			"primary_category": plan.category,
+			"additional_categories": [{"category": name} for name in plan.extra_categories],
+			"brand": plan.brand,
+			"lifecycle_status": "Draft",
+		}
+	).insert()
+	made.append(f"{MODEL}: {model.name}")
+	mark_imported(model.name, context.store)
+	mapping = record_external_identity(context.store, MODEL, model.name, row.store_id, "product")
+	made.append(f"{MAPPING}: {mapping.name}")
+	batch = _batch(context)
+	notes = list(plan.notes)
+	_text(model.name, record, plan, made, notes)
+	if context.with_pictures:
+		_pictures(model.name, row, record, made, notes, context)
+	_items(row, model.name, plan, made, notes, context)
+	for kind, written, reason, map_line in notes:
+		_note(
+			context, row, kind, written, reason, pim_product=model.name, map_line=map_line, batch=batch.name
+		)
+	_remember(batch, row, model.name, mapping.name, made)
+	values = {
+		"match_status": MATCHED,
+		"matched_doctype": MODEL,
+		"matched_record": model.name,
+		"matched_by": _("Taken in as imported by {0} in intake batch {1}").format(
+			frappe.session.user, batch.name
+		),
+		"possible_matches": None,
+		"intake_state": TAKEN_IN_AS_IMPORTED,
+		"intake_batch": batch.name,
+		"taken_in_hash": row.content_hash,
+	}
+	frappe.db.set_value(PRODUCT, row.name, values)
+	# Every variation the store has now is taken in with its product, whether or not it got an item.
+	frappe.db.sql(
+		f"""update `tab{PRODUCT}` set intake_state = %(state)s, intake_batch = %(batch)s,
+		taken_in_hash = content_hash where parent_product = %(name)s and gone_from_store = 0""",
+		{"state": TAKEN_IN_AS_IMPORTED, "batch": batch.name, "name": row.name},
+	)
+
+
+def _text(model, record, plan, made, notes):
+	from cetech_pim.services.content import normalize_slug, plain_text
+	from cetech_pim.services.imported import add_store_text_as_evidence
+
+	locale = frappe.db.get_single_value("PIM Settings", "primary_locale")
+	if not locale:
+		return
+	short = plain_text(record.get("short_description"))
+	long = str(record.get("description") or "").strip()
+	slug = ""
+	written_slug = unquote(str(record.get("slug") or ""))
+	if written_slug:
+		try:
+			slug = normalize_slug(written_slug)
+		except frappe.ValidationError:
+			slug = ""
+		if slug and frappe.db.exists(CONTENT, {"slug_key": f"{locale}|{slug}"}):
+			slug = ""
+		if not slug:
+			notes.append(
+				(
+					TEXT_KEPT,
+					written_slug,
+					_(
+						"The store's address name for it could not be used in the PIM (it is not small letters and hyphens, or another product's text has it). Give the text an address name by hand."
+					),
+					None,
+				)
+			)
+	frappe.db.savepoint("bridge_take_in_text")
+	try:
+		content = frappe.get_doc(
+			{
+				"doctype": CONTENT,
+				"product_model": model,
+				"locale": locale,
+				"title": plan.title,
+				"short_description": short or None,
+				"long_description": long or None,
+				"slug": slug or None,
+			}
+		).insert()
+	except frappe.ValidationError as exc:
+		frappe.db.rollback(save_point="bridge_take_in_text")
+		notes.append(
+			(
+				TEXT_KEPT,
+				plan.title,
+				_(
+					"The store's text could not be put on the product ({0}). It is kept with the store product; add the text by hand."
+				).format(_plain(exc)),
+				None,
+			)
+		)
+		return
+	made.append(f"{CONTENT}: {content.name}")
+	store_text = "\n\n".join(part for part in (plan.title, short, plain_text(long)) if part)
+	try:
+		add_store_text_as_evidence(model, store_text, source=record.get("permalink"))
+	except Exception as exc:
+		notes.append(
+			(
+				TEXT_KEPT,
+				plan.title,
+				_("The store's text could not be kept as evidence for write-ups: {0}").format(_plain(exc)),
+				None,
+			)
+		)
+
+
+def _pictures(model, row, record, made, notes, context):
+	from cetech_pim.services.media import OTHER_PICTURE_ROLE, PRIMARY_IMAGE_ROLE, add_product_picture
+
+	addresses = []
+	for image in record.get("images") or []:
+		if image.get("src") and image["src"] not in addresses:
+			addresses.append(image["src"])
+	variation_pictures = frappe.db.sql(
+		f"select store_record from `tab{PRODUCT}` where parent_product = %s and gone_from_store = 0 order by name",
+		row.name,
+	)
+	for (text,) in variation_pictures:
+		image = (json.loads(text or "{}").get("image")) or {}
+		if image.get("src") and image["src"] not in addresses:
+			addresses.append(image["src"])
+	if len(addresses) > MOST_PICTURES:
+		notes.append(
+			(
+				PICTURE_NOT_TAKEN_IN,
+				"\n".join(addresses[MOST_PICTURES:])[:2000],
+				_(
+					"The store has more pictures of it than the take-in brings in ({0}); these were left at the store."
+				).format(MOST_PICTURES),
+				None,
+			)
+		)
+		addresses = addresses[:MOST_PICTURES]
+	main = False
+	for number, address in enumerate(addresses, start=1):
+		savepoint = f"bridge_picture_{hashlib.sha1(f'{model}|{number}'.encode()).hexdigest()[:12]}"
+		frappe.db.savepoint(savepoint)
+		before = len(made)
+		try:
+			picture = context.client.read_picture(address)
+			ending = PICTURE_TYPES.get(picture.kind)
+			if not ending:
+				raise StoreRefused(
+					200, f"It is a {picture.kind} file, which the PIM does not take as a picture."
+				)
+			file_name = _picture_file_name(picture.file_name, ending, model, number)
+			saved = frappe.get_doc(
+				{
+					"doctype": "File",
+					"file_name": file_name,
+					"attached_to_doctype": MODEL,
+					"attached_to_name": model,
+					"content": picture.content,
+					"is_private": 1,
+					"decode": False,
+				}
+			).insert(ignore_permissions=True)
+			made.append(f"File: {saved.name}")
+			placed = add_product_picture(
+				model, saved.name, OTHER_PICTURE_ROLE if main else PRIMARY_IMAGE_ROLE
+			)
+			made.append(f"PIM Media Asset: {placed['media_asset']}")
+			made.append(f"PIM Product Media: {placed['product_media']}")
+			main = True
+			context.counts["pictures_taken"] += 1
+		except (StoreUnreachable, StoreRefused, frappe.ValidationError) as exc:
+			frappe.db.rollback(save_point=savepoint)
+			del made[before:]
+			context.counts["pictures_not_taken"] += 1
+			notes.append(
+				(
+					PICTURE_NOT_TAKEN_IN,
+					address,
+					_(
+						"This picture could not be taken in from the store ({0}). Add it by hand if it is wanted."
+					).format(_plain(exc)),
+					None,
+				)
+			)
+
+
+def _picture_file_name(written, ending, model, number):
+	stem = re.sub(r"[^A-Za-z0-9._-]+", "-", written or "").strip("-.")
+	stem = re.sub(r"\.(jpe?g|png|webp|gif)$", "", stem, flags=re.IGNORECASE) or f"{model}-{number}"
+	return f"{stem[:100]}.{ending}"
+
+
+def _items(row, model, plan, made, notes, context):
+	items = plan.sold
+	for attribute, label in items.missing.items():
+		notes.append(
+			(
+				CHOICE_NOT_READ,
+				_choices_as_written_of(row) or _("none"),
+				_(
+					"The family needs {0} for each item, and no store attribute mapped to {0} in The Map gives it, so the items have no {0} yet. Map the store's attribute for it in The Map, or fill it in on each item."
+				).format(label),
+				_attribute_line(context, attribute),
+			)
+		)
+	if items.variable and not items.dimensions and items.entries:
+		notes.append(
+			(
+				CHOICE_NOT_READ,
+				_choices_as_written_of(row) or _("none"),
+				_(
+					"The family has no variant dimensions, so what tells the store's choices apart was kept as written, in each item's name. Add the dimensions to the family, or check each item."
+				),
+				None,
+			)
+		)
+	if items.variable and not items.entries:
+		notes.append(
+			(
+				CHOICE_NOT_READ,
+				row.title,
+				_(
+					"The store gives no choices for this product, so it has no items in the PIM yet. Add them by hand."
+				),
+				None,
+			)
+		)
+	for item in items.entries:
+		for written, reason in item.unread:
+			notes.append(
+				(
+					CHOICE_NOT_READ,
+					f"{item.name}: {written}",
+					_("{0} It was left empty on the item.").format(reason),
+					None,
+				)
+			)
+		result = _one_item(model, item, notes)
+		if not result:
+			context.counts["items_not_taken_in"] += 1
+			continue
+		context.counts["items_linked" if result["how"] == "linked" else "items_made"] += 1
+		made.append(f"{SKU}: {result['sku']}")
+		if result["how"] == "linked":
+			_check_item_name(result, item, notes)
+		if item.store_product:
+			kept = record_external_identity(context.store, SKU, result["sku"], item.store_id, "variation")
+			made.append(f"{MAPPING}: {kept.name}")
+			frappe.db.set_value(
+				PRODUCT,
+				item.store_product,
+				{
+					"match_status": MATCHED,
+					"matched_doctype": SKU,
+					"matched_record": result["sku"],
+					"matched_by": _("Taken in as imported with its product"),
+					"possible_matches": None,
+				},
+			)
+
+
+def _one_item(model, item, notes):
+	"""Add one item; on a refusal of its values, once more without them. None when it cannot be added."""
+	from cetech_pim.services.imported import ItemNotTakenIn, take_in_item
+
+	tries = [(item.typed, item.label)]
+	if item.typed:
+		tries.append(({}, (item.written or str(item.store_id))[:NAME_LENGTH]))
+	for number, (values, label) in enumerate(tries):
+		savepoint = (
+			f"bridge_item_{hashlib.sha1(f'{model}|{item.store_id}|{number}'.encode()).hexdigest()[:12]}"
+		)
+		frappe.db.savepoint(savepoint)
+		try:
+			result = take_in_item(model, item.codes, variant_values=values or None, variant_label=label)
+		except ItemNotTakenIn as exc:
+			frappe.db.rollback(save_point=savepoint)
+			notes.append((ITEM_NOT_TAKEN_IN, f"{item.name}: {', '.join(item.codes)}", _plain(exc), None))
+			return None
+		except frappe.ValidationError as exc:
+			frappe.db.rollback(save_point=savepoint)
+			if number + 1 < len(tries):
+				notes.append(
+					(
+						CHOICE_NOT_READ,
+						f"{item.name}: {item.written}",
+						_(
+							"Its values could not be kept on the item ({0}), so the item was added with the store's choices as its name. Check it."
+						).format(_plain(exc)),
+						None,
+					)
+				)
+				continue
+			notes.append(
+				(
+					ITEM_NOT_TAKEN_IN,
+					f"{item.name}: {', '.join(item.codes) or item.store_id}",
+					_plain(exc),
+					None,
+				)
+			)
+			return None
+		if result.get("item_disabled"):
+			notes.append(
+				(
+					CHECK_LINKED_ITEM,
+					f"{item.name}: {result['erp_item']}",
+					_(
+						"The item was linked to ERPNext Item {0}, which is disabled in ERPNext. Check whether it is still sold."
+					).format(result["erp_item"]),
+					None,
+				)
+			)
+		return result
+	return None
+
+
+def _check_item_name(result, item, notes):
+	"""A number can be shared by chance: say so when the linked Item's name and the store's have little in common."""
+	item_name = frappe.db.get_value("Item", result["erp_item"], "item_name") or ""
+	shop, erp = _tokens(item.name), _tokens(item_name)
+	if not shop or not erp:
+		return
+	if 2 * len(shop & erp) / (len(shop) + len(erp)) >= 0.3:
+		return
+	notes.append(
+		(
+			CHECK_LINKED_ITEM,
+			f"{item.name} / {item_name}",
+			_(
+				"The item was linked to ERPNext Item {0} because its code is the store's code ({1}), but the two names have little in common. Check that they are the same thing."
+			).format(result["erp_item"], result["code"]),
+			None,
+		)
+	)
+
+
+def _choices_as_written_of(row):
+	return frappe.db.get_value(PRODUCT, row.name, "attributes_text") or ""
+
+
+def _attribute_line(context, attribute):
+	return next(
+		(line.name for line in context.lines["Attribute"].values() if line.pim_attribute == attribute),
+		None,
+	)
+
+
+# Products taken in before
+# ------------------------
+
+
+def _compare_with_store(row, model, context):
+	"""A product taken in earlier: unchanged, or listed as changed. The PIM is never changed here."""
+	from cetech_pim.services.imported import is_not_yet_refined
+
+	changes, hashes = [], [row.content_hash or ""]
+	if (row.content_hash or "") != (row.taken_in_hash or ""):
+		changes.append(_("the product itself"))
+	for variation in frappe.get_all(
+		PRODUCT,
+		filters={"parent_product": row.name},
+		fields=["title", "store_id", "content_hash", "taken_in_hash", "gone_from_store"],
+		order_by="name asc",
+	):
+		hashes.append(f"{variation.store_id}:{variation.content_hash}:{variation.gone_from_store}")
+		if variation.gone_from_store:
+			if variation.taken_in_hash:
+				changes.append(_("the choice {0}, gone from the store").format(variation.title))
+		elif not variation.taken_in_hash:
+			changes.append(_("the choice {0}, new at the store").format(variation.title))
+		elif variation.content_hash != variation.taken_in_hash:
+			changes.append(_("the choice {0}").format(variation.title))
+	if not changes:
+		return "already_taken_in"
+	if is_not_yet_refined(model):
+		said = _(
+			"The store has changed it since it was taken in: {0}. Nobody has refined it in the PIM yet. The change was not copied: compare the two and change the PIM product by hand, or undo its intake batch and take it in again."
+		)
+	else:
+		said = _(
+			"The store has changed it since it was taken in: {0}. It has been refined in the PIM since, so the change was not copied: compare the two and change the PIM product by hand where the store is right."
+		)
+	_note(
+		context,
+		row,
+		CHANGED_AT_STORE,
+		"; ".join(changes),
+		said.format("; ".join(changes)),
+		pim_product=model,
+		key_extra="|".join(hashes),
+		supersede=True,
+	)
+	return "changed_at_store"
+
+
+# The list of exceptions
+# ----------------------
+
+
+def _note(
+	context,
+	row,
+	kind,
+	written,
+	reason,
+	held_back=0,
+	pim_product=None,
+	map_line=None,
+	batch=None,
+	key_extra="",
+	supersede=False,
+):
+	"""List one thing for a person, once. The same thing found again by a later run is not listed twice."""
+	written = str(written or "")[:2000]
+	key = hashlib.sha1(f"{row.name}|{kind}|{written}|{reason}|{key_extra}".encode()).hexdigest()
+	if frappe.db.exists(EXCEPTION, {"note_key": key, "state": "Open"}):
+		return None
+	if supersede:
+		_close(
+			{"store_product": row.name, "what_kind": kind, "state": "Open", "note_key": ("!=", key)},
+			_("Listed again, as the store has it now, by take-in run {0}.").format(context.run),
+		)
+	doc = frappe.get_doc(
+		{
+			"doctype": EXCEPTION,
+			"what_kind": kind,
+			"store_product": row.name,
+			"external_instance": context.store,
+			"state": "Open",
+			"held_back": cint(held_back),
+			"pim_product": pim_product,
+			"map_line": map_line,
+			"written_at_store": written,
+			"reason": str(reason or "")[:2000],
+			"take_in_run": context.run,
+			"intake_batch": batch,
+			"note_key": key,
+		}
+	)
+	doc.flags.from_take_in = True
+	doc.insert(ignore_permissions=True)
+	context.counts["exceptions_listed"] += 1
+	return doc.name
+
+
+def _held_back(context, row, kind, written, reason, map_line=None):
+	"""List why a product was not taken in. An older reason for it that no longer holds is closed."""
+	name = _note(context, row, kind, written, reason, held_back=1, map_line=map_line)
+	key = frappe.db.get_value(EXCEPTION, name, "note_key") if name else None
+	if name:
+		_close(
+			{
+				"store_product": row.name,
+				"held_back": 1,
+				"state": "Open",
+				"name": ("!=", name),
+				"note_key": ("!=", key),
+			},
+			_("The reason changed; see the newer exception from take-in run {0}.").format(context.run),
+		)
+
+
+def _close_held_back(row, context):
+	_close(
+		{"store_product": row.name, "held_back": 1, "state": "Open"},
+		_("Taken in by take-in run {0}.").format(context.run),
+	)
+
+
+def _close(filters, note):
+	for name in frappe.get_all(EXCEPTION, filters=filters, pluck="name"):
+		frappe.db.set_value(
+			EXCEPTION,
+			name,
+			{
+				"state": "Dealt With",
+				"dealt_with_by": frappe.session.user,
+				"dealt_with_on": now_datetime(),
+				"dealt_with_note": note,
+			},
+		)
+
+
+@frappe.whitelist(methods=["POST"])
+def mark_dealt_with(names, note=None):
+	"""A PIM Manager has dealt with these exceptions. Who, when and what are kept on each."""
+	_check_manager()
+	names = _names(names)
+	if not names:
+		frappe.throw(_("Choose at least one exception."), frappe.ValidationError)
+	done = 0
+	for name in names:
+		if frappe.db.get_value(EXCEPTION, name, "state") != "Open":
+			continue
+		frappe.db.set_value(
+			EXCEPTION,
+			name,
+			{
+				"state": "Dealt With",
+				"dealt_with_by": frappe.session.user,
+				"dealt_with_on": now_datetime(),
+				"dealt_with_note": (note or "").strip()[:1000] or None,
+			},
+		)
+		done += 1
+	return done
+
+
+# Batches and their undo
+# ----------------------
+
+
+def _batch(context):
+	if not context.batch:
+		batch = frappe.get_doc(
+			{
+				"doctype": BATCH,
+				"external_instance": context.store,
+				"action": ACTION,
+				"status": "Done",
+				"approved_by": frappe.session.user,
+				"approved_on": now_datetime(),
+				"item_count": 0,
+				"take_in_run": context.run,
+			}
+		)
+		batch.flags.from_intake = True
+		batch.insert(ignore_permissions=True)
+		context.batch = batch
+	return context.batch
+
+
+def _remember(batch, row, model, mapping, made):
+	batch.append(
+		"items",
+		{
+			"store_product": row.name,
+			"pim_record": model,
+			"mapping": mapping,
+			"before_match_status": row.match_status,
+			"before_matched_doctype": row.matched_doctype,
+			"before_matched_record": row.matched_record,
+			"before_matched_by": row.matched_by,
+			"before_intake_state": row.intake_state,
+			"created": "\n".join(made),
+		},
+	)
+
+
+def _finish_batch(batch):
+	batch.item_count = len(batch.items)
+	batch.flags.from_intake = True
+	batch.save(ignore_permissions=True)
+
+
+def undo_imported_batch(batch):
+	"""Remove what one batch of Take in as imported made, newest first, and put its store products back.
+
+	Refused, with nothing removed, once one of its products has been sent for review, or when
+	something it made is in use. An ERPNext Item the PIM linked to is never touched; one the PIM
+	made goes only when nothing in ERPNext uses it.
+	"""
+	from cetech_pim.services.imported import IMPORTED, remove_imported_item
+
+	_check_manager()
+	doc = frappe.get_doc(BATCH, batch)
+	if doc.action != ACTION or doc.status != "Done":
+		frappe.throw(_("This is not a Take In As Imported batch that can be undone."), frappe.ValidationError)
+	_check_not_decided_again(doc)
+	models = [item.pim_record for item in doc.items if item.pim_record]
+	refined = [
+		frappe.db.get_value(MODEL, name, "product_name") or name
+		for name in models
+		if frappe.db.exists(MODEL, name) and frappe.db.get_value(MODEL, name, "imported_state") != IMPORTED
+	]
+	if refined:
+		frappe.throw(
+			_(
+				"This batch cannot be undone: these of its products have been sent for review since, and undoing would lose that work: {0}. Nothing was removed."
+			).format(", ".join(refined[:10])),
+			frappe.ValidationError,
+		)
+	frappe.db.savepoint("bridge_undo_imported")
+	try:
+		for name in frappe.get_all(EXCEPTION, filters={"pim_product": ("in", models or [""])}, pluck="name"):
+			exception = frappe.get_doc(EXCEPTION, name)
+			exception.flags.from_take_in = True
+			exception.delete(ignore_permissions=True)
+		for item in doc.items:
+			frappe.db.set_value(
+				PRODUCT,
+				item.store_product,
+				{
+					"match_status": item.before_match_status or "Not Matched Yet",
+					"matched_doctype": item.before_matched_doctype or None,
+					"matched_record": item.before_matched_record or None,
+					"matched_by": item.before_matched_by or None,
+					"intake_state": item.before_intake_state or WAITING,
+					"intake_batch": None,
+					"taken_in_hash": None,
+				},
+			)
+			frappe.db.sql(
+				f"""update `tab{PRODUCT}` set intake_state = %s, intake_batch = null, taken_in_hash = null,
+				match_status = 'Not Matched Yet', matched_doctype = null, matched_record = null,
+				matched_by = null where parent_product = %s""",
+				(WAITING, item.store_product),
+			)
+			# The batch keeps what it made in words, not as links that would stop the removal.
+			frappe.db.set_value(item.doctype, item.name, {"pim_record": None, "mapping": None})
+			for line in reversed((item.created or "").split("\n")):
+				if not line.strip():
+					continue
+				doctype, name = line.split(": ", 1)
+				if not frappe.db.exists(doctype, name):
+					continue
+				if doctype == SKU:
+					remove_imported_item(name)
+				else:
+					frappe.delete_doc(doctype, name, ignore_permissions=True, force=doctype == MAPPING)
+	except (frappe.LinkExistsError, frappe.ValidationError, frappe.PermissionError) as exc:
+		frappe.db.rollback(save_point="bridge_undo_imported")
+		frappe.throw(
+			_(
+				"This batch cannot be undone: something it made is now in use ({0}). Nothing was removed."
+			).format(frappe.utils.escape_html(_plain(exc))[:300]),
+			frappe.ValidationError,
+		)
+	frappe.db.set_value(
+		BATCH, doc.name, {"status": "Undone", "undone_by": frappe.session.user, "undone_on": now_datetime()}
+	)
+	return "Undone"
+
+
+# Inside
+# ------
+
+
+def _plain(exc):
+	from cetech_pim.services.content import plain_text
+
+	return plain_text(str(exc))[:500]
+
+
+def _update(run, **values):
+	frappe.db.set_value(RUN, run, values)
+
+
+def _save(commit):
+	if commit:
+		frappe.db.commit()

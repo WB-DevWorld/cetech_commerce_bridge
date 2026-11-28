@@ -53,6 +53,7 @@
   "column_break_technical",
   "last_run",
   "changed_in_run",
+  "taken_in_hash",
   "store_record"
  ],
  "fields": [
@@ -238,7 +239,7 @@
    "fieldtype": "Select",
    "label": "Intake",
    "read_only": 1,
-   "options": "Waiting\nMatched by a Person\nLeft for Later\nTaken In as New",
+   "options": "Waiting\nMatched by a Person\nLeft for Later\nTaken In as New\nTaken In as Imported",
    "default": "Waiting",
    "in_standard_filter": 1,
    "description": "Waiting: nobody has decided. Matched by a Person: confirmed in an intake batch. Left for Later: set aside in an intake batch. Taken In as New: made in the PIM as a new product in an intake batch.",
@@ -387,6 +388,13 @@
    "description": "The reading in which this product was new or different from what was kept."
   },
   {
+   "fieldname": "taken_in_hash",
+   "fieldtype": "Data",
+   "label": "Fingerprint When Taken In",
+   "read_only": 1,
+   "description": "The content fingerprint the store product had when it was taken in as imported. A later run compares the two to see whether the store has changed it since."
+  },
+  {
    "fieldname": "store_record",
    "fieldtype": "Code",
    "label": "As the Store Has It",
@@ -398,7 +406,7 @@
  "in_create": 1,
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-19 03:00:00.000000",
+ "modified": "2026-11-28 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Product",

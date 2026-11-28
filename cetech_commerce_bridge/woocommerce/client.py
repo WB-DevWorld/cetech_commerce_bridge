@@ -3,9 +3,10 @@
 
 """The one place where the store app talks to a WooCommerce store.
 
-Reading goes through `ReadOnlyClient.get`. Creating and changing go through `StoreWriter`, and
-only for a store whose connection has a key made for Read and Write and has "Sending to This
-Store Is Allowed" ticked by a System Manager. Nothing here can delete anything at a store: the
+Reading goes through `ReadOnlyClient.get`, and a product's pictures through
+`ReadOnlyClient.read_picture`, from the store's own address and without the key. Creating and
+changing go through `StoreWriter`, and only for a store whose connection has a key made for Read
+and Write and has "Sending to This Store Is Allowed" ticked by a System Manager. Nothing here can delete anything at a store: the
 guard in `tests/test_bridge_app.py` fails if a way appears.
 
 The key is read from the store's `Bridge Store Connection`, from Frappe's encrypted password
@@ -13,6 +14,7 @@ store, at the moment of the request. It is never written to a log, an error or a
 """
 
 from dataclasses import dataclass
+from urllib.parse import unquote, urlsplit
 
 import frappe
 import requests
@@ -25,6 +27,8 @@ API_ROOT = "/wp-json/wc/v3/"
 TIMEOUT = (5, 60)  # seconds to connect, seconds to wait for an answer
 USER_AGENT = "CETECH-Store-App"
 READ_AND_WRITE = "Read and Write"
+# The largest picture of a product the store app reads from a store.
+MAX_PICTURE_BYTES = 15 * 1024 * 1024
 # The only ways the store app changes a store: create (POST) and change (PUT). Never delete.
 WRITE_METHODS = ("POST", "PUT")
 
@@ -56,6 +60,13 @@ class Answer:
 	pages: int | None
 
 
+@dataclass(frozen=True)
+class Picture:
+	content: bytes
+	kind: str
+	file_name: str
+
+
 class ReadOnlyClient:
 	def __init__(self, connection):
 		doc = frappe.db.get_value(CONNECTION, connection, ["name", "store_address"], as_dict=True)
@@ -72,17 +83,7 @@ class ReadOnlyClient:
 		"""Read one page from the store. Raises StoreUnreachable or StoreRefused."""
 		url = self._url(path)
 		auth = self._auth()
-		try:
-			response = requests.get(
-				url,
-				params=params or {},
-				auth=auth,
-				timeout=TIMEOUT,
-				headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
-				allow_redirects=False,
-			)
-		except requests.RequestException as exc:
-			raise StoreUnreachable(type(exc).__name__) from None
+		response = self._fetch(url, params or {}, auth, "application/json")
 		if response.status_code != 200:
 			raise StoreRefused(response.status_code, _store_says(response))
 		try:
@@ -94,6 +95,65 @@ class ReadOnlyClient:
 			total=_number(response.headers.get("X-WP-Total")),
 			pages=_number(response.headers.get("X-WP-TotalPages")),
 		)
+
+	def read_picture(self, address):
+		"""Read one picture of a product from the store's own address. Returns a Picture.
+
+		Only an https address on the store's own host is read, and no key is sent with it: a
+		product's pictures are public. Only a picture file of at most MAX_PICTURE_BYTES is kept.
+		Raises StoreUnreachable, or StoreRefused with the reason in words.
+		"""
+		url = self._picture_url(address)
+		response = self._fetch(url, None, None, "image/*", stream=True)
+		try:
+			if response.status_code != 200:
+				raise StoreRefused(response.status_code, f"HTTP {response.status_code}")
+			kind = (response.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+			if not kind.startswith("image/"):
+				raise StoreRefused(response.status_code, "The address does not give a picture.")
+			content = bytearray()
+			for chunk in response.iter_content(64 * 1024):
+				content.extend(chunk)
+				if len(content) > MAX_PICTURE_BYTES:
+					raise StoreRefused(
+						response.status_code, "The picture is larger than the store app takes."
+					)
+		except requests.RequestException as exc:
+			raise StoreUnreachable(type(exc).__name__) from None
+		finally:
+			response.close()
+		name = unquote(urlsplit(url).path.rsplit("/", 1)[-1]) or "picture"
+		return Picture(content=bytes(content), kind=kind, file_name=name)
+
+	def _picture_url(self, address):
+		address = str(address or "").strip()
+		parts = urlsplit(address)
+		store = urlsplit(self.base)
+		if (
+			parts.scheme.lower() != "https"
+			or not parts.hostname
+			or parts.hostname.lower() != (store.hostname or "").lower()
+			or parts.port not in (None, store.port)
+			or parts.username
+			or parts.password
+		):
+			raise StoreRefused(0, "The picture is not at the store's own address.")
+		return address
+
+	def _fetch(self, url, params, auth, accept, stream=False):
+		"""The one request that reads from a store."""
+		try:
+			return requests.get(
+				url,
+				params=params,
+				auth=auth,
+				timeout=TIMEOUT,
+				headers={"User-Agent": USER_AGENT, "Accept": accept},
+				allow_redirects=False,
+				stream=stream,
+			)
+		except requests.RequestException as exc:
+			raise StoreUnreachable(type(exc).__name__) from None
 
 	def _url(self, path):
 		path = str(path).lstrip("/")

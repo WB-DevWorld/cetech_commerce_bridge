@@ -16,6 +16,9 @@ frappe.listview_settings["Bridge Store Product"] = {
 		if (doc.intake_state === "Taken In as New") {
 			return [__("Taken In as New"), "green", "intake_state,=,Taken In as New"];
 		}
+		if (doc.intake_state === "Taken In as Imported") {
+			return [__("Taken In as Imported"), "green", "intake_state,=,Taken In as Imported"];
+		}
 		if (doc.intake_state === "Left for Later") {
 			return [__("Left for Later"), "gray", "intake_state,=,Left for Later"];
 		}

@@ -93,6 +93,8 @@ class TestTheOverviewAsShipped(SendListCase):
 				"Import Runs",
 				"The Map",
 				"Intake Batches",
+				"Take-In Runs",
+				"Intake Exceptions",
 				"Differences",
 				"Alerts",
 				"Store Profiles",

@@ -1,6 +1,6 @@
 # From the holding list towards the PIM
 
-After a store's products are brought in (`docs/IMPORTING_PRODUCTS.md`), three steps take them towards the PIM in bulk, with a person approving each batch. Nothing here creates a PIM product, an ERPNext Item, or anything at the store.
+After a store's products are brought in (`docs/IMPORTING_PRODUCTS.md`), these steps take them towards the PIM in bulk, with a person approving each batch or run. Parts 1 to 3 create nothing in the PIM; parts 4 and 5 make PIM products, and the PIM makes ERPNext Items where none has the code. Nothing here writes anything at the store.
 
 Code: `cetech_commerce_bridge/woocommerce/intake.py`. On the store's Store Connection, the **Bringing in** button group holds every step.
 
@@ -70,3 +70,53 @@ Tick store products and choose **Take in as new** (Actions menu, or Intake on a 
 **Only confirmed map lines are used**, never a suggestion alone. Every product of a batch is checked first. If one cannot be taken in (its category not mapped to a family, a value that cannot be read, a choice the PIM does not have, the switch off), **nothing is**, and each reason is listed in words.
 
 **Undo this batch** puts the store products back, then removes what the batch made, newest first: the store numbers, each item, its ERPNext Item, the product. It removes nothing by force. Once something it made is in use or approved, the undo is refused and nothing is removed. The batch keeps a written list of what it made (Made by This Batch).
+
+## 5. Taking the whole catalogue in as imported
+
+For moving the existing catalogue into the PIM as it is at the store, to be refined there (lane 3, 28 Nov 2026). Code: `woocommerce/take_in_imported.py`. Needs cetech_pim with the imported mark (`cetech_pim.services.imported`).
+
+On the store's Store Connection, a PIM Manager chooses **Bringing in > Take in as imported**, says whether the pictures come too, and presses Start. The **Take-In Run** page opens and shows the numbers as they grow.
+
+For each main product of the holding list that is still at the store:
+
+| It is | What happens | Counted as |
+| --- | --- | --- |
+| Already taken in by an earlier run, and unchanged at the store | Nothing | Already Taken In, Unchanged |
+| Already taken in, and changed at the store since (the product, or a choice changed, new or gone) | Nothing in the PIM; listed once as **Changed at the Store**, saying whether anybody has refined it yet | Changed at the Store Since, Listed |
+| Matched to a PIM product by a person, or taken in as new (parts 3 and 4) | Nothing | Already in the PIM Another Way |
+| Left for later by a person | Nothing | Left for Later by a Person |
+| Grouped or external at the store, or none of its categories mapped to a PIM family by a person, or it failed | Not taken in; listed with the reason | Held Back, Listed |
+| Anything else | Taken in | Taken In by This Run |
+
+The numbers add up to Products in the Holding List: **shop products = PIM products (taken in, or already there) + products held back**, and each held-back product has an open line in Intake Exceptions.
+
+What a product taken in becomes:
+- a **draft** PIM product, marked by the PIM **Imported, not yet refined**, with the store and the time; the mark becomes Refined after import when the product is first sent for review;
+- its name as the store has it, without the selling line after a dash; the store's whole name as the title of its text in the PIM's main language, with the short description (as plain words), the long description (as the store wrote it) and the store's address name for it;
+- the family and category of its first category mapped to a family, the PIM categories of its other mapped categories, its mapped brand;
+- its pictures, at most 12, read from the store's own picture addresses: the main picture first, then the others, then the variations' own;
+- one item for a simple product, one for each variation of a variable product, with the values of the family's variant dimensions read through the mapped attributes, as in part 4. Each item is **linked to the ERPNext Item whose code is exactly the store's SKU for it, or else its number at the store**; nothing is written to that Item. Only where no Item has either does the PIM make one (PIM Settings, ERPNext Items);
+- the store's numbers kept in the PIM: the product's for the PIM product, each variation's for its item.
+
+**Nothing is dropped unseen.** What cannot be read is kept as the store wrote it and listed in **Intake Exceptions**, one line each, with the reason and what to do:
+
+| What | Meaning |
+| --- | --- |
+| Category Not Mapped | Held back: none of its categories is mapped to a PIM family by a person. Says what The Map suggests; Map Line says which line decides it. Confirm the line, and the next run takes the product in |
+| Not a Single Product | Held back: a grouped or external product at the store |
+| Could Not Be Taken In | Held back: something refused it; nothing of it was kept in the PIM |
+| Brand Not Mapped | Taken in without a brand: the store's brand is not mapped to an ERPNext Brand |
+| Category Kept as Written | Taken in; other categories of it are not mapped |
+| Choice Not Read | Taken in; a value could not be read (no unit the attribute allows, a choice the PIM does not have, no mapped attribute, values two items share). The value is left empty, and where no value could be kept the item is named with the store's choices |
+| Item Not Taken In | The item was not added: its ERPNext Item is already another product's, or its code differs from an Item's only in capitals, or the PIM could not make the Item |
+| Check the Linked Item | The item was linked, but the ERPNext Item's name has little in common with the store's, or the Item is disabled |
+| Picture Not Taken In | A picture could not be read, is not at the store's own address, is not a picture file, or is one of more than 12 |
+| Text Kept as Written | The name was longer than a title takes, or the address name could not be used |
+| Name Changed | Another product of the family already had the name; this one carries its store number in brackets |
+| Changed at the Store | See the table above |
+
+A PIM Manager ticks the lines that have been put right and chooses **Actions > Dealt with**, with a note of what was done. A later run closes a held-back line itself when it takes the product in, and a Changed at the Store line when the store changes the product again (it lists it afresh).
+
+**Batches and undo.** The run works 50 products at a time, in the background. Each batch that took products in is an **Intake Batch** (What Was Done: Take In As Imported). **Undo this batch** removes what the batch made, newest first, and what was listed about those products, and puts the store products back as waiting: the items (an ERPNext Item the PIM made goes with its item, but not while it has a price, a stock record or variants; an Item that was already there is never touched), the pictures, the text, the store's numbers, the product. It is refused, with nothing removed, once one of the batch's products has been sent for review. Changes made by hand to a product that is still a draft are lost with it.
+
+**Stopping and going on.** **Stop after this batch** on the run's page ends the run after the batch it is on; **Go on** takes it further from the product after the last one it looked at. A run that failed (Error says why) is taken further the same way. A new run does the same: nothing is taken in twice.

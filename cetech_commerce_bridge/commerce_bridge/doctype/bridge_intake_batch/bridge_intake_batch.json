@@ -15,6 +15,7 @@
   "approved_on",
   "undone_by",
   "undone_on",
+  "take_in_run",
   "items_section",
   "items"
  ],
@@ -24,7 +25,7 @@
    "fieldtype": "Select",
    "label": "What Was Done",
    "read_only": 1,
-   "options": "Confirm Matches\nLeave For Later\nTake In As New",
+   "options": "Confirm Matches\nLeave For Later\nTake In As New\nTake In As Imported",
    "in_list_view": 1,
    "in_standard_filter": 1,
    "reqd": 1
@@ -88,6 +89,14 @@
    "read_only": 1
   },
   {
+   "fieldname": "take_in_run",
+   "fieldtype": "Link",
+   "label": "Take-In Run",
+   "read_only": 1,
+   "options": "Bridge Take-In Run",
+   "in_standard_filter": 1
+  },
+  {
    "fieldname": "items_section",
    "fieldtype": "Section Break",
    "label": "Products"
@@ -102,7 +111,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-19 05:00:00.000000",
+ "modified": "2026-11-28 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Intake Batch",

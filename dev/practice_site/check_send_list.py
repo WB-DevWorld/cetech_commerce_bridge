@@ -158,6 +158,9 @@ if frappe.db.exists("Workspace", "Store App Overview"):
 	bringing_in = ["Store Products", "Import Runs"] if importing else []
 	if frappe.db.exists("DocType", "Bridge Map Line"):
 		bringing_in += ["The Map", "Intake Batches"]
+	# From the lane 3 take-in (Take in as imported): its runs and what it could not read.
+	if frappe.db.exists("DocType", "Bridge Take-In Run"):
+		bringing_in += ["Take-In Runs", "Intake Exceptions"]
 	if frappe.db.exists("DocType", "Bridge Difference"):
 		bringing_in += ["Differences", "Alerts"]
 	orders = ["Store Orders"] if order_counts else []

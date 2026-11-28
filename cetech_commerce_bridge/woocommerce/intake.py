@@ -12,9 +12,9 @@
    leaves many for later, in one step. Confirming keeps the store's number for the PIM product
    in the PIM's own table, through the PIM's own route. A batch can be undone.
 
-Nothing here creates a PIM product, an ERPNext Item, or anything at the store. Taking a store
-product in as a new PIM product is not built: it waits for the owner's decision on Items (the
-PIM's decisions D1 and D14).
+Nothing here creates a PIM product, an ERPNext Item, or anything at the store. Taking store
+products in as new PIM products is in `take_in.py` (a person's batch) and `take_in_imported.py`
+(the whole holding list, as the store has it).
 """
 
 import difflib
@@ -455,6 +455,10 @@ def undo_batch(batch):
 	doc = frappe.get_doc(BATCH, batch)
 	if doc.status != "Done":
 		frappe.throw(_("This batch has already been undone."), frappe.ValidationError)
+	if doc.action == "Take In As Imported":
+		from cetech_commerce_bridge.woocommerce.take_in_imported import undo_imported_batch
+
+		return undo_imported_batch(batch)
 	if doc.action == "Take In As New":
 		from cetech_commerce_bridge.woocommerce.take_in import undo_take_in
 

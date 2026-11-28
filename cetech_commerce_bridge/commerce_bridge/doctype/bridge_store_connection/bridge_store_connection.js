@@ -24,6 +24,7 @@
 	const METHOD = "cetech_commerce_bridge.woocommerce.connection.test_connection";
 	const IMPORT = "cetech_commerce_bridge.woocommerce.catalogue_import.start_import";
 	const CHECK_AGAIN = "cetech_commerce_bridge.woocommerce.catalogue_import.check_again";
+	const TAKE_IN = "cetech_commerce_bridge.woocommerce.take_in_imported.start_take_in";
 
 	const TEXT = {
 		"Not Tested":
@@ -149,6 +150,47 @@
 						frappe.set_route("List", "Bridge Map Line", { external_instance: store });
 					},
 				});
+			},
+			translate("Bringing in")
+		);
+		frm.add_custom_button(
+			translate("Take in as imported"),
+			function () {
+				frappe.prompt(
+					[
+						{
+							fieldname: "intro",
+							fieldtype: "HTML",
+							options:
+								"<p>" +
+								translate(
+									"Every product of this store's holding list becomes a draft product in the PIM, with the store's name, text, pictures, brand and choices, marked Imported, not yet refined. Each item is linked to the ERPNext Item that already has its code at the store; where there is none, the PIM makes it. Only lines of The Map a person confirmed are used. What cannot be read is listed in Intake Exceptions. It runs in the background, a batch at a time, and each batch can be undone. Nothing is changed at the store."
+								) +
+								"</p>",
+						},
+						{
+							fieldname: "with_pictures",
+							fieldtype: "Check",
+							default: 1,
+							label: translate("Take the pictures in too"),
+							description: translate("Read from the store's own picture addresses. Without them the run is quicker and the products come in without pictures."),
+						},
+					],
+					function (values) {
+						frappe.call({
+							method: TAKE_IN,
+							args: { store: store, with_pictures: values.with_pictures ? 1 : 0 },
+							freeze: true,
+							callback(r) {
+								if (r.message) {
+									frappe.set_route("Form", "Bridge Take-In Run", r.message);
+								}
+							},
+						});
+					},
+					translate("Take in as imported"),
+					translate("Start")
+				);
 			},
 			translate("Bringing in")
 		);
@@ -305,6 +347,7 @@
 		METHOD: METHOD,
 		IMPORT: IMPORT,
 		CHECK_AGAIN: CHECK_AGAIN,
+		TAKE_IN: TAKE_IN,
 		TEXT: TEXT,
 		COLOUR: COLOUR,
 		KEY_FIELDS: KEY_FIELDS,

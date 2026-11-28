@@ -1,0 +1,299 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-11-28 00:00:00",
+ "description": "One run of Take in as imported: every product of a store's holding list made a draft PIM product, a batch at a time, with what could not be read listed.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "external_instance",
+  "status",
+  "stop_requested",
+  "with_pictures",
+  "column_break_run",
+  "started_by",
+  "started_on",
+  "finished_on",
+  "batch_size",
+  "last_store_product",
+  "counts_section",
+  "shop_products",
+  "looked_at",
+  "taken_in",
+  "already_taken_in",
+  "changed_at_store",
+  "column_break_counts",
+  "already_in_pim",
+  "left_for_later",
+  "held_back",
+  "items_section",
+  "items_linked",
+  "items_made",
+  "items_not_taken_in",
+  "column_break_items",
+  "pictures_taken",
+  "pictures_not_taken",
+  "exceptions_listed",
+  "batches_made",
+  "error_section",
+  "error"
+ ],
+ "fields": [
+  {
+   "fieldname": "external_instance",
+   "fieldtype": "Link",
+   "label": "Store",
+   "read_only": 1,
+   "options": "PIM External Instance",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "label": "Status",
+   "read_only": 1,
+   "options": "Waiting\nRunning\nFinished\nStopped\nFailed",
+   "default": "Waiting",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "description": "Waiting: it starts in a moment. Running: taking products in now, a batch at a time. Finished: every product of the holding list was looked at. Stopped: a PIM Manager stopped it; Go on takes it further from where it stopped. Failed: something went wrong; Error says what, and Go on tries again."
+  },
+  {
+   "fieldname": "stop_requested",
+   "fieldtype": "Check",
+   "label": "Stop Asked For",
+   "read_only": 1,
+   "default": "0"
+  },
+  {
+   "fieldname": "with_pictures",
+   "fieldtype": "Check",
+   "label": "Pictures Taken In",
+   "read_only": 1,
+   "default": "1",
+   "description": "Ticked: each product's pictures are read from the store's own address and put on the PIM product. Not ticked: the products come in without pictures."
+  },
+  {
+   "fieldname": "column_break_run",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "started_by",
+   "fieldtype": "Link",
+   "label": "Started By",
+   "read_only": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "started_on",
+   "fieldtype": "Datetime",
+   "label": "Started On",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "finished_on",
+   "fieldtype": "Datetime",
+   "label": "Finished On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "batch_size",
+   "fieldtype": "Int",
+   "label": "Products in a Batch",
+   "read_only": 1,
+   "default": "50"
+  },
+  {
+   "fieldname": "last_store_product",
+   "fieldtype": "Link",
+   "label": "Last Product Looked At",
+   "read_only": 1,
+   "options": "Bridge Store Product",
+   "description": "Where the run stands. Go on starts after it."
+  },
+  {
+   "fieldname": "counts_section",
+   "fieldtype": "Section Break",
+   "label": "Products",
+   "description": "Every main product of the holding list that is still at the store is counted once, in one of these. A second run counts the products that came in earlier as Already Taken In."
+  },
+  {
+   "fieldname": "shop_products",
+   "fieldtype": "Int",
+   "label": "Products in the Holding List",
+   "read_only": 1,
+   "default": "0",
+   "in_list_view": 1,
+   "description": "Main products of the store, without their variations, and without those gone from the store."
+  },
+  {
+   "fieldname": "looked_at",
+   "fieldtype": "Int",
+   "label": "Looked At",
+   "read_only": 1,
+   "default": "0"
+  },
+  {
+   "fieldname": "taken_in",
+   "fieldtype": "Int",
+   "label": "Taken In by This Run",
+   "read_only": 1,
+   "default": "0",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "already_taken_in",
+   "fieldtype": "Int",
+   "label": "Already Taken In, Unchanged",
+   "read_only": 1,
+   "default": "0"
+  },
+  {
+   "fieldname": "changed_at_store",
+   "fieldtype": "Int",
+   "label": "Changed at the Store Since, Listed",
+   "read_only": 1,
+   "default": "0",
+   "description": "Taken in earlier, and changed at the store since. Nothing in the PIM was changed: each is listed in Intake Exceptions."
+  },
+  {
+   "fieldname": "column_break_counts",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "already_in_pim",
+   "fieldtype": "Int",
+   "label": "Already in the PIM Another Way",
+   "read_only": 1,
+   "default": "0",
+   "description": "Matched to a PIM product by a person, or taken in as new, before this run."
+  },
+  {
+   "fieldname": "left_for_later",
+   "fieldtype": "Int",
+   "label": "Left for Later by a Person",
+   "read_only": 1,
+   "default": "0"
+  },
+  {
+   "fieldname": "held_back",
+   "fieldtype": "Int",
+   "label": "Held Back, Listed",
+   "read_only": 1,
+   "default": "0",
+   "in_list_view": 1,
+   "description": "Not taken in. Each is listed in Intake Exceptions with the reason, such as a category that is not mapped yet."
+  },
+  {
+   "fieldname": "items_section",
+   "fieldtype": "Section Break",
+   "label": "Items and pictures"
+  },
+  {
+   "fieldname": "items_linked",
+   "fieldtype": "Int",
+   "label": "Items Linked to an ERPNext Item",
+   "read_only": 1,
+   "default": "0",
+   "description": "The ERPNext Item with the store's code for the item already existed. Nothing was written to it."
+  },
+  {
+   "fieldname": "items_made",
+   "fieldtype": "Int",
+   "label": "Items Whose ERPNext Item the PIM Made",
+   "read_only": 1,
+   "default": "0"
+  },
+  {
+   "fieldname": "items_not_taken_in",
+   "fieldtype": "Int",
+   "label": "Items Not Taken In, Listed",
+   "read_only": 1,
+   "default": "0"
+  },
+  {
+   "fieldname": "column_break_items",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "pictures_taken",
+   "fieldtype": "Int",
+   "label": "Pictures Taken In",
+   "read_only": 1,
+   "default": "0"
+  },
+  {
+   "fieldname": "pictures_not_taken",
+   "fieldtype": "Int",
+   "label": "Pictures Not Taken In, Listed",
+   "read_only": 1,
+   "default": "0"
+  },
+  {
+   "fieldname": "exceptions_listed",
+   "fieldtype": "Int",
+   "label": "Exceptions Listed by This Run",
+   "read_only": 1,
+   "default": "0"
+  },
+  {
+   "fieldname": "batches_made",
+   "fieldtype": "Int",
+   "label": "Intake Batches",
+   "read_only": 1,
+   "default": "0"
+  },
+  {
+   "fieldname": "error_section",
+   "fieldtype": "Section Break",
+   "label": "Error",
+   "collapsible": 1,
+   "depends_on": "eval:doc.error"
+  },
+  {
+   "fieldname": "error",
+   "fieldtype": "Small Text",
+   "label": "Error",
+   "read_only": 1
+  }
+ ],
+ "in_create": 1,
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-11-28 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Commerce Bridge",
+ "name": "Bridge Take-In Run",
+ "owner": "Administrator",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 0,
+ "autoname": "hash",
+ "naming_rule": "Random",
+ "search_fields": "external_instance,status",
+ "title_field": "external_instance",
+ "permissions": [
+  {
+   "email": 0,
+   "export": 1,
+   "permlevel": 0,
+   "print": 0,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager"
+  },
+  {
+   "email": 0,
+   "export": 1,
+   "permlevel": 0,
+   "print": 0,
+   "read": 1,
+   "report": 1,
+   "role": "PIM Manager"
+  }
+ ]
+}
