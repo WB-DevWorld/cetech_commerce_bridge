@@ -1,0 +1,511 @@
+# Copyright (c) 2026, CETECH Ghana
+# License: MIT. See license.txt
+
+"""The CETECH Delivery Engine's record on a web order: kept, carried to the draft Sales Order, and
+the draft Delivery Note made from the submitted Sales Order.
+
+No store is reached and no real order is read. The orders are made up in the shapes the plugin's
+code writes (1.0.0-m2.6 and 1.0.0-m3.0-dev.2, read on the staging shop on 28 Nov 2026;
+docs/DELIVERY_ENGINE_FIELDS.md), as WooCommerce's REST answer carries them.
+"""
+
+import json
+
+import frappe
+from cetech_pim.tests.factories import (
+	make_attribute,
+	make_family,
+	make_group,
+	make_item,
+	make_mapping,
+	make_model,
+	make_sku,
+	make_user,
+)
+
+from cetech_commerce_bridge.keeping import clear_store
+from cetech_commerce_bridge.tests import erp
+from cetech_commerce_bridge.tests.test_orders import CONNECTION, OrdersCase, order
+from cetech_commerce_bridge.woocommerce import delivery
+from cetech_commerce_bridge.woocommerce.orders import MADE, ORDER, make_sales_order
+
+GROUP = "v2:3:standard:accra"
+
+
+def package(version="2", groups=None, **extra):
+	"""The order's delivery record, as the plugin keeps it in `_cetech_de_delivery_quote_snapshot`."""
+	return {
+		"snapshot_version": version,
+		"shipping_method_id": "delivery_engine_selected_offer",
+		"shipping_method_label": "Standard Delivery",
+		"package_total_delivery_amount": "25.0000",
+		"currency_code": erp.currency(),
+		"destination_zone_id": 3,
+		"quote_status": "success",
+		"snapshotted_at": "2026-11-20T08:00:00+00:00",
+		"groups": groups
+		if groups is not None
+		else [
+			{
+				"group_id": GROUP,
+				"shipping_method_id": "delivery_engine_selected_offer",
+				"shipping_method_label": "Standard Delivery",
+				"package_total_delivery_amount": "25.0000",
+				"fulfilment_choice": "delivery",
+				"is_pickup": False,
+				"display_index": 1,
+			}
+		],
+		**extra,
+	}
+
+
+def line_record(choice="delivery", **extra):
+	"""One line's delivery record, as the plugin keeps it in `_cetech_de_delivery_snapshot` (version 2)."""
+	record = {
+		"contract_version": "1",
+		"snapshot_version": "2",
+		"product_id": 901,
+		"variation_id": None,
+		"fulfilment_availability": "in_store",
+		"fulfilment_choice": choice,
+		"delivery_offer_id": 7 if choice == "delivery" else None,
+		"delivery_offer_public_label": "Standard Delivery" if choice == "delivery" else "Shop pickup",
+		"delivery_offer_public_description": "To your door",
+		"estimate_text": "1 to 2 working days",
+		"rule_id": 4,
+		"destination_zone_id": 3,
+		"quantity": 2,
+		"currency_code": erp.currency(),
+		"quoted_amount": "25.0000" if choice == "delivery" else None,
+		"quote_status": "quoted" if choice == "delivery" else "selection_only",
+		"rate_card_id": 11,
+		"rate_card_code": "ACC-STD",
+		"snapshotted_at": "2026-11-20T08:00:00+00:00",
+		"delivery_group_id": GROUP,
+		"customer_context_version": 1,
+		"matching_location": {
+			"country": "GH",
+			"state": "Greater Accra",
+			"city": "Accra",
+			"postcode": "",
+			"country_identity": "geo:GH",
+			"state_identity": "geo:GH-AA",
+			"city_identity": "geo:accra",
+			"postcode_identity": None,
+			"canonical_location_key": "gh/aa/accra",
+		},
+		"delivery_address": {
+			"country": "GH",
+			"state": "Greater Accra",
+			"city": "Accra",
+			"postcode": "",
+			"address_1": "1 Made-up Street",
+			"address_2": "",
+			"recipient": {"first_name": "Kofi", "last_name": "Boateng", "company": "", "phone": "0244000000"},
+		},
+		"matching_identity": "m1",
+		"delivery_location_identity": "d1",
+		"pickup_location_id": None,
+	}
+	if choice == "store_pickup":
+		record.update(
+			pickup_location_label="Ring Road Shop",
+			pickup_address="Ring Road Central, Accra",
+			pickup_instructions="Bring the order number",
+			pickup_location_id=2,
+		)
+	record.update(extra)
+	return record
+
+
+def engine_order(number, payment_method="paystack", lines=None, meta=None, **extra):
+	"""A store order placed through the Delivery Engine, as WooCommerce's REST answer gives it."""
+	snapshot = package()
+	record = order(
+		number,
+		total="275.00",
+		shipping_total="25.00",
+		payment_method=payment_method,
+		shipping_lines=[
+			{
+				"id": 77,
+				"method_title": "Standard Delivery",
+				"method_id": "delivery_engine_selected_offer",
+				"instance_id": "4",
+				"total": "25.00",
+				"total_tax": "0.00",
+				"meta_data": [{"id": 1, "key": "cetech_de_group_id", "value": GROUP}],
+			}
+		],
+		meta_data=meta
+		if meta is not None
+		else [
+			{"id": 10, "key": "_cetech_de_delivery_quote_snapshot", "value": json.dumps(snapshot)},
+			{"id": 11, "key": "_cetech_de_order_delivery_snapshot_version", "value": "2"},
+			{"id": 12, "key": "_cetech_de_shipment_creation_state", "value": "succeeded"},
+			{
+				"id": 13,
+				"key": "_cetech_de_shipment_creation_attempted_at",
+				"value": "2026-11-20T08:02:00+00:00",
+			},
+		],
+		**extra,
+	)
+	for line in record["line_items"]:
+		line["meta_data"] = [
+			{"id": 20, "key": "_reduced_stock", "value": "2"},
+			{"id": 21, "key": "_cetech_de_delivery_snapshot", "value": json.dumps(lines or line_record())},
+			{"id": 22, "key": "_cetech_de_delivery_snapshot_version", "value": "2"},
+		]
+	return record
+
+
+class DeliveryCase(OrdersCase):
+	def setUp(self):
+		super().setUp()
+		self.delivery_account = erp.account("Bridge Delivery Charges", "Chargeable")
+		frappe.db.set_value(CONNECTION, self.connection, "delivery_account", self.delivery_account)
+
+	def keep_details(self, on=1):
+		frappe.db.set_value(CONNECTION, self.connection, "keep_delivery_details", on)
+
+	def kept(self, number):
+		return frappe.get_doc(ORDER, f"{self.store}-o-{number}")
+
+
+class TestTheRecordRead(DeliveryCase):
+	"""What is taken from one order, without the database."""
+
+	def test_a_delivery_is_read_from_the_order_and_its_lines(self):
+		found = delivery.details(engine_order(1, payment_method="cod"))
+		self.assertEqual(found["de_record"], "Read, version 2")
+		self.assertEqual(found["de_fulfilment"], "Delivery")
+		self.assertEqual(found["de_delivery_option"], "Standard Delivery")
+		self.assertEqual(found["de_estimate"], "1 to 2 working days")
+		self.assertEqual(found["de_area"], "Accra, Greater Accra")
+		self.assertEqual(found["de_zone"], "3")
+		self.assertEqual(found["de_charge"], 25)
+		self.assertEqual(found["de_cash_on_delivery"], 1)
+		self.assertEqual(found["de_shipment"], "Made")
+		self.assertIsNone(found["de_pickup_location"])
+
+	def test_the_recipients_name_phone_and_street_are_copied_nowhere(self):
+		found = delivery.details(engine_order(2))
+		text = json.dumps(found)
+		for personal in ("Kofi", "Boateng", "0244000000", "Made-up Street"):
+			self.assertNotIn(personal, text)
+		# The plugin's private price card is not shown either.
+		self.assertNotIn("ACC-STD", text)
+
+	def test_a_pickup_names_the_shop_and_says_pickup(self):
+		pickup = engine_order(
+			3,
+			lines=line_record("store_pickup"),
+			meta=[
+				{
+					"key": "_cetech_de_delivery_quote_snapshot",
+					"value": json.dumps(
+						package(
+							groups=[
+								{
+									"group_id": "v2:pickup:2",
+									"shipping_method_label": "Shop pickup",
+									"package_total_delivery_amount": "0.0000",
+									"fulfilment_choice": "store_pickup",
+									"is_pickup": True,
+									"display_index": 1,
+								}
+							],
+							package_total_delivery_amount="0.0000",
+						)
+					),
+				}
+			],
+		)
+		found = delivery.details(pickup)
+		self.assertEqual(found["de_fulfilment"], "Pickup")
+		self.assertEqual(found["de_pickup_location"], "Ring Road Shop (Ring Road Central, Accra)")
+		self.assertEqual(found["de_delivery_option"], "Shop pickup")
+		self.assertEqual(found["de_charge"], 0)
+
+	def test_an_order_without_the_engine_says_so_and_still_knows_cash_on_delivery(self):
+		plain = order(4, payment_method="cod")
+		found = delivery.details(plain)
+		self.assertEqual(found["de_record"], "None for this order")
+		self.assertEqual(found["de_cash_on_delivery"], 1)
+		for field in (
+			"de_fulfilment",
+			"de_delivery_option",
+			"de_area",
+			"de_zone",
+			"de_charge",
+			"de_shipment",
+		):
+			self.assertIsNone(found[field], field)
+
+	def test_the_shipment_the_engine_could_not_make_or_waits_to_be_made_by_hand(self):
+		failed = engine_order(
+			5,
+			meta=[
+				{"key": "_cetech_de_delivery_quote_snapshot", "value": json.dumps(package())},
+				{"key": "_cetech_de_shipment_creation_state", "value": "failed"},
+				{"key": "_cetech_de_shipment_creation_error_code", "value": "shipping_amount_mismatch"},
+			],
+		)
+		self.assertEqual(
+			delivery.details(failed)["de_shipment"],
+			"Could not be made (shipping_amount_mismatch). Look at the order in the Delivery Engine.",
+		)
+		waiting = engine_order(
+			6,
+			payment_method="cod",
+			meta=[
+				{"key": "_cetech_de_delivery_quote_snapshot", "value": json.dumps(package())},
+				{"key": "_cetech_de_cod_awaiting_shipment", "value": "awaiting"},
+			],
+		)
+		self.assertEqual(
+			delivery.details(waiting)["de_shipment"],
+			"To be made by hand in the Delivery Engine: cash on delivery, not paid yet.",
+		)
+
+	def test_the_later_shape_with_its_price_quote_reads_the_same(self):
+		"""1.0.0-m3.0-dev.2 (staging from 28 Nov 15:31 UTC) adds a price quote inside the same record."""
+		quote = {"format": 2, "quote_id": "q-1", "money_receipt": {"format": 1, "groups": []}}
+		later = engine_order(
+			7,
+			lines=line_record(
+				snapshot_version="3", rate_card_id=None, rate_card_code=None, delivery_quote=quote
+			),
+			meta=[
+				{
+					"key": "_cetech_de_delivery_quote_snapshot",
+					"value": json.dumps(package(version="3", delivery_quote=quote)),
+				},
+				{"key": "_cetech_de_order_delivery_snapshot_version", "value": "3"},
+				{"key": "_cetech_de_delivery_quote_format", "value": "2"},
+			],
+		)
+		found = delivery.details(later)
+		self.assertEqual(found["de_record"], "Read, version 3")
+		self.assertEqual(
+			(found["de_fulfilment"], found["de_delivery_option"], found["de_zone"], found["de_charge"]),
+			("Delivery", "Standard Delivery", "3", 25),
+		)
+
+	def test_a_record_that_cannot_be_read_is_left_out_not_guessed(self):
+		broken = engine_order(
+			8, meta=[{"key": "_cetech_de_delivery_quote_snapshot", "value": "{not json"}], lines={}
+		)
+		for line in broken["line_items"]:
+			line["meta_data"] = [{"key": "_cetech_de_delivery_snapshot", "value": "[1, 2]"}]
+		found = delivery.details(broken)
+		# The delivery line is the plugin's, so it is an order of the Delivery Engine, read as far as it goes.
+		self.assertEqual(found["de_record"], "Read")
+		self.assertEqual(found["de_fulfilment"], "Delivery")
+		self.assertEqual(found["de_delivery_option"], "Standard Delivery")
+		self.assertIsNone(found["de_zone"])
+
+
+class TestKeptOnTheStoreOrder(DeliveryCase):
+	def test_nothing_is_kept_until_the_connection_asks_for_it(self):
+		self.read(engine_order(1101, payment_method="cod"))
+		kept = self.kept(1101)
+		for field in delivery.FIELDS:
+			self.assertFalse(kept.get(field), field)
+		# The whole record is kept as before.
+		self.assertIn("_cetech_de_delivery_quote_snapshot", kept.store_record)
+
+	def test_with_the_tick_the_order_keeps_the_engines_details(self):
+		self.keep_details()
+		self.read(engine_order(1102, payment_method="cod"))
+		kept = self.kept(1102)
+		self.assertEqual(
+			(kept.de_record, kept.de_fulfilment, kept.de_delivery_option, kept.de_area, kept.de_zone),
+			("Read, version 2", "Delivery", "Standard Delivery", "Accra, Greater Accra", "3"),
+		)
+		self.assertEqual((kept.de_charge, kept.de_cash_on_delivery, kept.de_shipment), (25, 1, "Made"))
+
+	def test_the_area_is_cleared_with_the_customers_details(self):
+		self.keep_details()
+		frappe.db.set_value(CONNECTION, self.connection, "clear_details_after_days", 30)
+		self.read(engine_order(1103))
+		make_sales_order(f"{self.store}-o-1103")
+		name = f"{self.store}-o-1103"
+		frappe.db.set_value(
+			ORDER,
+			name,
+			{"modified": "2026-01-01 00:00:00", "last_read_on": "2026-01-01 00:00:00"},
+			update_modified=False,
+		)
+		clear_store(self.store, now="2026-11-28 12:00:00", commit=False)
+		kept = self.kept(1103)
+		self.assertIsNone(kept.de_area)
+		self.assertIsNone(kept.store_record)
+		# What is not about the customer stays.
+		self.assertEqual((kept.de_delivery_option, kept.de_zone), ("Standard Delivery", "3"))
+
+
+class TestTheDraftSalesOrder(DeliveryCase):
+	def comments(self, sales_order):
+		return frappe.get_all(
+			"Comment",
+			filters={
+				"reference_doctype": "Sales Order",
+				"reference_name": sales_order,
+				"comment_type": "Comment",
+			},
+			pluck="content",
+			order_by="creation asc",
+		)
+
+	def test_the_draft_says_the_engines_details_in_a_comment_and_its_totals_are_the_stores(self):
+		self.keep_details()
+		self.read(engine_order(1201, payment_method="cod"))
+		self.assertEqual(make_sales_order(f"{self.store}-o-1201"), MADE)
+		sales_order = frappe.get_doc("Sales Order", self.kept(1201).sales_order)
+		self.assertEqual(sales_order.grand_total, 275)
+		comments = self.comments(sales_order.name)
+		self.assertEqual(comments[0], "From the store: delivery method Standard Delivery.")
+		currency = erp.currency()
+		self.assertEqual(
+			comments[1],
+			"From the Delivery Engine: Delivery, Standard Delivery; to Accra, Greater Accra; zone 3 in the "
+			f"Delivery Engine; delivery charge quoted 25.00 {currency}; estimate 1 to 2 working days; cash on "
+			f"delivery: collect 275.00 {currency}.",
+		)
+		# No new ERPNext field: the Sales Order's own fields only.
+		self.assertFalse(
+			[field for field in frappe.get_meta("Sales Order").fields if field.fieldname.startswith("de_")]
+		)
+
+	def test_an_order_the_engine_did_not_handle_says_only_how_it_is_paid(self):
+		self.keep_details()
+		self.read(order(1204, payment_method="cod"))
+		make_sales_order(f"{self.store}-o-1204")
+		comments = self.comments(self.kept(1204).sales_order)
+		self.assertEqual(comments, [f"From the store: cash on delivery: collect 250.00 {erp.currency()}."])
+
+	def test_without_the_tick_the_draft_is_as_before(self):
+		self.read(engine_order(1202))
+		make_sales_order(f"{self.store}-o-1202")
+		comments = self.comments(self.kept(1202).sales_order)
+		self.assertEqual(comments, ["From the store: delivery method Standard Delivery."])
+
+	def test_an_order_read_before_the_tick_takes_them_from_the_record_it_keeps(self):
+		self.read(engine_order(1203))
+		self.keep_details()
+		make_sales_order(f"{self.store}-o-1203")
+		kept = self.kept(1203)
+		self.assertEqual(kept.de_delivery_option, "Standard Delivery")
+		self.assertIn(
+			"From the Delivery Engine: Delivery, Standard Delivery", self.comments(kept.sales_order)[1]
+		)
+
+
+class TestTheDraftDeliveryNote(DeliveryCase):
+	def setUp(self):
+		super().setUp()
+		# An item that keeps no stock, so that the tests need no stock movement of their own.
+		self.rope = make_item("DEL-ROPE", item_name="Delivery Rope", is_stock_item=0).name
+		group = make_group("delivery_group", "Delivery")
+		length = make_attribute("delivery_length", "Length", group.name, "Text")
+		family = make_family("delivery_ropes", "Delivery Ropes", [{"attribute": length.name}]).name
+		model = make_model("delivery_rope", "Delivery Rope", family, no_manufacturer_model=1).name
+		make_sku(model, self.rope)
+		make_mapping(self.store, "PIM Product Model", model, "900", entity_type="product")
+		self.keep_details()
+
+	def rope_order(self, number, **extra):
+		record = engine_order(number, **extra)
+		for line in record["line_items"]:
+			line.update(product_id=900, variation_id=0, sku="DEL-ROPE")
+		return record
+
+	def submitted(self, number):
+		self.read(self.rope_order(number, payment_method="cod", customer_note="Call before you come"))
+		self.assertEqual(make_sales_order(f"{self.store}-o-{number}"), MADE)
+		sales_order = frappe.get_doc("Sales Order", self.kept(number).sales_order)
+		sales_order.submit()
+		return sales_order
+
+	def test_a_submitted_sales_order_gets_a_draft_delivery_note_with_the_details(self):
+		sales_order = self.submitted(1301)
+		made = delivery.make_delivery_note(f"{self.store}-o-1301")
+		self.assertTrue(made["made"])
+		note = frappe.get_doc("Delivery Note", made["name"])
+		self.assertEqual(note.docstatus, 0)
+		self.assertEqual(note.customer, sales_order.customer)
+		self.assertEqual(note.shipping_address_name, sales_order.shipping_address_name)
+		self.assertEqual(
+			[(row.item_code, row.qty, row.against_sales_order) for row in note.items],
+			[(self.rope, 2, sales_order.name)],
+		)
+		self.assertEqual(note.grand_total, sales_order.grand_total)
+		self.assertIn("Store order 1301.", note.instructions)
+		self.assertIn("Delivery method at the store: Standard Delivery.", note.instructions)
+		self.assertIn(
+			"From the Delivery Engine: Delivery, Standard Delivery; to Accra, Greater Accra",
+			note.instructions,
+		)
+		self.assertIn(f"Cash on delivery: collect 275.00 {erp.currency()}.", note.instructions)
+		self.assertIn('The customer\'s note: "Call before you come"', note.instructions)
+		self.assertEqual(self.kept(1301).delivery_note, note.name)
+		# Pressed again, the same draft is given back; no second one is made.
+		self.assertEqual(
+			delivery.make_delivery_note(f"{self.store}-o-1301"), {"name": note.name, "made": False}
+		)
+
+	def test_no_delivery_note_from_a_draft_sales_order_or_without_the_tick(self):
+		self.read(self.rope_order(1302))
+		make_sales_order(f"{self.store}-o-1302")
+		with self.assertRaisesRegex(frappe.ValidationError, "is not submitted"):
+			delivery.make_delivery_note(f"{self.store}-o-1302")
+		self.submitted(1303)
+		self.keep_details(0)
+		with self.assertRaisesRegex(frappe.ValidationError, "Tick Keep the Delivery Engine's Details"):
+			delivery.make_delivery_note(f"{self.store}-o-1303")
+
+	def test_no_delivery_note_for_an_order_delivered_in_full(self):
+		self.submitted(1304)
+		first = delivery.make_delivery_note(f"{self.store}-o-1304")["name"]
+		frappe.get_doc("Delivery Note", first).submit()
+		with self.assertRaisesRegex(frappe.ValidationError, "100.0% delivered"):
+			delivery.make_delivery_note(f"{self.store}-o-1304")
+
+	def test_only_a_sales_manager_or_system_manager_and_erpnexts_own_permissions(self):
+		self.submitted(1305)
+		clerk = make_user("delivery.clerk@example.com", "Sales User")
+		frappe.set_user(clerk.name)
+		try:
+			with self.assertRaises(frappe.PermissionError):
+				delivery.make_delivery_note(f"{self.store}-o-1305")
+		finally:
+			frappe.set_user("Administrator")
+		# A Sales Manager who may not make Delivery Notes in ERPNext is told so, and none is made.
+		manager = make_user("delivery.manager@example.com", "Sales Manager")
+		frappe.set_user(manager.name)
+		try:
+			with self.assertRaisesRegex(frappe.PermissionError, "may not make Delivery Notes"):
+				delivery.make_delivery_note(f"{self.store}-o-1305")
+		finally:
+			frappe.set_user("Administrator")
+		self.assertFalse(
+			frappe.db.exists("Delivery Note Item", {"against_sales_order": self.kept(1305).sales_order})
+		)
+
+	def test_a_draft_it_made_can_be_deleted_and_made_again(self):
+		self.submitted(1307)
+		first = delivery.make_delivery_note(f"{self.store}-o-1307")["name"]
+		frappe.delete_doc("Delivery Note", first)
+		self.assertIsNone(self.kept(1307).delivery_note)
+		self.assertFalse(frappe.db.exists("Delivery Note", first))
+		again = delivery.make_delivery_note(f"{self.store}-o-1307")
+		self.assertTrue(again["made"])
+		self.assertEqual(self.kept(1307).delivery_note, again["name"])
+
+	def test_the_store_app_never_submits_the_delivery_note(self):
+		self.submitted(1306)
+		name = delivery.make_delivery_note(f"{self.store}-o-1306")["name"]
+		self.assertEqual(frappe.db.get_value("Delivery Note", name, "docstatus"), 0)

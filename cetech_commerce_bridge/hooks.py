@@ -55,6 +55,10 @@ doc_events = {
 	# A store product's suggested PIM product is only the store app's guess. When that PIM
 	# product is deleted, the guess goes with it, so that it never stands in the way.
 	"PIM Product Model": {"on_trash": "cetech_commerce_bridge.woocommerce.intake.forget_suggestions_of"},
+	# A draft Delivery Note the store app made can be deleted as usual: its store order forgets it.
+	"Delivery Note": {
+		"on_trash": "cetech_commerce_bridge.woocommerce.delivery.forget_delivery_note",
+	},
 }
 
 after_install = "cetech_commerce_bridge.install.after_install"

@@ -8,7 +8,8 @@ After (Days) is 0, which means never. With a number of days above 0, once a day:
 
 - **Store orders** of that store that are settled (a draft Sales Order was made, a person dealt
   with it by hand, or Not for ERPNext) and were not read or changed for that many days lose the store's whole record and the
-  customer's name, email, phone and note, also on the order's title and in its change history.
+  customer's name, email, phone and note, and the area the Delivery Engine priced the delivery for,
+  also on the order's title and in its change history.
   Their number, state, dates, money, payment reference, delivery method and links to the ERPNext
   Customer and Sales Order stay, so the overview's counts and the payment checks work as before. A Made order's customer is
   in ERPNext, which keeps its own Customer, Contact and Address, and the customer's note in a
@@ -39,10 +40,18 @@ ORDER = "Bridge Store Order"
 SETTLED = ("Made", "Dealt With by Hand", "Not for ERPNext")
 FINISHED = (HANDLED, SET_ASIDE)
 # What a settled order no longer needs. The title holds the customer's name too.
-ORDER_DETAILS = ("store_record", "customer_name", "customer_email", "customer_phone", "customer_note")
+ORDER_DETAILS = (
+	"store_record",
+	"customer_name",
+	"customer_email",
+	"customer_phone",
+	"customer_note",
+	# The town and region the Delivery Engine priced the delivery for (woocommerce/delivery.py).
+	"de_area",
+)
 # Fields whose earlier values an order's change history may hold (the store's record never is:
 # Frappe does not keep the history of a Code field).
-HISTORY_FIELDS = ("title", "customer_name", "customer_email", "customer_phone", "customer_note")
+HISTORY_FIELDS = ("title", "customer_name", "customer_email", "customer_phone", "customer_note", "de_area")
 
 
 def clear_due_stores(commit=True):

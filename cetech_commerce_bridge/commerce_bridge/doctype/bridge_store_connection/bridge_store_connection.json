@@ -55,7 +55,11 @@
   "orders_read_until",
   "hourly_orders_from",
   "last_orders_note",
-  "last_cleared_note"
+  "last_cleared_note",
+  "delivery_section",
+  "keep_delivery_details",
+  "column_break_delivery",
+  "tell_store_completed"
  ],
  "fields": [
   {
@@ -360,11 +364,34 @@
    "fieldtype": "Small Text",
    "label": "What Was Last Cleared",
    "read_only": 1
+  },
+  {
+   "fieldname": "delivery_section",
+   "fieldtype": "Section Break",
+   "label": "Delivery"
+  },
+  {
+   "fieldname": "keep_delivery_details",
+   "fieldtype": "Check",
+   "label": "Keep the Delivery Engine's Details",
+   "default": "0",
+   "description": "Off until ticked. Then each store order read from now on keeps what the CETECH Delivery Engine recorded at checkout: delivery or pickup, the delivery option, the area, the charge it quoted, the estimate, and whether it is cash on delivery. They are shown on the Store Order and written on its draft Sales Order as a comment, and a Sales Manager can make the order's draft Delivery Note from the Store Order. Only reads from the store."
+  },
+  {
+   "fieldname": "column_break_delivery",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "tell_store_completed",
+   "fieldtype": "Check",
+   "label": "Tell the Store When an Order Is Delivered",
+   "default": "0",
+   "description": "Off until ticked. Then, once the submitted Delivery Notes of a store order's Sales Order deliver all of it, the order's status at the store is changed to Completed, and nothing else about the order. WooCommerce then emails the customer its Completed order email. It goes on the send list, so it needs Sending to This Store Is Allowed and the store set to Live."
   }
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-25 17:00:00.000000",
+ "modified": "2026-11-28 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Connection",

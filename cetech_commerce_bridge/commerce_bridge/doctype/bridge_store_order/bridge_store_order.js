@@ -3,7 +3,8 @@
 
 // The page of one store order: a line that says where it stands, and the buttons a Sales Manager
 // presses: The payment is right, once a payment is checked; Dealt With by Hand, once an order that
-// waits for a person has been dealt with. `describe` decides both and touches no screen.
+// waits for a person has been dealt with; Make its draft Delivery Note, once the store's connection
+// keeps the Delivery Engine's details. `describe` decides them and touches no screen.
 (function (root, factory) {
 	const api = factory();
 	if (typeof module === "object" && module.exports) {
@@ -21,6 +22,7 @@
 	const ACCEPT = "cetech_commerce_bridge.woocommerce.orders.accept_payment";
 	const DEAL_WITH = "cetech_commerce_bridge.woocommerce.orders.deal_with";
 	const MAKE = "cetech_commerce_bridge.woocommerce.orders.make_sales_orders";
+	const DELIVERY_NOTE = "cetech_commerce_bridge.woocommerce.delivery.make_delivery_note";
 
 	const TEXT = {
 		Waiting:
@@ -44,6 +46,12 @@
 		"Dealt With by Hand": "gray",
 		"Not for ERPNext": "gray",
 	};
+
+	const DELIVERY_NOTE_TEXT =
+		"Once its Sales Order is submitted, press Make its draft Delivery Note: it makes the Delivery Note with the delivery details in its Instructions. A person checks it and submits it.";
+
+	// States in which a store order's Sales Order is the one to deliver.
+	const DELIVERABLE = ["Made", "Dealt With by Hand"];
 
 	const PAYMENT_TEXT =
 		"Check the payment in Paystack. When it is right, press The payment is right and say what you checked; the next Make draft Sales Orders goes on with this order.";
@@ -70,6 +78,16 @@
 		}
 		if (maySell && doc.intake_state === "Needs a Person") {
 			buttons.push("deal_with");
+		}
+		// Only where the connection keeps the Delivery Engine's details: the order then has a record line.
+		if (doc.sales_order && doc.de_record && DELIVERABLE.includes(doc.intake_state)) {
+			// Said only on a Made order: a dealt-with one says that nothing more is made from it.
+			if (!doc.delivery_note && doc.intake_state === "Made") {
+				text = text + " " + DELIVERY_NOTE_TEXT;
+			}
+			if (maySell) {
+				buttons.push("delivery_note");
+			}
 		}
 		return { text: text.trim(), colour: COLOUR[doc.intake_state] || "gray", buttons: buttons };
 	}
@@ -103,6 +121,31 @@
 		if (view.buttons.includes("deal_with")) {
 			ask(frm, DEAL_WITH, "Dealt With by Hand", "What did you do?");
 		}
+		if (view.buttons.includes("delivery_note")) {
+			frm.add_custom_button(translate("Make its draft Delivery Note"), function () {
+				frappe.call({
+					method: DELIVERY_NOTE,
+					args: { name: frm.doc.name },
+					freeze: true,
+					callback: function (r) {
+						const note = r.message || {};
+						if (!note.name) {
+							return;
+						}
+						frappe.show_alert({ message: deliveryNoteMessage(note), indicator: "green" });
+						frappe.set_route("Form", "Delivery Note", note.name);
+					},
+				});
+			});
+		}
+	}
+
+	// What the person is told once the Delivery Note is there.
+	function deliveryNoteMessage(note) {
+		const text = note.made
+			? "Draft Delivery Note {0} made. Check it and submit it."
+			: "A draft Delivery Note {0} was already made for this order. Check it and submit it.";
+		return translate(text).replace("{0}", note.name);
 	}
 
 	// One button that asks for a few words, then calls the store app and reloads the page.
@@ -142,6 +185,8 @@
 		ACCEPT: ACCEPT,
 		DEAL_WITH: DEAL_WITH,
 		MAKE: MAKE,
+		DELIVERY_NOTE: DELIVERY_NOTE,
+		deliveryNoteMessage: deliveryNoteMessage,
 		TEXT: TEXT,
 		COLOUR: COLOUR,
 		describe: describe,

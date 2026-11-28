@@ -39,6 +39,22 @@
   "payment_method",
   "refunded_total",
   "erpnext_total",
+  "delivery_engine_section",
+  "de_record",
+  "de_fulfilment",
+  "de_delivery_option",
+  "de_estimate",
+  "de_charge",
+  "column_break_delivery_engine",
+  "de_area",
+  "de_zone",
+  "de_cash_on_delivery",
+  "de_pickup_location",
+  "de_shipment",
+  "delivery_note_section",
+  "delivery_note",
+  "column_break_delivery_note",
+  "store_told_change",
   "payment_section",
   "payment_problem",
   "column_break_payment",
@@ -267,6 +283,106 @@
    "read_only": 1
   },
   {
+   "fieldname": "delivery_engine_section",
+   "fieldtype": "Section Break",
+   "label": "Delivery, as the Delivery Engine Recorded It",
+   "depends_on": "eval:doc.de_record"
+  },
+  {
+   "fieldname": "de_record",
+   "fieldtype": "Data",
+   "label": "Delivery Engine Record",
+   "read_only": 1,
+   "description": "What the CETECH Delivery Engine wrote on the order at checkout. Kept when Keep the Delivery Engine's Details is ticked on the Store Connection."
+  },
+  {
+   "fieldname": "de_fulfilment",
+   "fieldtype": "Data",
+   "label": "Delivery or Pickup",
+   "read_only": 1
+  },
+  {
+   "fieldname": "de_delivery_option",
+   "fieldtype": "Data",
+   "label": "Delivery Option",
+   "read_only": 1
+  },
+  {
+   "fieldname": "de_estimate",
+   "fieldtype": "Data",
+   "label": "Delivery Estimate",
+   "read_only": 1
+  },
+  {
+   "fieldname": "de_charge",
+   "fieldtype": "Float",
+   "label": "Delivery Charge Quoted",
+   "read_only": 1,
+   "description": "What the Delivery Engine quoted for the delivery. What the customer paid for it is under Delivery above."
+  },
+  {
+   "fieldname": "column_break_delivery_engine",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "de_area",
+   "fieldtype": "Data",
+   "label": "Delivery Area",
+   "read_only": 1,
+   "description": "The town and region the delivery was priced for. The full address is on the Sales Order. Cleared with the customer's details."
+  },
+  {
+   "fieldname": "de_zone",
+   "fieldtype": "Data",
+   "label": "Delivery Engine Zone",
+   "read_only": 1,
+   "description": "The number of the Delivery Engine's own delivery zone."
+  },
+  {
+   "fieldname": "de_cash_on_delivery",
+   "fieldtype": "Check",
+   "label": "Cash on Delivery",
+   "read_only": 1
+  },
+  {
+   "fieldname": "de_pickup_location",
+   "fieldtype": "Small Text",
+   "label": "Pickup Location",
+   "read_only": 1
+  },
+  {
+   "fieldname": "de_shipment",
+   "fieldtype": "Data",
+   "label": "Shipment in the Delivery Engine",
+   "read_only": 1
+  },
+  {
+   "fieldname": "delivery_note_section",
+   "fieldtype": "Section Break",
+   "label": "Delivery Note and the Store",
+   "depends_on": "eval:doc.delivery_note || doc.store_told_change"
+  },
+  {
+   "fieldname": "delivery_note",
+   "fieldtype": "Link",
+   "label": "Draft Delivery Note",
+   "options": "Delivery Note",
+   "read_only": 1,
+   "description": "Made from this order's Sales Order with Make its draft Delivery Note. A person checks it and submits it."
+  },
+  {
+   "fieldname": "column_break_delivery_note",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "store_told_change",
+   "fieldtype": "Link",
+   "label": "Telling the Store It Is Completed",
+   "options": "Bridge Outgoing Change",
+   "read_only": 1,
+   "description": "The change on the send list that tells the store this order is completed. Open it to see whether it has gone."
+  },
+  {
    "fieldname": "payment_section",
    "fieldtype": "Section Break",
    "label": "Payment Check"
@@ -356,7 +472,7 @@
    "read_only": 1
   }
  ],
- "modified": "2026-11-25 17:00:00.000000",
+ "modified": "2026-11-28 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Order",

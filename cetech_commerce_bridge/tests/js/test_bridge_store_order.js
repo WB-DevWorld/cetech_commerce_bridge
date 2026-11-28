@@ -59,3 +59,55 @@ test("its draft can be made from its page only when none exists and no payment w
 	}
 	assert.ok(!page.describe({ intake_state: "Waiting" }, false).buttons.includes("make"));
 });
+
+test("Make its draft Delivery Note is offered only where the Delivery Engine's details are kept, to a Sales Manager", () => {
+	const made = { intake_state: "Made", sales_order: "SO-1", de_record: "Read, version 2" };
+	assert.ok(page.describe(made, true).buttons.includes("delivery_note"));
+	assert.match(page.describe(made, true).text, /Make its draft Delivery Note/);
+	assert.ok(!page.describe(made, false).buttons.includes("delivery_note"));
+	for (const doc of [
+		{ intake_state: "Made", sales_order: "SO-1" },
+		{ intake_state: "Waiting", de_record: "Read" },
+		{ intake_state: "Needs a Person", sales_order: "SO-1", de_record: "Read" },
+		{ intake_state: "Not for ERPNext", de_record: "None for this order" },
+	]) {
+		assert.ok(!page.describe(doc, true).buttons.includes("delivery_note"), JSON.stringify(doc));
+	}
+	const dealt = { intake_state: "Dealt With by Hand", sales_order: "SO-2", de_record: "None for this order" };
+	assert.ok(page.describe(dealt, true).buttons.includes("delivery_note"));
+	assert.doesNotMatch(page.describe(dealt, true).text, /Make its draft Delivery Note/);
+	// Once a draft is made, the line stops repeating itself; the button stays for a second delivery.
+	const noted = { ...made, delivery_note: "DN-1" };
+	assert.doesNotMatch(page.describe(noted, true).text, /Make its draft Delivery Note/);
+	assert.ok(page.describe(noted, true).buttons.includes("delivery_note"));
+});
+
+test("the Delivery Note button calls the store app's own method and says what was made", () => {
+	assert.equal(page.DELIVERY_NOTE, "cetech_commerce_bridge.woocommerce.delivery.make_delivery_note");
+	assert.equal(
+		page.deliveryNoteMessage({ name: "MAT-DN-0001", made: true }),
+		"Draft Delivery Note MAT-DN-0001 made. Check it and submit it."
+	);
+	assert.match(page.deliveryNoteMessage({ name: "MAT-DN-0001", made: false }), /already made for this order/);
+});
+
+test("the delivery fields are on the page, read only", () => {
+	for (const name of [
+		"de_record",
+		"de_fulfilment",
+		"de_delivery_option",
+		"de_estimate",
+		"de_charge",
+		"de_area",
+		"de_zone",
+		"de_cash_on_delivery",
+		"de_pickup_location",
+		"de_shipment",
+		"delivery_note",
+		"store_told_change",
+	]) {
+		const field = meta.fields.find((row) => row.fieldname === name);
+		assert.ok(field, name);
+		assert.equal(field.read_only, 1, name);
+	}
+});
