@@ -76,7 +76,10 @@ def ensure_alerts_default():
 	frappe.db.set_single_value("Bridge Alerts", "alerts_on", 1)
 
 
-LOCALE_FIELDS = (("PIM WooCommerce Publication Profile", "locale"),)
+LOCALE_FIELDS = (
+	("PIM WooCommerce Publication Profile", "locale"),
+	("Bridge Product Feed", "language"),
+)
 
 
 def ensure_locale_default(doc=None, method=None):

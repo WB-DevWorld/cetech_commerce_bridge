@@ -97,6 +97,7 @@ class TestTheOverviewAsShipped(SendListCase):
 				"Alerts",
 				"Store Profiles",
 				"Captured Plans",
+				"Product Feeds",
 			],
 		)
 		# The menu says what a thing is in words, not by the long record type names.

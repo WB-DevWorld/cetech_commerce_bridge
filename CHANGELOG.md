@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+Not released. Upgrading: `bench migrate`; it adds Product Feeds (two new record types) and a line in the menu. No patch, no existing record changed. Nothing is sent anywhere: a product feed is a file made on the site and downloaded by a person.
+
+- **Product Feeds** (`docs/GOOGLE_FEED.md`), in the menu under Channels: a feed in Google's format for the approved listings of one sales surface and language, with the ERPNext price list that gives the price, the warehouses that give availability, the currency (GHS to start with) and the shop's address that each product links to. A price list in another currency, or one not for selling, is refused when the feed is saved. Only a PIM Manager or a System Manager may see a feed, since its file carries prices.
+
 ## 0.11.0 — 2026-11-25
 
 On the image base `pim-0.18.2-on-043b0e7b` (cetech_pim 0.18.2, Frappe 16.60.2, ERPNext 16.60.0). On Frank's "continue with completing the development of the commerce bridge... tackle multiple things at once" of 25 Nov 2026. Upgrading from 0.10.0: `bench migrate`; it adds Store Customers; a customer number, delivery method, customer's note and Dealt With by Hand on Store Order; a day count and a drafts day on Store Connection; a daily job. No patch, no existing record changed. Nothing is cleared until a person sets the days. **Make draft Sales Orders makes no draft until Drafts Only for Orders Placed From is chosen on the connection.**
