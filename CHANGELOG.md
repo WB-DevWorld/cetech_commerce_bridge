@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Delivery and orders both ways (branch `cb/orders-and-delivery`, 28 Nov 2026)
+
+From Frank's brief of 28 Nov 2026 (feature 2, Delivery). Upgrading: `bench migrate`; it adds a Delivery section with two ticks on Store Connection, and delivery fields, a Delivery Note link and a send-list link on Store Order. No patch, no existing record changed. **Both ticks start off**: until a System Manager ticks one, nothing new is kept, made or sent.
+
+- **What the Delivery Engine keeps on an order** (`docs/DELIVERY_ENGINE_FIELDS.md`): read from the plugin's code on the staging and training shops, changing nothing. Its record is in hidden order and line fields, which WooCommerce's REST answer carries in `meta_data`, so the store app's read-only key gets them. Its shipments are in its own tables, out of reach.
+- **Keep the Delivery Engine's Details** (`docs/ORDERS.md`, part 4): each store order read keeps delivery or pickup, the delivery option, the estimate, the area and zone, the charge quoted, cash on delivery, the pickup place and the plugin's own shipment; the draft Sales Order says them in a comment (no new ERPNext field). The area is cleared with the customer's details.
+- **Make its draft Delivery Note** on a Store Order whose Sales Order is submitted, for a Sales Manager or System Manager: ERPNext's own mapping, the delivery details in its Instructions box, never submitted by the store app; ERPNext's own permissions hold. A draft made this way can be deleted as usual.
+- **Tell the Store When an Order Is Delivered** (`docs/ORDERS.md`, part 5): once the submitted Delivery Notes deliver a store order's Sales Order in full, a new kind of change on the send list, `order.status.save`, makes the order completed at the store, and nothing else. The sender reads the order first and changes only one that is processing or on hold. WooCommerce emails the customer its Completed order email. A Delivery Note cancelled before the change went takes it back.
+
 ## 0.11.0 — 2026-11-25
 
 On the image base `pim-0.18.2-on-043b0e7b` (cetech_pim 0.18.2, Frappe 16.60.2, ERPNext 16.60.0). On Frank's "continue with completing the development of the commerce bridge... tackle multiple things at once" of 25 Nov 2026. Upgrading from 0.10.0: `bench migrate`; it adds Store Customers; a customer number, delivery method, customer's note and Dealt With by Hand on Store Order; a day count and a drafts day on Store Connection; a daily job. No patch, no existing record changed. Nothing is cleared until a person sets the days. **Make draft Sales Orders makes no draft until Drafts Only for Orders Placed From is chosen on the connection.**

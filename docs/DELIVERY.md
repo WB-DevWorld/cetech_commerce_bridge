@@ -59,5 +59,5 @@ To carry on: read `CLAUDE.md`, bring up the laptop stack (`dev/laptop/README.md`
 |-------|-------|-------------------|
 | Sending to a store | Built (products from 0.6.0, stock from 0.8.0, prices from 0.9.0). Nothing goes until a store is Live, its key is made for Read and Write and Sending to This Store Is Allowed is ticked (`docs/SENDING_PRODUCTS.md`) | The owner's word for the staging shop |
 | Wholesale prices, quantity discounts | Not built. The staging shop has no wholesale or quantity-discount set-up to build from (read 23 and 25 Nov 2026) | CETECH setting B2BKing up, or saying how wholesale is sold today |
-| Delivery | Not built | The CETECH Delivery Engine plugin is not to be touched |
+| Delivery | Built 28 Nov 2026, not released: the Delivery Engine's record read into each store order and the draft Sales Order, the draft Delivery Note, and the order's Completed told to the store; each behind its own tick, off (`docs/ORDERS.md`, parts 4 and 5). Not built: reading the plugin's shipments, which have no route for another system | The plugin is not to be touched; a route for its shipments would be a change to it, Frank's call |
 | Shopify, Medusa, WPML, currency plugins, markets | Not built | The owner's choice |

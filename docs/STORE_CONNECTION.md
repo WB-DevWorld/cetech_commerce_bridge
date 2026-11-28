@@ -13,6 +13,13 @@ For sending, the key is made with **Read/Write** permission instead, What the Ke
 
 The key is kept encrypted by Frappe and is never shown again. To change it, paste a new one; the connection then shows Not Tested until it is tried. To stop the store app reaching the store at all, revoke the key in WooCommerce.
 
+## Delivery
+
+At the end of the connection's page, two ticks, both off until a System Manager ticks them (from 28 Nov 2026, not released; `docs/ORDERS.md`, parts 4 and 5):
+
+- **Keep the Delivery Engine's Details**: each store order read keeps what the CETECH Delivery Engine recorded at checkout, shows it on the Store Order, says it on the draft Sales Order in a comment, and offers Make its draft Delivery Note on the Store Order. It only reads.
+- **Tell the Store When an Order Is Delivered**: once the submitted Delivery Notes of a store order's Sales Order deliver all of it, the order's status at the store is changed to completed, through the send list, and nothing else about the order. WooCommerce then emails the customer its Completed order email. It needs sending allowed, as above, and the store set to Live.
+
 ## What the test does
 
 Two requests, both reading: the store's status (`system_status`) and one product (`products`, to learn how many there are). It keeps only the WooCommerce version, the currency and the number of products, and nothing else of what the store sent.
