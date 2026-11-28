@@ -55,7 +55,17 @@
   "orders_read_until",
   "hourly_orders_from",
   "last_orders_note",
-  "last_cleared_note"
+  "last_cleared_note",
+  "wholesale_section",
+  "b2bking_groups",
+  "send_group_prices",
+  "read_customer_groups",
+  "column_break_wholesale",
+  "last_groups_on",
+  "last_group_prices_on",
+  "last_group_prices_note",
+  "last_price_lines_on",
+  "last_price_lines_note"
  ],
  "fields": [
   {
@@ -360,11 +370,72 @@
    "fieldtype": "Small Text",
    "label": "What Was Last Cleared",
    "read_only": 1
+  },
+  {
+   "fieldname": "wholesale_section",
+   "fieldtype": "Section Break",
+   "label": "Wholesale and Quantity Prices",
+   "description": "For a store with B2BKing (wholesale groups) or WoodMart's quantity discounts. Everything here starts switched off. See the staff guide on wholesale and quantity prices."
+  },
+  {
+   "fieldname": "b2bking_groups",
+   "fieldtype": "Table",
+   "label": "B2BKing Groups",
+   "options": "Bridge B2BKing Group",
+   "description": "Use Read the B2BKing groups to list the store's groups, then choose for each its ERPNext Customer Group and its price list."
+  },
+  {
+   "fieldname": "send_group_prices",
+   "fieldtype": "Check",
+   "label": "Send Group Prices to This Store",
+   "default": "0",
+   "description": "Every hour, each group's price from its price list goes to the store's products, under B2BKing's own price for that group. Only products the store already has, only a price that changed, never an empty price or nought."
+  },
+  {
+   "fieldname": "read_customer_groups",
+   "fieldtype": "Check",
+   "label": "Set Customers' Groups from the Store",
+   "default": "0",
+   "description": "When a draft Sales Order is made, the customer is put in the ERPNext Customer Group paired with their B2BKing group at the store. A Customer whose group a person chose in ERPNext is left as it is."
+  },
+  {
+   "fieldname": "column_break_wholesale",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "last_groups_on",
+   "fieldtype": "Datetime",
+   "label": "Groups Last Read",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_group_prices_on",
+   "fieldtype": "Datetime",
+   "label": "Group Prices Last Worked Out",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_group_prices_note",
+   "fieldtype": "Small Text",
+   "label": "What Was Found About Group Prices",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_price_lines_on",
+   "fieldtype": "Datetime",
+   "label": "Store's Price Rules Last Read",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_price_lines_note",
+   "fieldtype": "Small Text",
+   "label": "What the Last Reading of Price Rules Found",
+   "read_only": 1
   }
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-25 17:00:00.000000",
+ "modified": "2026-11-28 16:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Connection",

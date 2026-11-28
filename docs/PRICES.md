@@ -14,7 +14,7 @@ For each product the store has (the PIM keeps the store's number for it), the it
 
 Which ERPNext Item a store product has is worked out as for stock (`docs/STOCK.md`). A product with choices has no price of its own: each choice has its price.
 
-**A product with no price in the list keeps the store's price.** A price of nought is never sent: the store app never empties a price or sets it to nought. **Wholesale prices stay at the store**: the store app does not touch them. Sale prices: see below.
+**A product with no price in the list keeps the store's price.** A price of nought is never sent: the store app never empties a price or sets it to nought. **Wholesale prices** are a separate choice, off by default (`docs/WHOLESALE.md`). Sale prices: see below.
 
 ## Turning it on
 
@@ -50,10 +50,10 @@ The store is told `sale_price` with `date_on_sale_from` (Valid From, from the st
 
 `regular_price`, for that product or choice, and nothing else; for a sale, `sale_price` and its two dates, and nothing else. The answer is read: the change says what the store shows. A product the store no longer has stops for a person. A product or choice sent from a store plan is still sent without a price; the price goes only as a change of its own.
 
-## Not yet
+## Wholesale and quantity prices
 
-- Wholesale prices and B2BKing's group prices. Read on 23 Nov 2026: the staging shop has only B2BKing's free core plugin, switched off, and it holds no group, no group price, no customer in a group and no setting. The live shop, of which staging is a copy, does not use it either. So there is nothing to build from yet.
-- Quantity discounts.
+- **B2BKing's group prices** (28 Nov 2026): each B2BKing group's price can come from a price list of its own, chosen on the connection, and go to B2BKing's field for that group. Off by default. `docs/WHOLESALE.md`. On 23 Nov the staging shop had only B2BKing's free core plugin, switched off; by 28 Nov it had B2BKing Pro, active, with one group.
+- **Quantity discounts** (WoodMart's Dynamic Discounts): read and compared only, once the shop has a small helper; not sent. `docs/QUANTITY_PRICES.md`.
 
 ## For whoever builds on it
 

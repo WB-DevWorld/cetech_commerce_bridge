@@ -1,0 +1,275 @@
+# Copyright (c) 2026, CETECH Ghana
+# License: MIT. See license.txt
+
+"""The store's wholesale prices, quantity prices and price rules, listed beside ERPNext's for a person.
+
+Read the store's price rules, on a Store Connection, fills `Bridge Store Price Line` for that store
+again from scratch:
+
+- B2BKing's published rules, from the shop's public list (`woocommerce/b2bking.py`): listed, never
+  compared or written;
+- B2BKing's group prices, group sale prices and tiered prices on each product, from the holding
+  list of store products (Bring in products, or Compare with the store now, refreshes it): each
+  group price beside the item's price in the group's price list; each tier beside ERPNext's Pricing
+  Rules for the group's Customer Group;
+- WoodMart's quantity discounts (`woocommerce/woodmart.py`), when the shop can show them.
+
+It reads only. Nothing is written to the store or to ERPNext, and nothing is put on the send list.
+What ERPNext holds comes from ERPNext alone: the store's figures never become an ERPNext price.
+"""
+
+import json
+
+import frappe
+from frappe import _
+from frappe.utils import cint, flt, getdate, now_datetime, nowdate
+
+from cetech_commerce_bridge.sending import MANAGER_ROLES
+from cetech_commerce_bridge.woocommerce.client import CONNECTION
+
+LINE = "Bridge Store Price Line"
+PRODUCT = "Bridge Store Product"
+AGREES = "Agrees"
+DIFFERS = "Differs"
+ONLY_AT_STORE = "Only at the Store"
+ONLY_IN_ERPNEXT = "Only in ERPNext"
+NOT_COMPARED = "Not Compared"
+# What a quantity price is: a price, a percentage off, or an amount off the price.
+PRICE = "Price"
+PERCENT_OFF = "Percentage Off"
+AMOUNT_OFF = "Amount Off"
+READERS = MANAGER_ROLES | {"Sales Manager"}
+
+
+@frappe.whitelist(methods=["POST"])
+def read_price_rules(store):
+	"""Read what the store holds about wholesale and quantity prices, and list it. Returns counts."""
+	_check_reader()
+	from cetech_commerce_bridge.woocommerce import b2bking, woodmart
+
+	lines, notes = [], []
+	found, note = b2bking.rule_lines(store)
+	lines += found
+	notes.append(note)
+	found, note = b2bking.holding_list_lines(store)
+	lines += found
+	notes.append(note)
+	found, note = woodmart.quantity_lines(store)
+	lines += found
+	notes.append(note)
+	counts = replace_lines(store, lines)
+	text = " ".join(part for part in notes if part)
+	frappe.db.set_value(
+		CONNECTION,
+		store,
+		{"last_price_lines_on": now_datetime(), "last_price_lines_note": text},
+		update_modified=False,
+	)
+	frappe.db.commit()
+	return counts
+
+
+def replace_lines(store, lines):
+	"""The store's lines, as just read, in place of the last reading's. Returns counts by agreement."""
+	frappe.db.delete(LINE, {"external_instance": store})
+	now = now_datetime()
+	counts = {"lines": 0}
+	for line in lines:
+		doc = frappe.get_doc({"doctype": LINE, "external_instance": store, "read_on": now, **line})
+		doc.title = (doc.title or doc.source)[:140]
+		doc.insert(ignore_permissions=True)
+		counts["lines"] += 1
+		counts[line["agreement"]] = counts.get(line["agreement"], 0) + 1
+	return counts
+
+
+# What ERPNext holds
+# ------------------
+
+
+def erpnext_tiers(item, customer_group=None, price_list=None):
+	"""ERPNext's quantity prices for an item, for everyone (or for one Customer Group), valid today.
+
+	From selling Pricing Rules on the item itself (Apply On: Item Code), giving a price or a discount
+	(not free items), with a From Quantity (Min Qty) above 1 or an Up to Quantity (Max Qty). A rule
+	for a price list other than the store's is left out; so is one for a customer, a territory, or
+	another group. Each as {from, to, kind, value, rule}, in the item's own unit, lowest first.
+	"""
+	today = getdate(nowdate())
+	values = {"item": item, "today": today, "group": customer_group or "", "price_list": price_list or ""}
+	who = (
+		"rule.applicable_for = 'Customer Group' and rule.customer_group = %(group)s"
+		if customer_group
+		else "ifnull(rule.applicable_for, '') = ''"
+	)
+	rows = frappe.db.sql(
+		f"""select rule.name, rule.min_qty, rule.max_qty, rule.rate_or_discount, rule.rate,
+			rule.discount_percentage, rule.discount_amount
+		from `tabPricing Rule` rule
+		join `tabPricing Rule Item Code` code on code.parent = rule.name and code.parenttype = 'Pricing Rule'
+		where code.item_code = %(item)s and rule.selling = 1 and rule.disable = 0
+			and rule.apply_on = 'Item Code' and ifnull(rule.price_or_product_discount, 'Price') = 'Price'
+			and {who}
+			and (ifnull(rule.for_price_list, '') = '' or rule.for_price_list = %(price_list)s)
+			and (rule.valid_from is null or rule.valid_from <= %(today)s)
+			and (rule.valid_upto is null or rule.valid_upto >= %(today)s)
+			and (ifnull(rule.min_qty, 0) > 1 or ifnull(rule.max_qty, 0) > 0)
+		order by rule.min_qty asc, rule.name asc""",
+		values,
+		as_dict=True,
+	)
+	tiers = []
+	for row in rows:
+		kind, value = {
+			"Rate": (PRICE, row.rate),
+			"Discount Percentage": (PERCENT_OFF, row.discount_percentage),
+			"Discount Amount": (AMOUNT_OFF, row.discount_amount),
+		}.get(row.rate_or_discount, (None, None))
+		if kind is None:
+			continue
+		tiers.append(
+			{
+				"from": flt(row.min_qty) or 1,
+				"to": flt(row.max_qty),
+				"kind": kind,
+				"value": flt(value),
+				"rule": row.name,
+			}
+		)
+	return tiers
+
+
+def in_store_units(tiers, pack):
+	"""ERPNext's tiers counted as the store counts: in packs, with prices and amounts per pack."""
+	pack = flt(pack) or 1
+	if pack == 1:
+		return tiers
+	converted = []
+	for tier in tiers:
+		converted.append(
+			{
+				**tier,
+				"from": tier["from"] / pack,
+				"to": tier["to"] / pack if tier["to"] else 0,
+				"value": tier["value"] if tier["kind"] == PERCENT_OFF else tier["value"] * pack,
+			}
+		)
+	return converted
+
+
+def price_after(base, kind, value):
+	"""The price of one at a tier, from the price before it. None when the base is not known."""
+	if kind == PRICE:
+		return flt(value)
+	if base is None:
+		return None
+	if kind == PERCENT_OFF:
+		return flt(base) - flt(base) * flt(value) / 100
+	if kind == AMOUNT_OFF:
+		return flt(base) - flt(value)
+	return None
+
+
+def describe(kind, value):
+	if kind == PRICE:
+		return _("price {0}").format(money(value))
+	if kind == PERCENT_OFF:
+		return _("{0}% off").format(number(value))
+	if kind == AMOUNT_OFF:
+		return _("{0} off").format(money(value))
+	return str(value)
+
+
+def quantities(start, end):
+	if end:
+		return _("from {0} to {1}").format(number(start), number(end))
+	return _("from {0}").format(number(start))
+
+
+def compare_tiers(store_tiers, erp_tiers, store_base=None, erp_base=None):
+	"""Each store tier beside ERPNext's tier that starts at the same quantity, and what is left over.
+
+	Yields (store tier or None, ERPNext tier or None, agreement). Two tiers agree when they start
+	and end at the same quantities and give the same price of one: the same kind and figure, or,
+	when both prices before the tier are known, the same price after it.
+	"""
+	left = list(erp_tiers)
+	for tier in store_tiers:
+		twin = next((other for other in left if abs(other["from"] - tier["from"]) < 0.0001), None)
+		if twin is None:
+			yield tier, None, ONLY_AT_STORE
+			continue
+		left.remove(twin)
+		same_range = abs(flt(twin["to"]) - flt(tier["to"])) < 0.0001 or (
+			tier.get("implied_to") and not flt(twin["to"])
+		)
+		same_figure = twin["kind"] == tier["kind"] and abs(twin["value"] - tier["value"]) < 0.005
+		store_price = price_after(store_base, tier["kind"], tier["value"])
+		erp_price = price_after(erp_base, twin["kind"], twin["value"])
+		same_price = (
+			store_price is not None and erp_price is not None and abs(store_price - erp_price) < 0.005
+		)
+		yield tier, twin, AGREES if same_range and (same_figure or same_price) else DIFFERS
+	for twin in left:
+		yield None, twin, ONLY_IN_ERPNEXT
+
+
+def tier_line(source, tier, twin, agreement, **values):
+	"""One line for a tier at the store and its ERPNext twin."""
+	shown = tier or twin
+	return {
+		"source": source,
+		"agreement": agreement,
+		"from_quantity": shown["from"],
+		"to_quantity": shown["to"] or 0,
+		"store_value": describe(tier["kind"], tier["value"]) if tier else "",
+		"erpnext_value": (
+			describe(twin["kind"], twin["value"]) + " " + _("(Pricing Rule {0})").format(twin["rule"])
+			if twin
+			else ""
+		),
+		**values,
+	}
+
+
+def holding_rows(store, mark):
+	"""(store number, kind, holding record) of the store's products and choices whose record holds `mark`."""
+	for row in frappe.get_all(
+		PRODUCT,
+		filters={"external_instance": store, "gone_from_store": 0, "store_record": ("like", f"%{mark}%")},
+		fields=["store_id", "kind", "store_record", "regular_price", "sale_price"],
+		order_by="store_id asc",
+	):
+		try:
+			record = json.loads(row.store_record or "{}")
+		except ValueError:
+			continue
+		yield row.store_id, row.kind, record, row
+
+
+def items_by_number(store):
+	"""{store number: (ERPNext Item, pack size)} for the products and choices the store has."""
+	from cetech_commerce_bridge.woocommerce.stock import store_records
+
+	found = {}
+	for record in store_records(store):
+		if record["item"]:
+			found[record["path"].rsplit("/", 1)[-1]] = (record["item"], record["pack"])
+	return found
+
+
+def money(value):
+	return f"{flt(value):.2f}"
+
+
+def number(value):
+	value = flt(value)
+	return str(cint(value)) if value == int(value) else f"{value:g}"
+
+
+def _check_reader():
+	user = frappe.session.user
+	if user != "Administrator" and not (READERS & set(frappe.get_roles(user))):
+		frappe.throw(
+			_("Your login may not do this. Ask a PIM Manager or a Sales Manager."), frappe.PermissionError
+		)

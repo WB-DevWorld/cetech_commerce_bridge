@@ -30,6 +30,8 @@ add_to_apps_screen = [
 doctype_js = {
 	"PIM WooCommerce Publication Profile": "public/js/woocommerce_publication_profile.js",
 	"PIM WooCommerce Plan Snapshot": "public/js/woocommerce_plan_snapshot.js",
+	# Wholesale and quantity prices on a store's connection (woocommerce/b2bking.py, price_lines.py).
+	"Bridge Store Connection": "public/js/store_connection_prices.js",
 }
 
 # Kinds of store
@@ -96,6 +98,7 @@ scheduler_events = {
 		"cetech_commerce_bridge.monitoring.check",
 		"cetech_commerce_bridge.woocommerce.stock.queue_due_stores",
 		"cetech_commerce_bridge.woocommerce.prices.queue_due_stores",
+		"cetech_commerce_bridge.woocommerce.b2bking.queue_due_stores",
 		"cetech_commerce_bridge.woocommerce.orders.read_due_stores",
 	],
 	"daily": [

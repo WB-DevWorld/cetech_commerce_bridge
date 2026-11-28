@@ -1,0 +1,165 @@
+// Copyright (c) 2026, CETECH Ghana
+// License: MIT. See license.txt
+
+// Wholesale and quantity prices on a Store Connection: read the B2BKing groups, read the store's
+// price rules, send group prices now. `buttons` decides which are offered and touches no screen.
+(function (root, factory) {
+	const api = factory();
+	if (typeof module === "object" && module.exports) {
+		module.exports = api;
+	}
+	root.cetechStoreConnectionPrices = api;
+	if (root.frappe && root.frappe.ui && root.frappe.ui.form) {
+		root.frappe.ui.form.on("Bridge Store Connection", {
+			refresh(frm) {
+				api.mount(frm);
+			},
+		});
+	}
+})(typeof globalThis !== "undefined" ? globalThis : this, function () {
+	const GROUP = "Wholesale and quantity prices";
+	const READ_GROUPS = "cetech_commerce_bridge.woocommerce.b2bking.read_groups_now";
+	const READ_RULES = "cetech_commerce_bridge.woocommerce.price_lines.read_price_rules";
+	const SEND_GROUP_PRICES = "cetech_commerce_bridge.woocommerce.b2bking.send_group_prices_now";
+
+	function buttons(doc, roles) {
+		if (!doc || doc.__islocal || doc.__unsaved) {
+			return [];
+		}
+		const manager = roles.includes("Administrator") || roles.includes("System Manager") || roles.includes("PIM Manager");
+		const shown = [];
+		if (manager) {
+			shown.push("read_groups");
+		}
+		if (manager || roles.includes("Sales Manager")) {
+			shown.push("read_rules");
+		}
+		if (manager && doc.send_group_prices) {
+			shown.push("send_group_prices");
+		}
+		return shown;
+	}
+
+	function roles_of(frappe) {
+		const roles = (frappe.user_roles || []).slice();
+		if (frappe.session && frappe.session.user === "Administrator") {
+			roles.push("Administrator");
+		}
+		return roles;
+	}
+
+	function mount(frm) {
+		const frappe = globalThis.frappe;
+		const shown = buttons(frm.doc, roles_of(frappe));
+		const store = frm.doc.external_instance;
+		if (shown.includes("read_groups")) {
+			frm.add_custom_button(
+				translate("Read the B2BKing groups"),
+				function () {
+					frappe.call({
+						method: READ_GROUPS,
+						args: { store: store },
+						freeze: true,
+						freeze_message: translate("Asking the store..."),
+						callback(r) {
+							if (r.message) {
+								frm.reload_doc();
+								frappe.show_alert({ message: groups_found(r.message), indicator: "green" });
+							}
+						},
+					});
+				},
+				translate(GROUP)
+			);
+		}
+		if (shown.includes("read_rules")) {
+			frm.add_custom_button(
+				translate("Read the store's price rules"),
+				function () {
+					frappe.confirm(
+						translate(
+							"Read the store's wholesale prices, quantity prices and price rules, and list them beside ERPNext's? Nothing is changed at the store or in ERPNext. The last list for this store is replaced."
+						),
+						function () {
+							frappe.call({
+								method: READ_RULES,
+								args: { store: store },
+								freeze: true,
+								freeze_message: translate("Reading the store's price rules..."),
+								callback(r) {
+									if (r.message) {
+										frappe.set_route("List", "Bridge Store Price Line", { external_instance: store });
+									}
+								},
+							});
+						}
+					);
+				},
+				translate(GROUP)
+			);
+		}
+		if (shown.includes("send_group_prices")) {
+			frm.add_custom_button(
+				translate("Send group prices now"),
+				function () {
+					frappe.call({
+						method: SEND_GROUP_PRICES,
+						args: { store: store },
+						freeze: true,
+						callback(r) {
+							if (r.message) {
+								frm.reload_doc();
+								frappe.show_alert({
+									message: translate("{0} group prices put on the send list.", [r.message.listed]),
+									indicator: "blue",
+								});
+							}
+						},
+					});
+				},
+				translate(GROUP)
+			);
+		}
+	}
+
+	function groups_found(counts) {
+		const found =
+			counts.groups === 1
+				? translate("1 group found at the store")
+				: translate("{0} groups found at the store", [counts.groups]);
+		const parts = [found];
+		if (counts.new) {
+			parts.push(counts.new === 1 ? translate("1 new") : translate("{0} new", [counts.new]));
+		}
+		if (counts.gone) {
+			parts.push(
+				counts.gone === 1
+					? translate("1 no longer at the store")
+					: translate("{0} no longer at the store", [counts.gone])
+			);
+		}
+		let text = parts.join(", ") + ".";
+		if (!counts.names_read) {
+			text += " " + translate("The store did not show the groups' names.");
+		}
+		return text;
+	}
+
+	function translate(text, values) {
+		let out = typeof globalThis.__ === "function" ? globalThis.__(text) : text;
+		(values || []).forEach(function (value, index) {
+			out = out.replace("{" + index + "}", value);
+		});
+		return out;
+	}
+
+	return {
+		GROUP: GROUP,
+		READ_GROUPS: READ_GROUPS,
+		READ_RULES: READ_RULES,
+		SEND_GROUP_PRICES: SEND_GROUP_PRICES,
+		buttons: buttons,
+		groups_found: groups_found,
+		mount: mount,
+	};
+});

@@ -1,0 +1,320 @@
+# Copyright (c) 2026, CETECH Ghana
+# License: MIT. See license.txt
+
+"""Quantity prices: WoodMart's Dynamic Discounts read and set beside ERPNext's Pricing Rules,
+and a web order at a quantity price arriving at that price.
+
+No store is reached. The rules here have the shapes WoodMart 8.6.6 keeps on the training shop
+(read over SSH on 28 Nov 2026); products, items and orders are made up.
+"""
+
+import json
+
+import frappe
+from cetech_pim.tests.factories import (
+	make_attribute,
+	make_family,
+	make_group,
+	make_item,
+	make_mapping,
+	make_model,
+	make_sku,
+)
+
+from cetech_commerce_bridge.tests import erp
+from cetech_commerce_bridge.tests import test_orders as orders_base
+from cetech_commerce_bridge.woocommerce import woodmart
+from cetech_commerce_bridge.woocommerce.client import Answer, StoreRefused
+from cetech_commerce_bridge.woocommerce.orders import MADE, make_sales_order
+from cetech_commerce_bridge.woocommerce.price_lines import erpnext_tiers
+from cetech_commerce_bridge.woocommerce.woodmart import UNKNOWN, fits_condition, parse_rule, quantity_lines
+
+CONNECTION = "Bridge Store Connection"
+MODEL = "PIM Product Model"
+
+# Rule 50439 on the training shop, as WoodMart keeps it.
+FOR_ALL = {
+	"id": 50439,
+	"title": "Bulk savings",
+	"status": "publish",
+	"woodmart_discount_priority": "1",
+	"discount_quantities": "individual_product",
+	"discount_rules": {
+		"0": {
+			"_woodmart_discount_rules_from": "10",
+			"_woodmart_discount_rules_to": "20",
+			"_woodmart_discount_type": "percentage",
+			"_woodmart_discount_amount_value": "",
+			"_woodmart_discount_percentage_value": "3",
+		},
+		"1795877484746": {
+			"_woodmart_discount_rules_from": "21",
+			"_woodmart_discount_rules_to": "",
+			"_woodmart_discount_type": "percentage",
+			"_woodmart_discount_amount_value": "",
+			"_woodmart_discount_percentage_value": "5",
+		},
+	},
+	"discount_condition": {
+		"1795876401500": {"comparison": "include", "type": "all", "product-type-query": "simple"}
+	},
+}
+# The same rule, keeping one category out: WoodMart looks at a category before "all".
+ALL_BUT_CABLES = dict(
+	FOR_ALL,
+	discount_condition=[
+		{"comparison": "include", "type": "all"},
+		{"comparison": "exclude", "type": "product_cat", "query": "77"},
+	],
+)
+DRAFT = {
+	"id": 49273,
+	"title": "Five to nine",
+	"status": "draft",
+	"woodmart_discount_priority": "1",
+	"discount_quantities": "individual_product",
+	"discount_rules": [
+		{
+			"_woodmart_discount_rules_from": "5",
+			"_woodmart_discount_rules_to": "9",
+			"_woodmart_discount_type": "percentage",
+			"_woodmart_discount_amount_value": "5",
+			"_woodmart_discount_percentage_value": "5",
+		}
+	],
+	"discount_condition": [{"comparison": "include", "type": "product", "query": "49150"}],
+}
+
+
+class Helper:
+	"""Answers as the helper described in docs/QUANTITY_PRICES.md would, or as a shop without it."""
+
+	def __init__(self, rules=None, enabled=True):
+		self.rules = rules
+		self.enabled = enabled
+
+	def get(self, path, params=None):
+		if path != woodmart.HELPER_PATH or self.rules is None:
+			raise StoreRefused(404, "HTTP 404: rest_no_route")
+		return Answer(data={"enabled": self.enabled, "rules": self.rules}, total=None, pages=None)
+
+
+def pricing_rule(item, minimum, maximum, kind, value, **extra):
+	field = {
+		"Rate": "rate",
+		"Discount Percentage": "discount_percentage",
+		"Discount Amount": "discount_amount",
+	}[kind]
+	return frappe.get_doc(
+		{
+			"doctype": "Pricing Rule",
+			"title": f"{item} from {minimum}",
+			"apply_on": "Item Code",
+			"items": [{"item_code": item}],
+			"selling": 1,
+			"min_qty": minimum,
+			"max_qty": maximum,
+			"price_or_product_discount": "Price",
+			"rate_or_discount": kind,
+			field: value,
+			"company": erp.COMPANY,
+			"currency": erp.currency(),
+			**extra,
+		}
+	).insert(ignore_permissions=True)
+
+
+class QuantityCase(orders_base.OrdersCase):
+	def setUp(self):
+		super().setUp()
+		self.number = 2900
+		group = make_group("qty_group", "Quantity")
+		size = make_attribute("qty_size", "Size", group.name, "Text")
+		self.family = make_family("qty_tools", "Quantity Tools", [{"attribute": size.name}]).name
+
+	def product(self, code, categories=(), price="10.00"):
+		self.number += 1
+		model = make_model(
+			f"qty_{code.replace('-', '_')}", f"Quantity {code}", self.family, no_manufacturer_model=1
+		).name
+		item = make_item(code.upper(), item_name=code).name
+		make_sku(model, item)
+		make_mapping(self.store, MODEL, model, str(self.number), entity_type="product")
+		doc = frappe.get_doc(
+			{
+				"doctype": "Bridge Store Product",
+				"title": code,
+				"external_instance": self.store,
+				"store_id": str(self.number),
+				"kind": "Simple",
+				"match_status": "Matched",
+				"regular_price": price,
+				"store_record": json.dumps(
+					{"id": self.number, "type": "simple", "categories": [{"id": c} for c in categories]}
+				),
+			}
+		)
+		doc.flags.from_import = True
+		doc.insert(ignore_permissions=True)
+		frappe.get_doc(
+			{"doctype": "Item Price", "item_code": item, "price_list": erp.PRICE_LIST, "price_list_rate": 10}
+		).insert(ignore_permissions=True)
+		return item
+
+	def lines(self, rules, enabled=True):
+		frappe.db.set_value(CONNECTION, self.connection, "store_price_list", erp.PRICE_LIST)
+		return quantity_lines(self.store, client=Helper(rules, enabled))
+
+
+class TestReadingWoodMart(QuantityCase):
+	def test_without_the_helper_nothing_is_read_and_the_note_says_why(self):
+		lines, note = quantity_lines(self.store, client=Helper(None))
+		self.assertEqual(lines, [])
+		self.assertIn("needs the small helper", note)
+
+	def test_a_rule_is_read_as_woodmart_keeps_it(self):
+		rule = parse_rule(FOR_ALL)
+		self.assertEqual(
+			[(tier["from"], tier["to"], tier["kind"], tier["value"]) for tier in rule["tiers"]],
+			[(10.0, 20.0, "Percentage Off", 3.0), (21.0, 0.0, "Percentage Off", 5.0)],
+		)
+		self.assertEqual(
+			(rule["counting"], rule["priority"], rule["status"]), ("individual_product", 1, "publish")
+		)
+
+	def test_a_tier_with_no_end_that_is_not_the_last_never_applies(self):
+		rule = dict(
+			FOR_ALL,
+			discount_rules=[
+				dict(FOR_ALL["discount_rules"]["1795877484746"]),
+				dict(FOR_ALL["discount_rules"]["0"]),
+			],
+		)
+		self.assertEqual([tier["from"] for tier in parse_rule(rule)["tiers"]], [10.0])
+
+	def test_conditions_are_followed_in_woodmarts_order(self):
+		cable = {"id": 5, "type": "simple", "terms": {77}}
+		other = {"id": 6, "type": "simple", "terms": {12}}
+		all_but_cables = [
+			{"comparison": "include", "type": "all"},
+			{"comparison": "exclude", "type": "product_cat", "query": "77"},
+		]
+		self.assertFalse(fits_condition(cable, all_but_cables))
+		self.assertTrue(fits_condition(other, all_but_cables))
+		this_cable_too = [*all_but_cables, {"comparison": "include", "type": "product", "query": "5"}]
+		self.assertTrue(fits_condition(cable, this_cable_too))
+		self.assertIs(
+			fits_condition(other, [{"comparison": "include", "type": "product_attr_term", "query": "3"}]),
+			UNKNOWN,
+		)
+		self.assertFalse(fits_condition(other, [{"comparison": "include", "type": "product", "query": "9"}]))
+
+
+class TestComparingWithERPNext(QuantityCase):
+	def test_each_product_is_set_beside_its_pricing_rules(self):
+		same = self.product("qty-same")
+		pricing_rule(same, 10, 20, "Discount Percentage", 3)
+		pricing_rule(same, 21, 0, "Discount Percentage", 5)
+		other = self.product("qty-other")
+		pricing_rule(other, 10, 20, "Discount Percentage", 4)
+		none_in_erpnext = self.product("qty-none")
+		cable = self.product("qty-cable", categories=(77,))
+		pricing_rule(cable, 10, 0, "Rate", 9)
+		lines, note = self.lines([ALL_BUT_CABLES, DRAFT])
+		found = {line.get("erpnext_item") or line["store_reference"]: line for line in lines}
+		self.assertEqual(found[same]["agreement"], "Agrees")
+		self.assertEqual(found[other]["agreement"], "Differs")
+		self.assertIn("3% off at the store, 4% off in ERPNext", found[other]["detail"])
+		self.assertIn("added up", found[other]["detail"])
+		self.assertEqual(found[none_in_erpnext]["agreement"], "Only at the Store")
+		self.assertEqual(found[cable]["agreement"], "Only in ERPNext")
+		self.assertEqual(found["49273"]["agreement"], "Not Compared")
+		self.assertIn("1 rule in use at the store", note)
+
+	def test_the_same_price_by_another_route_agrees(self):
+		item = self.product("qty-rate")
+		# 3% off 10.00 is 9.70 at the store; ERPNext gives the price 9.70 itself.
+		pricing_rule(item, 10, 20, "Rate", 9.7)
+		pricing_rule(item, 21, 0, "Discount Amount", 0.5)
+		lines, _note = self.lines([FOR_ALL])
+		self.assertEqual(lines[0]["agreement"], "Agrees")
+
+	def test_switched_off_at_the_store_nothing_is_compared(self):
+		item = self.product("qty-off")
+		pricing_rule(item, 10, 20, "Discount Percentage", 3)
+		lines, note = self.lines([FOR_ALL, DRAFT], enabled=False)
+		self.assertEqual([line["agreement"] for line in lines], ["Not Compared"])
+		self.assertIn("switched off at the store", note)
+
+	def test_only_pricing_rules_for_everyone_on_the_item_and_valid_today_count(self):
+		item = self.product("qty-only")
+		pricing_rule(item, 10, 0, "Discount Percentage", 3)
+		pricing_rule(
+			item,
+			30,
+			0,
+			"Discount Percentage",
+			9,
+			applicable_for="Customer Group",
+			customer_group="_Bridge Customers",
+		)
+		pricing_rule(item, 40, 0, "Discount Percentage", 9, valid_from="2026-01-01", valid_upto="2026-01-31")
+		pricing_rule(item, 50, 0, "Discount Percentage", 9, disable=1)
+		pricing_rule(item, 1, 0, "Discount Percentage", 2)
+		self.assertEqual([tier["from"] for tier in erpnext_tiers(item, None, erp.PRICE_LIST)], [10.0])
+		self.assertEqual(
+			[tier["from"] for tier in erpnext_tiers(item, "_Bridge Customers", erp.PRICE_LIST)], [30.0]
+		)
+
+
+class TestAnOrderAtAQuantityPrice(QuantityCase):
+	def test_a_web_order_at_a_quantity_price_arrives_at_that_price(self):
+		"""WoodMart lowers the cart's price; the order line keeps it; ERPNext's rules do not redo it."""
+		frappe.get_doc(
+			{
+				"doctype": "Item Price",
+				"item_code": self.item,
+				"price_list": erp.PRICE_LIST,
+				"price_list_rate": 10,
+			}
+		).insert(ignore_permissions=True)
+		# ERPNext's own rule would give 8.00 for 10 or more; the store gave 9.00 (10% off 10.00).
+		pricing_rule(self.item, 10, 0, "Discount Percentage", 20)
+		record = orders_base.order(
+			7201,
+			total="108.00",
+			lines=[
+				{
+					"name": "Drill",
+					"product_id": 901,
+					"variation_id": 0,
+					"quantity": 12,
+					"subtotal": "108.00",
+					"total": "108.00",
+					"price": 9,
+					"sku": "ORD-DRILL",
+				}
+			],
+		)
+		self.read(record)
+		self.assertEqual(make_sales_order(f"{self.store}-o-7201"), MADE)
+		sales_order = frappe.get_doc("Sales Order", self.state(7201).sales_order)
+		self.assertEqual(sales_order.docstatus, 0)
+		self.assertEqual([(row.qty, row.rate) for row in sales_order.items], [(12, 9)])
+		self.assertEqual(sales_order.grand_total, 108)
+		self.assertFalse(any(row.pricing_rules for row in sales_order.items))
+
+
+class TestTheStoreIsNeverAskedToChange(QuantityCase):
+	def test_reading_woodmart_asks_only_to_read(self):
+		asked = []
+
+		class Watching(Helper):
+			def get(self, path, params=None):
+				asked.append(path)
+				return super().get(path, params)
+
+		self.product("qty-watch")
+		frappe.db.set_value(CONNECTION, self.connection, "store_price_list", erp.PRICE_LIST)
+		quantity_lines(self.store, client=Watching([FOR_ALL]))
+		self.assertEqual(asked, [woodmart.HELPER_PATH])

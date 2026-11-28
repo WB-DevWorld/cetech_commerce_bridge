@@ -31,6 +31,8 @@ What it does with a change:
   one to nought.
 - **A sale price** (`price.sale.save`, from the sale price list chosen on the connection): the sale
   price and its start and end dates, or the end of a sale the store app had sent. Nothing else.
+- **A B2BKing group's price** (`price.group.save`, from `woocommerce/b2bking.py`): one product's
+  price for one wholesale group, in B2BKing's own field for that group. Nothing else.
 - It never deletes anything. A product or variation is sent without a price; a price goes only
   as a change of its own.
 
@@ -68,7 +70,8 @@ CATEGORY = "catalogue.category.create"
 STOCK = "stock.level.save"
 PRICE = "price.regular.save"
 SALE = "price.sale.save"
-OPERATIONS = (PRODUCT, VARIATION, CATEGORY, STOCK, PRICE, SALE)
+GROUP_PRICE = "price.group.save"
+OPERATIONS = (PRODUCT, VARIATION, CATEGORY, STOCK, PRICE, SALE, GROUP_PRICE)
 # What WooCommerce takes as a price: digits, and at most two after the point. Never empty.
 PRICE_SHAPE = re.compile(r"^\d{1,10}(\.\d{1,2})?$")
 # A sale's start or end, as the store app writes it: a day and a time, no zone.
@@ -116,7 +119,7 @@ class Sender:
 			return SendResult(OUTCOME_REFUSED, error_code="store_address", message=str(exc))
 
 		document = dict((change.get("payload") or {}).get("document") or {})
-		if not document and operation not in (STOCK, PRICE, SALE):
+		if not document and operation not in (STOCK, PRICE, SALE, GROUP_PRICE):
 			return SendResult(
 				OUTCOME_REFUSED, error_code="empty_change", message="The change holds nothing to send."
 			)
@@ -126,6 +129,10 @@ class Sender:
 			return _price(writer, change.get("payload") or {})
 		if operation == SALE:
 			return _sale(writer, change.get("payload") or {})
+		if operation == GROUP_PRICE:
+			from cetech_commerce_bridge.woocommerce.b2bking import send_group_price
+
+			return send_group_price(writer, change.get("payload") or {})
 		if operation == CATEGORY:
 			return _category(writer, document, store)
 		base = "products"
