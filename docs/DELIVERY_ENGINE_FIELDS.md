@@ -1,0 +1,104 @@
+# What the Delivery Engine keeps on a web order
+
+Read on 28 November 2026 from the code of the CETECH WooCommerce Delivery Engine, over SSH, reading only. Nothing in the plugin was changed. No real order's values were read: only the plugin's code, WooCommerce's code, and counts of orders that hold each field.
+
+- **Staging shop**: 1.0.0-m2.6 was read at 15:29 UTC. At 15:31 UTC someone replaced it with **1.0.0-m3.0-dev.2** (schema 12), so that was read too. What follows holds for both unless it says otherwise.
+- **Training shop** (`training.cetechbpa.com`): 1.0.0-m2.4, counts only.
+- WooCommerce 11.3.1 on staging, with orders kept in WooCommerce's own order tables (HPOS).
+
+## In short
+
+1. The Delivery Engine writes its record into **hidden fields on the order** (their names start `_cetech_de_`), into a hidden field on **each order line**, and onto the order's **delivery line**. The record is written once, at checkout, and not changed afterwards.
+2. **WooCommerce's REST answer for an order carries all of them.** WooCommerce leaves out only its own internal fields; a hidden name (starting `_`) is not left out. Read in WooCommerce 11.3.1's code: the order's `meta_data` is everything the order holds less WooCommerce's internal keys (`filter_raw_meta_data`, `exclude_internal_meta_keys`, and `filter_internal_meta_keys` in the orders controller); each line's `meta_data` comes from `get_data()['meta_data']`, which is all of the line's fields. The Delivery Engine hides its fields only from screens and emails (`woocommerce_hidden_order_itemmeta`, `woocommerce_order_item_get_formatted_meta_data`); those filters change only `display_key` and `display_value`, not what `meta_data` holds. It adds no filter of its own on the REST answer. **So the read-only key the store app already uses gets them, with nothing installed.** This still has to be seen on a real staging order (the list at the end).
+3. Its **shipments** (made, dispatched, in transit, delivered, tracking number, dates) are kept in **tables of its own** and have **no REST route** (the plugin registers none; its own health check says so). The store app cannot read them.
+4. It **registers no order states and never changes an order's status.** The states `wc-driver-assigned`, `wc-out-for-delivery` and `wc-failed-delivery` seen on training come from a different plugin, **Local Delivery Drivers for WooCommerce 3.0.2**: active on training, installed but not active on staging.
+
+## Fields on the order
+
+| Field | What it holds | Orders holding it (28 Nov 15:12) |
+| --- | --- | --- |
+| `_cetech_de_delivery_quote_snapshot` | The order's delivery record, as text in JSON (below) | staging 2, training 12 |
+| `_cetech_de_order_delivery_snapshot_version` | Which shape the record has: `1` or `2` (m2.6), `2`, `3` or `4` (m3.0) | staging 2, training 12 |
+| `_cetech_de_shipment_creation_state` | Whether the plugin made its shipment for the order: `succeeded` or `failed` | staging 1, training 5 |
+| `_cetech_de_shipment_creation_error_code` | Only when it failed: `missing_snapshot`, `malformed_group_snapshot`, `missing_order_item`, `group_item_mismatch`, `shipping_amount_mismatch`, `repository_write_failed`, `aggregate_incomplete` | staging 0, training 0 |
+| `_cetech_de_shipment_creation_attempted_at` | When it last tried (UTC) | staging 1, training 5 |
+| `_cetech_de_cod_awaiting_shipment` | `awaiting`: a cash-on-delivery order not paid yet, whose shipment staff have to make by hand in the plugin. Removed once that is done | staging 0, training 6 |
+| `_cetech_de_delivery_quote_format` | m3.0 only: `1`, `2` or `3`, the shape of the price quote inside the record | none yet |
+| `_cetech_de_quote_native_draft`, `_cetech_de_quote_reference`, `_cetech_de_quote_native_tax_source` | m3.0 only: the plugin's own evidence for its price quote | none yet |
+
+### The order's delivery record (`_cetech_de_delivery_quote_snapshot`)
+
+| Key | What it is |
+| --- | --- |
+| `snapshot_version` | As the version field above |
+| `shipping_method_id` | `delivery_engine_selected_offer` when the plugin priced the delivery, else empty |
+| `shipping_method_label` | The delivery line's name, such as "Delivery", or "Multiple deliveries" when the order goes in more than one group |
+| `package_total_delivery_amount` | The delivery charge it quoted for the whole order, four decimals, as text; empty when it priced nothing |
+| `currency_code` | Such as `GHS` or `USD` |
+| `destination_zone_id` | The number of the plugin's own delivery zone the address fell in (a number only; the zone's name is in the plugin's tables) |
+| `quote_status` | `success`, or `not_applicable` when no line was priced by the plugin |
+| `snapshotted_at` | When it was written, UTC |
+| `groups` | One per delivery or pickup group: `group_id`, `shipping_method_id`, `shipping_method_label`, `package_total_delivery_amount`, `fulfilment_choice` (`delivery` or `store_pickup`), `is_pickup`, `display_index` |
+| `delivery_quote` | m3.0 only: the price quote (its number, times, and for each group the customer's label and the price before and after tax) |
+
+## Field on each order line (`_cetech_de_delivery_snapshot`)
+
+With `_cetech_de_delivery_snapshot_version` beside it (and in m3.0 `_cetech_de_delivery_quote_format` and `_cetech_de_quote_line_key`). A JSON text with:
+
+| Key | What it is |
+| --- | --- |
+| `fulfilment_choice` | `delivery` or `store_pickup` |
+| `fulfilment_availability` | Where the item ships from: `in_store`, `in_warehouse` or `international_fulfilment` |
+| `delivery_offer_id`, `delivery_offer_public_label`, `delivery_offer_public_description` | The delivery option the customer chose, such as "Standard Delivery" |
+| `estimate_text` | The estimate shown to the customer, such as "1 to 2 working days" |
+| `destination_zone_id`, `rule_id` | The plugin's zone and rule numbers |
+| `quantity`, `currency_code`, `quoted_amount`, `quote_status` | What it quoted for that line (`quoted`, `selection_only` or `skipped`) |
+| `rate_card_id`, `rate_card_code` | The plugin's price card. The plugin's own design calls the card's number private to staff; the store app does not show it |
+| `pickup_location_label`, `pickup_address`, `pickup_instructions`, `pickup_location_id` | For a pickup: the shop it is collected from |
+| `matching_location` (version 2 and up) | The country, region, town and postcode the delivery was priced for |
+| `delivery_address` (version 2 and up) | The address with the recipient's name, company and phone. **Personal data**: the store app copies none of it into its own fields |
+| `delivery_group_id`, `snapshotted_at`, `contract_version`, `customer_context_version`, `matching_identity`, `delivery_location_identity` | The plugin's own bookkeeping |
+
+## The order's delivery line
+
+A WooCommerce delivery line (`shipping_lines` in the REST answer) with `method_id` `delivery_engine_selected_offer`, `method_title` the name the customer saw, `total` the charge, and a field `cetech_de_group_id`. In m3.0 also `_cetech_de_quote_id`, `_cetech_de_quote_component_handle` and `_cetech_de_quote_generation`. The store app has read `method_title` as the Delivery Method since 0.11.
+
+## The plugin's own tables
+
+Not reachable from outside: `delivery_engine_shipments` (one row for each group: status, delivery option, zone, the charge the customer paid, an internal cost, estimates, tracking number and address, dispatched and delivered times, notes), `delivery_engine_shipment_items` and `delivery_engine_shipment_events` (each status change). A shipment's status is one of `awaiting_fulfilment`, `processing`, `dispatched`, `in_transit`, `delayed`, `delivered`, `cancelled`. Besides these, its set-up tables (zones, options, price cards, rules, places) and, from m3.0, tables for quotes, promises and promotions.
+
+## What it does when an order's status changes
+
+This matters for telling the shop an order is completed (`docs/ORDERS.md`, part 5).
+
+- When an order becomes **processing** or **completed** and has a paid date, the plugin makes its shipment rows for it, if it has its record and none exist yet. WooCommerce gives an order a paid date when it is completed, if it had none (`maybe_set_date_paid`). So **completing a cash-on-delivery order that the plugin has not made a shipment for makes one**, in the state `awaiting_fulfilment`, after the goods have gone. Its "waits for staff" mark is cleared at the same moment.
+- When an order is **cancelled** or **refunded**, it updates its shipments.
+- WooCommerce itself **emails the customer** its Completed order email when an order becomes completed (on staging that email is switched on, 28 Nov).
+
+## What the store app takes
+
+Built on branch `cb/orders-and-delivery` (28 Nov 2026, not released), and only when **Keep the Delivery Engine's Details** is ticked on the store's connection (`docs/ORDERS.md`, part 4):
+
+| On the Store Order | From |
+| --- | --- |
+| Delivery Engine Record | The order field's version, or "None for this order" |
+| Delivery or Pickup | `fulfilment_choice` of the groups, else of the lines |
+| Delivery Option | `delivery_offer_public_label` of the lines, else the groups' `shipping_method_label` |
+| Delivery Estimate | `estimate_text` of the lines |
+| Delivery Area | `matching_location`: town and region (cleared with the other customer's details) |
+| Delivery Engine Zone | `destination_zone_id` |
+| Delivery Charge Quoted | `package_total_delivery_amount` |
+| Cash on Delivery | The order's payment method is WooCommerce's cash on delivery (`cod`) |
+| Pickup Location | `pickup_location_label` and `pickup_address` |
+| Shipment in the Delivery Engine | `_cetech_de_shipment_creation_state`, its error code, and `_cetech_de_cod_awaiting_shipment` |
+
+The whole record also stays in The Store's Record, as before, and is cleared with it after the days set on the connection.
+
+## To check on the staging shop with a real order
+
+Once the session may read orders there (it reads with the key; nothing is written):
+
+1. One order placed through the Delivery Engine: that its REST answer holds `_cetech_de_delivery_quote_snapshot` in `meta_data` and `_cetech_de_delivery_snapshot` in each line's `meta_data`, and that no other plugin on staging takes them out. Look at the names and kinds only, or the store app's Store Order fields.
+2. That the shapes match the tables above, for 1.0.0-m3.0-dev.2 as now installed (its records may carry the `delivery_quote` part).
+3. A pickup order and a cash-on-delivery order, for Delivery or Pickup, Pickup Location and Cash on Delivery.
+4. That Delivery Charge Quoted equals the order's delivery total.
