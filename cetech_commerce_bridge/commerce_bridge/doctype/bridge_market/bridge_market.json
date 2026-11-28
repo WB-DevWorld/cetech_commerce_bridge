@@ -1,0 +1,203 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "field:market_name",
+ "creation": "2026-11-28 16:00:00",
+ "description": "A market: the country and currency stores sell in, and the company, warehouses, price lists and tax they use. A store belongs to a market when its Store Connection names it; its stores are listed below the form.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "market_name",
+  "country",
+  "column_break_market",
+  "currency",
+  "language",
+  "orders_section",
+  "order_company",
+  "order_warehouse",
+  "sales_tax_template",
+  "column_break_orders",
+  "delivery_account",
+  "tax_account",
+  "stock_section",
+  "stock_warehouses",
+  "prices_section",
+  "store_price_list",
+  "column_break_prices",
+  "sale_price_list"
+ ],
+ "fields": [
+  {
+   "fieldname": "market_name",
+   "fieldtype": "Data",
+   "label": "Market Name",
+   "reqd": 1,
+   "unique": 1,
+   "in_list_view": 1,
+   "description": "For example Ghana. A market is the country and currency stores sell in, with the company, warehouses, price lists and tax they use. Several stores can belong to one market."
+  },
+  {
+   "fieldname": "country",
+   "fieldtype": "Link",
+   "label": "Country",
+   "options": "Country",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "column_break_market",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "currency",
+   "fieldtype": "Link",
+   "label": "Currency",
+   "options": "Currency",
+   "reqd": 1,
+   "in_list_view": 1,
+   "description": "What the market's stores sell in. The store's main currency, the company's accounts and the price lists have to be in it too: the store app converts nothing."
+  },
+  {
+   "fieldname": "language",
+   "fieldtype": "Select",
+   "label": "Language",
+   "options": "en\nfr",
+   "default": "en",
+   "reqd": 1,
+   "description": "en for English, fr for French: the language the market's stores show their customers. Kept for sending products; nothing uses it yet."
+  },
+  {
+   "fieldname": "orders_section",
+   "fieldtype": "Section Break",
+   "label": "Orders"
+  },
+  {
+   "fieldname": "order_company",
+   "fieldtype": "Link",
+   "label": "Company for Orders",
+   "options": "Company",
+   "reqd": 1,
+   "in_list_view": 1,
+   "description": "The company whose draft Sales Orders the stores' orders become. Its accounts have to be kept in the market's currency."
+  },
+  {
+   "fieldname": "order_warehouse",
+   "fieldtype": "Link",
+   "label": "Warehouse for Order Lines",
+   "options": "Warehouse",
+   "reqd": 1,
+   "description": "A warehouse of that company."
+  },
+  {
+   "fieldname": "sales_tax_template",
+   "fieldtype": "Link",
+   "label": "Sales Tax Template",
+   "options": "Sales Taxes and Charges Template",
+   "description": "A template of that company. Put on a draft Sales Order when the store charged no tax itself, and ERPNext works out the tax from it. Tax the store charged goes to the Account for Tax, as the store charged it. The store's total is never changed: when the tax would change it, the order waits for a person."
+  },
+  {
+   "fieldname": "column_break_orders",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "delivery_account",
+   "fieldtype": "Link",
+   "label": "Account for Delivery Charges",
+   "options": "Account",
+   "description": "An account of that company. Where a store order's delivery charge goes. Without one, an order with a delivery charge waits for a person."
+  },
+  {
+   "fieldname": "tax_account",
+   "fieldtype": "Link",
+   "label": "Account for Tax",
+   "options": "Account",
+   "description": "An account of that company. Where tax the store charged goes. Without one, an order with tax waits for a person."
+  },
+  {
+   "fieldname": "stock_section",
+   "fieldtype": "Section Break",
+   "label": "Stock"
+  },
+  {
+   "fieldname": "stock_warehouses",
+   "fieldtype": "Table MultiSelect",
+   "label": "Warehouses Whose Stock the Stores Show",
+   "options": "Bridge Stock Warehouse",
+   "description": "Warehouses of that company. A store of this market with Send Stock Figures ticked shows the stock on hand in these, less what Sales Orders reserve."
+  },
+  {
+   "fieldname": "prices_section",
+   "fieldtype": "Section Break",
+   "label": "Prices"
+  },
+  {
+   "fieldname": "store_price_list",
+   "fieldtype": "Link",
+   "label": "Price List for the Store's Prices",
+   "options": "Price List",
+   "description": "A selling price list in the market's currency. It also fills the Selling Price List of the stores' draft Sales Orders."
+  },
+  {
+   "fieldname": "column_break_prices",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "sale_price_list",
+   "fieldtype": "Link",
+   "label": "Price List for Sale Prices",
+   "options": "Price List",
+   "description": "Leave empty to keep the stores' own sale prices. Or choose a second selling price list in the market's currency: it gives sale prices as described on a Store Connection."
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [
+  {
+   "link_doctype": "Bridge Store Connection",
+   "link_fieldname": "market",
+   "group": "Stores"
+  }
+ ],
+ "modified": "2026-11-28 16:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Commerce Bridge",
+ "name": "Bridge Market",
+ "naming_rule": "By fieldname",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 0,
+   "email": 0,
+   "print": 0,
+   "permlevel": 0
+  },
+  {
+   "role": "PIM Manager",
+   "read": 1,
+   "report": 1,
+   "export": 0,
+   "email": 0,
+   "print": 0,
+   "permlevel": 0
+  },
+  {
+   "role": "Sales Manager",
+   "read": 1,
+   "report": 1,
+   "export": 0,
+   "email": 0,
+   "print": 0,
+   "permlevel": 0
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "market_name",
+ "track_changes": 1
+}

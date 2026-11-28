@@ -52,6 +52,7 @@ import frappe
 from frappe import _
 from frappe.utils import escape_html, flt, get_datetime, get_system_timezone, getdate, now_datetime
 
+from cetech_commerce_bridge.markets import market_tax, order_problem, store_values
 from cetech_commerce_bridge.receiving.inbox import without_secrets
 from cetech_commerce_bridge.woocommerce.client import (
 	CONNECTION,
@@ -363,18 +364,15 @@ def make_sales_order(name):
 	order.payment_problem = 1 if payment else 0
 	if payment:
 		return _set(order, NEEDS_A_PERSON, payment)
-	connection = frappe.db.get_value(
-		CONNECTION,
-		order.external_instance,
-		["order_company", "order_warehouse", "order_price_list", "delivery_account", "tax_account"],
-		as_dict=True,
-	)
+	connection = store_values(order.external_instance)
 	if not connection or not connection.order_company or not connection.order_warehouse:
 		return _set(
 			order,
 			NEEDS_A_PERSON,
 			_("Choose the Company for Orders and the Warehouse for Order Lines on the Store Connection."),
 		)
+	if problem := order_problem(order):
+		return _set(order, NEEDS_A_PERSON, problem)
 	record = json.loads(order.store_record or "{}")
 	problems = []
 	if record.get("fee_lines"):
@@ -449,6 +447,7 @@ def make_sales_order(name):
 				{**line, "warehouse": connection.order_warehouse, "delivery_date": day} for line in lines
 			],
 			"taxes": taxes,
+			**market_tax(connection, order, taxes),
 		}
 	)
 	sales_order.flags.ignore_permissions = True

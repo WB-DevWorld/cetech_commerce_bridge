@@ -24,6 +24,7 @@ import frappe
 from frappe import _
 from frappe.utils import flt, getdate, now_datetime, nowdate
 
+from cetech_commerce_bridge.markets import market_problem, store_values
 from cetech_commerce_bridge.sending import CHANGE, MANAGER_ROLES, WITHDRAWN_STATUSES
 from cetech_commerce_bridge.sending.outbox import enqueue_change
 from cetech_commerce_bridge.woocommerce.client import CONNECTION
@@ -55,9 +56,9 @@ def send_prices_now(store):
 
 def queue_prices(store, commit=True):
 	"""Put each price that changed on the send list. Returns counts of what was found."""
-	price_list, sale_list, store_currency = frappe.db.get_value(
-		CONNECTION, store, ["store_price_list", "sale_price_list", "store_currency"]
-	) or (None, None, None)
+	price_list, sale_list, store_currency = store_values(
+		store, ["store_price_list", "sale_price_list", "store_currency"]
+	)
 	counts = {
 		"products": 0,
 		"listed": 0,
@@ -68,6 +69,9 @@ def queue_prices(store, commit=True):
 		"sales_ended": 0,
 		"sales_not_lower": 0,
 	}
+	if problem := market_problem(store):
+		_note(store, problem, commit)
+		return counts
 	if not price_list:
 		_note(store, _("No price list is chosen, so no price was worked out."), commit)
 		return counts

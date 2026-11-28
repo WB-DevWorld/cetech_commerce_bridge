@@ -22,6 +22,7 @@ import frappe
 from frappe import _
 from frappe.utils import flt, now_datetime
 
+from cetech_commerce_bridge.markets import market_problem, store_values
 from cetech_commerce_bridge.sending import CHANGE, MANAGER_ROLES, WITHDRAWN_STATUSES
 from cetech_commerce_bridge.sending.outbox import enqueue_change
 from cetech_commerce_bridge.sending.store_ids import reference_of
@@ -58,10 +59,11 @@ def send_stock_now(store):
 
 def queue_stock(store, commit=True):
 	"""Put each figure that changed on the send list. Returns counts of what was found."""
-	warehouses = frappe.get_all(
-		"Bridge Stock Warehouse", filters={"parent": store, "parenttype": CONNECTION}, pluck="warehouse"
-	)
+	warehouses = store_values(store, "stock_warehouses")
 	counts = {"products": 0, "listed": 0, "unchanged": 0, "no_item": 0}
+	if problem := market_problem(store):
+		_note(store, problem, commit)
+		return counts
 	if not warehouses:
 		_note(store, _("No warehouse is chosen, so no figure was worked out."), commit)
 		return counts

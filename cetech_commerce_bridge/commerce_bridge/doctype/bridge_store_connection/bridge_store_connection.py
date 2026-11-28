@@ -13,6 +13,7 @@ TEST_FIELDS = (
 	"store_version",
 	"store_currency",
 	"products_at_store",
+	"store_main_currency",
 )
 
 
@@ -50,7 +51,7 @@ class BridgeStoreConnection(Document):
 				frappe.ValidationError,
 			)
 
-		if self.send_prices:
+		if self.send_prices and not self.market:
 			self._check_price_list()
 		if self.sale_price_list:
 			self._check_sale_price_list()
@@ -62,6 +63,7 @@ class BridgeStoreConnection(Document):
 				),
 				frappe.ValidationError,
 			)
+		self._check_market()
 
 	def _check_sale_price_list(self):
 		if not frappe.db.get_value("Price List", self.sale_price_list, "selling"):
@@ -93,7 +95,7 @@ class BridgeStoreConnection(Document):
 	def _check_hourly_orders(self):
 		if not self.read_orders_hourly:
 			return
-		if not self.order_company or not self.order_warehouse:
+		if not self.market and (not self.order_company or not self.order_warehouse):
 			frappe.throw(
 				_(
 					"Choose the Company for Orders and the Warehouse for Order Lines first, or untick Read Orders Every Hour."
@@ -132,3 +134,28 @@ class BridgeStoreConnection(Document):
 					).format(label, prefix),
 					frappe.ValidationError,
 				)
+
+	def _check_market(self):
+		"""A store in a market sells in the market's currency (docs/MARKETS.md)."""
+		if not self.market:
+			return
+		market = frappe.db.get_value(
+			"Bridge Market", self.market, ["currency", "store_price_list"], as_dict=True
+		)
+		if not market:
+			return
+		main = self.store_main_currency
+		if main and main != market.currency and not self.flags.from_connection_test:
+			frappe.throw(
+				_(
+					"This store's main currency is {0}, but the market {1} is in {2}. Choose a market in {0}, or leave Market empty."
+				).format(main, self.market, market.currency),
+				frappe.ValidationError,
+			)
+		if self.send_prices and not market.store_price_list:
+			frappe.throw(
+				_(
+					"Choose the Price List for the Store's Prices on the market {0}, or untick Send Prices to This Store."
+				).format(self.market),
+				frappe.ValidationError,
+			)

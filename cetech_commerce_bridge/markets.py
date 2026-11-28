@@ -1,0 +1,189 @@
+# Copyright (c) 2026, CETECH Ghana
+# License: MIT. See license.txt
+
+"""Markets: which company, currency, price lists, warehouses and tax a store uses.
+
+A market (`Bridge Market`) is the place and the currency a store sells in, with the ERPNext company
+whose draft Sales Orders its orders become, the warehouse for order lines, the warehouses whose stock
+its stores show, its price lists, its tax and its language. Several stores can share one market. A
+market is not a store and not a currency: the source documents name Ghana, Nigeria, Togo, Benin and
+Côte d'Ivoire.
+
+Switched off until a person chooses a Market on a Store Connection. A store with no market uses the
+connection's own fields, exactly as before.
+
+A store with a market uses the market's settings, never a mix with the connection's own, and only
+while the currencies agree: the store's main currency (read when its connection is tested), the
+market's currency, its company's currency and the currency of its price lists. When they do not, the
+store stops for a person, in plain words: its orders wait, and no stock figure or price is worked out
+for it. An order paid in another currency than the market's waits too (a currency switcher at the
+store lets customers pay in a second currency). Nothing is converted. `docs/MARKETS.md`.
+"""
+
+import frappe
+from frappe import _
+from frappe.model import child_table_fields, default_fields
+from frappe.utils import flt
+
+CONNECTION = "Bridge Store Connection"
+MARKET = "Bridge Market"
+WAREHOUSE_ROW = "Bridge Stock Warehouse"
+# A store with a market takes these from the market; a store with none from its connection.
+FROM_THE_MARKET = (
+	"order_company",
+	"order_warehouse",
+	"delivery_account",
+	"tax_account",
+	"store_price_list",
+	"sale_price_list",
+)
+# Only a market has these: for a store with no market they are empty.
+MARKET_ONLY = ("country", "currency", "language", "sales_tax_template")
+
+
+def store_values(store, fields=None, as_dict=False):
+	"""The settings a store's connection must use, in the shape `frappe.db.get_value` gives them.
+
+	`fields` names fields of the Store Connection, and also `stock_warehouses` (a list of
+	warehouses), `currency`, `country`, `language` and `sales_tax_template`; without it every one of
+	them comes back, as a dict. A store with a market gets the market's company, warehouses,
+	accounts, price lists and tax (the Selling Price List of its orders is the market's price list,
+	and its `store_currency` is the store's main currency); a store with none, its connection's own,
+	as before. For a store with no connection: None, or a None for each field asked for.
+	"""
+	values = settings_of(store)
+	if fields is None:
+		return values
+	if isinstance(fields, str):
+		return values.get(fields) if values else None
+	if not values:
+		return None if as_dict else tuple(None for _field in fields)
+	picked = frappe._dict({field: values.get(field) for field in fields})
+	return picked if as_dict else tuple(picked.values())
+
+
+def settings_of(store):
+	"""Every setting of one store, from its market when it has one. None when it has no connection."""
+	connection = frappe.db.get_value(CONNECTION, store, "*", as_dict=True)
+	if not connection:
+		return None
+	# The store's key is never handed on, not even as the stars the table holds.
+	for field in frappe.get_meta(CONNECTION).get("fields", {"fieldtype": "Password"}):
+		connection.pop(field.fieldname, None)
+	connection.update(dict.fromkeys(MARKET_ONLY))
+	connection.stock_warehouses = _warehouses(CONNECTION, store)
+	if not connection.get("market"):
+		return connection
+	market = frappe.db.get_value(MARKET, connection.market, [*FROM_THE_MARKET, *MARKET_ONLY], as_dict=True)
+	market = market or frappe._dict()
+	connection.update({field: market.get(field) for field in (*FROM_THE_MARKET, *MARKET_ONLY)})
+	connection.order_price_list = market.get("store_price_list")
+	connection.store_currency = connection.get("store_main_currency")
+	connection.stock_warehouses = _warehouses(MARKET, connection.market) if market else []
+	return connection
+
+
+def market_problem(store):
+	"""Why this store cannot use its market's settings now, in plain words.
+
+	None when it can, and always None for a store with no market.
+	"""
+	connection = frappe.db.get_value(CONNECTION, store, ["market", "store_main_currency"], as_dict=True)
+	if not connection or not connection.market:
+		return None
+	market = frappe.db.get_value(
+		MARKET,
+		connection.market,
+		["name", "currency", "order_company", "store_price_list", "sale_price_list"],
+		as_dict=True,
+	)
+	if not market:
+		return _(
+			"The market {0} chosen on the Store Connection no longer exists. Choose a market there, or leave Market empty."
+		).format(connection.market)
+	main = connection.store_main_currency
+	if not main:
+		return _(
+			"The store app does not know this store's main currency yet, so it cannot check it against the market {0} ({1}). Press Test the connection on the Store Connection."
+		).format(market.name, market.currency)
+	if main != market.currency:
+		return _(
+			"This store's main currency is {0}, but its market {1} is in {2}. Nothing is worked out for the store until they agree: on the Store Connection, choose a market in {0}."
+		).format(main, market.name, market.currency)
+	return currency_problem(market)
+
+
+def currency_problem(market):
+	"""Why a market's company or price lists are not in the market's currency, or None."""
+	if not market.get("currency"):
+		return None
+	books = frappe.db.get_value("Company", market.get("order_company"), "default_currency")
+	if books and books != market.currency:
+		return _(
+			"The market {0} is in {1}, but the accounts of its company {2} are kept in {3}. The store app converts nothing: choose a company whose accounts are kept in {1}."
+		).format(market.name, market.currency, market.order_company, books)
+	for field, label in (
+		("store_price_list", _("Price List for the Store's Prices")),
+		("sale_price_list", _("Price List for Sale Prices")),
+	):
+		price_list = market.get(field)
+		if not price_list:
+			continue
+		currency = frappe.db.get_value("Price List", price_list, "currency")
+		if currency != market.currency:
+			return _(
+				"The market {0} is in {1}, but its {2}, {3}, is in {4}. Choose a price list in {1} on the market."
+			).format(market.name, market.currency, label, price_list, currency)
+	return None
+
+
+def order_problem(order):
+	"""Why a store order cannot become a draft Sales Order under its store's market, or None.
+
+	Always None for a store with no market. An order whose currency is not the market's waits for a
+	person: a currency switcher at the store may let a customer pay in a second currency, and the
+	store app converts nothing.
+	"""
+	market = frappe.db.get_value(CONNECTION, order.external_instance, "market")
+	if not market:
+		return None
+	problem = market_problem(order.external_instance)
+	if problem:
+		return problem
+	currency = frappe.db.get_value(MARKET, market, "currency")
+	if (order.currency or "") != currency:
+		return _(
+			"This order was paid in {0}, but the store's main currency is {1}, the currency of its market {2}. "
+			"The store app converts nothing. Check the order at the store. If it is a sale for ERPNext, "
+			"make its Sales Order by hand, then press Dealt With by Hand."
+		).format(order.currency or _("no currency"), currency, market)
+	return None
+
+
+def market_tax(settings, order, taxes):
+	"""What a store's market adds to a draft Sales Order's taxes, as a dict to spread into it.
+
+	Nothing, unless the market names a Sales Tax Template and the store charged no tax itself. Then
+	the template, and its rows after the store's own charges, so that ERPNext works out the tax from
+	them (ERPNext adds a template's rows by itself only in the browser). The store's total is still
+	never changed: when the tax changes it, the order waits for a person, as for any other cause.
+	"""
+	template = settings.get("sales_tax_template")
+	if not template or flt(order.total_tax) != 0:
+		return {}
+	rows = []
+	for row in frappe.get_doc("Sales Taxes and Charges Template", template).taxes:
+		row = row.as_dict()
+		for field in (*default_fields, *child_table_fields):
+			row.pop(field, None)
+		rows.append(row)
+	return {"taxes_and_charges": template, "taxes": [*taxes, *rows]}
+
+
+def _warehouses(parenttype, parent):
+	return frappe.get_all(
+		WAREHOUSE_ROW,
+		filters={"parent": parent, "parenttype": parenttype, "parentfield": "stock_warehouses"},
+		pluck="warehouse",
+		order_by="idx asc",
+	)
