@@ -29,6 +29,7 @@ MENU_RECORD_TYPES = (
 	"Bridge Store Price Line",
 	PROFILE,
 	"PIM WooCommerce Plan Snapshot",
+	"Bridge Product Feed",
 )
 
 
