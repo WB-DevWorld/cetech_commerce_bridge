@@ -39,6 +39,11 @@ What it does with a change:
   price for one wholesale group, in B2BKing's own field for that group. Nothing else.
 - It never deletes anything. A product or variation is sent without a price; a price goes only
   as a change of its own.
+- **A price, sale price or group price for a choice** (``products/<main>/variations/<choice>``) is
+  held back for a person when the store counts the choices' stock on the main product at 0 or
+  none and the choice still shows in stock: saving any choice then makes WooCommerce mark them all
+  out of stock (`choices_would_go_out_of_stock`). It reads the main product first, and the choice
+  only when that count is 0 or none. Always on; it only holds back.
 
 It writes nothing to the database. The send list records what came of each attempt.
 """
@@ -87,6 +92,8 @@ ORDER_PATH = re.compile(r"^orders/\d{1,20}$")
 PRICE_SHAPE = re.compile(r"^\d{1,10}(\.\d{1,2})?$")
 # A sale's start or end, as the store app writes it: a day and a time, no zone.
 DATE_SHAPE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$")
+# A choice of a product with choices, as its store address names it.
+CHOICE_PATH = re.compile(r"^products/(\d{1,20})/variations/(\d{1,20})$")
 
 # Set only when the store does not have the record yet. Never sent to change one it has.
 ON_CREATE_ONLY = ("status", "catalog_visibility")
@@ -214,6 +221,8 @@ def _price(writer, payload):
 			error_code="bad_price",
 			message="The price is empty, nought, or has more than two figures after the point, so it was not sent. Check the item's price in the price list.",
 		)
+	if held := choices_would_go_out_of_stock(writer, path):
+		return held
 	try:
 		answer = writer.change(path, {"regular_price": price})
 	except StoreUnreachable as exc:
@@ -257,6 +266,8 @@ def _sale(writer, payload):
 			message="The sale price is nought or has more than two figures after the point, or a sale date is not complete, so it was not sent. Check the item's price and its Valid From and Valid Upto in the sale price list.",
 		)
 	body = {"sale_price": sale, "date_on_sale_from": dates[0] or "", "date_on_sale_to": dates[1] or ""}
+	if held := choices_would_go_out_of_stock(writer, path):
+		return held
 	try:
 		answer = writer.change(path, body)
 	except StoreUnreachable as exc:
@@ -617,6 +628,61 @@ def _read_back(done, number, back, document):
 	if differ:
 		return f"{where}. Read back, it differs: " + "; ".join(differ) + "."
 	return f"{where}. Read back: as sent."
+
+
+def choices_would_go_out_of_stock(writer, path):
+	"""Before a price goes to a choice: the result that holds it back, or None when it may go.
+
+	Found by the run against the staging shop (30 Nov 2026, line 32 of the sending sheet): when a
+	product's stock is counted on its main product (``manage_stock`` true there, the choices answer
+	``"parent"``) and that count is 0 or none, WooCommerce marks every choice out of stock as soon as
+	one is saved, even those that showed in stock before. The main product is read first (one
+	request); the choice only when the main product's count is 0 or less, or none. Nothing is
+	changed at the store by this.
+	"""
+	found = CHOICE_PATH.match(path)
+	if not found:
+		return None
+	main_number = found.group(1)
+	try:
+		main = writer.get(f"products/{main_number}", {"_fields": "id,manage_stock,stock_quantity"}).data
+		main = main if isinstance(main, dict) else {}
+		if main.get("manage_stock") is not True:
+			return None
+		count = main.get("stock_quantity")
+		if count is not None and _whole(count) > 0:
+			return None
+		choice = writer.get(path, {"_fields": "id,manage_stock,stock_status"}).data
+		choice = choice if isinstance(choice, dict) else {}
+	except StoreUnreachable as exc:
+		return SendResult(OUTCOME_FAILED, error_code="unreachable", message=_unreachable(exc))
+	except StoreRefused as exc:
+		if _not_at_store(exc):
+			return SendResult(
+				OUTCOME_REFUSED,
+				error_code="not_at_store",
+				message=f"The store has no product at {path} any more. Check the store number the PIM keeps.",
+			)
+		return _refused(exc, sent=False)
+	if choice.get("manage_stock") != "parent" or choice.get("stock_status") != "instock":
+		return None
+	counted = "with no count" if count is None else f"at {_whole(count)}"
+	return SendResult(
+		OUTCOME_REFUSED,
+		error_code="choices_would_go_out_of_stock",
+		message=(
+			f"Not sent: the store counts this product's stock on its main product (number {main_number}), "
+			f"{counted}. Sending would make the store show its choices out of stock. Check the stock at the "
+			"store, then press Try again now."
+		),
+	)
+
+
+def _whole(value):
+	try:
+		return int(float(value))
+	except (TypeError, ValueError):
+		return 0
 
 
 def _not_at_store(exc):

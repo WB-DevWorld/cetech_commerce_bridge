@@ -83,6 +83,7 @@ from cetech_commerce_bridge.woocommerce.prices import store_price
 from cetech_commerce_bridge.woocommerce.sender import (
 	GROUP_PRICE,
 	PRICE_SHAPE,
+	choices_would_go_out_of_stock,
 	_lost,
 	_refused,
 	_same_price,
@@ -506,6 +507,8 @@ def send_group_price(writer, payload):
 			message="The group price is empty, nought, has more than two figures after the point, or is not for a B2BKing group, so it was not sent. Check the item's price in the group's price list.",
 		)
 	group = PRICE_FIELD_SHAPE.match(field).group(1)
+	if held := choices_would_go_out_of_stock(writer, path):
+		return held
 	try:
 		answer = writer.change(path, {"meta_data": [{"key": field, "value": price}]})
 	except StoreUnreachable as exc:

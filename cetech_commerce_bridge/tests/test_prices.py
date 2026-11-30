@@ -343,3 +343,108 @@ class TestSendingSales(SaleCase):
 			self.assertEqual(process_change(name, commit=False), "refused")
 			self.assertEqual(frappe.db.get_value(CHANGE, name, "last_error_code"), "bad_sale")
 		self.assertEqual(self.shop.writes, [])
+
+
+class TestChoicesCountedOnTheirMainProduct(PriceCase):
+	"""WooCommerce marks every choice out of stock when one is saved while their stock is counted on
+	the main product at 0 or none (found on staging, 30 Nov 2026: 66 products, 234 choices). A price,
+	sale price or group price for such a choice that still shows in stock is not sent."""
+
+	MAIN, CHOICE = 19980, 19981
+
+	def shop_with(self, manage_stock=True, stock_quantity=0, choice_status="instock", choice_manages="parent"):
+		self.shop.add(
+			id=self.MAIN, name="Security Door", type="variable", manage_stock=manage_stock, stock_quantity=stock_quantity
+		)
+		self.shop.add(
+			id=self.CHOICE,
+			name="Security Door, left",
+			regular_price="900.00",
+			manage_stock=choice_manages,
+			stock_status=choice_status,
+		)
+
+	def send(self, operation=PRICE, case="", **payload):
+		from cetech_commerce_bridge.woocommerce.prices import SALE
+
+		payload = payload or (
+			{"sale_price": "850.00"} if operation == SALE else {"regular_price": "950.00"}
+		)
+		name = enqueue_change(
+			external_instance=self.store.name,
+			operation=operation,
+			business_key=f"{operation}:variation:{self.CHOICE}:{case}",
+			payload={"path": f"products/{self.MAIN}/variations/{self.CHOICE}", **payload},
+			title="Security Door, left",
+		)["name"]
+		return name, process_change(name, commit=False)
+
+	def test_a_price_for_a_choice_that_would_go_out_of_stock_is_held_for_a_person(self):
+		from cetech_commerce_bridge.sending import NEEDS_ATTENTION
+		from cetech_commerce_bridge.woocommerce.prices import SALE
+		from cetech_commerce_bridge.woocommerce.sender import GROUP_PRICE
+
+		for count in (0, None, -2):
+			self.shop = base.StandInStore()
+			with self.subTest(count=count):
+				self.shop_with(stock_quantity=count)
+				for operation, payload in (
+					(PRICE, {}),
+					(SALE, {}),
+					(GROUP_PRICE, {"field": "b2bking_regular_product_price_group_49242", "price": "800.00"}),
+				):
+					name, outcome = self.send_to(operation, payload, case=count)
+					self.assertEqual(outcome, "refused", (count, operation))
+					change = frappe.db.get_value(
+						CHANGE, name, ["status", "last_error_code", "last_error"], as_dict=True
+					)
+					self.assertEqual((change.status, change.last_error_code), (NEEDS_ATTENTION, "choices_would_go_out_of_stock"))
+					self.assertIn("the store counts this product's stock on its main product", change.last_error)
+					self.assertIn("Sending would make the store show its choices out of stock", change.last_error)
+					self.assertIn("press Try again now", change.last_error)
+				self.assertEqual(self.writes(), [])
+				self.assertIn(
+					(f"products/{self.MAIN}", {"_fields": "id,manage_stock,stock_quantity"}), self.reads()
+				)
+
+	def test_it_is_sent_when_the_main_product_has_stock_does_not_count_it_or_the_choice_is_already_out(self):
+		for case in (
+			{"stock_quantity": 3},
+			{"manage_stock": False, "stock_quantity": None},
+			{"choice_status": "outofstock"},
+			{"choice_manages": True},
+		):
+			self.shop = base.StandInStore()
+			with self.subTest(**case):
+				self.shop_with(**case)
+				_name, outcome = self.send_to(PRICE, {}, case=json.dumps(case))
+				self.assertEqual(outcome, "sent", case)
+				self.assertEqual(
+					self.writes(),
+					[("PUT", f"products/{self.MAIN}/variations/{self.CHOICE}", {"regular_price": "950.00"})],
+				)
+
+	def test_a_product_without_choices_is_sent_without_an_extra_reading(self):
+		self.shop.add(id=908, name="Price G", regular_price="18.00", manage_stock=True, stock_quantity=0)
+		name = enqueue_change(
+			external_instance=self.store.name,
+			operation=PRICE,
+			business_key="price:product:908",
+			payload={"path": "products/908", "regular_price": "19.99"},
+			title="Price G",
+		)["name"]
+		self.assertEqual(process_change(name, commit=False), "sent")
+		self.assertEqual(self.shop.reads, [])
+
+	# The stand-in store answers through the patch made in setUp; a fresh one per case is swapped in.
+	def send_to(self, operation, payload, case=""):
+		from unittest.mock import patch
+
+		with patch(base.GET, side_effect=self.shop.get), patch(base.WRITE, side_effect=self.shop.request):
+			return self.send(operation, case=str(case), **payload)
+
+	def writes(self):
+		return self.shop.writes
+
+	def reads(self):
+		return self.shop.reads
