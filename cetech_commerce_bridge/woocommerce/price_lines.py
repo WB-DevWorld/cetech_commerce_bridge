@@ -43,7 +43,12 @@ READERS = MANAGER_ROLES | {"Sales Manager"}
 
 @frappe.whitelist(methods=["POST"])
 def read_price_rules(store):
-	"""Read what the store holds about wholesale and quantity prices, and list it. Returns counts."""
+	"""Read what the store holds about wholesale and quantity prices, and list it.
+
+	Returns counts, and in ``note`` what was found and what could not be read, so that the page
+	can say it where the person is (the staff guide's walk of 30 Nov 2026: an empty list, with the
+	reason only on the connection).
+	"""
 	_check_reader()
 	from cetech_commerce_bridge.woocommerce import b2bking, woodmart
 
@@ -66,7 +71,7 @@ def read_price_rules(store):
 		update_modified=False,
 	)
 	frappe.db.commit()
-	return counts
+	return {**counts, "note": text}
 
 
 def replace_lines(store, lines):

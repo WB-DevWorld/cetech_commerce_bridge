@@ -68,6 +68,19 @@ def check():
 	return risen
 
 
+def counts_in_words(recorded):
+	"""The counts of the last hourly check, one to a line, in the order they are watched."""
+	try:
+		counts = json.loads(recorded or "{}")
+	except ValueError:
+		counts = {}
+	if not counts:
+		return _("Nothing has been counted yet. The hourly count fills this in.")
+	return "\n".join(
+		f"{_(label)}: {counts[label]}" for label, _doctype, _filters, _roles in WATCHES if label in counts
+	)
+
+
 def current_counts():
 	counts = {}
 	for label, doctype, filters, _roles in WATCHES:

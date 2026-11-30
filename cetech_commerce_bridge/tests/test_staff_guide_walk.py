@@ -334,3 +334,47 @@ class TestTheConnectionTestWithNoKey(ConnectionCase):
 		self.assertEqual(
 			(self.row(name, "store_currency"), self.row(name, "store_main_currency")), ("GHS", "GHS")
 		)
+
+
+# Item 11: the Alerts page in words
+# ---------------------------------
+
+
+class TestTheAlertsPageSaysItsCountsInWords(PIMTestCase):
+	def test_the_last_counts_are_shown_in_words_and_the_raw_record_is_hidden(self):
+		from cetech_commerce_bridge import monitoring
+
+		with patch.object(monitoring, "tell"):
+			monitoring.check()
+		alerts = frappe.get_doc(monitoring.SETTINGS)
+		alerts.run_method("onload")
+		words = alerts.get("counts_in_words") or ""
+		for label, *_rest in monitoring.WATCHES:
+			self.assertIn(f"{label}: ", words)
+		self.assertNotIn("{", words)
+		meta = frappe.get_meta(monitoring.SETTINGS)
+		self.assertTrue(meta.get_field("last_counts").hidden)
+		self.assertEqual(meta.get_field("counts_in_words").label, "Counts Last Time")
+
+
+# Item 12: why nothing could be read, where the person is
+# --------------------------------------------------------
+
+
+class TestReadingThePriceRulesSaysWhyNothingWasRead(OrdersCase):
+	def test_the_answer_carries_the_reason(self):
+		from cetech_commerce_bridge.woocommerce import b2bking, price_lines, woodmart
+
+		reason = "B2BKing's rules were not read, because the store could not be reached."
+		with (
+			patch.object(b2bking, "rule_lines", return_value=([], reason)),
+			patch.object(b2bking, "holding_list_lines", return_value=([], "")),
+			patch.object(
+				woodmart, "quantity_lines", return_value=([], "WoodMart's quantity discounts were not read.")
+			),
+			patch.object(frappe.db, "commit"),
+		):
+			answer = price_lines.read_price_rules(self.store)
+		self.assertEqual(answer["lines"], 0)
+		self.assertIn(reason, answer.get("note") or "")
+		self.assertIn("WoodMart's quantity discounts were not read.", answer.get("note") or "")
