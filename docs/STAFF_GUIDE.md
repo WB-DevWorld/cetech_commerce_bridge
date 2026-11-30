@@ -1,0 +1,351 @@
+# CETECH store app: guide for staff
+
+For Sales Managers and Sales Users, the PIM Manager and the System Manager. Version 0.12.0.
+
+## What this is
+
+The store app (CETECH Commerce Bridge) sits between ERPNext, the PIM and the web stores. It reads a store's orders and products, keeps one list of every change meant for a store, and sets the store's wholesale and quantity prices beside ERPNext's.
+
+What it never does, whatever is switched on:
+
+- It never deletes anything at a store. It has no way to.
+- It never sends a product's status or visibility: a product that is on sale stays on sale, a hidden draft stays a hidden draft.
+- It never sends a change again on a guess. When nobody knows whether a change arrived, a person looks at the store first.
+- It never submits anything. It makes **draft** Sales Orders and **draft** Delivery Notes; a person checks each one and submits it.
+- It never writes ERPNext stock, a price or an accounts entry, and it makes no ERPNext Item itself (the PIM makes one for a new product taken in, when a PIM Manager has switched that on). Prices and stock are kept in ERPNext, as before.
+
+Everything that reads from a store or sends to one starts switched off. "What is switched off, and who switches it on" lists each switch.
+
+## Words
+
+| Word | Meaning | Example |
+| --- | --- | --- |
+| Store | A web store the store app reads from or sends to | the staging shop |
+| Store order | An order read from a store, kept as the store had it. Nobody changes one by hand | Order 8001 |
+| Draft Sales Order | The ERPNext Sales Order the store app makes from a store order, with the store's total. It waits for a person to submit it | SAL-ORD-2026-00005 |
+| Waits for a person | The store app has stopped, and a person decides. The page says why and what to do | an order line with no ERPNext Item |
+| Send list | Every change meant for a store, from the moment it is listed until the store has it | Outgoing Changes |
+| Store Connection | The page that holds a store's key and its switches | the staging shop's connection |
+| Market | The country and currency a store sells in, with the company, warehouses, price lists and tax its orders use | Ghana |
+| Store Products | The store's products as last read, before they are matched to the PIM | Claw Hammer 16oz (store number 8100) |
+| Store Price Lines | What the store holds about wholesale and quantity prices, each line beside what ERPNext holds | Wholesaler price: Agrees |
+| B2BKing, WoodMart | The store's add-ons for wholesale groups (B2BKing) and quantity discounts (WoodMart) | |
+
+The menu on the left uses these words. The heading of a list, and the search bar, use the record's own name, which starts with "Bridge": the menu's **Store Orders** opens a list headed **Bridge Store Order**. They are the same thing.
+
+## Where to find it
+
+- **PIM Manager and System Manager:** on the apps screen, the tile **CETECH Commerce Bridge** (its name may show cut short, "CETECH Co...") opens the overview. The menu on the left lists everything.
+- **Sales Manager and Sales User:** the apps screen has no tile for you. To reach the store orders:
+  - a Sales Manager is told when orders wait: the bell (top right) says "The store app has something for you"; click the message and the list of orders waiting for a person opens;
+  - at any time, type **Store Order** in the search bar at the top and choose **Bridge Store Order List**.
+  Once a store app page is open, the menu on the left shows what you may open: Store Orders and Store Customers, and for a Sales Manager also Markets and Store Price Lines.
+
+## What is switched off, and who switches it on
+
+Each switch is off until the person named switches it on, on Frank's word. Unticking it stops that part at once; nothing is lost.
+
+| What | Where | Who |
+| --- | --- | --- |
+| Sending anything to a store | the store's External Instance in the PIM: Enabled, and Outbound Mode set to Live | PIM Manager |
+| | the store's Store Connection: a key made for Read and Write, What the Key May Do set to Read and Write, and **Sending to This Store Is Allowed** ticked | System Manager |
+| Reading the store's orders every hour | Store Connection, Orders: **Read Orders Every Hour** | System Manager |
+| Clearing customers' details from finished orders | Store Connection, Orders: **Clear Customers' Details After (Days)** (0 means never) | System Manager |
+| Stock figures to the store | Store Connection, Stock: **Send Stock Figures to This Store** | System Manager |
+| Prices to the store | Store Connection, Prices: **Send Prices to This Store** | System Manager |
+| The daily comparison with the store | Store Connection, Regular Comparison: **Compare Every Day** | System Manager |
+| The Delivery Engine's details on each order | Store Connection, Delivery: **Keep the Delivery Engine's Details** | System Manager |
+| Telling the store an order is delivered | Store Connection, Delivery: **Tell the Store When an Order Is Delivered** | System Manager |
+| Wholesale group prices to the store | Store Connection, Wholesale and Quantity Prices: **Send Group Prices to This Store** | System Manager |
+| Customers' wholesale groups from the store | Store Connection, Wholesale and Quantity Prices: **Set Customers' Groups from the Store** | System Manager |
+| A market for a store | Store Connection, Market: **Market** | System Manager |
+| New PIM products with their ERPNext Items (Take in as new) | PIM Settings, ERPNext Items: **The PIM Makes ERPNext Items** | PIM Manager |
+| Reading WoodMart's quantity discounts | a small addition to the store, not installed anywhere | Frank decides |
+
+The one thing that starts switched on is the alerts in the bell ("PIM Manager: the overview and the alerts").
+
+## Sales Manager and Sales User: store orders
+
+A Sales User may read store orders and store customers. The buttons on a store order are a Sales Manager's (or a System Manager's). The Store Connection is not yours to open: it holds the store's key. Anything that needs it, ask a System Manager.
+
+### What each state means
+
+**Store Orders** lists every order read from a store, with its **State**. The line at the top of each order says the same in a sentence, and what to do next.
+
+| State | What it means | What to do |
+| --- | --- | --- |
+| Waiting | No draft Sales Order yet, or the store has not been paid yet | Once it is paid: **Make its draft Sales Order** on the order |
+| Made | A draft Sales Order exists, with the store's total | Open the Sales Order, check it, submit it |
+| Needs a Person | The store app has stopped. **What Needs a Person** says why | Put it right, then make the draft again; or deal with it by hand |
+| Dealt With by Hand | A person did what it needed. **What Was Done** says how | Nothing |
+| Not for ERPNext | Cancelled, refunded or deleted at the store before anything was made | Nothing |
+
+To narrow the list, use the State box, or type an order number in the Order Number box. Do not filter on the Store box: for Sales staff it answers "Insufficient Permission for PIM External Instance" and shows nothing. If that happens, press the **x** beside Filter to clear it.
+
+### Make the draft Sales Order
+
+1. Open the store order (State Waiting).
+2. Press **Make its draft Sales Order**, top right. The State becomes Made, and the **Sales Order** box names the draft.
+3. Open the Sales Order from that box. Check the customer, the lines and the total. **Customer's Purchase Order** says "Store order" and the store's order number. When the store said how the customer chose to receive the order, or the customer wrote a note, the Sales Order's activity, at the foot of the form, says so: "From the store: delivery method ..." and, where the Delivery Engine's details are kept, "From the Delivery Engine: ...". These notes change nothing in the lines or the total.
+4. Submit it as usual. The store app never submits it for you.
+
+The store's total is never changed. Each line keeps the price the store accepted, after the store's discounts, so a web order at a quantity price arrives at that price. If ERPNext's total would not match, the draft is kept and the order waits for a person, naming both totals.
+
+The line at the top of a waiting order also mentions Make draft Sales Orders on the Store Connection. That button makes the drafts of all of a store's waiting orders at once; only a System Manager can reach it.
+
+### An order that waits for a person
+
+Read **What Needs a Person**. The usual causes:
+
+| What Needs a Person says | What to do |
+| --- | --- |
+| No ERPNext Item for the line ... | The store sold something the PIM and ERPNext do not know yet. Ask a PIM Manager to match the store's product, then press **Make its draft Sales Order** again |
+| The store marks this order "..." , which the store app does not know | A state that another add-on at the store uses (a delivery service, a till). Check the order at the store. When the store moves it on, the next reading puts it back to Waiting by itself. If it is a sale for ERPNext, make its Sales Order by hand; then **Dealt With by Hand** |
+| No account for a delivery charge or a tax | A System Manager chooses the account on the Store Connection (or on its market). Then press **Make its draft Sales Order** again |
+| The totals differ | Read both totals. Make the Sales Order by hand if needed, then **Dealt With by Hand** |
+| Cancelled or refunded at the store after the draft was made | Cancel or change the Sales Order in ERPNext, then **Dealt With by Hand** |
+| Paid in another currency than the market's, or the store's currency is not known yet | Check the order at the store. A System Manager or PIM Manager presses Test the connection on the Store Connection when the message asks for it; make the Sales Order by hand if it is a sale for ERPNext, then **Dealt With by Hand** |
+
+**Dealt With by Hand.** Once you have done what the order needs, by hand in ERPNext or at the store, press **Dealt With by Hand** on the order. It asks "What did you do?": write it in a few words and press Submit. The State becomes Dealt With by Hand, the order leaves the count of orders waiting for a person, and nothing more is made from it. Who, when and what are kept on the order.
+
+**Many at once.** In the Store Orders list, tick the orders, choose **Actions > Dealt With by Hand**, write one note for all of them and press Submit. At most 500 at a time. A ticked order that does not wait for a person is left as it was; the answer counts both, for example "Marked as dealt with: 1. Left as they were, because they did not wait for a person: 1."
+
+### Payments to check
+
+An order waits with **Payment Needs Checking** ticked when its payment reference is also on another order, when the store refunded part of it, or when it says it was paid by Paystack but holds no payment reference. Cash on delivery does not wait for this.
+
+1. Check the payment in Paystack.
+2. On the store order, press **The payment is right**. It asks "What did you check?": write it and press Submit.
+3. The order goes back to Waiting. Press **Make its draft Sales Order**.
+
+The store app records nothing as paid in ERPNext: it makes no Payment Entry.
+
+### The Delivery Engine's details and the draft Delivery Note
+
+Only where a System Manager has ticked Keep the Delivery Engine's Details on the store's connection.
+
+- The store order has a section **Delivery, as the Delivery Engine Recorded It**: delivery or pickup, the delivery option, the estimate, the charge quoted, the area and zone, cash on delivery, the pickup location, and whether the Delivery Engine has made its own shipment.
+- Once the Sales Order is submitted, press **Make its draft Delivery Note** on the store order. ERPNext's own Delivery Note opens, with the message "Draft Delivery Note ... made. Check it and submit it." The delivery details, and for cash on delivery the amount to collect, are in its **Instructions** box, on the **More Info** tab. Check it and submit it. Pressed again, the button opens the same draft.
+- Pressed before the Sales Order is submitted, it answers "The Sales Order ... is not submitted. Check it and submit it, then make its Delivery Note." When the Sales Order is on hold or closed, the answer says which choice under Status on the Sales Order lets it go ahead (Resume, Re-open).
+- It needs ERPNext's **Sales User** or **Stock User** role as well. Without one, it says so and makes nothing.
+
+When a System Manager has also ticked Tell the Store When an Order Is Delivered, submitting the Delivery Note that delivers the whole order tells the store the order is completed, through the send list. **The store then emails the customer its Completed order email.** A part delivery tells the store nothing.
+
+### Store customers
+
+**Store Customers** shows which ERPNext Customer each store customer's orders go to, from their first draft Sales Order. It is filled by the store app only. With Set Customers' Groups from the Store switched on, it also shows the customer's wholesale group at the store and what was done with their ERPNext Customer Group.
+
+### Store price lines (Sales Manager)
+
+**Store Price Lines** (Watching, in the menu) lists what the store holds about wholesale and quantity prices, each line beside ERPNext. It changes nothing: you decide what to change, in ERPNext or at the store.
+
+| Kind | What it is |
+| --- | --- |
+| B2BKing Rule | A published B2BKing rule, in words ("5% off, for group Wholesaler (49242), on the whole cart, when ..."). Not compared |
+| B2BKing Group Price | A wholesale group's price for a product, beside the item's price in that group's ERPNext price list |
+| B2BKing Group Sale Price | Listed, not compared |
+| B2BKing Tiered Price | A wholesale price from a quantity, beside ERPNext's Pricing Rules for that group |
+| WoodMart Quantity Discount | The store's discount from a quantity, beside ERPNext's Pricing Rules for the item (only once the store has the small addition Frank decides on) |
+
+The column **Store and ERPNext** says Agrees, Differs, Only at the Store, Only in ERPNext, or Not Compared. Open a line: **At the Store** and **In ERPNext** give each side, for example "3% off from 10 to 20; 5% off from 21" beside "4% off from 10 to 20", and **What Was Found** says it in words. An Up to Quantity of 0 means no upper limit. The lines are as fresh as the last reading: to read them again, ask a PIM Manager or a System Manager. A Sales User does not see these lines.
+
+### Markets
+
+A Sales Manager may read **Markets** (Store App, in the menu), to see which company, warehouse, price lists and tax a store's orders use. Only a System Manager changes one.
+
+## PIM Manager
+
+### The overview and the alerts
+
+The tile opens **Store App Overview**. Each count is something waiting for a person. Click the **number** (not its title) to open exactly those records.
+
+| Count | What it counts |
+| --- | --- |
+| Changes Needing Attention | Changes the store refused, or that failed as often as allowed |
+| Changes Not Confirmed | Changes sent whose answer did not come back: look at the store |
+| Store Reference Problems | Changes that reached the store, whose number there does not agree with the PIM's |
+| Changes Waiting to Go | Changes waiting, or waiting to be tried again |
+| Changes Sent Today | Changes the store has had today |
+| Messages Needing Attention, Messages Waiting | Messages from a store. None come in yet |
+| Store Orders Needing a Person, Payments to Check | Store orders, for a Sales Manager |
+| Store Products to Match | Store products with no match in the PIM, or more than one |
+| Open Differences | What the regular comparison found |
+| Store Profiles | Store plans |
+
+**Alerts.** Every hour the store app counts these. When a count has gone up, every PIM Manager gets one notification in the bell, naming the counts that went up; it opens the overview. Sales Managers are told only about store orders waiting for a person and payments to check. No email is sent. To stop the notifications: **Watching > Alerts**, untick **Tell People When Something Needs Them**, Save. The counting goes on, so switching it on again does not repeat old news.
+
+### The send list
+
+**Sending > Outgoing Changes** holds every change meant for a store, until the store has it. Each change has a Status; the line at the top of its page says what it means and what to do.
+
+| Status | What it means | What you can do |
+| --- | --- | --- |
+| Waiting | Not sent yet. **Held Because** says why, if something holds it | **Cancel this change** |
+| Sending | On its way at this moment | Load the page again in a minute |
+| Sent | The store has it | Nothing (see Reference checked below) |
+| Will Retry | The last attempt failed. The next one is after **Next Attempt After** | **Try again now**, **Cancel this change** |
+| Needs Attention | It failed as often as allowed, or the store refused it. Read **Last Error** | Put the cause right, then **Try again now**; or **Cancel this change** |
+| Not Confirmed | Sent, but no answer came back: nobody knows whether the store has it | Look at the store, then **It arrived** or **It did not arrive** |
+| Replaced | A newer change to the same thing took its place. Not sent | Nothing |
+| Cancelled | A PIM Manager stopped it. Not sent | Nothing |
+
+What can hold a waiting change, and what ends it:
+
+| Held Because | What ends it |
+| --- | --- |
+| Store Switched Off | A PIM Manager ticks Enabled on the store's External Instance and on its External System |
+| Store Not Live | A PIM Manager sets Outbound Mode to Live on the store's External Instance, on Frank's word |
+| No Connection to This Store | A System Manager adds the store's Store Connection |
+| Sending Not Allowed for This Store | A System Manager enters a key made for Read and Write and ticks Sending to This Store Is Allowed, on Frank's word |
+| An Earlier Change Is Not Finished | The earlier change to the same thing is sent, cancelled or settled: find it in the list |
+| Its Main Record Is Not at the Store Yet | The main product of a choice, or the category above, reaches the store first |
+
+A held change is not thrown away: it goes when the store is switched on. If you no longer want it, cancel it first.
+
+- **Try again now** puts a change that stopped back on the list as Waiting, with more attempts allowed. It goes at the next round, within a few minutes, unless something holds it. Use it once the cause in Last Error is put right.
+- **Cancel this change** asks for a **Note**: what you saw and why. Press Cancel this change in the box. It is never sent.
+- **It arrived**: you looked at the store and the change is there. Type the store's number for it in **Store's Reference** if you can see it (leave it empty if you cannot), write a Note, press **Mark as sent**. The change becomes Sent.
+- **It did not arrive**: you looked and it is not there. Write a Note and press **Send it again**. The change goes back to Waiting and is sent again. Never press it without looking: the store could end up with the change twice.
+- **Sent, Reference Problem** in the list: the store's number for a record does not agree with the number the PIM keeps. Read **Reference Problem** ("The store answered with reference ..., but the PIM holds ... Neither was changed."). Find out which number is right; if the PIM's is wrong, correct the External Entity Mapping in the PIM. Then press **Reference checked**, write a Note and confirm. The button changes nothing in the PIM; it records that a person looked.
+
+**Sending > Send Attempts** keeps every attempt, with what the store said. Nobody changes or deletes one.
+
+### Sending a product to a store
+
+Once a product and its listings are approved and prepared, and its store plan is captured (the PIM's staff guide, Manager steps 3 and 4): on the store plan (**Store plans > Store Profiles**), **Publication > Send to the store**, and say yes. A product with choices is listed as its main product and one change for each choice. If the store lacks one of the product's categories, **Publication > Send missing categories** lists those first. Nothing goes until every switch in "Sending anything to a store" is on; until then the changes wait and say why. Prices and stock figures go as changes of their own, from the Store Connection's switches.
+
+### A store's connection: what a PIM Manager may do
+
+**Store App > Store Connections**, then the store. You can read it, not change it: the key and the switches are a System Manager's. The line at the top says how the last test went. The buttons, top right:
+
+- **Test the connection** (it only reads). Works: the store answered and took the key. Refused: **What the Store Said** gives the reason; it is also Refused when no key has been entered yet, and then nothing was asked of the store. Could Not Reach: the address is wrong or the store is down.
+- **Bringing in**: Check the products again, Update the map, Compare with the store now, Suggest matches, and, once the test says Works, Bring in products (read only). See the next part.
+- **Wholesale and quantity prices**:
+  - **Read the B2BKing groups** lists the store's wholesale groups in the table B2BKing Groups. A System Manager then pairs each with an ERPNext Customer Group and a price list.
+  - **Read the store's price rules** reads B2BKing's rules, the group and tiered prices of the products last brought in, and WoodMart's discounts, then opens **Store Price Lines**, replacing the store's last list. If the list comes up empty, read **What the Last Reading of Price Rules Found** on the connection: it says what could not be read and why. Bring the products in again first for a fresh comparison.
+  - **Send group prices now** (only once a System Manager has switched group prices on) puts each group's price on the send list at once, instead of at the next hour.
+
+Bring in orders and Make draft Sales Orders are not offered to a PIM Manager. Orders are read by a System Manager; Sales Managers work on them.
+
+### Bringing in a store's products
+
+Nothing in this part changes the store. Matching keeps the store's number for a product in the PIM; Take in as new makes draft PIM products.
+
+1. **Bringing in > Bring in products (read only)**, on the Store Connection. It reads every product and choice into **Store Products**, in the background. Its **Import Run** page opens: load it again to watch the numbers grow; **Stop this import** stops it after the page it is on. The staging shop took about an hour. Running it again later updates what changed and marks what the store no longer has as Gone From the Store; nothing is deleted.
+2. **Bringing in > Store Products**. Each line has a **Status** (Matched, More Than One Possible, No Match, No SKU), a **Suggestion**, and **Things to Tidy**: open it to read **What to Tidy** (no SKU at the store, no picture, a SKU on two products, and so on).
+3. **Update the map** (on the connection). Every category, attribute and brand the store uses is listed in **The Map**, with how many products use it. Lines close to a PIM name are Suggested. Tick the right ones and choose **Actions > Confirm suggestions**; a line that was not Suggested is left as it is. Any other line: open it, and under **In the PIM** choose its **PIM Family** and **PIM Category** (for a category), or set **State** to Leave Out; Save. It becomes Mapped. **Read a suggestion before you confirm it**: on the staging shop every "Size" was suggested as the pilot's clothing size, which is wrong for drill bits and hoses.
+4. **Suggest matches** (on the connection, in the background) gives each store product the PIM product it most likely is: **Same Product**, **Possibly the Same** (open it: **Why** lists the words in common and the words missing), or **New to the PIM**.
+5. In **Store Products**, tick lines (the Suggestion box filters them) and choose from **Actions**, then Yes:
+   - **Confirm suggested matches**: each store product is matched to its suggested PIM product, and the store's number is kept in the PIM. Its status becomes Matched by a Person.
+   - **Leave for later**: nothing in the PIM changes.
+   - **Take in as new**, for a product the PIM does not have: a new **draft** PIM product, with an item for each choice and each item's ERPNext Item (its code is the item's PIM code, such as CT-000123; never a price, cost or stock). It needs The PIM Makes ERPNext Items ticked in PIM Settings, and the product's store category mapped to a PIM family on The Map. If any ticked product cannot be taken in, **nothing is**, and each reason is listed.
+   On one store product's page, the **Intake** menu has the same, and **Match to another PIM product**, to choose the PIM product yourself.
+6. Every step is an **Intake Batch** (Bringing in > Intake Batches): who, when, which store product went to which PIM product. At most 200 at a time. **Undo this batch**, then Yes, puts everything back; the page then says "This batch was undone." An undo is refused once something the batch made is in use or approved, and then nothing is removed.
+
+**Check the products again** matches every product already brought in again, without asking the store. Use it after products were added to the PIM. **Store Products to Match** on the overview counts what is left.
+
+### Watching the store
+
+- **Bringing in > Compare with the store now** (on the connection) reads only what the store changed since the last reading and lists what differs in **Watching > Differences**: New at the Store, Changed at the Store after It Was Matched, Product Count Differs, Store Number Points at Nothing, Gone from the Store. With Compare Every Day ticked by a System Manager, this happens once a day.
+- Open a difference, look at the store and the PIM, and put right what needs it. Then **Mark seen** (someone is on it; a note is optional) or **Mark resolved** (put right, or nothing needed; a note is required). Several at once: tick them in the list, Actions. **Actions > Assign To** gives one an owner. A difference not found again becomes No Longer True by itself.
+
+### Store price lines
+
+As for the Sales Manager above. You read them again with **Read the store's price rules** on the connection.
+
+## System Manager
+
+You keep each store's key and its switches. Any switch that reads real orders or sends anything to a store waits for Frank's word.
+
+### The roles you also need
+
+A System Manager alone cannot pick a price list, a Customer Group, a warehouse, an account or a tax template in the boxes of a Store Connection or a Market: the box answers "Insufficient Permission for Price List" or the like. Whoever sets these up also needs ERPNext's **Sales User** role (it covers all five; Accounts User also does). To make a draft Delivery Note from a store order, a login needs Sales User or Stock User.
+
+### Set up a store's connection
+
+1. In the store's WordPress, as an administrator: WooCommerce, Settings, Advanced, REST API, **Add key**. A plain description ("CETECH store app, read only"), a user who manages the store, and **Read** permission. WooCommerce shows the Consumer Key and Consumer Secret once.
+2. In the PIM, the store's **External Instance** has its address, starting https.
+3. **Store App > Store Connections**, Add. Choose the Store. Under **The Store's Key**, paste the Consumer Key and the Consumer Secret, and Save. The person who made the key types it here; it is never sent by chat or kept in a file. It is kept encrypted and never shown again; to change it, paste a new one.
+4. Press **Test the connection**. Works shows the store's WooCommerce version, its currency, its main currency and how many products it has.
+
+To stop the store app reaching the store at all, revoke the key in WooCommerce.
+
+### Sending
+
+Sending needs a key made for **Read/Write** at the store, **What the Key May Do** set to Read and Write, and **Sending to This Store Is Allowed** ticked, on Frank's word. Untick it to stop sending at once: changes then wait on the send list. A PIM Manager also sets the store's Outbound Mode to Live in the PIM.
+
+### Orders
+
+Under **Orders** on the connection:
+
+1. Fill in **Company for Orders**, **Warehouse for Order Lines**, **Selling Price List** (it only fills the form; each line keeps the store's price), **Account for Delivery Charges** and **Account for Tax**. Without an account, an order with that charge waits for a person.
+2. **Drafts Only for Orders Placed From**: the first day whose orders become drafts. Until it is chosen, Make draft Sales Orders makes none and says so, so that years of old orders never all become drafts at once.
+3. Save.
+4. **Orders > Bring in orders (read only)**. It asks first: "It reads only, but it brings in the customers' names, emails, phones and addresses." Yes: "Reading orders in the background." **What the Last Reading Found**, on the connection, then says how many orders were read, or why the reading stopped. For a real store, only on Frank's word.
+5. **Orders > Make draft Sales Orders** makes the drafts of the store's waiting orders from that day. Nothing is submitted. Its answer is meant to count the drafts made, the orders waiting for a person, the orders not paid yet and the older orders left as they are; in this version the box shows {0}, {1} and so on in place of the numbers. Open **Store Orders** to see what was made.
+6. **Read Orders Every Hour** does steps 4 and 5 by itself, for orders placed from the moment it was ticked.
+7. **Clear Customers' Details After (Days)**: 0 means never. With a number, once a day the store app clears the customer's name, email, phone, note and the store's record from finished orders that many days old. Frank decides how many days.
+
+### Stock and prices
+
+- **Stock**: choose **Warehouses Whose Stock the Store Shows**, then tick **Send Stock Figures to This Store**. Every hour the store is told what may be sold (on hand, less what Sales Orders hold). Once ticked, **Sending > Send stock figures now** works them out at once.
+- **Prices**: choose **Price List for the Store's Prices** (a selling list in the store's currency) and, if wanted, **Price List for Sale Prices**; tick **Send Prices to This Store**. A product with no price in the list keeps the store's price; a price of nought is never sent. Once ticked, **Sending > Send prices now** works them out at once.
+
+Both go only while sending is allowed. Until then they wait on the send list, and only the newest for each product goes. The answers of the two Sending buttons have the same fault as Make draft Sales Orders ({0} in place of the number); the connection's notes, What Was Found and What Was Found About Prices, give the counts.
+
+### Delivery
+
+- **Keep the Delivery Engine's Details**: each order read from then on keeps what the Delivery Engine recorded at checkout, and Make its draft Delivery Note is offered on the store order. It only reads.
+- **Tell the Store When an Order Is Delivered**: once the submitted Delivery Notes deliver all of a store order, the store is told the order is completed, through the send list. **The store then emails the customer.** It needs sending allowed and the store Live.
+
+### Wholesale and quantity prices
+
+1. **Wholesale and quantity prices > Read the B2BKing groups** (a PIM Manager may also do it).
+2. In the table **B2BKing Groups**, for each group: its **ERPNext Customer Group** and its **Price List for This Group** (a selling list in the store's own currency, not the list for the normal prices). Leave either empty to leave that side alone. Save. A list in another currency is refused, with what to do.
+3. Tick **Send Group Prices to This Store** (each group's price goes to the store's products every hour) and/or **Set Customers' Groups from the Store** (a wholesale order puts the ERPNext Customer in the paired group, unless a person chose another group for them). Unticking Send Group Prices takes back every group price still waiting on the send list.
+
+Tiered prices and group sale prices are listed only, never sent.
+
+### Markets
+
+A market is the country and currency stores sell in, with what those stores use in ERPNext.
+
+1. **Store App > Markets**, Add: Market Name, Country, **Currency** (it starts at the site's own default currency: check it), Language, then Company for Orders, Warehouse for Order Lines, Sales Tax Template (optional), the two accounts, Warehouses Whose Stock the Stores Show, Price List for the Store's Prices and Price List for Sale Prices. Save. The page refuses, with what to do, a company kept in another currency, a list that is not for selling or is in another currency, and a warehouse, account or template of another company.
+2. On a store's connection, under **Market** near the end, choose the market and Save. From then on the store uses the market's company, warehouses, accounts, price lists and tax, and none of the connection's own (they are kept, not used). Empty the box to go back.
+
+Nothing is converted between currencies. The store's main currency (read by Test the connection), the market's currency, its company's and its price lists' must be one. When they are not, the store's orders wait for a person and no stock or price is worked out, each saying why. An order paid in another currency than the market's waits for a person.
+
+### The daily comparison
+
+Under **Regular Comparison**, tick **Compare Every Day**. The connection has to work and the store's products must have been brought in once.
+
+## When something stops you
+
+| What you see | What it means and what to do |
+| --- | --- |
+| "Your login may not do this. Ask a Sales Manager." | That step is a Sales Manager's. Ask one, or ask a System Manager for the role |
+| "Your login may not do this. Ask a PIM Manager." | That step is a PIM Manager's |
+| "Not permitted" on a store app page | Your login may not open that page. The Store Connection is a System Manager's and a PIM Manager's |
+| "Insufficient Permission for PIM External Instance", when filtering Store Orders by Store | Clear the filter (the x beside Filter) and filter by State or order number instead |
+| "Your login may not make Delivery Notes in ERPNext, so none was made. ..." | Ask for ERPNext's Sales User or Stock User role, or ask someone who has it to press the button |
+| "The Sales Order ... is not submitted. Check it and submit it, then make its Delivery Note." | Submit the Sales Order first |
+| "The Sales Order ... is on hold" or "... is closed" | Open the Sales Order: Status, Resume (or Re-open), then press the button again |
+| "Choose Drafts Only for Orders Placed From on the Store Connection first. ..." | A System Manager chooses the day on the connection |
+| "Insufficient Permission for Price List" in a box | Your login also needs ERPNext's Sales User role |
+| Make draft Sales Orders answers with {0}, {1} in place of numbers | A fault in this version. Open Store Orders to see what was made |
+| "The PIM does not make ERPNext Items on this site yet, so new products cannot get their items. ..." | A PIM Manager ticks The PIM Makes ERPNext Items in PIM Settings, under ERPNext Items, on Frank's word |
+| "Nothing was taken in. Put these right first, or untick them: ..." | Each line says what to put right, often a store category not mapped to a family on The Map |
+| "This batch cannot be undone: something it made is now in use or approved ..." | Nothing was removed. Take that record out of use in the PIM first |
+| "A PIM product can be one store product only. Nothing was confirmed." | Two store products point at one PIM product. Match one by hand, or leave one for later |
+| A change Not Confirmed | Look at the store before you press anything |
+| Test the connection: Refused, and What the Store Said says no key has been entered | Nothing was asked of the store. A System Manager pastes the key, then tests again |
+| Test the connection: Could Not Reach | Check the address on the store's External Instance, and that the store is up |
+| Read the store's price rules opens an empty list | Read What the Last Reading of Price Rules Found on the connection: it says what could not be read |
+
+## Who to ask
+
+- An order, a payment, a Delivery Note: a Sales Manager.
+- A store product, a match, the send list, a difference: a PIM Manager.
+- A key, a switch, a market, a box that refuses you for want of a role: a System Manager.
+- Switching on anything that reads real orders or sends anything to a store: Frank.
+- The screen shows an error you cannot read: note what you were doing and tell a PIM Manager.
