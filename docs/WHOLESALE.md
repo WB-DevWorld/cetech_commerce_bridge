@@ -79,6 +79,10 @@ The store's group number and what was done are kept on the **Store Customer** (B
 
 The group and tiered prices come from the list of store products as last brought in (**Bring in products** or **Compare with the store now**), so bring the products in again first for a fresh comparison. A person decides what to change, in ERPNext or at the store.
 
+What was found, and what could not be read and why, is said where the person is: with nothing to list, a box on the connection says why ("Nothing to list") and no empty list opens; otherwise Store Price Lines opens and the same words show for a while, top right. They are also kept on the connection, in What the Last Reading of Price Rules Found.
+
+Each line shows the store by its name (Store Name), for everyone who may read the lines. B2BKing Group is shown only on a line that has one: not on a WoodMart line.
+
 **Who reads the lines.** PIM Managers, System Managers and Sales Managers may read Store Price Lines; nobody may change one, and a Sales User may not open them. A Sales Manager cannot open the Store Connection, so cannot press Read the store's price rules: they ask a PIM Manager to read them again, then open the list in the store app's menu, **Store Price Lines** under Watching (or type Store Price Line in the search bar).
 
 ## Read on the shops, 28 November 2026

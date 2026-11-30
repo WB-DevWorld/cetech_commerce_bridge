@@ -46,7 +46,7 @@ In **Store Products**, filter (Suggestion, Store, Kind, a brand or category in t
 
 On one store product's page, under **Intake**, a person can also **Match to another PIM product** they choose.
 
-Every step is a **Batch** (`Bridge Intake Batch`): who approved it, when, and which store product went to which PIM product.
+Every step is a **Batch** (`Bridge Intake Batch`): who approved it, when, and which store product went to which PIM product. Once a step has run, the answer says it in words ("1 store product matched.", "3 store products left for later.") with a link, "Open its intake batch, to see it or undo it."; the batch's code is not shown.
 - **At most 200 at a time.**
 - **Undo this batch** puts every store product back as it was and removes the store numbers the batch kept. A batch cannot be undone under a later batch for the same products.
 

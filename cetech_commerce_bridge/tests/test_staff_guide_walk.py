@@ -378,3 +378,20 @@ class TestReadingThePriceRulesSaysWhyNothingWasRead(OrdersCase):
 		self.assertEqual(answer["lines"], 0)
 		self.assertIn(reason, answer.get("note") or "")
 		self.assertIn("WoodMart's quantity discounts were not read.", answer.get("note") or "")
+
+
+# Item 2: who presses Bring in orders
+# -----------------------------------
+
+
+class TestWhoBringsInOrders(OrdersCase):
+	def test_a_pim_manager_is_refused_and_the_docs_say_a_system_manager_presses_it(self):
+		from cetech_commerce_bridge.woocommerce.orders import bring_in_orders
+
+		with AsPerson(person("walk.orders.pim@example.com", "PIM Manager")):
+			with self.assertRaises(frappe.PermissionError):
+				bring_in_orders(self.store)
+		docs = (Path(__file__).resolve().parents[2] / "docs" / "ORDERS.md").read_text(encoding="utf-8")
+		part_one = docs.split("## 1. Bring in orders (read only)")[1].split("\n## ")[0]
+		self.assertIn("a System Manager presses **Bring in orders (read only)**", part_one)
+		self.assertNotIn("System Manager or PIM Manager presses", part_one)

@@ -60,4 +60,6 @@ Code: `cetech_commerce_bridge/monitoring.py`. Settings: **Alerts** (Store App, W
 
 Alerts start switched on: each upgrade switches them on if nobody has ever set the switch.
 
+The Alerts page shows **Counts Last Time** in words, one count to a line ("Store orders needing a person: 2"), and when they were counted.
+
 **Switching it off:** untick "Tell People When Something Needs Them" on the Alerts page. The counting goes on, so turning it on again does not alert about old news.
