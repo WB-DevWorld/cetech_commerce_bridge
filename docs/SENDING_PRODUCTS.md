@@ -25,7 +25,7 @@ That puts the product on the send list:
 | Simple | One change: the product |
 | With choices (Variable) | One change for the main product, and one for each choice. A choice waits (Its Main Record Is Not at the Store Yet) until the main product is at the store |
 
-Pressing again with nothing changed adds nothing. After a change in the PIM, prepare the listing again and press again: the newer change takes the place of one that has not gone yet.
+Pressing again with nothing changed adds nothing. (Right after a product's first sending, when the store gave its pictures numbers, one more change is listed: the plan now gives the pictures by number. It goes as a change to the same product and creates nothing.) After a change in the PIM, prepare the listing again and press again: the newer change takes the place of one that has not gone yet.
 
 ## What the store is sent
 
