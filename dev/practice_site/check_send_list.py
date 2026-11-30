@@ -161,6 +161,9 @@ if frappe.db.exists("Workspace", "Store App Overview"):
 	# From the lane 3 take-in (Take in as imported): its runs and what it could not read.
 	if frappe.db.exists("DocType", "Bridge Take-In Run"):
 		bringing_in += ["Take-In Runs", "Intake Exceptions"]
+	# The report of codes that say something, beside them (checker's look of 30 Nov 2026).
+	if frappe.db.exists("Report", "Codes That Say Something"):
+		bringing_in.append("Codes That Say Something")
 	if frappe.db.exists("DocType", "Bridge Difference"):
 		bringing_in += ["Differences", "Alerts"]
 	orders = ["Store Orders"] if order_counts else []

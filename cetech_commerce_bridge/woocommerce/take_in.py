@@ -43,6 +43,7 @@ from cetech_commerce_bridge.woocommerce.intake import (
 	_normal,
 	_remember,
 	_rows_for_batch,
+	made_in_words,
 )
 
 TAKE_IN = "Take In As New"
@@ -109,6 +110,7 @@ def take_in_as_new(names):
 		created = _make(row, made, batch.name)
 		_remember(batch, row, created["model"], created["mapping"])
 		batch.items[-1].created = "\n".join(created["records"])
+		batch.items[-1].made_in_words = made_in_words(batch.items[-1].created)
 	_finish_batch(batch)
 	return batch.name
 

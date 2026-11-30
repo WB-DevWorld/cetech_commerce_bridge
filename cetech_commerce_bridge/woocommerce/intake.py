@@ -25,7 +25,7 @@ import re
 import frappe
 from cetech_pim.publication.identity import record_external_identity
 from frappe import _
-from frappe.utils import now_datetime
+from frappe.utils import cint, now_datetime
 
 from cetech_commerce_bridge.sending import MANAGER_ROLES
 from cetech_commerce_bridge.woocommerce.catalogue_import import MATCHED, PRODUCT
@@ -628,6 +628,64 @@ def _remember(batch, row, model, mapping):
 def _finish_batch(batch):
 	batch.flags.from_intake = True
 	batch.save(ignore_permissions=True)
+
+
+def made_in_words(created):
+	"""What a take-in made for one store product, in staff words, for the batch's page.
+
+	`created` is the batch row's written list ("PIM SKU: PIM-SKU-00012", one record a line), kept
+	for the undo. This says the same with names: the product, its text's language, each item by
+	its PIM code and whether its ERPNext Item was made by the PIM or was there before, the
+	pictures, the store's numbers. Written when the row is written, so it stays after an undo.
+	"""
+	words, pictures, numbers = [], [0, 0], [0, 0]  # [kept, removed since]
+	gone = _("(removed since)")
+	for line in (created or "").split("\n"):
+		if ": " not in line:
+			continue
+		doctype, name = (part.strip() for part in line.split(": ", 1))
+		if doctype == MODEL:
+			product = frappe.db.get_value(MODEL, name, "product_name")
+			words.append(_("Product: {0}").format(product) if product else _("A product {0}").format(gone))
+		elif doctype == "PIM Localized Content":
+			locale = frappe.db.get_value(doctype, name, "locale")
+			language = locale and (frappe.db.get_value("Language", locale, "language_name") or locale)
+			words.append(
+				_("Its text in {0}").format(language) if language else _("Its text {0}").format(gone)
+			)
+		elif doctype == "PIM SKU":
+			sku = frappe.db.get_value(
+				doctype, name, ["sku_code", "erp_item", "item_made_by_pim"], as_dict=True
+			)
+			if not sku:
+				words.append(_("An item {0}").format(gone))
+			elif cint(sku.item_made_by_pim):
+				words.append(_("Item {0}, with the ERPNext Item the PIM made for it").format(sku.sku_code))
+			elif sku.erp_item:
+				words.append(
+					_("Item {0}, linked to ERPNext Item {1}, which was there before").format(
+						sku.sku_code, sku.erp_item
+					)
+				)
+			else:
+				words.append(_("Item {0}").format(sku.sku_code))
+		elif doctype == "File":
+			pictures[0 if frappe.db.exists(doctype, name) else 1] += 1
+		elif doctype == MAPPING:
+			numbers[0 if frappe.db.exists(doctype, name) else 1] += 1
+	for count, still in ((pictures[0], True), (pictures[1], False)):
+		if count:
+			said = _("1 picture") if count == 1 else _("{0} pictures").format(count)
+			words.append(said if still else f"{said} {gone}")
+	for count, still in ((numbers[0], True), (numbers[1], False)):
+		if count:
+			said = (
+				_("The store's number for the product")
+				if count == 1
+				else _("The store's numbers for the product and {0} of its items").format(count - 1)
+			)
+			words.append(_("{0}, kept in the PIM").format(said) if still else f"{said} {gone}")
+	return "\n".join(words)
 
 
 # Inside

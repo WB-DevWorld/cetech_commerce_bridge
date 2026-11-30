@@ -62,6 +62,7 @@ from cetech_commerce_bridge.woocommerce.intake import (
 	_core_name,
 	_names,
 	_tokens,
+	made_in_words,
 )
 from cetech_commerce_bridge.woocommerce.take_in import CannotTakeIn, _shop_value, read_value
 
@@ -108,6 +109,7 @@ TAKEN_IN_KEYS = ("name", "slug", "sku", "type", "description", "short_descriptio
 
 # What is listed, as Intake Exceptions has it.
 CATEGORY_NOT_MAPPED = "Category Not Mapped"
+NO_CATEGORY = "No Category at the Store"
 NOT_SINGLE = "Not a Single Product"
 COULD_NOT = "Could Not Be Taken In"
 BRAND_NOT_MAPPED = "Brand Not Mapped"
@@ -120,7 +122,7 @@ PICTURES_NOT_FETCHED = "Pictures Not Fetched Yet"
 TEXT_KEPT = "Text Kept as Written"
 NAME_CHANGED = "Name Changed"
 CHANGED_AT_STORE = "Changed at the Store"
-HELD_BACK_KINDS = (CATEGORY_NOT_MAPPED, NOT_SINGLE, COULD_NOT)
+HELD_BACK_KINDS = (CATEGORY_NOT_MAPPED, NO_CATEGORY, NOT_SINGLE, COULD_NOT)
 
 COUNTS = (
 	"looked_at",
@@ -483,30 +485,10 @@ def _plan(row, record, context):
 	"""What the product becomes. None when it is held back, which `_held_back` has listed."""
 	lines = context.lines
 	notes = []
-	family = category = family_line = None
-	extra, kept = [], []
-	for entry in record.get("categories") or []:
-		line = lines["Category"].get(str(entry.get("id")))
-		mapped = line if line and line.state == "Mapped" else None
-		if mapped and mapped.pim_family and not family:
-			family, family_line = mapped.pim_family, mapped
-			category = mapped.pim_category
-		elif mapped and mapped.pim_category:
-			extra.append(mapped.pim_category)
-		else:
-			kept.append((entry, line))
+	family, category, family_line, extra, kept = _categories(record, lines["Category"])
 	if not family:
-		_held_back(
-			context,
-			row,
-			CATEGORY_NOT_MAPPED,
-			_category_names(record) or _("none"),
-			_category_reason(record, lines["Category"]),
-			map_line=next(
-				(line.name for entry, line in kept if line),
-				None,
-			),
-		)
+		kind, written, reason, map_line = category_hold(record, lines["Category"])
+		_held_back(context, row, kind, written, reason, map_line=map_line)
 		return None
 	category = category or (extra.pop(0) if extra else None)
 	extra = [name for name in dict.fromkeys(extra) if name != category]
@@ -531,18 +513,11 @@ def _plan(row, record, context):
 			break
 	if store_brands and not brand:
 		line = lines["Brand"].get(str(store_brands[0].get("id")))
-		suggested = (
-			_(" The Map suggests the brand {0}; a person confirms it there.").format(line.brand)
-			if line and line.state == "Suggested" and line.brand
-			else ""
-		)
 		notes.append(
 			(
 				BRAND_NOT_MAPPED,
 				", ".join(_clean(entry.get("name")) for entry in store_brands),
-				_(
-					"The store's brand is not mapped to an ERPNext Brand in The Map, so the product has no brand in the PIM yet.{0} Then choose the brand on the product."
-				).format(suggested),
+				brand_reason(line.brand if line and line.state == "Suggested" else None),
 				line.name if line else None,
 			)
 		)
@@ -594,21 +569,74 @@ def _plan(row, record, context):
 	)
 
 
+def _categories(record, category_lines):
+	"""The product's family, category and further categories from its categories' Mapped lines.
+
+	Returns (family, category, the line that gave the family, further PIM categories, the
+	store's categories not used, each with its line or None).
+	"""
+	family = category = family_line = None
+	extra, kept = [], []
+	for entry in record.get("categories") or []:
+		line = category_lines.get(str(entry.get("id")))
+		mapped = line if line and line.state == "Mapped" else None
+		if mapped and mapped.pim_family and not family:
+			family, family_line = mapped.pim_family, mapped
+			category = mapped.pim_category
+		elif mapped and mapped.pim_category:
+			extra.append(mapped.pim_category)
+		else:
+			kept.append((entry, line))
+	return family, category, family_line, extra, kept
+
+
+def category_hold(record, category_lines):
+	"""Why a product whose categories give it no PIM family is held back.
+
+	Returns (what kind, as written at the store, the reason, the map line). The map line is the
+	line of its categories that a PIM Manager puts right, so that the line's page finds the
+	product (Products held back for this line); a line left out comes last.
+	"""
+	entries = record.get("categories") or []
+	if not entries:
+		return (
+			NO_CATEGORY,
+			_("none"),
+			_(
+				"The store puts this product in no category, so the PIM cannot tell its family. Whoever looks after the shop puts it in a category there; once the store has been read again, the next run takes it in. Or a PIM Editor adds it to the PIM by hand."
+			),
+			None,
+		)
+	lines = [category_lines.get(str(entry.get("id"))) for entry in entries]
+	lines = [line for line in lines if line]
+	map_line = next((line.name for line in lines if line.state != "Leave Out"), None)
+	if not map_line and lines:
+		map_line = lines[0].name
+	return CATEGORY_NOT_MAPPED, _category_names(record), _category_reason(record, category_lines), map_line
+
+
+def brand_reason(suggested=None):
+	"""Why a product came in without a brand, who puts it right, and how."""
+	if suggested:
+		return _(
+			"The store's brand is not mapped to an ERPNext Brand in The Map, so the product has no brand in the PIM yet. The Map suggests the brand {0}: a PIM Manager confirms it there. Then a PIM Editor chooses the brand on the product."
+		).format(suggested)
+	return _(
+		"The store's brand is not mapped to an ERPNext Brand in The Map, so the product has no brand in the PIM yet. A PIM Manager maps it there (where ERPNext has no such brand yet, whoever looks after ERPNext adds it first). Then a PIM Editor chooses the brand on the product."
+	)
+
+
 def _category_names(record):
 	return ", ".join(_clean(entry.get("name")) for entry in record.get("categories") or [])
 
 
 def _category_reason(record, lines):
-	if not record.get("categories"):
-		return _(
-			"The store puts it in no category, so the PIM cannot tell its family. Put it in a category at the store, or have a PIM Editor add it by hand."
-		)
 	said = []
 	for entry in record.get("categories") or []:
 		line = lines.get(str(entry.get("id")))
 		name = _clean(entry.get("name"))
 		if not line:
-			said.append(_("{0} is not in The Map yet (Update the map)").format(name))
+			said.append(_("{0} is not in The Map yet (Update the map, on the Store Connection)").format(name))
 		elif line.state == "Suggested":
 			suggestion = (
 				frappe.db.get_value("PIM Product Family", line.pim_family, "family_name")
@@ -616,7 +644,7 @@ def _category_reason(record, lines):
 				else None
 			)
 			said.append(
-				_("{0} is suggested as the family {1}, which a person has not confirmed yet").format(
+				_("{0} is suggested as the family {1}, which a PIM Manager has not confirmed yet").format(
 					name, suggestion
 				)
 				if suggestion
@@ -625,11 +653,11 @@ def _category_reason(record, lines):
 		elif line.state == "Leave Out":
 			said.append(_("{0} is left out of The Map").format(name))
 		elif line.state == "Mapped":
-			said.append(_("{0} is mapped, but to no PIM family").format(name))
+			said.append(_("{0} is in The Map with a PIM category but no PIM family").format(name))
 		else:
 			said.append(_("{0} is not mapped yet").format(name))
 	return _(
-		"Not taken in: a product needs a PIM family, and none of its categories is mapped to one. {0}. Confirm or map the line in The Map, and the next run takes it in."
+		"Not taken in: a product needs a PIM family, and none of its categories gives it one. {0}. A PIM Manager chooses the PIM family on one of these lines in The Map, or confirms its suggestion; the next run of Take in as imported then takes the product in."
 	).format("; ".join(said))
 
 
@@ -795,7 +823,7 @@ def _make(row, record, plan, context):
 
 
 def _text(model, record, plan, made, notes):
-	from cetech_pim.services.content import normalize_slug, plain_text
+	from cetech_pim.services.content import plain_text
 	from cetech_pim.services.imported import add_store_text_as_evidence
 
 	facts = store_facts(record)
@@ -819,36 +847,15 @@ def _text(model, record, plan, made, notes):
 	slug = ""
 	written_slug = unquote(str(record.get("slug") or ""))
 	if written_slug:
-		try:
-			slug = normalize_slug(written_slug)
-		except frappe.ValidationError:
-			slug = ""
-		if len(slug) > NAME_LENGTH:
-			# The PIM keeps an address name of at most 140 letters: cut at a hyphen, and say so.
-			slug = slug[: NAME_LENGTH + 1].rsplit("-", 1)[0].strip("-")
-			notes.append(
-				(
-					TEXT_KEPT,
-					written_slug,
-					_(
-						"The store's address name for it is longer than the PIM takes ({0} letters), so it was cut to {1}."
-					).format(NAME_LENGTH, slug),
-					None,
-				)
-			)
+		slug, cut = web_path(written_slug)
+		if cut:
+			# The PIM keeps a web path of at most 140 letters: cut at a hyphen, and say so.
+			notes.append((TEXT_KEPT, written_slug, cut_web_path_reason(slug), None))
 		if slug and frappe.db.exists(CONTENT, {"slug_key": f"{locale}|{slug}"}):
+			notes.append((TEXT_KEPT, written_slug, web_path_reason(slug), None))
 			slug = ""
-		if not slug:
-			notes.append(
-				(
-					TEXT_KEPT,
-					written_slug,
-					_(
-						"The store's address name for it could not be used in the PIM (it is not small letters and hyphens, or another product's text has it). Give the text an address name by hand."
-					),
-					None,
-				)
-			)
+		elif not slug:
+			notes.append((TEXT_KEPT, written_slug, web_path_reason(None), None))
 	frappe.db.savepoint("bridge_take_in_text")
 	try:
 		content = frappe.get_doc(
@@ -892,6 +899,39 @@ def _text(model, record, plan, made, notes):
 				None,
 			)
 		)
+
+
+def web_path(written):
+	"""The store's address name for a product as the PIM's web path (Slug): (web path, was it cut).
+
+	"" when the PIM cannot make one of it (no letter or digit it takes).
+	"""
+	from cetech_pim.services.content import normalize_slug
+
+	try:
+		slug = normalize_slug(written)
+	except frappe.ValidationError:
+		return "", False
+	if len(slug) <= NAME_LENGTH:
+		return slug, False
+	return slug[: NAME_LENGTH + 1].rsplit("-", 1)[0].strip("-"), True
+
+
+def cut_web_path_reason(slug):
+	return _(
+		"The store's web path for it is longer than the PIM's web path (Slug) takes ({0} letters), so it was cut to {1}."
+	).format(NAME_LENGTH, slug)
+
+
+def web_path_reason(taken):
+	"""Why the text has no web path (Slug): another product's text has it, or the PIM cannot use it."""
+	if taken:
+		return _(
+			"Another product's text already has the web path (Slug) {0}, and no two products can have the same one. Give this product's text a web path of its own by hand."
+		).format(taken)
+	return _(
+		"The store's web path for it has no letter or digit the PIM can use in a web path (Slug), which takes small letters and digits joined by hyphens. Give the text a web path by hand."
+	)
 
 
 def _picture_addresses(row, record):
@@ -1092,8 +1132,11 @@ def _add_to_batch(row, made):
 		as_dict=True,
 	)
 	if line:
+		created = "\n".join([line.created or "", *made]).strip()
 		frappe.db.set_value(
-			"Bridge Intake Batch Item", line.name, "created", "\n".join([line.created or "", *made]).strip()
+			"Bridge Intake Batch Item",
+			line.name,
+			{"created": created, "made_in_words": made_in_words(created)},
 		)
 
 
@@ -1265,8 +1308,27 @@ def _attribute_line(context, attribute):
 
 def _compare_with_store(row, model, context):
 	"""A product taken in earlier: unchanged, or listed as changed. The PIM is never changed here."""
-	from cetech_pim.services.imported import is_not_yet_refined
+	changes, hashes = changes_since_taken_in(row)
+	if not changes:
+		return "already_taken_in"
+	_note(
+		context,
+		row,
+		CHANGED_AT_STORE,
+		"; ".join(changes),
+		changed_reason("; ".join(changes), model),
+		pim_product=model,
+		key_extra="|".join(hashes),
+		supersede=True,
+	)
+	return "changed_at_store"
 
+
+def changes_since_taken_in(row):
+	"""What the store changed in a product since it was taken in, in words, and its fingerprints now.
+
+	`row` needs the store product's name and its `taken_in_hash`.
+	"""
 	record = json.loads(frappe.db.get_value(PRODUCT, row.name, "store_record") or "{}")
 	now = taken_in_fingerprint(record)
 	changes, hashes = [], [now]
@@ -1287,27 +1349,20 @@ def _compare_with_store(row, model, context):
 			changes.append(_("the choice {0}, new at the store").format(variation.title))
 		elif fingerprint != variation.taken_in_hash:
 			changes.append(_("the choice {0}").format(variation.title))
-	if not changes:
-		return "already_taken_in"
+	return changes, hashes
+
+
+def changed_reason(changes, model):
+	"""Why a product taken in earlier is listed as changed at the store, and what to do."""
+	from cetech_pim.services.imported import is_not_yet_refined
+
 	if is_not_yet_refined(model):
-		said = _(
-			"The store has changed it since it was taken in: {0}. Nobody has refined it in the PIM yet. The change was not copied: compare the two and change the PIM product by hand, or undo its intake batch and take it in again."
-		)
-	else:
-		said = _(
-			"The store has changed it since it was taken in: {0}. It has been refined in the PIM since, so the change was not copied: compare the two and change the PIM product by hand where the store is right."
-		)
-	_note(
-		context,
-		row,
-		CHANGED_AT_STORE,
-		"; ".join(changes),
-		said.format("; ".join(changes)),
-		pim_product=model,
-		key_extra="|".join(hashes),
-		supersede=True,
-	)
-	return "changed_at_store"
+		return _(
+			"The store has changed it since it was taken in: {0}. Nobody has refined it in the PIM yet. The change was not copied: compare the two and change the PIM product by hand. Or, if nobody has worked on the products of its intake batch yet, a PIM Manager can undo that batch (it removes all its products, up to 50) and the next run of Take in as imported takes them in again, as the store has them now."
+		).format(changes)
+	return _(
+		"The store has changed it since it was taken in: {0}. It has been refined in the PIM since, so the change was not copied: compare the two and change the PIM product by hand where the store is right."
+	).format(changes)
 
 
 # The list of exceptions
@@ -1327,10 +1382,20 @@ def _note(
 	key_extra="",
 	supersede=False,
 ):
-	"""List one thing for a person, once. The same thing found again by a later run is not listed twice."""
+	"""List one thing for a person, once. The same thing found again by a later run is not listed twice.
+
+	Found again, it gets the map line that decides it if it had none (exceptions listed before
+	30 Nov 2026 did not keep it for a held-back product).
+	"""
 	written = str(written or "")[:2000]
-	key = hashlib.sha1(f"{row.name}|{kind}|{written}|{reason}|{key_extra}".encode()).hexdigest()
-	if frappe.db.exists(EXCEPTION, {"note_key": key, "state": "Open"}):
+	reason = str(reason or "")[:2000]
+	key = note_key(row.name, kind, written, reason, key_extra)
+	listed = frappe.db.get_value(
+		EXCEPTION, {"note_key": key, "state": "Open"}, ["name", "map_line"], as_dict=True
+	)
+	if listed:
+		if map_line and not listed.map_line:
+			frappe.db.set_value(EXCEPTION, listed.name, "map_line", map_line, update_modified=False)
 		return None
 	if supersede:
 		_close(
@@ -1342,13 +1407,14 @@ def _note(
 			"doctype": EXCEPTION,
 			"what_kind": kind,
 			"store_product": row.name,
+			"product_name": product_name(row.title, row.name),
 			"external_instance": context.store,
 			"state": "Open",
 			"held_back": cint(held_back),
 			"pim_product": pim_product,
 			"map_line": map_line,
 			"written_at_store": written,
-			"reason": str(reason or "")[:2000],
+			"reason": reason,
 			"take_in_run": context.run,
 			"intake_batch": batch,
 			"note_key": key,
@@ -1358,6 +1424,17 @@ def _note(
 	doc.insert(ignore_permissions=True)
 	context.counts["exceptions_listed"] += 1
 	return doc.name
+
+
+def note_key(store_product, kind, written, reason, key_extra=""):
+	"""The fingerprint that keeps one thing from being listed twice."""
+	return hashlib.sha1(f"{store_product}|{kind}|{written}|{reason}|{key_extra}".encode()).hexdigest()
+
+
+def product_name(title, store_product):
+	"""The product's name as the store has it, as an exception keeps it: an Editor, who may not open
+	the holding list, reads the exception by it."""
+	return (_clean(title) or store_product or "")[:NAME_LENGTH]
 
 
 def _held_back(context, row, kind, written, reason, map_line=None):
@@ -1460,6 +1537,7 @@ def _remember(batch, row, model, mapping, made):
 			"before_matched_by": row.matched_by,
 			"before_intake_state": row.intake_state,
 			"created": "\n".join(made),
+			"made_in_words": made_in_words("\n".join(made)),
 		},
 	)
 
@@ -1500,8 +1578,7 @@ def start_undo_imported(batch):
 def undo_in_the_background(batch):
 	"""What `start_undo_imported` runs. A refusal is written on the batch, for the person who asked."""
 	try:
-		undo_imported_batch(batch)
-		frappe.db.set_value(BATCH, batch, "undo_note", None)
+		undo_imported_batch(batch)  # it writes on the batch what it removed and what it kept
 		frappe.db.commit()
 	except Exception as exc:
 		frappe.db.rollback()
@@ -1551,6 +1628,7 @@ def undo_imported_batch(batch):
 	from cetech_pim.services.imported import remove_imported_item
 
 	doc, models = _check_undo(batch)
+	items_removed = items_kept = 0
 	frappe.db.savepoint("bridge_undo_imported")
 	try:
 		for name in frappe.get_all(EXCEPTION, filters={"pim_product": ("in", models or [""])}, pluck="name"):
@@ -1586,7 +1664,11 @@ def undo_imported_batch(batch):
 				if not frappe.db.exists(doctype, name):
 					continue
 				if doctype == SKU:
-					remove_imported_item(name)
+					erp_item = frappe.db.get_value(SKU, name, "erp_item")
+					if remove_imported_item(name):
+						items_removed += 1
+					elif erp_item and frappe.db.exists("Item", erp_item):
+						items_kept += 1
 				else:
 					frappe.delete_doc(doctype, name, ignore_permissions=True, force=doctype == MAPPING)
 	except (frappe.LinkExistsError, frappe.ValidationError, frappe.PermissionError) as exc:
@@ -1598,9 +1680,38 @@ def undo_imported_batch(batch):
 			frappe.ValidationError,
 		)
 	frappe.db.set_value(
-		BATCH, doc.name, {"status": "Undone", "undone_by": frappe.session.user, "undone_on": now_datetime()}
+		BATCH,
+		doc.name,
+		{
+			"status": "Undone",
+			"undone_by": frappe.session.user,
+			"undone_on": now_datetime(),
+			"undo_note": undo_summary(len(doc.items), items_removed, items_kept),
+		},
 	)
 	return "Undone"
+
+
+def undo_summary(products, items_removed, items_kept):
+	"""What an undo removed and what it kept, in words, for the batch's page."""
+	said = [
+		_("1 product removed, with its text, pictures and items")
+		if products == 1
+		else _("{0} products removed, with their text, pictures and items").format(products)
+	]
+	if items_removed:
+		said.append(
+			_("1 ERPNext Item the PIM had made removed")
+			if items_removed == 1
+			else _("{0} ERPNext Items the PIM had made removed").format(items_removed)
+		)
+	if items_kept:
+		said.append(
+			_("1 ERPNext Item that was there before kept")
+			if items_kept == 1
+			else _("{0} ERPNext Items that were there before kept").format(items_kept)
+		)
+	return "; ".join(said) + "."
 
 
 # Inside

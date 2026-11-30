@@ -12,7 +12,7 @@ import json
 from unittest.mock import patch
 
 import frappe
-from cetech_pim.tests.factories import make_item, make_user
+from cetech_pim.tests.factories import make_category, make_item, make_user
 
 from cetech_commerce_bridge.tests.test_catalogue_import import StandInStore, product
 from cetech_commerce_bridge.tests.test_take_in import TakeInCase
@@ -398,6 +398,10 @@ class TestRunningItAgain(ImportedCase):
 		listed = self.exceptions(1, what_kind="Changed at the Store")
 		self.assertEqual(len(listed), 1)
 		self.assertIn("Nobody has refined it", listed[0].reason)
+		# The second way says how much it undoes, and who does it.
+		self.assertIn(
+			"a PIM Manager can undo that batch (it removes all its products, up to 50)", listed[0].reason
+		)
 		self.assertEqual(listed[0].pim_product, model)
 		self.assertEqual(run.changed_at_store, 1)
 		self.assertEqual(frappe.db.get_value(MODEL, model, "product_name"), name_before)
@@ -510,6 +514,14 @@ class TestUndoingABatch(ImportedCase):
 		self.assertEqual(self.counts(), before)
 		self.assertTrue(frappe.db.exists("Item", "RAKE-1"))
 		self.assertFalse(frappe.db.exists("Item", made_item))
+		# The batch says what the undo removed and what it kept, and still what it had made.
+		self.assertEqual(
+			frappe.db.get_value(BATCH, batch, "undo_note"),
+			"2 products removed, with their text, pictures and items; 1 ERPNext Item the PIM had made"
+			" removed; 1 ERPNext Item that was there before kept.",
+		)
+		words = {row.store_product: row.made_in_words for row in frappe.get_doc(BATCH, batch).items}
+		self.assertIn("Product: Garden Rake 1", words[f"{self.store}-1"])
 		for number in (1, 2):
 			row = frappe.db.get_value(
 				PRODUCT,
@@ -537,7 +549,13 @@ class TestUndoingABatch(ImportedCase):
 		with patch.object(frappe.db, "commit"):
 			undo_in_the_background(batch)
 		self.assertFalse(self.model_of(1))
-		self.assertEqual(frappe.db.get_value(BATCH, batch, ["status", "undo_note"]), ("Undone", None))
+		self.assertEqual(
+			frappe.db.get_value(BATCH, batch, ["status", "undo_note"]),
+			(
+				"Undone",
+				"1 product removed, with its text, pictures and items; 1 ERPNext Item the PIM had made removed.",
+			),
+		)
 
 	def test_an_undo_that_fails_in_the_background_says_why_on_the_batch(self):
 		self.run_with(StandInStore([self.rake(1)]))
@@ -625,3 +643,187 @@ class TestTheList(ImportedCase):
 		with self.assertRaises(frappe.ValidationError) as caught:
 			start_take_in(self.store, with_pictures=1)
 		self.assertIn("Store Connection", str(caught.exception))
+
+
+class TestWhatTheListSays(ImportedCase):
+	"""Found on screen by the checker on 30 Nov 2026: what Intake Exceptions and the batches say."""
+
+	def drills(self, number=15, code="takein_drills_cat"):
+		"""A product whose only category is in The Map with a PIM category but no PIM family."""
+		self.run_with(
+			StandInStore(
+				[product(number, "", name="Cordless Drill", categories=[{"id": 44, "name": "Drills"}])]
+			)
+		)
+		build_map(self.store)
+		self.mapped("Category", "44", pim_category=make_category(code, "Drills").name)
+		return f"{self.store}-c-44"
+
+	def test_a_product_held_back_by_a_line_with_no_family_is_found_from_that_line(self):
+		line = self.drills()
+		self.assertEqual(frappe.db.get_value(LINE, line, ["state", "pim_family"]), ("Mapped", None))
+		run, _status = self.take_in()
+		# What the line's button "Products held back for this line" opens.
+		held = frappe.get_all(
+			EXCEPTION,
+			filters={"map_line": line, "held_back": 1, "state": "Open"},
+			fields=["what_kind", "reason", "product_name"],
+		)
+		self.assertEqual(len(held), 1)
+		self.assertEqual(held[0].what_kind, "Category Not Mapped")
+		self.assertIn("Drills is in The Map with a PIM category but no PIM family", held[0].reason)
+		self.assertIn("A PIM Manager chooses the PIM family on one of these lines", held[0].reason)
+		self.assertNotIn("is mapped, but", held[0].reason)
+		self.assertEqual(held[0].product_name, "Cordless Drill")
+		self.assertEqual(run.held_back, 1)
+
+	def test_a_product_in_no_category_is_listed_as_such(self):
+		self.run_with(StandInStore([product(16, "", name="Loose Thing", categories=[])]))
+		build_map(self.store)
+		run, _status = self.take_in()
+		held = self.exceptions(16)
+		self.assertEqual([(e.what_kind, e.held_back) for e in held], [("No Category at the Store", 1)])
+		self.assertIn("in no category", held[0].reason)
+		self.assertEqual(run.held_back, 1)
+
+	def test_an_exception_listed_without_its_map_line_gets_it_when_found_again(self):
+		line = self.drills()
+		self.take_in()
+		name = frappe.db.get_value(EXCEPTION, {"map_line": line})
+		frappe.db.set_value(EXCEPTION, name, "map_line", None)
+		run, _status = self.take_in()
+		self.assertEqual(frappe.db.get_value(EXCEPTION, name, ["state", "map_line"]), ("Open", line))
+		self.assertEqual(run.exceptions_listed, 0)
+
+	def test_every_exception_carries_the_products_name(self):
+		self.bits_product(sizes=("50mm", "half an inch"))
+		self.take_in()
+		names = set(
+			frappe.get_all(EXCEPTION, filters={"store_product": f"{self.store}-2"}, pluck="product_name")
+		)
+		self.assertEqual(names, {"Masonry Drill Bit – for concrete"})  # noqa: RUF001 (as the store has it)
+		self.assertEqual(frappe.get_meta(EXCEPTION).title_field, "product_name")
+
+	def test_a_brand_not_mapped_says_who_puts_it_right(self):
+		self.run_with(StandInStore([self.rake(1)]))
+		self.map_garden(brand=False)
+		self.take_in()
+		reason = self.exceptions(1, what_kind="Brand Not Mapped")[0].reason
+		# Suggested where ERPNext has a brand of that name, otherwise to be mapped.
+		self.assertRegex(reason, r"[Aa] PIM Manager (confirms|maps) it there")
+		self.assertIn("Then a PIM Editor chooses the brand on the product.", reason)
+
+	def test_the_web_path_says_which_reason_applies(self):
+		if not frappe.db.get_single_value("PIM Settings", "primary_locale"):
+			self.skipTest("no main language: the take-in writes no text")
+		taken = self.rake(17)
+		same = self.rake(18, slug="product-17")
+		unusable = self.rake(19, slug="%E6%97%A5%E6%9C%AC")  # Japanese letters only
+		self.run_with(StandInStore([taken, same, unusable]))
+		self.map_garden()
+		self.take_in()
+		said = self.exceptions(18, what_kind="Text Kept as Written")[0].reason
+		self.assertIn("Another product's text already has the web path (Slug) product-17", said)
+		said = self.exceptions(19, what_kind="Text Kept as Written")[0].reason
+		self.assertIn("has no letter or digit the PIM can use in a web path (Slug)", said)
+
+	def test_a_batch_says_in_words_what_it_made(self):
+		self.run_with(StandInStore([self.rake(1), self.rake(2)]))
+		self.map_garden()
+		make_item("RAKE-1", item_name="Garden Rake 1")
+		run, _status = self.take_in()
+		batch = frappe.get_doc(BATCH, {"take_in_run": run.name})
+		words = {row.store_product: row.made_in_words for row in batch.items}
+		first, second = words[f"{self.store}-1"], words[f"{self.store}-2"]
+		self.assertIn("Product: Garden Rake 1", first)
+		self.assertRegex(first, r"Item CT-\d+, linked to ERPNext Item RAKE-1, which was there before")
+		self.assertIn("1 picture", first)
+		self.assertIn("The store's number for the product, kept in the PIM", first)
+		self.assertRegex(second, r"Item CT-\d+, with the ERPNext Item the PIM made for it")
+		for said in (first, second):
+			self.assertNotIn("PIM Product Model", said)
+			self.assertNotIn("PIM-", said)
+
+
+# What the take-in of 28 Nov 2026 wrote, for the patch's test.
+OLD_HELD_BACK = (
+	"Not taken in: a product needs a PIM family, and none of its categories is mapped to one. Drills is "
+	"mapped, but to no PIM family. Confirm or map the line in The Map, and the next run takes it in."
+)
+OLD_BRAND = (
+	"The store's brand is not mapped to an ERPNext Brand in The Map, so the product has no brand in the "
+	"PIM yet. Then choose the brand on the product."
+)
+NEW_CHANGED_END = (
+	"The change was not copied: compare the two and change the PIM product by hand. Or, if nobody has "
+	"worked on the products of its intake batch yet, a PIM Manager can undo that batch (it removes all "
+	"its products, up to 50) and the next run of Take in as imported takes them in again, as the store "
+	"has them now."
+)
+SEEN = ["name", "reason", "note_key", "map_line", "product_name", "what_kind"]
+
+
+class TestRecordsListedBefore(ImportedCase):
+	"""The patch of 30 Nov 2026 for what the take-in listed before: names, map lines, today's words."""
+
+	def test_the_patch_brings_older_records_to_todays_words_once(self):
+		from cetech_commerce_bridge.patches.v0_12 import intake_records_in_plain_words as patch_module
+
+		drills = product(15, "", name="Cordless Drill", categories=[{"id": 44, "name": "Drills"}])
+		self.run_with(StandInStore([self.rake(1), drills]))
+		self.map_garden(brand=False)
+		self.mapped("Category", "44", pim_category=make_category("takein_drills_old", "Drills").name)
+		run, _status = self.take_in()
+		TestRunningItAgain.store_changes(self, 1, name="Garden Rake 1 – now in blue")  # noqa: RUF001
+		self.take_in()
+		mine = {"external_instance": self.store}
+		held = frappe.db.get_value(EXCEPTION, {**mine, "store_product": f"{self.store}-15", "held_back": 1})
+		brand = frappe.db.get_value(EXCEPTION, {**mine, "what_kind": "Brand Not Mapped"})
+		changed = frappe.db.get_value(
+			EXCEPTION, {**mine, "what_kind": "Changed at the Store", "state": "Open"}
+		)
+		today = {
+			name: frappe.db.get_value(EXCEPTION, name, ["reason", "note_key", "map_line"], as_dict=True)
+			for name in (held, brand, changed)
+		}
+		self.assertTrue(today[held].map_line)
+		# Put them back as the take-in of 28 Nov 2026 wrote them.
+		old_changed = today[changed].reason.replace(NEW_CHANGED_END, patch_module.OLD_CHANGED_END)
+		self.assertNotEqual(old_changed, today[changed].reason)
+		frappe.db.set_value(EXCEPTION, held, {"map_line": None, "reason": OLD_HELD_BACK, "note_key": "old"})
+		old_brand = OLD_BRAND
+		if "The Map suggests the brand " in today[brand].reason:
+			suggested = today[brand].reason.split("The Map suggests the brand ", 1)[1].split(":", 1)[0]
+			old_brand = OLD_BRAND.replace(
+				" Then choose",
+				f" The Map suggests the brand {suggested}; a person confirms it there. Then choose",
+			)
+		frappe.db.set_value(EXCEPTION, brand, {"reason": old_brand, "note_key": "old"})
+		frappe.db.set_value(EXCEPTION, changed, {"reason": old_changed, "note_key": "old"})
+		frappe.db.sql(
+			f"update `tab{EXCEPTION}` set product_name = null where external_instance = %s", self.store
+		)
+		frappe.db.sql(
+			"""update `tabBridge Intake Batch Item` set made_in_words = null
+			where parent in (select name from `tabBridge Intake Batch` where take_in_run = %s)""",
+			run.name,
+		)
+
+		patch_module.execute()
+		for name in (held, brand, changed):
+			now = frappe.db.get_value(EXCEPTION, name, ["reason", "note_key", "map_line"], as_dict=True)
+			self.assertEqual(now, today[name], name)
+		self.assertFalse(frappe.db.count(EXCEPTION, {**mine, "product_name": ("is", "not set")}))
+		words = frappe.get_doc(BATCH, {"take_in_run": run.name}).items[0].made_in_words
+		self.assertIn("Product: Garden Rake 1", words)
+
+		# A later run finds each where it is and lists nothing again.
+		before = frappe.db.count(EXCEPTION, mine)
+		again, _status = self.take_in()
+		self.assertEqual((again.exceptions_listed, frappe.db.count(EXCEPTION, mine)), (0, before))
+		self.assertEqual(frappe.db.get_value(EXCEPTION, changed, "state"), "Open")
+
+		# And the patch a second time changes nothing.
+		rows = frappe.get_all(EXCEPTION, filters=mine, fields=SEEN, order_by="name")
+		patch_module.execute()
+		self.assertEqual(frappe.get_all(EXCEPTION, filters=mine, fields=SEEN, order_by="name"), rows)

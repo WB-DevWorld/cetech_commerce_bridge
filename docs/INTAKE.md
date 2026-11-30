@@ -70,7 +70,7 @@ Tick store products and choose **Take in as new** (Actions menu, or Intake on a 
 
 **Only confirmed map lines are used**, never a suggestion alone. Every product of a batch is checked first. If one cannot be taken in (its category not mapped to a family, a value that cannot be read, a choice the PIM does not have, the switch off), **nothing is**, and each reason is listed in words.
 
-**Undo this batch** puts the store products back, then removes what the batch made, newest first: the store numbers, each item, its ERPNext Item, the product. It removes nothing by force. Once something it made is in use or approved, the undo is refused and nothing is removed. The batch keeps a written list of what it made (Made by This Batch).
+**Undo this batch** puts the store products back, then removes what the batch made, newest first: the store numbers, each item, its ERPNext Item, the product. It removes nothing by force. Once something it made is in use or approved, the undo is refused and nothing is removed. The batch says in words what it made for each product (Made by This Batch: the product's name, its text's language, each item by its PIM code with its ERPNext Item, the store's numbers), and keeps that after an undo.
 
 ## 5. Taking the whole catalogue in as imported
 
@@ -103,7 +103,8 @@ What a product taken in becomes:
 
 | What | Meaning |
 | --- | --- |
-| Category Not Mapped | Held back: none of its categories is mapped to a PIM family by a person. Says what The Map suggests; Map Line says which line decides it. Confirm the line, and the next run takes the product in |
+| Category Not Mapped | Held back: none of its categories gives it a PIM family (not in The Map, only suggested, left out, or mapped to a PIM category alone: Mapped, No Family in The Map). Says what The Map suggests; Map Line says which line decides it, and that line's Products held back for this line opens it. A PIM Manager chooses the PIM family on the line, or confirms its suggestion, and the next run takes the product in |
+| No Category at the Store | Held back: the store puts it in no category. Put it in one at the store, and once the store is read again the next run takes it in; or a PIM Editor adds it by hand |
 | Not a Single Product | Held back: a grouped or external product at the store |
 | Could Not Be Taken In | Held back: something refused it; nothing of it was kept in the PIM |
 | Brand Not Mapped | Taken in without a brand: the store's brand is not mapped to an ERPNext Brand |
@@ -113,20 +114,20 @@ What a product taken in becomes:
 | Check the Linked Item | The item was linked, but the ERPNext Item's name has little in common with the store's, or the Item is disabled |
 | Picture Not Taken In | A picture will not come: it is not one of the store's own pictures, not a picture file, larger than 15 MB, not at that address, or one of more than 12 |
 | Pictures Not Fetched Yet | The store could not hand these pictures out now (no answer, its certificate not accepted, busy), or the run was started without pictures. The addresses are kept here; the next run with pictures fetches them, once, and closes the line |
-| Text Kept as Written | The name was longer than a title takes; the address name could not be used, or was longer than 140 letters and was cut at a hyphen; or the store keeps facts in fields of its own (Advanced Custom Fields: value proposition, benefits, ideal for, what's included, warranty, datasheet, manual, certificate and others), which the PIM has no place for yet |
+| Text Kept as Written | The name was longer than a title takes; the store's web path could not be the web path (Slug) of the text (another product's text has it, named; or it has no letter or digit the PIM takes), or was longer than 140 letters and was cut at a hyphen; or the store keeps facts in fields of its own (Advanced Custom Fields: value proposition, benefits, ideal for, what's included, warranty, datasheet, manual, certificate and others), which the PIM has no place for yet |
 | Name Changed | Another product of the family already had the name; this one carries its store number in brackets |
 | Changed at the Store | See the table above |
 
 A PIM Manager ticks the lines that have been put right and chooses **Actions > Dealt with**, with a note of what was done. A later run closes a held-back line itself when it takes the product in, and a Changed at the Store line when the store changes the product again (it lists it afresh).
 
-**Batches and undo.** The run works 50 products at a time, in the background. Each batch that took products in is an **Intake Batch** (What Was Done: Take In As Imported). **Undo this batch** removes what the batch made, newest first, and what was listed about those products, and puts the store products back as waiting: the items (an ERPNext Item the PIM made goes with its item, but not while it has a price, a stock record or variants; an Item that was already there is never touched), the pictures, the text, the store's numbers, the product. It is refused at once, with nothing removed, once one of the batch's products has been sent for review. Otherwise it runs in the background, because ERPNext checks every Item before it is removed: on the laptop a batch of 50 products took 8 minutes. The batch's page says it is being undone, and, if the undo did not go through, why; nothing is removed then. Changes made by hand to a product that is still a draft are lost with it.
+**Batches and undo.** The run works 50 products at a time, in the background. Each batch that took products in is an **Intake Batch** (What Was Done: Take In As Imported). **Undo this batch** removes what the batch made, newest first, and what was listed about those products, and puts the store products back as waiting: the items (an ERPNext Item the PIM made goes with its item, but not while it has a price, a stock record or variants; an Item that was already there is never touched), the pictures, the text, the store's numbers, the product. It is refused at once, with nothing removed, once one of the batch's products has been sent for review. Otherwise it runs in the background, because ERPNext checks every Item before it is removed: on the laptop a batch of 50 products took 8 minutes. The batch's page says it is being undone, and, if the undo did not go through, why; nothing is removed then. Once undone, it says who undid it, when, and what was removed and kept ("50 products removed, with their text, pictures and items; 65 ERPNext Items the PIM had made removed; 34 ERPNext Items that were there before kept."). A batch of Take in as imported shows Taken In By and Taken In On: the PIM Manager who started the run, not an approval. Changes made by hand to a product that is still a draft are lost with it.
 
 **Stopping and going on.** **Stop after this batch** on the run's page ends the run after the batch it is on; **Go on** takes it further from the product after the last one it looked at. A run that failed (Error says why) is taken further the same way. A new run does the same: nothing is taken in twice.
 
 ## 6. Codes that say something (D21) and packs sold as a choice (D22)
 
-**Codes That Say Something**, a report for a PIM Manager (in the report list, or `/desk/query-report/Codes That Say Something`), lists:
+**Codes That Say Something**, a report for a PIM Manager (in the store app's menu under Bringing in, after Intake Exceptions, and on the overview's Bringing in card), lists, with the reason in words under Why Listed:
 - **D21**: every ERPNext Item whose code is not a plain number or a PIM code, with what it seems to say (a colour, a size or quantity, a pack, other letters such as a maker's model) and the PIM item that links it. Tick **Only Items of products taken in** to see only those of products taken in from a store;
 - **D22**: every store product sold with a pack or quantity choice (Quantity: Piece / Half box / Box of 200), with the choice as the store has it.
 
-It reads only. Nothing is given a new code: what to do with each is a decision for the owner.
+It reads only, and says so under its title. Nothing is given a new code: what to do with each is Frank's decision.

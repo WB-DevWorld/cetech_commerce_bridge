@@ -120,6 +120,12 @@ class TestTakingIn(TakeInCase):
 			model,
 		)
 		self.assertIn("Item: ", frappe.get_doc(BATCH, batch).items[0].created)
+		# What a person reads on the batch's line: names and codes staff use, not record types.
+		words = frappe.get_doc(BATCH, batch).items[0].made_in_words
+		self.assertIn("Product: Garden Rake", words)
+		self.assertIn(f"Item {skus[0].sku_code}, with the ERPNext Item the PIM made for it", words)
+		self.assertIn("The store's number for the product, kept in the PIM", words)
+		self.assertNotIn("PIM Product Model", words)
 
 	def test_a_variable_product_gets_one_item_per_variation_with_its_size(self):
 		self.bits_product()

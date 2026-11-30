@@ -3,6 +3,9 @@
 
 """Codes that say something (D21) and packs sold as a choice (D22): a record, so nothing is re-coded unseen.
 
+On screen the decisions are said in words (Why Listed), and a line under the title says what the
+report is for. A PIM Manager finds it in the store app's menu, under Bringing in.
+
 - **D21**: a code only identifies; a plain number, no letters or quantities in it. ERPNext Items
   whose code carries a colour, a size, a quantity, a pack or other letters are listed, with
   what it seems to say.
@@ -20,6 +23,9 @@ import frappe
 from frappe import _
 
 PRODUCT = "Bridge Store Product"
+# Why a line is listed, in words (the decisions are D21 and D22 of the PIM's record).
+CODE_SAYS_MORE = "The code says more than which item it is"
+PACK_AS_A_CHOICE = "A pack or quantity sold as a choice"
 
 # A plain code: a number, or the PIM's own CT-000123.
 PLAIN = re.compile(r"^(\d+|CT-\d{6})$")
@@ -50,12 +56,19 @@ def execute(filters=None):
 		rows += item_findings(only_taken_in=bool(filters.get("taken_in_only")), store=filters.get("store"))
 	if filters.get("what") in (None, "", "Store products"):
 		rows += pack_choice_findings(filters.get("store"))
-	return columns(), rows
+	return columns(), rows, message()
+
+
+def message():
+	"""The line under the report's title: what it is for, and what to do with a line."""
+	return _(
+		"A list only: nothing here changes a code. Each line is an ERPNext Item whose code says more than which item it is, or a store product sold with a pack or quantity as a choice. Frank decides what happens to these codes; until then they stay as they are."
+	)
 
 
 def columns():
 	return [
-		{"fieldname": "rule", "label": _("Decision"), "fieldtype": "Data", "width": 80},
+		{"fieldname": "rule", "label": _("Why Listed"), "fieldtype": "Data", "width": 280},
 		{"fieldname": "what", "label": _("What"), "fieldtype": "Data", "width": 120},
 		{"fieldname": "code", "label": _("Code or Store Number"), "fieldtype": "Data", "width": 200},
 		{"fieldname": "name", "label": _("Name"), "fieldtype": "Data", "width": 280},
@@ -146,7 +159,7 @@ def item_findings(only_taken_in=False, store=None):
 			continue
 		rows.append(
 			{
-				"rule": "D21",
+				"rule": _(CODE_SAYS_MORE),
 				"what": _("ERPNext Item"),
 				"code": name,
 				"name": item_name,
@@ -181,7 +194,7 @@ def pack_choice_findings(store=None):
 				continue
 			rows.append(
 				{
-					"rule": "D22",
+					"rule": _(PACK_AS_A_CHOICE),
 					"what": _("Store product"),
 					"code": store_id,
 					"name": title,
