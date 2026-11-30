@@ -205,6 +205,37 @@ class TestTheGroups(WholesaleCase):
 		with self.assertRaises(frappe.ValidationError):
 			doc.save(ignore_permissions=True)
 
+	def test_a_group_list_in_another_currency_than_the_stores_own_is_refused(self):
+		"""The store's own currency counts, chosen list for its normal prices or not (check of 30 Nov 2026, 3.8)."""
+		from cetech_commerce_bridge.tests.test_markets import price_list, second_currency
+
+		frappe.db.set_value("Currency", second_currency(), "enabled", 1)
+		away = price_list("_Bridge Test Wholesale Away", second_currency())
+		home = erp.currency()
+		for known in (
+			{"store_main_currency": home, "store_currency": second_currency()},
+			{"store_main_currency": None, "store_currency": home},
+		):
+			frappe.db.set_value(CONNECTION, self.connection, {"store_price_list": None, **known})
+			doc = frappe.get_doc(CONNECTION, self.connection)
+			doc.b2bking_groups[1].price_list = away
+			with self.assertRaises(frappe.ValidationError, msg=str(known)) as caught:
+				doc.save(ignore_permissions=True)
+			self.assertIn(f"Wholesaler (49242), {away}, is in {second_currency()}", str(caught.exception))
+			self.assertIn(f"the store sells in {home}. Choose a list in {home}", str(caught.exception))
+		# Not known yet (never tested, no list for its normal prices): nothing to check it against.
+		frappe.db.set_value(
+			CONNECTION, self.connection, {"store_main_currency": None, "store_currency": None}
+		)
+		doc = frappe.get_doc(CONNECTION, self.connection)
+		doc.b2bking_groups[1].price_list = away
+		doc.save(ignore_permissions=True)
+		# A connection test that reads the store's currency afterwards is never refused for it.
+		doc.reload()
+		doc.store_main_currency = home
+		doc.flags.from_connection_test = True
+		doc.save(ignore_permissions=True)
+
 	def test_reading_the_groups_and_sending_prices_now_are_for_managers(self):
 		editor = make_user("wholesale.editor@example.com", "PIM Editor")
 		frappe.set_user(editor.name)

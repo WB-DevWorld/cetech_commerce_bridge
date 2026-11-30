@@ -209,17 +209,32 @@ def _check_group_price_list(connection, row):
 			),
 			frappe.ValidationError,
 		)
-	if connection.get("store_price_list") and row.price_list == connection.store_price_list:
+	market = (
+		frappe.db.get_value("Bridge Market", connection.market, ["currency", "store_price_list"], as_dict=True)
+		if connection.get("market")
+		else None
+	) or frappe._dict()
+	normal_list = market.store_price_list if connection.get("market") else connection.get("store_price_list")
+	if normal_list and row.price_list == normal_list:
 		frappe.throw(
 			_(
 				"B2BKing group {0} has the same price list as the store's normal prices. Choose the group's own list, or leave it empty."
 			).format(row.group_number),
 			frappe.ValidationError,
 		)
-	normal = connection.get("store_price_list") and frappe.db.get_value(
-		"Price List", connection.store_price_list, "currency"
-	)
-	if normal and currency != normal:
+	# The store's own currency: its market's when it has one, else its main currency, else the one
+	# the connection test read. A connection test or a reading of the groups is never refused for it.
+	sells_in = market.currency or connection.get("store_main_currency") or connection.get("store_currency")
+	quiet = connection.flags.from_connection_test or connection.flags.from_b2bking
+	if sells_in and currency != sells_in and not quiet:
+		frappe.throw(
+			_(
+				"The price list for B2BKing group {0}, {1}, is in {2}, but the store sells in {3}. Choose a list in {3}, or leave the group's price list empty."
+			).format(group_label(row, cint(row.group_number)), row.price_list, currency, sells_in),
+			frappe.ValidationError,
+		)
+	normal = normal_list and frappe.db.get_value("Price List", normal_list, "currency")
+	if normal and currency != normal and not sells_in:
 		frappe.throw(
 			_(
 				"The price list for B2BKing group {0} is in {1}, the store's normal prices in {2}. Choose a list in {2}."
