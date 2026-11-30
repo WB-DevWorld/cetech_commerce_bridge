@@ -18,14 +18,16 @@ From Frank's brief of 28 Nov 2026 (feature 2, Delivery). Upgrading: `bench migra
 - **Quantity prices** (`docs/QUANTITY_PRICES.md`): WoodMart 8.6.8 keeps its Dynamic Discounts where neither the store's key nor WordPress's API can read or write them. The store app reads them through a small helper's route, which is written up for Frank and not installed anywhere; until then the reading says so. A test now holds that a web order at a quantity price arrives at that price.
 - The store client reads two public lists of a shop (B2BKing's groups and published rules) without the key; nothing else is read that way.
 
+### Sending (branch `cb/sending-proof`, 28 to 30 Nov 2026)
+
+- **A picture the PIM holds as a web address** (External URL) is fetched by the store once: the number the store gives it is kept, as for a link, and the next sending gives that number. Before, each sending made the store fetch it again and keep one more copy (`docs/SENDING_PRODUCTS.md`, Pictures). Found while writing the sending test sheet, 28 Nov 2026.
+- **A product with only one choice at the store** gets no stock figure and no price of its own: only its choice does, as for any product with choices (`docs/STOCK.md`). Before, its main product was given the figure and the price as well, because its PIM product has one SKU. Found the same day.
+
 ## 0.11.1 — 2026-11-30
 
 No change to what this app does. It is built on `pim-0.19.0-on-043b0e7b` (cetech_pim 0.19.0; Frappe 16.60.2 and ERPNext 16.60.0 as before), so that the image the new site runs holds the PIM release of 28 Nov 2026. Upgrading from 0.11.0: `bench migrate`; nothing of this app changes.
 
 - Tests: two tests that named the PIM's publication contract version 1.3 now read it from the PIM (`cetech_pim.publication.CONTRACT_VERSION`), so they keep passing when the PIM moves to 1.4 (its Google category and French names).
-
-- **A picture the PIM holds as a web address** (External URL) is fetched by the store once: the number the store gives it is kept, as for a link, and the next sending gives that number. Before, each sending made the store fetch it again and keep one more copy (`docs/SENDING_PRODUCTS.md`, Pictures). Found while writing the sending test sheet, 28 Nov 2026.
-- **A product with only one choice at the store** gets no stock figure and no price of its own: only its choice does, as for any product with choices (`docs/STOCK.md`). Before, its main product was given the figure and the price as well, because its PIM product has one SKU. Found the same day.
 
 ## 0.11.0 — 2026-11-25
 
