@@ -31,7 +31,7 @@ Every hour the prices are worked out; one that differs from the last one listed 
 
 A price list in another currency than the store's gives no price at all, and the connection says so.
 
-The prices go only while sending to the store is allowed, like a product: the store Live, a key made for Read and Write, and Sending to This Store Is Allowed (`docs/SENDING_PRODUCTS.md`). Until then they wait on the send list, and only the newest for each product will go.
+The prices go only while sending to the store is allowed, like a product: the store Live, a key made for Read and Write, and Sending to This Store Is Allowed (`docs/SENDING_PRODUCTS.md`). Until then they wait on the send list, and only the newest for each product will go; one that ERPNext no longer gives is taken back (see Taken back, below).
 
 ## Sale prices
 
@@ -46,7 +46,32 @@ For each product that has a normal price, the item's price in the sale list, for
 
 The store is told `sale_price` with `date_on_sale_from` (Valid From, from the start of the day) and `date_on_sale_to` (Valid Upto, to the end of the day), as `price.sale.save`. The store itself shows the sale only between those dates. ERPNext gives an Item Price today as its Valid From when none is entered.
 
-**Ending a sale.** When the list holds no running or coming sale for a product any more, and the last sale the store app sent for it has not ended, the store is told to end it (an empty sale price and no dates). To end a sale early, set its Valid Upto to today, or delete the Item Price. **A sale price someone set at the store, and the store app never sent, is left as it is.**
+**Ending a sale.** When the list holds no running or coming sale for a product any more, and the last sale the store app sent for it has not ended, the store is told to end it (an empty sale price and no dates). To end a sale early, set its Valid Upto to today, or delete the Item Price. **A sale price someone set at the store, and the store app never sent, is left as it is.** A sale that was only waiting on the send list, and never went, is not ended: it is taken back (below).
+
+## Taken back
+
+From 30 November 2026, as for group prices (`docs/WHOLESALE.md`). A price or a sale price still waiting on the send list (Waiting, Will Retry or Needs Attention) is cancelled when the next working-out no longer gives it. Before, it stayed waiting and would have gone once sending was allowed, even after the price had been removed in ERPNext. The change keeps a note saying why, and the connection's note counts them ("Waiting prices taken back: 2 (each says why on the send list)").
+
+A waiting **price** is taken back when:
+
+- the item has no price above nought in the list any more (removed, or set to nought): "Taken back: CT-000123 has no price above nought in Standard Selling any more, so this price is not sent. If it should have one, enter it there: it goes on the send list within the hour.";
+- the store no longer has the product (as far as the PIM's store numbers go), its choices carry the prices now, or it has no ERPNext Item.
+
+A waiting **sale price** is taken back when:
+
+- the sale list has no sale above nought for the item that runs today or starts later (removed, set to nought, or over);
+- the sale is not lower than the normal price any more;
+- the item has no normal price any more (a sale price goes only with one);
+- no Price List for Sale Prices is chosen any more, or it is no longer in the same currency as the list for the store's prices;
+- the store no longer has the product, its choices carry the prices now, or it has no ERPNext Item.
+
+When nothing at all can be worked out for the store (no price list, a price list in another currency than the store's, or a market that does not agree with the store), every waiting price and sale price of the store is taken back, and the note says why. Once that is put right, the next working-out lists them again.
+
+A waiting **end of a sale** is kept while the sale the store app sent is still at the store, so that sale is still ended. It is taken back only when no sale price the store app sent is left to end: such an end would empty a sale price someone set at the store. (Up to 0.12.0, a waiting sale taken out of the list was replaced by an end of the sale, even when the sale had never gone.)
+
+**Unticking Send Prices to This Store** takes back every price, sale price and end of a sale of that store still waiting, in the same way ("Taken back: Send Prices to This Store was unticked on the Store Connection before this change went to the store.").
+
+A change that has gone to the store, is going, or may have arrived (Sending, Sent, Not Confirmed) is never touched. A price taken back counts for nothing: when ERPNext gives it again, the next working-out puts it on the send list again.
 
 ## What the store is told
 
@@ -61,4 +86,4 @@ The store is told `sale_price` with `date_on_sale_from` (Valid From, from the st
 
 ## For whoever builds on it
 
-`woocommerce/prices.py`: `queue_due_stores` (hourly), `send_prices_now`, `queue_prices`, `store_price`, `store_sale`, `last_sale`. The sender's `_price` (`woocommerce/sender.py`) refuses an empty price, nought, or more than two figures after the point before anything goes; `_sale` refuses nought, more than two figures, a date that is not a whole day and time, and dates without a price. `choices_would_go_out_of_stock` holds back a price, sale price or group price for a choice as described above. Tests: `tests/test_prices.py` (`TestChoicesCountedOnTheirMainProduct` for that check).
+`woocommerce/prices.py`: `queue_due_stores` (hourly), `send_prices_now`, `queue_prices`, `store_price`, `store_sale`, `last_sale`, `take_back`, and `take_back_when_unticked` (called by the Store Connection when it is saved). The sender's `_price` (`woocommerce/sender.py`) refuses an empty price, nought, or more than two figures after the point before anything goes; `_sale` refuses nought, more than two figures, a date that is not a whole day and time, and dates without a price. `choices_would_go_out_of_stock` holds back a price, sale price or group price for a choice as described above. Tests: `tests/test_prices.py` (`TestChoicesCountedOnTheirMainProduct` for that check; `TestWaitingPricesTakenBack` and `TestWaitingSalesTakenBack` for taking back).

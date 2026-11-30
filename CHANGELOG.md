@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+Upgrading from 0.12.0: nothing to run beyond the usual `bench migrate`. No new field, no patch, no existing record changed until the next working-out of prices.
+
+- **Prices and sale prices waiting to go are taken back** (cancelled, with a note saying why), as group prices already were (`docs/PRICES.md`, Taken back). Before, a price removed from the price list or set to nought in ERPNext stayed waiting on the send list and would have gone once sending was switched on. Now the hourly working-out (and Send prices now) cancels a waiting normal price when the item has no price above nought in the list any more, or the store no longer has the product; and a waiting sale price when the sale list has no running or coming sale above nought for it, the sale is not lower than the normal price any more, the item has no normal price, or no sale list is chosen any more. When nothing can be worked out for the store (no price list, a list in another currency than the store's, a market that does not agree with the store), every waiting price and sale price of the store is taken back. Unticking Send Prices to This Store takes back every waiting price and sale change of that store. A change that has gone, or is going, is never touched.
+- **Only a sale the store app sent is ended.** A sale that was waiting and never went is taken back, not ended. Before, it was replaced by an end of the sale, which would have emptied a sale price someone set at the store; such a waiting end, where no sale the store app sent is left to end, is now taken back too. A sale the store app sent, and the list no longer holds, is ended as before.
+
 ## 0.12.0 — 2026-11-30
 
 On the image base `pim-0.19.0-on-043b0e7b` (cetech_pim 0.19.0, Frappe 16.60.2, ERPNext 16.60.0). From Frank's brief of 28 Nov 2026 (the store app complete for production: sending, delivery, wholesale, quantity prices, markets). Upgrading from 0.11.x: `bench migrate`; it adds Markets (`Bridge Market`), B2BKing groups on a Store Connection (`Bridge B2BKing Group`), Store Price Lines (`Bridge Store Price Line`), and fields on Store Connection, Store Order and Store Customer. No patch, no existing record changed. **Everything new is off until a person turns it on**; the one thing always on is a guard that only holds back (a price for a choice whose stock is counted on its main product at 0).

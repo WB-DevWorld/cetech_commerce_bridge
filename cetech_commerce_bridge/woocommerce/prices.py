@@ -18,6 +18,11 @@ becomes the store's sale price with its dates (Valid From and Valid Upto), as ``
 Only a sale price lower than the normal one goes. When the list no longer holds a sale for a
 product and the last sale the store app sent has not ended, the store is told to end it. A sale
 price someone set at the store, and the store app never sent, is left as it is.
+
+Taken back (30 Nov 2026, as for group prices): a price or sale price still waiting to go, for which
+the next working-out finds no valid one, is cancelled with a note saying why; so is a waiting end
+of a sale when no sale the store app sent is left to end. Unticking Send Prices takes back every
+price and sale change still waiting. A change that has gone, or is going, is never touched.
 """
 
 import frappe
@@ -25,7 +30,16 @@ from frappe import _
 from frappe.utils import flt, getdate, now_datetime, nowdate
 
 from cetech_commerce_bridge.markets import market_problem, store_values
-from cetech_commerce_bridge.sending import CHANGE, MANAGER_ROLES, WITHDRAWN_STATUSES
+from cetech_commerce_bridge.sending import (
+	CANCELLED,
+	CHANGE,
+	MANAGER_ROLES,
+	NOT_CONFIRMED,
+	REPLACEABLE_STATUSES,
+	SENDING,
+	SENT,
+	WITHDRAWN_STATUSES,
+)
 from cetech_commerce_bridge.sending.outbox import enqueue_change
 from cetech_commerce_bridge.woocommerce.client import CONNECTION
 from cetech_commerce_bridge.woocommerce.stock import store_records
@@ -33,6 +47,10 @@ from cetech_commerce_bridge.woocommerce.stock import store_records
 PRICE = "price.regular.save"
 SALE = "price.sale.save"
 NO_SALE = {"sale_price": "", "date_on_sale_from": None, "date_on_sale_to": None}
+# Not gone to the store and not going: a change the working-out may take back.
+UNSENT = REPLACEABLE_STATUSES
+# Gone to the store, going, or perhaps arrived.
+GONE = (SENDING, SENT, NOT_CONFIRMED)
 
 
 def queue_due_stores():
@@ -55,7 +73,13 @@ def send_prices_now(store):
 
 
 def queue_prices(store, commit=True):
-	"""Put each price that changed on the send list. Returns counts of what was found."""
+	"""Put each price that changed on the send list. Returns counts of what was found.
+
+	A price or sale price still waiting to go, for which this working-out finds no valid one (none
+	above nought in the list, a sale no longer lower than the normal price, no list to work from, a
+	product the store no longer has), is taken back: cancelled, with a note saying why. It would
+	otherwise go once sending is allowed. A sale the store app sent is still ended.
+	"""
 	price_list, sale_list, store_currency = store_values(
 		store, ["store_price_list", "sale_price_list", "store_currency"]
 	)
@@ -68,38 +92,85 @@ def queue_prices(store, commit=True):
 		"sales_listed": 0,
 		"sales_ended": 0,
 		"sales_not_lower": 0,
+		"taken_back": 0,
+		"sales_taken_back": 0,
 	}
 	if problem := market_problem(store):
-		_note(store, problem, commit)
+		_take_back_all(
+			store, counts, _("Taken back, as nothing is worked out for this store now. {0}").format(problem)
+		)
+		_note(store, problem + _taken_back_words(counts), commit)
 		return counts
 	if not price_list:
-		_note(store, _("No price list is chosen, so no price was worked out."), commit)
+		_take_back_all(
+			store,
+			counts,
+			_(
+				"Taken back: no price list is chosen for the store's prices any more, so this change is not sent."
+			),
+		)
+		_note(
+			store,
+			_("No price list is chosen, so no price was worked out.") + _taken_back_words(counts),
+			commit,
+		)
 		return counts
 	currency = frappe.db.get_value("Price List", price_list, "currency")
 	if store_currency and currency and store_currency != currency:
+		_take_back_all(
+			store,
+			counts,
+			_(
+				"Taken back: the price list {0} is in {1}, but the store sells in {2}, so this change is not sent."
+			).format(price_list, currency, store_currency),
+		)
 		_note(
 			store,
 			_(
 				"The price list {0} is in {1}, but the store sells in {2}. No price was worked out. Choose a price list in {2}."
-			).format(price_list, currency, store_currency),
+			).format(price_list, currency, store_currency)
+			+ _taken_back_words(counts),
 			commit,
 		)
 		return counts
-	if sale_list and frappe.db.get_value("Price List", sale_list, "currency") != currency:
+	no_sale_note = None
+	if not sale_list:
+		no_sale_note = _(
+			"Taken back: no Price List for Sale Prices is chosen any more, so this sale price is not sent. The store keeps its own sale prices."
+		)
+	elif frappe.db.get_value("Price List", sale_list, "currency") != currency:
 		# The connection refuses this when it is saved; a price list's currency can change later.
+		no_sale_note = _(
+			"Taken back: the Price List for Sale Prices {0} is not in {1}, the currency of {2}, any more, so this sale price is not sent."
+		).format(sale_list, currency, price_list)
 		sale_list = None
+	valid_prices, price_reasons, seen_sales, sale_reasons = set(), {}, set(), {}
+	waiting_sales = set(
+		frappe.get_all(
+			CHANGE,
+			filters={"external_instance": store, "operation": SALE, "status": ("in", UNSENT)},
+			pluck="business_key",
+		)
+	)
 	for record in store_records(store):
 		counts["products"] += 1
 		if not record["item"]:
 			counts["no_item"] += 1
 			continue
+		key = record["key"].replace("stock:", "price:", 1)
 		price = store_price(record["item"], price_list, record["pack"])
 		if price is None:
 			counts["no_price"] += 1
+			price_reasons[key] = _(
+				"Taken back: {0} has no price above nought in {1} any more, so this price is not sent. If it should have one, enter it there: it goes on the send list within the hour."
+			).format(record["item"], price_list)
+			sale_reasons[record["key"].replace("stock:", "sale:", 1)] = _(
+				"Taken back: {0} has no price above nought in {1} any more, and a sale price goes only with one, so this sale price is not sent."
+			).format(record["item"], price_list)
 			continue
+		valid_prices.add(key)
 		if sale_list:
-			_queue_sale(store, record, price, sale_list, counts)
-		key = record["key"].replace("stock:", "price:", 1)
+			seen_sales.add(_queue_sale(store, record, price, sale_list, price_list, counts, waiting_sales))
 		if last_price(store, key) == price:
 			counts["unchanged"] += 1
 			continue
@@ -117,6 +188,10 @@ def queue_prices(store, commit=True):
 			revision=_next_revision(store, key),
 		)
 		counts["listed"] += 1
+	counts["taken_back"] += take_back(store, PRICE, keep=valid_prices, reasons=price_reasons)
+	counts["sales_taken_back"] += take_back(
+		store, SALE, keep=seen_sales, reasons=sale_reasons if sale_list else {}, note=no_sale_note
+	) + _take_back_ends(store)
 	_note(
 		store,
 		_(
@@ -136,26 +211,41 @@ def queue_prices(store, commit=True):
 			).format(sale_list, counts["sales_listed"], counts["sales_ended"], counts["sales_not_lower"])
 			if sale_list
 			else ""
-		),
+		)
+		+ _taken_back_words(counts),
 		commit,
 	)
 	return counts
 
 
-def _queue_sale(store, record, price, sale_list, counts):
-	"""Put the product's sale on the send list when it changed, or a sale to end."""
+def _queue_sale(store, record, price, sale_list, price_list, counts, waiting_sales=None):
+	"""Put the product's sale on the send list when it changed, or a sale to end. Returns its key.
+
+	When the list gives no sale, a sale still waiting to go is taken back first, so that only a sale
+	the store app sent is ended. `waiting_sales`: the products with a sale change waiting, when known.
+	"""
 	key = record["key"].replace("stock:", "sale:", 1)
 	wanted = store_sale(record["item"], sale_list, record["pack"])
-	if wanted and float(wanted["sale_price"]) >= float(price):
+	reason = None
+	if wanted is None:
+		reason = _(
+			"Taken back: {0} has no sale price above nought in {1} that runs today or starts later, so this sale price is not sent."
+		).format(record["item"], sale_list)
+	elif float(wanted["sale_price"]) >= float(price):
 		counts["sales_not_lower"] += 1
+		reason = _(
+			"Taken back: the sale price of {0} in {1} is not lower than its normal price in {2} any more, so this sale price is not sent."
+		).format(record["item"], sale_list, price_list)
 		wanted = None
+	if wanted is None and (waiting_sales is None or key in waiting_sales):
+		counts["sales_taken_back"] += take_back(store, SALE, reasons={key: reason}, business_key=key)
 	last = last_sale(store, key)
 	if wanted is None:
 		if not last or not still_running(last):
-			return
+			return key
 		wanted = dict(NO_SALE)
 	if last == wanted:
-		return
+		return key
 	enqueue_change(
 		external_instance=store,
 		operation=SALE,
@@ -169,6 +259,7 @@ def _queue_sale(store, record, price, sale_list, counts):
 		revision=_next_revision(store, key, SALE),
 	)
 	counts["sales_listed" if wanted["sale_price"] else "sales_ended"] += 1
+	return key
 
 
 def store_sale(item, sale_list, pack=1):
@@ -278,6 +369,130 @@ def last_price(store, key):
 	if not payload:
 		return None
 	return frappe.parse_json(payload).get("regular_price")
+
+
+# Taken back
+# ----------
+
+
+def take_back(store, operation, keep=(), reasons=None, note=None, ends_too=False, business_key=None):
+	"""Cancel each change of this kind (prices or sale prices) of the store still waiting to go,
+	whose product is not in `keep`. Returns how many were cancelled.
+
+	Only a change that would set a price, unless `ends_too`: a waiting end of a sale is left here
+	(`_take_back_ends` looks at those). `reasons` gives the note for a change by its business key;
+	`note`, or a general one, the rest. A change that has gone, or is going, is never touched.
+	"""
+	general = note or (
+		_(
+			"Taken back: when the prices were worked out again, there was no price to send for this product: the store no longer has it, its choices carry the prices now, or it has no ERPNext Item. So this price is not sent. If the store should still have it, check the store number the PIM keeps for it."
+		)
+		if operation == PRICE
+		else _(
+			"Taken back: when the prices were worked out again, there was no sale price to send for this product: the store no longer has it, its choices carry the prices now, or it has no ERPNext Item. So this sale price is not sent."
+		)
+	)
+	filters = {"external_instance": store, "operation": operation, "status": ("in", UNSENT)}
+	if business_key:
+		filters["business_key"] = business_key
+	taken = 0
+	for change in frappe.get_all(CHANGE, filters=filters, fields=["name", "business_key", "payload"]):
+		if change.business_key in keep or not (ends_too or _sets_a_price(change.payload)):
+			continue
+		taken += _cancel(change.name, (reasons or {}).get(change.business_key) or general)
+	return taken
+
+
+def _take_back_ends(store):
+	"""Cancel each waiting end of a sale for a product with no sale the store app sent left to end.
+
+	Such an end would empty a sale price someone set at the store. Up to 0.12.0 a waiting sale taken
+	out of the list was replaced by one.
+	"""
+	taken = 0
+	for change in frappe.get_all(
+		CHANGE,
+		filters={"external_instance": store, "operation": SALE, "status": ("in", UNSENT)},
+		fields=["name", "business_key", "payload"],
+	):
+		if _sets_a_price(change.payload) or _sale_went(store, change.business_key):
+			continue
+		taken += _cancel(
+			change.name,
+			_(
+				"Taken back: no sale price the store app sent for this product is left to end, so this change is not sent. A sale price someone set at the store is left as it is."
+			),
+		)
+	return taken
+
+
+def _sale_went(store, key):
+	"""Whether the last sale change for this product that went to the store, or is going, set a price."""
+	payload = frappe.db.get_value(
+		CHANGE,
+		{"external_instance": store, "operation": SALE, "business_key": key, "status": ("in", GONE)},
+		"payload",
+		order_by="revision desc, creation desc",
+	)
+	return bool(payload) and bool(frappe.parse_json(payload).get("sale_price"))
+
+
+def _take_back_all(store, counts, note):
+	"""Nothing could be worked out: take back every waiting price and sale price, with this note."""
+	counts["taken_back"] += take_back(store, PRICE, note=note)
+	counts["sales_taken_back"] += take_back(store, SALE, note=note) + _take_back_ends(store)
+
+
+def take_back_when_unticked(connection):
+	"""Store Connection, on save: unticking Send Prices takes back every price and sale change still waiting."""
+	if connection.get("send_prices") or not connection.has_value_changed("send_prices"):
+		return 0
+	if connection.get_doc_before_save() is None:
+		return 0
+	note = _(
+		"Taken back: Send Prices to This Store was unticked on the Store Connection before this change went to the store."
+	)
+	store = connection.external_instance
+	return take_back(store, PRICE, note=note, ends_too=True) + take_back(
+		store, SALE, note=note, ends_too=True
+	)
+
+
+def _sets_a_price(payload):
+	payload = frappe.parse_json(payload or "{}") or {}
+	return bool(payload.get("regular_price") or payload.get("sale_price"))
+
+
+def _cancel(name, note):
+	"""Cancel one waiting change with a note, unless a worker has just taken it. Returns 1 or 0."""
+	if frappe.db.get_value(CHANGE, name, "status", for_update=True) not in UNSENT:
+		return 0
+	frappe.db.set_value(
+		CHANGE,
+		name,
+		{
+			"status": CANCELLED,
+			"held_for": "",
+			"next_attempt_after": None,
+			"decided_by": frappe.session.user,
+			"decided_on": now_datetime(),
+			"decision_note": note[:500],
+		},
+	)
+	return 1
+
+
+def _taken_back_words(counts):
+	words = ""
+	if counts.get("taken_back"):
+		words += " " + _("Waiting prices taken back: {0} (each says why on the send list).").format(
+			counts["taken_back"]
+		)
+	if counts.get("sales_taken_back"):
+		words += " " + _(
+			"Waiting sale price changes taken back: {0} (each says why on the send list)."
+		).format(counts["sales_taken_back"])
+	return words
 
 
 def _next_revision(store, key, operation=PRICE):
