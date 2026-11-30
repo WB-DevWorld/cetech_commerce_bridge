@@ -487,7 +487,7 @@ class TestWhatTheStoreHolds(WholesaleCase):
 		)
 		note = frappe.db.get_value(CONNECTION, self.connection, "last_price_lines_note")
 		self.assertIn("2 published B2BKing rules listed.", note)
-		self.assertIn("needs the small helper", note)
+		self.assertIn("needs a small addition to the shop", note)
 		self.assertEqual([write for write in self.shop.writes], [])
 
 	def test_tiers_are_read_as_b2bking_writes_them(self):

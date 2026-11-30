@@ -108,13 +108,18 @@ def read_groups(store, client=None, commit=True):
 	try:
 		status = client.get("b2bking/status").data or {}
 	except StoreUnreachable as exc:
-		frappe.throw(_unreachable(exc), frappe.ValidationError)
+		frappe.throw(
+			_(
+				"The store could not be reached ({0}). Check the address on the store's External Instance, and that the store is up."
+			).format(exc),
+			frappe.ValidationError,
+		)
 	except StoreRefused as exc:
 		if exc.status == 404:
 			frappe.throw(
 				_(
-					"The store did not answer for B2BKing ({0}). Check at the store that B2BKing is switched on, then try again."
-				).format(exc),
+					"The store did not answer for B2BKing. Check at the store that B2BKing Pro is switched on, then try again."
+				),
 				frappe.ValidationError,
 			)
 		frappe.throw(
@@ -490,7 +495,7 @@ def rule_lines(store, client=None):
 			if len(rows) < 100 or not answer.pages or page >= answer.pages:
 				break
 	except StoreUnreachable as exc:
-		return [], _("B2BKing's rules were not read: {0}").format(_unreachable(exc))
+		return [], _("B2BKing's rules were not read: the store could not be reached ({0}).").format(exc)
 	except StoreRefused as exc:
 		if exc.status == 404:
 			return [], _("B2BKing's rules: the store has no list of them, so it may not use B2BKing.")
@@ -611,10 +616,10 @@ def _condition_words(part):
 	subject = {
 		"cart_total_quantity": _("the cart holds"),
 		"cart_total_value": _("the cart is worth"),
-		"category_product_quantity": _("the category's items in the cart number"),
+		"category_product_quantity": _("the category's quantity in the cart is"),
 		"category_product_value": _("the category's items in the cart are worth"),
 		"product_quantity": _("the product's quantity is"),
-		"product_value": _("the product's lines are worth"),
+		"product_value": _("the product in the cart is worth"),
 	}.get(name, name.replace("_", " "))
 	how = {"greater": _("more than"), "smaller": _("less than"), "equal": _("exactly")}.get(compare, compare)
 	return f"{subject} {how} {value}"

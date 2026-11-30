@@ -75,14 +75,20 @@ The group and tiered prices come from the list of store products as last brought
 
 ## Read on the shops, 28 November 2026
 
-| | Staging | Training |
-| --- | --- | --- |
-| B2BKing | Pro 5.6.80, core 5.2.80, hybrid | the same |
-| Groups | 1 (B2B Users) | 8: B2B Users, Distributor, Wholesaler, Reseller, Retailer, Contractor, Corporate, VIP |
-| Group prices on products | none | 3 products; on one, a group's sale price (36) is above its group price (35) |
-| Tiered prices | none | none |
-| Customers in a group | 0 | 14 |
-| Rules | 3 published (two percentage off, one amount off; for every customer with an account), 2 empty drafts. The snapshot of 15:12 counted 2 published: staff added one since | 5 published, each a percentage off the cart for one group (Wholesaler 4, Retailer 1); 20 drafts |
+Read over SSH, reading only, no customer's details: at 15:39 UTC and again at 20:56 UTC on 28 November (staff were setting both features up in between). Readings kept with this lane's evidence (`01_shop_shapes_2026-11-28.txt`, `05_shop_shapes_evening.txt`).
+
+| | Staging, 15:39 | Staging, 20:56 | Training, 15:39 | Training, 20:56 |
+| --- | --- | --- | --- | --- |
+| B2BKing | Pro 5.6.80, core 5.2.80, hybrid | the same | the same | the same |
+| Groups | 1 (B2B Users) | 1 | 8: B2B Users, Distributor, Wholesaler, Reseller, Retailer, Contractor, Corporate, VIP | 8 |
+| Group prices on products | none | none | 3 products; on one, a group's sale price (36) is above its group price (35) | the same |
+| Tiered prices | none | 1 product, for everyone: `11:49;20:47;50:45;` | none | none |
+| Customers in a group | 0 | 0 | 14 | 14 |
+| Rules | 3 published, 2 empty drafts | 2 published (3% and 5% off one product for every customer with an account, by the cart's quantity), 5 drafts | 5 published, 20 drafts | all 25 published: 24 for one group each, 1 for several |
+
+Read a third time on 30 November at 10:30 UTC (`06_shop_shapes_2026-11-30.txt`): staging as at 20:56; training as at 20:56, except that no product there holds a group price, group sale price or tier any more.
+
+The shapes the store app relies on were the same at all three readings: group prices and tiers in the product's fields as above, tiers as "quantity:price;", groups and published rules in the public lists, drafts not.
 
 ## Questions for Frank
 

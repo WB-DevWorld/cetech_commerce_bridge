@@ -375,7 +375,7 @@
    "fieldname": "wholesale_section",
    "fieldtype": "Section Break",
    "label": "Wholesale and Quantity Prices",
-   "description": "For a store with B2BKing (wholesale groups) or WoodMart's quantity discounts. Everything here starts switched off. See the staff guide on wholesale and quantity prices."
+   "description": "For a store with B2BKing (wholesale groups) or WoodMart's quantity discounts. Everything here starts switched off."
   },
   {
    "fieldname": "b2bking_groups",

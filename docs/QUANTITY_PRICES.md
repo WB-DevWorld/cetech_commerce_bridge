@@ -8,7 +8,7 @@ Feature 4 of Frank's list of 27 November 2026: ERPNext's pricing rules and the s
 
 Read on 28 November 2026 in WoodMart 8.6.8 on the staging shop (`wp-content/themes/woodmart/inc/integrations/woocommerce/modules/dynamic-discounts/`, and `wp-content/plugins/woodmart-core/class-post-types.php`), reading only. The training shop (WoodMart 8.6.6) keeps the same fields.
 
-- The feature is a theme setting, **Enable "Dynamic discounts"** (`discounts_enabled`). It is on at both shops. The staging shop has no rule; the training shop has 1 published and 2 draft rules.
+- The feature is a theme setting, **Enable "Dynamic discounts"** (`discounts_enabled`). It is on at both shops. Read on 28 November at 15:39 UTC: the staging shop had no rule, the training shop 1 published and 2 drafts. Read again at 20:56 UTC the same day, after staff had set some up: the staging shop has 1 published rule (2.00 off each for 5 to 9 of one product); the training shop 3 published (one for all products, one for one product, one for a category) and 2 drafts. Read a third time on 30 November at 10:30 UTC: the same rules at both shops. The fields and their shapes were the same at all three readings (this lane's evidence, `01_shop_shapes_2026-11-28.txt`, `05_shop_shapes_evening.txt`, `06_shop_shapes_2026-11-30.txt`).
 - Each rule is a WordPress post of the kind `wd_woo_discounts`, published or draft, with five fields that the theme's own settings boxes save:
   - `_woodmart_rule_type`: only "bulk" exists;
   - `discount_rules`: the tiers, each with a from and a to quantity (the last may have no end), and either a percentage off or an amount off the price of one;
@@ -25,7 +25,7 @@ Read on 28 November 2026 in WoodMart 8.6.8 on the staging shop (`wp-content/them
 | Way in | What it gives |
 | --- | --- |
 | WooCommerce's API with the store's key (`wc/v3`) | No route for these rules. |
-| WordPress's API (`wp/v2/wd_woo_discounts`) | The kind is registered with `show_in_rest`, so the route exists, but **none of the five fields is registered for it** (`get_registered_meta_keys` gives nothing). A visitor sees only a published rule's title and date; the training shop's published rule showed no tier and no condition. |
+| WordPress's API (`wp/v2/wd_woo_discounts`) | The kind is registered with `show_in_rest`, so the route exists, but **none of the five fields is registered for it** (`get_registered_meta_keys` gives nothing). A visitor sees only a published rule's title and date; on 28 November at 20:56 UTC and on 30 November at 10:30 UTC the staging shop's rule and the training shop's three showed no tier and no condition. |
 | WooCommerce's key on WordPress's API | Not accepted: WooCommerce 11.3.1 takes its keys only on routes starting `wc/` or `wc-` (`WC_REST_Authentication::is_wc_namespace`). |
 | WoodMart's own assistant plugin (`woodmart-mcp` 1.0.2, on staging) | Content, layouts, headers and theme settings; nothing about discounts. |
 
@@ -36,7 +36,7 @@ Even a WordPress login could not change the tiers through WordPress's API, and a
 On a Store Connection, under **Wholesale and Quantity Prices**, **Read the store's price rules** (a PIM Manager, a System Manager or a Sales Manager):
 
 1. asks the shop for its quantity rules through the helper's route, `wc/v3/cetech/quantity-discounts`, with the store's own key;
-2. on a shop without the helper, reads nothing and says so on the connection: "It needs the small helper described in the guide on quantity prices";
+2. on a shop without the helper, reads nothing and says so on the connection: "That needs a small addition to the shop, which only the owner can approve";
 3. with the helper, for each product the store has (the PIM keeps its store number), works out the rule WoodMart would use, as WoodMart does, from the product's categories, tags, brands, delivery class and kind in the list of store products brought in;
 4. sets the rule's tiers beside ERPNext's **selling Pricing Rules on that item**: for everyone (no customer, group or territory), valid today, for the store's price list or for none, with a From Quantity above 1 or an Up to Quantity, giving a price, a percentage off or an amount off. A pack offer's quantities and amounts are counted in packs, as the store counts them;
 5. lists one line for each such product in **Store Price Lines**: Agrees, Differs, Only at the Store, Only in ERPNext, or Not Compared (a draft rule, or a condition the store app cannot follow: by attribute value or by a category's sub-categories). Two tiers agree when they start and end at the same quantities and give the same price of one, whether by the same figure or by another route (3% off 10.00 and a Pricing Rule price of 9.70 agree);

@@ -82,7 +82,7 @@ def quantity_lines(store, client=None):
 	except StoreRefused as exc:
 		if exc.status == 404:
 			return [], _(
-				"WoodMart's quantity discounts: the store cannot show them to the store app yet. It needs the small helper described in the guide on quantity prices. Nothing was read."
+				"WoodMart's quantity discounts: the shop does not show them to the store app yet. That needs a small addition to the shop, which only the owner can approve. Nothing was read."
 			)
 		return [], _("WoodMart's quantity discounts were not read: the store said no ({0}).").format(exc)
 	data = data if isinstance(data, dict) else {}

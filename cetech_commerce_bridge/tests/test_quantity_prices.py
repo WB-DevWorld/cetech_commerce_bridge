@@ -170,7 +170,7 @@ class TestReadingWoodMart(QuantityCase):
 	def test_without_the_helper_nothing_is_read_and_the_note_says_why(self):
 		lines, note = quantity_lines(self.store, client=Helper(None))
 		self.assertEqual(lines, [])
-		self.assertIn("needs the small helper", note)
+		self.assertIn("needs a small addition to the shop", note)
 
 	def test_a_rule_is_read_as_woodmart_keeps_it(self):
 		rule = parse_rule(FOR_ALL)
