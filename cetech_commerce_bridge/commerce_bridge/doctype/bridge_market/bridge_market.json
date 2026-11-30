@@ -3,7 +3,7 @@
  "allow_rename": 0,
  "autoname": "field:market_name",
  "creation": "2026-11-28 16:00:00",
- "description": "A market: the country and currency stores sell in, and the company, warehouses, price lists and tax they use. A store belongs to a market when its Store Connection names it; its stores are listed below the form.",
+ "description": "A market: the country and currency stores sell in, and the company, warehouses, price lists and tax they use. A store belongs to a market when its Store Connection names it; its stores are listed under Connections on its form.",
  "doctype": "DocType",
  "engine": "InnoDB",
  "field_order": [
@@ -157,7 +157,7 @@
    "group": "Stores"
   }
  ],
- "modified": "2026-11-28 16:00:00.000000",
+ "modified": "2026-11-30 10:40:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Market",

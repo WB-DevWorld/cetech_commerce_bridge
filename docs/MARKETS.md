@@ -24,13 +24,13 @@ Built on 28 November 2026 for feature 5 of the Commerce Bridge brief. **Switched
 
 When a market is saved, it is refused, with what to do, if: its company's accounts are kept in another currency; a price list is not for selling, or in another currency; the sale list is the same as the normal one; a warehouse, account or template is not of its company; or its currency is changed while a store of it sells in another.
 
-The stores that belong to a market are listed at the foot of its form (Stores): the Store Connections that name it.
+The stores that belong to a market are listed under Connections on its form (Stores): the Store Connections that name it.
 
 ## A store in a market
 
 On the store's **Store Connection**, in the section **Market** at the end, a System Manager chooses the **Market**. From then on the store uses the market's company, warehouses, accounts, price lists and tax, and **none of the connection's own** choices for these, which are kept but not used. Leave Market empty to go back to them.
 
-**The Store's Main Currency**, beside it, is read each time the connection is tested, from the store's own settings: the currency its prices are kept in. A currency switcher at a store shows prices, and takes payment, in other currencies too. On the staging shop (WOOCS 1.5.7.1, USD main, GHS beside it) the switcher also changes the currency the store's status reports to the store app, to GHS, while the shop keeps its prices in USD. That is why the market is checked against the main currency and not the reported one. The connection's Store Currency still shows the reported one.
+**The Store's Main Currency**, beside it, is read each time the connection is tested, from the store's own settings: the currency its prices are kept in. A currency switcher at a store shows prices, and takes payment, in other currencies too. On the staging shop (WOOCS 1.5.7.1, USD main, GHS beside it) the switcher also changes the currency the store's status reports to the store app, to GHS, while the shop keeps its prices in USD. That is why the market is checked against the main currency and not the reported one. The connection's Store Currency still shows the reported one. Read on 28 and 30 November: `training.cetechbpa.com` sells in GHS only; `training.flairoc.com` is GHS main with USD beside it, so its status and its setting both say GHS, and an order paid there in USD would wait.
 
 A connection can name a market only in its store's main currency, when that is known.
 
