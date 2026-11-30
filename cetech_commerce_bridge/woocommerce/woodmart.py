@@ -80,7 +80,7 @@ def quantity_lines(store, client=None):
 		data = client.get(HELPER_PATH).data
 	except StoreUnreachable as exc:
 		return [], _(
-			"WoodMart's quantity discounts were not read: the store could not be reached: {0}."
+			"WoodMart's quantity discounts were not read, because the store could not be reached: {0}. Check the address on the store's External Instance, and that the store is up."
 		).format(why_unreachable(exc))
 	except StoreRefused as exc:
 		if exc.status == 404:

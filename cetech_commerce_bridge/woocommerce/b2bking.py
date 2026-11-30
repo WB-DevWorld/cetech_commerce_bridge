@@ -636,9 +636,9 @@ def rule_lines(store, client=None):
 			if len(rows) < 100 or not answer.pages or page >= answer.pages:
 				break
 	except StoreUnreachable as exc:
-		return [], _("B2BKing's rules were not read: the store could not be reached: {0}.").format(
-			why_unreachable(exc)
-		)
+		return [], _(
+			"B2BKing's rules were not read, because the store could not be reached: {0}. Check the address on the store's External Instance, and that the store is up."
+		).format(why_unreachable(exc))
 	except StoreRefused as exc:
 		if exc.status == 404:
 			return [], _("B2BKing's rules: the store has no list of them, so it may not use B2BKing.")

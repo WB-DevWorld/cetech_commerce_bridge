@@ -418,9 +418,9 @@ def make_sales_order(name):
 			continue
 		if not account:
 			problems.append(
-				_("{0} of {1} has no account chosen on the Store Connection.").format(
-					label, money(amount, order.currency)
-				)
+				_(
+					"{0} of {1} has no account chosen on the Store Connection. A System Manager chooses one there: ask one."
+				).format(label, money(amount, order.currency))
 			)
 			continue
 		taxes.append(

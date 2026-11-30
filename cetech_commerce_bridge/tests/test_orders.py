@@ -219,6 +219,9 @@ class TestDraftSalesOrders(OrdersCase):
 		self.read(order(2004, total="270.00", shipping_total="20.00"))
 		self.assertEqual(make_sales_order(f"{self.store}-o-2004"), NEEDS_A_PERSON)
 		self.assertIn("Delivery", self.state(2004).problem)
+		# Money as money, and who chooses the account (check of 30 Nov 2026, wording 7 and 11).
+		self.assertIn(f"of 20.00 {erp.currency()} has no account chosen", self.state(2004).problem)
+		self.assertIn("A System Manager chooses one there: ask one.", self.state(2004).problem)
 		self.assertIsNone(self.state(2004).sales_order)
 
 	def test_a_line_with_no_erpnext_item_waits_for_a_person(self):
