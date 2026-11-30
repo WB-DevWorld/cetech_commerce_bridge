@@ -7,17 +7,35 @@ No store is reached: the stand-in store of the sender tests answers.
 """
 
 import json
+from unittest.mock import patch
 
 import frappe
 from cetech_pim.tests.factories import make_item, make_mapping, make_sku, make_user
 from frappe.utils import add_days, nowdate
 
-from cetech_commerce_bridge.sending import CHANGE, REPLACED, WAITING
+from cetech_commerce_bridge.sending import (
+	CANCELLED,
+	CHANGE,
+	NEEDS_ATTENTION,
+	NOT_CONFIRMED,
+	REPLACED,
+	SENDING,
+	SENT,
+	WAITING,
+	WILL_RETRY,
+)
 from cetech_commerce_bridge.sending.outbox import enqueue_change
 from cetech_commerce_bridge.sending.worker import process_change
 from cetech_commerce_bridge.tests import erp
 from cetech_commerce_bridge.tests import test_sender as base
-from cetech_commerce_bridge.woocommerce.prices import PRICE, queue_prices, send_prices_now, store_price
+from cetech_commerce_bridge.woocommerce.prices import (
+	NO_SALE,
+	PRICE,
+	SALE,
+	queue_prices,
+	send_prices_now,
+	store_price,
+)
 
 CONNECTION = "Bridge Store Connection"
 MODEL = "PIM Product Model"
@@ -66,6 +84,16 @@ class PriceCase(base.SenderCase):
 			fields=["name", "status", "business_key", "payload"],
 			order_by="creation asc",
 		)
+
+	def by_item(self, changes):
+		"""The newest change for each item."""
+		return {json.loads(row.payload)["item"]: row for row in changes}
+
+	def note(self, name):
+		return frappe.db.get_value(CHANGE, name, "decision_note") or ""
+
+	def prices_note(self):
+		return frappe.db.get_value(CONNECTION, self.connection, "last_prices_note") or ""
 
 
 class TestThePrice(PriceCase):
@@ -268,9 +296,12 @@ class TestSalesOnTheList(SaleCase):
 
 	def test_a_sale_taken_out_of_the_list_is_ended_once(self):
 		_model, item = self.simple("sal-d", 924)
+		self.shop.add(id=924, name="Sale D", sku="SAL-D", regular_price="20.00", sale_price="")
 		self.price(item, 20)
 		sale = self.price(item, 12, price_list=SALE_LIST)
 		queue_prices(self.store.name, commit=False)
+		# Only a sale that went to the store is ended (one still waiting is taken back instead).
+		self.assertEqual(process_change(self.sale_changes()[0].name, commit=False), "sent")
 		sale.delete(ignore_permissions=True)
 		counts = queue_prices(self.store.name, commit=False)
 		self.assertEqual(counts["sales_ended"], 1)
@@ -459,3 +490,299 @@ class TestChoicesCountedOnTheirMainProduct(PriceCase):
 
 	def reads(self):
 		return self.shop.reads
+
+
+class TestWaitingPricesTakenBack(PriceCase):
+	"""A price still waiting to go that the next working-out no longer gives is taken back (cancelled,
+	with a note), as group prices are. Before, it stayed waiting and would have gone once sending was
+	switched on (30 Nov 2026)."""
+
+	def test_a_waiting_price_removed_from_the_list_or_set_to_nought_is_taken_back(self):
+		_model, removed = self.simple("tkb-r", 1931)
+		removed_price = self.price(removed, 12)
+		_model, nought = self.simple("tkb-n", 1932)
+		nought_price = self.price(nought, 350)
+		_model, kept = self.simple("tkb-k", 1933)
+		self.price(kept, 7)
+		queue_prices(self.store.name, commit=False)
+		self.assertEqual([row.status for row in self.price_changes()], [WAITING, WAITING, WAITING])
+		removed_price.delete()
+		nought_price.price_list_rate = 0
+		nought_price.save(ignore_permissions=True)
+		counts = queue_prices(self.store.name, commit=False)
+		changes = self.by_item(self.price_changes())
+		self.assertEqual(changes[kept].status, WAITING)
+		for item in (removed, nought):
+			self.assertEqual(changes[item].status, CANCELLED, item)
+			self.assertIn(
+				f"Taken back: {item} has no price above nought in {erp.PRICE_LIST} any more, so this price is not sent.",
+				self.note(changes[item].name),
+			)
+		self.assertEqual(
+			(counts["listed"], counts["unchanged"], counts["no_price"], counts["taken_back"]), (0, 1, 2, 2)
+		)
+		self.assertIn("Waiting prices taken back: 2", self.prices_note())
+		# Given a price again, it goes on the list again; nothing more is taken back.
+		self.price(removed, 12)
+		counts = queue_prices(self.store.name, commit=False)
+		self.assertEqual((counts["listed"], counts["taken_back"]), (1, 0))
+		self.assertEqual(self.by_item(self.price_changes())[removed].status, WAITING)
+
+	def test_a_waiting_price_for_a_product_the_store_no_longer_has_is_taken_back(self):
+		model, item = self.simple("tkb-g", 1934)
+		self.price(item, 9)
+		queue_prices(self.store.name, commit=False)
+		frappe.db.delete(
+			"PIM External Entity Mapping", {"external_instance": self.store.name, "internal_name": model}
+		)
+		self.assertEqual(queue_prices(self.store.name, commit=False)["products"], 0)
+		change = self.price_changes()[0]
+		self.assertEqual(change.status, CANCELLED)
+		self.assertIn("the store no longer has it", self.note(change.name))
+		self.assertIn("check the store number the PIM keeps", self.note(change.name))
+
+	def test_a_price_that_has_gone_or_is_going_is_never_touched(self):
+		cases = {1935: SENT, 1936: SENDING, 1937: NOT_CONFIRMED, 1938: WILL_RETRY, 1939: NEEDS_ATTENTION}
+		items, prices = {}, {}
+		for number in cases:
+			_model, items[number] = self.simple(f"tkb-{number}", number)
+			prices[number] = self.price(items[number], 5)
+		queue_prices(self.store.name, commit=False)
+		changes = self.by_item(self.price_changes())
+		for number, status in cases.items():
+			frappe.db.set_value(CHANGE, changes[items[number]].name, "status", status)
+			prices[number].delete()
+		counts = queue_prices(self.store.name, commit=False)
+		changes = self.by_item(self.price_changes())
+		self.assertEqual(
+			{number: changes[items[number]].status for number in cases},
+			{1935: SENT, 1936: SENDING, 1937: NOT_CONFIRMED, 1938: CANCELLED, 1939: CANCELLED},
+		)
+		self.assertEqual(counts["taken_back"], 2)
+
+
+class TestWaitingSalesTakenBack(SaleCase):
+	"""A sale price still waiting to go that the next working-out no longer gives is taken back, and
+	not ended: only a sale the store app sent is ended (30 Nov 2026)."""
+
+	def test_a_waiting_sale_removed_set_to_nought_or_no_longer_lower_is_taken_back(self):
+		items, sales = {}, {}
+		for code, number in (("r", 1951), ("n", 1952), ("h", 1953), ("k", 1954)):
+			_model, items[code] = self.simple(f"tks-{code}", number)
+			self.price(items[code], 20)
+			sales[code] = self.price(items[code], 15, price_list=SALE_LIST)
+		queue_prices(self.store.name, commit=False)
+		self.assertEqual([row.status for row in self.sale_changes()], [WAITING] * 4)
+		sales["r"].delete()
+		sales["n"].price_list_rate = 0
+		sales["n"].save(ignore_permissions=True)
+		sales["h"].price_list_rate = 25
+		sales["h"].save(ignore_permissions=True)
+		counts = queue_prices(self.store.name, commit=False)
+		changes = self.sale_changes()
+		# No sale went to the store, so none is ended: nothing new is listed.
+		self.assertEqual(len(changes), 4)
+		changes = self.by_item(changes)
+		self.assertEqual(changes[items["k"]].status, WAITING)
+		for code in ("r", "n", "h"):
+			self.assertEqual(changes[items[code]].status, CANCELLED, code)
+		for code in ("r", "n"):
+			self.assertIn(
+				f"Taken back: {items[code]} has no sale price above nought in {SALE_LIST} that runs today or starts later, so this sale price is not sent.",
+				self.note(changes[items[code]].name),
+			)
+		self.assertIn(
+			f"Taken back: the sale price of {items['h']} in {SALE_LIST} is not lower than its normal price in {erp.PRICE_LIST} any more",
+			self.note(changes[items["h"]].name),
+		)
+		self.assertEqual((counts["sales_ended"], counts["sales_taken_back"]), (0, 3))
+		self.assertIn("Waiting sale price changes taken back: 3", self.prices_note())
+
+	def test_a_waiting_sale_whose_product_lost_its_normal_price_is_taken_back(self):
+		_model, item = self.simple("tks-p", 1955)
+		normal = self.price(item, 20)
+		self.price(item, 15, price_list=SALE_LIST)
+		queue_prices(self.store.name, commit=False)
+		normal.delete()
+		queue_prices(self.store.name, commit=False)
+		self.assertEqual(self.price_changes()[0].status, CANCELLED)
+		sale = self.sale_changes()[0]
+		self.assertEqual(sale.status, CANCELLED)
+		self.assertIn(
+			f"Taken back: {item} has no price above nought in {erp.PRICE_LIST} any more, and a sale price goes only with one",
+			self.note(sale.name),
+		)
+
+	def test_emptying_the_sale_list_takes_the_waiting_sales_back(self):
+		_model, item = self.simple("tks-e", 1956)
+		self.price(item, 20)
+		self.price(item, 15, price_list=SALE_LIST)
+		queue_prices(self.store.name, commit=False)
+		doc = frappe.get_doc(CONNECTION, self.connection)
+		doc.sale_price_list = None
+		doc.save(ignore_permissions=True)
+		counts = queue_prices(self.store.name, commit=False)
+		self.assertEqual(self.price_changes()[0].status, WAITING)
+		sale = self.sale_changes()[0]
+		self.assertEqual(sale.status, CANCELLED)
+		self.assertIn("no Price List for Sale Prices is chosen any more", self.note(sale.name))
+		self.assertEqual(counts["sales_taken_back"], 1)
+
+	def test_a_sale_list_that_changed_currency_takes_the_waiting_sales_back(self):
+		from cetech_commerce_bridge.tests.test_markets import second_currency
+
+		_model, item = self.simple("tks-y", 1964)
+		self.price(item, 20)
+		self.price(item, 15, price_list=SALE_LIST)
+		queue_prices(self.store.name, commit=False)
+		# The connection refuses this when it is saved; a price list's currency can change later.
+		frappe.db.set_value("Currency", second_currency(), "enabled", 1)
+		frappe.db.set_value("Price List", SALE_LIST, "currency", second_currency())
+		counts = queue_prices(self.store.name, commit=False)
+		self.assertEqual(self.price_changes()[0].status, WAITING)
+		sale = self.sale_changes()[0]
+		self.assertEqual(sale.status, CANCELLED)
+		self.assertEqual(
+			self.note(sale.name),
+			f"Taken back: the Price List for Sale Prices, {SALE_LIST}, is no longer in {erp.currency()}, the "
+			"currency of the store's prices, so this sale price is not sent. A System Manager chooses a sale "
+			f"list in {erp.currency()} on the Store Connection, or empties it.",
+		)
+		self.assertEqual(counts["sales_taken_back"], 1)
+
+	def test_a_sale_that_went_is_still_ended_when_the_list_no_longer_holds_it(self):
+		_model, item = self.simple("tks-s", 1957)
+		self.shop.add(id=1957, name="Sale S", sku="TKS-S", regular_price="20.00", sale_price="")
+		self.price(item, 20)
+		sale = self.price(item, 15, price_list=SALE_LIST)
+		queue_prices(self.store.name, commit=False)
+		self.assertEqual(process_change(self.sale_changes()[0].name, commit=False), "sent")
+		# A newer sale price waits; then the sale is taken out of the list.
+		sale.price_list_rate = 14
+		sale.save(ignore_permissions=True)
+		queue_prices(self.store.name, commit=False)
+		sale.delete()
+		counts = queue_prices(self.store.name, commit=False)
+		changes = self.sale_changes()
+		self.assertEqual([row.status for row in changes], [SENT, CANCELLED, WAITING])
+		self.assertIn("Taken back:", self.note(changes[1].name))
+		last = json.loads(changes[2].payload)
+		self.assertEqual(
+			(last["sale_price"], last["date_on_sale_from"], last["date_on_sale_to"]), ("", None, None)
+		)
+		self.assertEqual((counts["sales_ended"], counts["sales_taken_back"]), (1, 1))
+		# The end is kept by the next working-out, and goes.
+		counts = queue_prices(self.store.name, commit=False)
+		self.assertEqual((counts["sales_ended"], counts["sales_taken_back"]), (0, 0))
+		self.assertEqual(self.sale_changes()[2].status, WAITING)
+		self.assertEqual(process_change(changes[2].name, commit=False), "sent")
+		self.assertEqual(self.shop.products[1957]["sale_price"], "")
+
+	def test_a_sale_that_is_going_is_not_touched_and_is_ended_after_it(self):
+		_model, item = self.simple("tks-g", 1959)
+		self.price(item, 20)
+		sale = self.price(item, 15, price_list=SALE_LIST)
+		queue_prices(self.store.name, commit=False)
+		going = self.sale_changes()[0].name
+		frappe.db.set_value(CHANGE, going, "status", SENDING)
+		sale.delete()
+		counts = queue_prices(self.store.name, commit=False)
+		changes = self.sale_changes()
+		self.assertEqual([row.status for row in changes], [SENDING, WAITING])
+		self.assertEqual(json.loads(changes[1].payload)["sale_price"], "")
+		self.assertEqual((counts["sales_ended"], counts["sales_taken_back"]), (1, 0))
+
+	def test_a_waiting_end_of_a_sale_the_store_app_never_sent_is_taken_back(self):
+		"""Up to 0.12.0 a waiting sale taken out of the list was replaced by an end of the sale, which
+		would have emptied a sale price someone set at the store."""
+		_model, item = self.simple("tks-x", 1958)
+		self.price(item, 20)
+		end = enqueue_change(
+			external_instance=self.store.name,
+			operation=SALE,
+			business_key="sale:product:1958",
+			payload={"path": "products/1958", **NO_SALE, "item": item, "price_list": SALE_LIST},
+			title=f"Sale ended: {item}",
+			revision=2,
+		)["name"]
+		counts = queue_prices(self.store.name, commit=False)
+		self.assertEqual(frappe.db.get_value(CHANGE, end, "status"), CANCELLED)
+		self.assertIn("no sale price the store app sent for this product is left to end", self.note(end))
+		self.assertIn("A sale price someone set at the store is left as it is", self.note(end))
+		self.assertEqual(counts["sales_taken_back"], 1)
+
+	def test_when_no_price_can_be_worked_out_the_waiting_prices_and_sales_are_taken_back(self):
+		_model, item = self.simple("tks-c", 1960)
+		self.price(item, 20)
+		self.price(item, 15, price_list=SALE_LIST)
+		market = (
+			"The market Ghana (test) chosen on the Store Connection no longer exists. A System Manager "
+			"chooses a market there, or empties Market: ask one."
+		)
+		cases = (
+			(
+				{"store_currency": "XOF"},
+				None,
+				f"Taken back: the price list {erp.PRICE_LIST} is in {erp.currency()}, but the store sells in XOF, so this change is not sent. Once a System Manager chooses a price list in XOF on the Store Connection, the prices are worked out again.",
+			),
+			(
+				{"store_price_list": None},
+				None,
+				"Taken back: no price list is chosen for the store's prices any more, so this change is not sent. Once a System Manager chooses one on the Store Connection, the prices are worked out again.",
+			),
+			({}, market, f"Taken back, as nothing is worked out for this store now. {market}"),
+		)
+		for values, problem, words in cases:
+			with self.subTest(words=words):
+				frappe.db.set_value(
+					CONNECTION,
+					self.connection,
+					{"store_currency": None, "store_price_list": erp.PRICE_LIST},
+				)
+				counts = queue_prices(self.store.name, commit=False)
+				self.assertEqual((counts["listed"], counts["sales_listed"]), (1, 1))
+				if values:
+					frappe.db.set_value(CONNECTION, self.connection, values)
+				with patch("cetech_commerce_bridge.woocommerce.prices.market_problem", return_value=problem):
+					counts = queue_prices(self.store.name, commit=False)
+				newest = (self.price_changes()[-1], self.sale_changes()[-1])
+				self.assertEqual([row.status for row in newest], [CANCELLED, CANCELLED])
+				for row in newest:
+					self.assertEqual(self.note(row.name), words[:500])
+				self.assertEqual((counts["taken_back"], counts["sales_taken_back"]), (1, 1))
+				self.assertIn("Waiting prices taken back: 1", self.prices_note())
+
+	def test_unticking_send_prices_takes_back_every_waiting_price_and_sale_change(self):
+		_model, item = self.simple("tks-u", 1961)
+		self.price(item, 20)
+		self.price(item, 15, price_list=SALE_LIST)
+		_model, gone = self.simple("tks-w", 1962)
+		self.price(gone, 30)
+		queue_prices(self.store.name, commit=False)
+		# One price has gone already: it is never touched.
+		sent = self.by_item(self.price_changes())[gone].name
+		frappe.db.set_value(CHANGE, sent, "status", SENT)
+		end = enqueue_change(
+			external_instance=self.store.name,
+			operation=SALE,
+			business_key="sale:product:1963",
+			payload={"path": "products/1963", **NO_SALE},
+			title="Sale ended",
+		)["name"]
+		doc = frappe.get_doc(CONNECTION, self.connection)
+		doc.send_prices = 0
+		doc.save(ignore_permissions=True)
+		waiting = [self.by_item(self.price_changes())[item].name, self.sale_changes()[0].name, end]
+		for name in waiting:
+			self.assertEqual(frappe.db.get_value(CHANGE, name, "status"), CANCELLED, name)
+			self.assertIn(
+				"Taken back: Send Prices to This Store was unticked on the Store Connection before this change went to the store.",
+				self.note(name),
+			)
+		self.assertEqual(frappe.db.get_value(CHANGE, sent, "status"), SENT)
+		# Saving it again, still unticked, takes nothing more back; ticking it again takes nothing back.
+		doc.reload()
+		doc.save(ignore_permissions=True)
+		doc.send_prices = 1
+		doc.save(ignore_permissions=True)
+		self.assertEqual(frappe.db.get_value(CHANGE, sent, "status"), SENT)
