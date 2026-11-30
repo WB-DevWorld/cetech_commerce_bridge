@@ -83,11 +83,11 @@ from cetech_commerce_bridge.woocommerce.prices import store_price
 from cetech_commerce_bridge.woocommerce.sender import (
 	GROUP_PRICE,
 	PRICE_SHAPE,
-	choices_would_go_out_of_stock,
 	_lost,
 	_refused,
 	_same_price,
 	_unreachable,
+	choices_would_go_out_of_stock,
 )
 from cetech_commerce_bridge.woocommerce.stock import store_records
 
@@ -244,7 +244,9 @@ def _check_group_price_list(connection, row):
 			frappe.ValidationError,
 		)
 	market = (
-		frappe.db.get_value("Bridge Market", connection.market, ["currency", "store_price_list"], as_dict=True)
+		frappe.db.get_value(
+			"Bridge Market", connection.market, ["currency", "store_price_list"], as_dict=True
+		)
 		if connection.get("market")
 		else None
 	) or frappe._dict()

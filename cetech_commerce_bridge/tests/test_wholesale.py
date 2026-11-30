@@ -197,7 +197,9 @@ class TestTheGroups(WholesaleCase):
 				read_groups(self.store.name, client=Odd(data), commit=False)
 			self.assertIn("could not be read", str(caught.exception))
 			self.assertIn("Nothing in the table was changed", str(caught.exception))
-			rows = {row.group_number: row for row in frappe.get_doc(CONNECTION, self.connection).b2bking_groups}
+			rows = {
+				row.group_number: row for row in frappe.get_doc(CONNECTION, self.connection).b2bking_groups
+			}
 			self.assertEqual({number: row.at_store for number, row in rows.items()}, {49179: 1, 49242: 1})
 			self.assertEqual(rows[49242].customer_group, WHOLESALE_GROUP)
 		# A complete answer that the store has no group any more is read as such.
@@ -352,7 +354,11 @@ class TestGroupPricesOnTheList(WholesaleCase):
 		# The other group keeps a list, so that Send Group Prices may stay ticked.
 		from cetech_commerce_bridge.tests.test_markets import price_list
 
-		self.pair(number=49179, customer_group=None, price_list=price_list("_Bridge Test Wholesale Two", erp.currency()))
+		self.pair(
+			number=49179,
+			customer_group=None,
+			price_list=price_list("_Bridge Test Wholesale Two", erp.currency()),
+		)
 		doc = frappe.get_doc(CONNECTION, self.connection)
 		doc.b2bking_groups[1].price_list = None
 		doc.save(ignore_permissions=True)
@@ -372,7 +378,8 @@ class TestGroupPricesOnTheList(WholesaleCase):
 		change = self.group_changes()[0]
 		self.assertEqual(change.status, CANCELLED)
 		self.assertIn(
-			"Send Group Prices to This Store was unticked", frappe.db.get_value(CHANGE, change.name, "decision_note")
+			"Send Group Prices to This Store was unticked",
+			frappe.db.get_value(CHANGE, change.name, "decision_note"),
 		)
 
 	def test_a_group_the_store_no_longer_has_gets_nothing(self):

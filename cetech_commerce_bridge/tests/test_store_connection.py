@@ -207,7 +207,10 @@ class TestWhenTheStoreCannotBeAsked(ConnectionCase):
 			_lines, note = woodmart.quantity_lines(self.store.name)
 		self.assertEqual(get.calls, [])
 		for said in (str(caught.exception), note):
-			self.assertIn("No key has been entered on this store's connection yet, so nothing was asked of the store.", said)
+			self.assertIn(
+				"No key has been entered on this store's connection yet, so nothing was asked of the store.",
+				said,
+			)
 			self.assertIn("A System Manager pastes the store's key into the Store Connection", said)
 			self.assertNotIn("said no", said)
 			self.assertNotIn("still works", said)
@@ -237,7 +240,9 @@ class TestWhenTheStoreCannotBeAsked(ConnectionCase):
 			with self.assertRaises(frappe.ValidationError) as caught:
 				b2bking.read_groups(self.store.name, commit=False)
 			_lines, note = woodmart.quantity_lines(self.store.name)
-		self.assertIn("The store did not let this connection's key read B2BKing's groups", str(caught.exception))
+		self.assertIn(
+			"The store did not let this connection's key read B2BKing's groups", str(caught.exception)
+		)
 		self.assertIn("The store had a fault while answering", note)
 		for said in (str(caught.exception), note):
 			self.assertNotIn("HTTP", said)

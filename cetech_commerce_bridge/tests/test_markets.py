@@ -648,7 +648,8 @@ class TestTheMarketsOwnChecks(MarketCase):
 		frappe.db.set_value(CONNECTION, self.ghana_connection, "store_main_currency", None)
 		doc = frappe.get_doc(CONNECTION, self.ghana_connection)
 		doc.append(
-			"b2bking_groups", {"group_number": 49242, "group_name": "Wholesaler", "price_list": "_Bridge Market Training"}
+			"b2bking_groups",
+			{"group_number": 49242, "group_name": "Wholesaler", "price_list": "_Bridge Market Training"},
 		)
 		with self.assertRaises(frappe.ValidationError) as caught:
 			doc.save(ignore_permissions=True)
@@ -656,7 +657,8 @@ class TestTheMarketsOwnChecks(MarketCase):
 		# The market's list for the store's normal prices is the store's normal list.
 		doc = frappe.get_doc(CONNECTION, self.ghana_connection)
 		doc.append(
-			"b2bking_groups", {"group_number": 49242, "group_name": "Wholesaler", "price_list": "_Bridge Market Ghana"}
+			"b2bking_groups",
+			{"group_number": 49242, "group_name": "Wholesaler", "price_list": "_Bridge Market Ghana"},
 		)
 		with self.assertRaises(frappe.ValidationError) as caught:
 			doc.save(ignore_permissions=True)

@@ -302,7 +302,9 @@ class TestPayments(OrdersCase):
 		self.assertIn(sales_order, state.problem)
 		# Money as money, and the Sales Order not called a draft: it may be submitted by now
 		# (check of 30 Nov 2026, wording 10 and 11).
-		self.assertIn(f"The store refunded 125.00 {erp.currency()} of this order after its Sales Order", state.problem)
+		self.assertIn(
+			f"The store refunded 125.00 {erp.currency()} of this order after its Sales Order", state.problem
+		)
 		self.assertEqual(frappe.db.get_value("Sales Order", sales_order, "grand_total"), 250)
 		self.assertEqual(accept_payment(f"{self.store}-o-3006", "Sales Order changed to one drill"), MADE)
 
@@ -311,7 +313,9 @@ class TestPayments(OrdersCase):
 		frappe.db.set_value(CONNECTION, self.connection, "order_company", None)
 		self.read(order(3009))
 		self.assertEqual(make_sales_order(f"{self.store}-o-3009"), NEEDS_A_PERSON)
-		self.assertIn("A System Manager chooses them on the Store Connection: ask one.", self.state(3009).problem)
+		self.assertIn(
+			"A System Manager chooses them on the Store Connection: ask one.", self.state(3009).problem
+		)
 
 	def test_only_a_sales_manager_may_say_the_payment_is_right(self):
 		self.read(order(3007), order(3008, transaction_id="T3007"))

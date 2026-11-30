@@ -352,9 +352,15 @@ class TestChoicesCountedOnTheirMainProduct(PriceCase):
 
 	MAIN, CHOICE = 19980, 19981
 
-	def shop_with(self, manage_stock=True, stock_quantity=0, choice_status="instock", choice_manages="parent"):
+	def shop_with(
+		self, manage_stock=True, stock_quantity=0, choice_status="instock", choice_manages="parent"
+	):
 		self.shop.add(
-			id=self.MAIN, name="Security Door", type="variable", manage_stock=manage_stock, stock_quantity=stock_quantity
+			id=self.MAIN,
+			name="Security Door",
+			type="variable",
+			manage_stock=manage_stock,
+			stock_quantity=stock_quantity,
 		)
 		self.shop.add(
 			id=self.CHOICE,
@@ -367,9 +373,7 @@ class TestChoicesCountedOnTheirMainProduct(PriceCase):
 	def send(self, operation=PRICE, case="", **payload):
 		from cetech_commerce_bridge.woocommerce.prices import SALE
 
-		payload = payload or (
-			{"sale_price": "850.00"} if operation == SALE else {"regular_price": "950.00"}
-		)
+		payload = payload or ({"sale_price": "850.00"} if operation == SALE else {"regular_price": "950.00"})
 		name = enqueue_change(
 			external_instance=self.store.name,
 			operation=operation,
@@ -398,9 +402,16 @@ class TestChoicesCountedOnTheirMainProduct(PriceCase):
 					change = frappe.db.get_value(
 						CHANGE, name, ["status", "last_error_code", "last_error"], as_dict=True
 					)
-					self.assertEqual((change.status, change.last_error_code), (NEEDS_ATTENTION, "choices_would_go_out_of_stock"))
-					self.assertIn("the store counts this product's stock on its main product", change.last_error)
-					self.assertIn("Sending would make the store show its choices out of stock", change.last_error)
+					self.assertEqual(
+						(change.status, change.last_error_code),
+						(NEEDS_ATTENTION, "choices_would_go_out_of_stock"),
+					)
+					self.assertIn(
+						"the store counts this product's stock on its main product", change.last_error
+					)
+					self.assertIn(
+						"Sending would make the store show its choices out of stock", change.last_error
+					)
 					self.assertIn("press Try again now", change.last_error)
 				self.assertEqual(self.writes(), [])
 				self.assertIn(
