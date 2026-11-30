@@ -10,6 +10,7 @@ the next line unless a request was stopped by a rule, which ends the run.
 import copy
 import datetime
 import json
+import re
 import time
 from unittest.mock import patch
 
@@ -86,6 +87,15 @@ TITLES = {
 	31: "The rules held over the whole run",
 	32: "What the shop holds at the end",
 }
+
+
+def shop_address_of(src):
+	"""A picture's address on the shop itself. Jetpack's picture service (switched on at staging by
+	30 Nov 2026) hands out https://i0.wp.com/<shop host>/<path>?<sizes> for a picture the shop keeps at
+	https://<shop host>/<path>; the shop fetches its own address, never the service's."""
+	src = str(src or "")
+	match = re.match(r"^https://i[0-3]\.wp\.com/(staging\.cetechbpa\.com/[^?#]+)", src)
+	return f"https://{match.group(1)}" if match else src
 
 
 class Line:
@@ -403,11 +413,13 @@ class SheetRun:
 			(e2.get("type"), e2.get("status")) == ("variable", "publish"),
 			[e2.get("type"), e2.get("status")],
 		)
+		# WooCommerce answers manage_stock "parent" for a choice whose stock is counted on its main
+		# product (E2's is, since 2025); the choice itself then holds no stock figure to change.
 		line.check(
-			"E2's choice 20581 has a normal price, no sale price, and the shop does not count its stock",
+			"E2's choice 20581 has a normal price, no sale price, and no stock count of its own",
 			bool(choice.get("regular_price"))
 			and not choice.get("sale_price")
-			and not choice.get("manage_stock"),
+			and choice.get("manage_stock") in (False, None, "", "parent"),
 			{key: choice.get(key) for key in ("regular_price", "sale_price", "manage_stock")},
 		)
 		line.check(
@@ -415,7 +427,7 @@ class SheetRun:
 			e3.get("status") == "publish" and bool(e3.get("slug")),
 			[e3.get("status"), e3.get("slug")],
 		)
-		picture = ((e1.get("images") or [{}])[0]).get("src")
+		picture = shop_address_of(((e1.get("images") or [{}])[0]).get("src"))
 		line.check(
 			"E1's picture is on the shop's own address, so the shop can fetch a copy for the test products",
 			str(picture or "").startswith(SHOP + "/"),
@@ -426,10 +438,13 @@ class SheetRun:
 			self.read(line, "products", {"search": f"CETECH TEST {self.tag}", "status": "any", "per_page": 5})
 			or []
 		)
+		# The shop's search matches words anywhere in a product, so only the names are compared.
+		mine = [row for row in mine if str(row.get("name") or "").startswith(f"CETECH TEST {self.tag}")]
 		line.check(f"No product named CETECH TEST {self.tag} at the shop yet", not mine, len(mine))
 		cats = (
 			self.read(line, "products/categories", {"search": f"CETECH TEST {self.tag}", "per_page": 5}) or []
 		)
+		cats = [row for row in cats if str(row.get("name") or "").startswith(f"CETECH TEST {self.tag}")]
 		line.check(f"No category named CETECH TEST {self.tag} at the shop yet", not cats, len(cats))
 		line.check("Only reading: no write left the laptop", not self.store_writes(line))
 
