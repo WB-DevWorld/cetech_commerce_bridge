@@ -155,7 +155,19 @@ class TestTheConnectionTest(ConnectionCase):
 		name = self.connect()
 		with patch(GET, shop({"system_status": requests.ConnectTimeout("timed out")})):
 			self.assertEqual(try_connection(name), "Could Not Reach")
-		self.assertIn("ConnectTimeout", self.row(name, "last_test_note"))
+		# In words: the library's name for it (ConnectTimeout) is not shown (check of 30 Nov 2026).
+		self.assertIn("could not be reached: it did not answer in time", self.row(name, "last_test_note"))
+		self.assertNotIn("ConnectTimeout", self.row(name, "last_test_note"))
+
+	def test_a_test_without_a_key_says_no_key_was_entered(self):
+		name = self.connect(key=None, secret=None)
+		get = shop(GOOD)
+		with patch(GET, get):
+			self.assertEqual(try_connection(name), "Refused")
+		self.assertEqual(get.calls, [])
+		note = self.row(name, "last_test_note")
+		self.assertIn("No key has been entered on this store's connection yet", note)
+		self.assertNotIn("answered", note)
 
 	def test_an_editor_may_not_test(self):
 		name = self.connect()
@@ -178,3 +190,56 @@ class TestTheConnectionTest(ConnectionCase):
 		with patch(GET, get), self.assertRaises(StoreRefused):
 			ReadOnlyClient(name).get("products")
 		self.assertEqual(get.calls, [])
+
+
+class TestWhenTheStoreCannotBeAsked(ConnectionCase):
+	"""Reading groups, rules and quantity discounts: plain words, no code, and who acts
+	(check of 30 Nov 2026, wording 1 and 2)."""
+
+	def test_with_no_key_nothing_is_asked_and_it_says_who_enters_one(self):
+		from cetech_commerce_bridge.woocommerce import b2bking, woodmart
+
+		self.connect(key=None, secret=None)
+		get = shop(GOOD)
+		with patch(GET, get):
+			with self.assertRaises(frappe.ValidationError) as caught:
+				b2bking.read_groups(self.store.name, commit=False)
+			_lines, note = woodmart.quantity_lines(self.store.name)
+		self.assertEqual(get.calls, [])
+		for said in (str(caught.exception), note):
+			self.assertIn("No key has been entered on this store's connection yet, so nothing was asked of the store.", said)
+			self.assertIn("A System Manager pastes the store's key into the Store Connection", said)
+			self.assertNotIn("said no", said)
+			self.assertNotIn("still works", said)
+
+	def test_a_store_that_cannot_be_reached_is_said_in_words(self):
+		from cetech_commerce_bridge.woocommerce import b2bking, woodmart
+
+		self.connect()
+		with patch(GET, shop({"": requests.ConnectionError("Connection refused")})):
+			with self.assertRaises(frappe.ValidationError) as caught:
+				b2bking.read_groups(self.store.name, commit=False)
+			_lines, rules_note = b2bking.rule_lines(self.store.name)
+			_lines, discounts_note = woodmart.quantity_lines(self.store.name)
+		for said in (str(caught.exception), rules_note, discounts_note):
+			self.assertIn("could not be reached: no connection could be made to it", said)
+			self.assertNotIn("ConnectionError", said)
+
+	def test_a_refusal_says_what_it_means_without_the_stores_code(self):
+		from cetech_commerce_bridge.woocommerce import b2bking, woodmart
+
+		self.connect()
+		refused = {
+			"b2bking/status": Answer(403, {"code": "woocommerce_rest_cannot_view"}),
+			"quantity-discounts": Answer(500, {"code": "internal_server_error"}),
+		}
+		with patch(GET, shop(refused)):
+			with self.assertRaises(frappe.ValidationError) as caught:
+				b2bking.read_groups(self.store.name, commit=False)
+			_lines, note = woodmart.quantity_lines(self.store.name)
+		self.assertIn("The store did not let this connection's key read B2BKing's groups", str(caught.exception))
+		self.assertIn("The store had a fault while answering", note)
+		for said in (str(caught.exception), note):
+			self.assertNotIn("HTTP", said)
+			self.assertNotIn("woocommerce_rest", said)
+			self.assertNotIn("internal_server_error", said)

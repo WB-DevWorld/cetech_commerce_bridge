@@ -49,11 +49,15 @@ from frappe.utils import cint, now_datetime
 
 from cetech_commerce_bridge.markets import market_problem, store_values
 from cetech_commerce_bridge.sending import (
+	CANCELLED,
 	CHANGE,
 	MANAGER_ROLES,
+	NEEDS_ATTENTION,
 	OUTCOME_FAILED,
 	OUTCOME_REFUSED,
 	OUTCOME_SENT,
+	WAITING,
+	WILL_RETRY,
 	WITHDRAWN_STATUSES,
 )
 from cetech_commerce_bridge.sending.outbox import enqueue_change
@@ -65,6 +69,8 @@ from cetech_commerce_bridge.woocommerce.client import (
 	ReadOnlyClient,
 	StoreRefused,
 	StoreUnreachable,
+	refusal_words,
+	why_unreachable,
 )
 from cetech_commerce_bridge.woocommerce.price_lines import (
 	AGREES,
@@ -107,12 +113,12 @@ def read_groups(store, client=None, commit=True):
 	"""Each group's number from B2BKing, and its name from the shop's public list of groups."""
 	client = client or ReadOnlyClient(store)
 	try:
-		status = client.get("b2bking/status").data or {}
+		status = client.get("b2bking/status").data
 	except StoreUnreachable as exc:
 		frappe.throw(
 			_(
-				"The store could not be reached ({0}). Check the address on the store's External Instance, and that the store is up."
-			).format(exc),
+				"The store could not be reached: {0}. Check the address on the store's External Instance, and that the store is up."
+			).format(why_unreachable(exc)),
 			frappe.ValidationError,
 		)
 	except StoreRefused as exc:
@@ -124,10 +130,17 @@ def read_groups(store, client=None, commit=True):
 				frappe.ValidationError,
 			)
 		frappe.throw(
-			_("The store said no ({0}). Check that the key on this connection still works.").format(exc),
+			refusal_words(exc, _("The store did not let this connection's key read B2BKing's groups.")),
 			frappe.ValidationError,
 		)
-	numbers = [cint(number) for number in (status.get("group_ids") or []) if cint(number) > 0]
+	numbers = group_numbers(status)
+	if numbers is None:
+		frappe.throw(
+			_(
+				"The store answered, but its list of B2BKing groups was not in the form the store app knows, so it could not be read. Nothing in the table was changed. Check at the store that B2BKing Pro is switched on, then try again."
+			),
+			frappe.ValidationError,
+		)
 	names, names_read = {}, True
 	try:
 		for row in client.get_public("b2bking_group", {"per_page": 100}).data or []:
@@ -157,6 +170,26 @@ def read_groups(store, client=None, commit=True):
 	if commit:
 		frappe.db.commit()
 	return {"groups": len(numbers), "new": added, "gone": len(gone), "names_read": names_read}
+
+
+def group_numbers(status):
+	"""The group numbers in B2BKing's answer, or None when it is not a complete answer in its shape.
+
+	B2BKing 5.6.80 answers ``{"active": true, "version": ..., "group_ids": [<number>, ...]}``
+	(``B2bking_Shopify_Rest::get_status``, read on the staging shop on 30 Nov 2026). Only such an
+	answer may mark a group as no longer at the store; an empty list says the store has none.
+	"""
+	if not isinstance(status, dict) or status.get("active", True) is not True:
+		return None
+	found = status.get("group_ids")
+	if not isinstance(found, list):
+		return None
+	numbers = []
+	for number in found:
+		if isinstance(number, bool) or not str(number).strip().isdigit() or cint(number) <= 0:
+			return None
+		numbers.append(cint(number))
+	return numbers
 
 
 def check_groups(connection):
@@ -286,8 +319,21 @@ def send_group_prices_now(store):
 
 
 def queue_group_prices(store, commit=True):
-	"""Put each group price that changed on the send list. Returns counts of what was found."""
-	counts = {"groups": 0, "listed": 0, "unchanged": 0, "no_item": 0, "no_price": 0, "left_out": 0}
+	"""Put each group price that changed on the send list. Returns counts of what was found.
+
+	A group price still waiting to go, for which this working-out finds no valid price (no price
+	above nought in the group's list, a group left out, a product the store no longer has), is
+	taken back: cancelled, with a note saying why. It would otherwise go once sending is allowed.
+	"""
+	counts = {
+		"groups": 0,
+		"listed": 0,
+		"unchanged": 0,
+		"no_item": 0,
+		"no_price": 0,
+		"left_out": 0,
+		"taken_back": 0,
+	}
 	if problem := market_problem(store):
 		_note(store, problem, commit)
 		return counts
@@ -306,24 +352,31 @@ def queue_group_prices(store, commit=True):
 		groups.append((number, row))
 	counts["groups"], counts["left_out"] = len(groups), len(left_out)
 	if not groups:
+		counts["taken_back"] = take_back(store, set(), {})
 		_note(
 			store,
 			_(
 				"No group price was worked out: no B2BKing group that the store has, in the store's currency, has a price list. Read the B2BKing groups, then choose a price list for a group."
-			),
+			)
+			+ _taken_back_words(counts),
 			commit,
 		)
 		return counts
+	valid, reasons = set(), {}
 	for record in store_records(store):
 		if not record["item"]:
 			counts["no_item"] += 1
 			continue
 		for number, row in groups:
 			price = store_price(record["item"], row.price_list, record["pack"])
+			key = record["key"].replace("stock:", f"group-price:{number}:", 1)
 			if price is None:
 				counts["no_price"] += 1
+				reasons[key] = _(
+					"Taken back: {0} has no price above nought in {1} for B2BKing group {2} any more, so this price is not sent."
+				).format(record["item"], row.price_list, group_label(row, number))
 				continue
-			key = record["key"].replace("stock:", f"group-price:{number}:", 1)
+			valid.add(key)
 			if last_group_price(store, key) == price:
 				counts["unchanged"] += 1
 				continue
@@ -343,6 +396,7 @@ def queue_group_prices(store, commit=True):
 				revision=_next_revision(store, key),
 			)
 			counts["listed"] += 1
+	counts["taken_back"] = take_back(store, valid, reasons)
 	text = _(
 		"Groups with a price list: {0}. Group prices put on the send list: {1}. Unchanged: {2}. Products with no ERPNext Item: {3}. Prices missing from a group's list: {4}."
 	).format(counts["groups"], counts["listed"], counts["unchanged"], counts["no_item"], counts["no_price"])
@@ -350,8 +404,68 @@ def queue_group_prices(store, commit=True):
 		text += " " + _(
 			"Left out because the store no longer has them, or their list is not in the store's currency: {0}."
 		).format(", ".join(left_out))
-	_note(store, text, commit)
+	_note(store, text + _taken_back_words(counts), commit)
 	return counts
+
+
+def take_back(store, valid, reasons, note=None):
+	"""Cancel each group price of the store still waiting to go whose product and group is not in `valid`.
+
+	`reasons` gives the note for a change by its business key; `note`, or a general one, for the
+	rest. A change that has gone, or is going, is never touched. Returns how many were cancelled.
+	"""
+	general = note or _(
+		"Taken back: when group prices were worked out again, there was no group price to send for this product and B2BKing group (the group has no price list in the store's currency, is no longer at the store, or the store no longer has the product), so this price is not sent."
+	)
+	unsent = (WAITING, WILL_RETRY, NEEDS_ATTENTION)
+	taken = 0
+	for change in frappe.get_all(
+		CHANGE,
+		filters={"external_instance": store, "operation": GROUP_PRICE, "status": ("in", unsent)},
+		fields=["name", "business_key"],
+	):
+		if change.business_key in valid:
+			continue
+		if frappe.db.get_value(CHANGE, change.name, "status", for_update=True) not in unsent:
+			continue
+		frappe.db.set_value(
+			CHANGE,
+			change.name,
+			{
+				"status": CANCELLED,
+				"held_for": "",
+				"next_attempt_after": None,
+				"decided_by": frappe.session.user,
+				"decided_on": now_datetime(),
+				"decision_note": (reasons.get(change.business_key) or general)[:500],
+			},
+		)
+		taken += 1
+	return taken
+
+
+def take_back_when_unticked(connection):
+	"""Store Connection, on save: unticking Send Group Prices takes back the group prices still waiting."""
+	if connection.get("send_group_prices") or not connection.has_value_changed("send_group_prices"):
+		return 0
+	if connection.get_doc_before_save() is None:
+		return 0
+	return take_back(
+		connection.external_instance,
+		set(),
+		{},
+		_(
+			"Taken back: Send Group Prices to This Store was unticked on the Store Connection before this price went to the store."
+		),
+	)
+
+
+def _taken_back_words(counts):
+	if not counts.get("taken_back"):
+		return ""
+	return " " + _("Waiting group prices taken back, as ERPNext no longer gives them: {0}.").format(
+		counts["taken_back"]
+	)
 
 
 def last_group_price(store, key):
@@ -517,13 +631,17 @@ def rule_lines(store, client=None):
 			if len(rows) < 100 or not answer.pages or page >= answer.pages:
 				break
 	except StoreUnreachable as exc:
-		return [], _("B2BKing's rules were not read: the store could not be reached ({0}).").format(exc)
+		return [], _("B2BKing's rules were not read: the store could not be reached: {0}.").format(
+			why_unreachable(exc)
+		)
 	except StoreRefused as exc:
 		if exc.status == 404:
 			return [], _("B2BKing's rules: the store has no list of them, so it may not use B2BKing.")
-		return [], _(
-			"B2BKing's rules were not read: the store said no ({0}). The shop may have stopped showing its list of rules to visitors."
-		).format(exc)
+		if exc.status in (401, 403):
+			return [], _(
+				"B2BKing's rules were not read: the shop may have stopped showing its list of rules to visitors. Look at the shop's settings for B2BKing."
+			)
+		return [], _("B2BKing's rules were not read. {0}").format(refusal_words(exc))
 	groups = groups_of(store)
 	lines = []
 	for rule in rules:

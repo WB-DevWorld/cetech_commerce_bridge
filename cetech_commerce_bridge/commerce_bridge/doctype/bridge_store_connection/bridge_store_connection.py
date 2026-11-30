@@ -69,6 +69,12 @@ class BridgeStoreConnection(Document):
 			)
 		self._check_market()
 
+	def on_update(self):
+		# Group prices still waiting to go are taken back when Send Group Prices is unticked.
+		from cetech_commerce_bridge.woocommerce.b2bking import take_back_when_unticked
+
+		take_back_when_unticked(self)
+
 	def _check_sale_price_list(self):
 		if not frappe.db.get_value("Price List", self.sale_price_list, "selling"):
 			frappe.throw(

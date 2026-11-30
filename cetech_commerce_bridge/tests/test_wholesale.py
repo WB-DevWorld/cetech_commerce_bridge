@@ -13,7 +13,7 @@ from unittest.mock import patch
 import frappe
 from cetech_pim.tests.factories import make_item, make_mapping, make_sku, make_user
 
-from cetech_commerce_bridge.sending import CHANGE, REPLACED, WAITING
+from cetech_commerce_bridge.sending import CANCELLED, CHANGE, REPLACED, WAITING
 from cetech_commerce_bridge.sending.outbox import enqueue_change
 from cetech_commerce_bridge.sending.worker import process_change
 from cetech_commerce_bridge.tests import erp
@@ -173,6 +173,37 @@ class TestTheGroups(WholesaleCase):
 		self.assertEqual(rows[49242].at_store, 0)
 		self.assertEqual(rows[49242].customer_group, WHOLESALE_GROUP)
 
+	def test_an_answer_that_is_not_b2bkings_marks_no_group_gone(self):
+		"""Only a complete answer in B2BKing's own shape counts (check of 30 Nov 2026, 3.11)."""
+		self.pair()
+
+		class Odd(Shop):
+			def __init__(self, data):
+				super().__init__()
+				self.data = data
+
+			def get(self, path, params=None):
+				return Answer(data=self.data, total=None, pages=None)
+
+		for data in (
+			{"groups": [{"id": 49179, "name": "B2B Users"}]},
+			[49179, 49242],
+			{"active": True, "group_ids": "49179,49242"},
+			{"active": True, "group_ids": [49179, "x"]},
+			{"active": False, "group_ids": []},
+			None,
+		):
+			with self.assertRaises(frappe.ValidationError, msg=repr(data)) as caught:
+				read_groups(self.store.name, client=Odd(data), commit=False)
+			self.assertIn("could not be read", str(caught.exception))
+			self.assertIn("Nothing in the table was changed", str(caught.exception))
+			rows = {row.group_number: row for row in frappe.get_doc(CONNECTION, self.connection).b2bking_groups}
+			self.assertEqual({number: row.at_store for number, row in rows.items()}, {49179: 1, 49242: 1})
+			self.assertEqual(rows[49242].customer_group, WHOLESALE_GROUP)
+		# A complete answer that the store has no group any more is read as such.
+		counts = read_groups(self.store.name, client=Shop(groups={}), commit=False)
+		self.assertEqual((counts["groups"], counts["gone"]), (0, 2))
+
 	def test_without_the_names_the_numbers_are_still_read(self):
 		counts = read_groups(
 			self.store.name,
@@ -274,6 +305,75 @@ class TestGroupPricesOnTheList(WholesaleCase):
 		counts = queue_group_prices(self.store.name, commit=False)
 		self.assertEqual((counts["no_price"], counts["listed"]), (2, 0))
 		self.assertEqual(self.group_changes(), [])
+
+	def test_a_waiting_group_price_whose_price_is_gone_is_taken_back(self):
+		"""Removed from the list, or set to nought, while its change waits: the change is cancelled with
+		a note, and never goes once sending is switched on (check of 30 Nov 2026, safety)."""
+		self.pair()
+		removed = self.simple("whl-r", 1912)
+		removed_price = self.price(removed, 12)
+		nought = self.simple("whl-n", 1913)
+		nought_price = self.price(nought, 350)
+		kept = self.simple("whl-k", 1914)
+		self.price(kept, 7)
+		queue_group_prices(self.store.name, commit=False)
+		self.assertEqual([row.status for row in self.group_changes()], [WAITING, WAITING, WAITING])
+		removed_price.delete()
+		nought_price.price_list_rate = 0
+		nought_price.save(ignore_permissions=True)
+		counts = queue_group_prices(self.store.name, commit=False)
+		self.assertEqual((counts["listed"], counts["unchanged"], counts["taken_back"]), (0, 1, 2))
+		changes = {
+			json.loads(row.payload)["item"]: frappe.db.get_value(
+				CHANGE, row.name, ["status", "decision_note"], as_dict=True
+			)
+			for row in self.group_changes()
+		}
+		self.assertEqual(changes[kept].status, WAITING)
+		for item in (removed, nought):
+			self.assertEqual(changes[item].status, CANCELLED, item)
+			self.assertIn(
+				f"Taken back: {item} has no price above nought in {WHOLESALE_LIST} for B2BKing group Wholesaler (49242)",
+				changes[item].decision_note,
+			)
+		self.assertIn(
+			"Waiting group prices taken back, as ERPNext no longer gives them: 2.",
+			frappe.db.get_value(CONNECTION, self.connection, "last_group_prices_note"),
+		)
+		# The price back in the list goes on the list again.
+		self.price(removed, 12)
+		self.assertEqual(queue_group_prices(self.store.name, commit=False)["listed"], 1)
+
+	def test_a_group_left_without_a_price_list_takes_its_waiting_prices_back(self):
+		self.pair()
+		item = self.simple("whl-u", 1915)
+		self.price(item, 5)
+		queue_group_prices(self.store.name, commit=False)
+		# The other group keeps a list, so that Send Group Prices may stay ticked.
+		from cetech_commerce_bridge.tests.test_markets import price_list
+
+		self.pair(number=49179, customer_group=None, price_list=price_list("_Bridge Test Wholesale Two", erp.currency()))
+		doc = frappe.get_doc(CONNECTION, self.connection)
+		doc.b2bking_groups[1].price_list = None
+		doc.save(ignore_permissions=True)
+		self.assertEqual(queue_group_prices(self.store.name, commit=False)["taken_back"], 1)
+		change = self.group_changes()[0]
+		self.assertEqual(change.status, CANCELLED)
+		self.assertIn("no group price to send", frappe.db.get_value(CHANGE, change.name, "decision_note"))
+
+	def test_unticking_send_group_prices_takes_the_waiting_ones_back(self):
+		self.pair()
+		item = self.simple("whl-v", 1916)
+		self.price(item, 5)
+		queue_group_prices(self.store.name, commit=False)
+		doc = frappe.get_doc(CONNECTION, self.connection)
+		doc.send_group_prices = 0
+		doc.save(ignore_permissions=True)
+		change = self.group_changes()[0]
+		self.assertEqual(change.status, CANCELLED)
+		self.assertIn(
+			"Send Group Prices to This Store was unticked", frappe.db.get_value(CHANGE, change.name, "decision_note")
+		)
 
 	def test_a_group_the_store_no_longer_has_gets_nothing(self):
 		self.pair()

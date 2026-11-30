@@ -239,6 +239,36 @@ class TestComparingWithERPNext(QuantityCase):
 		lines, _note = self.lines([FOR_ALL])
 		self.assertEqual(lines[0]["agreement"], "Agrees")
 
+	def test_the_lines_quantities_run_from_the_rules_first_to_its_last(self):
+		"""A rule "2.00 off from 5 to 9" gives Up to Quantity 9; one whose last tier runs on gives 0
+		(no upper limit), as the field's help says (check of 30 Nov 2026, 4.11)."""
+		item = self.product("qty-upto")
+		five_to_nine = dict(
+			DRAFT,
+			id=49290,
+			status="publish",
+			discount_condition=[{"comparison": "include", "type": "all"}],
+			discount_rules=[
+				{
+					"_woodmart_discount_rules_from": "5",
+					"_woodmart_discount_rules_to": "9",
+					"_woodmart_discount_type": "amount",
+					"_woodmart_discount_amount_value": "2",
+					"_woodmart_discount_percentage_value": "",
+				}
+			],
+		)
+		lines, _note = self.lines([five_to_nine])
+		line = next(line for line in lines if line.get("erpnext_item") == item)
+		self.assertEqual((line["from_quantity"], line["to_quantity"]), (5, 9))
+		self.assertEqual(line["store_value"], "2.00 off from 5 to 9")
+		lines, _note = self.lines([FOR_ALL])
+		line = next(line for line in lines if line.get("erpnext_item") == item)
+		self.assertEqual((line["from_quantity"], line["to_quantity"]), (10, 0))
+		# A draft rule's line says its quantities too.
+		lines, _note = self.lines([DRAFT])
+		self.assertEqual((lines[0]["from_quantity"], lines[0]["to_quantity"]), (5, 9))
+
 	def test_switched_off_at_the_store_nothing_is_compared(self):
 		item = self.product("qty-off")
 		pricing_rule(item, 10, 20, "Discount Percentage", 3)

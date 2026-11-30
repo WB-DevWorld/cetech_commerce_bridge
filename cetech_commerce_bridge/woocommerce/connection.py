@@ -15,9 +15,12 @@ from frappe.utils import now_datetime
 from cetech_commerce_bridge.sending import MANAGER_ROLES
 from cetech_commerce_bridge.woocommerce.client import (
 	CONNECTION,
+	NoKey,
 	ReadOnlyClient,
 	StoreRefused,
 	StoreUnreachable,
+	no_key_words,
+	why_unreachable,
 )
 
 WORKS = "Works"
@@ -53,8 +56,12 @@ def test_connection(name):
 	except StoreUnreachable as exc:
 		result, note = (
 			UNREACHABLE,
-			_("The store did not answer ({0}). Check its address and that it is up.").format(exc),
+			_("The store could not be reached: {0}. Check its address and that it is up.").format(
+				why_unreachable(exc)
+			),
 		)
+	except NoKey:
+		result, note = REFUSED, no_key_words()
 	except StoreRefused as exc:
 		if exc.status in (401, 403):
 			note = _(

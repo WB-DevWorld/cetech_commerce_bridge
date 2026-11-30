@@ -57,6 +57,63 @@ class StoreRefused(Exception):
 		self.status = status
 
 
+class NoKey(StoreRefused):
+	"""No key has been entered on the store's connection, so nothing was asked of the store."""
+
+	def __init__(self):
+		super().__init__(0, "No key has been entered for this store.")
+
+
+def no_key_words():
+	return _(
+		"No key has been entered on this store's connection yet, so nothing was asked of the store. A System Manager pastes the store's key into the Store Connection, then presses Test the connection."
+	)
+
+
+def why_unreachable(exc):
+	"""Why a store could not be reached, in words; the web library's own name for it stays off screen."""
+	code = str(exc)
+	if "Timeout" in code:
+		return _("it did not answer in time")
+	if "SSL" in code:
+		return _("its security certificate was not accepted")
+	if code in ("InvalidURL", "MissingSchema", "InvalidSchema", "InvalidHeader"):
+		return _("its address cannot be used")
+	return _("no connection could be made to it")
+
+
+def refusal_words(exc, key_may_not=None):
+	"""What a store's refusal means and what to do, in words, without its HTTP status or code.
+
+	``key_may_not`` says what a key the store turned away (401, 403) may not do, for the reading
+	at hand; without it, the store is said not to accept the key.
+	"""
+	if isinstance(exc, NoKey):
+		return no_key_words()
+	status = exc.status or 0
+	if status == 0:
+		return _(
+			"The store's address does not start with https://. A System Manager corrects the Base URL on the store's External Instance."
+		)
+	if status in (401, 403):
+		return (
+			(key_may_not or _("The store did not accept this connection's key."))
+			+ " "
+			+ _(
+				"A System Manager checks the key at the store and on the Store Connection, then presses Test the connection."
+			)
+		)
+	if status in (429, 503):
+		return _("The store was busy. Try again in a few minutes.")
+	if status >= 500:
+		return _(
+			"The store had a fault while answering. Try again later; if it goes on, the shop's administrator looks at the shop."
+		)
+	return _(
+		"The store refused the request. Try again later; if it goes on, the shop's administrator looks at the shop."
+	)
+
+
 @dataclass(frozen=True)
 class Answer:
 	data: object
@@ -121,7 +178,7 @@ class ReadOnlyClient:
 		key = get_decrypted_password(CONNECTION, self.connection, "consumer_key", raise_exception=False)
 		secret = get_decrypted_password(CONNECTION, self.connection, "consumer_secret", raise_exception=False)
 		if not key or not secret:
-			raise StoreRefused(0, "No key has been entered for this store.")
+			raise NoKey()
 		return (key, secret)
 
 

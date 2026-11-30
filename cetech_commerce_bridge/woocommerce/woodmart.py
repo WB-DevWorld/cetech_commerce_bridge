@@ -32,6 +32,8 @@ from cetech_commerce_bridge.woocommerce.client import (
 	ReadOnlyClient,
 	StoreRefused,
 	StoreUnreachable,
+	refusal_words,
+	why_unreachable,
 )
 from cetech_commerce_bridge.woocommerce.price_lines import (
 	AGREES,
@@ -78,14 +80,16 @@ def quantity_lines(store, client=None):
 		data = client.get(HELPER_PATH).data
 	except StoreUnreachable as exc:
 		return [], _(
-			"WoodMart's quantity discounts were not read: the store could not be reached ({0})."
-		).format(exc)
+			"WoodMart's quantity discounts were not read: the store could not be reached: {0}."
+		).format(why_unreachable(exc))
 	except StoreRefused as exc:
 		if exc.status == 404:
 			return [], _(
 				"WoodMart's quantity discounts: the shop does not show them to the store app yet. That needs a small addition to the shop, which only the owner can approve. Nothing was read."
 			)
-		return [], _("WoodMart's quantity discounts were not read: the store said no ({0}).").format(exc)
+		return [], _("WoodMart's quantity discounts were not read. {0}").format(
+			refusal_words(exc, _("The store did not let this connection's key read the quantity discounts."))
+		)
 	data = data if isinstance(data, dict) else {}
 	rules = [rule for rule in (parse_rule(row) for row in data.get("rules") or []) if rule]
 	lines = [_draft_line(rule) for rule in rules if rule["status"] != "publish"]
@@ -245,7 +249,7 @@ def product_lines(store, rules):
 				"agreement": agreement,
 				"title": _("Quantity prices: {0}").format(item),
 				"store_reference": f"{number} ({_('rule {0}').format(rule['id'])})" if rule else number,
-				"from_quantity": (store_tiers or erp_tiers)[0]["from"],
+				**_quantities(store_tiers or erp_tiers),
 				"store_value": _summary(store_tiers)[:140],
 				"erpnext_value": _summary(erp_tiers)[:140],
 				"detail": "\n".join(detail)[:1000],
@@ -322,12 +326,20 @@ def _tier_words(tier, twin, found):
 	)
 
 
+def _quantities(tiers):
+	"""The quantities a line covers: from its first tier's start to its last tier's end (0: no end)."""
+	if not tiers:
+		return {}
+	return {"from_quantity": tiers[0]["from"], "to_quantity": tiers[-1]["to"] or 0}
+
+
 def _draft_line(rule):
 	return {
 		"source": SOURCE,
 		"agreement": NOT_COMPARED,
 		"title": _("Rule {0}: {1}").format(rule["id"], rule["title"])[:140],
 		"store_reference": str(rule["id"]),
+		**_quantities(rule["tiers"]),
 		"store_value": _summary(rule["tiers"])[:140],
 		"detail": _("Not published at the store ({0}), so not in use.").format(
 			rule["status"] or _("no state")
