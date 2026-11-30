@@ -8,6 +8,7 @@ stand-in client. Needs cetech_pim with the imported mark (`cetech_pim.services.i
 """
 
 import base64
+import json
 from unittest.mock import patch
 
 import frappe
@@ -391,7 +392,7 @@ class TestRunningItAgain(ImportedCase):
 		self.map_garden()
 		self.take_in()
 		model = self.model_of(1)
-		frappe.db.set_value(PRODUCT, f"{self.store}-1", "content_hash", "changed-at-the-store")
+		self.store_changes(1, name="Garden Rake 1 – now in blue")  # noqa: RUF001
 		name_before = frappe.db.get_value(MODEL, model, "product_name")
 		run, _status = self.take_in()
 		listed = self.exceptions(1, what_kind="Changed at the Store")
@@ -402,6 +403,53 @@ class TestRunningItAgain(ImportedCase):
 		self.assertEqual(frappe.db.get_value(MODEL, model, "product_name"), name_before)
 		self.take_in()
 		self.assertEqual(len(self.exceptions(1, what_kind="Changed at the Store")), 1)
+
+	def store_changes(self, number, meta=None, **fields):
+		"""The store's record as a later reading would bring it."""
+		name = f"{self.store}-{number}"
+		record = json.loads(frappe.db.get_value(PRODUCT, name, "store_record"))
+		record.update(fields)
+		if meta:
+			record["meta_data"] = [
+				*record.get("meta_data", []),
+				*({"key": k, "value": v} for k, v in meta.items()),
+			]
+		frappe.db.set_value(PRODUCT, name, {"store_record": json.dumps(record), "content_hash": "read again"})
+
+	def test_a_change_the_take_in_does_not_read_is_not_a_change(self):
+		self.run_with(StandInStore([self.rake(1)]))
+		self.map_garden()
+		self.take_in()
+		# A view counter, a theme setting, a price: none of them is what the take-in reads.
+		self.store_changes(1, meta={"iawp_total_views": "8"}, regular_price="12.00")
+		run, _status = self.take_in()
+		self.assertEqual((run.already_taken_in, run.changed_at_store), (1, 0))
+		self.assertFalse(self.exceptions(1, what_kind="Changed at the Store"))
+
+	def test_the_stores_own_product_fields_are_kept_as_written_and_listed(self):
+		rake = self.rake(1)
+		rake["meta_data"] = [
+			{"key": "key_benefits", "value": "Light; strong; rust-free"},
+			{"key": "datasheet_url", "value": "https://shop.example.com/rake.pdf"},
+			{"key": "warranty_period", "value": ""},
+		]
+		self.run_with(StandInStore([rake]))
+		self.map_garden()
+		self.take_in()
+		listed = [
+			e
+			for e in self.exceptions(1, what_kind="Text Kept as Written")
+			if "Key benefits" in e.written_at_store
+		]
+		self.assertEqual(len(listed), 1)
+		self.assertEqual(
+			listed[0].written_at_store,
+			"Key benefits: Light; strong; rust-free\nDatasheet: https://shop.example.com/rake.pdf",
+		)
+		# A change to one of them is a change of the product.
+		self.store_changes(1, meta={"key_benefits": "Light; strong"})
+		run, _status = self.take_in()
+		self.assertEqual(run.changed_at_store, 1)
 
 	def test_a_new_choice_at_the_store_is_listed_as_a_change(self):
 		self.bits_product()

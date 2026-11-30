@@ -83,6 +83,29 @@ PICTURE_TYPES = {
 	"image/gif": "gif",
 }
 
+# The store's own product fields (Advanced Custom Fields, field group "CETECH Product Decision
+# Support", made on the staging shop on 30 Nov 2026). Facts about a product the PIM has no place
+# for yet: kept as the store wrote them, listed, and passed on as the store's text.
+STORE_FACT_FIELDS = {
+	"short_value_proposition": "Short value proposition",
+	"key_benefits": "Key benefits",
+	"ideal_for": "Ideal for",
+	"not_ideal_for": "Not ideal for",
+	"whats_included": "What's included",
+	"compatibility_notes": "Compatibility notes",
+	"warranty_period": "Warranty period",
+	"warranty_provider": "Warranty provider",
+	"authenticity_status": "Authenticity / condition",
+	"installation_available": "Installation available",
+	"delivery_guidance": "Delivery guidance",
+	"manual_url": "Manual",
+	"datasheet_url": "Datasheet",
+	"certificate_url": "Certificate",
+}
+# What the take-in reads from a store's record. A change to anything else (a view counter, a
+# theme's setting, a till's stock) is not a change of the product, and is not listed.
+TAKEN_IN_KEYS = ("name", "slug", "sku", "type", "description", "short_description", "attributes")
+
 # What is listed, as Intake Exceptions has it.
 CATEGORY_NOT_MAPPED = "Category Not Mapped"
 NOT_SINGLE = "Not a Single Product"
@@ -672,6 +695,47 @@ def _choices_as_written(item):
 # ------------------
 
 
+def taken_in_fingerprint(record):
+	"""A fingerprint of what the take-in reads from a store's record, and nothing else."""
+	from cetech_pim.publication.canonical import canonical_json
+
+	part = {key: record.get(key) for key in TAKEN_IN_KEYS}
+	part["categories"] = sorted(str(entry.get("id")) for entry in record.get("categories") or [])
+	part["brands"] = sorted(str(entry.get("id")) for entry in record.get("brands") or [])
+	pictures = [image.get("src") for image in record.get("images") or [] if image]
+	if record.get("image"):
+		pictures.append((record.get("image") or {}).get("src"))
+	part["pictures"] = pictures
+	part["facts"] = store_facts(record)
+	return hashlib.sha256(canonical_json(part).encode("utf-8")).hexdigest()
+
+
+def store_facts(record):
+	"""The store's own product fields that hold a value, as (label, value) in a fixed order."""
+	meta = {
+		str(row.get("key")): row.get("value")
+		for row in record.get("meta_data") or []
+		if isinstance(row, dict)
+	}
+	facts = []
+	for key, label in STORE_FACT_FIELDS.items():
+		value = meta.get(key)
+		if value not in (None, "", [], {}, False):
+			facts.append((label, _clean(value if isinstance(value, str) else json.dumps(value))))
+	return facts
+
+
+def _fingerprints_of_variations(parent):
+	return {
+		row.name: taken_in_fingerprint(json.loads(row.store_record or "{}"))
+		for row in frappe.get_all(
+			PRODUCT,
+			filters={"parent_product": parent},
+			fields=["name", "store_record"],
+		)
+	}
+
+
 def _make(row, record, plan, context):
 	from cetech_pim.services.imported import mark_imported
 
@@ -712,21 +776,41 @@ def _make(row, record, plan, context):
 		"possible_matches": None,
 		"intake_state": TAKEN_IN_AS_IMPORTED,
 		"intake_batch": batch.name,
-		"taken_in_hash": row.content_hash,
+		"taken_in_hash": taken_in_fingerprint(record),
 	}
 	frappe.db.set_value(PRODUCT, row.name, values)
 	# Every variation the store has now is taken in with its product, whether or not it got an item.
-	frappe.db.sql(
-		f"""update `tab{PRODUCT}` set intake_state = %(state)s, intake_batch = %(batch)s,
-		taken_in_hash = content_hash where parent_product = %(name)s and gone_from_store = 0""",
-		{"state": TAKEN_IN_AS_IMPORTED, "batch": batch.name, "name": row.name},
+	gone = set(
+		frappe.get_all(PRODUCT, filters={"parent_product": row.name, "gone_from_store": 1}, pluck="name")
 	)
+	for name, fingerprint in _fingerprints_of_variations(row.name).items():
+		if name in gone:
+			continue
+		frappe.db.set_value(
+			PRODUCT,
+			name,
+			{"intake_state": TAKEN_IN_AS_IMPORTED, "intake_batch": batch.name, "taken_in_hash": fingerprint},
+			update_modified=False,
+		)
 
 
 def _text(model, record, plan, made, notes):
 	from cetech_pim.services.content import normalize_slug, plain_text
 	from cetech_pim.services.imported import add_store_text_as_evidence
 
+	facts = store_facts(record)
+	if facts:
+		said = "\n".join(f"{label}: {value}" for label, value in facts)
+		notes.append(
+			(
+				TEXT_KEPT,
+				said[:2000],
+				_(
+					"The store keeps these facts about the product in fields of its own, which the PIM has no place for yet. They are kept here as the store wrote them; an Editor puts each where it belongs (a benefit, a document, the description)."
+				),
+				None,
+			)
+		)
 	locale = frappe.db.get_single_value("PIM Settings", "primary_locale")
 	if not locale:
 		return
@@ -792,7 +876,11 @@ def _text(model, record, plan, made, notes):
 		)
 		return
 	made.append(f"{CONTENT}: {content.name}")
-	store_text = "\n\n".join(part for part in (plan.title, short, plain_text(long)) if part)
+	store_text = "\n\n".join(
+		part
+		for part in (plan.title, short, plain_text(long), *(f"{label}: {value}" for label, value in facts))
+		if part
+	)
 	try:
 		add_store_text_as_evidence(model, store_text, source=record.get("permalink"))
 	except Exception as exc:
@@ -1179,22 +1267,25 @@ def _compare_with_store(row, model, context):
 	"""A product taken in earlier: unchanged, or listed as changed. The PIM is never changed here."""
 	from cetech_pim.services.imported import is_not_yet_refined
 
-	changes, hashes = [], [row.content_hash or ""]
-	if (row.content_hash or "") != (row.taken_in_hash or ""):
+	record = json.loads(frappe.db.get_value(PRODUCT, row.name, "store_record") or "{}")
+	now = taken_in_fingerprint(record)
+	changes, hashes = [], [now]
+	if now != (row.taken_in_hash or ""):
 		changes.append(_("the product itself"))
 	for variation in frappe.get_all(
 		PRODUCT,
 		filters={"parent_product": row.name},
-		fields=["title", "store_id", "content_hash", "taken_in_hash", "gone_from_store"],
+		fields=["title", "store_id", "store_record", "taken_in_hash", "gone_from_store"],
 		order_by="name asc",
 	):
-		hashes.append(f"{variation.store_id}:{variation.content_hash}:{variation.gone_from_store}")
+		fingerprint = taken_in_fingerprint(json.loads(variation.store_record or "{}"))
+		hashes.append(f"{variation.store_id}:{fingerprint}:{variation.gone_from_store}")
 		if variation.gone_from_store:
 			if variation.taken_in_hash:
 				changes.append(_("the choice {0}, gone from the store").format(variation.title))
 		elif not variation.taken_in_hash:
 			changes.append(_("the choice {0}, new at the store").format(variation.title))
-		elif variation.content_hash != variation.taken_in_hash:
+		elif fingerprint != variation.taken_in_hash:
 			changes.append(_("the choice {0}").format(variation.title))
 	if not changes:
 		return "already_taken_in"

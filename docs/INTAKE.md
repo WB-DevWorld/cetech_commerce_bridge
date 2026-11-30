@@ -83,7 +83,7 @@ For each main product of the holding list that is still at the store:
 | It is | What happens | Counted as |
 | --- | --- | --- |
 | Already taken in by an earlier run, and unchanged at the store | Nothing | Already Taken In, Unchanged |
-| Already taken in, and changed at the store since (the product, or a choice changed, new or gone) | Nothing in the PIM; listed once as **Changed at the Store**, saying whether anybody has refined it yet | Changed at the Store Since, Listed |
+| Already taken in, and changed at the store since in what the take-in reads (name, text, address name, SKU, categories, brands, pictures, choices, the store's own product fields; not a view counter, a price or a theme's setting), or a choice new or gone | Nothing in the PIM; listed once as **Changed at the Store**, saying whether anybody has refined it yet | Changed at the Store Since, Listed |
 | Matched to a PIM product by a person, or taken in as new (parts 3 and 4) | Nothing | Already in the PIM Another Way |
 | Left for later by a person | Nothing | Left for Later by a Person |
 | Grouped or external at the store, or none of its categories mapped to a PIM family by a person, or it failed | Not taken in; listed with the reason | Held Back, Listed |
@@ -113,7 +113,7 @@ What a product taken in becomes:
 | Check the Linked Item | The item was linked, but the ERPNext Item's name has little in common with the store's, or the Item is disabled |
 | Picture Not Taken In | A picture will not come: it is not one of the store's own pictures, not a picture file, larger than 15 MB, not at that address, or one of more than 12 |
 | Pictures Not Fetched Yet | The store could not hand these pictures out now (no answer, its certificate not accepted, busy), or the run was started without pictures. The addresses are kept here; the next run with pictures fetches them, once, and closes the line |
-| Text Kept as Written | The name was longer than a title takes, or the address name could not be used, or was longer than 140 letters and was cut at a hyphen |
+| Text Kept as Written | The name was longer than a title takes; the address name could not be used, or was longer than 140 letters and was cut at a hyphen; or the store keeps facts in fields of its own (Advanced Custom Fields: value proposition, benefits, ideal for, what's included, warranty, datasheet, manual, certificate and others), which the PIM has no place for yet |
 | Name Changed | Another product of the family already had the name; this one carries its store number in brackets |
 | Changed at the Store | See the table above |
 
