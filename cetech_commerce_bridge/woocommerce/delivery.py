@@ -229,11 +229,25 @@ def make_delivery_note(name):
 			).format(order.sales_order),
 			frappe.ValidationError,
 		)
-	if sales_order.status in ("Closed", "On Hold") or flt(sales_order.per_delivered) >= 100:
+	if flt(sales_order.per_delivered) >= 100:
 		frappe.throw(
 			_(
-				"The Sales Order {0} is {1} and {2}% delivered, so no Delivery Note is made from it. If more is to be delivered, look at the Sales Order first."
-			).format(order.sales_order, _(sales_order.status), flt(sales_order.per_delivered)),
+				"The Sales Order {0} has all been delivered, so there is nothing left for a Delivery Note. Nothing more needs doing here."
+			).format(order.sales_order),
+			frappe.ValidationError,
+		)
+	if sales_order.status == "On Hold":
+		frappe.throw(
+			_(
+				"The Sales Order {0} is on hold, so no Delivery Note is made from it. When it may go ahead, open it and choose Status, Resume, then press this button again."
+			).format(order.sales_order),
+			frappe.ValidationError,
+		)
+	if sales_order.status == "Closed":
+		frappe.throw(
+			_(
+				"The Sales Order {0} is closed, so no Delivery Note is made from it. If something is still to be delivered, open it and choose Status, Re-open, then press this button again."
+			).format(order.sales_order),
 			frappe.ValidationError,
 		)
 	draft = _draft_delivery_note(order.sales_order)
@@ -251,12 +265,16 @@ def make_delivery_note(name):
 		note.instructions = instructions(order)
 		note.insert()
 	except frappe.PermissionError:
+		# ERPNext's own refusal is left out: shown as well, it ran into this one and sent the
+		# page back to the desk's home (Frappe's "Not permitted" box goes back a page).
 		frappe.clear_messages()
+		frappe.flags.error_message = None
 		frappe.throw(
 			_(
-				"Your login may not make Delivery Notes in ERPNext. Ask for the Stock User or Sales User role, or ask someone who has it to press this button."
+				"Your login may not make Delivery Notes in ERPNext, so none was made. Ask for the Sales User or Stock User role, or ask someone who has it to press this button."
 			),
 			frappe.PermissionError,
+			title=_("Not made"),
 		)
 	frappe.db.set_value(ORDER, order.name, "delivery_note", note.name, update_modified=False)
 	return {"name": note.name, "made": True}

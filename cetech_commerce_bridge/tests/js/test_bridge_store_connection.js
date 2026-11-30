@@ -48,3 +48,10 @@ test("the key boxes have no strength meter, so nothing typed is sent to be rated
 	assert.deepEqual(hidden, ["consumer_key:hidden", "consumer_secret:hidden"]);
 	assert.deepEqual(page.KEY_FIELDS, ["consumer_key", "consumer_secret"]);
 });
+
+test("the Delivery Engine tick's help says which ERPNext role makes the Delivery Note", () => {
+	// Check of 30 Nov 2026, wording 4: a Sales Manager alone may not make Delivery Notes in ERPNext.
+	const help = meta.fields.find((field) => field.fieldname === "keep_delivery_details").description;
+	assert.match(help, /Sales User or Stock User role/);
+	assert.doesNotMatch(help, /a Sales Manager can make/);
+});

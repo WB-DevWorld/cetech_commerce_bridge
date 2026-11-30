@@ -111,3 +111,47 @@ test("the delivery fields are on the page, read only", () => {
 		assert.equal(field.read_only, 1, name);
 	}
 });
+
+// Frappe shows a box when its depends_on, read as JavaScript about the record, is true.
+function shown(fieldname, doc) {
+	const rule = meta.fields.find((field) => field.fieldname === fieldname).depends_on || "";
+	return rule ? Boolean(new Function("doc", `return (${rule.replace(/^eval:/, "")});`)(doc)) : true;
+}
+
+test("an order the Delivery Engine did not handle shows no Delivery Engine section", () => {
+	// Check of 30 Nov 2026, wording 12: "Delivery Charge Quoted 0" was shown under it.
+	const none = { de_record: "None for this order", de_charge: 0, de_cash_on_delivery: 1 };
+	assert.equal(shown("delivery_engine_section", none), false);
+	assert.equal(shown("delivery_engine_section", {}), false);
+	for (const handled of [
+		{ de_record: "Read, version 2", de_fulfilment: "Delivery", de_charge: 30 },
+		{ de_record: "Read", de_fulfilment: "Pickup", de_pickup_location: "Ring Road Shop" },
+		{ de_record: "Read", de_zone: "4" },
+	]) {
+		assert.equal(shown("delivery_engine_section", handled), true, JSON.stringify(handled));
+	}
+});
+
+test("a submitted Sales Order is not called a draft", () => {
+	// Check of 30 Nov 2026, wording 10.
+	const label = meta.fields.find((field) => field.fieldname === "sales_order").label;
+	assert.equal(label, "Sales Order");
+	assert.doesNotMatch(meta.fields.find((field) => field.fieldname === "delivery_note").label, /Draft/);
+	const draft = { intake_state: "Made", sales_order: "SO-1", __onload: { sales_order_docstatus: 0 } };
+	assert.match(page.describe(draft, true).text, /A draft Sales Order exists/);
+	const submitted = { ...draft, de_record: "Read", __onload: { sales_order_docstatus: 1 } };
+	const view = page.describe(submitted, true);
+	assert.doesNotMatch(view.text, /draft Sales Order/);
+	assert.match(view.text, /Its Sales Order is submitted/);
+	assert.match(view.text, /^Its Sales Order is submitted, with the store's total\. Press Make its draft Delivery Note/);
+	assert.ok(view.buttons.includes("delivery_note"));
+	const cancelled = { ...draft, __onload: { sales_order_docstatus: 2 } };
+	assert.match(page.describe(cancelled, true).text, /was cancelled in ERPNext/);
+});
+
+test("the send-list change's help does not send Sales staff to a page they may not open", () => {
+	// Check of 30 Nov 2026, wording 6.
+	const help = meta.fields.find((field) => field.fieldname === "store_told_change").description;
+	assert.doesNotMatch(help, /Open it to see/);
+	assert.match(help, /Only a PIM Manager or a System Manager can open it/);
+});

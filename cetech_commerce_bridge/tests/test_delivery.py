@@ -471,8 +471,29 @@ class TestTheDraftDeliveryNote(DeliveryCase):
 		self.submitted(1304)
 		first = delivery.make_delivery_note(f"{self.store}-o-1304")["name"]
 		frappe.get_doc("Delivery Note", first).submit()
-		with self.assertRaisesRegex(frappe.ValidationError, "100.0% delivered"):
+		# Said plainly, with what to do; no ERPNext status or percentage (check of 30 Nov 2026, wording 5).
+		with self.assertRaises(frappe.ValidationError) as caught:
 			delivery.make_delivery_note(f"{self.store}-o-1304")
+		said = str(caught.exception)
+		self.assertIn("has all been delivered, so there is nothing left for a Delivery Note", said)
+		self.assertNotIn("%", said)
+		self.assertNotIn("To Bill", said)
+
+	def test_a_sales_order_on_hold_or_closed_says_how_to_go_on(self):
+		sales_order = self.submitted(1308)
+		sales_order.update_status("On Hold")
+		with self.assertRaises(frappe.ValidationError) as caught:
+			delivery.make_delivery_note(f"{self.store}-o-1308")
+		said = str(caught.exception)
+		self.assertIn(f"The Sales Order {sales_order.name} is on hold", said)
+		self.assertIn("Status, Resume", said)
+		self.assertNotIn("%", said)
+		sales_order.reload()
+		sales_order.update_status("Closed")
+		with self.assertRaises(frappe.ValidationError) as caught:
+			delivery.make_delivery_note(f"{self.store}-o-1308")
+		self.assertIn("is closed", str(caught.exception))
+		self.assertIn("Status, Re-open", str(caught.exception))
 
 	def test_only_a_sales_manager_or_system_manager_and_erpnexts_own_permissions(self):
 		self.submitted(1305)
@@ -486,14 +507,33 @@ class TestTheDraftDeliveryNote(DeliveryCase):
 		# A Sales Manager who may not make Delivery Notes in ERPNext is told so, and none is made.
 		manager = make_user("delivery.manager@example.com", "Sales Manager")
 		frappe.set_user(manager.name)
+		frappe.flags.error_message = None
 		try:
 			with self.assertRaisesRegex(frappe.PermissionError, "may not make Delivery Notes"):
 				delivery.make_delivery_note(f"{self.store}-o-1305")
+			# One message only, and no ERPNext "No permission" of its own: that one ran into the app's
+			# sentence and sent the page back to the desk's home (check of 30 Nov 2026, wording 3).
+			self.assertFalse(frappe.flags.error_message)
+			self.assertEqual(len(frappe.local.message_log), 1)
+			self.assertIn("Ask for the Sales User or Stock User role", str(frappe.local.message_log[0]))
 		finally:
+			frappe.flags.error_message = None
 			frappe.set_user("Administrator")
 		self.assertFalse(
 			frappe.db.exists("Delivery Note Item", {"against_sales_order": self.kept(1305).sales_order})
 		)
+
+	def test_the_store_order_page_is_told_whether_its_sales_order_is_submitted(self):
+		"""So that it no longer calls a submitted Sales Order a draft (check of 30 Nov 2026, wording 10)."""
+		self.read(self.rope_order(1309))
+		make_sales_order(f"{self.store}-o-1309")
+		kept = self.kept(1309)
+		kept.run_method("onload")
+		self.assertEqual(kept.get_onload().get("sales_order_docstatus"), 0)
+		frappe.get_doc("Sales Order", kept.sales_order).submit()
+		kept = self.kept(1309)
+		kept.run_method("onload")
+		self.assertEqual(kept.get_onload().get("sales_order_docstatus"), 1)
 
 	def test_a_draft_it_made_can_be_deleted_and_made_again(self):
 		self.submitted(1307)

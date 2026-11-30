@@ -201,7 +201,8 @@
   {
    "fieldname": "sales_order",
    "fieldtype": "Link",
-   "label": "Draft Sales Order",
+   "label": "Sales Order",
+   "description": "Made by the store app as a draft. A person checks it and submits it.",
    "options": "Sales Order",
    "read_only": 1
   },
@@ -286,7 +287,7 @@
    "fieldname": "delivery_engine_section",
    "fieldtype": "Section Break",
    "label": "Delivery, as the Delivery Engine Recorded It",
-   "depends_on": "eval:doc.de_record"
+   "depends_on": "eval:doc.de_record && (doc.de_fulfilment || doc.de_delivery_option || doc.de_area || doc.de_zone || doc.de_shipment || doc.de_pickup_location)"
   },
   {
    "fieldname": "de_record",
@@ -365,10 +366,10 @@
   {
    "fieldname": "delivery_note",
    "fieldtype": "Link",
-   "label": "Draft Delivery Note",
+   "label": "Delivery Note",
    "options": "Delivery Note",
    "read_only": 1,
-   "description": "Made from this order's Sales Order with Make its draft Delivery Note. A person checks it and submits it."
+   "description": "Made as a draft from this order's Sales Order with Make its draft Delivery Note. A person checks it and submits it."
   },
   {
    "fieldname": "column_break_delivery_note",
@@ -380,7 +381,7 @@
    "label": "Telling the Store It Is Completed",
    "options": "Bridge Outgoing Change",
    "read_only": 1,
-   "description": "The change on the send list that tells the store this order is completed. Open it to see whether it has gone."
+   "description": "The change on the send list that tells the store this order is completed. Only a PIM Manager or a System Manager can open it: ask one of them whether it has gone."
   },
   {
    "fieldname": "payment_section",
@@ -472,7 +473,7 @@
    "read_only": 1
   }
  ],
- "modified": "2026-11-28 18:00:00.000000",
+ "modified": "2026-11-30 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Order",

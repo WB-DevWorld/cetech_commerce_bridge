@@ -50,6 +50,13 @@
 	const DELIVERY_NOTE_TEXT =
 		"Once its Sales Order is submitted, press Make its draft Delivery Note: it makes the Delivery Note with the delivery details in its Instructions. A person checks it and submits it.";
 
+	// A Made order whose Sales Order a person has submitted, or cancelled, since it was made.
+	const SUBMITTED_TEXT = "Its Sales Order is submitted, with the store's total.";
+	const SUBMITTED_DELIVERY_NOTE_TEXT =
+		"Press Make its draft Delivery Note to make the Delivery Note with the delivery details in its Instructions. A person checks it and submits it.";
+	const CANCELLED_TEXT =
+		"Its Sales Order was cancelled in ERPNext. If the order is still a sale, make its Sales Order by hand.";
+
 	// States in which a store order's Sales Order is the one to deliver.
 	const DELIVERABLE = ["Made", "Dealt With by Hand"];
 
@@ -57,7 +64,14 @@
 		"Check the payment in Paystack. When it is right, press The payment is right and say what you checked; the next Make draft Sales Orders goes on with this order.";
 
 	function describe(doc, maySell) {
+		// 0 draft, 1 submitted, 2 cancelled: sent with the page (`onload` on the server).
+		const salesOrderState = doc.sales_order && doc.__onload ? doc.__onload.sales_order_docstatus : 0;
 		let text = TEXT[doc.intake_state] || "";
+		if (doc.intake_state === "Made" && salesOrderState === 1) {
+			text = SUBMITTED_TEXT;
+		} else if (doc.intake_state === "Made" && salesOrderState === 2) {
+			text = CANCELLED_TEXT;
+		}
 		const buttons = [];
 		if (doc.payment_problem) {
 			text = text + " " + PAYMENT_TEXT;
@@ -82,8 +96,8 @@
 		// Only where the connection keeps the Delivery Engine's details: the order then has a record line.
 		if (doc.sales_order && doc.de_record && DELIVERABLE.includes(doc.intake_state)) {
 			// Said only on a Made order: a dealt-with one says that nothing more is made from it.
-			if (!doc.delivery_note && doc.intake_state === "Made") {
-				text = text + " " + DELIVERY_NOTE_TEXT;
+			if (!doc.delivery_note && doc.intake_state === "Made" && salesOrderState !== 2) {
+				text = text + " " + (salesOrderState === 1 ? SUBMITTED_DELIVERY_NOTE_TEXT : DELIVERY_NOTE_TEXT);
 			}
 			if (maySell) {
 				buttons.push("delivery_note");
