@@ -50,6 +50,7 @@ For each draft Sales Order:
   From 0.11: a customer with an account at the store has a customer number there, which each Store Order keeps (Store's Customer Number). The first time a draft Sales Order is made for that number, the store app keeps which ERPNext Customer it went to, in **Store Customers** (`Bridge Store Customer`, one line per store and number, with when it was first and last used). From then on that customer's orders go to the same Customer, even after they change their email at the store; when the number and the email point to different Customers, the number wins and the order goes on. If that Customer has been deleted, the order is found by email again (or a Customer is made) and the line is brought up to date. A guest, who has no number, is found by email only, as before. Store Customers are filled by the store app only: nobody makes, changes or deletes one by hand. Sales and PIM Managers, Sales Users and System Managers may read them.
 - The store's order number goes in the Sales Order's Customer's Purchase Order box.
 - **The delivery method and the customer's note** (from 0.11) go on the draft as a comment, in its activity at the foot of the form, for example `From the store: delivery method Local pickup; the customer's note "Please call before you come".` Only what the store says is written, and no comment when it says neither. A comment changes nothing in the Sales Order's lines, prices, totals or taxes, and needs no new field in ERPNext; the delivery charge itself goes as before, as a charge. An order read before 0.11 takes both from the store's record kept with it.
+- **The Delivery Engine's details**, when the connection keeps them (4 below), go on the draft as a second comment.
 - **Nothing is submitted.** A person opens the draft, checks it, and submits it.
 
 **The store's total is never changed.** When the Sales Order's total is not the store's (a price that does not divide into whole pennies, a charge left out), the draft is kept and the order waits for a person, saying both totals.
@@ -88,13 +89,44 @@ When a later reading finds an order cancelled or refunded at the store after its
 | Dealt With by Hand | A person has dealt with it; What Was Done says how |
 | Not for ERPNext | Cancelled, refunded or deleted at the store before anything was made |
 
+## 4. Delivery: the CETECH Delivery Engine's details and the Delivery Note
+
+From Frank's brief of 28 November 2026. **Off until a System Manager ticks Keep the Delivery Engine's Details** on the Store Connection, under Delivery. What the plugin writes on an order, and why the store app's key can read it, is in `docs/DELIVERY_ENGINE_FIELDS.md`. Nothing in the plugin is changed, and nothing more than the order itself is asked of the store.
+
+With it ticked:
+
+- **Each order read keeps the Delivery Engine's details**, shown on the Store Order under Delivery, as the Delivery Engine Recorded It: Delivery or Pickup, the Delivery Option, the Delivery Estimate, the Delivery Area and the Delivery Engine Zone the delivery was priced for, the Delivery Charge Quoted, Cash on Delivery, the Pickup Location, and whether the plugin has made its own shipment. An order the plugin did not handle says None for this order. The recipient's name, phone and street, which the plugin also keeps, are copied into no field of the store app: they stay only in the store's record. The area is cleared with the customer's details (`docs/PERSONAL_DATA.md`).
+- **The draft Sales Order says them in a second comment**, for example `From the Delivery Engine: Delivery, Standard Delivery; to Accra, Greater Accra; zone 3 in the Delivery Engine; delivery charge quoted 25.00 GHS; estimate 1 to 2 working days; cash on delivery: collect 275.00 GHS.` As for the delivery method in 0.11, no new ERPNext field: a comment changes nothing in the Sales Order's lines, prices, totals or taxes. An order read before the tick takes them from the store's record it keeps.
+- **Make its draft Delivery Note**, on the page of a store order whose Sales Order a person has submitted, for a Sales Manager or System Manager. It is ERPNext's own mapping (the same as Create, Delivery Note on the Sales Order), with the delivery details, the delivery method and what the customer wrote in the Delivery Note's **Instructions** box, an ERPNext field. **It is a draft: a person checks it and submits it.** Pressed again while that draft exists, it opens the same draft. ERPNext's own permissions hold: a login that may not make Delivery Notes is told so, and none is made. Not for an order that waits for a person, nor for a Sales Order that is delivered in full, closed or on hold. A draft made this way can be deleted as usual; the Store Order then forgets it.
+
+  Why the store app makes it, and does not only check the one staff make: the delivery details reach the Sales Order as a comment, and ERPNext's Create, Delivery Note does not copy comments, so a Delivery Note made that way would not carry them. A Delivery Note staff make by hand still counts for telling the store (5 below).
+
+## 5. Telling the store an order is delivered
+
+From Frank's brief of 28 November 2026. **Off until a System Manager ticks Tell the Store When an Order Is Delivered** on the Store Connection, under Delivery.
+
+Then, when a person submits a Delivery Note and the Sales Order of a store order is delivered in full (by that Delivery Note alone or with earlier ones), one change goes on the send list (`docs/SEND_LIST.md`): **the order's status at the store becomes completed.** Nothing else about the order is sent, and nothing is ever deleted at the store. A part delivery sends nothing; the Delivery Note that delivers the rest does.
+
+- It is sent like every other change: at the send list's next round, only while the store is Live and its connection allows sending with a key made for Read and Write. Until then it waits on the send list and says why.
+- The sender reads the order at the store first. Already completed: nothing is changed. Processing or on hold: it becomes completed. Any other status (cancelled, refunded, pending, or another plugin's, such as out for delivery): nothing is changed, and the change waits for a person on the send list, saying the status.
+- **WooCommerce emails the customer its Completed order email** when an order becomes completed, as when staff complete an order by hand.
+- If the store's Delivery Engine has not made its own shipment for the order yet, it makes one when the order becomes completed (`docs/DELIVERY_ENGINE_FIELDS.md`).
+- A Delivery Note cancelled while the change has not gone: the change is taken back (Cancelled, saying which Delivery Note). Once it has gone, nothing is sent again on a guess: a comment on the Store Order says to change the status at the store by hand if the order is not delivered.
+- The Store Order shows the change under Telling the Store It Is Completed.
+- Nothing about this can stop a Delivery Note being submitted or cancelled. Should it go wrong, the Delivery Note goes on and the cause is in the Error Log.
+
 ## Not yet
 
 - Payments recorded in ERPNext: Frank chose to check references only.
 - Checking a payment with Paystack itself: the store app holds no Paystack key.
-- Telling the store anything back (an order's status): nothing is written to the store.
+- Telling the store any other status than completed, or anything else about an order.
+- Reading the Delivery Engine's shipments (dispatched, in transit, delivered, tracking): they are in its own tables, which the store can not be asked for (`docs/DELIVERY_ENGINE_FIELDS.md`).
 - Webhooks: orders are read when a person asks, or every hour when ticked. The staging shop sends no webhooks.
 
 ## For whoever builds on it
 
 `woocommerce/orders.py`: `bring_in_orders`, `read_due_stores` (hourly), `read_and_make`, `read_orders`, `keep_order`, `make_sales_orders`, `make_sales_order`, `payment_problem`, `accept_payment`. Tests: `tests/test_orders.py`, with made-up orders and the tests' own company (`tests/erp.py`).
+
+`woocommerce/delivery.py`: `details` (one order's REST answer to the Store Order's delivery fields), `tell_sales_order`, `make_delivery_note`, `forget_delivery_note` (a Delivery Note's `on_trash`). Tests: `tests/test_delivery.py`, with made-up orders in the shapes the plugin's code writes.
+
+`woocommerce/order_progress.py`: `on_delivery_note_submit` and `on_delivery_note_cancel` (`doc_events` in `hooks.py`), `tell_store_delivered`, `take_back`. The sender's part is `_order_status` in `woocommerce/sender.py` (kind of change `order.status.save`). Tests: `tests/test_order_progress.py`, with a stand-in for the store.

@@ -41,7 +41,12 @@ Addresses: the order's billing address, and its delivery address when it has one
 Addresses of the customer (an address the customer already has is used again), and the draft
 Sales Order names them.
 
-Nothing is submitted, paid, delivered or posted: drafts only. Nothing is written to the store.
+With Keep the Delivery Engine's Details ticked on the connection, each order also keeps what the
+CETECH Delivery Engine recorded at checkout, and its draft Sales Order says it in a comment
+(woocommerce/delivery.py).
+
+Nothing is submitted, paid, delivered or posted: drafts only. Nothing is written to the store here;
+an order's Completed goes through the send list (woocommerce/order_progress.py).
 """
 
 import json
@@ -54,6 +59,7 @@ from frappe.utils import escape_html, flt, get_datetime, get_system_timezone, ge
 
 from cetech_commerce_bridge.markets import market_tax, order_problem, store_values
 from cetech_commerce_bridge.receiving.inbox import without_secrets
+from cetech_commerce_bridge.woocommerce import delivery
 from cetech_commerce_bridge.woocommerce.client import (
 	CONNECTION,
 	ReadOnlyClient,
@@ -241,6 +247,9 @@ def keep_order(store, record):
 		# A new reading fills again what the store app had cleared (cetech_commerce_bridge.keeping).
 		"details_cleared_on": None,
 	}
+	if delivery.keeps_details(store):
+		# The Delivery Engine's record, when the store's connection asks for it (woocommerce/delivery.py).
+		values.update(delivery.details(record))
 	existing = frappe.db.get_value(
 		ORDER, name, ["intake_state", "sales_order", "store_status", "refunded_total"], as_dict=True
 	)
@@ -504,6 +513,7 @@ def _tell_sales_order(sales_order, order, record):
 		parts.append(_('the customer\'s note "{0}"').format(note))
 	if parts:
 		sales_order.add_comment("Comment", _("From the store: {0}.").format("; ".join(parts)))
+	delivery.tell_sales_order(sales_order, order, record)
 
 
 # Payments

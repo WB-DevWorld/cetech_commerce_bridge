@@ -59,7 +59,11 @@
   "market_section",
   "market",
   "column_break_market",
-  "store_main_currency"
+  "store_main_currency",
+  "delivery_section",
+  "keep_delivery_details",
+  "column_break_delivery",
+  "tell_store_completed"
  ],
  "fields": [
   {
@@ -388,11 +392,34 @@
    "label": "The Store's Main Currency",
    "read_only": 1,
    "description": "Read when the connection is tested, from the store's own settings: the currency its prices are kept in. A currency switcher at the store can show prices, and take payment, in other currencies as well."
+  },
+  {
+   "fieldname": "delivery_section",
+   "fieldtype": "Section Break",
+   "label": "Delivery"
+  },
+  {
+   "fieldname": "keep_delivery_details",
+   "fieldtype": "Check",
+   "label": "Keep the Delivery Engine's Details",
+   "default": "0",
+   "description": "Off until ticked. Then each store order read from now on keeps what the CETECH Delivery Engine recorded at checkout: delivery or pickup, the delivery option, the area, the charge it quoted, the estimate, and whether it is cash on delivery. They are shown on the Store Order and written on its draft Sales Order as a comment, and a Sales Manager can make the order's draft Delivery Note from the Store Order. Only reads from the store."
+  },
+  {
+   "fieldname": "column_break_delivery",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "tell_store_completed",
+   "fieldtype": "Check",
+   "label": "Tell the Store When an Order Is Delivered",
+   "default": "0",
+   "description": "Off until ticked. Then, once the submitted Delivery Notes of a store order's Sales Order deliver all of it, the order's status at the store is changed to Completed, and nothing else about the order. WooCommerce then emails the customer its Completed order email. It goes on the send list, so it needs Sending to This Store Is Allowed and the store set to Live."
   }
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-28 16:00:00.000000",
+ "modified": "2026-11-28 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Connection",

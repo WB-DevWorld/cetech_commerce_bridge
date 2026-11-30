@@ -13,6 +13,13 @@ For sending, the key is made with **Read/Write** permission instead, What the Ke
 
 The key is kept encrypted by Frappe and is never shown again. To change it, paste a new one; the connection then shows Not Tested until it is tried. To stop the store app reaching the store at all, revoke the key in WooCommerce.
 
+## Delivery
+
+At the end of the connection's page, two ticks, both off until a System Manager ticks them (from 28 Nov 2026, not released; `docs/ORDERS.md`, parts 4 and 5):
+
+- **Keep the Delivery Engine's Details**: each store order read keeps what the CETECH Delivery Engine recorded at checkout, shows it on the Store Order, says it on the draft Sales Order in a comment, and offers Make its draft Delivery Note on the Store Order. It only reads.
+- **Tell the Store When an Order Is Delivered**: once the submitted Delivery Notes of a store order's Sales Order deliver all of it, the order's status at the store is changed to completed, through the send list, and nothing else about the order. WooCommerce then emails the customer its Completed order email. It needs sending allowed, as above, and the store set to Live.
+
 ## What the test does
 
 Three requests, all reading: the store's status (`system_status`), one product (`products`, to learn how many there are) and, from 28 Nov 2026, the store's own currency setting (`settings/general/woocommerce_currency`). It keeps only the WooCommerce version, the currency the status reports, the number of products and **the store's main currency**, and nothing else of what the store sent. The two currencies can differ: a currency switcher at the store (WOOCS on the staging shop) makes the status report the currency it shows the asker, while the setting is the one the store keeps its prices in. A market is checked against the main currency (`docs/MARKETS.md`). A store that refuses the third reading leaves the main currency empty; the test still works.
