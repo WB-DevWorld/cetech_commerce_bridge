@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.12.0 — 2026-11-30
+
+On the image base `pim-0.19.0-on-043b0e7b` (cetech_pim 0.19.0, Frappe 16.60.2, ERPNext 16.60.0). From Frank's brief of 28 Nov 2026 (the store app complete for production: sending, delivery, wholesale, quantity prices, markets). Upgrading from 0.11.x: `bench migrate`; it adds Markets (`Bridge Market`), B2BKing groups on a Store Connection (`Bridge B2BKing Group`), Store Price Lines (`Bridge Store Price Line`), and fields on Store Connection, Store Order and Store Customer. No patch, no existing record changed. **Everything new is off until a person turns it on**; the one thing always on is a guard that only holds back (a price for a choice whose stock is counted on its main product at 0).
 
 - **Markets** (`docs/MARKETS.md`), off until a market is chosen on a Store Connection: a market (`Bridge Market`) holds a country, a currency, a language (en or fr), the company for orders, the warehouse for order lines, the stock warehouses, two price lists, a sales tax template and the delivery and tax accounts. A store whose connection names one takes all of these from it for orders, stock and prices, and only while the store's main currency, the market's, its company's and its price lists' currency are one; otherwise it stops for a person, saying why, and an order paid in another currency waits. Nothing is converted. The connection test also reads the store's main currency from its own settings, because a currency switcher changes the one its status reports. Upgrading: `bench migrate`; it adds Markets and a Market section at the end of Store Connection. No patch, no existing record changed.
 
