@@ -155,3 +155,62 @@ test("the send-list change's help does not send Sales staff to a page they may n
 	assert.doesNotMatch(help, /Open it to see/);
 	assert.match(help, /Only a PIM Manager or a System Manager can open it/);
 });
+
+// The staff guide's walk of 30 Nov 2026: a Sales Manager was told about Make draft Sales Orders on
+// the Store Connection, which they may not open; a Sales User and a PIM Manager about buttons they
+// do not have. The line names only the reader's own buttons, and otherwise says who does it.
+const SYSTEM_MANAGER = { sell: true, connection: true };
+const SALES_MANAGER = { sell: true, connection: false };
+const READER = { sell: false, connection: false };
+const BUTTONS = ["Make its draft Sales Order", "Make draft Sales Orders", "The payment is right", "Dealt With by Hand", "Make its draft Delivery Note"];
+
+const ORDERS = [
+	{ intake_state: "Waiting" },
+	{ intake_state: "Needs a Person" },
+	{ intake_state: "Needs a Person", payment_problem: 1 },
+	{ intake_state: "Made", sales_order: "SO-1", de_record: "Read" },
+	{ intake_state: "Made", sales_order: "SO-1", de_record: "Read", __onload: { sales_order_docstatus: 1 } },
+];
+
+test("a Sales Manager is not sent to the Store Connection", () => {
+	for (const doc of ORDERS) {
+		const view = page.describe(doc, SALES_MANAGER);
+		assert.doesNotMatch(view.text, /Store Connection|Make draft Sales Orders/, JSON.stringify(doc));
+	}
+	assert.match(page.describe({ intake_state: "Waiting" }, SALES_MANAGER).text, /press Make its draft Sales Order\.$/);
+	assert.match(page.describe({ intake_state: "Waiting" }, SYSTEM_MANAGER).text, /Make draft Sales Orders on the Store Connection/);
+	const payment = page.describe({ intake_state: "Needs a Person", payment_problem: 1 }, SALES_MANAGER).text;
+	assert.match(payment, /press The payment is right/);
+	assert.match(payment, /Then press Make its draft Sales Order\./);
+});
+
+test("someone without the buttons is told who does it, and no button is named", () => {
+	for (const doc of ORDERS) {
+		const view = page.describe(doc, READER);
+		assert.deepEqual(view.buttons, [], JSON.stringify(doc));
+		assert.doesNotMatch(view.text, /\bpress\b/i, JSON.stringify(doc));
+		for (const button of BUTTONS) {
+			assert.ok(!view.text.includes(button), `${button} in: ${view.text}`);
+		}
+	}
+	assert.match(page.describe({ intake_state: "Waiting" }, READER).text, /a Sales Manager makes its draft Sales Order/);
+	assert.match(page.describe({ intake_state: "Needs a Person" }, READER).text, /A Sales Manager puts it right/);
+	assert.match(page.describe({ intake_state: "Needs a Person", payment_problem: 1 }, READER).text, /A Sales Manager checks its payment/);
+	assert.match(page.describe(ORDERS[3], READER).text, /a Sales Manager makes its draft Delivery Note/);
+});
+
+test("the page asks who may open the Store Connection", () => {
+	const intros = [];
+	global.__ = (text) => text;
+	global.frappe = {
+		ui: { form: { on() {} } },
+		session: { user: "sales@example.com" },
+		user: { has_role: (role) => role === "Sales Manager" },
+	};
+	page.mount({ doc: { intake_state: "Waiting" }, set_intro: (text) => intros.push(text), add_custom_button() {} });
+	assert.doesNotMatch(intros[0], /Store Connection/);
+	global.frappe.user.has_role = (role) => role === "System Manager";
+	page.mount({ doc: { intake_state: "Waiting" }, set_intro: (text) => intros.push(text), add_custom_button() {} });
+	assert.match(intros[1], /Store Connection/);
+	global.frappe = { ui: { form: { on() {} } } };
+});
