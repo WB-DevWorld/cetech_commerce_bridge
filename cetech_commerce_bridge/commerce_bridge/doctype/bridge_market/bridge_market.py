@@ -1,0 +1,83 @@
+# Copyright (c) 2026, CETECH Ghana
+# License: MIT. See license.txt
+
+import frappe
+from frappe import _
+from frappe.model.document import Document
+
+from cetech_commerce_bridge.markets import CONNECTION, currency_problem
+
+OF_THE_COMPANY = (
+	("order_warehouse", "Warehouse", "Warehouse for Order Lines"),
+	("delivery_account", "Account", "Account for Delivery Charges"),
+	("tax_account", "Account", "Account for Tax"),
+	("sales_tax_template", "Sales Taxes and Charges Template", "Sales Tax Template"),
+)
+
+
+class BridgeMarket(Document):
+	"""The country and currency stores sell in, and what they use there (docs/MARKETS.md)."""
+
+	def before_insert(self):
+		self.market_name = " ".join((self.market_name or "").split())
+
+	def validate(self):
+		self._check_the_company()
+		problem = currency_problem(self)
+		if problem:
+			frappe.throw(problem, frappe.ValidationError)
+		self._check_price_lists()
+		self._check_the_stores()
+
+	def _check_the_company(self):
+		for field, doctype, label in OF_THE_COMPANY:
+			value = self.get(field)
+			if value and frappe.db.get_value(doctype, value, "company") != self.order_company:
+				frappe.throw(
+					_("The {0} {1} belongs to another company than {2}. Choose one of {2}'s.").format(
+						_(label), value, self.order_company
+					),
+					frappe.ValidationError,
+				)
+		for row in self.stock_warehouses or []:
+			if frappe.db.get_value("Warehouse", row.warehouse, "company") != self.order_company:
+				frappe.throw(
+					_(
+						"The warehouse {0} belongs to another company than {1}. Choose warehouses of {1} for the stock the stores show."
+					).format(row.warehouse, self.order_company),
+					frappe.ValidationError,
+				)
+
+	def _check_price_lists(self):
+		for field in ("store_price_list", "sale_price_list"):
+			price_list = self.get(field)
+			if price_list and not frappe.db.get_value("Price List", price_list, "selling"):
+				frappe.throw(
+					_("{0} is not a selling price list. Choose one used for selling.").format(price_list),
+					frappe.ValidationError,
+				)
+		if self.sale_price_list and self.sale_price_list == self.store_price_list:
+			frappe.throw(
+				_(
+					"The Price List for Sale Prices is the same as the one for the store's prices. Choose a second list, or leave it empty."
+				),
+				frappe.ValidationError,
+			)
+
+	def _check_the_stores(self):
+		"""A market's stores sell in its currency: a change of currency may not leave one behind."""
+		if self.is_new():
+			return
+		for store, main in frappe.get_all(
+			CONNECTION,
+			filters={"market": self.name, "store_main_currency": ("is", "set")},
+			fields=["name", "store_main_currency"],
+			as_list=True,
+		):
+			if main != self.currency:
+				frappe.throw(
+					_(
+						"The store {0} of this market sells in {1}. Choose another market for it on its Store Connection first, or keep the market's currency."
+					).format(store, main),
+					frappe.ValidationError,
+				)

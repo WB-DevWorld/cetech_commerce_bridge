@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Markets** (`docs/MARKETS.md`), off until a market is chosen on a Store Connection: a market (`Bridge Market`) holds a country, a currency, a language (en or fr), the company for orders, the warehouse for order lines, the stock warehouses, two price lists, a sales tax template and the delivery and tax accounts. A store whose connection names one takes all of these from it for orders, stock and prices, and only while the store's main currency, the market's, its company's and its price lists' currency are one; otherwise it stops for a person, saying why, and an order paid in another currency waits. Nothing is converted. The connection test also reads the store's main currency from its own settings, because a currency switcher changes the one its status reports. Upgrading: `bench migrate`; it adds Markets and a Market section at the end of Store Connection. No patch, no existing record changed.
+
 ## 0.11.1 — 2026-11-30
 
 No change to what this app does. It is built on `pim-0.19.0-on-043b0e7b` (cetech_pim 0.19.0; Frappe 16.60.2 and ERPNext 16.60.0 as before), so that the image the new site runs holds the PIM release of 28 Nov 2026. Upgrading from 0.11.0: `bench migrate`; nothing of this app changes.

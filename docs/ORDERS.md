@@ -41,6 +41,7 @@ Under Orders, **Make draft Sales Orders** sorts the orders like this:
 For each draft Sales Order:
 
 - **The company and warehouse** come from the Store Connection: Company for Orders, Warehouse for Order Lines (and Selling Price List, used only to fill the form).
+  From the markets slice (28 Nov 2026, off until a market is chosen): for a store whose connection names a **Market**, they come from the market, with its delivery and tax accounts and its tax template, and the order waits for a person when its currency is not the market's (`docs/MARKETS.md`).
 - **Each line's product** is found through the store number the PIM keeps, or an ERPNext Item whose code is the line's SKU. A pack offer counts in units (2 boxes of 50 is 100). A line with no product: the order waits for a person.
 - **Each line keeps the price the store accepted** (after its discounts). Pricing rules are off; rounding is off.
 - **Delivery and tax** go as charges to the Account for Delivery Charges and the Account for Tax chosen on the connection. Without the account, an order with that charge waits for a person. Fees: the order waits for a person.

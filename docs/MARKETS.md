@@ -1,0 +1,64 @@
+# Markets
+
+A **market** is the country and the currency stores sell in, with what those stores use in ERPNext: the company whose draft Sales Orders their orders become, the warehouses, the price lists and the tax. Several stores can belong to one market. A market is not a store and not a currency: the source documents name Ghana, Nigeria, Togo, Benin and Côte d'Ivoire.
+
+Built on 28 November 2026 for feature 5 of the Commerce Bridge brief. **Switched off until a person chooses a market on a Store Connection.** A store with no market goes on exactly as before, with the choices on its own connection.
+
+## A market
+
+**Markets** (`Bridge Market`), made by a System Manager. PIM Managers and Sales Managers may read them.
+
+| Box | What it is |
+| --- | --- |
+| Market Name | For example Ghana |
+| Country | The market's country |
+| Currency | What its stores sell in. The store's main currency, the company's accounts and the price lists have to be in it too |
+| Language | `en` (English) or `fr` (French): what the market's stores show their customers. Kept for sending products; nothing uses it yet |
+| Company for Orders | The company whose draft Sales Orders the stores' orders become. Its accounts have to be kept in the market's currency |
+| Warehouse for Order Lines | A warehouse of that company |
+| Sales Tax Template | A template of that company (see Tax below). Optional |
+| Account for Delivery Charges, Account for Tax | Accounts of that company, for a delivery charge and a tax the store charged. Optional; without one, an order with that charge waits for a person |
+| Warehouses Whose Stock the Stores Show | Warehouses of that company |
+| Price List for the Store's Prices | A selling price list in the market's currency. It also fills the Selling Price List of the draft Sales Orders |
+| Price List for Sale Prices | Optional: a second selling price list in the market's currency, as on a Store Connection (`docs/PRICES.md`) |
+
+When a market is saved, it is refused, with what to do, if: its company's accounts are kept in another currency; a price list is not for selling, or in another currency; the sale list is the same as the normal one; a warehouse, account or template is not of its company; or its currency is changed while a store of it sells in another.
+
+The stores that belong to a market are listed under Connections on its form (Stores): the Store Connections that name it.
+
+## A store in a market
+
+On the store's **Store Connection**, in the section **Market** at the end, a System Manager chooses the **Market**. From then on the store uses the market's company, warehouses, accounts, price lists and tax, and **none of the connection's own** choices for these, which are kept but not used. Leave Market empty to go back to them.
+
+**The Store's Main Currency**, beside it, is read each time the connection is tested, from the store's own settings: the currency its prices are kept in. A currency switcher at a store shows prices, and takes payment, in other currencies too. On the staging shop (WOOCS 1.5.7.1, USD main, GHS beside it) the switcher also changes the currency the store's status reports to the store app, to GHS, while the shop keeps its prices in USD. That is why the market is checked against the main currency and not the reported one. The connection's Store Currency still shows the reported one. Read on 28 and 30 November: `training.cetechbpa.com` sells in GHS only; `training.flairoc.com` is GHS main with USD beside it, so its status and its setting both say GHS, and an order paid there in USD would wait.
+
+A connection can name a market only in its store's main currency, when that is known.
+
+## The currencies must agree
+
+Nothing is converted. A store with a market is used only while these are one currency: the store's main currency, the market's currency, its company's currency, and its price lists' currency. When they are not, the store stops for a person, saying why:
+
+| What does not agree | What happens |
+| --- | --- |
+| The store's main currency is not yet known | Its orders wait for a person, and no stock figure or price is worked out: "Press Test the connection" |
+| The store's main currency is not the market's (a USD store in a GHS market) | The same, saying both currencies: choose a market in the store's currency |
+| The market's company, or one of its price lists, is in another currency (changed after the market was saved) | The same, naming the company or the list |
+| An order paid in another currency than the market's (a customer who paid in GHS through the switcher, at a USD store in a USD market) | That order waits for a person: check it at the store, make its Sales Order by hand if it is a sale for ERPNext, then press Dealt With by Hand |
+
+An order that waited can be tried again from its page (Make its draft Sales Order) once its cause is put right. The stock and price notes on the connection say what stopped them.
+
+How an order paid in the second currency arrives, read in the switcher's code on the staging shop: its `currency` is the one paid in, every amount (each line, delivery, tax, the total) is in that currency, converted by the switcher at checkout, and `meta_data` holds the switcher's `_woocs_order_rate`, `_woocs_order_base_currency` and `_woocs_order_currency_changed_mannualy`. On 28 November no order on the staging shop was in USD or carried those fields: all 14,823 are in GHS, from before the switcher.
+
+## Tax
+
+When the store charged tax itself, it goes to the market's Account for Tax as the store charged it, as before. When the store charged none and the market names a **Sales Tax Template**, the draft Sales Order names the template and takes its rows, and ERPNext works out the tax from them. The store's total is never changed: with a template whose tax is included in the price, the total stays the store's; with one that adds tax on top, the draft is kept and the order waits for a person, saying both totals. Which template a market uses, and whether its tax is included in the price, is for the owner and the ERPNext set-up to decide.
+
+## Not yet
+
+- Language does nothing yet: sending products in French needs a store plan in French.
+- A market whose currency is not its company's (a store in another country booked by one company) is refused: the store app converts nothing.
+- A store with no market is not checked for currency: an order in another currency than the store's still becomes a draft in that currency, as before.
+
+## For whoever builds on it
+
+`markets.py`: `store_values(store, fields=None, as_dict=False)` gives a store's settings in the shape of `frappe.db.get_value` on its connection, from its market when it has one; `market_problem(store)` says why a store's market cannot be used; `order_problem(order)` adds the order's own currency; `market_tax(settings, order, taxes)` gives what the market adds to a draft Sales Order's taxes. `woocommerce/orders.py`, `stock.py` and `prices.py` call them. Tests: `tests/test_markets.py`, two markets in two test companies, stand-in stores and orders.

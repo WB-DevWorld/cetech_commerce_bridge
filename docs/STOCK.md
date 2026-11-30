@@ -22,6 +22,8 @@ A product the store does not have gets no figure, and nothing is created at the 
 
 ## Turning it on
 
+For a store whose connection names a **Market** (from 28 Nov 2026, off until one is chosen), the warehouses are the market's, and no figure is worked out while the store's currencies do not agree (`docs/MARKETS.md`). Otherwise:
+
 On the store's **Store Connection**, section Stock (a System Manager):
 
 1. choose the **Warehouses Whose Stock the Store Shows**;

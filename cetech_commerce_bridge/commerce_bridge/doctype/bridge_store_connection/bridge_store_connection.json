@@ -55,7 +55,11 @@
   "orders_read_until",
   "hourly_orders_from",
   "last_orders_note",
-  "last_cleared_note"
+  "last_cleared_note",
+  "market_section",
+  "market",
+  "column_break_market",
+  "store_main_currency"
  ],
  "fields": [
   {
@@ -360,11 +364,35 @@
    "fieldtype": "Small Text",
    "label": "What Was Last Cleared",
    "read_only": 1
+  },
+  {
+   "fieldname": "market_section",
+   "fieldtype": "Section Break",
+   "label": "Market",
+   "description": "Switched off until a market is chosen. With one, this store uses the market's company, warehouses, accounts, price lists and tax in place of the choices above, and only while the store's main currency is the market's."
+  },
+  {
+   "fieldname": "market",
+   "fieldtype": "Link",
+   "label": "Market",
+   "options": "Bridge Market",
+   "description": "Leave empty to use the choices above, as before. Or choose the market this store sells in. Its currency has to be the store's main currency."
+  },
+  {
+   "fieldname": "column_break_market",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "store_main_currency",
+   "fieldtype": "Data",
+   "label": "The Store's Main Currency",
+   "read_only": 1,
+   "description": "Read when the connection is tested, from the store's own settings: the currency its prices are kept in. A currency switcher at the store can show prices, and take payment, in other currencies as well."
   }
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-25 17:00:00.000000",
+ "modified": "2026-11-28 16:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Connection",

@@ -36,7 +36,7 @@ def test_connection(name):
 	if not frappe.db.exists(CONNECTION, name):
 		frappe.throw(_("This connection does not exist. Load the page again."), frappe.DoesNotExistError)
 
-	values = {"store_version": None, "store_currency": None, "products_at_store": None}
+	values = dict.fromkeys(("store_version", "store_currency", "products_at_store", "store_main_currency"))
 	try:
 		client = ReadOnlyClient(name)
 		status = client.get("system_status").data or {}
@@ -47,6 +47,7 @@ def test_connection(name):
 			store_version=str(environment.get("version") or "")[:40] or None,
 			store_currency=str(settings.get("currency") or "")[:10] or None,
 			products_at_store=products.total,
+			store_main_currency=main_currency(client),
 		)
 		result, note = WORKS, _("The store answered and accepted the key.")
 	except StoreUnreachable as exc:
@@ -76,3 +77,18 @@ def test_connection(name):
 	doc.flags.ignore_permissions = True
 	doc.save()
 	return result
+
+
+def main_currency(client):
+	"""The store's main currency, from its own settings: the one its prices are kept in, or None.
+
+	Read apart from the store's status, because a currency switcher at the store (WOOCS on the
+	staging shop) makes the status report the currency it shows the asker, not the store's own.
+	None when the store refuses this reading (a key whose user may not read the store's settings).
+	"""
+	try:
+		answer = client.get("settings/general/woocommerce_currency")
+	except StoreRefused:
+		return None
+	data = answer.data if isinstance(answer.data, dict) else {}
+	return str(data.get("value") or "")[:10] or None
