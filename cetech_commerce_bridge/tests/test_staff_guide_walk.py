@@ -20,6 +20,8 @@ from frappe.desk.utils import is_item_allowed
 
 from cetech_commerce_bridge import permissions
 from cetech_commerce_bridge.permissions import has_app_permission
+from cetech_commerce_bridge.tests.test_orders import OrdersCase, order
+from cetech_commerce_bridge.woocommerce.orders import make_sales_order
 
 MODULE = Path(__file__).resolve().parents[1] / "commerce_bridge"
 OVERVIEW = "Store App Overview"
@@ -117,3 +119,76 @@ class TestSalesStaffHaveAWayIn(PIMTestCase):
 			if row.get("link_type") == "DocType" and row["type"] == "Link"
 		]
 		self.assertEqual(sorted(getattr(permissions, "MENU_RECORD_TYPES", ())), sorted(in_menu))
+
+
+# Items 4 and 5: the store by its name, and a Store filter that works for Sales staff
+# ----------------------------------------------------------------------------------
+
+SALES_READABLE = ("Bridge Store Order", "Bridge Store Customer", "Bridge Store Price Line", "Bridge Market")
+
+
+class TestSalesStaffSeeAndFilterTheStoreByName(OrdersCase):
+	"""Walk: filtering Store Orders by Store answered "Insufficient Permission for PIM External
+	Instance" and showed nothing; Store Price Lines showed the store's code, not its name."""
+
+	def test_no_list_column_or_filter_box_leads_where_sales_staff_may_not_read(self):
+		sales = person("walk.columns@example.com", "Sales Manager")
+		unreadable = []
+		for doctype in SALES_READABLE:
+			for field in frappe.get_meta(doctype).fields:
+				if field.fieldtype != "Link" or not (field.in_list_view or field.in_standard_filter):
+					continue
+				if not frappe.has_permission(field.options, "select", user=sales):
+					unreadable.append(f"{doctype}.{field.fieldname} ({field.options})")
+		self.assertEqual(unreadable, [])
+
+	def test_orders_customers_and_price_lines_keep_the_store_name(self):
+		from cetech_commerce_bridge.woocommerce.price_lines import replace_lines
+
+		self.read(order(4101, customer_id=77))
+		name = f"{self.store}-o-4101"
+		self.assertEqual(frappe.db.get_value("Bridge Store Order", name, "store_name"), "Orders Store")
+		make_sales_order(name)
+		self.assertEqual(
+			frappe.get_all(
+				"Bridge Store Customer", filters={"external_instance": self.store}, pluck="store_name"
+			),
+			["Orders Store"],
+		)
+		replace_lines(
+			self.store,
+			[
+				{
+					"title": "Quantity prices: ORD-DRILL",
+					"source": "WoodMart Quantity Discount",
+					"agreement": "Agrees",
+				}
+			],
+		)
+		self.assertEqual(
+			frappe.get_all(
+				"Bridge Store Price Line", filters={"external_instance": self.store}, pluck="store_name"
+			),
+			["Orders Store"],
+		)
+		for doctype in ("Bridge Store Order", "Bridge Store Customer", "Bridge Store Price Line"):
+			field = frappe.get_meta(doctype).get_field("store_name")
+			self.assertTrue(field and field.in_standard_filter, doctype)
+			self.assertEqual(field.fetch_from, "external_instance.instance_name", doctype)
+
+	def test_a_sales_user_filters_store_orders_by_the_store_name(self):
+		self.read(order(4102), order(4103))
+		with AsPerson(person("walk.filter@example.com", "Sales User")):
+			found = frappe.get_list(
+				"Bridge Store Order", filters={"store_name": ["like", "%Orders Store%"]}, pluck="name"
+			)
+		self.assertEqual(sorted(found), [f"{self.store}-o-4102", f"{self.store}-o-4103"])
+
+	def test_records_made_before_get_their_store_name(self):
+		self.read(order(4104))
+		name = f"{self.store}-o-4104"
+		frappe.db.set_value("Bridge Store Order", name, "store_name", None, update_modified=False)
+		from cetech_commerce_bridge.patches.v0_12 import fill_store_names
+
+		fill_store_names.execute()
+		self.assertEqual(frappe.db.get_value("Bridge Store Order", name, "store_name"), "Orders Store")

@@ -14,6 +14,9 @@
 			setup(frm) {
 				api.mount(frm);
 			},
+			onload(frm) {
+				api.start_currency_empty(frm);
+			},
 		});
 	}
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
@@ -55,5 +58,20 @@
 			});
 	}
 
-	return { filters, mount };
+	// A new market's Currency starts empty, so that a person chooses it. Frappe fills a box named
+	// currency with the site's own default currency (INR on a laptop site, met by the staff guide's
+	// walk of 30 Nov 2026), which is easy to keep by mistake.
+	function startsEmpty(doc, siteCurrency) {
+		return Boolean(doc && doc.__islocal && doc.currency && doc.currency === siteCurrency);
+	}
+
+	function start_currency_empty(frm) {
+		const frappe = globalThis.frappe;
+		const siteCurrency = frappe.defaults && frappe.defaults.get_user_default("currency");
+		if (startsEmpty(frm.doc, siteCurrency)) {
+			frm.set_value("currency", "");
+		}
+	}
+
+	return { filters, mount, startsEmpty, start_currency_empty };
 });
