@@ -32,6 +32,8 @@ What the checker found on screen on 30 Nov 2026 (`lane3.localhost`; faults 1 to 
 - **Take-In Run:** the tick is "Take the Pictures In Too", as in the start window, and the count stays "Pictures Taken In"; Exceptions Listed by This Run has a line saying what it counts.
 - The patch, on `lane3.localhost` (30 Nov 2026): 8,856 exceptions named; 3 held back turned No Category at the Store and 2 given their map line; 1,750 brand, 6 web path and 29 changed-at-the-store reasons in the new words, each with the fingerprint a later run computes (checked, read only), so nothing is listed twice; 4,678 batch lines (all of them) in words.
 - Not changed here: the sentence for a second run in the Take in as imported window (W24) is on the Store Connection's page, which another session is changing.
+- **The undo of Take in as new no longer deletes ERPNext Items itself** (asked by the store app's other session): ERPNext then dropped their item prices without a word. Each Item goes through the PIM's own removal (`cetech_pim.services.items.remove_item_made_by_pim`), which removes only an Item the PIM made and keeps one with a price, a stock record or variants, or one ERPNext still links to. The undo goes through, and the batch says what it removed and each Item it kept, with why ("1 product removed, with its items; 1 ERPNext Item the PIM had made removed. Kept: ERPNext Item CT-000123 is in use in ERPNext (it has a price), so it was not removed. Whoever looks after ERPNext Items decides what happens to it.").
+- Seen on screen afterwards and corrected: an undone batch named the person looking as "You" ("undone by You on ..."); it now gives the person's name. The report's Why Listed column is wide enough for its words.
 
 ## 0.11.1 — 2026-11-30
 

@@ -60,7 +60,8 @@
 		for (const field of Object.keys(names)) {
 			frm.set_df_property(field, "label", translate(names[field]));
 		}
-		const who = frm.doc.undone_by ? frappe.user.full_name(frm.doc.undone_by) : "";
+		// The person's name, also for the person looking (frappe.user.full_name says "You" then).
+		const who = frm.doc.undone_by ? frappe.user_info(frm.doc.undone_by).fullname || frm.doc.undone_by : "";
 		const when = frm.doc.undone_on ? frappe.datetime.str_to_user(frm.doc.undone_on) : "";
 		const view = describe(frm.doc, who, when);
 		frm.set_intro(view.text, view.colour);

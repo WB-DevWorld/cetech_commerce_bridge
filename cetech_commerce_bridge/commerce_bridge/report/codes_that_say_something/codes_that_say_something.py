@@ -68,7 +68,7 @@ def message():
 
 def columns():
 	return [
-		{"fieldname": "rule", "label": _("Why Listed"), "fieldtype": "Data", "width": 280},
+		{"fieldname": "rule", "label": _("Why Listed"), "fieldtype": "Data", "width": 320},
 		{"fieldname": "what", "label": _("What"), "fieldtype": "Data", "width": 120},
 		{"fieldname": "code", "label": _("Code or Store Number"), "fieldtype": "Data", "width": 200},
 		{"fieldname": "name", "label": _("Name"), "fieldtype": "Data", "width": 280},

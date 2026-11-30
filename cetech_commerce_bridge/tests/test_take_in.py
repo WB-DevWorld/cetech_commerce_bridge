@@ -215,6 +215,38 @@ class TestTakingIn(TakeInCase):
 			(self.value(2, "intake_state"), self.value(21, "intake_state")), ("Waiting", "Waiting")
 		)
 		self.assertEqual(frappe.db.get_value(BATCH, batch, "status"), "Undone")
+		self.assertEqual(
+			frappe.db.get_value(BATCH, batch, "undo_note"),
+			"1 product removed, with its items; 2 ERPNext Items the PIM had made removed.",
+		)
+
+	def test_undo_keeps_an_item_with_a_price_and_says_why(self):
+		# Deleting the Item would have had ERPNext drop its price without a word.
+		from cetech_commerce_bridge.tests import erp
+
+		erp.selling_setup()
+		self.bits_product()
+		batch = take_in_as_new([f"{self.store}-2"])
+		model = self.value(2, "matched_record")
+		priced, other = sorted(frappe.get_all("PIM SKU", filters={"product_model": model}, pluck="erp_item"))
+		frappe.get_doc(
+			{"doctype": "Item Price", "item_code": priced, "price_list": erp.PRICE_LIST, "price_list_rate": 5}
+		).insert()
+		frappe.local.message_log = []
+		self.assertEqual(undo_batch(batch), "Undone")
+		self.assertFalse(frappe.db.exists(MODEL, model))
+		self.assertFalse(frappe.db.exists("PIM SKU", {"product_model": model}))
+		self.assertFalse(frappe.db.exists("Item", other))
+		self.assertTrue(frappe.db.exists("Item", priced))
+		self.assertTrue(frappe.db.exists("Item Price", {"item_code": priced}))
+		note = frappe.db.get_value(BATCH, batch, "undo_note")
+		self.assertTrue(
+			note.startswith("1 product removed, with its items; 1 ERPNext Item the PIM had made removed."),
+			note,
+		)
+		self.assertIn(f"Kept: ERPNext Item {priced} is in use in ERPNext (it has a price)", note)
+		# The refusal is said on the batch, not as an error over a finished undo.
+		self.assertFalse([message for message in frappe.local.message_log if priced in str(message)])
 
 	def test_an_editor_may_not_take_in(self):
 		self.bits_product()
