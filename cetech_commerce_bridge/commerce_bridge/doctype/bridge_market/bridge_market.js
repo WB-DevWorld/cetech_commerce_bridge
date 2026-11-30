@@ -42,6 +42,9 @@
 		return null;
 	}
 
+	// Warehouses Whose Stock the Stores Show is a Table MultiSelect box: its own query filters the
+	// warehouses it offers. It has no grid, so a query set "on its rows" would stop the whole form
+	// from drawing (Frappe 16.52, met by the check of 30 Nov 2026).
 	function mount(frm) {
 		Object.keys(OF_THE_COMPANY)
 			.concat(PRICE_LISTS)
@@ -50,9 +53,6 @@
 					return { filters: filters(fieldname, doc) };
 				});
 			});
-		frm.set_query("warehouse", "stock_warehouses", function (doc) {
-			return { filters: filters("stock_warehouses", doc) };
-		});
 	}
 
 	return { filters, mount };

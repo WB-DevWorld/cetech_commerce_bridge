@@ -27,6 +27,39 @@ test("price lists are offered only for selling, in the market's currency", () =>
 	assert.equal(page.filters("country", {}), null);
 });
 
+// A form built as Frappe 16 builds it: `set_query(field, parent, query)` reaches the parent's grid,
+// which only a Table box has; a Table MultiSelect box has none (frappe/form/form.js, set_query).
+function frappeForm(fields) {
+	const fields_dict = {};
+	for (const field of fields) {
+		const control = { df: field };
+		if (field.fieldtype === "Table") {
+			const columns = {};
+			control.grid = { get_field: (name) => (columns[name] = columns[name] || {}) };
+		}
+		fields_dict[field.fieldname] = control;
+	}
+	return {
+		fields_dict,
+		set_query(fieldname, opt1, opt2) {
+			if (opt2) {
+				this.fields_dict[opt1].grid.get_field(fieldname).get_query = opt2;
+			} else if (this.fields_dict[fieldname]) {
+				this.fields_dict[fieldname].get_query = opt1;
+			}
+		},
+	};
+}
+
+test("the form draws: setting its filters does not stop on the Table MultiSelect box", () => {
+	const frm = frappeForm(meta.fields);
+	assert.doesNotThrow(() => page.mount(frm));
+	// The warehouses box is a Table MultiSelect: its own query filters the warehouses it offers.
+	assert.equal(meta.fields.find((field) => field.fieldname === "stock_warehouses").fieldtype, "Table MultiSelect");
+	const query = frm.fields_dict.stock_warehouses.get_query({ order_company: "CETECH Ghana" });
+	assert.deepEqual(query, { filters: { company: "CETECH Ghana", is_group: 0 } });
+});
+
 test("every box with a filter is on the form, and each is set on the form", () => {
 	const names = meta.fields.map((field) => field.fieldname);
 	const set = [];
@@ -40,7 +73,6 @@ test("every box with a filter is on the form, and each is set on the form", () =
 		"sale_price_list",
 		"sales_tax_template",
 		"stock_warehouses",
-		"stock_warehouses.warehouse",
 		"store_price_list",
 		"tax_account",
 	]);
