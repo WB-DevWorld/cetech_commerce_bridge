@@ -708,6 +708,7 @@ class TestSalePrices(FeedCase):
 				"country": "Ghana",
 				"currency": currency,
 				"order_company": erp.COMPANY,
+				"order_warehouse": erp.warehouse("Feed Market Orders"),
 				"store_price_list": erp.PRICE_LIST,
 				"sale_price_list": SALE_LIST,
 			}
