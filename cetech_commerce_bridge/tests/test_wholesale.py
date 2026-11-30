@@ -621,6 +621,38 @@ class TestWhatTheStoreHolds(WholesaleCase):
 		self.assertIn("needs a small addition to the shop", note)
 		self.assertEqual([write for write in self.shop.writes], [])
 
+	def test_a_sales_manager_reads_the_lines_from_the_menu_but_not_the_connection(self):
+		"""Check of 30 Nov 2026, 3.12: the docs gave the button to a Sales Manager, who may not open a
+		Store Connection (it holds the key). They read the lines in the menu, under Watching."""
+		self.pair()
+		self.simple("whl-s", 1917)
+		self.hold(1917, meta_data=[{"key": FIELD, "value": "12"}])
+		with (
+			patch.object(b2bking, "ReadOnlyClient", return_value=Shop()),
+			patch("cetech_commerce_bridge.woocommerce.woodmart.ReadOnlyClient", return_value=Shop()),
+			patch.object(frappe.db, "commit"),
+		):
+			price_lines.read_price_rules(self.store.name)
+		manager = make_user("wholesale.sales.manager@example.com", "Sales Manager")
+		frappe.set_user(manager.name)
+		self.addCleanup(frappe.set_user, "Administrator")
+		self.assertFalse(frappe.has_permission(CONNECTION, "read"))
+		self.assertTrue(frappe.has_permission(price_lines.LINE, "read"))
+		self.assertFalse(frappe.has_permission(price_lines.LINE, "write"))
+		self.assertTrue(frappe.get_list(price_lines.LINE, filters={"external_instance": self.store.name}))
+		frappe.set_user("Administrator")
+		# Where the docs send them: the shipped menu, Store Price Lines under Watching.
+		menu = frappe.get_app_path("cetech_commerce_bridge", "commerce_bridge", "sidebar", "commerce_bridge")
+		with open(f"{menu}/commerce_bridge.json", encoding="utf-8") as shipped:
+			items = json.load(shipped)["items"]
+		section, where = None, {}
+		for row in items:
+			if row.get("type") == "Section Break":
+				section = row.get("label")
+			elif row.get("link_to"):
+				where[row["link_to"]] = (section, row.get("label"))
+		self.assertEqual(where[price_lines.LINE], ("Watching", "Store Price Lines"))
+
 	def test_tiers_are_read_as_b2bking_writes_them(self):
 		self.assertEqual(
 			[

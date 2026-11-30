@@ -33,11 +33,13 @@ On 28 November 2026, before anything was built.
 
 On the store's **Store Connection**, section **Wholesale and Quantity Prices** (the last on the page):
 
-1. **Read the B2BKing groups** (a PIM Manager or a System Manager, under Wholesale and quantity prices). Each group of the store appears in the table B2BKing Groups with its number and name. Reading again adds new groups, brings names up to date, and marks a group the store no longer has (Still at the Store unticked); a pairing a person made is never removed.
-2. For each group (a System Manager): its **ERPNext Customer Group**, and its **Price List for This Group**, a selling price list in the store's currency and not the one for the store's normal prices. Leave either empty to leave that side alone.
+1. **Read the B2BKing groups** (a PIM Manager or a System Manager, under Wholesale and quantity prices). Each group of the store appears in the table B2BKing Groups with its number and name. Reading again adds new groups, brings names up to date, and marks a group the store no longer has (Still at the Store unticked); a pairing a person made is never removed. A group is marked gone only when the store's answer is complete and in B2BKing's own shape (`{"active": true, "group_ids": [...]}`, read in B2BKing Pro 5.6.80's code); any other answer changes nothing in the table, and the connection says it could not be read.
+2. For each group (a System Manager): its **ERPNext Customer Group**, and its **Price List for This Group**, a selling price list in the store's own currency and not the one for the store's normal prices. Leave either empty to leave that side alone.
 3. Tick **Send Group Prices to This Store** and/or **Set Customers' Groups from the Store**.
 
-The connection refuses a group number twice, a heading of the Customer Group tree, a list that is not for selling or is in another currency, and Send Group Prices with no group that has a price list.
+The connection refuses a group number twice, a heading of the Customer Group tree, a list that is not for selling, a list in another currency than the store's own, and Send Group Prices with no group that has a price list. The store's own currency is its market's when it has one; else its main currency, once Test the connection has read it; else the currency the test read from the store's status; when none is known yet, the list for the store's normal prices. A connection test, or a reading of the groups, is never refused for it.
+
+**ERPNext's own permissions.** A System Manager alone cannot pick a price list, a Customer Group, a warehouse, an account or a tax template in these boxes: ERPNext lets only some of its own roles read or pick those records, and System Manager is not one of them (the box answers "Insufficient Permission for Price List", say). The person who sets them up also needs ERPNext's **Sales User** role, which covers all five; **Accounts User** also does. Read in ERPNext's own permissions (16.51.1, on the laptop) on 30 November 2026.
 
 ## Group prices to the store
 
@@ -48,6 +50,10 @@ Every hour, and at once with **Send group prices now**, for each group that has 
 - the store is told `meta_data: [{key: "b2bking_regular_product_price_group_<group>", value: "<price>"}]` for that product, and nothing else. The answer is read back and the change says what the store shows. A product the store no longer has stops for a person.
 
 Group prices go only while sending to the store is allowed, as products and prices do: the store Live, a key made for Read and Write, and Sending to This Store Is Allowed. The connection shows when they were last worked out and what was found.
+
+**Taken back.** A group price still waiting on the send list (Waiting, Will Retry or Needs Attention) is cancelled when the next working-out finds no valid price for that product and group: the item's price was removed from the group's list or set to nought, the group lost its price list or is no longer at the store, or the store no longer has the product. The change keeps a note saying why ("Taken back: CT-000123 has no price above nought in Wholesale for B2BKing group Wholesaler (49242) any more..."), and the connection's note counts them. Unticking Send Group Prices to This Store takes back every group price still waiting, in the same way. A change that has gone, or is going, is never touched. Before 30 November 2026 such a change stayed and would have gone once sending was allowed.
+
+**A choice whose stock is counted on its main product** at 0 or none, and that still shows in stock, gets no group price: the change stops for a person (`docs/PRICES.md`, What the store is told).
 
 **Not sent**: a group's sale price, and tiered prices. Tiered prices are listed only: whether their figures are prices or percentages depends on a B2BKing setting that the store's key cannot read, so a price sent there could be taken as a percentage if someone changed that setting. If Frank wants them sent, the field is `b2bking_product_pricetiers_group_<group>`, from ERPNext Pricing Rules for the group's Customer Group that give a price; the setting would have to be checked by a person first.
 
@@ -63,7 +69,7 @@ The store's group number and what was done are kept on the **Store Customer** (B
 
 ## What the store holds, listed: Store Price Lines
 
-**Read the store's price rules** on the connection (a PIM Manager, a System Manager or a Sales Manager) replaces the store's list in **Store Price Lines** with:
+**Read the store's price rules** on the connection (a PIM Manager or a System Manager: only they may open a Store Connection, which holds the store's key) replaces the store's list in **Store Price Lines** with:
 
 - **B2BKing Rule**: each published rule, in words ("5% off, for group Wholesaler (49242), on the whole cart, when the cart holds more than 9..."). Not compared; a rule for one customer does not name them. Draft rules are not in the shop's public list and do not appear;
 - **B2BKing Group Price**: each group price a product holds at the store, beside the item's price in the group's list: Agrees, Differs, Only at the Store, Only in ERPNext, or Not Compared (no ERPNext Item, or no price list for the group);
@@ -72,6 +78,8 @@ The store's group number and what was done are kept on the **Store Customer** (B
 - WoodMart's quantity discounts, when the shop can show them (`docs/QUANTITY_PRICES.md`).
 
 The group and tiered prices come from the list of store products as last brought in (**Bring in products** or **Compare with the store now**), so bring the products in again first for a fresh comparison. A person decides what to change, in ERPNext or at the store.
+
+**Who reads the lines.** PIM Managers, System Managers and Sales Managers may read Store Price Lines; nobody may change one, and a Sales User may not open them. A Sales Manager cannot open the Store Connection, so cannot press Read the store's price rules: they ask a PIM Manager to read them again, then open the list in the store app's menu, **Store Price Lines** under Watching (or type Store Price Line in the search bar).
 
 ## Read on the shops, 28 November 2026
 

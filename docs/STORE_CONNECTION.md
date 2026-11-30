@@ -17,7 +17,7 @@ The key is kept encrypted by Frappe and is never shown again. To change it, past
 
 At the end of the connection's page, two ticks, both off until a System Manager ticks them (from 28 Nov 2026, not released; `docs/ORDERS.md`, parts 4 and 5):
 
-- **Keep the Delivery Engine's Details**: each store order read keeps what the CETECH Delivery Engine recorded at checkout, shows it on the Store Order, says it on the draft Sales Order in a comment, and offers Make its draft Delivery Note on the Store Order. It only reads.
+- **Keep the Delivery Engine's Details**: each store order read keeps what the CETECH Delivery Engine recorded at checkout, shows it on the Store Order, says it on the draft Sales Order in a comment, and offers Make its draft Delivery Note on the Store Order. It only reads. The Delivery Note is made only for a login that may make Delivery Notes in ERPNext: a Sales Manager or System Manager who also has ERPNext's **Sales User** or **Stock User** role.
 - **Tell the Store When an Order Is Delivered**: once the submitted Delivery Notes of a store order's Sales Order deliver all of it, the order's status at the store is changed to completed, through the send list, and nothing else about the order. WooCommerce then emails the customer its Completed order email. It needs sending allowed, as above, and the store set to Live.
 
 ## What the test does
@@ -28,12 +28,14 @@ Three requests, all reading: the store's status (`system_status`), one product (
 | --- | --- |
 | Not Tested | The key it holds has not been tried |
 | Works | The store answered and accepted the key |
-| Refused | The store answered no. What the Store Said gives its reason, never the key |
-| Could Not Reach | No answer: wrong address, the store is down, or the line dropped |
+| Refused | The store answered no. What the Store Said gives its reason, never the key. Also when no key has been entered yet: nothing is then asked of the store, and What the Store Said says who enters one |
+| Could Not Reach | No answer: wrong address, the store is down, or the line dropped. What the Store Said says which in words (no connection could be made, it did not answer in time, its security certificate was not accepted) |
 
 ## Who may do what
 
-A System Manager enters and changes keys. A PIM Manager may open a connection and test it. Nobody else sees connections.
+A System Manager enters and changes keys. A PIM Manager may open a connection and test it. Nobody else sees connections: a Sales Manager or Sales User cannot open one, because it holds the store's key. What waits on a connection or a market therefore says, on the Store Order or price note, who acts.
+
+**ERPNext's own permissions.** A System Manager alone cannot pick a price list, a Customer Group, a warehouse, an account or a tax template in a connection's boxes (Company for Orders, Warehouse for Order Lines, the stock warehouses, the two accounts, the price lists, and the Customer Groups and price lists of the B2BKing groups): ERPNext lets only some of its own roles read or pick those records, and System Manager is not one of them (the box answers "Insufficient Permission for Price List", say). The person who sets them up also needs ERPNext's **Sales User** role, which covers all five; **Accounts User** also does. Read in ERPNext's own permissions (16.51.1, on the laptop) on 30 November 2026.
 
 ## For whoever builds on it
 

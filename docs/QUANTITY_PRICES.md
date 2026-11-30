@@ -33,13 +33,13 @@ Even a WordPress login could not change the tiers through WordPress's API, and a
 
 ## What the store app does
 
-On a Store Connection, under **Wholesale and Quantity Prices**, **Read the store's price rules** (a PIM Manager, a System Manager or a Sales Manager):
+On a Store Connection, under **Wholesale and Quantity Prices**, **Read the store's price rules** (a PIM Manager or a System Manager: only they may open a Store Connection, which holds the store's key; a Sales Manager reads the lines it makes in the menu, Store Price Lines under Watching, `docs/WHOLESALE.md`):
 
 1. asks the shop for its quantity rules through the helper's route, `wc/v3/cetech/quantity-discounts`, with the store's own key;
-2. on a shop without the helper, reads nothing and says so on the connection: "That needs a small addition to the shop, which only the owner can approve";
+2. on a shop without the helper, reads nothing and says so on the connection: "That needs a small addition to the shop, which only the owner can approve". With no key on the connection yet, nothing is asked of the shop and the note says who enters one; a shop that cannot be reached, or refuses, is said in words, without codes;
 3. with the helper, for each product the store has (the PIM keeps its store number), works out the rule WoodMart would use, as WoodMart does, from the product's categories, tags, brands, delivery class and kind in the list of store products brought in;
 4. sets the rule's tiers beside ERPNext's **selling Pricing Rules on that item**: for everyone (no customer, group or territory), valid today, for the store's price list or for none, with a From Quantity above 1 or an Up to Quantity, giving a price, a percentage off or an amount off. A pack offer's quantities and amounts are counted in packs, as the store counts them;
-5. lists one line for each such product in **Store Price Lines**: Agrees, Differs, Only at the Store, Only in ERPNext, or Not Compared (a draft rule, or a condition the store app cannot follow: by attribute value or by a category's sub-categories). Two tiers agree when they start and end at the same quantities and give the same price of one, whether by the same figure or by another route (3% off 10.00 and a Pricing Rule price of 9.70 agree);
+5. lists one line for each such product in **Store Price Lines**, with From Quantity and Up to Quantity read from the rule (its first tier's start, its last tier's end; 0 when the last tier runs on): Agrees, Differs, Only at the Store, Only in ERPNext, or Not Compared (a draft rule, or a condition the store app cannot follow: by attribute value or by a category's sub-categories). Two tiers agree when they start and end at the same quantities and give the same price of one, whether by the same figure or by another route (3% off 10.00 and a Pricing Rule price of 9.70 agree);
 6. writes nothing anywhere: not to the shop, not to ERPNext. Each reading replaces the store's last list.
 
 Where WoodMart adds up quantities (over a product's choices, or over the rule's items), the line says so: ERPNext counts each item on its own unless its Pricing Rule is set to add them up.

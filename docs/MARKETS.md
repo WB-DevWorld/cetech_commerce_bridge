@@ -8,6 +8,8 @@ Built on 28 November 2026 for feature 5 of the Commerce Bridge brief. **Switched
 
 **Markets** (`Bridge Market`), made by a System Manager. PIM Managers and Sales Managers may read them.
 
+**ERPNext's own permissions.** A System Manager alone cannot pick a price list, a warehouse, an account or a tax template in these boxes: ERPNext lets only some of its own roles read or pick those records, and System Manager is not one of them (the box answers "Insufficient Permission for Price List", say). The person who sets them up also needs ERPNext's **Sales User** role, which covers all five; **Accounts User** also does. Read in ERPNext's own permissions (16.51.1, on the laptop) on 30 November 2026.
+
 | Box | What it is |
 | --- | --- |
 | Market Name | For example Ghana |
@@ -22,7 +24,9 @@ Built on 28 November 2026 for feature 5 of the Commerce Bridge brief. **Switched
 | Price List for the Store's Prices | A selling price list in the market's currency. It also fills the Selling Price List of the draft Sales Orders |
 | Price List for Sale Prices | Optional: a second selling price list in the market's currency, as on a Store Connection (`docs/PRICES.md`) |
 
-When a market is saved, it is refused, with what to do, if: its company's accounts are kept in another currency; a price list is not for selling, or in another currency; the sale list is the same as the normal one; a warehouse, account or template is not of its company; or its currency is changed while a store of it sells in another.
+When a market is saved, it is refused, with what to do, if: its company's accounts are kept in another currency; a price list is not for selling, or in another currency; the sale list is the same as the normal one; a warehouse, account or template is not of its company; or its currency is changed while a store of it sells in another. While a store of the market has another main currency (a connection test can find that after the store was given the market), any save of the market is refused, naming the store and saying what to do: a System Manager chooses a market in that currency for the store on its Store Connection, or empties its Market box. Messages name a store by its name, not its code.
+
+What an order or a price waits for names who acts: Sales staff can neither open a Store Connection nor change a market, so the message says a System Manager chooses the market, the company or the price list, and a System Manager or PIM Manager presses Test the connection.
 
 The stores that belong to a market are listed under Connections on its form (Stores): the Store Connections that name it.
 
