@@ -628,6 +628,28 @@ class TestWaitingSalesTakenBack(SaleCase):
 		self.assertIn("no Price List for Sale Prices is chosen any more", self.note(sale.name))
 		self.assertEqual(counts["sales_taken_back"], 1)
 
+	def test_a_sale_list_that_changed_currency_takes_the_waiting_sales_back(self):
+		from cetech_commerce_bridge.tests.test_markets import second_currency
+
+		_model, item = self.simple("tks-y", 1964)
+		self.price(item, 20)
+		self.price(item, 15, price_list=SALE_LIST)
+		queue_prices(self.store.name, commit=False)
+		# The connection refuses this when it is saved; a price list's currency can change later.
+		frappe.db.set_value("Currency", second_currency(), "enabled", 1)
+		frappe.db.set_value("Price List", SALE_LIST, "currency", second_currency())
+		counts = queue_prices(self.store.name, commit=False)
+		self.assertEqual(self.price_changes()[0].status, WAITING)
+		sale = self.sale_changes()[0]
+		self.assertEqual(sale.status, CANCELLED)
+		self.assertEqual(
+			self.note(sale.name),
+			f"Taken back: the Price List for Sale Prices, {SALE_LIST}, is no longer in {erp.currency()}, the "
+			"currency of the store's prices, so this sale price is not sent. A System Manager chooses a sale "
+			f"list in {erp.currency()} on the Store Connection, or empties it.",
+		)
+		self.assertEqual(counts["sales_taken_back"], 1)
+
 	def test_a_sale_that_went_is_still_ended_when_the_list_no_longer_holds_it(self):
 		_model, item = self.simple("tks-s", 1957)
 		self.shop.add(id=1957, name="Sale S", sku="TKS-S", regular_price="20.00", sale_price="")
@@ -701,12 +723,12 @@ class TestWaitingSalesTakenBack(SaleCase):
 			(
 				{"store_currency": "XOF"},
 				None,
-				f"Taken back: the price list {erp.PRICE_LIST} is in {erp.currency()}, but the store sells in XOF, so this change is not sent.",
+				f"Taken back: the price list {erp.PRICE_LIST} is in {erp.currency()}, but the store sells in XOF, so this change is not sent. Once a System Manager chooses a price list in XOF on the Store Connection, the prices are worked out again.",
 			),
 			(
 				{"store_price_list": None},
 				None,
-				"Taken back: no price list is chosen for the store's prices any more, so this change is not sent.",
+				"Taken back: no price list is chosen for the store's prices any more, so this change is not sent. Once a System Manager chooses one on the Store Connection, the prices are worked out again.",
 			),
 			({}, market, f"Taken back, as nothing is worked out for this store now. {market}"),
 		)

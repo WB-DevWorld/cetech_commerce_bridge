@@ -106,7 +106,7 @@ def queue_prices(store, commit=True):
 			store,
 			counts,
 			_(
-				"Taken back: no price list is chosen for the store's prices any more, so this change is not sent."
+				"Taken back: no price list is chosen for the store's prices any more, so this change is not sent. Once a System Manager chooses one on the Store Connection, the prices are worked out again."
 			),
 		)
 		_note(
@@ -121,7 +121,7 @@ def queue_prices(store, commit=True):
 			store,
 			counts,
 			_(
-				"Taken back: the price list {0} is in {1}, but the store sells in {2}, so this change is not sent."
+				"Taken back: the price list {0} is in {1}, but the store sells in {2}, so this change is not sent. Once a System Manager chooses a price list in {2} on the Store Connection, the prices are worked out again."
 			).format(price_list, currency, store_currency),
 		)
 		_note(
@@ -141,8 +141,8 @@ def queue_prices(store, commit=True):
 	elif frappe.db.get_value("Price List", sale_list, "currency") != currency:
 		# The connection refuses this when it is saved; a price list's currency can change later.
 		no_sale_note = _(
-			"Taken back: the Price List for Sale Prices {0} is not in {1}, the currency of {2}, any more, so this sale price is not sent."
-		).format(sale_list, currency, price_list)
+			"Taken back: the Price List for Sale Prices, {0}, is no longer in {1}, the currency of the store's prices, so this sale price is not sent. A System Manager chooses a sale list in {1} on the Store Connection, or empties it."
+		).format(sale_list, currency)
 		sale_list = None
 	valid_prices, price_reasons, seen_sales, sale_reasons = set(), {}, set(), {}
 	waiting_sales = set(
