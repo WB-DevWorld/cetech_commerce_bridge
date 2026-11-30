@@ -195,7 +195,7 @@ def queue_prices(store, commit=True):
 	_note(
 		store,
 		_(
-			"{0} products the store has; {1} prices put on the send list; {2} unchanged; {3} with no ERPNext Item; {4} with no price in {5}."
+			"Products the store has: {0}. Prices put on the send list: {1}. Unchanged: {2}. With no ERPNext Item: {3}. With no price in {5}: {4}."
 		).format(
 			counts["products"],
 			counts["listed"],
@@ -207,7 +207,7 @@ def queue_prices(store, commit=True):
 		+ (
 			" "
 			+ _(
-				"Sale prices from {0}: {1} put on the send list, {2} ended, {3} left out because they are not lower than the normal price."
+				"Sale prices from {0}: put on the send list: {1}; ended: {2}; left out, as not lower than the normal price: {3}."
 			).format(sale_list, counts["sales_listed"], counts["sales_ended"], counts["sales_not_lower"])
 			if sale_list
 			else ""

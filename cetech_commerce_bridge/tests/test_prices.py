@@ -138,7 +138,7 @@ class TestPricesOnTheList(PriceCase):
 		queue_prices(self.store.name, commit=False)
 		self.assertEqual([row.status for row in self.price_changes()], [REPLACED, WAITING])
 		self.assertIn(
-			"1 prices put on the send list",
+			"Prices put on the send list: 1.",
 			frappe.db.get_value(CONNECTION, self.connection, "last_prices_note"),
 		)
 
