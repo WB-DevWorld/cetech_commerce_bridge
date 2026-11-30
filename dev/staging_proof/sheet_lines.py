@@ -996,8 +996,12 @@ class SheetRun:
 		)
 		writes = self.store_writes(line)
 		line.check(
-			"One change was tried at that number and the shop answered 404",
-			[(w["path"], w.get("status")) for w in writes] == [(f"products/{GONE_NUMBER}", 404)],
+			"One change was tried at that number and the shop refused it (400 invalid ID, as WooCommerce 11.3.1 answers)",
+			[(w["path"], w.get("status")) for w in writes]
+			in (
+				[(f"products/{GONE_NUMBER}", 400)],
+				[(f"products/{GONE_NUMBER}", 404)],
+			),
 			[(w["path"], w.get("status")) for w in writes],
 		)
 		frappe.db.set_value(MAPPING, mapping, "external_id", str(self.state["p1_number"]))

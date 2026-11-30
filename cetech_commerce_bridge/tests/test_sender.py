@@ -139,7 +139,10 @@ class StandInStore:
 		if method == "PUT" and one:
 			number = int(one.group(1))
 			if number not in self.products:
-				return Answer(404, {"code": "woocommerce_rest_product_invalid_id"})
+				# As WooCommerce 11.3.1 answers a change to a number it does not have (staging, 30 Nov 2026).
+				return Answer(
+					getattr(self, "gone_status", 400), {"code": "woocommerce_rest_product_invalid_id"}
+				)
 			self.products[number].update(json)
 			return Answer(200, self.products[number])
 		return Answer(404, {"code": "rest_no_route"})
@@ -426,10 +429,20 @@ class TestChanging(SenderCase):
 		self.assertIn("Changed at the store", self.attempt(name).error_message)
 
 	def test_a_product_gone_from_the_store_stops_for_a_person(self):
+		# WooCommerce 11.3.1 answers 400 woocommerce_rest_product_invalid_id to a change at a number
+		# it does not have (staging, 30 Nov 2026).
+		self.gone_from_the_store(400)
+
+	def test_a_404_for_a_product_gone_from_the_store_is_read_the_same_way(self):
+		self.gone_from_the_store(404)
+
+	def gone_from_the_store(self, status):
+		self.shop.gone_status = status
 		del self.shop.products[self.number]
 		name = self.product_change(self.model_doc.name)
 		self.assertEqual(process_change(name, commit=False), "refused")
 		self.assertEqual(frappe.db.get_value(CHANGE, name, "last_error_code"), "not_at_store")
+		self.assertIn("any more", frappe.db.get_value(CHANGE, name, "last_error"))
 
 
 class TestWhenTheLineOrTheStoreFails(SenderCase):

@@ -257,13 +257,14 @@ class StandInShop:
 		if method == "PUT" and one:
 			row = self.products.get(int(one.group(1)))
 			if not row or row["type"] == "variation":
-				return refused(404, "woocommerce_rest_product_invalid_id")
+				# WooCommerce 11.3.1 answers a change at a number it lacks with 400, not 404.
+				return refused(400, "woocommerce_rest_product_invalid_id")
 			return self._save(row, body, parent=None)
 		choice = re.fullmatch(r"products/(\d+)/variations/(\d+)", path)
 		if method == "PUT" and choice:
 			row = self.products.get(int(choice.group(2)))
 			if not row or row.get("parent_id") != int(choice.group(1)):
-				return refused(404, "woocommerce_rest_product_variation_invalid_id")
+				return refused(400, "woocommerce_rest_product_variation_invalid_id")
 			return self._save(row, body, parent=self.products.get(int(choice.group(1))))
 		return refused(404, "rest_no_route")
 

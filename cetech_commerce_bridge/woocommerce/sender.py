@@ -164,7 +164,7 @@ def _stock(writer, payload):
 	except AnswerLost as exc:
 		return _lost(exc)
 	except StoreRefused as exc:
-		if exc.status == 404:
+		if _not_at_store(exc):
 			return SendResult(
 				OUTCOME_REFUSED,
 				error_code="not_at_store",
@@ -201,7 +201,7 @@ def _price(writer, payload):
 	except AnswerLost as exc:
 		return _lost(exc)
 	except StoreRefused as exc:
-		if exc.status == 404:
+		if _not_at_store(exc):
 			return SendResult(
 				OUTCOME_REFUSED,
 				error_code="not_at_store",
@@ -244,7 +244,7 @@ def _sale(writer, payload):
 	except AnswerLost as exc:
 		return _lost(exc)
 	except StoreRefused as exc:
-		if exc.status == 404:
+		if _not_at_store(exc):
 			return SendResult(
 				OUTCOME_REFUSED,
 				error_code="not_at_store",
@@ -394,7 +394,7 @@ def _change(writer, base, number, document):
 	except AnswerLost as exc:
 		return _lost(exc)
 	except StoreRefused as exc:
-		if exc.status == 404:
+		if _not_at_store(exc):
 			return SendResult(
 				OUTCOME_REFUSED,
 				error_code="not_at_store",
@@ -524,6 +524,20 @@ def _read_back(done, number, back, document):
 	if differ:
 		return f"{where}. Read back, it differs: " + "; ".join(differ) + "."
 	return f"{where}. Read back: as sent."
+
+
+def _not_at_store(exc):
+	"""The store has no record at the number the PIM holds.
+
+	WooCommerce 11.3.1 answers a change to a number it does not have with 400 and
+	``woocommerce_rest_product_invalid_id`` (or ``..._variation_invalid_id``, or ``..._term_invalid``
+	for a category), not with 404: met on staging, 30 Nov 2026. A read of such a number answers 404.
+	"""
+	if exc.status == 404:
+		return True
+	return exc.status == 400 and any(
+		code in str(exc) for code in ("_product_invalid_id", "_variation_invalid_id", "rest_term_invalid")
+	)
 
 
 def _refused(exc, sent):
