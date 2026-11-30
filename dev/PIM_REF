@@ -1,4 +1,4 @@
-feat/lane5-google-categories-french
+main
 # The first line is the branch or tag of cetech_pim that CI tests this app against.
 # Normally main. For a change that needs an unreleased change in cetech_pim, name that work
 # branch here on this app's work branch, and set it back to main before the release.
