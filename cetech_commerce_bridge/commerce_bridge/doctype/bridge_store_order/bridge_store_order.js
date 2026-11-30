@@ -188,11 +188,10 @@
 		});
 	}
 
-	function translate(text) {
-		if (typeof globalThis.__ === "function") {
-			return globalThis.__(text);
-		}
-		return text;
+	// Frappe's words for `text`, with {0}, {1} ... filled from `args` in order.
+	function translate(text, args) {
+		const words = typeof globalThis.__ === "function" ? globalThis.__(text) : text;
+		return String(words).replace(/\{(\d+)\}/g, (whole, index) => (args && index in args ? String(args[index]) : whole));
 	}
 
 	return {
