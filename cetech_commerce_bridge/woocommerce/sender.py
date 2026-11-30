@@ -414,6 +414,10 @@ def _with_picture_links(document):
 	``keep_number_of``, so that the number the store gives it is kept as well and it is not
 	fetched again at the next sending.
 
+	A field with no value is left out: WooCommerce 11.3.1 refuses the whole product when a
+	picture's name is null ("Invalid parameter(s): images"; met on staging, 30 Nov 2026), and a
+	picture held as a web address has no file name.
+
 	Returns the document to send, and which PIM picture is at which place in its picture list.
 	"""
 	images = document.get("images")
@@ -429,7 +433,7 @@ def _with_picture_links(document):
 			pictures.append((index, asset))
 		elif by_address and image.get("src") and not image.get("id"):
 			pictures.append((index, by_address))
-		sent.append(image)
+		sent.append({key: value for key, value in image.items() if value is not None})
 	return {**document, "images": sent}, pictures
 
 

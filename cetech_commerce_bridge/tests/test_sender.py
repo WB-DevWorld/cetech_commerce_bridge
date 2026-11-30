@@ -354,7 +354,8 @@ class TestPictures(SenderCase):
 		name = self.product_change(self.model().name, document=document)
 		self.assertEqual(process_change(name, commit=False), "sent")
 		_method, _path, body = self.shop.writes[0]
-		self.assertEqual(body["images"], [{"src": address, "name": None, "position": 0}])
+		# No name: the PIM holds no file name for it, and WooCommerce refuses a null one.
+		self.assertEqual(body["images"], [{"src": address, "position": 0}])
 		number = self.shop.products[int(frappe.db.get_value(CHANGE, name, "external_reference"))]["images"][
 			0
 		]["id"]

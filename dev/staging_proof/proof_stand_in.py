@@ -273,6 +273,11 @@ class StandInShop:
 			return refused(400, "product_invalid_sku")
 		images = None
 		if "images" in body:
+			# As WooCommerce 11.3.1 does (met on staging, 30 Nov 2026): a picture's fields are checked
+			# against the REST schema, and a null name or address refuses the whole product.
+			for image in body.get("images") or []:
+				if any(image.get(key, "") is None for key in ("name", "src", "alt")):
+					return refused(400, "rest_invalid_param")
 			images = []
 			for image in body.pop("images") or []:
 				if image.get("id"):
