@@ -16,7 +16,10 @@ How each attribute is chosen (Google's names; docs/GOOGLE_FEED.md says the same 
   product's other items, its label after a comma ("4 l / Cream"); for a pack, the offer's name.
 - ``description``: the long description as plain text, else the short one.
 - ``brand``: the product's brand. None when the product has none: Google says not to invent one.
-- ``gtin``: an ERPNext barcode of the item that is a valid GTIN (found by the feed).
+- ``sale_price``, ``sale_price_effective_date``: the sale the shop is sent from its Store
+  Connection's sale price list, when it is lower than the normal price (found by the feed).
+- ``gtin``: an ERPNext barcode of the item that is a valid GTIN (found by the feed). A pack the
+  shop made up carries its single item's GTIN, as Google's gtin page asks.
 - ``mpn``: the product's manufacturer model, for a product without items that differ.
 - ``identifier_exists``: ``no`` when there is no GTIN and not both a brand and an MPN.
 - ``google_product_category``: the Google category's number, from a 1.4 sealed copy.
@@ -43,6 +46,8 @@ ATTRIBUTE_ORDER = (
 	"additional_image_link",
 	"availability",
 	"price",
+	"sale_price",
+	"sale_price_effective_date",
 	"brand",
 	"gtin",
 	"mpn",
@@ -81,6 +86,8 @@ class FeedEntry:
 	attributes: dict = field(default_factory=dict)
 	left_out: list = field(default_factory=list)
 	findings: list = field(default_factory=list)
+	# Things worth knowing found while the entry was made, shown with the check's warnings.
+	notes: list = field(default_factory=list)
 
 	@property
 	def item_id(self):
@@ -92,7 +99,9 @@ def build_entry(listing, payload, facts, translate=None):
 
 	facts: ``price`` ("12.50" or None), ``currency``, ``price_list``, ``in_stock`` (bool),
 	``link`` (or None with ``link_missing``, a sentence), ``main_picture`` (or None with
-	``picture_missing``), ``more_pictures`` (list), ``gtin`` (or None), ``item`` (ERPNext Item).
+	``picture_missing``), ``more_pictures`` (list), ``gtin`` (or None), ``item`` (ERPNext Item),
+	``sale_price`` ("9.50" or None) with ``sale_dates`` (Google's "start/end", or empty when the
+	sale runs from now with no end), and ``notes`` (sentences worth knowing).
 	"""
 	_ = translate or (lambda text: text)
 	product = payload.get("product") or {}
@@ -171,6 +180,10 @@ def build_entry(listing, payload, facts, translate=None):
 					"Its item {0} has no price in the price list {1} for today. Give it a price there, then make the file again."
 				).format(facts.get("item"), facts.get("price_list"))
 			)
+		elif facts.get("sale_price"):
+			attributes["sale_price"] = f"{facts['sale_price']} {facts.get('currency')}"
+			attributes["sale_price_effective_date"] = facts.get("sale_dates") or ""
+	entry.notes.extend(facts.get("notes") or [])
 
 	brand = clean_text(product.get("brand"))
 	attributes["brand"] = brand

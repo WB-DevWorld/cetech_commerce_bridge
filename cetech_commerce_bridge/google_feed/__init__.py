@@ -25,6 +25,8 @@ Google's rules, as read on 28 November 2026 (pages carry no date of their own, "
 - RSS 2.0 specification, support.google.com/merchants/answer/14987622
 - Tab-delimited product data source, support.google.com/merchants/answer/160569
 - Attributes with repeated fields, support.google.com/merchants/answer/15001087
+- On 30 November 2026: sale_price (6324471), sale_price_effective_date (6324460), and gtin again
+  (6324461) for packs.
 - The pages of id (6324405), title (6324415), description (6324468), link (6324416),
   image_link (6324350), additional_image_link (6324370), price (6324371), brand (6324351),
   gtin (6324461), identifier_exists (6324478) and item_group_id (6324507).

@@ -10,17 +10,24 @@ in the PIM is changed, and nothing leaves the site.
 
 Price and stock are worked out exactly as for a WooCommerce shop (`woocommerce/prices.py`,
 `store_price`; `woocommerce/stock.py`, `may_be_sold`), so that the file and the shop's page say
-the same, which Google asks for.
+the same, which Google asks for. The sale price too: when the sales surface's store has a Store
+Connection with Send Prices to This Store ticked and a Price List for Sale Prices, the sale the
+store app sends the shop (`store_sale`, lower than the normal price only) is the sale in the file,
+with its dates. When the shop takes its normal prices from another list than the feed, the file
+says so.
 """
 
 import json
+from datetime import datetime, time
 from urllib.parse import quote, unquote
+from zoneinfo import ZoneInfo
 
 import frappe
+from cetech_pim.publication import CONTRACT_VERSION
 from cetech_pim.publication.snapshots import latest_snapshot, snapshot_is_current
 from cetech_pim.services.review import evaluate_publication_eligibility
 from frappe import _
-from frappe.utils import flt, get_url, now_datetime
+from frappe.utils import flt, get_system_timezone, get_url, getdate, now_datetime, nowdate
 
 from cetech_commerce_bridge.google_feed import (
 	FEED,
@@ -34,9 +41,10 @@ from cetech_commerce_bridge.google_feed.entries import FeedEntry, build_entry
 from cetech_commerce_bridge.google_feed.files import make_tsv, make_xml
 from cetech_commerce_bridge.google_feed.gtin import digits_of, gtin_problem
 from cetech_commerce_bridge.sending import MANAGER_ROLES
-from cetech_commerce_bridge.woocommerce.prices import store_price
+from cetech_commerce_bridge.woocommerce.prices import store_price, store_sale
 from cetech_commerce_bridge.woocommerce.stock import may_be_sold
 
+CONNECTION = "Bridge Store Connection"
 LISTING = "PIM Listing"
 SNAPSHOT = "PIM Publication Snapshot"
 MAPPING = "PIM External Entity Mapping"
@@ -81,14 +89,20 @@ def make_file(feed, commit=False):
 			frappe.ValidationError,
 		)
 	listings, not_approved = listings_to_consider(doc.sales_surface, doc.language)
+	instance = frappe.db.get_value("PIM Sales Surface", doc.sales_surface, "external_instance")
+	shop_list, sale_list = shop_price_lists(instance)
 	context = {
-		"instance": frappe.db.get_value("PIM Sales Surface", doc.sales_surface, "external_instance"),
+		"instance": instance,
 		"warehouses": warehouses,
+		# A sale in another currency than the file's is not the shop's sale for this file.
+		"sale_list": sale_list
+		if sale_list and frappe.db.get_value("Price List", sale_list, "currency") == doc.currency
+		else None,
 	}
 	entries = [read_listing(doc, listing, context) for listing in listings]
 	give_item_groups(entries)
 	included = [entry for entry in entries if not entry.left_out]
-	file_findings = run_check(included, doc.currency)
+	file_findings = run_check(included, doc.currency, file_notes(doc, shop_list))
 	stamp = now_datetime()
 	title = doc.feed_name
 	description = _("Products of the sales surface {0}, in {1}, made by CETECH's store app.").format(
@@ -126,14 +140,50 @@ def make_file(feed, commit=False):
 	}
 
 
-def run_check(entries, currency):
-	"""The check against Google's rules, on every file made. Fills each entry's findings."""
-	from cetech_commerce_bridge.google_feed.rules import check_feed
+def run_check(entries, currency, notes=()):
+	"""The check against Google's rules, on every file made. Fills each entry's findings.
+
+	What was noted while an entry was made, and ``notes`` about the whole file, are added as
+	warnings: worth knowing, not a reason for Google to refuse the item.
+	"""
+	from cetech_commerce_bridge.google_feed.rules import WARNING, Finding, check_feed
 
 	per_item, file_findings = check_feed([entry.attributes for entry in entries], currency)
 	for entry, findings in zip(entries, per_item, strict=True):
-		entry.findings = findings
-	return file_findings
+		entry.findings = findings + [Finding(WARNING, "", note) for note in entry.notes]
+	return file_findings + [Finding(WARNING, "", note) for note in notes]
+
+
+def shop_price_lists(instance):
+	"""The price lists the store app sends the shop its prices from: (normal, sale), or (None, None).
+
+	As `woocommerce/prices.py` does: only for a store whose connection has Send Prices to This
+	Store ticked, and a sale list only in the normal list's currency.
+	"""
+	if not instance or not frappe.db.exists(CONNECTION, instance):
+		return None, None
+	row = frappe.db.get_value(
+		CONNECTION, instance, ["send_prices", "store_price_list", "sale_price_list"], as_dict=True
+	)
+	if not row or not int(row.send_prices or 0) or not row.store_price_list:
+		return None, None
+	sale = row.sale_price_list
+	if sale and frappe.db.get_value("Price List", sale, "currency") != frappe.db.get_value(
+		"Price List", row.store_price_list, "currency"
+	):
+		sale = None
+	return row.store_price_list, sale or None
+
+
+def file_notes(doc, shop_list):
+	"""Warnings about the whole file: the shop taking its prices from another list than the feed."""
+	if shop_list and shop_list != doc.price_list:
+		return [
+			_(
+				"The shop is sent its prices from the price list {0} (on its Store Connection), but this feed takes them from {1}. Google refuses an item whose price differs from its page: choose {0} on this feed."
+			).format(shop_list, doc.price_list)
+		]
+	return []
 
 
 def has_problem(findings):
@@ -180,7 +230,7 @@ def read_listing(doc, listing, context):
 		frappe.clear_last_message()
 		entry.left_out.append(
 			_(
-				"Your login may not read everything this listing is made from. Ask a System Manager to make the file."
+				"Your login may not read everything this listing is made from, so it was left out. Ask whoever looks after the site which catalogue roles your login needs."
 			)
 		)
 		return entry
@@ -195,6 +245,14 @@ def read_listing(doc, listing, context):
 		entry.left_out.append(
 			_(
 				"Its sealed copy has not been prepared. In the Listing list, tick it and choose Actions > Prepare catalogue snapshots, then make the file again."
+			)
+		)
+		return entry
+	if not current and (snapshot.contract_version or "") != CONTRACT_VERSION:
+		# After the PIM changes what a sealed copy holds, every older copy is out of date at once.
+		entry.left_out.append(
+			_(
+				"Its sealed copy was made by an older version of the PIM. Prepare it again (Listing list, Actions > Prepare catalogue snapshots), then make the file again."
 			)
 		)
 		return entry
@@ -220,6 +278,8 @@ def facts_of(doc, row, payload, context):
 		facts["price"] = store_price(item, doc.price_list, pack)
 		facts["in_stock"] = may_be_sold(item, context["warehouses"], pack) >= 1
 		facts["gtin"] = gtin_of(item, identity, offer)
+		if facts["price"] and context.get("sale_list"):
+			facts.update(sale_of(item, context["sale_list"], pack, facts["price"]))
 	facts.update(link_of(doc, row, payload, context))
 	facts.update(pictures_of(payload))
 	return facts
@@ -301,28 +361,74 @@ def public_address(media):
 
 
 def gtin_of(item, identity, offer):
-	"""A barcode of the ERPNext Item that is a GTIN Google takes, for this offer's unit. Else None.
+	"""A barcode of the ERPNext Item that is a GTIN Google takes, for this offer. Else None.
 
-	One unit of the item: a barcode with no unit or the item's own. A pack: a barcode of the
-	pack's ERPNext unit only, since the item's own barcode is not the pack's.
+	One unit of the item: a barcode with no unit or the item's own. A pack: first a barcode of the
+	pack's own ERPNext unit (a pack the maker made has a GTIN of its own); else the single item's,
+	since Google's gtin page says a pack the shop made up carries its single product's GTIN, MPN
+	and brand (the file says it is a pack with ``multipack``).
 	"""
 	single = identity.get("single_unit")
 	single = True if single is None else bool(single)
-	stock_uom = frappe.db.get_value("Item", item, "stock_uom")
-	wanted = {None, "", stock_uom} if single else {offer.get("erp_uom")} - {None, ""}
-	if not wanted:
-		return None
-	for barcode in frappe.get_all(
+	stock_uom = frappe.db.get_value("Item", item, "stock_uom") or ""
+	barcodes = frappe.get_all(
 		"Item Barcode",
 		filters={"parent": item, "parenttype": "Item"},
 		fields=["barcode", "barcode_type", "uom"],
 		order_by="idx asc",
-	):
-		if (barcode.barcode_type or "") in NOT_GTIN or (barcode.uom or "") not in {w or "" for w in wanted}:
-			continue
-		if gtin_problem(barcode.barcode) is None:
-			return digits_of(barcode.barcode)
-	return None
+	)
+
+	def first(units):
+		for barcode in barcodes:
+			if (barcode.barcode_type or "") in NOT_GTIN or (barcode.uom or "") not in units:
+				continue
+			if gtin_problem(barcode.barcode) is None:
+				return digits_of(barcode.barcode)
+		return None
+
+	own = {"", stock_uom}
+	if single:
+		return first(own)
+	pack_unit = offer.get("erp_uom") or ""
+	return (first({pack_unit}) if pack_unit and pack_unit != stock_uom else None) or first(own)
+
+
+def sale_of(item, sale_list, pack, price):
+	"""The sale the store app sends the shop for this item, as Google writes it.
+
+	Returns ``sale_price`` and ``sale_dates`` (Google's "start/end": from the start day at 00:00
+	to the end day at 23:59, in the site's time zone), or nothing. As the store app does, only a
+	sale lower than the normal price counts, and the one running today, else the next to start.
+	A sale that runs today with no end date has no dates: Google then applies it at once. A sale
+	that starts later with no end date cannot be given to Google (it needs an end), so the file
+	keeps the normal price and says so.
+	"""
+	sale = store_sale(item, sale_list, pack)
+	if not sale or flt(sale["sale_price"]) >= flt(price):
+		return {}
+	start = (sale.get("date_on_sale_from") or "")[:10]
+	end = (sale.get("date_on_sale_to") or "")[:10]
+	today = getdate(nowdate()).isoformat()
+	if not end:
+		if start and start > today:
+			return {
+				"notes": [
+					_(
+						"A sale price of {0} starts on {1} with no end date. Google needs an end date for a sale that starts later, so this file gives the normal price. Make the file again once the sale has started, or give the sale a Valid Upto date in the price list {2}."
+					).format(sale["sale_price"], start, sale_list)
+				]
+			}
+		return {"sale_price": sale["sale_price"], "sale_dates": ""}
+	return {
+		"sale_price": sale["sale_price"],
+		"sale_dates": f"{google_time(start or today, 0, 0)}/{google_time(end, 23, 59)}",
+	}
+
+
+def google_time(day, hour, minute):
+	"""A day and time as Google's dates are written: 2026-12-01T00:00+0000, in the site's time zone."""
+	moment = datetime.combine(getdate(day), time(hour, minute), tzinfo=ZoneInfo(get_system_timezone()))
+	return moment.strftime("%Y-%m-%dT%H:%M%z")
 
 
 def give_item_groups(entries):

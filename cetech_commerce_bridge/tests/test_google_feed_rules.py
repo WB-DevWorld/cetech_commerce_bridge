@@ -269,3 +269,47 @@ class TestTheFileAsAWhole(UnitTestCase):
 			[[f.attribute for f in found] for found in same], [["item_group_id"], ["item_group_id"], []]
 		)
 		self.assertIn("CT-2", same[0][0].text)
+
+
+class TestSalePrice(UnitTestCase):
+	DATES = "2026-12-01T00:00+0000/2026-12-31T23:59+0000"
+
+	def test_a_sale_lower_than_the_price_with_or_without_its_dates_passes(self):
+		self.assertEqual(problems(good(sale_price="99.00 GHS", sale_price_effective_date=self.DATES)), [])
+		self.assertEqual(problems(good(sale_price="99 GHS")), [])
+		self.assertEqual(
+			problems(
+				good(sale_price="99.00 GHS", sale_price_effective_date="2026-12-01T00:00Z/2026-12-31T23:59Z")
+			),
+			[],
+		)
+
+	def test_a_sale_not_lower_or_badly_written_or_in_another_currency(self):
+		for wrong in ("120.50 GHS", "130.00 GHS", "99,00 GHS", "99.00 USD", "0.00 GHS"):
+			found = problems(good(sale_price=wrong))
+			self.assertEqual([f.attribute for f in found], ["sale_price"], wrong)
+		self.assertIn("not lower than the price", problems(good(sale_price="130.00 GHS"))[0].text)
+
+	def test_a_sale_needs_the_normal_price_beside_it(self):
+		found = problems(good(price="", sale_price="99.00 GHS"))
+		self.assertEqual(sorted(f.attribute for f in found), ["price", "sale_price"])
+
+	def test_the_dates_of_a_sale_are_googles_start_slash_end_the_start_first(self):
+		for wrong in (
+			"2026-12-01/2026-12-31",
+			"2026-12-01T00:00+0000",
+			"2026-12-01T00:00/2026-12-31T23:59",
+			"2026-12-01T00:00+0000/2026-12-31T23:59+0000/2027-01-01T00:00+0000",
+			"2026-13-01T00:00+0000/2026-12-31T23:59+0000",
+		):
+			found = problems(good(sale_price="99.00 GHS", sale_price_effective_date=wrong))
+			self.assertEqual([f.attribute for f in found], ["sale_price_effective_date"], wrong)
+		backwards = problems(
+			good(
+				sale_price="99.00 GHS",
+				sale_price_effective_date="2026-12-31T23:59+0000/2026-12-01T00:00+0000",
+			)
+		)
+		self.assertIn("ends before it starts", backwards[0].text)
+		found = problems(good(sale_price_effective_date=self.DATES))
+		self.assertEqual([f.attribute for f in found], ["sale_price_effective_date"])

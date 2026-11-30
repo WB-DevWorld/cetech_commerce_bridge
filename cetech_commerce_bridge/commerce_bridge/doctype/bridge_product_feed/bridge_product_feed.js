@@ -28,7 +28,7 @@
 		"Passes Google's Rules":
 			"The last file passes Google's format rules as this site checks them. Download it under Download. Google itself has not been asked, and nothing was sent.",
 		"Has Problems":
-			"The last file has problems for which Google would refuse items. The lines below say what to change. The file was saved all the same and can be downloaded under Download.",
+			"The last file has problems: Google would refuse items in it as they are, or it holds no product. The lines below say what to change, or why a listing was left out. The file was saved all the same and can be downloaded under Download.",
 	};
 
 	const COLOUR = { "Not Made Yet": "blue", "Passes Google's Rules": "green", "Has Problems": "orange" };

@@ -17,7 +17,10 @@ in `google_feed/__init__.py`, read on 28 November 2026:
 - formats: a link starts with http or https, is ASCII only, no spaces (RFC 3986); a picture is
   JPEG, WebP, PNG, GIF, BMP or TIFF; availability one of in_stock, out_of_stock, preorder,
   backorder (the last two need availability_date); price "123.45 GHS", a period for decimals,
-  at most two, an ISO 4217 code, not nought; condition new, refurbished or used;
+  at most two, an ISO 4217 code, not nought; sale_price written the same way, with a price,
+  and lower than it (sale_price page, read 30 Nov 2026); sale_price_effective_date "start/end",
+  each YYYY-MM-DDThh:mm with a zone (+hhmm or Z), at most 51 characters, the start first
+  (sale_price_effective_date page, read 30 Nov 2026); condition new, refurbished or used;
   identifier_exists yes, no, true or false, and not no when a GTIN is given; a GTIN of 8, 12,
   13 or 14 digits with its check digit, outside restricted and coupon ranges; google_product_category
   one number or one path; no HTML and no capitals for emphasis in a title or description;
@@ -33,6 +36,7 @@ pictures, picture sizes, the policies on what may be sold, and more).
 
 import re
 from dataclasses import dataclass
+from datetime import datetime
 
 from cetech_commerce_bridge.google_feed.gtin import gtin_problem
 
@@ -48,6 +52,7 @@ PICTURE_ENDINGS = (".jpg", ".jpeg", ".webp", ".png", ".gif", ".bmp", ".tif", ".t
 NOT_A_BRAND = ("n/a", "na", "generic", "no brand", "none", "unbranded", "-")
 NOT_A_COLOUR = ("multicolor", "multicolour", "multi color", "multi colour", "n/a", "various", "assorted")
 PRICE = re.compile(r"^(\d+)(?:\.(\d{1,2}))? ([A-Z]{3})$")
+DATE_TIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?:Z|[+-]\d{4})")
 TAG = re.compile(r"<\s*/?\s*[a-zA-Z][^>]*>")
 CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 LIMITS = {
@@ -191,6 +196,7 @@ def check_item(attributes, currency):
 		)
 	if value.get("price"):
 		_price(value["price"], currency, problem)
+	_sale(value, currency, problem)
 	brand = value.get("brand") or ""
 	if not brand:
 		warning(
@@ -278,22 +284,69 @@ def _address(name, address, problem):
 			)
 
 
-def _price(price, currency, problem):
+def _price(price, currency, problem, name="price"):
+	"""Check one price as Google writes it. Returns its amount, or None when it cannot be read."""
+	words = "price" if name == "price" else "sale price"
 	match = PRICE.match(price)
 	if not match:
 		problem(
-			"price",
-			f"The price {price} is not written as Google asks, a number and the currency, such as 120.50 GHS. {FAULT}",
+			name,
+			f"The {words} {price} is not written as Google asks, a number and the currency, such as 120.50 GHS. {FAULT}",
 		)
-		return
+		return None
 	units, cents, code = match.groups()
 	if int(units) == 0 and int(cents or 0) == 0:
 		problem(
-			"price",
-			"The price is nought, which Google does not take for a product. Give the item its price in the price list.",
+			name,
+			f"The {words} is nought, which Google does not take for a product. Give the item its {words} in the price list.",
 		)
 	if currency and code != currency:
-		problem("price", f"The price is in {code}, but this file is in {currency}. {FAULT}")
+		problem(name, f"The {words} is in {code}, but this file is in {currency}. {FAULT}")
+	return float(f"{units}.{cents or 0}")
+
+
+def _sale(value, currency, problem):
+	"""A sale price goes with the normal price, is lower, and its dates are Google's "start/end"."""
+	sale, dates = value.get("sale_price") or "", value.get("sale_price_effective_date") or ""
+	if sale:
+		amount = _price(sale, currency, problem, "sale_price")
+		if not value.get("price"):
+			problem("sale_price", f"It has a sale price but no normal price, and Google needs both. {FAULT}")
+		elif amount is not None:
+			match = PRICE.match(value["price"])
+			normal = float(f"{match.group(1)}.{match.group(2) or 0}") if match else None
+			if normal is not None and amount >= normal:
+				problem(
+					"sale_price",
+					f"The sale price {sale} is not lower than the price {value['price']}, which Google refuses. Lower the sale price in the price list, or end the sale.",
+				)
+	if not dates:
+		return
+	if not sale:
+		problem("sale_price_effective_date", f"It gives the dates of a sale but no sale price. {FAULT}")
+		return
+	parts = dates.split("/")
+	moments = [_moment(part) for part in parts] if len(parts) == 2 and len(dates) <= 51 else [None]
+	if None in moments:
+		problem(
+			"sale_price_effective_date",
+			f"The dates of the sale, {dates}, are not written as Google asks: start/end, such as 2026-12-01T00:00+0000/2026-12-31T23:59+0000. {FAULT}",
+		)
+	elif moments[0] >= moments[1]:
+		problem(
+			"sale_price_effective_date",
+			f"The sale ends before it starts ({dates}). Correct the Valid From and Valid Upto dates of the sale in the price list.",
+		)
+
+
+def _moment(text):
+	"""A date and time as Google writes it (2026-12-01T00:00+0000, or ...Z), or None."""
+	if not DATE_TIME.fullmatch(text):
+		return None
+	try:
+		return datetime.strptime(text.replace("Z", "+0000"), "%Y-%m-%dT%H:%M%z")
+	except ValueError:
+		return None
 
 
 def _colour(colour, problem):

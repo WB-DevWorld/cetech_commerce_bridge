@@ -251,3 +251,24 @@ class TestTheFormats(UnitTestCase):
 		self.assertEqual(header.split("\t")[-1], "condition")
 		self.assertNotIn("gtin", header.split("\t"))
 		self.assertFalse(row.endswith("\t"))
+
+
+class TestTheSale(UnitTestCase):
+	def test_a_sale_the_feed_found_goes_in_beside_the_normal_price(self):
+		dates = "2026-12-01T00:00+0000/2026-12-31T23:59+0000"
+		a = build_entry("L", payload(), {**FACTS, "sale_price": "45.00", "sale_dates": dates}).attributes
+		self.assertEqual(
+			(a["price"], a["sale_price"], a["sale_price_effective_date"]), ("55.00 GHS", "45.00 GHS", dates)
+		)
+		self.assertLess(list(a).index("price"), list(a).index("sale_price"))
+
+	def test_no_sale_without_a_normal_price_and_notes_are_kept(self):
+		entry = build_entry(
+			"L", payload(), {**FACTS, "price": None, "sale_price": "45.00", "notes": ["Worth knowing."]}
+		)
+		self.assertEqual(
+			(entry.attributes["sale_price"], entry.attributes["sale_price_effective_date"]), ("", "")
+		)
+		self.assertEqual(entry.notes, ["Worth knowing."])
+		plain = build_entry("L", payload(), FACTS).attributes
+		self.assertEqual((plain["sale_price"], plain["sale_price_effective_date"]), ("", ""))

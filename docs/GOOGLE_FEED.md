@@ -12,13 +12,13 @@ In the store app's menu, **Channels > Product Feeds > Add** (a PIM Manager or a 
 | --- | --- |
 | Name of the Feed | Tells feeds apart. It is also the file's title and its name ("Google, Retail" gives `google_retail.xml`). The name stays the same each time, as Merchant Center wants. |
 | Sales Surface, Language | The listings that go in: this surface's, in this language. |
-| Price List | The ERPNext selling price list whose price, valid today and for every customer, goes in. A price list in another currency than the feed's, or one not for selling, is refused when the feed is saved, and again when a file is made (its currency may have changed since). |
+| Price List | The ERPNext selling price list whose price, valid today and for every customer, goes in. Choose the one the shop's prices come from: when the shop's Store Connection sends prices from another list, the file says so. A price list in another currency than the feed's, or one not for selling, is refused when the feed is saved, and again when a file is made (its currency may have changed since). |
 | Currency | GHS to start with. It comes from the feed and its price list, never from the shop: the staging shop sells in USD with a currency switcher, and that changes nothing here. |
 | Warehouses Whose Stock Counts | An item is in stock when these hold at least one not promised to a Sales Order (a pack: one whole pack). |
 | Shop Address, Address of a Product's Page | Each product links to the shop address plus this, with `{slug}` standing for the product's Slug in the PIM. WooCommerce uses `/product/{slug}/`. |
 | Only Products the Shop Has | Ticked to start with: a product goes in only when the PIM keeps the shop's own number for it (its External Entity Mapping at the sales surface's store), so its page is known to be there. |
 
-**Make the file** on the feed makes it. The feed then shows whether the file passes Google's rules, how many items are in it, how many with problems, how many listings were left out and how many were never approved, the two files to download, and one line for each listing: in the file, in it with problems, or left out, and why, and what to do. The same from a terminal on the server: `bench --site <site> make-product-feed "<name of the feed>"` (or without a name, every feed).
+**Make the file** on the feed makes it. About the Whole File then says what the check found about the file as a whole: a file with no product (a problem: given to Google, it would remove every product), or a shop sent its prices from another list than the feed (worth knowing). The feed then shows whether the file passes Google's rules, how many items are in it, how many with problems, how many listings were left out and how many were never approved, the two files to download, and one line for each listing: in the file, in it with problems, or left out, and why, and what to do. The same from a terminal on the server: `bench --site <site> make-product-feed "<name of the feed>"` (or without a name, every feed).
 
 ## What goes into the file, and from where
 
@@ -31,8 +31,9 @@ In the store app's menu, **Channels > Product Feeds > Add** (a PIM Manager or a 
 | `image_link`, `additional_image_link` | The main picture, and up to ten others, when anyone may open them: a public file of this site, or a picture given by its web address. A private picture is not used. |
 | `availability` | `in_stock` or `out_of_stock`, never a number |
 | `price` | The price list's price today, times the pack's quantity for a pack: "55.00 GHS" |
+| `sale_price`, `sale_price_effective_date` | The sale the shop is sent: when the sales surface's store has a Store Connection with Send Prices to This Store ticked and a Price List for Sale Prices, the item's sale there that runs today, else the next to start, when it is lower than the normal price (as `woocommerce/prices.py` sends it), times the pack's quantity. Its dates as Google writes them, from the start day at 00:00 to the end day at 23:59 in the site's time zone: "2026-12-01T00:00+0000/2026-12-31T23:59+0000". A sale that runs today with no end has no dates (Google applies it at once). A sale that starts later with no end cannot be given to Google, which needs an end: the file keeps the normal price and the line says so. |
 | `brand` | The product's brand, or nothing (Google says not to make one up) |
-| `gtin` | A barcode on the ERPNext Item that is a real GTIN (for a pack, a barcode of the pack's unit) |
+| `gtin` | A barcode on the ERPNext Item that is a real GTIN. A pack: a barcode of the pack's own ERPNext unit (a pack the maker made has a GTIN of its own), else the single item's: Google's gtin page says a pack the shop made up carries the GTIN, MPN and brand of its single product |
 | `mpn` | The product's manufacturer model, for a product whose items do not differ |
 | `identifier_exists` | `no` when there is no GTIN and not both a brand and an MPN |
 | `condition` | `new` |
@@ -49,7 +50,7 @@ Price and stock are worked out by the same code as a WooCommerce shop's (`woocom
 A listing of the surface and language that is approved, or that was prepared once, and:
 
 - is not approved as it is now (the PIM's own reason follows);
-- has no sealed copy, or one that is not the current one (prepare it again);
+- has no sealed copy, or one that is not the current one: made by an older version of the PIM (after the PIM changes what a sealed copy holds, as from contract 1.3 to 1.4, every copy is), or of what has changed or been approved again since; either way, prepare it again;
 - has no ERPNext Item, or no price in the price list for today;
 - has no title, no description, no Slug;
 - has no main picture, or only a private one;
@@ -68,6 +69,7 @@ What is checked:
 - **Present**: id, title, description, link, image_link, availability, price.
 - **Lengths**: id 50, title 150, description 5000, link and each picture's address 2000, brand 70, mpn 70, product_type 750, item_group_id 50, color 100 in all and 40 a colour, size 100, material 200, pattern 100; at most 10 more pictures.
 - **Formats**: an address starts with http or https, is plain ASCII and has no spaces; a picture is a JPEG, WebP, PNG, GIF, BMP or TIFF by its name; availability is `in_stock`, `out_of_stock`, `preorder` or `backorder`, and the last two need a date; price is a number with a period and at most two decimals, a space and the file's currency, and not nought; condition is `new`, `refurbished` or `used`; identifier_exists is yes, no, true or false and not no beside a GTIN; a GTIN has 8, 12, 13 or 14 digits and a right check digit and is not from a range a shop gives itself (02, 04, 2) or a coupon range (05, 98, 99); Google's category is one number or one path; a title or description holds no HTML and is not all in capitals; a colour has no numbers, codes, single letters or words such as multicolour; a brand is not N/A, Generic or the like; multipack is a whole number of 2 or more; the Store SKU keeps to letters, numbers, dashes and underscores (a warning).
+- **Sale prices**: written like the price, in the file's currency, beside a price and lower than it; dates as Google writes them, the start before the end.
 - **The file**: each id once, also when two differ only in capitals; an item group is shared by two items or more, and its items differ in colour, size, material or pattern; at least one product.
 
 What it does **not** check, and why:
@@ -81,10 +83,10 @@ What it does **not** check, and why:
 - **That the currency suits the country** Google is told to sell in, and that the text is in the data source's language.
 - **A page of its own for each item that differs**: Google recommends one; all items of one product link to the product's page.
 - **Text written with AI**: Google asks for `structured_title` and `structured_description` then. The sealed copy does not say whether a person accepted a machine's proposal (lane 4), so the file writes plain `title` and `description`.
-- **What the file does not write**: `sale_price`, `availability_date`, `shipping`, `gender`, `age_group`, `item_group_title`, `variant_option`.
+- **What the file does not write**: `availability_date`, `shipping`, `gender`, `age_group`, `item_group_title`, `variant_option`. A sale set at the shop by hand, which the store app never sent, is not known to the feed.
 - **File-level limits**: Google's limits on file size and number of items, and that the name matches the one registered in Merchant Center (the name stays the same; registering it is a person's step).
 
-## Google's pages, read on 28 November 2026
+## Google's pages, read on 28 November 2026 (and on 30 November for sale prices and packs)
 
 None shows a date of its own (the footer reads "©2026 Google"). Read with a web fetch, as text:
 
@@ -92,6 +94,7 @@ None shows a date of its own (the footer reads "©2026 Google"). Read with a web
 - RSS 2.0 specification, `.../answer/14987622` (its example writes every product attribute with `g:`, title, link and description too; it writes availability as "in stock", where the specification lists `in_stock`: the file follows the specification)
 - Tab-delimited product data source, `.../answer/160569`
 - Attributes with repeated fields, `.../answer/15001087`
+- Sale price `6324471` and sale price effective date `6324460` (30 Nov 2026): a sale price is written like the price, beside it, and lower; its dates are "start/end", each `YYYY-MM-DDThh:mm` with a zone, at most 51 characters. The gtin page again (30 Nov): a pack the shop made up carries its single product's GTIN, MPN and brand; a maker's pack its own.
 - The attribute pages: id `6324405`, title `6324415`, description `6324468`, link `6324416`, image_link `6324350`, additional_image_link `6324370`, price `6324371`, brand `6324351`, gtin `6324461`, identifier_exists `6324478`, item_group_id `6324507`
 
 ## For whoever builds on it

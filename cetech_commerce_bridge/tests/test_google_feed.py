@@ -36,6 +36,7 @@ from cetech_pim.tests.factories import (
 	make_user,
 )
 from frappe.model.workflow import apply_workflow
+from frappe.utils import add_days, nowdate
 
 from cetech_commerce_bridge.google_feed import (
 	FEED,
@@ -45,7 +46,7 @@ from cetech_commerce_bridge.google_feed import (
 	LEFT_OUT,
 	PASSES,
 )
-from cetech_commerce_bridge.google_feed.feed import make_feed_file, make_file
+from cetech_commerce_bridge.google_feed.feed import google_time, make_feed_file, make_file
 from cetech_commerce_bridge.tests import erp
 from cetech_commerce_bridge.tests.test_product_feed_record import erp_counts, feed_surface, new_feed
 
@@ -454,13 +455,23 @@ class TestWhatIsLeftOutAndWhy(FeedCase):
 		self.assertIn("Its sealed copy has not been prepared", feed.lines[0].details)
 		self.assertIn("Actions > Prepare catalogue snapshots", feed.lines[0].details)
 
-	def test_a_sealed_copy_that_is_not_the_current_one_is_left_out(self):
+	def test_a_sealed_copy_from_an_older_version_of_the_pim_says_so(self):
 		_model, listing, _item = self.drill()
 		snapshot = frappe.db.get_value(SNAPSHOT, {"listing": listing.name}, "name")
-		# A copy from an older contract: the PIM no longer counts it as current.
+		# What every copy is after the PIM changes what a sealed copy holds (1.3 to 1.4, say).
 		frappe.db.set_value(SNAPSHOT, snapshot, "contract_version", "1.0", update_modified=False)
 		feed = self.make(self.feed())
-		self.assertIn("after its sealed copy was made", feed.lines[0].details)
+		self.assertIn("made by an older version of the PIM", feed.lines[0].details)
+		self.assertIn("Prepare it again", feed.lines[0].details)
+		self.assertNotIn("changed or approved again", feed.lines[0].details)
+
+	def test_a_sealed_copy_of_what_was_since_changed_says_so(self):
+		_model, listing, _item = self.drill()
+		snapshot = frappe.db.get_value(SNAPSHOT, {"listing": listing.name}, "name")
+		# Same version of the PIM, other content: the listing or product changed since it was sealed.
+		frappe.db.set_value(SNAPSHOT, snapshot, "payload_hash", "0" * 64, update_modified=False)
+		feed = self.make(self.feed())
+		self.assertIn("changed or approved again after its sealed copy was made", feed.lines[0].details)
 
 	def test_a_listing_changed_after_approval_is_left_out_and_drafts_are_only_counted(self):
 		model, listing, _item = self.drill()
@@ -612,3 +623,228 @@ class TestTheBenchCommand(FeedCase):
 		)
 		self.assertIn("Google's rules: Passes Google's Rules.", line)
 		self.assertIn("XML: /private/files/", line)
+
+
+SALE_LIST = "_Bridge Test Sale"
+
+
+def with_check(body):
+	"""A number with its GS1 check digit added."""
+	total = sum(int(d) * (3 if i % 2 == 0 else 1) for i, d in enumerate(reversed(body)))
+	return body + str((10 - total % 10) % 10)
+
+
+class TestSalePrices(FeedCase):
+	"""The sale the shop is sent goes into the file, so that the file and the shop's page agree."""
+
+	def shop_sends_prices(self, send=1, store_list=None, sale=True):
+		# A store connection needs the store's address on https.
+		frappe.db.set_value("PIM External Instance", self.instance, "base_url", "https://shop.example.com")
+		if not frappe.db.exists("Price List", SALE_LIST):
+			frappe.get_doc(
+				{
+					"doctype": "Price List",
+					"price_list_name": SALE_LIST,
+					"selling": 1,
+					"currency": erp.currency(),
+				}
+			).insert(ignore_permissions=True)
+		frappe.get_doc(
+			{
+				"doctype": "Bridge Store Connection",
+				"external_instance": self.instance,
+				"key_access": "Read Only",
+				"send_prices": send,
+				"store_price_list": store_list or erp.PRICE_LIST,
+				"sale_price_list": SALE_LIST if sale else None,
+			}
+		).insert(ignore_permissions=True)
+
+	def sale(self, item, rate, start=None, end=None):
+		frappe.get_doc(
+			{
+				"doctype": "Item Price",
+				"item_code": item,
+				"price_list": SALE_LIST,
+				"price_list_rate": rate,
+				"valid_from": start or nowdate(),
+				"valid_upto": end,
+			}
+		).insert(ignore_permissions=True)
+
+	def product_row(self, feed):
+		return products_in(read_file(feed.xml_file))[0]
+
+	def test_a_sale_the_shop_is_sent_goes_in_with_its_dates(self):
+		_model, _listing, item = self.drill()
+		self.shop_sends_prices()
+		end = add_days(nowdate(), 10)
+		self.sale(item, 9.5, end=end)
+		feed = self.make(self.feed())
+		self.assertEqual(feed.check_result, PASSES, [line.details for line in feed.lines])
+		row = self.product_row(feed)
+		self.assertEqual(row["price"], f"12.50 {erp.currency()}")
+		self.assertEqual(row["sale_price"], f"9.50 {erp.currency()}")
+		self.assertEqual(
+			row["sale_price_effective_date"], f"{google_time(nowdate(), 0, 0)}/{google_time(end, 23, 59)}"
+		)
+		self.assertRegex(
+			row["sale_price_effective_date"],
+			r"^\d{4}-\d\d-\d\dT00:00[+-]\d{4}/\d{4}-\d\d-\d\dT23:59[+-]\d{4}$",
+		)
+		header = read_file(feed.tsv_file).split("\n", 1)[0].split("\t")
+		self.assertIn("sale_price", header)
+
+	def test_a_pack_has_its_sale_at_its_quantity(self):
+		model = self.product("feed_nails", "Wire Nails 3 in")
+		piece, sku = self.listing_for(model, "FEED_NAILS")
+		box, _sku = self.listing_for(model, "FEED_NAILS", label="Box (100 pieces)", quantity=100, sku=sku)
+		self.ready(model, piece, box)
+		self.price("FEED_NAILS", 0.5)
+		erp.stock("FEED_NAILS", self.warehouse, 500)
+		self.shop_sends_prices()
+		self.sale("FEED_NAILS", 0.4, end=add_days(nowdate(), 3))
+		feed = self.make(self.feed())
+		by_title = {p["title"]: p for p in products_in(read_file(feed.xml_file))}
+		self.assertEqual(
+			by_title["Wire Nails 3 in, Box (100 pieces)"]["sale_price"], f"40.00 {erp.currency()}"
+		)
+		self.assertEqual(by_title["Wire Nails 3 in"]["sale_price"], f"0.40 {erp.currency()}")
+
+	def test_a_sale_running_with_no_end_has_no_dates(self):
+		_model, _listing, item = self.drill()
+		self.shop_sends_prices()
+		self.sale(item, 9.5)
+		row = self.product_row(self.make(self.feed()))
+		self.assertEqual(row["sale_price"], f"9.50 {erp.currency()}")
+		self.assertNotIn("sale_price_effective_date", row)
+
+	def test_a_later_sale_with_no_end_keeps_the_normal_price_and_says_why(self):
+		_model, _listing, item = self.drill()
+		self.shop_sends_prices()
+		self.sale(item, 9.5, start=add_days(nowdate(), 5))
+		feed = self.make(self.feed())
+		self.assertNotIn("sale_price", self.product_row(feed))
+		self.assertEqual((feed.check_result, feed.lines[0].outcome), (PASSES, IN_FILE))
+		self.assertIn("with no end date", feed.lines[0].details)
+		self.assertIn("give the sale a Valid Upto date", feed.lines[0].details)
+
+	def test_a_sale_starting_later_with_an_end_goes_in_with_its_dates(self):
+		_model, _listing, item = self.drill()
+		self.shop_sends_prices()
+		start, end = add_days(nowdate(), 5), add_days(nowdate(), 9)
+		self.sale(item, 9.5, start=start, end=end)
+		row = self.product_row(self.make(self.feed()))
+		self.assertEqual(
+			row["sale_price_effective_date"], f"{google_time(start, 0, 0)}/{google_time(end, 23, 59)}"
+		)
+
+	def test_no_sale_when_it_is_not_lower_or_the_shop_is_not_sent_prices(self):
+		_model, _listing, item = self.drill()
+		self.shop_sends_prices()
+		self.sale(item, 15)
+		self.assertNotIn("sale_price", self.product_row(self.make(self.feed())))
+		frappe.db.set_value("Bridge Store Connection", self.instance, "send_prices", 0)
+		frappe.db.set_value("Item Price", {"price_list": SALE_LIST, "item_code": item}, "price_list_rate", 9)
+		self.assertNotIn("sale_price", self.product_row(self.make(self.feed())))
+
+	def test_a_feed_that_takes_other_prices_than_the_shop_is_told(self):
+		self.drill()
+		other = "_Bridge Test Shop Prices"
+		if not frappe.db.exists("Price List", other):
+			frappe.get_doc(
+				{"doctype": "Price List", "price_list_name": other, "selling": 1, "currency": erp.currency()}
+			).insert(ignore_permissions=True)
+		self.shop_sends_prices(store_list=other, sale=False)
+		feed = self.make(self.feed())
+		self.assertIn(f"The shop is sent its prices from the price list {other}", feed.file_problems)
+		# Worth knowing, not a problem Google refuses the file for: it cannot know the prices differ.
+		self.assertEqual(feed.check_result, PASSES)
+
+
+class TestPacksCarryAGtin(FeedCase):
+	def test_a_pack_the_shop_made_up_carries_its_items_gtin(self):
+		model = self.product("feed_bolts", "Hex Bolts M8")
+		piece, sku = self.listing_for(model, "FEED_BOLTS")
+		box, _sku = self.listing_for(model, "FEED_BOLTS", label="Box (50 pieces)", quantity=50, sku=sku)
+		self.ready(model, piece, box)
+		self.price("FEED_BOLTS", 1)
+		item = frappe.get_doc("Item", "FEED_BOLTS")
+		item.append("barcodes", {"barcode": "4006381333931", "barcode_type": "EAN"})
+		item.save(ignore_permissions=True)
+		feed = self.make(self.feed())
+		self.assertEqual(feed.check_result, PASSES, [line.details for line in feed.lines])
+		rows = {p.get("multipack", ""): p for p in products_in(read_file(feed.xml_file))}
+		self.assertEqual(rows[""]["gtin"], "4006381333931")
+		self.assertEqual((rows["50"]["gtin"], rows["50"]["mpn"]), ("4006381333931", "FEED_BOLTS"))
+		self.assertNotIn("identifier_exists", rows["50"])
+
+	def test_a_pack_with_a_barcode_of_its_own_unit_carries_that_one(self):
+		from cetech_pim.tests.factories import add_item_conversion, ensure_uom
+
+		model = self.product("feed_tiles", "Floor Tiles 60 x 60")
+		box_unit = ensure_uom("Feed Tile Box")
+		piece, sku = self.listing_for(model, "FEED_TILES")
+		add_item_conversion("FEED_TILES", box_unit, 4)
+		box, _sku = self.listing_for(
+			model, "FEED_TILES", label="Box (4 tiles)", quantity=4, sku=sku, erp_uom=box_unit
+		)
+		self.ready(model, piece, box)
+		self.price("FEED_TILES", 20)
+		makers_box = with_check("1400638133393")
+		item = frappe.get_doc("Item", "FEED_TILES")
+		item.append("barcodes", {"barcode": "4006381333931", "barcode_type": "EAN"})
+		item.append("barcodes", {"barcode": makers_box, "barcode_type": "GTIN-14", "uom": box_unit})
+		item.save(ignore_permissions=True)
+		rows = {p.get("multipack", ""): p for p in products_in(read_file(self.make(self.feed()).xml_file))}
+		self.assertEqual(rows[""]["gtin"], "4006381333931")
+		self.assertEqual(rows["4"]["gtin"], makers_box)
+
+
+class TestPicturesAndReading(FeedCase):
+	def test_a_main_picture_given_by_its_web_address_is_used_and_a_private_extra_one_is_not(self):
+		model = self.product("feed_saw2", "Hand Saw 22 in")
+		web = make_media_asset(
+			"feed_saw2_web",
+			"Hand Saw",
+			source_type="External URL",
+			external_url="https://cdn.example.com/saw 22.jpg",
+		)
+		# The product has one main picture; it becomes the one given by its web address.
+		frappe.db.set_value(
+			"PIM Product Media",
+			{"product_model": model.name, "media_role": "primary_image"},
+			"media_asset",
+			web.name,
+		)
+		hidden = make_private_file("feed_saw2_side.png", content=b"png side private", is_private=1)
+		side = make_media_asset("feed_saw2_side", "Side", file=hidden.name)
+		make_product_media(model.name, side.name, "alternate_image")
+		shown = make_private_file("feed_saw2_top.png", content=b"png top public", is_private=0)
+		top = make_media_asset("feed_saw2_top", "Top", file=shown.name)
+		make_product_media(model.name, top.name, "alternate_image")
+		listing, _sku = self.listing_for(model, "FEED_SAW2")
+		self.ready(model, listing)
+		self.price("FEED_SAW2", 30)
+		feed = self.make(self.feed())
+		self.assertEqual(feed.lines[0].outcome, IN_FILE, feed.lines[0].details)
+		row = products_in(read_file(feed.xml_file))[0]
+		self.assertEqual(row["image_link"], "https://cdn.example.com/saw%2022.jpg")
+		more = row.get("additional_image_link")
+		more = more if isinstance(more, list) else [more]
+		self.assertEqual(len(more), 1, more)
+		self.assertTrue(more[0].endswith("/files/feed_saw2_top.png"), more)
+
+	def test_a_listing_this_login_may_not_read_in_full_is_left_out_and_says_whom_to_ask(self):
+		from unittest.mock import patch
+
+		self.drill()
+
+		def refused(listing):
+			raise frappe.PermissionError("not this login")
+
+		with patch("cetech_commerce_bridge.google_feed.feed.evaluate_publication_eligibility", refused):
+			feed = self.make(self.feed())
+		self.assertEqual(feed.lines[0].outcome, LEFT_OUT)
+		self.assertIn("may not read everything this listing is made from", feed.lines[0].details)
+		self.assertIn("whoever looks after the site", feed.lines[0].details)

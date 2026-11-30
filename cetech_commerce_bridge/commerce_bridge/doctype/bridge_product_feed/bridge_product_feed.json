@@ -73,7 +73,7 @@
    "label": "Price List",
    "options": "Price List",
    "reqd": 1,
-   "description": "Each item's price in this ERPNext selling price list goes into the file, valid today, for every customer. A pack costs its quantity times the item's price. The price list is only read."
+   "description": "Each item's price in this ERPNext selling price list goes into the file, valid today, for every customer. A pack costs its quantity times the item's price. Choose the list the shop's prices come from. A sale price comes from the shop's Store Connection, as the shop is sent it. Price lists are only read."
   },
   {
    "fieldname": "currency",
@@ -191,8 +191,9 @@
   {
    "fieldname": "file_problems",
    "fieldtype": "Small Text",
-   "label": "Problems With the Whole File",
+   "label": "About the Whole File",
    "read_only": 1,
+   "description": "What the check found about the file as a whole, such as a file with no product, or the shop taking its prices from another price list than this feed.",
    "depends_on": "eval:doc.file_problems"
   },
   {
@@ -233,7 +234,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-28 12:00:00.000000",
+ "modified": "2026-11-30 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Product Feed",
