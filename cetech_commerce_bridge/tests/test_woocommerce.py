@@ -5,6 +5,7 @@ import socket
 import urllib.request
 
 import frappe
+from cetech_pim.publication import CONTRACT_VERSION
 from cetech_pim.publication.adapter import get_adapter, registered_adapters
 from cetech_pim.publication.contract import assert_no_secrets, build_publication_contract
 from cetech_pim.publication.snapshots import prepare_publication_snapshot, snapshot_is_current
@@ -104,7 +105,7 @@ class TestWooCommerceProvider(PIMTestCase):
 		second = preflight_woocommerce_plan(profile.name)
 		self.assertEqual(first["provider_document_hash"], second["provider_document_hash"])
 		self.assertEqual(first["adapter"]["adapter_contract"], ADAPTER_CONTRACT)
-		self.assertEqual(first["inputs"]["publication_contract"], "1.3")
+		self.assertEqual(first["inputs"]["publication_contract"], CONTRACT_VERSION)
 		self.assertIn("adapter_contract", first["adapter"])
 		self.assertIn("publication_contract", first["inputs"])
 		document = first["simple_product"]["document"]

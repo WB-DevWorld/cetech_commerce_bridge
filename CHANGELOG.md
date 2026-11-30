@@ -19,6 +19,12 @@ Needs cetech_pim with the imported mark (branch `feat/lane3-take-in-as-imported`
 - **Codes That Say Something** (report, PIM Manager): ERPNext Items whose code carries a colour, a size or quantity, a pack or other letters (decision D21), with the PIM item that links each, and store products sold with a pack or quantity choice (D22). It reads only; nothing is given a new code.
 - Older tests changed with the rules: `test_overview` (two more entries under Bringing in) and `test_bridge_app` (two more record types of this app). `dev/practice_site/check_send_list.py` expects the two new menu entries where the record types exist.
 
+## 0.11.1 — 2026-11-30
+
+No change to what this app does. It is built on `pim-0.19.0-on-043b0e7b` (cetech_pim 0.19.0; Frappe 16.60.2 and ERPNext 16.60.0 as before), so that the image the new site runs holds the PIM release of 28 Nov 2026. Upgrading from 0.11.0: `bench migrate`; nothing of this app changes.
+
+- Tests: two tests that named the PIM's publication contract version 1.3 now read it from the PIM (`cetech_pim.publication.CONTRACT_VERSION`), so they keep passing when the PIM moves to 1.4 (its Google category and French names).
+
 ## 0.11.0 — 2026-11-25
 
 On the image base `pim-0.18.2-on-043b0e7b` (cetech_pim 0.18.2, Frappe 16.60.2, ERPNext 16.60.0). On Frank's "continue with completing the development of the commerce bridge... tackle multiple things at once" of 25 Nov 2026. Upgrading from 0.10.0: `bench migrate`; it adds Store Customers; a customer number, delivery method, customer's note and Dealt With by Hand on Store Order; a day count and a drafts day on Store Connection; a daily job. No patch, no existing record changed. Nothing is cleared until a person sets the days. **Make draft Sales Orders makes no draft until Drafts Only for Orders Placed From is chosen on the connection.**
