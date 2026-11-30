@@ -14,7 +14,8 @@
 			setup(frm) {
 				api.mount(frm);
 			},
-			onload(frm) {
+			// Not onload: Frappe 16 fills a new record's defaults after onload (seen on screen, 30 Nov).
+			refresh(frm) {
 				api.start_currency_empty(frm);
 			},
 		});
@@ -65,8 +66,13 @@
 		return Boolean(doc && doc.__islocal && doc.currency && doc.currency === siteCurrency);
 	}
 
+	// Once for each new market: a person who then chooses the site's currency on purpose keeps it.
 	function start_currency_empty(frm) {
 		const frappe = globalThis.frappe;
+		if (!frm.doc || frm.__currency_started_for === frm.doc.name) {
+			return;
+		}
+		frm.__currency_started_for = frm.doc.name;
 		const siteCurrency = frappe.defaults && frappe.defaults.get_user_default("currency");
 		if (startsEmpty(frm.doc, siteCurrency)) {
 			frm.set_value("currency", "");

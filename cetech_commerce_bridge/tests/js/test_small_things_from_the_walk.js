@@ -38,8 +38,24 @@ test("a new market's currency starts empty, so a person chooses it", () => {
 		ui: { form: { on() {} } },
 		defaults: { get_user_default: (key) => (key === "currency" ? "INR" : null) },
 	};
-	market.start_currency_empty({ doc: { __islocal: 1, currency: "INR" }, set_value: (field, value) => set.push([field, value]) });
+	const frm = { doc: { name: "new-bridge-market-1", __islocal: 1, currency: "INR" }, set_value: (field, value) => set.push([field, value]) };
+	market.start_currency_empty(frm);
 	assert.deepEqual(set, [["currency", ""]]);
+	// Once for each new market: a person who chooses the site's currency on purpose keeps it.
+	frm.doc.currency = "INR";
+	market.start_currency_empty(frm);
+	assert.deepEqual(set, [["currency", ""]]);
+});
+
+test("the market's form empties the currency when it is drawn, after Frappe fills its defaults", () => {
+	// Seen on screen, 30 Nov 2026: Frappe 16 fills a new record's defaults after onload, so a
+	// currency emptied on onload came back. The form does it on refresh.
+	const handlers = {};
+	global.frappe = { ui: { form: { on: (doctype, events) => (handlers[doctype] = events) } } };
+	delete require.cache[require.resolve(path.join(DOCTYPES, "bridge_market", "bridge_market.js"))];
+	require(path.join(DOCTYPES, "bridge_market", "bridge_market.js"));
+	assert.equal(typeof handlers["Bridge Market"].refresh, "function");
+	assert.equal(handlers["Bridge Market"].onload, undefined);
 });
 
 test("the stock docs name the button as the screen does", () => {
