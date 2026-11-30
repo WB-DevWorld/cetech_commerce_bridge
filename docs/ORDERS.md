@@ -6,7 +6,7 @@ From 0.8.0, on Frank's choice of 20 November 2026: a store's orders become **dra
 
 ## 1. Bring in orders (read only)
 
-On a **Store Connection**, under Orders, a System Manager or Sales Manager presses **Bring in orders (read only)**. In the background the store app reads every order changed since the last reading (WooCommerce's "changed after", in GMT, with 15 minutes to spare) into **Store Orders** (`Bridge Store Order`). It only reads from the store.
+On a **Store Connection**, under Orders, a System Manager or PIM Manager presses **Bring in orders (read only)** (only they may open a connection, since it holds the store's key; with Read Orders Every Hour ticked it happens by itself). Sales Managers work from the **Store Orders** list. In the background the store app reads every order changed since the last reading (WooCommerce's "changed after", in GMT, with 15 minutes to spare) into **Store Orders** (`Bridge Store Order`). It only reads from the store.
 
 Kept for each order: its number and status at the store, when it was ordered and paid, the customer's name, email and phone, the money as the store accepted it (total, delivery, tax, discounts), how it was paid and the payment reference, and the store's whole record. From 0.11 also the **Delivery Method** the customer chose at checkout (the names of the order's delivery lines at the store, such as Local pickup or Flat rate, joined with commas) and the **Customer's Note**, what the customer wrote at checkout (trimmed, at most 1,000 characters). Left out: the customer's IP address and browser, links, the payment page address, and any field shaped like a key or password.
 
