@@ -15,7 +15,11 @@
   "first_used_on",
   "last_used_on",
   "column_break_used",
-  "last_store_order"
+  "last_store_order",
+  "wholesale_section",
+  "b2bking_group",
+  "column_break_wholesale",
+  "group_note"
  ],
  "fields": [
   {
@@ -83,9 +87,31 @@
    "label": "Last Store Order",
    "options": "Bridge Store Order",
    "read_only": 1
+  },
+  {
+   "fieldname": "wholesale_section",
+   "fieldtype": "Section Break",
+   "label": "Wholesale"
+  },
+  {
+   "fieldname": "b2bking_group",
+   "fieldtype": "Int",
+   "label": "B2BKing Group at the Store",
+   "description": "The store's number for the customer's wholesale group, as it was on their last order made into a draft Sales Order.",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_wholesale",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "group_note",
+   "fieldtype": "Small Text",
+   "label": "About the Customer Group",
+   "read_only": 1
   }
  ],
- "modified": "2026-11-25 12:00:00.000000",
+ "modified": "2026-11-28 16:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Customer",

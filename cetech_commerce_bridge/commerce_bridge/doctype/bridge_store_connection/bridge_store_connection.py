@@ -56,6 +56,10 @@ class BridgeStoreConnection(Document):
 		if self.sale_price_list:
 			self._check_sale_price_list()
 		self._check_hourly_orders()
+		# Wholesale groups (B2BKing): their checks live with the rest of that work.
+		from cetech_commerce_bridge.woocommerce.b2bking import check_groups
+
+		check_groups(self)
 		if frappe.utils.cint(self.clear_details_after_days) < 0:
 			frappe.throw(
 				_(

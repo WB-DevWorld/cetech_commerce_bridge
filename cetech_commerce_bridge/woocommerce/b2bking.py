@@ -1,0 +1,854 @@
+# Copyright (c) 2026, CETECH Ghana
+# License: MIT. See license.txt
+
+"""Wholesale through B2BKing: a store's groups paired with ERPNext, group prices to the store,
+customers' groups from it, and B2BKing's rules listed for a person. Everything starts switched off.
+
+Checked before anything was built (28 Nov 2026), in B2BKing's documentation and in B2BKing Pro
+5.6.80's code on the staging shop (`docs/WHOLESALE.md` quotes the pages):
+
+- B2BKing has no API of its own; its data are WordPress and WooCommerce data. A group's price on a
+  product is the product's (or variation's) field ``b2bking_regular_product_price_group_<group>``;
+  its sale price ``b2bking_sale_product_price_group_<group>``; its tiered prices
+  ``b2bking_product_pricetiers_group_<group>``, as "quantity:price;quantity:price;".
+- Those fields have no ``_`` in front, so the WooCommerce API shows and takes them in a product's
+  ``meta_data``. B2BKing's own saving code runs only in the shop's admin screens, so a change made
+  through the API is not undone by it.
+- A customer's group is the user's ``b2bking_customergroup`` (the group's number) with
+  ``b2bking_b2buser`` = yes; B2BKing copies both onto each order as ``b2bking_b2b_group`` and
+  ``b2bking_is_b2b_order``. The store app reads them from the order it already reads.
+- The group numbers come from B2BKing's own ``wc/v3/b2bking/status``, which takes the store's key.
+  The group names and the published rules come from WordPress's public lists, which any visitor
+  of the shop may read; the store app reads them without a key.
+
+What the store app does with them:
+
+- **Groups.** Read the B2BKing groups fills the store's connection with each group's number and
+  name; a person pairs each with an ERPNext Customer Group and a price list. A group the store no
+  longer has stays in the table, marked as no longer at the store, and gets nothing.
+- **Group prices** (Send Group Prices to This Store). Every hour, for each paired group with a
+  price list, each product the store has gets the item's price in that list under B2BKing's field
+  for the group (``price.group.save``), with the same safeguards as the normal price: never empty
+  or nought, only when it changed, only for products the store already has.
+- **Customers' groups** (Set Customers' Groups from the Store). When a draft Sales Order is made,
+  the Customer is put in the Customer Group paired with the B2BKing group the store gave the order.
+- **Rules, group prices at the store and tiered prices** are read and listed for a person
+  (`Bridge Store Price Line`, `woocommerce/price_lines.py`). Rules are never written. Tiered prices
+  are not sent: what their figures mean depends on a B2BKing setting ("Enter % instead of prices")
+  that the store's key cannot read, so a price sent there could be taken as a percentage.
+
+No ERPNext price record is written. A Customer's group is the one ERPNext record changed here.
+"""
+
+import html
+import re
+
+import frappe
+from frappe import _
+from frappe.utils import cint, now_datetime
+
+from cetech_commerce_bridge.sending import (
+	CHANGE,
+	MANAGER_ROLES,
+	OUTCOME_FAILED,
+	OUTCOME_REFUSED,
+	OUTCOME_SENT,
+	WITHDRAWN_STATUSES,
+)
+from cetech_commerce_bridge.sending.outbox import enqueue_change
+from cetech_commerce_bridge.sending.senders import SendResult
+from cetech_commerce_bridge.woocommerce import price_lines
+from cetech_commerce_bridge.woocommerce.client import (
+	CONNECTION,
+	AnswerLost,
+	ReadOnlyClient,
+	StoreRefused,
+	StoreUnreachable,
+)
+from cetech_commerce_bridge.woocommerce.price_lines import (
+	AGREES,
+	DIFFERS,
+	NOT_COMPARED,
+	ONLY_AT_STORE,
+	ONLY_IN_ERPNEXT,
+)
+from cetech_commerce_bridge.woocommerce.prices import store_price
+from cetech_commerce_bridge.woocommerce.sender import (
+	GROUP_PRICE,
+	PRICE_SHAPE,
+	_lost,
+	_refused,
+	_same_price,
+	_unreachable,
+)
+from cetech_commerce_bridge.woocommerce.stock import store_records
+
+GROUP_ROW = "Bridge B2BKing Group"
+STORE_CUSTOMER = "Bridge Store Customer"
+PRICE_FIELD = "b2bking_regular_product_price_group_{}"
+SALE_FIELD = "b2bking_sale_product_price_group_{}"
+TIERS_FIELD = "b2bking_product_pricetiers_group_{}"
+PRICE_FIELD_SHAPE = re.compile(r"^b2bking_regular_product_price_group_([1-9]\d{0,9})$")
+
+
+# The groups
+# ----------
+
+
+@frappe.whitelist(methods=["POST"])
+def read_groups_now(store):
+	"""Read the store's B2BKing groups onto its connection. Returns what was found."""
+	_check_manager()
+	return read_groups(store)
+
+
+def read_groups(store, client=None, commit=True):
+	"""Each group's number from B2BKing, and its name from the shop's public list of groups."""
+	client = client or ReadOnlyClient(store)
+	try:
+		status = client.get("b2bking/status").data or {}
+	except StoreUnreachable as exc:
+		frappe.throw(
+			_(
+				"The store could not be reached ({0}). Check the address on the store's External Instance, and that the store is up."
+			).format(exc),
+			frappe.ValidationError,
+		)
+	except StoreRefused as exc:
+		if exc.status == 404:
+			frappe.throw(
+				_(
+					"The store did not answer for B2BKing. Check at the store that B2BKing Pro is switched on, then try again."
+				),
+				frappe.ValidationError,
+			)
+		frappe.throw(
+			_("The store said no ({0}). Check that the key on this connection still works.").format(exc),
+			frappe.ValidationError,
+		)
+	numbers = [cint(number) for number in (status.get("group_ids") or []) if cint(number) > 0]
+	names, names_read = {}, True
+	try:
+		for row in client.get_public("b2bking_group", {"per_page": 100}).data or []:
+			if isinstance(row, dict) and cint(row.get("id")):
+				title = (
+					(row.get("title") or {}).get("rendered") if isinstance(row.get("title"), dict) else None
+				)
+				names[cint(row["id"])] = html.unescape(str(title or "")).strip()
+	except (StoreUnreachable, StoreRefused):
+		names_read = False
+	doc = frappe.get_doc(CONNECTION, store)
+	known = {cint(row.group_number): row for row in doc.b2bking_groups}
+	added = 0
+	for number in numbers:
+		row = known.get(number)
+		if not row:
+			row = doc.append("b2bking_groups", {"group_number": number})
+			added += 1
+		row.group_name = names.get(number) or row.group_name
+		row.at_store = 1
+	gone = [row for number, row in known.items() if number not in numbers]
+	for row in gone:
+		row.at_store = 0
+	doc.last_groups_on = now_datetime()
+	doc.flags.from_b2bking = True
+	doc.save(ignore_permissions=True)
+	if commit:
+		frappe.db.commit()
+	return {"groups": len(numbers), "new": added, "gone": len(gone), "names_read": names_read}
+
+
+def check_groups(connection):
+	"""The connection's checks for its B2BKing table. Called when the connection is saved."""
+	seen = set()
+	for row in connection.get("b2bking_groups") or []:
+		number = cint(row.group_number)
+		if number <= 0:
+			frappe.throw(
+				_(
+					"Row {0} of B2BKing Groups has no group number. Read the B2BKing groups to fill it in."
+				).format(row.idx),
+				frappe.ValidationError,
+			)
+		if number in seen:
+			frappe.throw(
+				_("B2BKing group {0} is in the table twice. Remove one of the two rows.").format(number),
+				frappe.ValidationError,
+			)
+		seen.add(number)
+		if row.customer_group and cint(frappe.db.get_value("Customer Group", row.customer_group, "is_group")):
+			frappe.throw(
+				_(
+					"{0} is a heading in the tree of Customer Groups, not a group a customer can be in. Choose one under it for B2BKing group {1}."
+				).format(row.customer_group, number),
+				frappe.ValidationError,
+			)
+		if row.price_list:
+			_check_group_price_list(connection, row)
+	if connection.get("send_group_prices") and not any(
+		row.price_list for row in connection.get("b2bking_groups") or []
+	):
+		frappe.throw(
+			_(
+				"Choose a Price List for at least one B2BKing group, or untick Send Group Prices to This Store."
+			),
+			frappe.ValidationError,
+		)
+
+
+def _check_group_price_list(connection, row):
+	selling, currency = frappe.db.get_value("Price List", row.price_list, ["selling", "currency"]) or (
+		0,
+		None,
+	)
+	if not cint(selling):
+		frappe.throw(
+			_("{0} is not a selling price list. Choose one used for selling for B2BKing group {1}.").format(
+				row.price_list, row.group_number
+			),
+			frappe.ValidationError,
+		)
+	if connection.get("store_price_list") and row.price_list == connection.store_price_list:
+		frappe.throw(
+			_(
+				"B2BKing group {0} has the same price list as the store's normal prices. Choose the group's own list, or leave it empty."
+			).format(row.group_number),
+			frappe.ValidationError,
+		)
+	normal = connection.get("store_price_list") and frappe.db.get_value(
+		"Price List", connection.store_price_list, "currency"
+	)
+	if normal and currency != normal:
+		frappe.throw(
+			_(
+				"The price list for B2BKing group {0} is in {1}, the store's normal prices in {2}. Choose a list in {2}."
+			).format(row.group_number, currency, normal),
+			frappe.ValidationError,
+		)
+
+
+def groups_of(store):
+	"""The connection's B2BKing table, by group number."""
+	return {
+		cint(row.group_number): row
+		for row in frappe.get_all(
+			GROUP_ROW,
+			filters={"parent": store, "parenttype": CONNECTION, "parentfield": "b2bking_groups"},
+			fields=["group_number", "group_name", "customer_group", "price_list", "at_store"],
+		)
+	}
+
+
+def group_label(row, number):
+	name = (row.group_name if row else None) or ""
+	return f"{name} ({number})" if name else str(number)
+
+
+# Group prices to the store
+# -------------------------
+
+
+def queue_due_stores():
+	"""Scheduler, hourly: put changed group prices on the send list for every store that asks."""
+	for store in frappe.get_all(CONNECTION, filters={"send_group_prices": 1}, pluck="name"):
+		try:
+			queue_group_prices(store)
+		except Exception:
+			frappe.db.rollback()
+			frappe.log_error(title=f"Bridge: group prices for {store}")
+
+
+@frappe.whitelist(methods=["POST"])
+def send_group_prices_now(store):
+	"""Work out the group prices of one store now. Returns what was found."""
+	_check_manager()
+	if not frappe.db.get_value(CONNECTION, store, "send_group_prices"):
+		frappe.throw(
+			_("Tick Send Group Prices to This Store on the connection first."), frappe.ValidationError
+		)
+	return queue_group_prices(store)
+
+
+def queue_group_prices(store, commit=True):
+	"""Put each group price that changed on the send list. Returns counts of what was found."""
+	counts = {"groups": 0, "listed": 0, "unchanged": 0, "no_item": 0, "no_price": 0, "left_out": 0}
+	store_currency = frappe.db.get_value(CONNECTION, store, "store_currency")
+	groups, left_out = [], []
+	for number, row in sorted(groups_of(store).items()):
+		if not row.price_list:
+			continue
+		currency = frappe.db.get_value("Price List", row.price_list, "currency")
+		if not row.at_store or (store_currency and currency != store_currency):
+			left_out.append(group_label(row, number))
+			continue
+		groups.append((number, row))
+	counts["groups"], counts["left_out"] = len(groups), len(left_out)
+	if not groups:
+		_note(
+			store,
+			_(
+				"No group price was worked out: no B2BKing group that the store has, in the store's currency, has a price list. Read the B2BKing groups, then choose a price list for a group."
+			),
+			commit,
+		)
+		return counts
+	for record in store_records(store):
+		if not record["item"]:
+			counts["no_item"] += 1
+			continue
+		for number, row in groups:
+			price = store_price(record["item"], row.price_list, record["pack"])
+			if price is None:
+				counts["no_price"] += 1
+				continue
+			key = record["key"].replace("stock:", f"group-price:{number}:", 1)
+			if last_group_price(store, key) == price:
+				counts["unchanged"] += 1
+				continue
+			enqueue_change(
+				external_instance=store,
+				operation=GROUP_PRICE,
+				business_key=key,
+				payload={
+					"path": record["path"],
+					"field": PRICE_FIELD.format(number),
+					"price": price,
+					"group": number,
+					"item": record["item"],
+					"price_list": row.price_list,
+				},
+				title=_("{0} price {1}: {2}").format(group_label(row, number), record["item"], price),
+				revision=_next_revision(store, key),
+			)
+			counts["listed"] += 1
+	text = _(
+		"Groups with a price list: {0}. Group prices put on the send list: {1}. Unchanged: {2}. Products with no ERPNext Item: {3}. Prices missing from a group's list: {4}."
+	).format(counts["groups"], counts["listed"], counts["unchanged"], counts["no_item"], counts["no_price"])
+	if left_out:
+		text += " " + _(
+			"Left out because the store no longer has them, or their list is not in the store's currency: {0}."
+		).format(", ".join(left_out))
+	_note(store, text, commit)
+	return counts
+
+
+def last_group_price(store, key):
+	"""The last group price put on the send list for this product and group, or None."""
+	payload = frappe.db.get_value(
+		CHANGE,
+		{
+			"external_instance": store,
+			"operation": GROUP_PRICE,
+			"business_key": key,
+			"status": ("not in", WITHDRAWN_STATUSES),
+		},
+		"payload",
+		order_by="revision desc, creation desc",
+	)
+	return frappe.parse_json(payload).get("price") if payload else None
+
+
+def send_group_price(writer, payload):
+	"""Tell the store one group's price on one product, in B2BKing's field for it. Nothing else.
+
+	The sender's part for ``price.group.save`` (`woocommerce/sender.py`). Only for a product the
+	store has; never empty, nought or in another field.
+	"""
+	path = str(payload.get("path") or "")
+	field = str(payload.get("field") or "")
+	price = str(payload.get("price") or "")
+	if (
+		not path.startswith("products/")
+		or ".." in path
+		or not PRICE_FIELD_SHAPE.match(field)
+		or not PRICE_SHAPE.match(price)
+		or float(price) <= 0
+	):
+		return SendResult(
+			OUTCOME_REFUSED,
+			error_code="bad_group_price",
+			message="The group price is empty, nought, has more than two figures after the point, or is not for a B2BKing group, so it was not sent. Check the item's price in the group's price list.",
+		)
+	group = PRICE_FIELD_SHAPE.match(field).group(1)
+	try:
+		answer = writer.change(path, {"meta_data": [{"key": field, "value": price}]})
+	except StoreUnreachable as exc:
+		return SendResult(OUTCOME_FAILED, error_code="unreachable", message=_unreachable(exc))
+	except AnswerLost as exc:
+		return _lost(exc)
+	except StoreRefused as exc:
+		if exc.status == 404:
+			return SendResult(
+				OUTCOME_REFUSED,
+				error_code="not_at_store",
+				message=f"The store has no product at {path} any more. Check the store number the PIM keeps.",
+			)
+		return _refused(exc, sent=True)
+	shown = field_value(answer.data, field) if isinstance(answer.data, dict) else None
+	number = path.rsplit("/", 1)[-1]
+	if shown is None or _same_price(shown, price) is False:
+		return SendResult(
+			OUTCOME_SENT,
+			external_reference=number,
+			message=f"Price {price} for B2BKing group {group} sent; the store shows {shown}.",
+		)
+	return SendResult(
+		OUTCOME_SENT,
+		external_reference=number,
+		message=f"The store shows the price {price} for B2BKing group {group}.",
+	)
+
+
+def field_value(record, field):
+	"""The value of one of a product's or order's extra fields (``meta_data``), or None."""
+	for row in (record or {}).get("meta_data") or []:
+		if isinstance(row, dict) and row.get("key") == field:
+			value = row.get("value")
+			return None if value is None else str(value)
+	return None
+
+
+# Customers' groups, from the orders
+# ----------------------------------
+
+
+def apply_store_group(order, record, customer):
+	"""Put the Customer in the Customer Group paired with the B2BKing group the store gave the order.
+
+	Only when the connection has Set Customers' Groups from the Store ticked, and the store marks
+	the order as a wholesale one. A Customer in a group that a person chose in ERPNext (not the
+	group new customers get, and not one paired in the table) is left as it is, and the store
+	customer says so. Returns what was done, in words, or None.
+	"""
+	store = order.external_instance
+	if not customer or not cint(frappe.db.get_value(CONNECTION, store, "read_customer_groups")):
+		return None
+	if (field_value(record, "b2bking_is_b2b_order") or "") != "yes":
+		return None
+	number = cint(field_value(record, "b2bking_b2b_group"))
+	if number <= 0:
+		return None
+	groups = groups_of(store)
+	row = groups.get(number)
+	wanted = row.customer_group if row else None
+	current = frappe.db.get_value("Customer", customer, "customer_group")
+	if not wanted:
+		note = _(
+			"The store puts this customer in B2BKing group {0}, which has no ERPNext Customer Group on the Store Connection. The Customer was left in {1}."
+		).format(group_label(row, number), current)
+	elif current == wanted:
+		note = _("In {0}, as the store's B2BKing group {1} says.").format(wanted, group_label(row, number))
+	elif current not in {g.customer_group for g in groups.values() if g.customer_group} | {
+		_new_customers_group()
+	}:
+		note = _(
+			"The store puts this customer in B2BKing group {0} ({1}), but a person put the Customer in {2}. It was left in {2}: change it by hand if the store is right."
+		).format(group_label(row, number), wanted, current)
+	else:
+		doc = frappe.get_doc("Customer", customer)
+		doc.customer_group = wanted
+		doc.flags.ignore_permissions = True
+		try:
+			doc.save()
+			note = _("Moved from {0} to {1}, as the store's B2BKing group {2} says.").format(
+				current, wanted, group_label(row, number)
+			)
+		except frappe.ValidationError:
+			frappe.clear_last_message()
+			note = _(
+				"ERPNext did not let the Customer be moved to {0}. It was left in {1}: open the Customer to see why."
+			).format(wanted, current)
+	if order.store_customer_id:
+		name = frappe.db.get_value(
+			STORE_CUSTOMER, {"external_instance": store, "store_customer_id": order.store_customer_id}
+		)
+		if name:
+			frappe.db.set_value(
+				STORE_CUSTOMER, name, {"b2bking_group": number, "group_note": note}, update_modified=False
+			)
+	return note
+
+
+# What the store holds, listed for a person
+# -----------------------------------------
+# Read the store's price rules (`woocommerce/price_lines.py`) asks for these lines.
+
+RULE = "B2BKing Rule"
+GROUP_PRICE_LINE = "B2BKing Group Price"
+GROUP_SALE_LINE = "B2BKing Group Sale Price"
+TIER_LINE = "B2BKing Tiered Price"
+STORE_FIELD = re.compile(
+	r"^b2bking_(regular_product_price|sale_product_price|product_pricetiers)_group_(\d+|b2c)$"
+)
+MAX_RULE_PAGES = 20
+
+
+def rule_lines(store, client=None):
+	"""B2BKing's published rules, from the shop's public list, in words. Never compared, never written."""
+	client = client or ReadOnlyClient(store)
+	rules = []
+	try:
+		for page in range(1, MAX_RULE_PAGES + 1):
+			answer = client.get_public("b2bking_rule", {"per_page": 100, "page": page})
+			rows = [row for row in answer.data or [] if isinstance(row, dict)]
+			rules += rows
+			if len(rows) < 100 or not answer.pages or page >= answer.pages:
+				break
+	except StoreUnreachable as exc:
+		return [], _("B2BKing's rules were not read: the store could not be reached ({0}).").format(exc)
+	except StoreRefused as exc:
+		if exc.status == 404:
+			return [], _("B2BKing's rules: the store has no list of them, so it may not use B2BKing.")
+		return [], _(
+			"B2BKing's rules were not read: the store said no ({0}). The shop may have stopped showing its list of rules to visitors."
+		).format(exc)
+	groups = groups_of(store)
+	lines = []
+	for rule in rules:
+		meta = rule.get("meta") if isinstance(rule.get("meta"), dict) else {}
+		who = _rule_meta(meta, "b2bking_rule_who")
+		number = cint(who[len("group_") :]) if who.startswith("group_") else 0
+		row = groups.get(number)
+		title = (rule.get("title") or {}).get("rendered") if isinstance(rule.get("title"), dict) else ""
+		lines.append(
+			{
+				"source": RULE,
+				"agreement": NOT_COMPARED,
+				"title": _("Rule {0}: {1}").format(rule.get("id"), html.unescape(str(title or "")).strip())[
+					:140
+				],
+				"store_reference": str(rule.get("id") or ""),
+				"b2bking_group": number or None,
+				"customer_group": row.customer_group if row else None,
+				"detail": rule_words(meta, groups),
+			}
+		)
+	count = len(lines)
+	if count == 1:
+		return lines, _("1 published B2BKing rule listed.")
+	return lines, _("{0} published B2BKing rules listed.").format(count)
+
+
+def rule_words(meta, groups):
+	"""A B2BKing rule in plain words, from its stored fields."""
+	what = _rule_meta(meta, "b2bking_rule_what")
+	much = _rule_meta(meta, "b2bking_rule_howmuch")
+	kinds = {
+		"discount_percentage": _("{0}% off").format(much),
+		"discount_amount": _("{0} off each").format(much),
+		"fixed_price": _("a fixed price of {0}").format(much),
+		"free_shipping": _("free delivery"),
+		"hidden_price": _("prices hidden"),
+		"minimum_order": _("a smallest order of {0}").format(much),
+		"maximum_order": _("a largest order of {0}").format(much),
+		"required_multiple": _("only in multiples of {0}").format(much),
+		"tax_exemption": _("no tax"),
+		"tax_exemption_user": _("no tax"),
+	}
+	words = [kinds.get(what) or _("a rule of the kind {0}").format(what.replace("_", " ") or _("(none)"))]
+	words.append(_who_words(meta, groups))
+	words.append(_applies_words(meta))
+	conditions = [
+		_condition_words(part) for part in _rule_meta(meta, "b2bking_rule_conditions").split("|") if part
+	]
+	if conditions:
+		words.append(_("when {0}").format(_(" and ").join(conditions)))
+	return (", ".join(part for part in words if part) + ".")[:1000]
+
+
+def _who_words(meta, groups):
+	who = _rule_meta(meta, "b2bking_rule_who")
+	options = (
+		_rule_meta(meta, "b2bking_rule_who_multiple_options").split(",")
+		if who == "multiple_options"
+		else [who]
+	)
+	names = []
+	for option in options:
+		option = option.strip()
+		if not option:
+			continue
+		if option.startswith("group_"):
+			number = cint(option[len("group_") :])
+			names.append(_("group {0}").format(group_label(groups.get(number), number)))
+		elif option.startswith("user_") and option != "user_0":
+			names.append(_("one customer"))
+		else:
+			names.append(
+				{
+					"all_registered": _("every customer with an account"),
+					"everyone_registered_b2b": _("every wholesale customer"),
+					"everyone_registered_b2c": _("every retail customer with an account"),
+					"user_0": _("visitors without an account"),
+				}.get(option, option.replace("_", " "))
+			)
+	return _("for {0}").format(", ".join(names)) if names else ""
+
+
+def _applies_words(meta):
+	applies = _rule_meta(meta, "b2bking_rule_applies")
+	if applies in ("multiple_options", "excluding_multiple_options"):
+		targets = [
+			_target(part.strip())
+			for part in _rule_meta(meta, "b2bking_rule_applies_multiple_options").split(",")
+			if part.strip()
+		]
+		if applies.startswith("excluding"):
+			return _("on everything except {0}").format(", ".join(targets))
+		return _("on {0}").format(", ".join(targets))
+	return _("on {0}").format(_target(applies)) if applies else ""
+
+
+def _target(option):
+	if option == "cart_total":
+		return _("the whole cart")
+	for prefix, label in (("category_", _("category")), ("tag_", _("tag")), ("product_", _("product"))):
+		if option.startswith(prefix):
+			return f"{label} {option[len(prefix) :]}"
+	return option.replace("_", " ")
+
+
+def _condition_words(part):
+	pieces = part.split(";")
+	if len(pieces) != 3:
+		return part
+	name, compare, value = pieces
+	subject = {
+		"cart_total_quantity": _("the cart holds"),
+		"cart_total_value": _("the cart is worth"),
+		"category_product_quantity": _("the category's quantity in the cart is"),
+		"category_product_value": _("the category's items in the cart are worth"),
+		"product_quantity": _("the product's quantity is"),
+		"product_value": _("the product in the cart is worth"),
+	}.get(name, name.replace("_", " "))
+	how = {"greater": _("more than"), "smaller": _("less than"), "equal": _("exactly")}.get(compare, compare)
+	return f"{subject} {how} {value}"
+
+
+def _rule_meta(meta, key):
+	value = (meta or {}).get(key)
+	if isinstance(value, list):
+		value = value[0] if value else ""
+	return str(value or "").strip()
+
+
+def holding_list_lines(store):
+	"""Group prices, group sale prices and tiered prices the store's products hold, beside ERPNext's.
+
+	From the holding list of store products, as the last reading of the store left it.
+	"""
+	groups = groups_of(store)
+	items = price_lines.items_by_number(store)
+	store_list = frappe.db.get_value(CONNECTION, store, "store_price_list")
+	lines, held = [], {}
+	for number, _kind, record, row in price_lines.holding_rows(store, "b2bking_"):
+		values = {}
+		for meta in record.get("meta_data") or []:
+			if not isinstance(meta, dict):
+				continue
+			found = STORE_FIELD.match(str(meta.get("key") or ""))
+			text = str(meta.get("value") if meta.get("value") is not None else "").strip()
+			if found and text:
+				values[(found.group(1), found.group(2))] = text
+		if values:
+			held[str(number)] = (values, row)
+	for number in sorted(set(held) | set(items), key=cint):
+		values, row = held.get(number, ({}, None))
+		item, pack = items.get(number, (None, 1))
+		lines += _group_price_lines(number, item, pack, values, groups)
+		lines += _tier_lines(number, item, pack, values, row, groups, store_list)
+	return lines, _("Wholesale prices listed from the store products last read: {0}.").format(len(lines))
+
+
+def _group_price_lines(number, item, pack, values, groups):
+	lines = []
+	numbers = {cint(group) for (what, group) in values if group != "b2c" and what != "product_pricetiers"}
+	numbers |= {group for group, row in groups.items() if row.price_list and item}
+	for group in sorted(numbers):
+		row = groups.get(group)
+		label = group_label(row, group)
+		at_store = values.get(("regular_product_price", str(group)))
+		base = {
+			"b2bking_group": group,
+			"customer_group": row.customer_group if row else None,
+			"erpnext_item": item,
+			"store_reference": number,
+		}
+		subject = item or _("store product {0}").format(number)
+		erp = store_price(item, row.price_list, pack) if item and row and row.price_list else None
+		if at_store or erp:
+			agreement, detail = _group_price_agreement(item, row, label, at_store, erp)
+			lines.append(
+				{
+					**base,
+					"source": GROUP_PRICE_LINE,
+					"agreement": agreement,
+					"title": _("{0} price: {1}").format(label, subject),
+					"store_value": at_store or "",
+					"erpnext_value": erp or "",
+					"detail": detail,
+				}
+			)
+		sale = values.get(("sale_product_price", str(group)))
+		if sale:
+			lines.append(
+				{
+					**base,
+					"source": GROUP_SALE_LINE,
+					"agreement": NOT_COMPARED,
+					"title": _("{0} sale price: {1}").format(label, subject),
+					"store_value": sale,
+					"detail": _(
+						"Set at the store. The store app does not send group sale prices, and leaves them as they are."
+					),
+				}
+			)
+	return lines
+
+
+def _group_price_agreement(item, row, label, at_store, erp):
+	if not item:
+		return NOT_COMPARED, _("The store product has no ERPNext Item, so there is nothing to compare with.")
+	if not (row and row.price_list):
+		return NOT_COMPARED, _("B2BKing group {0} has no price list on the Store Connection.").format(label)
+	if not at_store:
+		return ONLY_IN_ERPNEXT, _(
+			"ERPNext has a price for this group; the store has none. Sending group prices would give the store {0}."
+		).format(erp)
+	if erp is None:
+		return ONLY_AT_STORE, _(
+			"The store has a price for this group; {0} has no price for the item."
+		).format(row.price_list)
+	if _same_price(at_store, erp):
+		return AGREES, ""
+	return DIFFERS, _("The store shows {0}; {1} gives {2}.").format(at_store, row.price_list, erp)
+
+
+def _tier_lines(number, item, pack, values, row, groups, store_list):
+	lines = []
+	for (what, group), text in sorted(values.items()):
+		tiers = parse_tiers(text) if what == "product_pricetiers" else []
+		if not tiers:
+			continue
+		if group == "b2c":
+			label, customer_group, price_list, group_number = _("Everyone"), None, store_list, None
+			store_base = row.regular_price if row else None
+		else:
+			group_number = cint(group)
+			paired = groups.get(group_number)
+			label = group_label(paired, group_number)
+			customer_group = paired.customer_group if paired else None
+			price_list = paired.price_list if paired else None
+			store_base = values.get(("regular_product_price", group)) or (row.regular_price if row else None)
+		base = {
+			"b2bking_group": group_number,
+			"customer_group": customer_group,
+			"erpnext_item": item,
+			"store_reference": number,
+		}
+		subject = item or _("store product {0}").format(number)
+		if not item or (group != "b2c" and not customer_group):
+			why = (
+				_("The store product has no ERPNext Item, so there is nothing to compare with.")
+				if not item
+				else _("B2BKing group {0} has no ERPNext Customer Group on the Store Connection.").format(
+					label
+				)
+			)
+			for tier in tiers:
+				title = _("{0} tier {1}: {2}").format(
+					label, price_lines.quantities(tier["from"], tier["to"]), subject
+				)
+				lines.append(
+					price_lines.tier_line(
+						TIER_LINE, tier, None, NOT_COMPARED, title=title, detail=why, **base
+					)
+				)
+			continue
+		erp_tiers = price_lines.in_store_units(
+			price_lines.erpnext_tiers(item, customer_group, price_list), pack
+		)
+		erp_base = store_price(item, price_list, pack) if price_list else None
+		for tier, twin, agreement in price_lines.compare_tiers(tiers, erp_tiers, store_base, erp_base):
+			shown = tier or twin
+			title = _("{0} tier {1}: {2}").format(
+				label, price_lines.quantities(shown["from"], shown["to"]), subject
+			)
+			detail = (
+				_(
+					"Read as prices of one. If the store's B2BKing setting Enter % instead of prices is on, they are percentages off."
+				)
+				if tier
+				else _("ERPNext has this quantity price for the group; the store has none.")
+			)
+			lines.append(
+				price_lines.tier_line(TIER_LINE, tier, twin, agreement, title=title, detail=detail, **base)
+			)
+	return lines
+
+
+def parse_tiers(text):
+	"""B2BKing's "quantity:price;quantity:price;" as tiers of prices, lowest quantity first."""
+	pairs = []
+	for part in str(text or "").split(";"):
+		if ":" not in part:
+			continue
+		quantity, price = part.split(":", 1)
+		try:
+			quantity, price = float(quantity.strip()), float(price.strip().replace(",", "."))
+		except ValueError:
+			continue
+		if quantity > 0 and price > 0:
+			pairs.append((quantity, price))
+	pairs.sort()
+	tiers = []
+	for index, (quantity, price) in enumerate(pairs):
+		following = pairs[index + 1][0] if index + 1 < len(pairs) else 0
+		tiers.append(
+			{
+				"from": quantity,
+				"to": following - 1 if following else 0,
+				"kind": "Price",
+				"value": price,
+				# B2BKing gives only where a tier starts; it runs to where the next one starts.
+				"implied_to": True,
+			}
+		)
+	return tiers
+
+
+# Inside
+# ------
+
+
+def _new_customers_group():
+	"""The group a Customer the store app makes is given (as `woocommerce/orders.py` chooses it)."""
+	return frappe.db.get_single_value("Selling Settings", "customer_group") or frappe.db.get_value(
+		"Customer Group", {"is_group": 0}, "name", order_by="creation asc"
+	)
+
+
+def _next_revision(store, key):
+	newest = frappe.db.sql(
+		f"""select max(revision) from `tab{CHANGE}`
+		where external_instance = %s and operation = %s and business_key = %s""",
+		(store, GROUP_PRICE, key),
+	)[0][0]
+	return int(newest or 0) + 1
+
+
+def _note(store, text, commit):
+	frappe.db.set_value(
+		CONNECTION,
+		store,
+		{"last_group_prices_on": now_datetime(), "last_group_prices_note": text},
+		update_modified=False,
+	)
+	if commit:
+		frappe.db.commit()
+
+
+def _check_manager():
+	user = frappe.session.user
+	if user != "Administrator" and not (MANAGER_ROLES & set(frappe.get_roles(user))):
+		frappe.throw(_("Your login may not do this. Ask a PIM Manager."), frappe.PermissionError)

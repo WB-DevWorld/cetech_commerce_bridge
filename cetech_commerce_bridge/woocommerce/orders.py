@@ -60,6 +60,7 @@ from frappe.utils import escape_html, flt, get_datetime, get_system_timezone, ge
 from cetech_commerce_bridge.markets import market_tax, order_problem, store_values
 from cetech_commerce_bridge.receiving.inbox import without_secrets
 from cetech_commerce_bridge.woocommerce import delivery
+from cetech_commerce_bridge.woocommerce.b2bking import apply_store_group
 from cetech_commerce_bridge.woocommerce.client import (
 	CONNECTION,
 	ReadOnlyClient,
@@ -714,6 +715,8 @@ def _customer(order, record):
 	customer = customer or _customer_by_email(order.customer_email) or _new_customer(order, record)
 	if number:
 		_keep_customer(order, number, customer)
+	# Wholesale: the Customer Group paired with the B2BKing group the store gave the order (off by default).
+	apply_store_group(order, record, customer)
 	return customer
 
 

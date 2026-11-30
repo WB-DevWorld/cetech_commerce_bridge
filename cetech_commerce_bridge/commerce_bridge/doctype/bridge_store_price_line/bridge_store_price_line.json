@@ -1,0 +1,192 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "hash",
+ "creation": "2026-11-28 16:00:00",
+ "description": "One wholesale price, quantity price or price rule a store holds, as the last reading found it, beside what ERPNext holds. The store app only reads these; a person decides what to change, in ERPNext or at the store.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "title",
+  "external_instance",
+  "source",
+  "agreement",
+  "column_break_what",
+  "erpnext_item",
+  "store_reference",
+  "b2bking_group",
+  "customer_group",
+  "values_section",
+  "from_quantity",
+  "to_quantity",
+  "store_value",
+  "erpnext_value",
+  "column_break_values",
+  "detail",
+  "read_on"
+ ],
+ "fields": [
+  {
+   "fieldname": "title",
+   "fieldtype": "Data",
+   "label": "Line",
+   "read_only": 1
+  },
+  {
+   "fieldname": "external_instance",
+   "fieldtype": "Link",
+   "label": "Store",
+   "options": "PIM External Instance",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "source",
+   "fieldtype": "Select",
+   "label": "Kind",
+   "options": "B2BKing Group Price\nB2BKing Group Sale Price\nB2BKing Tiered Price\nB2BKing Rule\nWoodMart Quantity Discount",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "agreement",
+   "fieldtype": "Select",
+   "label": "Store and ERPNext",
+   "description": "Agrees: the store and ERPNext hold the same. Differs, Only at the Store, Only in ERPNext: a person looks and decides which is right. Not Compared: the store app lists it so that a person sees it.",
+   "options": "Agrees\nDiffers\nOnly at the Store\nOnly in ERPNext\nNot Compared",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_what",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "erpnext_item",
+   "fieldtype": "Link",
+   "label": "ERPNext Item",
+   "options": "Item",
+   "in_standard_filter": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "store_reference",
+   "fieldtype": "Data",
+   "label": "Store's Number",
+   "description": "The store's number for the product, or for the rule.",
+   "read_only": 1
+  },
+  {
+   "fieldname": "b2bking_group",
+   "fieldtype": "Int",
+   "label": "B2BKing Group",
+   "read_only": 1
+  },
+  {
+   "fieldname": "customer_group",
+   "fieldtype": "Link",
+   "label": "ERPNext Customer Group",
+   "options": "Customer Group",
+   "read_only": 1
+  },
+  {
+   "fieldname": "values_section",
+   "fieldtype": "Section Break",
+   "label": "What Each Side Holds"
+  },
+  {
+   "fieldname": "from_quantity",
+   "fieldtype": "Float",
+   "label": "From Quantity",
+   "read_only": 1
+  },
+  {
+   "fieldname": "to_quantity",
+   "fieldtype": "Float",
+   "label": "Up to Quantity",
+   "description": "0 means no upper limit.",
+   "read_only": 1
+  },
+  {
+   "fieldname": "store_value",
+   "fieldtype": "Data",
+   "label": "At the Store",
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "erpnext_value",
+   "fieldtype": "Data",
+   "label": "In ERPNext",
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_values",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "detail",
+   "fieldtype": "Small Text",
+   "label": "What Was Found",
+   "read_only": 1
+  },
+  {
+   "fieldname": "read_on",
+   "fieldtype": "Datetime",
+   "label": "Read On",
+   "read_only": 1
+  }
+ ],
+ "in_create": 1,
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-11-28 16:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Commerce Bridge",
+ "name": "Bridge Store Price Line",
+ "naming_rule": "Random",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "email": 0,
+   "export": 1,
+   "permlevel": 0,
+   "print": 0,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "write": 0
+  },
+  {
+   "email": 0,
+   "export": 1,
+   "permlevel": 0,
+   "print": 0,
+   "read": 1,
+   "report": 1,
+   "role": "Sales Manager",
+   "write": 0
+  },
+  {
+   "email": 0,
+   "export": 0,
+   "permlevel": 0,
+   "print": 0,
+   "read": 1,
+   "report": 1,
+   "role": "PIM Manager",
+   "write": 0
+  }
+ ],
+ "search_fields": "title,source,agreement",
+ "show_title_field_in_link": 1,
+ "sort_field": "creation",
+ "sort_order": "ASC",
+ "states": [],
+ "title_field": "title",
+ "track_changes": 0
+}

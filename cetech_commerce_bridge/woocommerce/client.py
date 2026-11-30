@@ -10,6 +10,11 @@ guard in `tests/test_bridge_app.py` fails if a way appears.
 
 The key is read from the store's `Bridge Store Connection`, from Frappe's encrypted password
 store, at the moment of the request. It is never written to a log, an error or a record.
+
+`ReadOnlyClient.get_public` reads one of a few public WordPress lists (B2BKing's groups and its
+published rules) that any visitor of the shop may read. It sends no key: WooCommerce's keys are
+for its own routes only (checked in WooCommerce 11.3.1, `WC_REST_Authentication`), and a key
+sent elsewhere would be taken for a WordPress password and refused.
 """
 
 from dataclasses import dataclass
@@ -22,6 +27,9 @@ from frappe.utils.password import get_decrypted_password
 
 CONNECTION = "Bridge Store Connection"
 API_ROOT = "/wp-json/wc/v3/"
+PUBLIC_ROOT = "/wp-json/wp/v2/"
+# The only public lists the store app reads, without a key (docs/WHOLESALE.md).
+PUBLIC_PATHS = ("b2bking_group", "b2bking_rule")
 TIMEOUT = (5, 60)  # seconds to connect, seconds to wait for an answer
 USER_AGENT = "CETECH-Store-App"
 READ_AND_WRITE = "Read and Write"
@@ -70,8 +78,16 @@ class ReadOnlyClient:
 
 	def get(self, path, params=None):
 		"""Read one page from the store. Raises StoreUnreachable or StoreRefused."""
-		url = self._url(path)
-		auth = self._auth()
+		return self._read(self._url(path), params, self._auth())
+
+	def get_public(self, path, params=None):
+		"""Read one page of a public list any visitor may read (PUBLIC_PATHS). No key is sent."""
+		path = str(path).strip("/")
+		if path not in PUBLIC_PATHS:
+			raise ValueError("only the public lists the store app knows are read without a key")
+		return self._read(self.base + PUBLIC_ROOT + path, params, None)
+
+	def _read(self, url, params, auth):
 		try:
 			response = requests.get(
 				url,

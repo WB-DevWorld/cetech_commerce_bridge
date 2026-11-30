@@ -35,6 +35,8 @@ What it does with a change:
   store has becomes completed once ERPNext has delivered it. It reads the order first, and changes
   it only from processing or on hold; any other status stops for a person. Only the status is
   sent, never anything else about the order. WooCommerce emails the customer when it happens.
+- **A B2BKing group's price** (`price.group.save`, from `woocommerce/b2bking.py`): one product's
+  price for one wholesale group, in B2BKing's own field for that group. Nothing else.
 - It never deletes anything. A product or variation is sent without a price; a price goes only
   as a change of its own.
 
@@ -72,10 +74,11 @@ CATEGORY = "catalogue.category.create"
 STOCK = "stock.level.save"
 PRICE = "price.regular.save"
 SALE = "price.sale.save"
+GROUP_PRICE = "price.group.save"
 ORDER_STATUS = "order.status.save"
-OPERATIONS = (PRODUCT, VARIATION, CATEGORY, STOCK, PRICE, SALE, ORDER_STATUS)
+OPERATIONS = (PRODUCT, VARIATION, CATEGORY, STOCK, PRICE, SALE, ORDER_STATUS, GROUP_PRICE)
 # Changes whose payload is not a document of the store's.
-NO_DOCUMENT = (STOCK, PRICE, SALE, ORDER_STATUS)
+NO_DOCUMENT = (STOCK, PRICE, SALE, ORDER_STATUS, GROUP_PRICE)
 # The only status the store app gives an order, and the only ones it changes an order from.
 ORDER_STATUSES_SET = ("completed",)
 ORDER_CHANGED_FROM = ("processing", "on-hold")
@@ -139,6 +142,10 @@ class Sender:
 			return _price(writer, change.get("payload") or {})
 		if operation == SALE:
 			return _sale(writer, change.get("payload") or {})
+		if operation == GROUP_PRICE:
+			from cetech_commerce_bridge.woocommerce.b2bking import send_group_price
+
+			return send_group_price(writer, change.get("payload") or {})
 		if operation == CATEGORY:
 			return _category(writer, document, store)
 		base = "products"

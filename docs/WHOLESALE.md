@@ -1,0 +1,102 @@
+# Wholesale prices and customers' groups (B2BKing)
+
+Feature 3 of Frank's list of 27 November 2026: B2BKing's groups, group prices and customers' groups tied to ERPNext's Customer Groups and price lists. Everything here **starts switched off**.
+
+- **Groups**: each B2BKing group of a store is paired, on its Store Connection, with an ERPNext Customer Group and a price list.
+- **ERPNext to the store**: each group's price, from its price list, goes to the store's products in B2BKing's own field for that group.
+- **The store to ERPNext**: a customer's B2BKing group puts their ERPNext Customer in the paired Customer Group, when the store app makes or finds the Customer for an order.
+- **Read and listed, never written**: B2BKing's rules, the group prices and tiered prices the store holds, beside what ERPNext holds.
+
+No ERPNext price record is written, and nothing the store holds becomes an ERPNext price. The only ERPNext record changed is a Customer's group.
+
+## What was checked first
+
+On 28 November 2026, before anything was built.
+
+**B2BKing's own documentation**
+
+- "Does B2BKing have a REST API? WP and WooCommerce APIs" (https://b2bkingplugin.com/docs/does-b2bking-have-a-rest-api-wp-and-woo-apis/, updated 2 March 2026): "B2BKing does not have its own API"; group and tiered prices are product data that "can be edited with either the WooCommerce API or the WP API".
+- Support's answer on importing group prices (https://webwizards.ticksy.com/ticket/3511976, November 2023): the fields are `b2bking_regular_product_price_group_GROUPID` and `b2bking_sale_product_price_group_GROUPID`.
+- "Tiered Pricing & Tiered Pricing Table" (https://b2bkingplugin.com/docs/b2bking-tiered-pricing-setup-auto-generated-tiered-pricing-table/, updated 3 August 2024): tiers are kept in `b2bking_product_pricetiers_group_<group>` (and `..._group_b2c` for everyone) as "quantity:price;", final prices unless the setting "Enter % Instead of Prices" is on.
+- "Set user group programmatically" (https://b2bkingplugin.com/docs/how-to-set-user-group-programmatically-during-import-in-bulk-with-scripts/, updated 1 March 2026): a customer's group is `b2bking_customergroup` (the group's number) with `b2bking_b2buser` = yes.
+- "Import or Set Up Dynamic Rules Programmatically" (https://b2bkingplugin.com/docs/import-or-setup-dynamic-rules-programatically/, updated 1 March 2026): rules are posts of the kind `b2bking_rule`; a change made through the API waits until B2BKing's rule cache is cleared.
+
+**B2BKing Pro 5.6.80 on the staging shop** (`wp-content/plugins/b2bking/`, read only)
+
+- The group price fields have no `_` in front, so WooCommerce's API shows them in a product's or choice's `meta_data` and takes them there.
+- B2BKing's own saving of these fields (`b2bking_individual_product_pricing_data_save`, `save_variation_settings_fields`) runs only from the shop's product screens: its admin part is loaded only in the admin. A change through WooCommerce's API is therefore not undone by it. Its new "price storage" module concerns only prices for single customers, and is not switched on.
+- The shop reads a group's price straight from the product's field each time; WooCommerce clears its own copy of a variable product's prices when the product is saved.
+- B2BKing writes on every order `b2bking_is_b2b_order` (yes or no) and `b2bking_b2b_group` (the customer's group number at the time). The store app already reads the whole order.
+- B2BKing's route `wc/v3/b2bking/status` gives the group numbers and accepts the store's key. Group names and published rules are in WordPress's public lists (`wp/v2/b2bking_group`, `wp/v2/b2bking_rule`), which **any visitor of the shop can read without signing in**; the store's key is not accepted there (WooCommerce 11.3.1 takes its keys only on its own routes).
+
+## Setting it up
+
+On the store's **Store Connection**, section **Wholesale and Quantity Prices** (the last on the page):
+
+1. **Read the B2BKing groups** (a PIM Manager or a System Manager, under Wholesale and quantity prices). Each group of the store appears in the table B2BKing Groups with its number and name. Reading again adds new groups, brings names up to date, and marks a group the store no longer has (Still at the Store unticked); a pairing a person made is never removed.
+2. For each group (a System Manager): its **ERPNext Customer Group**, and its **Price List for This Group**, a selling price list in the store's currency and not the one for the store's normal prices. Leave either empty to leave that side alone.
+3. Tick **Send Group Prices to This Store** and/or **Set Customers' Groups from the Store**.
+
+The connection refuses a group number twice, a heading of the Customer Group tree, a list that is not for selling or is in another currency, and Send Group Prices with no group that has a price list.
+
+## Group prices to the store
+
+Every hour, and at once with **Send group prices now**, for each group that has a price list, is still at the store and whose list is in the store's currency:
+
+- for each product or choice the store has (the PIM keeps its store number), the item's price in the group's list: for everyone, valid today, in the item's own unit, times the pack's quantity for a pack offer, as for the normal price (`docs/PRICES.md`);
+- a price that differs from the last one put on the send list for that product and group goes on it (`price.group.save`); no price, or nought, gives nothing: the store's group price is never emptied or set to nought;
+- the store is told `meta_data: [{key: "b2bking_regular_product_price_group_<group>", value: "<price>"}]` for that product, and nothing else. The answer is read back and the change says what the store shows. A product the store no longer has stops for a person.
+
+Group prices go only while sending to the store is allowed, as products and prices do: the store Live, a key made for Read and Write, and Sending to This Store Is Allowed. The connection shows when they were last worked out and what was found.
+
+**Not sent**: a group's sale price, and tiered prices. Tiered prices are listed only: whether their figures are prices or percentages depends on a B2BKing setting that the store's key cannot read, so a price sent there could be taken as a percentage if someone changed that setting. If Frank wants them sent, the field is `b2bking_product_pricetiers_group_<group>`, from ERPNext Pricing Rules for the group's Customer Group that give a price; the setting would have to be checked by a person first.
+
+## Customers' groups from the store
+
+When Make draft Sales Orders makes or finds the Customer for a store order (`docs/ORDERS.md`) and the connection has Set Customers' Groups from the Store ticked:
+
+- if the order says it is a wholesale order and names a group paired with a Customer Group, the Customer is put in that Customer Group;
+- but only when the Customer is in the group new customers get, or in one of the paired groups: a Customer a person put in another group in ERPNext is left there;
+- a retail order, or a group with no Customer Group paired, changes nothing.
+
+The store's group number and what was done are kept on the **Store Customer** (B2BKing Group at the Store, About the Customer Group).
+
+## What the store holds, listed: Store Price Lines
+
+**Read the store's price rules** on the connection (a PIM Manager, a System Manager or a Sales Manager) replaces the store's list in **Store Price Lines** with:
+
+- **B2BKing Rule**: each published rule, in words ("5% off, for group Wholesaler (49242), on the whole cart, when the cart holds more than 9..."). Not compared; a rule for one customer does not name them. Draft rules are not in the shop's public list and do not appear;
+- **B2BKing Group Price**: each group price a product holds at the store, beside the item's price in the group's list: Agrees, Differs, Only at the Store, Only in ERPNext, or Not Compared (no ERPNext Item, or no price list for the group);
+- **B2BKing Group Sale Price**: listed, not compared;
+- **B2BKing Tiered Price**: each tier, beside ERPNext's selling Pricing Rules on the item for the group's Customer Group (for everyone, for B2BKing's "everyone" tiers);
+- WoodMart's quantity discounts, when the shop can show them (`docs/QUANTITY_PRICES.md`).
+
+The group and tiered prices come from the list of store products as last brought in (**Bring in products** or **Compare with the store now**), so bring the products in again first for a fresh comparison. A person decides what to change, in ERPNext or at the store.
+
+## Read on the shops, 28 November 2026
+
+Read over SSH, reading only, no customer's details: at 15:39 UTC and again at 20:56 UTC on 28 November (staff were setting both features up in between). Readings kept with this lane's evidence (`01_shop_shapes_2026-11-28.txt`, `05_shop_shapes_evening.txt`).
+
+| | Staging, 15:39 | Staging, 20:56 | Training, 15:39 | Training, 20:56 |
+| --- | --- | --- | --- | --- |
+| B2BKing | Pro 5.6.80, core 5.2.80, hybrid | the same | the same | the same |
+| Groups | 1 (B2B Users) | 1 | 8: B2B Users, Distributor, Wholesaler, Reseller, Retailer, Contractor, Corporate, VIP | 8 |
+| Group prices on products | none | none | 3 products; on one, a group's sale price (36) is above its group price (35) | the same |
+| Tiered prices | none | 1 product, for everyone: `11:49;20:47;50:45;` | none | none |
+| Customers in a group | 0 | 0 | 14 | 14 |
+| Rules | 3 published, 2 empty drafts | 2 published (3% and 5% off one product for every customer with an account, by the cart's quantity), 5 drafts | 5 published, 20 drafts | all 25 published: 24 for one group each, 1 for several |
+
+Read a third time on 30 November at 10:30 UTC (`06_shop_shapes_2026-11-30.txt`): staging as at 20:56; training as at 20:56, except that no product there holds a group price, group sale price or tier any more.
+
+The shapes the store app relies on were the same at all three readings: group prices and tiers in the product's fields as above, tiers as "quantity:price;", groups and published rules in the public lists, drafts not.
+
+## Questions for Frank
+
+1. Which ERPNext Customer Group and price list for each B2BKing group (proposed: one Customer Group and one selling price list for each of the training shop's eight groups, named after them, under a "Wholesale" heading; B2B Users paired with the general wholesale list).
+2. The shops show B2BKing's group names and published rules to any visitor without signing in. Leave it (the store app's list of rules uses it), or close it at the shops (the list of rules would then need a WordPress application password, a second key)?
+3. When a shop customer leaves wholesale (a retail order after wholesale ones), should their ERPNext Customer go back to the retail group? Today it is left where it is.
+4. Should tiered prices be sent (see above), and should group sale prices come from a second list per group?
+
+## For whoever builds on it
+
+`woocommerce/b2bking.py` (`read_groups`, `check_groups`, `queue_group_prices`, `send_group_price`, `apply_store_group`, `rule_lines`, `holding_list_lines`), `woocommerce/price_lines.py`, `woocommerce/client.py` (`get_public`, for the two public lists only, never with the key). Record types `Bridge B2BKing Group` (the table on the connection) and `Bridge Store Price Line`; fields on `Bridge Store Customer`. Tests: `tests/test_wholesale.py`.

@@ -4,12 +4,6 @@
 
 - **Markets** (`docs/MARKETS.md`), off until a market is chosen on a Store Connection: a market (`Bridge Market`) holds a country, a currency, a language (en or fr), the company for orders, the warehouse for order lines, the stock warehouses, two price lists, a sales tax template and the delivery and tax accounts. A store whose connection names one takes all of these from it for orders, stock and prices, and only while the store's main currency, the market's, its company's and its price lists' currency are one; otherwise it stops for a person, saying why, and an order paid in another currency waits. Nothing is converted. The connection test also reads the store's main currency from its own settings, because a currency switcher changes the one its status reports. Upgrading: `bench migrate`; it adds Markets and a Market section at the end of Store Connection. No patch, no existing record changed.
 
-## 0.11.1 — 2026-11-30
-
-No change to what this app does. It is built on `pim-0.19.0-on-043b0e7b` (cetech_pim 0.19.0; Frappe 16.60.2 and ERPNext 16.60.0 as before), so that the image the new site runs holds the PIM release of 28 Nov 2026. Upgrading from 0.11.0: `bench migrate`; nothing of this app changes.
-
-- Tests: two tests that named the PIM's publication contract version 1.3 now read it from the PIM (`cetech_pim.publication.CONTRACT_VERSION`), so they keep passing when the PIM moves to 1.4 (its Google category and French names).
-
 ### Delivery and orders both ways (branch `cb/orders-and-delivery`, 28 Nov 2026)
 
 From Frank's brief of 28 Nov 2026 (feature 2, Delivery). Upgrading: `bench migrate`; it adds a Delivery section with two ticks on Store Connection, and delivery fields, a Delivery Note link and a send-list link on Store Order. No patch, no existing record changed. **Both ticks start off**: until a System Manager ticks one, nothing new is kept, made or sent.
@@ -18,6 +12,17 @@ From Frank's brief of 28 Nov 2026 (feature 2, Delivery). Upgrading: `bench migra
 - **Keep the Delivery Engine's Details** (`docs/ORDERS.md`, part 4): each store order read keeps delivery or pickup, the delivery option, the estimate, the area and zone, the charge quoted, cash on delivery, the pickup place and the plugin's own shipment; the draft Sales Order says them in a comment (no new ERPNext field). The area is cleared with the customer's details.
 - **Make its draft Delivery Note** on a Store Order whose Sales Order is submitted, for a Sales Manager or System Manager: ERPNext's own mapping, the delivery details in its Instructions box, never submitted by the store app; ERPNext's own permissions hold. A draft made this way can be deleted as usual.
 - **Tell the Store When an Order Is Delivered** (`docs/ORDERS.md`, part 5): once the submitted Delivery Notes deliver a store order's Sales Order in full, a new kind of change on the send list, `order.status.save`, makes the order completed at the store, and nothing else. The sender reads the order first and changes only one that is processing or on hold. WooCommerce emails the customer its Completed order email. A Delivery Note cancelled before the change went takes it back.
+
+- **Wholesale through B2BKing** (`docs/WHOLESALE.md`), all off by default. On a Store Connection, a new last section, Wholesale and Quantity Prices: Read the B2BKing groups fills a table of the store's groups (number and name), each to be paired with an ERPNext Customer Group and a price list. **Send Group Prices to This Store**: every hour, each group's price from its list goes to B2BKing's field for that group on the products the store has, only when it changed, never empty or nought (`price.group.save`). **Set Customers' Groups from the Store**: a wholesale order puts its Customer in the paired Customer Group, unless a person chose another; the Store Customer keeps the store's group. Upgrading: `bench migrate`; it adds record types Bridge B2BKing Group and Bridge Store Price Line, ten fields on Store Connection, two on Store Customer, an hourly job. No patch, no existing record changed.
+- **Store Price Lines**: Read the store's price rules lists B2BKing's published rules in words, the group prices, group sale prices and tiered prices the store's products hold beside ERPNext's, and WoodMart's quantity discounts when the shop can show them. It reads only; nothing is written to the store or to ERPNext.
+- **Quantity prices** (`docs/QUANTITY_PRICES.md`): WoodMart 8.6.8 keeps its Dynamic Discounts where neither the store's key nor WordPress's API can read or write them. The store app reads them through a small helper's route, which is written up for Frank and not installed anywhere; until then the reading says so. A test now holds that a web order at a quantity price arrives at that price.
+- The store client reads two public lists of a shop (B2BKing's groups and published rules) without the key; nothing else is read that way.
+
+## 0.11.1 — 2026-11-30
+
+No change to what this app does. It is built on `pim-0.19.0-on-043b0e7b` (cetech_pim 0.19.0; Frappe 16.60.2 and ERPNext 16.60.0 as before), so that the image the new site runs holds the PIM release of 28 Nov 2026. Upgrading from 0.11.0: `bench migrate`; nothing of this app changes.
+
+- Tests: two tests that named the PIM's publication contract version 1.3 now read it from the PIM (`cetech_pim.publication.CONTRACT_VERSION`), so they keep passing when the PIM moves to 1.4 (its Google category and French names).
 
 ## 0.11.0 — 2026-11-25
 

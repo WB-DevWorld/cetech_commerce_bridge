@@ -33,6 +33,8 @@ OWNED = (
 	"Bridge Store Order",
 	"Bridge Store Customer",
 	"Bridge Market",
+	"Bridge B2BKing Group",
+	"Bridge Store Price Line",
 )
 
 
