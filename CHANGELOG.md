@@ -22,6 +22,9 @@ From Frank's brief of 28 Nov 2026 (feature 2, Delivery). Upgrading: `bench migra
 
 - **A picture the PIM holds as a web address** (External URL) is fetched by the store once: the number the store gives it is kept, as for a link, and the next sending gives that number. Before, each sending made the store fetch it again and keep one more copy (`docs/SENDING_PRODUCTS.md`, Pictures). Found while writing the sending test sheet, 28 Nov 2026.
 - **A product with only one choice at the store** gets no stock figure and no price of its own: only its choice does, as for any product with choices (`docs/STOCK.md`). Before, its main product was given the figure and the price as well, because its PIM product has one SKU. Found the same day.
+- **A picture with no file name** goes without a name: WooCommerce 11.3.1 refuses a whole product whose picture name is null ("Invalid parameter(s): images"). Found by the first run against the staging shop, 30 Nov 2026.
+- **A change at a number the store no longer has** gives the plain reason ("The store has no product at ... any more") for WooCommerce's real answer, 400 `woocommerce_rest_product_invalid_id`, as well as for 404. Found the same way.
+- **The sending test sheet** (`docs/test_sheets/SENDING_TEST_SHEET.md`, 32 lines) and its runner (`dev/staging_proof/`): run against the staging shop on 30 Nov 2026 on Frank's word, 30 lines passed, line 18 not run (it needs a site the shop can reach), line 32 found that saving a choice whose stock is counted on its main product at 0 makes WooCommerce mark the choices out of stock.
 
 ## 0.11.1 — 2026-11-30
 
