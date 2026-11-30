@@ -25,6 +25,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt
 
+from cetech_commerce_bridge.markets import store_values
 from cetech_commerce_bridge.woocommerce import price_lines
 from cetech_commerce_bridge.woocommerce.client import (
 	CONNECTION,
@@ -180,7 +181,7 @@ def fits_condition(product, conditions):
 def product_lines(store, rules):
 	"""One line for each product the store has with a quantity discount at the store or in ERPNext."""
 	items = price_lines.items_by_number(store)
-	store_list = frappe.db.get_value(CONNECTION, store, "store_price_list")
+	store_list = store_values(store, "store_price_list")
 	products = _products(store)
 	lines = []
 	for number in sorted(items, key=cint):

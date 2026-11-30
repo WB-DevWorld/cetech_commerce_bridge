@@ -521,6 +521,23 @@ class TestCurrenciesThatDoNotAgree(MarketCase):
 		self.assertIsNone(order_problem(frappe.get_doc(ORDER, name)))
 		self.assertEqual(make_sales_order(name), MADE, self.state(name).problem)
 
+	def test_a_store_with_no_market_stops_an_order_in_another_currency_than_its_companys(self):
+		# Without this, ERPNext would make the draft at a rate it fetches from the internet.
+		frappe.db.set_value(
+			CONNECTION,
+			self.ghana_connection,
+			{"market": None, "order_company": erp.COMPANY, "order_warehouse": self.ghana_orders},
+		)
+		name = self.order(self.ghana_store, 6301, self.away, 701, "no.market@example.com")
+		self.assertEqual(make_sales_order(name), NEEDS_A_PERSON)
+		state = self.state(name)
+		self.assertIn(f"paid in {self.away}", state.problem)
+		self.assertIn(f"kept in {self.home}", state.problem)
+		self.assertIn("converts nothing", state.problem)
+		self.assertIsNone(state.sales_order)
+		same = self.order(self.ghana_store, 6302, self.home, 701, "no.market.home@example.com")
+		self.assertIsNone(order_problem(frappe.get_doc(ORDER, same)))
+
 	def test_a_store_whose_main_currency_is_not_known_waits_for_a_test(self):
 		frappe.db.set_value(CONNECTION, self.ghana_connection, "store_main_currency", None)
 		self.assertIn("Press Test the connection", market_problem(self.ghana_store))

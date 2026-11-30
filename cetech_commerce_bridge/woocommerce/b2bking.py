@@ -47,6 +47,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, now_datetime
 
+from cetech_commerce_bridge.markets import market_problem, store_values
 from cetech_commerce_bridge.sending import (
 	CHANGE,
 	MANAGER_ROLES,
@@ -272,7 +273,13 @@ def send_group_prices_now(store):
 def queue_group_prices(store, commit=True):
 	"""Put each group price that changed on the send list. Returns counts of what was found."""
 	counts = {"groups": 0, "listed": 0, "unchanged": 0, "no_item": 0, "no_price": 0, "left_out": 0}
-	store_currency = frappe.db.get_value(CONNECTION, store, "store_currency")
+	if problem := market_problem(store):
+		_note(store, problem, commit)
+		return counts
+	# The store's own currency setting, where a connection test has read it: a currency switcher
+	# makes the store's status report the visitor's currency, not the one its prices are kept in.
+	known = store_values(store, ("store_main_currency", "store_currency"), as_dict=True) or frappe._dict()
+	store_currency = known.store_main_currency or known.store_currency
 	groups, left_out = [], []
 	for number, row in sorted(groups_of(store).items()):
 		if not row.price_list:
@@ -639,7 +646,7 @@ def holding_list_lines(store):
 	"""
 	groups = groups_of(store)
 	items = price_lines.items_by_number(store)
-	store_list = frappe.db.get_value(CONNECTION, store, "store_price_list")
+	store_list = store_values(store, "store_price_list")
 	lines, held = [], {}
 	for number, _kind, record, row in price_lines.holding_rows(store, "b2bking_"):
 		values = {}

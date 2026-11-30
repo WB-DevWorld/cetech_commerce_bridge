@@ -155,11 +155,17 @@ if frappe.db.exists("Workspace", "Store App Overview"):
 	)
 	receiving = ["Incoming Messages", "Handling Attempts"] if incoming else []
 	connections = ["Store Connections"] if frappe.db.exists("DocType", "Bridge Store Connection") else []
+	# From 0.12.0: markets.
+	if frappe.db.exists("DocType", "Bridge Market"):
+		connections.append("Markets")
 	bringing_in = ["Store Products", "Import Runs"] if importing else []
 	if frappe.db.exists("DocType", "Bridge Map Line"):
 		bringing_in += ["The Map", "Intake Batches"]
 	if frappe.db.exists("DocType", "Bridge Difference"):
 		bringing_in += ["Differences", "Alerts"]
+	# From 0.12.0: the store's prices beside ERPNext's.
+	if frappe.db.exists("DocType", "Bridge Store Price Line"):
+		bringing_in.append("Store Price Lines")
 	orders = ["Store Orders"] if order_counts else []
 	# From 0.11.0: which ERPNext Customer each of a store's customer numbers is.
 	if frappe.db.exists("DocType", "Bridge Store Customer"):

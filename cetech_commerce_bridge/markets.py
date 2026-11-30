@@ -138,14 +138,23 @@ def currency_problem(market):
 
 
 def order_problem(order):
-	"""Why a store order cannot become a draft Sales Order under its store's market, or None.
+	"""Why a store order cannot become a draft Sales Order under its store's settings, or None.
 
-	Always None for a store with no market. An order whose currency is not the market's waits for a
-	person: a currency switcher at the store may let a customer pay in a second currency, and the
-	store app converts nothing.
+	An order whose currency is not the market's waits for a person: a currency switcher at the
+	store may let a customer pay in a second currency, and the store app converts nothing. A store
+	with no market gets the same check against its company for orders: otherwise ERPNext would
+	make the draft at an exchange rate it fetches from the internet.
 	"""
 	market = frappe.db.get_value(CONNECTION, order.external_instance, "market")
 	if not market:
+		company = frappe.db.get_value(CONNECTION, order.external_instance, "order_company")
+		books = company and frappe.db.get_value("Company", company, "default_currency")
+		if books and order.currency and order.currency != books:
+			return _(
+				"This order was paid in {0}, but the accounts of the company for orders, {1}, are kept in {2}. "
+				"The store app converts nothing. Check the order at the store. If it is a sale for ERPNext, "
+				"make its Sales Order by hand, then press Dealt With by Hand."
+			).format(order.currency, company, books)
 		return None
 	problem = market_problem(order.external_instance)
 	if problem:

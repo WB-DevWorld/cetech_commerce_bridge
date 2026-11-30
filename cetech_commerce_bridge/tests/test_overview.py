@@ -83,6 +83,7 @@ class TestTheOverviewAsShipped(SendListCase):
 			[
 				"Overview",
 				"Store Connections",
+				"Markets",
 				"Outgoing Changes",
 				"Send Attempts",
 				"Incoming Messages",
@@ -95,6 +96,7 @@ class TestTheOverviewAsShipped(SendListCase):
 				"Intake Batches",
 				"Differences",
 				"Alerts",
+				"Store Price Lines",
 				"Store Profiles",
 				"Captured Plans",
 			],
