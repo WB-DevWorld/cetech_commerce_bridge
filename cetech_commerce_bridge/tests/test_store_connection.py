@@ -163,7 +163,8 @@ class TestTheConnectionTest(ConnectionCase):
 		name = self.connect(key=None, secret=None)
 		get = shop(GOOD)
 		with patch(GET, get):
-			self.assertEqual(try_connection(name), "Refused")
+			# Its own result since the staff guide's walk of 30 Nov 2026: the store was not reached.
+			self.assertEqual(try_connection(name), "No Key")
 		self.assertEqual(get.calls, [])
 		note = self.row(name, "last_test_note")
 		self.assertIn("No key has been entered on this store's connection yet", note)

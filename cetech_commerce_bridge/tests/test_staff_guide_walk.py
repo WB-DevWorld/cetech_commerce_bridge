@@ -10,8 +10,10 @@ found is fixed here, each with the test that failed before the fix. No store is 
 
 import json
 from pathlib import Path
+from unittest.mock import patch
 
 import frappe
+import requests
 from cetech_pim.tests.base import PIMTestCase
 from cetech_pim.tests.factories import make_user
 from frappe.desk.desk_views import DeskViews
@@ -20,7 +22,9 @@ from frappe.desk.utils import is_item_allowed
 
 from cetech_commerce_bridge import permissions
 from cetech_commerce_bridge.permissions import has_app_permission
-from cetech_commerce_bridge.tests.test_orders import OrdersCase, order
+from cetech_commerce_bridge.tests.test_orders import CONNECTION, OrdersCase, order
+from cetech_commerce_bridge.tests.test_store_connection import GET, GOOD, ConnectionCase, shop
+from cetech_commerce_bridge.woocommerce.connection import test_connection as try_connection
 from cetech_commerce_bridge.woocommerce.orders import make_sales_order
 
 MODULE = Path(__file__).resolve().parents[1] / "commerce_bridge"
@@ -192,3 +196,43 @@ class TestSalesStaffSeeAndFilterTheStoreByName(OrdersCase):
 
 		fill_store_names.execute()
 		self.assertEqual(frappe.db.get_value("Bridge Store Order", name, "store_name"), "Orders Store")
+
+
+# Item 9: Test the connection with no key
+# ---------------------------------------
+
+
+class TestTheConnectionTestWithNoKey(ConnectionCase):
+	def test_no_key_is_its_own_result_and_keeps_what_was_known(self):
+		name = self.connect(key=None, secret=None)
+		frappe.db.set_value(
+			CONNECTION,
+			name,
+			{"store_currency": "GHS", "store_main_currency": "GHS", "store_version": "11.2.1"},
+			update_modified=False,
+		)
+		get = shop(GOOD)
+		with patch(GET, get):
+			self.assertEqual(try_connection(name), "No Key")
+		self.assertEqual(get.calls, [])
+		self.assertEqual(self.row(name, "last_test_result"), "No Key")
+		for field, known in (
+			("store_currency", "GHS"),
+			("store_main_currency", "GHS"),
+			("store_version", "11.2.1"),
+		):
+			self.assertEqual(self.row(name, field), known, field)
+		self.assertIn("A System Manager", self.row(name, "last_test_note"))
+		options = frappe.get_meta(CONNECTION).get_field("last_test_result").options.split("\n")
+		self.assertIn("No Key", options)
+
+	def test_a_store_that_cannot_be_reached_empties_nothing_it_did_not_read(self):
+		name = self.connect()
+		frappe.db.set_value(
+			CONNECTION, name, {"store_currency": "GHS", "store_main_currency": "GHS"}, update_modified=False
+		)
+		with patch(GET, shop({"system_status": requests.ConnectTimeout("timed out")})):
+			self.assertEqual(try_connection(name), "Could Not Reach")
+		self.assertEqual(
+			(self.row(name, "store_currency"), self.row(name, "store_main_currency")), ("GHS", "GHS")
+		)

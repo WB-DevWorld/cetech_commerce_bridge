@@ -4,7 +4,9 @@
 """Test a store's connection: read two small things from the store, and write down what came back.
 
 Reads the store's status (its WooCommerce version and currency) and the number of its products.
-Changes nothing at the store. Keeps none of what the store sent but those three facts.
+Changes nothing at the store. Keeps none of what the store sent but those three facts, and the
+store's main currency. A test that could not read one of them leaves what was known before: with no
+key, or a store that cannot be reached or says no, nothing that was known is emptied.
 """
 
 import frappe
@@ -26,6 +28,8 @@ from cetech_commerce_bridge.woocommerce.client import (
 WORKS = "Works"
 REFUSED = "Refused"
 UNREACHABLE = "Could Not Reach"
+# No key has been entered: nothing was asked of the store, so it was neither reached nor refused.
+NO_KEY = "No Key"
 
 
 @frappe.whitelist(methods=["POST"])
@@ -39,7 +43,9 @@ def test_connection(name):
 	if not frappe.db.exists(CONNECTION, name):
 		frappe.throw(_("This connection does not exist. Load the page again."), frappe.DoesNotExistError)
 
-	values = dict.fromkeys(("store_version", "store_currency", "products_at_store", "store_main_currency"))
+	# Only what this test read is written: the staff guide's walk of 30 Nov 2026 saw a test with no
+	# key empty the store's currency and main currency that were known before.
+	values = {}
 	try:
 		client = ReadOnlyClient(name)
 		status = client.get("system_status").data or {}
@@ -50,8 +56,9 @@ def test_connection(name):
 			store_version=str(environment.get("version") or "")[:40] or None,
 			store_currency=str(settings.get("currency") or "")[:10] or None,
 			products_at_store=products.total,
-			store_main_currency=main_currency(client),
 		)
+		if main := main_currency(client):
+			values["store_main_currency"] = main
 		result, note = WORKS, _("The store answered and accepted the key.")
 	except StoreUnreachable as exc:
 		result, note = (
@@ -61,7 +68,7 @@ def test_connection(name):
 			),
 		)
 	except NoKey:
-		result, note = REFUSED, no_key_words()
+		result, note = NO_KEY, no_key_words()
 	except StoreRefused as exc:
 		if exc.status in (401, 403):
 			note = _(

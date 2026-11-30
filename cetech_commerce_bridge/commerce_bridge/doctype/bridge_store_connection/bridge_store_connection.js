@@ -28,6 +28,8 @@
 	const TEXT = {
 		"Not Tested":
 			"This connection has not been tried with the key it holds. Use Test the connection. The test only reads from the store.",
+		"No Key":
+			"No key has been entered for this store yet, so the last test asked the store nothing. A System Manager enters the store's key under The Store's Key, then presses Test the connection.",
 		Works: "The last test reached the store and the store accepted the key. The test only read from the store.",
 		Refused:
 			"The last test reached the store, but the store said no. What the Store Said gives the reason. A new key is entered by a System Manager.",
@@ -35,7 +37,7 @@
 			"The last test did not reach the store. Check the address on the store's External Instance, and that the store is up.",
 	};
 
-	const COLOUR = { "Not Tested": "blue", Works: "green", Refused: "red", "Could Not Reach": "orange" };
+	const COLOUR = { "Not Tested": "blue", "No Key": "orange", Works: "green", Refused: "red", "Could Not Reach": "orange" };
 
 	function describe(doc, canTest) {
 		const result = (doc && doc.last_test_result) || "Not Tested";
