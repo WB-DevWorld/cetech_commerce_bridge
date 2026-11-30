@@ -23,13 +23,25 @@ frappe.ui.form.on("Bridge Intake Batch", {
 							method: "cetech_commerce_bridge.woocommerce.intake.undo_batch",
 							args: { batch: frm.doc.name },
 							freeze: true,
-							callback: () => frm.reload_doc(),
+							callback(r) {
+								if (r.message === "Started") {
+									frappe.show_alert({
+										message: __("Being undone in the background. Load the page again in a few minutes."),
+										indicator: "blue",
+									});
+								}
+								frm.reload_doc();
+							},
 						})
 					)
 				);
 			}
 		} else {
 			frm.set_intro(__("This batch was undone."), "gray");
+		}
+		if (frm.doc.status === "Done" && frm.doc.undo_note) {
+			// While it is being undone in the background, or why the undo did not go through.
+			frm.set_intro(frm.doc.undo_note, "orange");
 		}
 	},
 });

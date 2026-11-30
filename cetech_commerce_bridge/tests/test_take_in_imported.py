@@ -26,6 +26,8 @@ from cetech_commerce_bridge.woocommerce.take_in_imported import (
 	mark_dealt_with,
 	run_take_in,
 	start_take_in,
+	undo_imported_batch,
+	undo_in_the_background,
 )
 
 # A picture of one pixel, as a store would hand one out.
@@ -83,6 +85,7 @@ class ImportedCase(TakeInCase):
 		)
 
 	def exceptions(self, number=None, **filters):
+		filters["external_instance"] = self.store
 		if number is not None:
 			filters["store_product"] = f"{self.store}-{number}"
 		return frappe.get_all(
@@ -236,6 +239,19 @@ class TestTakingInAsImported(ImportedCase):
 		self.assertFalse(any(e.held_back for e in listed))
 		self.assertEqual(run.taken_in, 1)
 
+	def test_a_long_address_name_is_cut_at_a_hyphen_and_listed(self):
+		# Seen on the staging shop: two products whose address name was longer than the PIM takes.
+		rake = self.rake(14, slug="garden-hand-tool-set-" + "-".join(["short-garden-rake-and-fork"] * 8))
+		self.run_with(StandInStore([rake]))
+		self.map_garden()
+		self.take_in()
+		slug = frappe.db.get_value("PIM Localized Content", {"product_model": self.model_of(14)}, "slug")
+		if slug is not None:
+			self.assertLessEqual(len(slug), 140)
+			self.assertFalse(slug.endswith("-"))
+			self.assertTrue(slug.startswith("garden-hand-tool-set-short-garden-rake"))
+		self.assertIn("was cut", self.exceptions(14, what_kind="Text Kept as Written")[0].reason)
+
 	def test_a_grouped_product_is_held_back_and_said_so(self):
 		self.run_with(StandInStore([product(4, "", "grouped", categories=[{"id": 40, "name": "Garden"}])]))
 		self.map_garden()
@@ -304,7 +320,7 @@ class TestTakingInAsImported(ImportedCase):
 		self.assertEqual(frappe.db.count("PIM Product Media", {"product_model": model}), 1)
 		self.assertEqual(frappe.db.get_value(EXCEPTION, kept[0].name, "state"), "Dealt With")
 		batch = frappe.db.get_value(PRODUCT, f"{self.store}-13", "intake_batch")
-		self.assertEqual(undo_batch(batch), "Undone")
+		self.assertEqual(undo_imported_batch(batch), "Undone")
 		self.assertFalse(frappe.db.exists(MODEL, model))
 		self.assertFalse(frappe.db.exists("PIM Product Media", {"product_model": model}))
 
@@ -442,7 +458,7 @@ class TestUndoingABatch(ImportedCase):
 		made_item = frappe.db.get_value("PIM SKU", {"product_model": self.model_of(2)}, "erp_item")
 		self.assertTrue(self.exceptions(1))
 		batch = frappe.db.get_value(BATCH, {"take_in_run": run.name})
-		self.assertEqual(undo_batch(batch), "Undone")
+		self.assertEqual(undo_imported_batch(batch), "Undone")
 		self.assertEqual(self.counts(), before)
 		self.assertTrue(frappe.db.exists("Item", "RAKE-1"))
 		self.assertFalse(frappe.db.exists("Item", made_item))
@@ -459,6 +475,33 @@ class TestUndoingABatch(ImportedCase):
 		again, _status = self.take_in()
 		self.assertEqual(again.taken_in, 2)
 
+	def test_the_undo_button_starts_the_undo_in_the_background(self):
+		self.run_with(StandInStore([self.rake(1)]))
+		self.map_garden()
+		run, _status = self.take_in()
+		batch = frappe.db.get_value(BATCH, {"take_in_run": run.name})
+		with patch.object(take_in_imported.frappe, "enqueue") as enqueue:
+			self.assertEqual(undo_batch(batch), "Started")
+		self.assertEqual(enqueue.call_args.kwargs["queue"], "long")
+		self.assertEqual(enqueue.call_args.kwargs["batch"], batch)
+		self.assertIn("Being undone", frappe.db.get_value(BATCH, batch, "undo_note"))
+		self.assertTrue(self.model_of(1))
+		with patch.object(frappe.db, "commit"):
+			undo_in_the_background(batch)
+		self.assertFalse(self.model_of(1))
+		self.assertEqual(frappe.db.get_value(BATCH, batch, ["status", "undo_note"]), ("Undone", None))
+
+	def test_an_undo_that_fails_in_the_background_says_why_on_the_batch(self):
+		self.run_with(StandInStore([self.rake(1)]))
+		self.map_garden()
+		run, _status = self.take_in()
+		batch = frappe.db.get_value(BATCH, {"take_in_run": run.name})
+		frappe.db.set_value(MODEL, self.model_of(1), "imported_state", "Refined after import")
+		with patch.object(frappe.db, "commit"), patch.object(frappe.db, "rollback"):
+			undo_in_the_background(batch)
+		self.assertIn("did not go through", frappe.db.get_value(BATCH, batch, "undo_note"))
+		self.assertEqual(frappe.db.get_value(BATCH, batch, "status"), "Done")
+
 	def test_undo_is_refused_once_a_product_was_sent_for_review(self):
 		self.run_with(StandInStore([self.rake(1)]))
 		self.map_garden()
@@ -466,7 +509,7 @@ class TestUndoingABatch(ImportedCase):
 		frappe.db.set_value(MODEL, self.model_of(1), "imported_state", "Refined after import")
 		batch = frappe.db.get_value(BATCH, {"take_in_run": run.name})
 		with self.assertRaises(frappe.ValidationError) as caught:
-			undo_batch(batch)
+			undo_batch(batch)  # refused at once, before anything goes to the background
 		self.assertIn("sent for review", str(caught.exception))
 		self.assertTrue(self.model_of(1))
 		self.assertEqual(frappe.db.get_value(BATCH, batch, "status"), "Done")

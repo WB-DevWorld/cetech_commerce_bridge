@@ -456,9 +456,9 @@ def undo_batch(batch):
 	if doc.status != "Done":
 		frappe.throw(_("This batch has already been undone."), frappe.ValidationError)
 	if doc.action == "Take In As Imported":
-		from cetech_commerce_bridge.woocommerce.take_in_imported import undo_imported_batch
+		from cetech_commerce_bridge.woocommerce.take_in_imported import start_undo_imported
 
-		return undo_imported_batch(batch)
+		return start_undo_imported(batch)
 	if doc.action == "Take In As New":
 		from cetech_commerce_bridge.woocommerce.take_in import undo_take_in
 

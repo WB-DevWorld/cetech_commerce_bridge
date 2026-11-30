@@ -739,6 +739,19 @@ def _text(model, record, plan, made, notes):
 			slug = normalize_slug(written_slug)
 		except frappe.ValidationError:
 			slug = ""
+		if len(slug) > NAME_LENGTH:
+			# The PIM keeps an address name of at most 140 letters: cut at a hyphen, and say so.
+			slug = slug[: NAME_LENGTH + 1].rsplit("-", 1)[0].strip("-")
+			notes.append(
+				(
+					TEXT_KEPT,
+					written_slug,
+					_(
+						"The store's address name for it is longer than the PIM takes ({0} letters), so it was cut to {1}."
+					).format(NAME_LENGTH, slug),
+					None,
+				)
+			)
 		if slug and frappe.db.exists(CONTENT, {"slug_key": f"{locale}|{slug}"}):
 			slug = ""
 		if not slug:
@@ -1366,14 +1379,55 @@ def _finish_batch(batch):
 	batch.save(ignore_permissions=True)
 
 
-def undo_imported_batch(batch):
-	"""Remove what one batch of Take in as imported made, newest first, and put its store products back.
+def start_undo_imported(batch):
+	"""Undo a batch of Take in as imported in the background. Its checks are made now, so a refusal is said at once.
 
-	Refused, with nothing removed, once one of its products has been sent for review, or when
-	something it made is in use. An ERPNext Item the PIM linked to is never touched; one the PIM
-	made goes only when nothing in ERPNext uses it.
+	Undoing 50 products took 8 minutes on the laptop (28 Nov 2026), mostly ERPNext's own checks
+	before each Item the PIM made is removed: longer than a page waits for an answer.
 	"""
-	from cetech_pim.services.imported import IMPORTED, remove_imported_item
+	_check_undo(batch)
+	frappe.db.set_value(
+		BATCH,
+		batch,
+		"undo_note",
+		_(
+			"Being undone in the background since {0}, as asked by {1}. Load the page again in a few minutes."
+		).format(frappe.utils.format_datetime(now_datetime()), frappe.session.user),
+	)
+	frappe.enqueue(
+		"cetech_commerce_bridge.woocommerce.take_in_imported.undo_in_the_background",
+		queue="long",
+		timeout=2 * 3600,
+		job_id=f"bridge_undo_take_in::{batch}",
+		deduplicate=True,
+		enqueue_after_commit=True,
+		batch=batch,
+	)
+	return "Started"
+
+
+def undo_in_the_background(batch):
+	"""What `start_undo_imported` runs. A refusal is written on the batch, for the person who asked."""
+	try:
+		undo_imported_batch(batch)
+		frappe.db.set_value(BATCH, batch, "undo_note", None)
+		frappe.db.commit()
+	except Exception as exc:
+		frappe.db.rollback()
+		frappe.db.set_value(
+			BATCH,
+			batch,
+			"undo_note",
+			_("The undo did not go through, and nothing was removed: {0}").format(_plain(exc))[:1000],
+		)
+		frappe.db.commit()
+		if not isinstance(exc, frappe.ValidationError | frappe.PermissionError):
+			frappe.log_error(title=f"Undo of {batch}", reference_doctype=BATCH, reference_name=batch)
+
+
+def _check_undo(batch):
+	"""Everything that refuses an undo before anything is removed. Returns the batch and its products."""
+	from cetech_pim.services.imported import IMPORTED
 
 	_check_manager()
 	doc = frappe.get_doc(BATCH, batch)
@@ -1393,6 +1447,19 @@ def undo_imported_batch(batch):
 			).format(", ".join(refined[:10])),
 			frappe.ValidationError,
 		)
+	return doc, models
+
+
+def undo_imported_batch(batch):
+	"""Remove what one batch of Take in as imported made, newest first, and put its store products back.
+
+	Refused, with nothing removed, once one of its products has been sent for review, or when
+	something it made is in use. An ERPNext Item the PIM linked to is never touched; one the PIM
+	made goes only when nothing in ERPNext uses it.
+	"""
+	from cetech_pim.services.imported import remove_imported_item
+
+	doc, models = _check_undo(batch)
 	frappe.db.savepoint("bridge_undo_imported")
 	try:
 		for name in frappe.get_all(EXCEPTION, filters={"pim_product": ("in", models or [""])}, pluck="name"):
