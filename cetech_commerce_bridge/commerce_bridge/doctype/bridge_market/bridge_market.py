@@ -5,7 +5,7 @@ import frappe
 from frappe import _
 from frappe.model.document import Document
 
-from cetech_commerce_bridge.markets import CONNECTION, currency_problem
+from cetech_commerce_bridge.markets import CONNECTION, currency_problem, store_name
 
 OF_THE_COMPANY = (
 	("order_warehouse", "Warehouse", "Warehouse for Order Lines"),
@@ -65,19 +65,33 @@ class BridgeMarket(Document):
 			)
 
 	def _check_the_stores(self):
-		"""A market's stores sell in its currency: a change of currency may not leave one behind."""
+		"""A market's stores sell in its currency: a change of currency may not leave one behind.
+
+		A store whose main currency was found to be another one after it was given this market (a
+		connection test reads it) stops the market from being saved too, with a message that says so.
+		"""
 		if self.is_new():
 			return
+		before = self.get_doc_before_save()
+		changed = before is not None and before.currency != self.currency
 		for store, main in frappe.get_all(
 			CONNECTION,
 			filters={"market": self.name, "store_main_currency": ("is", "set")},
 			fields=["name", "store_main_currency"],
 			as_list=True,
 		):
-			if main != self.currency:
+			if main == self.currency:
+				continue
+			if changed:
 				frappe.throw(
 					_(
-						"The store {0} of this market sells in {1}. Choose another market for it on its Store Connection first, or keep the market's currency."
-					).format(store, main),
+						"The store {0} of this market sells in {1}. To change the market's currency, a System Manager first chooses another market for that store on its Store Connection. Or keep the market's currency, {2}."
+					).format(store_name(store), main, before.currency),
 					frappe.ValidationError,
 				)
+			frappe.throw(
+				_(
+					"The store {0} of this market sells in {1}, not in the market's {2}, so its orders and prices wait. Before this market can be saved, a System Manager chooses a market in {1} for that store on its Store Connection, or empties its Market box there."
+				).format(store_name(store), main, self.currency),
+				frappe.ValidationError,
+			)

@@ -271,7 +271,7 @@ def keep_order(store, record):
 		values.update(
 			intake_state=NEEDS_A_PERSON,
 			problem=_(
-				"The store says this order is now {0}, after its draft Sales Order {1} was made. Cancel or change the Sales Order."
+				"The store says this order is now {0}, after its Sales Order {1} was made. Cancel or change the Sales Order."
 			).format(status, existing.sales_order),
 		)
 	elif existing.sales_order and values["refunded_total"] > flt(existing.refunded_total) + 0.005:
@@ -279,8 +279,8 @@ def keep_order(store, record):
 			intake_state=NEEDS_A_PERSON,
 			payment_problem=1,
 			problem=_(
-				"The store refunded {0} of this order after its draft Sales Order {1} was made. Change the Sales Order to what is still to be sent, then press The payment is right."
-			).format(values["refunded_total"], existing.sales_order),
+				"The store refunded {0} of this order after its Sales Order {1} was made. Change the Sales Order to what is still to be sent, then press The payment is right."
+			).format(money(values["refunded_total"], values.get("currency")), existing.sales_order),
 		)
 	elif not existing.sales_order:
 		if status in WITHDRAWN:
@@ -379,7 +379,9 @@ def make_sales_order(name):
 		return _set(
 			order,
 			NEEDS_A_PERSON,
-			_("Choose the Company for Orders and the Warehouse for Order Lines on the Store Connection."),
+			_(
+				"No Company for Orders or Warehouse for Order Lines is chosen for this store. A System Manager chooses them on the Store Connection: ask one."
+			),
 		)
 	if problem := order_problem(order):
 		return _set(order, NEEDS_A_PERSON, problem)
@@ -416,7 +418,9 @@ def make_sales_order(name):
 			continue
 		if not account:
 			problems.append(
-				_("{0} of {1} has no account chosen on the Store Connection.").format(label, amount)
+				_("{0} of {1} has no account chosen on the Store Connection.").format(
+					label, money(amount, order.currency)
+				)
 			)
 			continue
 		taxes.append(
@@ -479,7 +483,7 @@ def make_sales_order(name):
 			NEEDS_A_PERSON,
 			_(
 				"The Sales Order's total is {0}; the store accepted {1}. The store's total is not changed: check the Sales Order before submitting it."
-			).format(sales_order.grand_total, order.total),
+			).format(money(sales_order.grand_total, order.currency), money(order.total, order.currency)),
 		)
 	return _set(order, MADE, None)
 
@@ -818,6 +822,11 @@ def _default(field, doctype):
 
 # Inside
 # ------
+
+
+def money(amount, currency=None):
+	"""An amount as people read money: two figures after the point, and its currency when known."""
+	return " ".join(part for part in (f"{flt(amount):.2f}", currency or "") if part)
 
 
 def _set(order, state, problem):

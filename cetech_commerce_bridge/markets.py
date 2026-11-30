@@ -99,16 +99,16 @@ def market_problem(store):
 	)
 	if not market:
 		return _(
-			"The market {0} chosen on the Store Connection no longer exists. Choose a market there, or leave Market empty."
+			"The market {0} chosen on the Store Connection no longer exists. A System Manager chooses a market there, or empties Market: ask one."
 		).format(connection.market)
 	main = connection.store_main_currency
 	if not main:
 		return _(
-			"The store app does not know this store's main currency yet, so it cannot check it against the market {0} ({1}). Press Test the connection on the Store Connection."
+			"The store app does not know this store's main currency yet, so it cannot check it against the market {0} ({1}). A System Manager or PIM Manager presses Test the connection on the Store Connection: ask one."
 		).format(market.name, market.currency)
 	if main != market.currency:
 		return _(
-			"This store's main currency is {0}, but its market {1} is in {2}. Nothing is worked out for the store until they agree: on the Store Connection, choose a market in {0}."
+			"This store's main currency is {0}, but its market {1} is in {2}. Nothing is worked out for the store until they agree: a System Manager chooses a market in {0} on the Store Connection. Ask one."
 		).format(main, market.name, market.currency)
 	return currency_problem(market)
 
@@ -120,7 +120,7 @@ def currency_problem(market):
 	books = frappe.db.get_value("Company", market.get("order_company"), "default_currency")
 	if books and books != market.currency:
 		return _(
-			"The market {0} is in {1}, but the accounts of its company {2} are kept in {3}. The store app converts nothing: choose a company whose accounts are kept in {1}."
+			"The market {0} is in {1}, but the accounts of its company {2} are kept in {3}. The store app converts nothing: a System Manager chooses a company whose accounts are kept in {1} on the market."
 		).format(market.name, market.currency, market.order_company, books)
 	for field, label in (
 		("store_price_list", _("Price List for the Store's Prices")),
@@ -132,7 +132,7 @@ def currency_problem(market):
 		currency = frappe.db.get_value("Price List", price_list, "currency")
 		if currency != market.currency:
 			return _(
-				"The market {0} is in {1}, but its {2}, {3}, is in {4}. Choose a price list in {1} on the market."
+				"The market {0} is in {1}, but its {2}, {3}, is in {4}. A System Manager chooses a price list in {1} on the market."
 			).format(market.name, market.currency, label, price_list, currency)
 	return None
 
@@ -187,6 +187,11 @@ def market_tax(settings, order, taxes):
 			row.pop(field, None)
 		rows.append(row)
 	return {"taxes_and_charges": template, "taxes": [*taxes, *rows]}
+
+
+def store_name(store):
+	"""A store as people know it: its External Instance's name, else its code."""
+	return frappe.db.get_value("PIM External Instance", store, "instance_name") or store
 
 
 def _warehouses(parenttype, parent):

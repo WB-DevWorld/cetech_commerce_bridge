@@ -411,8 +411,9 @@ class TestOrdersOfTwoMarkets(MarketCase):
 		name = self.order(self.ghana_store, 5003, self.home, 701, "ghana.ontop@example.com", line="200.00")
 		self.assertEqual(make_sales_order(name), NEEDS_A_PERSON)
 		state = self.state(name)
-		self.assertIn("total is 230", state.problem)
-		self.assertIn("the store accepted 200", state.problem)
+		# Money with two figures after the point and its currency (check of 30 Nov 2026, wording 11).
+		self.assertIn(f"The Sales Order's total is 230.00 {self.home}", state.problem)
+		self.assertIn(f"the store accepted 200.00 {self.home}.", state.problem)
 		self.assertEqual(frappe.db.get_value(ORDER, name, "total"), 200)
 
 	def test_a_template_is_not_used_when_the_store_charged_tax_itself(self):
@@ -540,7 +541,9 @@ class TestCurrenciesThatDoNotAgree(MarketCase):
 
 	def test_a_store_whose_main_currency_is_not_known_waits_for_a_test(self):
 		frappe.db.set_value(CONNECTION, self.ghana_connection, "store_main_currency", None)
-		self.assertIn("Press Test the connection", market_problem(self.ghana_store))
+		self.assertIn(
+			"A System Manager or PIM Manager presses Test the connection", market_problem(self.ghana_store)
+		)
 
 	def test_a_price_list_that_changed_currency_stops_the_markets_stores(self):
 		frappe.db.set_value("Price List", "_Bridge Market Ghana", "currency", self.away)
@@ -591,7 +594,7 @@ class TestTheMarketsOwnChecks(MarketCase):
 				order_warehouse=self.ghana_orders,
 				store_price_list="_Bridge Market Training",
 			)
-		self.assertIn("Choose a price list in", str(caught.exception))
+		self.assertIn("A System Manager chooses a price list in", str(caught.exception))
 
 	def test_records_of_another_company_are_refused(self):
 		for field, value in (
@@ -620,7 +623,44 @@ class TestTheMarketsOwnChecks(MarketCase):
 		doc.delivery_account = doc.tax_account = None
 		with self.assertRaises(frappe.ValidationError) as caught:
 			doc.save(ignore_permissions=True)
-		self.assertIn(self.training_store, str(caught.exception))
+		# The store by its name, not its code (check of 30 Nov 2026, wording 8).
+		self.assertIn("Market Training Store", str(caught.exception))
+		self.assertNotIn(f"store {self.training_store} ", str(caught.exception))
+		self.assertIn(f"keep the market's currency, {self.away}", str(caught.exception))
+
+	def test_a_market_saved_for_another_reason_says_which_store_is_in_another_currency(self):
+		"""Removing its tax template, say, while a store of it has another main currency (check, 5.x)."""
+		frappe.db.set_value(CONNECTION, self.training_connection, "store_main_currency", self.home)
+		doc = frappe.get_doc(MARKET, self.training)
+		doc.tax_account = None
+		with self.assertRaises(frappe.ValidationError) as caught:
+			doc.save(ignore_permissions=True)
+		said = str(caught.exception)
+		self.assertIn(
+			f"The store Market Training Store of this market sells in {self.home}, not in the market's {self.away}",
+			said,
+		)
+		self.assertIn("a System Manager chooses a market in", said)
+		self.assertNotIn("keep the market's currency", said)
+
+	def test_a_group_list_in_another_currency_than_the_markets_is_refused(self):
+		"""With a market, the market's currency is the store's (check of 30 Nov 2026, 3.8)."""
+		frappe.db.set_value(CONNECTION, self.ghana_connection, "store_main_currency", None)
+		doc = frappe.get_doc(CONNECTION, self.ghana_connection)
+		doc.append(
+			"b2bking_groups", {"group_number": 49242, "group_name": "Wholesaler", "price_list": "_Bridge Market Training"}
+		)
+		with self.assertRaises(frappe.ValidationError) as caught:
+			doc.save(ignore_permissions=True)
+		self.assertIn(f"is in {self.away}, but the store sells in {self.home}", str(caught.exception))
+		# The market's list for the store's normal prices is the store's normal list.
+		doc = frappe.get_doc(CONNECTION, self.ghana_connection)
+		doc.append(
+			"b2bking_groups", {"group_number": 49242, "group_name": "Wholesaler", "price_list": "_Bridge Market Ghana"}
+		)
+		with self.assertRaises(frappe.ValidationError) as caught:
+			doc.save(ignore_permissions=True)
+		self.assertIn("same price list as the store's normal prices", str(caught.exception))
 
 	def test_with_a_market_the_connection_needs_no_company_or_price_list_of_its_own(self):
 		doc = frappe.get_doc(CONNECTION, self.ghana_connection)
