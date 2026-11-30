@@ -48,3 +48,52 @@ test("every switch of the new section starts off, and the section is the last on
 	const order = meta.field_order;
 	assert.ok(order.indexOf("wholesale_section") > order.indexOf("orders_section"));
 });
+
+// The staff guide's walk of 30 Nov 2026: with nothing read, the person landed on an empty list and
+// the reason was only in a note on the connection.
+function pressReadRules(answer) {
+	const buttons = {};
+	const said = { msgprint: [], alerts: [], routes: [] };
+	global.__ = (text) => text;
+	global.frappe = {
+		ui: { form: { on() {} } },
+		session: { user: "manager@example.com" },
+		user_roles: ["PIM Manager"],
+		confirm(text, yes) {
+			yes();
+		},
+		call(options) {
+			options.callback({ message: answer });
+		},
+		msgprint(message) {
+			said.msgprint.push(message.message);
+		},
+		show_alert(message) {
+			said.alerts.push(message.message);
+		},
+		set_route(...route) {
+			said.routes.push(route);
+		},
+	};
+	page.mount({
+		doc: { name: "shop", external_instance: "shop" },
+		reload_doc() {},
+		add_custom_button: (label, action) => (buttons[label] = action),
+	});
+	buttons["Read the store's price rules"]();
+	return said;
+}
+
+test("with nothing read, the reason is said on the connection and no empty list opens", () => {
+	const reason = "B2BKing's rules were not read, because the store could not be reached.";
+	const said = pressReadRules({ lines: 0, note: reason });
+	assert.deepEqual(said.routes, []);
+	assert.deepEqual(said.msgprint, [reason]);
+});
+
+test("with lines read, the list opens and the note goes with it", () => {
+	const said = pressReadRules({ lines: 3, Agrees: 3, note: "1 published B2BKing rule listed." });
+	assert.deepEqual(said.routes, [["List", "Bridge Store Price Line", { external_instance: "shop" }]]);
+	assert.deepEqual(said.alerts, ["1 published B2BKing rule listed."]);
+	assert.deepEqual(said.msgprint, []);
+});

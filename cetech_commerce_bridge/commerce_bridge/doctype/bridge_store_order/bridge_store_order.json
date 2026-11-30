@@ -11,6 +11,7 @@
   "problem",
   "column_break_what",
   "external_instance",
+  "store_name",
   "store_order_id",
   "order_number",
   "store_status",
@@ -104,8 +105,17 @@
    "fieldtype": "Link",
    "label": "Store",
    "options": "PIM External Instance",
-   "in_standard_filter": 1,
    "read_only": 1
+  },
+  {
+   "fieldname": "store_name",
+   "fieldtype": "Data",
+   "label": "Store Name",
+   "fetch_from": "external_instance.instance_name",
+   "hidden": 1,
+   "read_only": 1,
+   "in_standard_filter": 1,
+   "description": "The store's name, kept with the record so that everyone who may read it sees the store by its name and can filter by it."
   },
   {
    "fieldname": "store_order_id",
@@ -473,7 +483,7 @@
    "read_only": 1
   }
  ],
- "modified": "2026-11-30 18:00:00.000000",
+ "modified": "2026-11-30 21:30:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Order",

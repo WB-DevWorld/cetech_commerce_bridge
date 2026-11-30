@@ -22,13 +22,14 @@ At the end of the connection's page, two ticks, both off until a System Manager 
 
 ## What the test does
 
-Three requests, all reading: the store's status (`system_status`), one product (`products`, to learn how many there are) and, from 28 Nov 2026, the store's own currency setting (`settings/general/woocommerce_currency`). It keeps only the WooCommerce version, the currency the status reports, the number of products and **the store's main currency**, and nothing else of what the store sent. The two currencies can differ: a currency switcher at the store (WOOCS on the staging shop) makes the status report the currency it shows the asker, while the setting is the one the store keeps its prices in. A market is checked against the main currency (`docs/MARKETS.md`). A store that refuses the third reading leaves the main currency empty; the test still works.
+Three requests, all reading: the store's status (`system_status`), one product (`products`, to learn how many there are) and, from 28 Nov 2026, the store's own currency setting (`settings/general/woocommerce_currency`). It keeps only the WooCommerce version, the currency the status reports, the number of products and **the store's main currency**, and nothing else of what the store sent. The two currencies can differ: a currency switcher at the store (WOOCS on the staging shop) makes the status report the currency it shows the asker, while the setting is the one the store keeps its prices in. A market is checked against the main currency (`docs/MARKETS.md`). A store that refuses the third reading leaves the main currency as it was known before; the test still works. A test only writes what it read: one with no key, or that could not reach the store, or that the store refused, empties nothing that was known (the staff guide's walk of 30 Nov 2026 saw a test with no key empty both currencies).
 
 | Result | Meaning |
 | --- | --- |
 | Not Tested | The key it holds has not been tried |
+| No Key | No key has been entered yet, so nothing was asked of the store. A System Manager enters the store's key under The Store's Key, then presses Test the connection |
 | Works | The store answered and accepted the key |
-| Refused | The store answered no. What the Store Said gives its reason, never the key. Also when no key has been entered yet: nothing is then asked of the store, and What the Store Said says who enters one |
+| Refused | The store answered no. What the Store Said gives its reason, never the key |
 | Could Not Reach | No answer: wrong address, the store is down, or the line dropped. What the Store Said says which in words (no connection could be made, it did not answer in time, its security certificate was not accepted) |
 
 ## Who may do what

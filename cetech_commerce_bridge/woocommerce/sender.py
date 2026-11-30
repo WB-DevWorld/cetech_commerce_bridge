@@ -597,7 +597,13 @@ def _sent(writer, base, data, document, created, pictures=()):
 		)
 	done = "Created" if created else "Changed"
 	numbers = _picture_numbers(data, pictures)
-	fetched = f" The store fetched {len(numbers)} picture(s) and gave them numbers." if numbers else ""
+	fetched = (
+		" The store fetched 1 picture and gave it a number."
+		if len(numbers) == 1
+		else f" The store fetched {len(numbers)} pictures and gave them numbers."
+		if numbers
+		else ""
+	)
 	try:
 		back = writer.get(f"{base}/{number}").data or {}
 	except (StoreUnreachable, StoreRefused):

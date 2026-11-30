@@ -6,11 +6,15 @@ From 0.8.0, on Frank's choice of 20 November 2026: a store's orders become **dra
 
 ## 1. Bring in orders (read only)
 
-On a **Store Connection**, under Orders, a System Manager or PIM Manager presses **Bring in orders (read only)** (only they may open a connection, since it holds the store's key; with Read Orders Every Hour ticked it happens by itself). Sales Managers work from the **Store Orders** list. In the background the store app reads every order changed since the last reading (WooCommerce's "changed after", in GMT, with 15 minutes to spare) into **Store Orders** (`Bridge Store Order`). It only reads from the store.
+On a **Store Connection**, under Orders, a System Manager presses **Bring in orders (read only)**; with Read Orders Every Hour ticked it happens by itself, every hour. Orders are a Sales and System Manager matter: a PIM Manager may open a connection, but its Orders menu is not offered to them and the store app refuses them; a Sales Manager may not open a connection at all, since it holds the store's key. Sales Managers work from the **Store Orders** list. In the background the store app reads every order changed since the last reading (WooCommerce's "changed after", in GMT, with 15 minutes to spare) into **Store Orders** (`Bridge Store Order`). It only reads from the store.
 
 Kept for each order: its number and status at the store, when it was ordered and paid, the customer's name, email and phone, the money as the store accepted it (total, delivery, tax, discounts), how it was paid and the payment reference, and the store's whole record. From 0.11 also the **Delivery Method** the customer chose at checkout (the names of the order's delivery lines at the store, such as Local pickup or Flat rate, joined with commas) and the **Customer's Note**, what the customer wrote at checkout (trimmed, at most 1,000 characters). Left out: the customer's IP address and browser, links, the payment page address, and any field shaped like a key or password.
 
 A Store Order is filled by the store app only: nobody changes or deletes one by hand.
+
+Each Store Order, Store Customer and Store Price Line keeps its store's name (**Store Name**), so that Sales staff, who may not read a store's External Instance, see the store by its name and can filter by it: the **Store Name** box above the list. Filtering on the store's link itself answered them "Insufficient Permission for PIM External Instance" (the staff guide's walk, 30 Nov 2026). Records made before have it filled in by the upgrade.
+
+The connection's note on the last reading says how many orders were read ("1 order read: 1 new, 0 changed."), or why the reading stopped, in words and with who acts ("The reading stopped. No key has been entered on this store's connection yet, ... A System Manager pastes the store's key ... What was read is kept.").
 
 Once an order is settled, its customer's details can be cleared after a number of days set on the connection, off until someone sets it: `docs/PERSONAL_DATA.md`.
 
@@ -81,11 +85,13 @@ The order's billing address, and its delivery address when it has one of its own
 
 When a later reading finds an order cancelled or refunded at the store after its draft Sales Order was made, the order waits for a person, who cancels or changes the Sales Order.
 
+**The line at the top of a Store Order** says where it stands and what to do next, naming only the buttons its reader has. A System Manager is also told about Make draft Sales Orders on the Store Connection; a Sales Manager, who may not open the connection, is told to press Make its draft Sales Order; a Sales User or a PIM Manager, who have none of the buttons, is told what a Sales Manager does ("a Sales Manager makes its draft Sales Order").
+
 **Dealt With by Hand.** Once a Sales Manager has done what an order waiting for a person needs, by hand in ERPNext or at the store, they open the Store Order, press **Dealt With by Hand** and say in a few words what they did. The order leaves the count of Store Orders Needing a Person (and Payments to Check), nothing more is made from it, and who, when and what was done are kept on it with what it had waited for. A later reading that finds it cancelled at the store marks it Not for ERPNext. Many orders that wait for the same reason (a till plugin's old states, say) can be marked at once: on the Store Orders list, tick them, choose Actions, Dealt With by Hand, and say once what was done; at most 500 at a time, and a ticked order that does not wait for a person is left as it was and counted.
 
 | State | Meaning |
 | --- | --- |
-| Waiting | Not made yet: press Make draft Sales Orders. Or not paid yet at the store |
+| Waiting | Not made yet: Make its draft Sales Order on the order (a Sales Manager), or Make draft Sales Orders on the connection (a System Manager). Or not paid yet at the store |
 | Made | A draft Sales Order exists, with the store's total |
 | Needs a Person | What Needs a Person says why |
 | Dealt With by Hand | A person has dealt with it; What Was Done says how |

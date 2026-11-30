@@ -88,7 +88,7 @@
 								freeze_message: translate("Reading the store's price rules..."),
 								callback(r) {
 									if (r.message) {
-										frappe.set_route("List", "Bridge Store Price Line", { external_instance: store });
+										read_rules_done(frm, r.message);
 									}
 								},
 							});
@@ -110,7 +110,10 @@
 							if (r.message) {
 								frm.reload_doc();
 								frappe.show_alert({
-									message: translate("{0} group prices put on the send list.", [r.message.listed]),
+									message:
+										r.message.listed === 1
+											? translate("1 group price put on the send list.")
+											: translate("{0} group prices put on the send list.", [r.message.listed || 0]),
 									indicator: "blue",
 								});
 							}
@@ -120,6 +123,27 @@
 				translate(GROUP)
 			);
 		}
+	}
+
+	// After Read the store's price rules: with nothing read, the reason is said here, on the
+	// connection, and the empty list is not opened; otherwise the list opens and the note goes with it.
+	function read_rules_done(frm, answer) {
+		const frappe = globalThis.frappe;
+		const note = answer.note || "";
+		if (!answer.lines) {
+			frm.reload_doc();
+			frappe.msgprint({
+				title: translate("Nothing to list"),
+				message: note || translate("The store gave no price rules to list."),
+				indicator: "orange",
+			});
+			return "stayed";
+		}
+		frappe.set_route("List", "Bridge Store Price Line", { external_instance: frm.doc.external_instance });
+		if (note) {
+			frappe.show_alert({ message: note, indicator: "blue" }, 20);
+		}
+		return "opened";
 	}
 
 	function groups_found(counts) {
@@ -160,6 +184,7 @@
 		SEND_GROUP_PRICES: SEND_GROUP_PRICES,
 		buttons: buttons,
 		groups_found: groups_found,
+		read_rules_done: read_rules_done,
 		mount: mount,
 	};
 });

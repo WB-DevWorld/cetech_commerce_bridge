@@ -106,11 +106,24 @@ class TestTheOverviewAsShipped(SendListCase):
 		self.assertFalse([label for label in labels if label.startswith(("PIM ", "Bridge "))])
 		self.assertEqual(frappe.db.get_value("Sidebar", SIDEBAR, "module"), "Commerce Bridge")
 
-	def test_every_catalogue_role_may_open_the_overview(self):
+	def test_every_catalogue_role_and_sales_staff_may_open_the_overview(self):
+		# Sales staff from the staff guide's walk of 30 Nov 2026: they had no way in but the bell and
+		# the search bar. The overview shows each person only the counts and links they may open.
 		roles = set(
 			frappe.get_all("Has Role", filters={"parent": WORKSPACE, "parenttype": "Workspace"}, pluck="role")
 		)
-		self.assertEqual(roles, {"PIM Viewer", "PIM Editor", "PIM Reviewer", "PIM Manager", "System Manager"})
+		self.assertEqual(
+			roles,
+			{
+				"PIM Viewer",
+				"PIM Editor",
+				"PIM Reviewer",
+				"PIM Manager",
+				"System Manager",
+				"Sales Manager",
+				"Sales User",
+			},
+		)
 
 
 class TestWhatEachCountCounts(SendListCase):

@@ -55,3 +55,14 @@ test("the Delivery Engine tick's help says which ERPNext role makes the Delivery
 	assert.match(help, /Sales User or Stock User role/);
 	assert.doesNotMatch(help, /a Sales Manager can make/);
 });
+
+test("a test with no key is not called reached or refused, and says who enters the key", () => {
+	// The staff guide's walk of 30 Nov 2026: Result Refused, and "The last test reached the store,
+	// but the store said no", when no key had been entered and nothing was asked of the store.
+	assert.ok(results.includes("No Key"));
+	const view = page.describe({ last_test_result: "No Key" }, true);
+	assert.doesNotMatch(view.text, /reached|said no/);
+	assert.match(view.text, /No key has been entered/);
+	assert.match(view.text, /A System Manager enters the store's key/);
+	assert.deepEqual(view.buttons, ["test", "check_again"]);
+});

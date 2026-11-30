@@ -66,8 +66,11 @@ from cetech_commerce_bridge.woocommerce.client import (
 	ReadOnlyClient,
 	StoreRefused,
 	StoreUnreachable,
+	refusal_words,
+	why_unreachable,
 )
 from cetech_commerce_bridge.woocommerce.stock import item_of
+from cetech_commerce_bridge.wording import in_words
 
 ORDER = "Bridge Store Order"
 STORE_CUSTOMER = "Bridge Store Customer"
@@ -162,9 +165,14 @@ def read_and_make(store, client=None, commit=True):
 			(
 				note
 				+ " "
-				+ _(
-					"{0} draft Sales Orders made; {1} orders wait for a person (Store Orders, State Needs a Person)."
-				).format(made[MADE], made[NEEDS_A_PERSON])
+				+ _("{0}; {1} (Store Orders, State Needs a Person).").format(
+					in_words(made[MADE], _("1 draft Sales Order made"), _("{0} draft Sales Orders made")),
+					in_words(
+						made[NEEDS_A_PERSON],
+						_("1 order waits for a person"),
+						_("{0} orders wait for a person"),
+					),
+				)
 			).strip(),
 			None,
 			commit,
@@ -200,12 +208,28 @@ def read_orders(store, client=None, commit=True):
 			if page >= (answer.pages or 1):
 				break
 			page += 1
-	except (StoreUnreachable, StoreRefused) as exc:
-		_note(store, _("The reading stopped: {0}. What was read is kept.").format(exc), None, commit)
+	except StoreUnreachable as exc:
+		why = _("The store could not be reached: {0}. Check its address and that it is up.").format(
+			why_unreachable(exc)
+		)
+		_note(store, _("The reading stopped. {0} What was read is kept.").format(why), None, commit)
+		return counts
+	except StoreRefused as exc:
+		# Each says what to do and who does it: no key, a key the store turned away, a busy store.
+		_note(
+			store,
+			_("The reading stopped. {0} What was read is kept.").format(refusal_words(exc)),
+			None,
+			commit,
+		)
 		return counts
 	_note(
 		store,
-		_("{0} orders read: {1} new, {2} changed.").format(counts["read"], counts["new"], counts["changed"]),
+		_("{0}: {1} new, {2} changed.").format(
+			in_words(counts["read"], _("1 order read"), _("{0} orders read")),
+			counts["new"],
+			counts["changed"],
+		),
 		started,
 		commit,
 	)

@@ -29,7 +29,7 @@ On the store's **Store Connection**, section Stock (a System Manager):
 1. choose the **Warehouses Whose Stock the Store Shows**;
 2. tick **Send Stock Figures to This Store**.
 
-Every hour the figures are worked out; one that differs from the last one listed goes on the send list (`stock.level.save`). A newer figure takes the place of one that has not gone yet. **Sending stock figures now**, under Sending on the connection, works them out at once. The connection shows when they were last worked out, and what was found.
+Every hour the figures are worked out; one that differs from the last one listed goes on the send list (`stock.level.save`). A newer figure takes the place of one that has not gone yet. **Send stock figures now**, under Sending on the connection, works them out at once. The connection shows when they were last worked out, and what was found.
 
 The figures go only while sending to the store is allowed, like a product: the store Live, a key made for Read and Write, and Sending to This Store Is Allowed (`docs/SENDING_PRODUCTS.md`). Until then they wait on the send list, and only the newest for each product will go.
 

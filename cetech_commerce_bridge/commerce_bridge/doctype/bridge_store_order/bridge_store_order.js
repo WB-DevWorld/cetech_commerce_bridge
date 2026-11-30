@@ -4,7 +4,8 @@
 // The page of one store order: a line that says where it stands, and the buttons a Sales Manager
 // presses: The payment is right, once a payment is checked; Dealt With by Hand, once an order that
 // waits for a person has been dealt with; Make its draft Delivery Note, once the store's connection
-// keeps the Delivery Engine's details. `describe` decides them and touches no screen.
+// keeps the Delivery Engine's details. `describe` decides them and touches no screen. The line names
+// only the buttons its reader has: anyone else is told who does it (the staff guide's walk, 30 Nov).
 (function (root, factory) {
 	const api = factory();
 	if (typeof module === "object" && module.exports) {
@@ -63,10 +64,33 @@
 	const PAYMENT_TEXT =
 		"Check the payment in Paystack. When it is right, press The payment is right and say what you checked; the next Make draft Sales Orders goes on with this order.";
 
-	function describe(doc, maySell) {
+	// The same lines for a Sales Manager, who may not open the Store Connection.
+	const WAITING_SELLER_TEXT = "No draft Sales Order yet. Once the store has been paid, press Make its draft Sales Order.";
+	const PAYMENT_SELLER_TEXT =
+		"Check the payment in Paystack. When it is right, press The payment is right and say what you checked.";
+	const THEN_MAKE_TEXT = "Then press Make its draft Sales Order.";
+
+	// The same lines for someone who has none of the buttons (a Sales User, a PIM Manager).
+	const READER_TEXT = {
+		Waiting: "No draft Sales Order yet. Once the store has been paid, a Sales Manager makes its draft Sales Order.",
+		"Needs a Person": "A Sales Manager puts it right, or deals with it by hand.",
+		payment: "A Sales Manager checks its payment in Paystack.",
+		delivery_note: "Once its Sales Order is submitted, a Sales Manager makes its draft Delivery Note, with the delivery details in its Instructions.",
+		submitted_delivery_note: "A Sales Manager makes its draft Delivery Note, with the delivery details in its Instructions.",
+	};
+
+	// `may` says what the reader may do: { sell: the order's buttons, connection: the Store
+	// Connection's }. `true` or `false` alone means both or neither.
+	function describe(doc, may) {
+		const reader = typeof may === "object" && may ? may : { sell: Boolean(may), connection: Boolean(may) };
+		const maySell = Boolean(reader.sell);
+		const seller = maySell ? (reader.connection ? "connection" : "order") : "reader";
 		// 0 draft, 1 submitted, 2 cancelled: sent with the page (`onload` on the server).
 		const salesOrderState = doc.sales_order && doc.__onload ? doc.__onload.sales_order_docstatus : 0;
 		let text = TEXT[doc.intake_state] || "";
+		if (doc.intake_state === "Waiting" && seller !== "connection") {
+			text = seller === "order" ? WAITING_SELLER_TEXT : READER_TEXT.Waiting;
+		}
 		if (doc.intake_state === "Made" && salesOrderState === 1) {
 			text = SUBMITTED_TEXT;
 		} else if (doc.intake_state === "Made" && salesOrderState === 2) {
@@ -74,7 +98,10 @@
 		}
 		const buttons = [];
 		if (doc.payment_problem) {
-			text = text + " " + PAYMENT_TEXT;
+			text = text + " " + { connection: PAYMENT_TEXT, order: PAYMENT_SELLER_TEXT, reader: READER_TEXT.payment }[seller];
+			if (seller === "order" && !doc.sales_order) {
+				text = text + " " + THEN_MAKE_TEXT;
+			}
 			if (maySell) {
 				buttons.push("accept_payment");
 			}
@@ -85,7 +112,7 @@
 			!doc.payment_problem &&
 			(doc.intake_state === "Waiting" || doc.intake_state === "Needs a Person");
 		if (doc.intake_state === "Needs a Person") {
-			text = text + " " + (mayMake ? MAKE_TEXT : DEAL_WITH_TEXT);
+			text = text + " " + (!maySell ? READER_TEXT["Needs a Person"] : mayMake ? MAKE_TEXT : DEAL_WITH_TEXT);
 		}
 		if (maySell && mayMake) {
 			buttons.push("make");
@@ -97,7 +124,17 @@
 		if (doc.sales_order && doc.de_record && DELIVERABLE.includes(doc.intake_state)) {
 			// Said only on a Made order: a dealt-with one says that nothing more is made from it.
 			if (!doc.delivery_note && doc.intake_state === "Made" && salesOrderState !== 2) {
-				text = text + " " + (salesOrderState === 1 ? SUBMITTED_DELIVERY_NOTE_TEXT : DELIVERY_NOTE_TEXT);
+				const submitted = salesOrderState === 1;
+				text =
+					text +
+					" " +
+					(maySell
+						? submitted
+							? SUBMITTED_DELIVERY_NOTE_TEXT
+							: DELIVERY_NOTE_TEXT
+						: submitted
+						? READER_TEXT.submitted_delivery_note
+						: READER_TEXT.delivery_note);
 			}
 			if (maySell) {
 				buttons.push("delivery_note");
@@ -114,8 +151,13 @@
 		);
 	}
 
+	// Only a System Manager may open a Store Connection: it holds the store's key.
+	function mayOpenConnection() {
+		return frappe.session.user === "Administrator" || frappe.user.has_role("System Manager");
+	}
+
 	function mount(frm) {
-		const view = describe(frm.doc, maySell());
+		const view = describe(frm.doc, { sell: maySell(), connection: mayOpenConnection() });
 		frm.set_intro(translate(view.text), view.colour);
 		if (view.buttons.includes("accept_payment")) {
 			ask(frm, ACCEPT, "The payment is right", "What did you check?");
@@ -188,11 +230,10 @@
 		});
 	}
 
-	function translate(text) {
-		if (typeof globalThis.__ === "function") {
-			return globalThis.__(text);
-		}
-		return text;
+	// Frappe's words for `text`, with {0}, {1} ... filled from `args` in order.
+	function translate(text, args) {
+		const words = typeof globalThis.__ === "function" ? globalThis.__(text) : text;
+		return String(words).replace(/\{(\d+)\}/g, (whole, index) => (args && index in args ? String(args[index]) : whole));
 	}
 
 	return {
@@ -202,6 +243,7 @@
 		DELIVERY_NOTE: DELIVERY_NOTE,
 		deliveryNoteMessage: deliveryNoteMessage,
 		TEXT: TEXT,
+		READER_TEXT: READER_TEXT,
 		COLOUR: COLOUR,
 		describe: describe,
 		mount: mount,

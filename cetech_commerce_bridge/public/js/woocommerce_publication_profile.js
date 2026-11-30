@@ -99,8 +99,13 @@
 		if (!listed && already) {
 			return __("This product is already on the send list as it is now. Nothing new was added.");
 		}
+		if (listed === 1) {
+			return __(
+				"1 change put on the send list. It goes to the store when it is Live and its connection allows sending; until then it waits, and the list says why."
+			);
+		}
 		return __(
-			"{0} change(s) put on the send list. They go to the store when it is Live and its connection allows sending; until then they wait, and the list says why.",
+			"{0} changes put on the send list. They go to the store when it is Live and its connection allows sending; until then they wait, and the list says why.",
 			[listed]
 		);
 	}

@@ -28,6 +28,8 @@
 	const TEXT = {
 		"Not Tested":
 			"This connection has not been tried with the key it holds. Use Test the connection. The test only reads from the store.",
+		"No Key":
+			"No key has been entered for this store yet, so the last test asked the store nothing. A System Manager enters the store's key under The Store's Key, then presses Test the connection.",
 		Works: "The last test reached the store and the store accepted the key. The test only read from the store.",
 		Refused:
 			"The last test reached the store, but the store said no. What the Store Said gives the reason. A new key is entered by a System Manager.",
@@ -35,7 +37,7 @@
 			"The last test did not reach the store. Check the address on the store's External Instance, and that the store is up.",
 	};
 
-	const COLOUR = { "Not Tested": "blue", Works: "green", Refused: "red", "Could Not Reach": "orange" };
+	const COLOUR = { "Not Tested": "blue", "No Key": "orange", Works: "green", Refused: "red", "Could Not Reach": "orange" };
 
 	function describe(doc, canTest) {
 		const result = (doc && doc.last_test_result) || "Not Tested";
@@ -143,7 +145,7 @@
 					callback(r) {
 						const c = r.message || {};
 						frappe.show_alert({
-							message: translate("Map updated: {0} new lines, {1} suggested.").replace("{0}", c.new || 0).replace("{1}", c.suggested || 0),
+							message: mapWords(c),
 							indicator: "green",
 						});
 						frappe.set_route("List", "Bridge Map Line", { external_instance: store });
@@ -231,7 +233,7 @@
 							if (r.message) {
 								frm.reload_doc();
 								frappe.show_alert({
-									message: translate("{0} figures put on the send list.", [r.message.listed]),
+									message: listedWords("stock", r.message.listed),
 									indicator: "blue",
 								});
 							}
@@ -253,7 +255,7 @@
 							if (r.message) {
 								frm.reload_doc();
 								frappe.show_alert({
-									message: translate("{0} prices put on the send list.", [r.message.listed]),
+									message: listedWords("prices", r.message.listed),
 									indicator: "blue",
 								});
 							}
@@ -278,6 +280,26 @@
 		);
 	}
 
+	// What Update the map found, in words: 1 new line, 2 new lines.
+	function mapWords(counts) {
+		const fresh = (counts && counts.new) || 0;
+		const suggested = (counts && counts.suggested) || 0;
+		return fresh === 1
+			? translate("Map updated: 1 new line, {0} suggested.", [suggested])
+			: translate("Map updated: {0} new lines, {1} suggested.", [fresh, suggested]);
+	}
+
+	// How many went on the send list, in words: 1 price, 2 prices.
+	const LISTED = {
+		stock: ["1 stock figure put on the send list.", "{0} stock figures put on the send list."],
+		prices: ["1 price put on the send list.", "{0} prices put on the send list."],
+	};
+
+	function listedWords(kind, count) {
+		const [one, many] = LISTED[kind];
+		return count === 1 ? translate(one) : translate(many, [count || 0]);
+	}
+
 	// A store's key is not a login password. Frappe's strength meter would send what is typed
 	// to the server to rate it, and call a key "Excellent" or "Weak". Neither is wanted here.
 	const KEY_FIELDS = ["consumer_key", "consumer_secret"];
@@ -294,11 +316,10 @@
 		});
 	}
 
-	function translate(text) {
-		if (typeof globalThis.__ === "function") {
-			return globalThis.__(text);
-		}
-		return text;
+	// Frappe's words for `text`, with {0}, {1} ... filled from `args` in order.
+	function translate(text, args) {
+		const words = typeof globalThis.__ === "function" ? globalThis.__(text) : text;
+		return String(words).replace(/\{(\d+)\}/g, (whole, index) => (args && index in args ? String(args[index]) : whole));
 	}
 
 	return {
@@ -309,6 +330,8 @@
 		COLOUR: COLOUR,
 		KEY_FIELDS: KEY_FIELDS,
 		describe: describe,
+		mapWords: mapWords,
+		listedWords: listedWords,
 		mount: mount,
 		quiet_key_fields: quiet_key_fields,
 	};

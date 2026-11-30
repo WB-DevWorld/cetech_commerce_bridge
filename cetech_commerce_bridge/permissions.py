@@ -7,12 +7,36 @@ import frappe
 
 PROFILE = "PIM WooCommerce Publication Profile"
 
+# Every record type the app's menu leads to (the shipped Sidebar, `commerce_bridge/sidebar/`).
+# Whoever may read one of them is shown the tile: the menu and the overview then show each person
+# only what they may open (Frappe drops the rest). A Sales User sees Store Orders and Store
+# Customers; a Sales Manager also Markets and Store Price Lines.
+MENU_RECORD_TYPES = (
+	"Bridge Store Connection",
+	"Bridge Market",
+	"Bridge Outgoing Change",
+	"Bridge Send Attempt",
+	"Bridge Incoming Message",
+	"Bridge Handling Attempt",
+	"Bridge Store Order",
+	"Bridge Store Customer",
+	"Bridge Store Product",
+	"Bridge Import Run",
+	"Bridge Map Line",
+	"Bridge Intake Batch",
+	"Bridge Difference",
+	"Bridge Alerts",
+	"Bridge Store Price Line",
+	PROFILE,
+	"PIM WooCommerce Plan Snapshot",
+)
+
 
 def has_app_permission() -> bool:
-	"""A desk user who may read store plan profiles. Nobody else is shown the tile."""
+	"""A desk user who may read anything the app's menu leads to. Nobody else is shown the tile."""
 	user = frappe.session.user
 	if not user or user == "Guest":
 		return False
 	if frappe.get_cached_value("User", user, "user_type") != "System User":
 		return False
-	return bool(frappe.has_permission(PROFILE, "read"))
+	return any(frappe.has_permission(doctype, "read") for doctype in MENU_RECORD_TYPES)

@@ -34,6 +34,7 @@ from frappe import _
 from frappe.utils import add_days, cint, formatdate, get_datetime, now_datetime
 
 from cetech_commerce_bridge.receiving import HANDLED, MESSAGE, SET_ASIDE
+from cetech_commerce_bridge.wording import in_words
 
 CONNECTION = "Bridge Store Connection"
 ORDER = "Bridge Store Order"
@@ -82,8 +83,8 @@ def clear_store(store, now=None, commit=True):
 			store,
 			"last_cleared_note",
 			_(
-				"On {0}, customers' details were cleared: store orders {1}, messages {2}. Nothing had happened to them for {3} days or more."
-			).format(formatdate(now), orders, messages, days),
+				"On {0}, customers' details were cleared: store orders {1}, messages {2}. Nothing had happened to them for {3} or more."
+			).format(formatdate(now), orders, messages, in_words(days, _("1 day"), _("{0} days"))),
 			update_modified=False,
 		)
 	if commit:

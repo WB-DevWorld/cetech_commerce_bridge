@@ -87,7 +87,7 @@ class TestStockFigures(StockCase):
 		queue_stock(self.store.name, commit=False)
 		self.assertEqual(json.loads(self.stock_changes()[-1].payload)["stock_quantity"], 7)
 		self.assertIn(
-			"1 products the store has", frappe.db.get_value(CONNECTION, self.connection, "last_stock_note")
+			"1 product the store has", frappe.db.get_value(CONNECTION, self.connection, "last_stock_note")
 		)
 
 	def test_a_choice_goes_under_its_main_product_and_a_product_with_choices_gets_none(self):
