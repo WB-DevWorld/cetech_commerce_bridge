@@ -16,7 +16,7 @@ For each product the store has (the PIM keeps the store's number for it):
 | A simple product matched to a PIM product with one SKU | That SKU's Item |
 | A product sent from a listing | The listing's offer: its SKU's Item, in packs of the offer's quantity |
 | A choice (variation) matched to a SKU | That SKU's Item; the figure goes under its main product |
-| A product with choices | None of its own: each choice has its figure |
+| A product with choices | None of its own: each choice has its figure. This holds too for a product with only one choice at the store, whose PIM product has one SKU (put right on 28 Nov 2026: before, such a main product was given the figure and the price as well) |
 
 A product the store does not have gets no figure, and nothing is created at the store for one.
 

@@ -25,7 +25,7 @@ That puts the product on the send list:
 | Simple | One change: the product |
 | With choices (Variable) | One change for the main product, and one for each choice. A choice waits (Its Main Record Is Not at the Store Yet) until the main product is at the store |
 
-Pressing again with nothing changed adds nothing. After a change in the PIM, prepare the listing again and press again: the newer change takes the place of one that has not gone yet.
+Pressing again with nothing changed adds nothing. (Right after a product's first sending, when the store gave its pictures numbers, one more change is listed: the plan now gives the pictures by number. It goes as a change to the same product and creates nothing.) After a change in the PIM, prepare the listing again and press again: the newer change takes the place of one that has not gone yet.
 
 ## What the store is sent
 
@@ -46,6 +46,7 @@ From 0.7.0, on Frank's choice of the short-lived link (19 Nov 2026). WooCommerce
 | --- | --- |
 | The store has it (the PIM holds its number, kind media) | Its number |
 | The store does not have it, and it is a file on this site | A link to it, made at the moment of sending, good for **30 minutes** |
+| The store does not have it, and the PIM holds it as a web address (External URL) | That address. The number the store gives it is kept, as for a link, so the store fetches it once and not again at each sending (put right on 28 Nov 2026: before, each sending made the store fetch it again and keep one more copy) |
 
 The link (`woocommerce/picture_links.py`), `https://<this site>/bridge-picture/<picture>/<until>/<seal>/<file name>`:
 

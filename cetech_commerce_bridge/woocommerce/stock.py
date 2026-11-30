@@ -151,8 +151,11 @@ def store_records(store):
 				continue
 			path = f"products/{parent}/variations/{number}"
 		else:
-			if mapping.internal_doctype == MODEL and not item:
-				# A product with choices: its stock is its choices'.
+			if mapping.internal_doctype == MODEL and (
+				not item or _has_choices_at(store, mapping.internal_name)
+			):
+				# A product with choices: its stock is its choices'. A product with only one
+				# choice at the store has one SKU too, and is still a product with choices there.
 				continue
 			path = f"products/{number}"
 		records.append(
@@ -164,6 +167,31 @@ def store_records(store):
 			}
 		)
 	return records
+
+
+def _has_choices_at(store, model):
+	"""True when one of the product's SKUs, or one of its listings, is a choice (variation) at this store."""
+	skus = frappe.get_all(SKU, filters={"product_model": model}, pluck="name")
+	if not skus:
+		return False
+	records = [(SKU, skus)]
+	offers = frappe.get_all(OFFER, filters={"sku": ("in", skus)}, pluck="name")
+	if offers:
+		listings = frappe.get_all(LISTING, filters={"sellable_offer": ("in", offers)}, pluck="name")
+		if listings:
+			records.append((LISTING, listings))
+	return any(
+		frappe.db.exists(
+			MAPPING,
+			{
+				"external_instance": store,
+				"internal_doctype": doctype,
+				"internal_name": ("in", names),
+				"external_entity_type": "variation",
+			},
+		)
+		for doctype, names in records
+	)
 
 
 def item_of(doctype, name):
