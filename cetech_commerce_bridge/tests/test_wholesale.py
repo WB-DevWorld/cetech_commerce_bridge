@@ -308,6 +308,32 @@ class TestGroupPricesOnTheList(WholesaleCase):
 		self.assertEqual((counts["no_price"], counts["listed"]), (2, 0))
 		self.assertEqual(self.group_changes(), [])
 
+	def test_a_market_problem_takes_back_every_waiting_group_price(self):
+		"""As the normal price does (0.12.1): a store whose market no longer agrees with it gets no group
+		price worked out, and the ones still waiting are taken back, so none goes once sending is on."""
+		from unittest.mock import patch
+
+		self.pair()
+		one = self.simple("whl-m1", 1921)
+		self.price(one, 12)
+		two = self.simple("whl-m2", 1922)
+		self.price(two, 8)
+		queue_group_prices(self.store.name, commit=False)
+		self.assertEqual([row.status for row in self.group_changes()], [WAITING, WAITING])
+		problem = "This store's main currency is GHS, but its market Test is in USD."
+		with patch("cetech_commerce_bridge.woocommerce.b2bking.market_problem", return_value=problem):
+			counts = queue_group_prices(self.store.name, commit=False)
+		self.assertEqual((counts["listed"], counts["taken_back"]), (0, 2))
+		for row in self.group_changes():
+			status, note = frappe.db.get_value(CHANGE, row.name, ["status", "decision_note"])
+			self.assertEqual(status, CANCELLED)
+			self.assertIn("Taken back", note)
+			self.assertIn(problem, note)
+		self.assertIn(
+			"Waiting group prices taken back: 2.",
+			frappe.db.get_value(CONNECTION, self.connection, "last_group_prices_note"),
+		)
+
 	def test_a_waiting_group_price_whose_price_is_gone_is_taken_back(self):
 		"""Removed from the list, or set to nought, while its change waits: the change is cancelled with
 		a note, and never goes once sending is switched on (check of 30 Nov 2026, safety)."""

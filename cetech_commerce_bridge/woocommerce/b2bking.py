@@ -338,7 +338,20 @@ def queue_group_prices(store, commit=True):
 		"taken_back": 0,
 	}
 	if problem := market_problem(store):
-		_note(store, problem, commit)
+		# As the normal price does: a group price still waiting would otherwise go to a store whose
+		# market no longer agrees with it.
+		counts["taken_back"] = take_back(
+			store,
+			set(),
+			{},
+			_("Taken back, as nothing is worked out for this store now. {0}").format(problem),
+		)
+		taken = (
+			" " + _("Waiting group prices taken back: {0}.").format(counts["taken_back"])
+			if counts["taken_back"]
+			else ""
+		)
+		_note(store, problem + taken, commit)
 		return counts
 	# The store's own currency setting, where a connection test has read it: a currency switcher
 	# makes the store's status report the visitor's currency, not the one its prices are kept in.
