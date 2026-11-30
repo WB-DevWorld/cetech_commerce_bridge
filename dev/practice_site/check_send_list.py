@@ -179,7 +179,11 @@ if frappe.db.exists("Workspace", "Store App Overview"):
 		*orders,
 		*bringing_in,
 	]
-	check("the menu names things in words", labels == [*expected, "Store Profiles", "Captured Plans"], labels)
+	plans = ["Store Profiles", "Captured Plans"]
+	# From 0.12.1: Channels > Product Feeds, after the store plans.
+	if frappe.db.exists("DocType", "Bridge Product Feed"):
+		plans.append("Product Feeds")
+	check("the menu names things in words", labels == [*expected, *plans], labels)
 else:
 	print("note: no overview on this site; it comes with store app 0.3.0")
 

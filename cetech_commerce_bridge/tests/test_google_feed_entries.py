@@ -1,0 +1,274 @@
+# Copyright (c) 2026, CETECH Ghana
+# License: MIT. See license.txt
+
+"""A sealed copy into one product of the file, and the two file formats. No site data is needed."""
+
+from xml.etree import ElementTree
+
+from frappe.tests import UnitTestCase
+
+from cetech_commerce_bridge.google_feed.entries import build_entry, plain_text, value_text
+from cetech_commerce_bridge.google_feed.files import make_tsv, make_xml
+
+G = "{http://base.google.com/ns/1.0}"
+
+
+def payload(**parts):
+	"""A sealed copy as the PIM writes it (contract 1.3), with the parts a test changes."""
+	base = {
+		"contract": {"contract_name": "cetech_pim_publication", "contract_version": "1.3"},
+		"listing": {"listing": "PIM-LIST-00001", "locale": "en-GH"},
+		"product": {
+			"product_model_code": "PIM-PM-00007",
+			"product_name": "Vinyl Matt Paint",
+			"brand": "Azar",
+			"manufacturer_model": "AZ-VM",
+		},
+		"offer": {"display_label": "1 bucket", "quantity": 1.0, "erp_uom": None},
+		"content": {
+			"title": "Vinyl Matt Paint",
+			"long_description": "<p>Covers well.</p>",
+			"slug": "vinyl-matt",
+		},
+		"taxonomy": {
+			"primary_category_path": [
+				{"category_code": "building", "category_name": "Building"},
+				{"category_code": "paint", "category_name": "Paint"},
+			]
+		},
+		"attributes": [
+			{"attribute_code": "pnt_finish", "attribute_name": "Finish", "data_type": "Text", "value": "Matt"}
+		],
+		"variant": {"label": None, "values": []},
+		"identity": {"sku_code": "CT-000002", "store_sku": "CT-000002", "single_unit": True},
+		"media": [],
+		"erp_reference": {"item_code": "CT-000002"},
+	}
+	for key, value in parts.items():
+		base[key] = value
+	return base
+
+
+FACTS = {
+	"item": "CT-000002",
+	"price": "55.00",
+	"currency": "GHS",
+	"price_list": "Standard Selling",
+	"in_stock": True,
+	"link": "https://shop.example.com/product/vinyl-matt/",
+	"main_picture": "https://pim.example.com/files/paint.png",
+	"more_pictures": [],
+	"gtin": None,
+}
+
+VOLUME = {
+	"attribute_code": "pnt_volume",
+	"attribute_name": "Volume",
+	"data_type": "Measurement",
+	"value": 4.0,
+	"unit": "Litre",
+	"unit_symbol": "L",
+	"option_code": None,
+}
+COLOUR = {
+	"attribute_code": "pnt_colour",
+	"attribute_name": "Colour",
+	"data_type": "Select",
+	"value": "cream",
+	"option_code": "cream",
+	"option_label": "Cream",
+}
+
+
+class TestOneProduct(UnitTestCase):
+	def test_a_simple_product(self):
+		entry = build_entry("PIM-LIST-00001", payload(), FACTS)
+		self.assertEqual(entry.left_out, [])
+		a = entry.attributes
+		self.assertEqual(a["id"], "CT-000002")
+		self.assertEqual(a["title"], "Vinyl Matt Paint")
+		self.assertEqual(a["description"], "Covers well.")
+		self.assertEqual(a["price"], "55.00 GHS")
+		self.assertEqual(a["availability"], "in_stock")
+		self.assertEqual((a["brand"], a["mpn"], a["identifier_exists"]), ("Azar", "AZ-VM", ""))
+		self.assertEqual(a["product_type"], "Building > Paint")
+		self.assertEqual(a["condition"], "new")
+		self.assertEqual(a["google_product_category"], "")
+		self.assertEqual(a["multipack"], "")
+		self.assertFalse(entry.differs)
+
+	def test_an_item_that_differs_carries_its_label_colour_and_size_and_no_mpn(self):
+		entry = build_entry(
+			"PIM-LIST-00002", payload(variant={"label": "4 L / Cream", "values": [VOLUME, COLOUR]}), FACTS
+		)
+		a = entry.attributes
+		self.assertEqual(a["title"], "Vinyl Matt Paint, 4 L / Cream")
+		self.assertEqual((a["color"], a["size"]), ("Cream", "4 Litre"))
+		self.assertEqual((a["mpn"], a["identifier_exists"]), ("", "no"))
+		self.assertTrue(entry.differs)
+
+	def test_a_size_value_is_the_size_and_another_value_then_goes_in_the_title_only(self):
+		size = {
+			**COLOUR,
+			"attribute_code": "ovl_size",
+			"attribute_name": "Size",
+			"option_code": "xl",
+			"option_label": "XL",
+		}
+		reflector = {
+			**COLOUR,
+			"attribute_code": "ovl_reflector",
+			"attribute_name": "Reflector",
+			"option_code": "yes",
+			"option_label": "With reflector",
+		}
+		entry = build_entry(
+			"L", payload(variant={"label": "XL / With reflector", "values": [size, reflector]}), FACTS
+		)
+		self.assertEqual((entry.attributes["size"], entry.attributes["color"]), ("XL", ""))
+
+	def test_a_product_level_material_is_used_when_the_item_has_none(self):
+		material = {
+			"attribute_code": "x_material",
+			"attribute_name": "Material",
+			"data_type": "Text",
+			"value": "Bronze",
+		}
+		entry = build_entry("L", payload(attributes=[material]), FACTS)
+		self.assertEqual(entry.attributes["material"], "Bronze")
+
+	def test_a_pack_has_its_quantity_and_its_name_in_the_title(self):
+		entry = build_entry(
+			"L",
+			payload(
+				offer={"display_label": "Box (4 buckets)", "quantity": 4.0},
+				identity={"sku_code": "CT-000002", "store_sku": "CT-000031", "single_unit": False},
+			),
+			FACTS,
+		)
+		self.assertEqual(entry.attributes["id"], "CT-000031")
+		self.assertEqual(entry.attributes["title"], "Vinyl Matt Paint, Box (4 buckets)")
+		self.assertEqual(entry.attributes["multipack"], "4")
+		self.assertFalse(entry.single_unit)
+
+	def test_googles_category_from_a_1_4_copy(self):
+		product = {
+			**payload()["product"],
+			"google_product_category": {
+				"id": 2277,
+				"path": "Hardware > Paint",
+				"path_fr": "Quincaillerie > Peinture",
+			},
+		}
+		self.assertEqual(
+			build_entry("L", payload(product=product), FACTS).attributes["google_product_category"], "2277"
+		)
+		no_number = {
+			**product,
+			"google_product_category": {
+				"id": None,
+				"path": "Hardware > Paint",
+				"path_fr": "Quincaillerie > Peinture",
+			},
+		}
+		french = payload(product=no_number, listing={"listing": "L", "locale": "fr-FR"})
+		self.assertEqual(
+			build_entry("L", french, FACTS).attributes["google_product_category"], "Quincaillerie > Peinture"
+		)
+		empty = {**product, "google_product_category": None}
+		self.assertEqual(
+			build_entry("L", payload(product=empty), FACTS).attributes["google_product_category"], ""
+		)
+
+	def test_every_missing_value_is_a_reason_and_nothing_is_made_up(self):
+		entry = build_entry(
+			"L",
+			payload(
+				content={"title": None, "long_description": None, "short_description": None, "slug": None},
+				product={"product_model_code": "PIM-PM-00007", "product_name": None},
+				identity={"store_sku": None},
+			),
+			{
+				**FACTS,
+				"price": None,
+				"link": None,
+				"link_missing": "No page.",
+				"main_picture": None,
+				"picture_missing": "No picture.",
+			},
+		)
+		self.assertEqual(len(entry.left_out), 6)
+		self.assertIn("No page.", entry.left_out)
+		self.assertIn("No picture.", entry.left_out)
+		self.assertEqual(
+			(entry.attributes["title"], entry.attributes["link"], entry.attributes["price"]), ("", "", "")
+		)
+		no_item = build_entry("L", payload(), {**FACTS, "item": None})
+		self.assertEqual(len(no_item.left_out), 1)
+		self.assertIn("no ERPNext Item", no_item.left_out[0])
+
+	def test_text_and_values_as_a_customer_reads_them(self):
+		self.assertEqual(plain_text("<p>One &amp; two</p><ul><li>Fast</li></ul><br>  "), "One & two\n- Fast")
+		self.assertEqual(plain_text(None), "")
+		self.assertEqual(value_text(VOLUME), "4 Litre")
+		self.assertEqual(value_text({**VOLUME, "value": 2.5}), "2.5 Litre")
+		self.assertEqual(value_text(COLOUR), "Cream")
+		self.assertEqual(value_text({"data_type": "Boolean", "value": True}), "")
+
+
+class TestTheFormats(UnitTestCase):
+	def test_xml_escapes_text_drops_what_xml_cannot_hold_and_repeats_pictures(self):
+		a = build_entry(
+			"L",
+			payload(content={"title": "Tape <2 in> & \x0bglue", "long_description": "x"}),
+			{**FACTS, "more_pictures": ["https://p/1.png", "https://p/2.png"]},
+		).attributes
+		text = make_xml([a], "Feed & co", "https://shop.example.com", "Products")
+		root = ElementTree.fromstring(text.encode("utf-8"))
+		item = root.find("channel/item")
+		self.assertEqual(item.find(f"{G}title").text, "Tape <2 in> & glue")
+		self.assertEqual(
+			[e.text for e in item.findall(f"{G}additional_image_link")],
+			["https://p/1.png", "https://p/2.png"],
+		)
+		self.assertEqual(root.find("channel/title").text, "Feed & co")
+		self.assertIsNone(item.find(f"{G}gtin"))
+
+	def test_tab_separated_cells_have_no_tab_or_break_and_quote_what_needs_it(self):
+		a = build_entry(
+			"L",
+			payload(content={"title": 'Pipe 1/2" long', "long_description": "<p>One</p><p>Two\tthree</p>"}),
+			{**FACTS, "more_pictures": ["https://p/a,b.png", "https://p/c.png"]},
+		).attributes
+		a["product_type"] = "Tools, hand > Saws"
+		text = make_tsv([a])
+		header, row = text.rstrip("\n").split("\n")
+		cells = dict(zip(header.split("\t"), row.split("\t"), strict=True))
+		self.assertEqual(cells["title"], '"Pipe 1/2"" long"')
+		self.assertEqual(cells["description"], "One Two three")
+		self.assertEqual(cells["additional_image_link"], "https://p/a%2Cb.png,https://p/c.png")
+		self.assertEqual(cells["product_type"], '"Tools, hand > Saws"')
+		self.assertEqual(header.split("\t")[-1], "condition")
+		self.assertNotIn("gtin", header.split("\t"))
+		self.assertFalse(row.endswith("\t"))
+
+
+class TestTheSale(UnitTestCase):
+	def test_a_sale_the_feed_found_goes_in_beside_the_normal_price(self):
+		dates = "2026-12-01T00:00+0000/2026-12-31T23:59+0000"
+		a = build_entry("L", payload(), {**FACTS, "sale_price": "45.00", "sale_dates": dates}).attributes
+		self.assertEqual(
+			(a["price"], a["sale_price"], a["sale_price_effective_date"]), ("55.00 GHS", "45.00 GHS", dates)
+		)
+		self.assertLess(list(a).index("price"), list(a).index("sale_price"))
+
+	def test_no_sale_without_a_normal_price_and_notes_are_kept(self):
+		entry = build_entry(
+			"L", payload(), {**FACTS, "price": None, "sale_price": "45.00", "notes": ["Worth knowing."]}
+		)
+		self.assertEqual(
+			(entry.attributes["sale_price"], entry.attributes["sale_price_effective_date"]), ("", "")
+		)
+		self.assertEqual(entry.notes, ["Worth knowing."])
+		plain = build_entry("L", payload(), FACTS).attributes
+		self.assertEqual((plain["sale_price"], plain["sale_price_effective_date"]), ("", ""))

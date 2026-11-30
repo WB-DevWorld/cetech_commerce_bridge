@@ -35,6 +35,8 @@ OWNED = (
 	"Bridge Market",
 	"Bridge B2BKing Group",
 	"Bridge Store Price Line",
+	"Bridge Product Feed",
+	"Bridge Product Feed Line",
 )
 
 
