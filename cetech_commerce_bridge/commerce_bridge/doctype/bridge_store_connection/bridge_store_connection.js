@@ -145,7 +145,7 @@
 					callback(r) {
 						const c = r.message || {};
 						frappe.show_alert({
-							message: translate("Map updated: {0} new lines, {1} suggested.").replace("{0}", c.new || 0).replace("{1}", c.suggested || 0),
+							message: mapWords(c),
 							indicator: "green",
 						});
 						frappe.set_route("List", "Bridge Map Line", { external_instance: store });
@@ -233,7 +233,7 @@
 							if (r.message) {
 								frm.reload_doc();
 								frappe.show_alert({
-									message: translate("{0} figures put on the send list.", [r.message.listed]),
+									message: listedWords("stock", r.message.listed),
 									indicator: "blue",
 								});
 							}
@@ -255,7 +255,7 @@
 							if (r.message) {
 								frm.reload_doc();
 								frappe.show_alert({
-									message: translate("{0} prices put on the send list.", [r.message.listed]),
+									message: listedWords("prices", r.message.listed),
 									indicator: "blue",
 								});
 							}
@@ -278,6 +278,26 @@
 			},
 			translate("Bringing in")
 		);
+	}
+
+	// What Update the map found, in words: 1 new line, 2 new lines.
+	function mapWords(counts) {
+		const fresh = (counts && counts.new) || 0;
+		const suggested = (counts && counts.suggested) || 0;
+		return fresh === 1
+			? translate("Map updated: 1 new line, {0} suggested.", [suggested])
+			: translate("Map updated: {0} new lines, {1} suggested.", [fresh, suggested]);
+	}
+
+	// How many went on the send list, in words: 1 price, 2 prices.
+	const LISTED = {
+		stock: ["1 stock figure put on the send list.", "{0} stock figures put on the send list."],
+		prices: ["1 price put on the send list.", "{0} prices put on the send list."],
+	};
+
+	function listedWords(kind, count) {
+		const [one, many] = LISTED[kind];
+		return count === 1 ? translate(one) : translate(many, [count || 0]);
 	}
 
 	// A store's key is not a login password. Frappe's strength meter would send what is typed
@@ -310,6 +330,8 @@
 		COLOUR: COLOUR,
 		KEY_FIELDS: KEY_FIELDS,
 		describe: describe,
+		mapWords: mapWords,
+		listedWords: listedWords,
 		mount: mount,
 		quiet_key_fields: quiet_key_fields,
 	};

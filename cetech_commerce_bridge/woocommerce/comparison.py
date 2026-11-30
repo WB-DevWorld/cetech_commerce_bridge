@@ -42,6 +42,7 @@ from cetech_commerce_bridge.woocommerce.client import (
 	StoreRefused,
 	StoreUnreachable,
 )
+from cetech_commerce_bridge.wording import in_words
 
 DIFFERENCE = "Bridge Difference"
 MAPPING = "PIM External Entity Mapping"
@@ -187,8 +188,8 @@ def find_differences(store, run, client=None):
 				run,
 				_("Product count"),
 				_(
-					"The store says it has {0} products; the holding list has {1}. A full reading (Bring in products) settles which are new or gone."
-				).format(at_store, kept),
+					"The store says it has {0}; the holding list has {1}. A full reading (Bring in products) settles which are new or gone."
+				).format(in_words(at_store, _("1 product"), _("{0} products")), kept),
 				seen_now,
 			)
 			found[COUNT] += 1

@@ -22,10 +22,13 @@ from frappe.desk.utils import is_item_allowed
 
 from cetech_commerce_bridge import permissions
 from cetech_commerce_bridge.permissions import has_app_permission
-from cetech_commerce_bridge.tests.test_orders import CONNECTION, OrdersCase, order
+from cetech_commerce_bridge.tests.test_catalogue_import import product
+from cetech_commerce_bridge.tests.test_keeping import KeepingCase
+from cetech_commerce_bridge.tests.test_orders import CONNECTION, OrdersCase, Shop, order
 from cetech_commerce_bridge.tests.test_store_connection import GET, GOOD, ConnectionCase, shop
+from cetech_commerce_bridge.tests.test_watching import ComparisonCase, RecordingStore
 from cetech_commerce_bridge.woocommerce.connection import test_connection as try_connection
-from cetech_commerce_bridge.woocommerce.orders import make_sales_order
+from cetech_commerce_bridge.woocommerce.orders import make_sales_order, read_and_make, read_orders
 
 MODULE = Path(__file__).resolve().parents[1] / "commerce_bridge"
 OVERVIEW = "Store App Overview"
@@ -196,6 +199,101 @@ class TestSalesStaffSeeAndFilterTheStoreByName(OrdersCase):
 
 		fill_store_names.execute()
 		self.assertEqual(frappe.db.get_value("Bridge Store Order", name, "store_name"), "Orders Store")
+
+
+# Items 7 and 10: the notes of a reading of orders
+# ------------------------------------------------
+
+
+class NoKeyStore:
+	def get(self, path, params=None):
+		from cetech_commerce_bridge.woocommerce.client import NoKey
+
+		raise NoKey()
+
+
+class UnreachableStore:
+	def get(self, path, params=None):
+		from cetech_commerce_bridge.woocommerce.client import StoreUnreachable
+
+		raise StoreUnreachable("ConnectTimeout")
+
+
+class TestTheNotesOfAReadingOfOrders(OrdersCase):
+	def note(self):
+		return frappe.db.get_value(CONNECTION, self.connection, "last_orders_note")
+
+	def test_one_order_read_is_one_order(self):
+		self.read(order(4201))
+		self.assertEqual(self.note(), "1 order read: 1 new, 0 changed.")
+
+	def test_no_key_says_who_enters_it_in_one_sentence_each(self):
+		read_orders(self.store, client=NoKeyStore(), commit=False)
+		note = self.note()
+		self.assertNotIn("..", note)
+		self.assertIn("No key has been entered", note)
+		self.assertIn("A System Manager", note)
+		self.assertTrue(note.endswith("What was read is kept."), note)
+
+	def test_a_store_that_cannot_be_reached_is_said_in_words(self):
+		read_orders(self.store, client=UnreachableStore(), commit=False)
+		note = self.note()
+		self.assertNotIn("ConnectTimeout", note)
+		self.assertNotIn("..", note)
+		self.assertIn("could not be reached", note)
+
+	def test_one_draft_made_in_the_hourly_round_is_one_draft(self):
+		frappe.db.set_value(
+			CONNECTION,
+			self.connection,
+			{"read_orders_hourly": 1, "hourly_orders_from": "2026-01-01 00:00:00"},
+			update_modified=False,
+		)
+		read_and_make(self.store, client=Shop([order(4202)]), commit=False)
+		self.assertIn("1 draft Sales Order made; 0 orders wait for a person", self.note())
+
+
+# Item 7: other counts in words
+# -----------------------------
+
+
+class TestCountsAgreeWithTheirWords(OrdersCase):
+	def test_one_product_at_the_store_for_stock(self):
+		from cetech_commerce_bridge.woocommerce import stock
+
+		said = []
+		with (
+			patch.object(stock, "store_values", return_value=["Stores - X"]),
+			patch.object(stock, "market_problem", return_value=None),
+			patch.object(
+				stock, "store_records", return_value=[{"item": None, "key": "k", "path": "p", "pack": 1}]
+			),
+			patch.object(stock, "_note", side_effect=lambda store, text, commit: said.append(text)),
+		):
+			stock.queue_stock(self.store, commit=False)
+		self.assertEqual(
+			said,
+			["1 product the store has; 0 figures put on the send list; 0 unchanged; 1 with no ERPNext Item."],
+		)
+
+
+class TestOneDayIsOneDay(KeepingCase):
+	def test_the_clearing_note_says_1_day(self):
+		self.made(4301, days=3)
+		self.keep_for(1)
+		self.clear()
+		note = frappe.db.get_value(CONNECTION, self.connection, "last_cleared_note")
+		self.assertIn("Nothing had happened to them for 1 day or more.", note)
+
+
+class TestOneProductAtTheStoreIsOneProduct(ComparisonCase):
+	def test_the_count_difference_says_1_product(self):
+		from cetech_commerce_bridge.woocommerce.comparison import COUNT, run_comparison
+
+		self.first_reading([product(1, "A-1"), product(2, "A-2")])
+		run_comparison(self.changes_run(), client=RecordingStore([], total=1), commit=False)
+		detail = self.differences(kind=COUNT)[0].detail
+		self.assertTrue(detail.startswith("The store says it has 1 product; the holding list has 2."), detail)
 
 
 # Item 9: Test the connection with no key

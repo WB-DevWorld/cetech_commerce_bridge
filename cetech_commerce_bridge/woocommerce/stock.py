@@ -27,6 +27,7 @@ from cetech_commerce_bridge.sending import CHANGE, MANAGER_ROLES, WITHDRAWN_STAT
 from cetech_commerce_bridge.sending.outbox import enqueue_change
 from cetech_commerce_bridge.sending.store_ids import reference_of
 from cetech_commerce_bridge.woocommerce.client import CONNECTION
+from cetech_commerce_bridge.wording import in_words
 
 STOCK = "stock.level.save"
 MAPPING = "PIM External Entity Mapping"
@@ -88,9 +89,12 @@ def queue_stock(store, commit=True):
 		counts["listed"] += 1
 	_note(
 		store,
-		_(
-			"{0} products the store has; {1} figures put on the send list; {2} unchanged; {3} with no ERPNext Item."
-		).format(counts["products"], counts["listed"], counts["unchanged"], counts["no_item"]),
+		_("{0}; {1} put on the send list; {2} unchanged; {3} with no ERPNext Item.").format(
+			in_words(counts["products"], _("1 product the store has"), _("{0} products the store has")),
+			in_words(counts["listed"], _("1 figure"), _("{0} figures")),
+			counts["unchanged"],
+			counts["no_item"],
+		),
 		commit,
 	)
 	return counts

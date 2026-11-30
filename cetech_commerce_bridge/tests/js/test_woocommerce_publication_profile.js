@@ -124,7 +124,13 @@ test("the send button is for a saved profile and for a Manager, and asks before 
 
 test("the words after sending say when nothing new was listed", function () {
 	assert.match(profile.sentWords({ listed: 0, already: 3 }), /already on the send list/);
-	assert.match(profile.sentWords({ listed: 1, already: 0 }), /wait, and the list says why/);
+	// Rule 12, numbers agree with their words (the staff guide's walk, 30 Nov 2026): no "change(s)".
+	assert.equal(
+		profile.sentWords({ listed: 1, already: 0 }),
+		"1 change put on the send list. It goes to the store when it is Live and its connection allows sending; until then it waits, and the list says why."
+	);
+	assert.match(profile.sentWords({ listed: 2, already: 0 }), /^\{0\} changes put on the send list\. .*they wait, and the list says why\.$/);
+	assert.doesNotMatch(profile.sentWords({ listed: 2, already: 0 }), /\(s\)/);
 	assert.match(profile.sentWords(null), /put on the send list/);
 });
 

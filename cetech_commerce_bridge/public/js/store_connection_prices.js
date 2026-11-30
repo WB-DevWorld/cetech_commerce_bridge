@@ -110,7 +110,10 @@
 							if (r.message) {
 								frm.reload_doc();
 								frappe.show_alert({
-									message: translate("{0} group prices put on the send list.", [r.message.listed]),
+									message:
+										r.message.listed === 1
+											? translate("1 group price put on the send list.")
+											: translate("{0} group prices put on the send list.", [r.message.listed || 0]),
 									indicator: "blue",
 								});
 							}

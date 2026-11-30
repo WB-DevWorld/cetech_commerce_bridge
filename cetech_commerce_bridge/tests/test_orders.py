@@ -542,7 +542,7 @@ class TestReadingEveryHour(OrdersCase):
 		self.assertEqual(state.intake_state, MADE)
 		self.assertEqual(frappe.db.get_value("Sales Order", state.sales_order, "docstatus"), 0)
 		self.assertIn(
-			"1 draft Sales Orders made", frappe.db.get_value(CONNECTION, self.connection, "last_orders_note")
+			"1 draft Sales Order made", frappe.db.get_value(CONNECTION, self.connection, "last_orders_note")
 		)
 
 	def test_orders_placed_before_the_tick_are_kept_and_left_to_a_person(self):
