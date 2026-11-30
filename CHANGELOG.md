@@ -10,6 +10,12 @@ Not released. Upgrading: `bench migrate`; it adds Product Feeds (two new record 
 - **The check against Google's rules**, on every file made (`docs/GOOGLE_FEED.md` lists what it covers and what it does not): the attributes Google needs, their lengths, the formats of addresses, pictures, availability, price ("120.50 GHS", the file's currency, not nought), condition, GTIN (length, check digit, no shop's own or coupon range) and the rest; no HTML or capitals for emphasis in a title or description; each Store SKU once; an item group shared by items that can be told apart; at least one product. A file that fails is still saved, with its problems on each item's line. Google's pages were read on 28 Nov 2026; nothing asks Google.
 - **The feed's page** for a PIM Manager: **Make the file**, a line that says whether the last file passes Google's rules, the counts (in the file, with problems, left out, not approved yet), the two files to download, and one line for each listing with what to do. Each file made replaces the last one, under the same name, as Merchant Center wants. The same from a terminal: `bench --site <site> make-product-feed ["<name of the feed>"]`.
 
+## 0.11.1 — 2026-11-30
+
+No change to what this app does. It is built on `pim-0.19.0-on-043b0e7b` (cetech_pim 0.19.0; Frappe 16.60.2 and ERPNext 16.60.0 as before), so that the image the new site runs holds the PIM release of 28 Nov 2026. Upgrading from 0.11.0: `bench migrate`; nothing of this app changes.
+
+- Tests: two tests that named the PIM's publication contract version 1.3 now read it from the PIM (`cetech_pim.publication.CONTRACT_VERSION`), so they keep passing when the PIM moves to 1.4 (its Google category and French names).
+
 ## 0.11.0 — 2026-11-25
 
 On the image base `pim-0.18.2-on-043b0e7b` (cetech_pim 0.18.2, Frappe 16.60.2, ERPNext 16.60.0). On Frank's "continue with completing the development of the commerce bridge... tackle multiple things at once" of 25 Nov 2026. Upgrading from 0.10.0: `bench migrate`; it adds Store Customers; a customer number, delivery method, customer's note and Dealt With by Hand on Store Order; a day count and a drafts day on Store Connection; a daily job. No patch, no existing record changed. Nothing is cleared until a person sets the days. **Make draft Sales Orders makes no draft until Drafts Only for Orders Placed From is chosen on the connection.**
