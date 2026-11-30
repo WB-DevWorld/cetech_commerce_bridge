@@ -9,6 +9,7 @@ roles, snapshots, and then the plan a WooCommerce store would be given.
 """
 
 import frappe
+from cetech_pim.publication import CONTRACT_VERSION
 from cetech_pim.tests.base import PIMTestCase
 from cetech_pim.tests.factories import (
 	ensure_measured_uom,
@@ -124,7 +125,7 @@ class TestVariantsReachTheStorePlan(PIMTestCase):
 			prepare_publication_snapshot(listing.name)
 
 		payload = build_publication_contract(listings[0].name)
-		self.assertEqual(payload["contract"]["contract_version"], "1.3")
+		self.assertEqual(payload["contract"]["contract_version"], CONTRACT_VERSION)
 		# The label inside the PIM keeps the short form of the unit.
 		self.assertEqual(payload["variant"]["label"], "4 L / Cream")
 		by_code = {row["attribute_code"]: row for row in payload["variant"]["values"]}
