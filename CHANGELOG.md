@@ -48,6 +48,7 @@ What the independent review of 4 Dec 2026 found (`REVIEW_PR27.md`, branch `cb/ta
 - **Pictures only from the store's own address.** An address on WordPress's picture service under the store's host (`https://i0.wp.com/<store>/<path>`) is read as `https://<store>/<path>`, without its query: nothing is asked of wp.com. An address whose path has a `.` or `..` part, plainly or encoded, is refused on either kind of address (`https://i0.wp.com/<store>/../other.example/x.jpg` passed the host check before, and `requests` then asked another host). The 15 MB limit, the picture types, no redirects and no key are as before.
 - **A picture the site cannot open is listed, and its product comes in.** Each picture is opened before its product is written (as Frappe opens a JPG to take off its metadata); one that cannot be opened is listed as Picture Not Taken In ("the file could not be opened as a picture"). Before, it held its whole product back, on every run.
 - **A failed run's Error Log entry stays**: it is written after the run's work is rolled back, not before.
+- **Intake Exceptions are looked up by store product through an index** (added by the migrate), as every product of every run does.
 - **Changed at the Store is not listed again once dealt with.** A line a PIM Manager marked Dealt with came back on every run; now only a later change at the store is listed.
 
 ### Also in this release (4 Dec 2026)

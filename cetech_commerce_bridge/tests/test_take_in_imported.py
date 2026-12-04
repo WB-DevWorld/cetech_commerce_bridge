@@ -988,6 +988,15 @@ class TestTheList(ImportedCase):
 		with self.assertRaises(frappe.ValidationError):
 			doc.delete()
 
+	def test_exceptions_are_found_by_their_store_product_through_an_index(self):
+		# Review of 4 Dec 2026: every product of every run looks its exceptions up by store product.
+		indexed = frappe.db.sql(
+			"""select index_name from information_schema.statistics
+			where table_schema = database() and table_name = %s and column_name = 'store_product'""",
+			f"tab{EXCEPTION}",
+		)
+		self.assertTrue(indexed)
+
 	def test_only_a_manager_may_start_a_take_in(self):
 		self.run_with(StandInStore([self.rake(1)]))
 		editor = make_user("takein.editor@example.com", "PIM Editor")
