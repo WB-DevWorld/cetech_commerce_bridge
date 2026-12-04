@@ -15,14 +15,22 @@ import os
 from unittest.mock import patch
 
 import frappe
-from cetech_pim.tests.factories import make_category, make_item, make_user
+from cetech_pim.tests.factories import make_category, make_item, make_model, make_sku, make_user
 
 from cetech_commerce_bridge.tests.test_catalogue_import import StandInStore, product
 from cetech_commerce_bridge.tests.test_take_in import TakeInCase
 from cetech_commerce_bridge.woocommerce import take_in_imported
 from cetech_commerce_bridge.woocommerce.catalogue_import import PRODUCT
 from cetech_commerce_bridge.woocommerce.client import Picture, StoreRefused, StoreUnreachable
-from cetech_commerce_bridge.woocommerce.intake import BATCH, LINE, MAPPING, MODEL, build_map, undo_batch
+from cetech_commerce_bridge.woocommerce.intake import (
+	BATCH,
+	LINE,
+	MAPPING,
+	MODEL,
+	build_map,
+	confirm_matches,
+	undo_batch,
+)
 from cetech_commerce_bridge.woocommerce.take_in_imported import (
 	EVIDENCE,
 	EXCEPTION,
@@ -446,6 +454,111 @@ class TestShortTransactions(ImportedCase):
 			self.assertEqual(run_take_in(run, client=self.pictures, commit=True), "Failed")
 		self.assertEqual(order[-3:], ["rollback", "Error Log", "commit"])
 		self.assertIn("the database went away", frappe.db.get_value(RUN, run, "error"))
+
+
+class TestPossiblyAlreadyInThePIM(ImportedCase):
+	"""Found by the review of 4 Dec 2026: a product the PIM already had was made a second time."""
+
+	def pim_rake(self, code="RAKE-30"):
+		"""A product entered in the PIM by hand, with an item whose ERPNext Item has this code."""
+		model = make_model("takein_pim_rake", "Garden Rake Thirty", self.plain, no_manufacturer_model=1).name
+		make_sku(model, make_item(code).name)
+		return model
+
+	def possibly(self, number):
+		return self.exceptions(number, what_kind="Possibly Already in the PIM")
+
+	def test_a_product_whose_sku_is_in_the_pim_is_held_back_and_names_the_pim_product(self):
+		model = self.pim_rake("RAKE-30")
+		self.run_with(StandInStore([self.rake(30)]))
+		self.map_garden()
+		self.assertEqual(frappe.db.get_value(PRODUCT, f"{self.store}-30", "match_status"), "Matched")
+		before = self.counts()
+		run, _status = self.take_in()
+		self.assertFalse(self.model_of(30))
+		listed = self.possibly(30)
+		self.assertEqual(len(listed), 1)
+		self.assertEqual((listed[0].held_back, listed[0].pim_product), (1, model))
+		self.assertEqual(listed[0].written_at_store, "RAKE-30")
+		self.assertIn(
+			f"its SKU at the store, RAKE-30, is in the PIM, on Garden Rake Thirty ({model})", listed[0].reason
+		)
+		self.assertIn("Intake > Match to another PIM product", listed[0].reason)
+		self.assertIn("Intake > Take in as new", listed[0].reason)
+		self.assertEqual((run.taken_in, run.held_back), (0, 1))
+		self.assertEqual(
+			{k: v for k, v in self.counts().items() if k != EXCEPTION},
+			{k: v for k, v in before.items() if k != EXCEPTION},
+		)
+		self.assertEqual(self.pictures.asked, [])
+
+	def test_a_choice_whose_sku_is_in_the_pim_holds_its_product_back(self):
+		model = self.pim_rake("RAKE-30")
+		rake = self.rake(35, type="variable")
+		self.run_with(
+			StandInStore(
+				[rake],
+				{
+					35: [
+						{
+							"id": 351,
+							"sku": "RAKE-30",
+							"regular_price": "5",
+							"status": "publish",
+							"attributes": [],
+						}
+					]
+				},
+			)
+		)
+		self.map_garden()
+		run, _status = self.take_in()
+		self.assertFalse(self.model_of(35))
+		listed = self.possibly(35)
+		self.assertEqual([e.pim_product for e in listed], [model])
+		self.assertIn("the SKU of one of its choices at the store, RAKE-30, is in the PIM", listed[0].reason)
+		self.assertEqual(run.held_back, 1)
+
+	def test_more_than_one_or_a_suggestion_holds_it_back_too(self):
+		model = self.pim_rake("RAKE-OTHER")
+		sku = frappe.db.get_value("PIM SKU", {"product_model": model})
+		self.run_with(StandInStore([self.rake(31), self.rake(32), self.rake(33), self.rake(34)]))
+		self.map_garden()
+		frappe.db.set_value(
+			PRODUCT,
+			f"{self.store}-31",
+			{
+				"match_status": "More Than One Possible",
+				"possible_matches": f"PIM SKU: {sku}\nPIM Product Model: {model}",
+			},
+		)
+		frappe.db.set_value(
+			PRODUCT, f"{self.store}-32", {"suggestion": "Same Product", "suggested_model": model}
+		)
+		frappe.db.set_value(
+			PRODUCT, f"{self.store}-33", {"suggestion": "Possibly the Same", "suggested_model": model}
+		)
+		run, _status = self.take_in()
+		self.assertEqual((run.taken_in, run.held_back), (1, 3))
+		self.assertTrue(self.model_of(34))
+		self.assertIn("is in the PIM more than once, on Garden Rake Thirty", self.possibly(31)[0].reason)
+		same = self.possibly(32)[0].reason
+		self.assertIn(f"Suggest matches found it to be Garden Rake Thirty ({model})", same)
+		self.assertIn("Intake > Confirm the suggested PIM product", same)
+		self.assertIn("Suggest matches found it may be Garden Rake Thirty", self.possibly(33)[0].reason)
+
+	def test_once_a_person_has_matched_it_the_line_is_closed(self):
+		model = self.pim_rake("RAKE-30")
+		self.run_with(StandInStore([self.rake(30)]))
+		self.map_garden()
+		self.take_in()
+		confirm_matches([f"{self.store}-30"], pim_product=model)
+		run, _status = self.take_in()
+		name = self.possibly(30)[0].name
+		state, note = frappe.db.get_value(EXCEPTION, name, ["state", "dealt_with_note"])
+		self.assertEqual(state, "Dealt With")
+		self.assertIn("A person has decided since: the store product is now Matched by a Person", note)
+		self.assertEqual((run.already_in_pim, run.held_back), (1, 0))
 
 
 class TestRunningItAgain(ImportedCase):

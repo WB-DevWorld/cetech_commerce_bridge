@@ -86,6 +86,7 @@ For each main product of the holding list that is still at the store:
 | Already taken in, and changed at the store since in what the take-in reads (name, text, address name, SKU, categories, brands, pictures, choices, the store's own product fields; not a view counter, a price or a theme's setting), or a choice new or gone | Nothing in the PIM; listed once as **Changed at the Store**, saying whether anybody has refined it yet | Changed at the Store Since, Listed |
 | Matched to a PIM product by a person, or taken in as new (parts 3 and 4) | Nothing | Already in the PIM Another Way |
 | Left for later by a person | Nothing | Left for Later by a Person |
+| Possibly in the PIM already: its SKU, or a choice's, is on a PIM item or listing (Matched or More Than One Possible in the holding list), or Suggest matches found it the same or possibly the same as a PIM product | Not taken in; listed as **Possibly Already in the PIM**, naming the PIM product, until a person decides | Held Back, Listed |
 | Grouped or external at the store, or none of its categories mapped to a PIM family by a person, or it failed | Not taken in; listed with the reason | Held Back, Listed |
 | Anything else | Taken in | Taken In by This Run |
 
@@ -107,6 +108,7 @@ What a product taken in becomes:
 | No Category at the Store | Held back: the store puts it in no category. Put it in one at the store, and once the store is read again the next run takes it in; or a PIM Editor adds it by hand |
 | Not a Single Product | Held back: a grouped or external product at the store |
 | Could Not Be Taken In | Held back: something refused it; nothing of it was kept in the PIM |
+| Possibly Already in the PIM | Held back: the PIM may have it already (its SKU, or a choice's, is on a PIM item or listing; or Suggest matches found it the same or possibly the same). PIM Product names it; Reason says why. If it is the same product, a PIM Manager opens it in Store Products and chooses Intake > Confirm the suggested PIM product (or Match to another PIM product); if it is not, Intake > Take in as new. The next run closes the line once a person has decided |
 | Brand Not Mapped | Taken in without a brand: the store's brand is not mapped to an ERPNext Brand |
 | Category Kept as Written | Taken in; other categories of it are not mapped |
 | Choice Not Read | Taken in; a value could not be read (no unit the attribute allows, a choice the PIM does not have, no mapped attribute, values two items share). The value is left empty, and where no value could be kept the item is named with the store's choices |
@@ -118,7 +120,7 @@ What a product taken in becomes:
 | Name Changed | Another product of the family already had the name; this one carries its store number in brackets |
 | Changed at the Store | See the table above |
 
-A PIM Manager ticks the lines that have been put right and chooses **Actions > Dealt with**, with a note of what was done. A later run closes a held-back line itself when it takes the product in, and a Changed at the Store line when the store changes the product again (it lists it afresh).
+A PIM Manager ticks the lines that have been put right and chooses **Actions > Dealt with**, with a note of what was done. A later run closes a held-back line itself when it takes the product in, a Possibly Already in the PIM line once a person has matched the product or taken it in as new, and a Changed at the Store line when the store changes the product again (it lists it afresh).
 
 **Batches and undo.** The run works 50 products at a time, in the background. Each batch that took products in is an **Intake Batch** (What Was Done: Take In As Imported). **Undo this batch** removes what the batch made, newest first, and what was listed about those products, and puts the store products back as waiting: the items (an ERPNext Item the PIM made goes with its item, but not while it has a price, a stock record or variants; an Item that was already there is never touched), the pictures, the text, the store's numbers, the product. It is refused at once, with nothing removed, once one of the batch's products has been sent for review. Otherwise it runs in the background, because ERPNext checks every Item before it is removed: on the laptop a batch of 50 products took 8 minutes. The batch's page says it is being undone, and, if the undo did not go through, why; nothing is removed then. Once undone, it says who undid it, when, and what was removed and kept ("50 products removed, with their text, pictures and items; 65 ERPNext Items the PIM had made removed; 34 ERPNext Items that were there before kept."). A batch of Take in as imported shows Taken In By and Taken In On: the PIM Manager who started the run, not an approval. Changes made by hand to a product that is still a draft are lost with it.
 

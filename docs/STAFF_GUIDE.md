@@ -265,6 +265,8 @@ Before you start:
 4. **Intake batches**, on the run's page, opens the run's batches. Each batch of 50 is an Intake Batch (What Was Done: Take In As Imported). Its page lists, on each product's line, what was made ("Product: ...", "Item CT-008419, with the ERPNext Item the PIM made for it", the pictures).
 5. **Undo this batch**, then Yes, removes what that batch made and what was listed about its products, and puts the store products back as waiting. An ERPNext Item that was there before is never removed; one the PIM made is kept while it has a price, a stock record or variants. The undo is refused at once if one of the batch's products has been sent for review. Otherwise it runs in the background (about 8 minutes for 50 products on the laptop): the page says it is being undone; load it again later. Once undone, the page says who undid it, when, and what was removed and kept. Changes made by hand to a draft product of that batch are lost with it.
 
+A product the PIM may have already (its SKU is on a PIM item, or Suggest matches found it the same or possibly the same) is held back and listed as **Possibly Already in the PIM**, not made again.
+
 Run it again later, as often as you like: a product taken in before is not made twice, and one changed at the store since is listed once in Intake Exceptions (Changed at the Store); the PIM product is not changed.
 
 ### Intake Exceptions
@@ -275,6 +277,7 @@ The most common lines:
 
 - **Category Not Mapped**: held back; none of its categories gives it a PIM family. **Map Line** names the line of The Map that decides it. Open that line, choose its PIM Family (or confirm its suggestion), and the next run takes the product in. On a map line, **Products held back for this line** opens the products it holds back.
 - **No Category at the Store**: held back; the store puts it in no category.
+- **Possibly Already in the PIM**: held back, so that the PIM does not get it twice: its SKU (or one of its choices') is already on a PIM item, or Suggest matches found it the same or possibly the same as a PIM product. **PIM Product** names it. Open the store product in **Store Products**: if it is the same product, choose **Intake > Confirm the suggested PIM product** (or **Match to another PIM product**); if it is not, **Intake > Take in as new**. The next run closes the line.
 - **Brand Not Mapped**: taken in without a brand; map the brand on The Map, then choose the brand on the product.
 - **Choice Not Read**, **Check the Linked Item**, **Item Not Taken In**: an item's value, its ERPNext Item, or the item itself needs a person's look.
 - **Picture Not Taken In** and **Pictures Not Fetched Yet**: a picture that will not come, and pictures the store could not hand out yet (the next run with pictures fetches them once).

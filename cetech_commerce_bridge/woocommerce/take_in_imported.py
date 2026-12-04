@@ -44,7 +44,7 @@ from cetech_pim.publication.identity import record_external_identity
 from frappe import _
 from frappe.utils import cint, now_datetime
 
-from cetech_commerce_bridge.woocommerce.catalogue_import import MATCHED, PRODUCT, own_sku
+from cetech_commerce_bridge.woocommerce.catalogue_import import MATCHED, MORE_THAN_ONE, PRODUCT, own_sku
 from cetech_commerce_bridge.woocommerce.client import (
 	CONNECTION,
 	ReadOnlyClient,
@@ -57,6 +57,8 @@ from cetech_commerce_bridge.woocommerce.intake import (
 	LINE,
 	MAPPING,
 	MODEL,
+	POSSIBLY,
+	SAME,
 	WAITING,
 	_check_manager,
 	_check_not_decided_again,
@@ -73,6 +75,7 @@ EXCEPTION = "Bridge Intake Exception"
 ACTION = "Take In As Imported"
 TAKEN_IN_AS_IMPORTED = "Taken In as Imported"
 SKU = "PIM SKU"
+OFFER = "PIM Sellable Offer"
 CONTENT = "PIM Localized Content"
 # The PIM's evidence for write-ups (cetech_pim 0.20); the take-in keeps the store's text there.
 EVIDENCE = "PIM Product Evidence"
@@ -117,6 +120,7 @@ CATEGORY_NOT_MAPPED = "Category Not Mapped"
 NO_CATEGORY = "No Category at the Store"
 NOT_SINGLE = "Not a Single Product"
 COULD_NOT = "Could Not Be Taken In"
+POSSIBLY_IN_PIM = "Possibly Already in the PIM"
 BRAND_NOT_MAPPED = "Brand Not Mapped"
 CATEGORY_KEPT = "Category Kept as Written"
 CHOICE_NOT_READ = "Choice Not Read"
@@ -127,7 +131,7 @@ PICTURES_NOT_FETCHED = "Pictures Not Fetched Yet"
 TEXT_KEPT = "Text Kept as Written"
 NAME_CHANGED = "Name Changed"
 CHANGED_AT_STORE = "Changed at the Store"
-HELD_BACK_KINDS = (CATEGORY_NOT_MAPPED, NO_CATEGORY, NOT_SINGLE, COULD_NOT)
+HELD_BACK_KINDS = (CATEGORY_NOT_MAPPED, NO_CATEGORY, NOT_SINGLE, COULD_NOT, POSSIBLY_IN_PIM)
 
 COUNTS = (
 	"looked_at",
@@ -383,7 +387,8 @@ def _hold_run(run):
 def _next_rows(store, cursor, size):
 	return frappe.db.sql(
 		f"""select name, title, kind, store_id, sku, external_instance, intake_state, match_status,
-			matched_doctype, matched_record, matched_by, content_hash, taken_in_hash, permalink
+			matched_doctype, matched_record, matched_by, possible_matches, suggestion, suggested_model,
+			content_hash, taken_in_hash, permalink
 		from `tab{PRODUCT}`
 		where external_instance = %(store)s and kind != 'Variation' and gone_from_store = 0
 			and name > %(cursor)s
@@ -460,10 +465,12 @@ def _decide(row, context):
 		if state == TAKEN_IN_AS_IMPORTED:
 			_fetch_later(row, model, context)
 			return _compare_with_store(row, model, context)
+		_close_possibly_in_pim(row, state, context)
 		return "already_in_pim"
 	if state == LEFT_FOR_LATER:
 		return "left_for_later"
 	if state != WAITING:
+		_close_possibly_in_pim(row, state, context)
 		return "already_in_pim"
 	if row.kind in ("Grouped", "External"):
 		_held_back(
@@ -476,6 +483,11 @@ def _decide(row, context):
 			).format(_(row.kind).lower()),
 		)
 		return "held_back"
+	possibly = possibly_in_pim(row)
+	if possibly:
+		models, written, reason = possibly
+		_held_back(context, row, POSSIBLY_IN_PIM, written, reason, pim_product=models[0])
+		return "held_back"
 	record = json.loads(frappe.db.get_value(PRODUCT, row.name, "store_record") or "{}")
 	plan = _plan(row, record, context)
 	if not plan:
@@ -483,6 +495,127 @@ def _decide(row, context):
 	_make(row, record, plan, context)
 	_close_held_back(row, context)
 	return "taken_in"
+
+
+def possibly_in_pim(row):
+	"""What says the PIM may already have this store product: (its PIM products, what the store has, why), or None.
+
+	The holding list's own match, by SKU or by the store's number, of the product or of one of its
+	choices, and the suggestion of Suggest matches. Taking such a product in would make it a second
+	time (review of 4 Dec 2026, finding 4), so it is held back until a person decides.
+	`row` needs the store product's name, title, SKU, match and suggestion.
+	"""
+	models, written, found = [], [], []
+	for one in [row, *_matched_choices(row)]:
+		if one.match_status == MATCHED and one.matched_record:
+			these = _models_of([(one.matched_doctype, one.matched_record)])
+		elif one.match_status == MORE_THAN_ONE:
+			these = _models_of(_pairs(one.possible_matches))
+		else:
+			continue
+		if not these:
+			continue  # it pointed at something no longer in the PIM
+		models.extend(model for model in these if model not in models)
+		named = _models_in_words(these)
+		if one.sku:
+			written.append(one.sku)
+		if not one.sku:
+			found.append(_("its number at the store is kept in the PIM, on {0}").format(named))
+		elif one.name != row.name:
+			found.append(
+				_("the SKU of one of its choices at the store, {0}, is in the PIM, on {1}").format(
+					one.sku, named
+				)
+			)
+		elif one.match_status == MORE_THAN_ONE:
+			found.append(
+				_("its SKU at the store, {0}, is in the PIM more than once, on {1}").format(one.sku, named)
+			)
+		else:
+			found.append(_("its SKU at the store, {0}, is in the PIM, on {1}").format(one.sku, named))
+	suggested = row.suggestion in (SAME, POSSIBLY) and _models_of([(MODEL, row.suggested_model)])
+	if suggested:
+		if suggested[0] not in models:
+			models.append(suggested[0])
+		named = _models_in_words(suggested)
+		if row.suggestion == SAME:
+			found.append(_("Suggest matches found it to be {0}").format(named))
+		else:
+			found.append(_("Suggest matches found it may be {0}").format(named))
+	if not found:
+		return None
+	button = (
+		_("Confirm the suggested PIM product")
+		if suggested and models == suggested
+		else _("Match to another PIM product")
+	)
+	reason = _(
+		"The PIM may already have this product: {0}. It was not taken in, so that the PIM does not have it twice. If it is the same product, a PIM Manager matches it in Store Products: open it and choose Intake > {1}. If it is a different product, take it in there with Intake > Take in as new."
+	).format("; ".join(found), button)
+	return models, "; ".join(dict.fromkeys(written)) or row.title, reason
+
+
+def _matched_choices(row):
+	"""The choices (variations) of a store product that the holding list matched to something in the PIM."""
+	return frappe.get_all(
+		PRODUCT,
+		filters={
+			"parent_product": row.name,
+			"gone_from_store": 0,
+			"match_status": ("in", (MATCHED, MORE_THAN_ONE)),
+		},
+		fields=["name", "sku", "match_status", "matched_doctype", "matched_record", "possible_matches"],
+		order_by="name asc",
+	)
+
+
+def _pairs(text):
+	"""The records of "More Than One Possible", as the holding list writes them ("PIM SKU: PIM-SKU-00001")."""
+	pairs = []
+	for line in (text or "").splitlines():
+		doctype, _colon, name = line.partition(": ")
+		if name.strip():
+			pairs.append((doctype.strip(), name.strip()))
+	return pairs
+
+
+def _models_of(pairs):
+	"""The PIM products these records belong to: a PIM product, an item (SKU) or a listing (offer)."""
+	models = []
+	for doctype, name in pairs:
+		model = None
+		if not name:
+			continue
+		if doctype == MODEL:
+			model = name if frappe.db.exists(MODEL, name) else None
+		elif doctype == SKU:
+			model = frappe.db.get_value(SKU, name, "product_model")
+		elif doctype == OFFER:
+			sku = frappe.db.get_value(OFFER, name, "sku")
+			model = frappe.db.get_value(SKU, sku, "product_model") if sku else None
+		if model and model not in models:
+			models.append(model)
+	return models
+
+
+def _models_in_words(models):
+	"""PIM products by name and code: "Garden Rake (PIM-PM-00012)", at most five, then how many more."""
+	names = [
+		f"{frappe.db.get_value(MODEL, model, 'product_name') or model} ({model})" for model in models[:5]
+	]
+	if len(models) > 5:
+		names.append(_("and {0} more").format(len(models) - 5))
+	return ", ".join(names)
+
+
+def _close_possibly_in_pim(row, state, context):
+	"""A person has decided about a product held back as possibly in the PIM: its line is closed."""
+	_close(
+		{"store_product": row.name, "what_kind": POSSIBLY_IN_PIM, "state": "Open"},
+		_("A person has decided since: the store product is now {0}. Closed by take-in run {1}.").format(
+			_(state), context.run
+		),
+	)
 
 
 # Planning one product
@@ -1176,6 +1309,8 @@ def _pictures_wanted(row, context):
 		return list(dict.fromkeys(address for _note, kept in _kept_for_later(row, model) for address in kept))
 	if (row.intake_state or WAITING) != WAITING or row.kind in ("Grouped", "External"):
 		return []
+	if possibly_in_pim(row):
+		return []
 	record = json.loads(frappe.db.get_value(PRODUCT, row.name, "store_record") or "{}")
 	if not _categories(record, context.lines["Category"])[0]:
 		return []
@@ -1546,9 +1681,9 @@ def product_name(title, store_product):
 	return (_clean(title) or store_product or "")[:NAME_LENGTH]
 
 
-def _held_back(context, row, kind, written, reason, map_line=None):
+def _held_back(context, row, kind, written, reason, map_line=None, pim_product=None):
 	"""List why a product was not taken in. An older reason for it that no longer holds is closed."""
-	name = _note(context, row, kind, written, reason, held_back=1, map_line=map_line)
+	name = _note(context, row, kind, written, reason, held_back=1, map_line=map_line, pim_product=pim_product)
 	key = frappe.db.get_value(EXCEPTION, name, "note_key") if name else None
 	if name:
 		_close(
