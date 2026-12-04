@@ -7,6 +7,8 @@
 The review (`Claude outputs/cb_lanes_2026-12-04/evidence_review_0131/REVIEW.md`) read the change from 0.13.0 to 0.13.1. Its six points are put right here. Nothing new is sent, written to a shop or switched on; no new record type, no new switch.
 
 - **Up to Quantity's line in words only where it holds** (review point 1). The line "No upper limit: the quantity price holds however many are bought." stood under every Up to Quantity of a Store Price Line, also under one that ends at 9. It now shows only where the box says No upper limit; under a number there is none. Upgrading: `bench migrate` (the record type's help is taken away).
+- **A B2BKing tier that differs says what differs** (review point 2). What Was Found said "The store and ERPNext give different prices of one at these quantities." also of a tier whose price was the same and whose quantities ended elsewhere (the store 9.00 from 10 to 49, ERPNext 9.00 from 10 to 20). It now says whether the price of one differs, the quantities differ (with both sides' quantities), or both; and, where ERPNext gives an amount or a percentage off with no price for the item to take it off, that the price of one could not be compared. `price_lines.differences` decides it for `compare_tiers` too, which compares as before.
+- **A long Pricing Rule title no longer stops Read the store's price rules** (review point 3). In ERPNext names the rule by its title since 0.13.1; a title longer than about 98 characters made the line too long for its box, and the reading failed for the whole store. The title is now shortened to 60 characters on a line (ending in "…"; the rule's code stays whole), and every text box of a line is cut to what its column holds before it is saved.
 
 ## 0.13.1 — 2026-12-04
 

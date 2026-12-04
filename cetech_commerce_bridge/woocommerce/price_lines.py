@@ -39,6 +39,10 @@ PRICE = "Price"
 PERCENT_OFF = "Percentage Off"
 AMOUNT_OFF = "Amount Off"
 READERS = MANAGER_ROLES | {"Sales Manager"}
+# A Pricing Rule's title is shortened to this on a line, so that its code beside it stays in the box.
+RULE_TITLE_LENGTH = 60
+# A text box (Small Text) is a column of 65,535 bytes: at most 16,383 characters of four bytes each.
+SMALL_TEXT_LENGTH = 16000
 
 
 @frappe.whitelist(methods=["POST"])
@@ -81,11 +85,29 @@ def replace_lines(store, lines):
 	counts = {"lines": 0}
 	for line in lines:
 		doc = frappe.get_doc({"doctype": LINE, "external_instance": store, "read_on": now, **line})
-		doc.title = (doc.title or doc.source)[:140]
+		doc.title = doc.title or doc.source
+		within_lengths(doc)
 		doc.insert(ignore_permissions=True)
 		counts["lines"] += 1
 		counts[line["agreement"]] = counts.get(line["agreement"], 0) + 1
 	return counts
+
+
+def within_lengths(doc):
+	"""Each text box of a line cut to what its column holds, so that one long value cannot stop the
+	whole reading (the review of 0.13.1: a Pricing Rule's title longer than about 98 characters made
+	In ERPNext too long, and Read the price rules failed for the whole store)."""
+	for field in doc.meta.fields:
+		if field.fieldtype == "Data":
+			limit = cint(field.length) or frappe.db.VARCHAR_LEN
+		elif field.fieldtype == "Small Text":
+			limit = SMALL_TEXT_LENGTH
+		else:
+			continue
+		value = doc.get(field.fieldname)
+		if isinstance(value, str) and len(value) > limit:
+			doc.set(field.fieldname, value[:limit])
+	return doc
 
 
 # What ERPNext holds
@@ -193,8 +215,14 @@ def rule_words(tier):
 	"""
 	title = (tier.get("rule_title") or "").strip()
 	if title and title != tier["rule"]:
-		return _('Pricing Rule "{0}", {1}').format(title, tier["rule"])
+		return _('Pricing Rule "{0}", {1}').format(shorten(title, RULE_TITLE_LENGTH), tier["rule"])
 	return _("Pricing Rule {0}").format(tier["rule"])
+
+
+def shorten(text, length):
+	"""`text` in at most `length` characters, ending in "…" where it was cut."""
+	text = text or ""
+	return text if len(text) <= length else text[: length - 1].rstrip() + "…"
 
 
 def item_words(item):
@@ -228,18 +256,30 @@ def compare_tiers(store_tiers, erp_tiers, store_base=None, erp_base=None):
 			yield tier, None, ONLY_AT_STORE
 			continue
 		left.remove(twin)
-		same_range = abs(flt(twin["to"]) - flt(tier["to"])) < 0.0001 or (
-			tier.get("implied_to") and not flt(twin["to"])
-		)
-		same_figure = twin["kind"] == tier["kind"] and abs(twin["value"] - tier["value"]) < 0.005
-		store_price = price_after(store_base, tier["kind"], tier["value"])
-		erp_price = price_after(erp_base, twin["kind"], twin["value"])
-		same_price = (
-			store_price is not None and erp_price is not None and abs(store_price - erp_price) < 0.005
-		)
-		yield tier, twin, AGREES if same_range and (same_figure or same_price) else DIFFERS
+		quantities_differ, price_differs = differences(tier, twin, store_base, erp_base)
+		yield tier, twin, AGREES if not quantities_differ and price_differs is False else DIFFERS
 	for twin in left:
 		yield None, twin, ONLY_IN_ERPNEXT
+
+
+def differences(tier, twin, store_base=None, erp_base=None):
+	"""What differs between a store tier and ERPNext's tier that starts at the same quantity.
+
+	Returns (whether they end at different quantities, whether the price of one differs). The price
+	of one is the same when the kind and figure are, or when both prices after the tier are known and
+	equal; it is None when it cannot be said: an amount or a percentage off a price that is not known.
+	A store tier that runs to where the next one starts (B2BKing's) ends as ERPNext's with no end does.
+	"""
+	same_range = abs(flt(twin["to"]) - flt(tier["to"])) < 0.0001 or bool(
+		tier.get("implied_to") and not flt(twin["to"])
+	)
+	if twin["kind"] == tier["kind"] and abs(twin["value"] - tier["value"]) < 0.005:
+		return not same_range, False
+	store_price = price_after(store_base, tier["kind"], tier["value"])
+	erp_price = price_after(erp_base, twin["kind"], twin["value"])
+	if store_price is None or erp_price is None:
+		return not same_range, None
+	return not same_range, abs(store_price - erp_price) >= 0.005
 
 
 def tier_line(source, tier, twin, agreement, **values):

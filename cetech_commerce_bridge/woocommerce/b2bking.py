@@ -953,12 +953,14 @@ def _tier_lines(number, item, pack, values, row, groups, store_list):
 			)
 			# What was found first, then how the store's figure was read (the re-run of 4 Dec 2026:
 			# What Was Found held only the caveat).
-			detail = {
-				AGREES: _("The store and ERPNext give the same price of one at these quantities."),
-				DIFFERS: _("The store and ERPNext give different prices of one at these quantities."),
-				ONLY_AT_STORE: _("The store has this quantity price; ERPNext has none for it."),
-				ONLY_IN_ERPNEXT: _("ERPNext has this quantity price for the group; the store has none."),
-			}[agreement]
+			if agreement == DIFFERS:
+				detail = _tier_differences(tier, twin, store_base, erp_base)
+			else:
+				detail = {
+					AGREES: _("The store and ERPNext give the same price of one at these quantities."),
+					ONLY_AT_STORE: _("The store has this quantity price; ERPNext has none for it."),
+					ONLY_IN_ERPNEXT: _("ERPNext has this quantity price for the group; the store has none."),
+				}[agreement]
 			if tier:
 				detail += " " + _(
 					"The store's figures are read as prices of one. If the store's B2BKing setting Enter % instead of prices is on, they are percentages off."
@@ -967,6 +969,35 @@ def _tier_lines(number, item, pack, values, row, groups, store_list):
 				price_lines.tier_line(TIER_LINE, tier, twin, agreement, title=title, detail=detail, **base)
 			)
 	return lines
+
+
+def _tier_differences(tier, twin, store_base, erp_base):
+	"""What Was Found for a tier that differs: the price of one, the quantities it covers, or both.
+
+	The review of 0.13.1 found "different prices of one" said of a tier whose price was the same and
+	whose quantities ended elsewhere (10 to 49 at the store, 10 to 20 in ERPNext).
+	"""
+	quantities_differ, price_differs = price_lines.differences(tier, twin, store_base, erp_base)
+	store_range = price_lines.quantities(tier["from"], tier["to"])
+	erp_range = price_lines.quantities(twin["from"], twin["to"])
+	erp_figure = price_lines.describe(twin["kind"], twin["value"])
+	if price_differs is None:
+		if quantities_differ:
+			return _(
+				"The price of one could not be compared: ERPNext gives {0}, but has no price for the item to take it off. The quantities differ too: the store {1}, ERPNext {2}."
+			).format(erp_figure, store_range, erp_range)
+		return _(
+			"The price of one could not be compared at these quantities: ERPNext gives {0}, but has no price for the item to take it off."
+		).format(erp_figure)
+	if price_differs and quantities_differ:
+		return _(
+			"The store and ERPNext give different prices of one, and over different quantities: the store {0}, ERPNext {1}."
+		).format(store_range, erp_range)
+	if quantities_differ:
+		return _(
+			"The store and ERPNext give the same price of one, but over different quantities: the store {0}, ERPNext {1}."
+		).format(store_range, erp_range)
+	return _("The store and ERPNext give different prices of one at these quantities.")
 
 
 def parse_tiers(text):

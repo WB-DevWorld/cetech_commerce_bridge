@@ -702,6 +702,149 @@ class TestWhatTheStoreHolds(WholesaleCase):
 			[(10.0, 19.0, 70.0), (20.0, 0, 60.0)],
 		)
 
+	def group_rule(self, item, minimum, maximum, kind="Rate", value=9, title=None):
+		field = {"Rate": "rate", "Discount Percentage": "discount_percentage"}[kind]
+		return frappe.get_doc(
+			{
+				"doctype": "Pricing Rule",
+				"title": title or f"{item} wholesale from {minimum}",
+				"apply_on": "Item Code",
+				"items": [{"item_code": item}],
+				"selling": 1,
+				"applicable_for": "Customer Group",
+				"customer_group": WHOLESALE_GROUP,
+				"min_qty": minimum,
+				"max_qty": maximum,
+				"price_or_product_discount": "Price",
+				"rate_or_discount": kind,
+				field: value,
+				"company": erp.COMPANY,
+				"currency": erp.currency(),
+			}
+		).insert(ignore_permissions=True)
+
+	def test_a_tier_that_differs_says_what_differs(self):
+		"""The review of 0.13.1: a tier whose price was the same and whose quantities ended elsewhere
+		was said to have "different prices of one"."""
+		self.pair()
+		ends, dearer, both, unknown = (
+			self.simple("whl-t1", 1920),
+			self.simple("whl-t2", 1921),
+			self.simple("whl-t3", 1922),
+			self.simple("whl-t4", 1923),
+		)
+		for item in (ends, dearer, both):
+			self.price(item, 10)
+		tiers = "b2bking_product_pricetiers_group_49242"
+		# The store: 9.00 from 10 to 49 (B2BKing's next tier starts at 50); ERPNext: 9.00 from 10 to 20.
+		self.hold(1920, meta_data=[{"key": tiers, "value": "10:9;50:8;"}])
+		self.group_rule(ends, 10, 20)
+		self.hold(1921, meta_data=[{"key": tiers, "value": "10:9;"}])
+		self.group_rule(dearer, 10, 0, value=9.5)
+		self.hold(1922, meta_data=[{"key": tiers, "value": "10:9;50:8;"}])
+		self.group_rule(both, 10, 20, value=9.5)
+		# 5% off in ERPNext, and no price in the group's price list to take it off.
+		self.hold(1923, meta_data=[{"key": tiers, "value": "10:9;"}])
+		self.group_rule(unknown, 10, 0, kind="Discount Percentage", value=5)
+		lines, _note = b2bking.holding_list_lines(self.store.name)
+		found = {
+			line["erpnext_item"]: line
+			for line in lines
+			if line["source"] == "B2BKing Tiered Price" and line["from_quantity"] == 10
+		}
+		self.assertEqual({found[item]["agreement"] for item in found}, {"Differs"})
+		said = {item: found[item]["detail"] for item in (ends, dearer, both, unknown)}
+		self.assertTrue(
+			said[ends].startswith(
+				"The store and ERPNext give the same price of one, but over different quantities: "
+				"the store from 10 to 49, ERPNext from 10 to 20."
+			),
+			said[ends],
+		)
+		self.assertNotIn("different prices", said[ends])
+		self.assertTrue(
+			said[dearer].startswith(
+				"The store and ERPNext give different prices of one at these quantities."
+			),
+			said[dearer],
+		)
+		self.assertNotIn("different quantities", said[dearer])
+		self.assertTrue(
+			said[both].startswith(
+				"The store and ERPNext give different prices of one, and over different quantities: "
+				"the store from 10 to 49, ERPNext from 10 to 20."
+			),
+			said[both],
+		)
+		self.assertTrue(
+			said[unknown].startswith(
+				"The price of one could not be compared at these quantities: ERPNext gives 5% off, "
+				"but has no price for the item to take it off."
+			),
+			said[unknown],
+		)
+		# How the store's figures were read still follows what was found.
+		for detail in said.values():
+			self.assertIn("The store's figures are read as prices of one.", detail)
+		# The same, by the comparison itself.
+		self.assertEqual(
+			price_lines.differences(
+				{"from": 10, "to": 49, "kind": "Price", "value": 9, "implied_to": True},
+				{"from": 10, "to": 0, "kind": "Price", "value": 9},
+			),
+			(False, False),
+		)
+
+	def test_a_long_pricing_rule_title_does_not_stop_the_reading(self):
+		"""The review of 0.13.1: In ERPNext carries the rule's title, and one longer than about 98
+		characters was too long for its box, so Read the price rules failed for the whole store."""
+		self.pair()
+		item = self.simple("whl-long", 1930)
+		self.price(item, 10)
+		self.hold(1930, meta_data=[{"key": "b2bking_product_pricetiers_group_49242", "value": "10:9;"}])
+		title = "Wholesale from ten for the big building contractors of Greater Accra " * 2
+		rule = self.group_rule(item, 10, 0, title=title[:140]).name
+		with (
+			patch.object(b2bking, "ReadOnlyClient", return_value=Shop()),
+			patch("cetech_commerce_bridge.woocommerce.woodmart.ReadOnlyClient", return_value=Shop()),
+			patch.object(frappe.db, "commit"),
+		):
+			counts = price_lines.read_price_rules(self.store.name)
+		self.assertEqual(counts["Agrees"], 1)
+		value = frappe.db.get_value(
+			price_lines.LINE,
+			{"external_instance": self.store.name, "erpnext_item": item, "from_quantity": 10},
+			"erpnext_value",
+		)
+		self.assertLessEqual(len(value), 140)
+		# The title is shortened; the rule's code, to find it by, stays whole.
+		self.assertTrue(value.startswith('price 9.00 (Pricing Rule "Wholesale from ten for the'), value)
+		self.assertTrue(value.endswith(f'…", {rule})'), value)
+
+	def test_every_box_of_a_line_is_kept_within_its_length(self):
+		self.pair()
+		item = self.simple("whl-box", 1931)
+		long = "x" * 300
+		line = {
+			"source": "B2BKing Tiered Price",
+			"agreement": "Differs",
+			"title": long,
+			"erpnext_item": item,
+			"store_reference": long,
+			"store_value": long,
+			"erpnext_value": long,
+			"detail": "y" * 20000,
+		}
+		self.assertEqual(price_lines.replace_lines(self.store.name, [line])["lines"], 1)
+		saved = frappe.get_all(
+			price_lines.LINE,
+			filters={"external_instance": self.store.name},
+			fields=["title", "store_reference", "store_value", "erpnext_value", "detail"],
+		)[0]
+		for field in ("title", "store_reference", "store_value", "erpnext_value"):
+			self.assertEqual(saved[field], "x" * 140, field)
+		self.assertEqual(saved.detail, "y" * price_lines.SMALL_TEXT_LENGTH)
+
 
 class TestPublicLists(WholesaleCase):
 	def test_a_public_list_is_read_without_the_key_and_nothing_else_is(self):

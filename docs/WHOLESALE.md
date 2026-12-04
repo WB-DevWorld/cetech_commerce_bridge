@@ -74,7 +74,7 @@ The store's group number and what was done are kept on the **Store Customer** (B
 - **B2BKing Rule**: each published rule, in words ("5% off, for group Wholesaler (49242), on the whole cart, when the cart holds more than 9..."). Not compared; a rule for one customer does not name them. Draft rules are not in the shop's public list and do not appear;
 - **B2BKing Group Price**: each group price a product holds at the store, beside the item's price in the group's list: Agrees, Differs, Only at the Store, Only in ERPNext, or Not Compared (no ERPNext Item, or no price list for the group);
 - **B2BKing Group Sale Price**: listed, not compared;
-- **B2BKing Tiered Price**: each tier, beside ERPNext's selling Pricing Rules on the item for the group's Customer Group (for everyone, for B2BKing's "everyone" tiers);
+- **B2BKing Tiered Price**: each tier, beside ERPNext's selling Pricing Rules on the item for the group's Customer Group (for everyone, for B2BKing's "everyone" tiers). A tier that differs says what differs: the price of one, the quantities it covers (with both sides' quantities: "the store from 10 to 49, ERPNext from 10 to 20"), or both; or that the price of one could not be compared, when ERPNext gives an amount or a percentage off and has no price for the item to take it off;
 - WoodMart's quantity discounts, when the shop can show them (`docs/QUANTITY_PRICES.md`).
 
 The group and tiered prices come from the list of store products as last brought in (**Bring in products** or **Compare with the store now**), so bring the products in again first for a fresh comparison. A person decides what to change, in ERPNext or at the store.
