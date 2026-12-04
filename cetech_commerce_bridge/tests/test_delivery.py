@@ -493,7 +493,71 @@ class TestTheDraftDeliveryNote(DeliveryCase):
 		with self.assertRaises(frappe.ValidationError) as caught:
 			delivery.make_delivery_note(f"{self.store}-o-1308")
 		self.assertIn("is closed", str(caught.exception))
-		self.assertIn("Status, Re-open", str(caught.exception))
+		self.assertIn("open it and choose Status, Re-open", str(caught.exception))
+
+	def loaded(self, number):
+		doc = frappe.get_doc(ORDER, f"{self.store}-o-{number}")
+		doc.run_method("onload")
+		return doc.get_onload()
+
+	def test_the_page_is_told_where_its_sales_order_and_delivery_note_stand(self):
+		# So that its line says what comes next and who does it (the re-run of 4 Dec 2026, D.17, D.25).
+		sales_order = self.submitted(1310)
+		loaded = self.loaded(1310)
+		self.assertEqual(
+			(loaded.sales_order_docstatus, loaded.sales_order_status, loaded.sales_order_delivered),
+			(1, sales_order.status, 0),
+		)
+		self.assertTrue(loaded.may_change_sales_order_status)
+		self.assertTrue(loaded.may_submit_delivery_note)
+		self.assertNotIn("delivery_note_docstatus", loaded)
+		note = delivery.make_delivery_note(f"{self.store}-o-1310")["name"]
+		self.assertEqual(self.loaded(1310).delivery_note_docstatus, 0)
+		frappe.get_doc("Delivery Note", note).submit()
+		loaded = self.loaded(1310)
+		self.assertEqual((loaded.delivery_note_docstatus, loaded.sales_order_delivered), (1, 100))
+		# A PIM Manager may read the order, but may neither re-open a Sales Order nor submit a Delivery Note.
+		reader = make_user("delivery.reader@example.com", "PIM Manager")
+		frappe.set_user(reader.name)
+		try:
+			loaded = self.loaded(1310)
+		finally:
+			frappe.set_user("Administrator")
+		self.assertFalse(loaded.may_change_sales_order_status)
+		self.assertFalse(loaded.may_submit_delivery_note)
+
+	def test_who_may_resume_or_re_open_is_told_how_and_anyone_else_whom_to_ask(self):
+		# The re-run of 4 Dec 2026, D.20: the message sent its reader to Status, Re-open whether or not
+		# their login has it. ERPNext offers Resume and Re-open only with the right to submit Sales Orders.
+		sales_order = self.submitted(1309)
+		seller = make_user("delivery.seller@example.com", "Sales Manager")
+		seller.add_roles("Sales User")
+		system = make_user("delivery.system@example.com", "System Manager")
+		self.assertTrue(delivery.may_change_status(sales_order.name))
+		for status, choice in (("On Hold", "Resume"), ("Closed", "Re-open")):
+			sales_order.reload()
+			sales_order.update_status(status)
+			for user, own in ((seller.name, True), (system.name, False)):
+				frappe.set_user(user)
+				try:
+					self.assertEqual(delivery.may_change_status(sales_order.name), own)
+					with self.assertRaises(frappe.ValidationError) as caught:
+						delivery.make_delivery_note(f"{self.store}-o-1309")
+				finally:
+					frappe.set_user("Administrator")
+				said = str(caught.exception)
+				self.assertIn(f"The Sales Order {sales_order.name} is", said)
+				if own:
+					self.assertIn(f"open it and choose Status, {choice}, then press this button again", said)
+					self.assertNotIn("ask someone", said)
+				else:
+					self.assertIn("Your login may not", said)
+					self.assertIn(
+						f"ask someone with the Sales User or Sales Manager role to open it and choose Status, {choice}",
+						said,
+					)
+			sales_order.reload()
+			sales_order.update_status("Draft")
 
 	def test_only_a_sales_manager_or_system_manager_and_erpnexts_own_permissions(self):
 		self.submitted(1305)

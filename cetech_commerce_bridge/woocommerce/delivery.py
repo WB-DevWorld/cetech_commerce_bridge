@@ -236,20 +236,8 @@ def make_delivery_note(name):
 			).format(order.sales_order),
 			frappe.ValidationError,
 		)
-	if sales_order.status == "On Hold":
-		frappe.throw(
-			_(
-				"The Sales Order {0} is on hold, so no Delivery Note is made from it. When it may go ahead, open it and choose Status, Resume, then press this button again."
-			).format(order.sales_order),
-			frappe.ValidationError,
-		)
-	if sales_order.status == "Closed":
-		frappe.throw(
-			_(
-				"The Sales Order {0} is closed, so no Delivery Note is made from it. If something is still to be delivered, open it and choose Status, Re-open, then press this button again."
-			).format(order.sales_order),
-			frappe.ValidationError,
-		)
+	if sales_order.status in ("On Hold", "Closed"):
+		frappe.throw(on_hold_or_closed(order.sales_order, sales_order.status), frappe.ValidationError)
 	draft = _draft_delivery_note(order.sales_order)
 	if draft:
 		return {"name": draft, "made": False}
@@ -278,6 +266,38 @@ def make_delivery_note(name):
 		)
 	frappe.db.set_value(ORDER, order.name, "delivery_note", note.name, update_modified=False)
 	return {"name": note.name, "made": True}
+
+
+def may_change_status(sales_order):
+	"""Whether this login may put a Sales Order on hold or closed back on its way.
+
+	ERPNext offers Status, Resume and Status, Re-open only to a login that may submit Sales Orders
+	(``sales_order.js``, ``frm.has_perm("submit")``), and its ``update_status`` checks the same
+	right (read in ERPNext 16.51.1). Of the pilot's roles, Sales User and Sales Manager have it;
+	System Manager and PIM Manager do not.
+	"""
+	return bool(frappe.has_permission("Sales Order", "submit", doc=sales_order))
+
+
+def on_hold_or_closed(sales_order, status):
+	"""Why no Delivery Note is made from a Sales Order on hold or closed, and what to do: said for the
+	person who reads it. Someone who may not resume or re-open it is told who can."""
+	mine = may_change_status(sales_order)
+	if status == "On Hold":
+		if mine:
+			return _(
+				"The Sales Order {0} is on hold, so no Delivery Note is made from it. When it may go ahead, open it and choose Status, Resume, then press this button again."
+			).format(sales_order)
+		return _(
+			"The Sales Order {0} is on hold, so no Delivery Note is made from it. Your login may not resume it: when it may go ahead, ask someone with the Sales User or Sales Manager role to open it and choose Status, Resume. Then press this button again."
+		).format(sales_order)
+	if mine:
+		return _(
+			"The Sales Order {0} is closed, so no Delivery Note is made from it. If something is still to be delivered, open it and choose Status, Re-open, then press this button again."
+		).format(sales_order)
+	return _(
+		"The Sales Order {0} is closed, so no Delivery Note is made from it. Your login may not re-open it: if something is still to be delivered, ask someone with the Sales User or Sales Manager role to open it and choose Status, Re-open. Then press this button again."
+	).format(sales_order)
 
 
 def forget_delivery_note(doc, method=None):

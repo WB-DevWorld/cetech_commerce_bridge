@@ -86,9 +86,96 @@ test("the Delivery Note button calls the store app's own method and says what wa
 	assert.equal(page.DELIVERY_NOTE, "cetech_commerce_bridge.woocommerce.delivery.make_delivery_note");
 	assert.equal(
 		page.deliveryNoteMessage({ name: "MAT-DN-0001", made: true }),
-		"Draft Delivery Note MAT-DN-0001 made. Check it and submit it."
+		"Draft Delivery Note MAT-DN-0001 made. Check it and submit it. The delivery details are in its Instructions box, under More Info, Additional Info."
 	);
 	assert.match(page.deliveryNoteMessage({ name: "MAT-DN-0001", made: false }), /already made for this order/);
+	// ERPNext keeps the Instructions box in a folded section: both notes say where it is.
+	assert.match(page.deliveryNoteMessage({ name: "MAT-DN-0001", made: false }), /under More Info, Additional Info\.$/);
+});
+
+// The re-run of 4 Dec 2026: what comes next once the Sales Order is submitted, for each reader.
+const SUBMITTED = { intake_state: "Made", sales_order: "SO-1", de_record: "Read, version 2" };
+function loaded(values) {
+	return { ...SUBMITTED, __onload: { sales_order_docstatus: 1, sales_order_status: "To Deliver and Bill", ...values } };
+}
+
+test("D.17: a Sales User with a draft Delivery Note is told to check and submit it, and where it is", () => {
+	const doc = { ...loaded({ delivery_note_docstatus: 0, may_submit_delivery_note: true }), delivery_note: "DN-1" };
+	const view = page.describe(doc, READER);
+	assert.equal(
+		view.text,
+		"Its Sales Order is submitted, with the store's total. Its draft Delivery Note is made, with the delivery details in its Instructions box (under More Info, Additional Info). Open it from Delivery Note below, check it and submit it."
+	);
+	assert.deepEqual(view.buttons, []);
+	// A login that may not submit Delivery Notes (a Sales Manager alone, a PIM Manager) is told who does.
+	const other = page.describe({ ...doc, __onload: { ...doc.__onload, may_submit_delivery_note: false } }, SALES_MANAGER);
+	assert.match(other.text, /Someone with ERPNext's Sales User or Stock User role checks it and submits it\.$/);
+});
+
+test("D.25: once all of it is delivered, the line says so and no Delivery Note is offered", () => {
+	const doc = { ...loaded({ sales_order_delivered: 100, sales_order_status: "To Bill", delivery_note_docstatus: 1 }), delivery_note: "DN-1" };
+	for (const reader of [SYSTEM_MANAGER, SALES_MANAGER, READER]) {
+		const view = page.describe(doc, reader);
+		assert.equal(view.text, "Its Sales Order is submitted, with the store's total. All of it is delivered. Nothing more needs doing here.");
+		assert.ok(!view.buttons.includes("delivery_note"), JSON.stringify(reader));
+	}
+	// A dealt-with order delivered in full is not offered one either.
+	const dealt = { ...doc, intake_state: "Dealt With by Hand" };
+	assert.ok(!page.describe(dealt, SALES_MANAGER).buttons.includes("delivery_note"));
+});
+
+test("part delivered: the rest is offered, in words for the reader", () => {
+	const doc = { ...loaded({ sales_order_delivered: 40, delivery_note_docstatus: 1 }), delivery_note: "DN-1" };
+	assert.match(page.describe(doc, SALES_MANAGER).text, /Part of it is delivered\. Press Make its draft Delivery Note for the rest\.$/);
+	assert.ok(page.describe(doc, SALES_MANAGER).buttons.includes("delivery_note"));
+	assert.match(page.describe(doc, READER).text, /Part of it is delivered\. A Sales Manager makes a draft Delivery Note for the rest\.$/);
+});
+
+test("on hold or closed: who may resume or re-open it is told how, anyone else who does it", () => {
+	for (const [status, own, other] of [
+		["On Hold", /open the Sales Order and choose Status, Resume\./, /someone with the Sales User or Sales Manager role resumes it/],
+		["Closed", /open the Sales Order and choose Status, Re-open\./, /someone with the Sales User or Sales Manager role re-opens it/],
+	]) {
+		const mine = loaded({ sales_order_status: status, may_change_sales_order_status: true });
+		assert.match(page.describe(mine, SALES_MANAGER).text, own);
+		assert.match(page.describe(mine, SALES_MANAGER).text, /Then press Make its draft Delivery Note\.$/);
+		// The button stays: pressed, it says the same.
+		assert.ok(page.describe(mine, SALES_MANAGER).buttons.includes("delivery_note"));
+		const theirs = loaded({ sales_order_status: status, may_change_sales_order_status: false });
+		assert.match(page.describe(theirs, SYSTEM_MANAGER).text, other);
+		assert.doesNotMatch(page.describe(theirs, READER).text, /\bpress\b/i);
+	}
+});
+
+test("an order the Delivery Engine did not handle says how its Delivery Note is made", () => {
+	const doc = { intake_state: "Made", sales_order: "SO-1", __onload: { sales_order_docstatus: 1, may_submit_delivery_note: true } };
+	assert.match(page.describe(doc, READER).text, /Make its Delivery Note from the Sales Order, as usual: on the Sales Order, Create, Delivery Note\.$/);
+	const other = { ...doc, __onload: { sales_order_docstatus: 1 } };
+	assert.match(page.describe(other, READER).text, /Someone with ERPNext's Sales User or Stock User role makes its Delivery Note/);
+	assert.deepEqual(page.describe(doc, SALES_MANAGER).buttons, []);
+});
+
+test("M.20: an order that waits for a person with its draft Sales Order kept says to check and submit it", () => {
+	const doc = { intake_state: "Needs a Person", sales_order: "SO-1", __onload: { sales_order_docstatus: 0 } };
+	const view = page.describe(doc, SALES_MANAGER);
+	assert.match(view.text, /Its draft Sales Order is kept: check it as What Needs a Person says, then submit it/);
+	assert.match(view.text, /press Dealt With by Hand and say what you did\.$/);
+	// A submitted one (D.21: cancelled at the store) keeps the general line.
+	const submitted = { ...doc, __onload: { sales_order_docstatus: 1 } };
+	assert.doesNotMatch(page.describe(submitted, SALES_MANAGER).text, /draft Sales Order is kept/);
+});
+
+test("the help under the Sales Order box follows the Sales Order", () => {
+	const draft = { intake_state: "Made", sales_order: "SO-1", __onload: { sales_order_docstatus: 0 } };
+	assert.equal(page.describe(draft, true).salesOrderHelp, "Made by the store app as a draft. A person checks it and submits it.");
+	assert.equal(
+		page.describe({ ...draft, __onload: { sales_order_docstatus: 1 } }, true).salesOrderHelp,
+		"Made by the store app as a draft, and since submitted by a person."
+	);
+	assert.match(page.describe({ ...draft, __onload: { sales_order_docstatus: 2 } }, true).salesOrderHelp, /cancelled in ERPNext/);
+	assert.equal(page.describe({ intake_state: "Waiting" }, true).salesOrderHelp, "");
+	const help = meta.fields.find((field) => field.fieldname === "sales_order").description;
+	assert.equal(help, page.SALES_ORDER_HELP[0]);
 });
 
 test("the delivery fields are on the page, read only", () => {

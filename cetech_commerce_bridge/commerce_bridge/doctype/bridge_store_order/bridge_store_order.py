@@ -4,18 +4,33 @@
 import frappe
 from frappe import _
 from frappe.model.document import Document
+from frappe.utils import flt
 
 
 class BridgeStoreOrder(Document):
 	"""One order as the store has it, and what became of it in ERPNext. Filled by the store app."""
 
 	def onload(self):
-		# Whether its Sales Order is still a draft, submitted (1) or cancelled (2): the page says
-		# so in words. Read here, because not everyone who may open a store order may read Sales Orders.
+		# Where its Sales Order and Delivery Note stand, so that the page says in words what comes
+		# next and who does it. Read here, because not everyone who may open a store order may read
+		# Sales Orders or Delivery Notes.
 		if self.sales_order:
-			self.set_onload(
-				"sales_order_docstatus", frappe.db.get_value("Sales Order", self.sales_order, "docstatus")
+			sales_order = frappe.db.get_value(
+				"Sales Order", self.sales_order, ["docstatus", "status", "per_delivered"], as_dict=True
 			)
+			if sales_order:
+				from cetech_commerce_bridge.woocommerce.delivery import may_change_status
+
+				# 0 draft, 1 submitted, 2 cancelled.
+				self.set_onload("sales_order_docstatus", sales_order.docstatus)
+				self.set_onload("sales_order_status", sales_order.status)
+				self.set_onload("sales_order_delivered", flt(sales_order.per_delivered))
+				self.set_onload("may_change_sales_order_status", may_change_status(self.sales_order))
+		if self.delivery_note:
+			self.set_onload(
+				"delivery_note_docstatus", frappe.db.get_value("Delivery Note", self.delivery_note, "docstatus")
+			)
+		self.set_onload("may_submit_delivery_note", bool(frappe.has_permission("Delivery Note", "submit")))
 
 	def validate(self):
 		if not self.flags.from_orders:

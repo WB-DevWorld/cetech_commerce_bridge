@@ -58,6 +58,40 @@
 	const CANCELLED_TEXT =
 		"Its Sales Order was cancelled in ERPNext. If the order is still a sale, make its Sales Order by hand.";
 
+	// What comes next once its Sales Order is submitted, for the person who reads it (the re-run of
+	// 4 Dec 2026: D.17 told a Sales User nothing; D.25 still offered a Delivery Note when all was delivered).
+	const NEXT = {
+		delivered: "All of it is delivered. Nothing more needs doing here.",
+		draft_note:
+			"Its draft Delivery Note is made, with the delivery details in its Instructions box (under More Info, Additional Info). Open it from Delivery Note below, check it and submit it.",
+		draft_note_other:
+			"Its draft Delivery Note is made. Someone with ERPNext's Sales User or Stock User role checks it and submits it.",
+		part: "Part of it is delivered.",
+		rest: "Press Make its draft Delivery Note for the rest.",
+		rest_other: "A Sales Manager makes a draft Delivery Note for the rest.",
+		usual: "Make its Delivery Note from the Sales Order, as usual: on the Sales Order, Create, Delivery Note.",
+		usual_other:
+			"Someone with ERPNext's Sales User or Stock User role makes its Delivery Note from the Sales Order, as usual.",
+		on_hold: "It is on hold: when it may go ahead, open the Sales Order and choose Status, Resume.",
+		on_hold_other:
+			"It is on hold: when it may go ahead, someone with the Sales User or Sales Manager role resumes it (on the Sales Order, Status, Resume).",
+		closed: "It is closed: if something is still to be delivered, open the Sales Order and choose Status, Re-open.",
+		closed_other:
+			"It is closed: if something is still to be delivered, someone with the Sales User or Sales Manager role re-opens it (on the Sales Order, Status, Re-open).",
+		then_press: "Then press Make its draft Delivery Note.",
+	};
+
+	// An order that waits for a person while its draft Sales Order is kept (the re-run of 4 Dec 2026, M.20).
+	const DRAFT_KEPT_TEXT =
+		"Its draft Sales Order is kept: check it as What Needs a Person says, then submit it, change it or delete it. Once that is done, press Dealt With by Hand and say what you did.";
+
+	// The help under the Sales Order box, by where the Sales Order stands (0 draft, 1 submitted, 2 cancelled).
+	const SALES_ORDER_HELP = {
+		0: "Made by the store app as a draft. A person checks it and submits it.",
+		1: "Made by the store app as a draft, and since submitted by a person.",
+		2: "Made by the store app as a draft, and since cancelled in ERPNext.",
+	};
+
 	// States in which a store order's Sales Order is the one to deliver.
 	const DELIVERABLE = ["Made", "Dealt With by Hand"];
 
@@ -86,7 +120,10 @@
 		const maySell = Boolean(reader.sell);
 		const seller = maySell ? (reader.connection ? "connection" : "order") : "reader";
 		// 0 draft, 1 submitted, 2 cancelled: sent with the page (`onload` on the server).
-		const salesOrderState = doc.sales_order && doc.__onload ? doc.__onload.sales_order_docstatus : 0;
+		const loaded = doc.__onload || {};
+		const salesOrderState = doc.sales_order && doc.__onload ? loaded.sales_order_docstatus : 0;
+		const delivered = Number(loaded.sales_order_delivered) || 0;
+		const allDelivered = salesOrderState === 1 && delivered >= 100;
 		let text = TEXT[doc.intake_state] || "";
 		if (doc.intake_state === "Waiting" && seller !== "connection") {
 			text = seller === "order" ? WAITING_SELLER_TEXT : READER_TEXT.Waiting;
@@ -112,7 +149,11 @@
 			!doc.payment_problem &&
 			(doc.intake_state === "Waiting" || doc.intake_state === "Needs a Person");
 		if (doc.intake_state === "Needs a Person") {
-			text = text + " " + (!maySell ? READER_TEXT["Needs a Person"] : mayMake ? MAKE_TEXT : DEAL_WITH_TEXT);
+			const draftKept = doc.sales_order && salesOrderState === 0;
+			text =
+				text +
+				" " +
+				(!maySell ? READER_TEXT["Needs a Person"] : mayMake ? MAKE_TEXT : draftKept ? DRAFT_KEPT_TEXT : DEAL_WITH_TEXT);
 		}
 		if (maySell && mayMake) {
 			buttons.push("make");
@@ -120,27 +161,52 @@
 		if (maySell && doc.intake_state === "Needs a Person") {
 			buttons.push("deal_with");
 		}
-		// Only where the connection keeps the Delivery Engine's details: the order then has a record line.
-		if (doc.sales_order && doc.de_record && DELIVERABLE.includes(doc.intake_state)) {
-			// Said only on a Made order: a dealt-with one says that nothing more is made from it.
-			if (!doc.delivery_note && doc.intake_state === "Made" && salesOrderState !== 2) {
-				const submitted = salesOrderState === 1;
-				text =
-					text +
-					" " +
-					(maySell
-						? submitted
-							? SUBMITTED_DELIVERY_NOTE_TEXT
-							: DELIVERY_NOTE_TEXT
-						: submitted
-						? READER_TEXT.submitted_delivery_note
-						: READER_TEXT.delivery_note);
-			}
-			if (maySell) {
-				buttons.push("delivery_note");
-			}
+		// Said only on a Made order: a dealt-with one says that nothing more is made from it.
+		if (doc.intake_state === "Made" && doc.sales_order && salesOrderState === 1) {
+			text = text + " " + afterSubmit(doc, loaded, maySell);
+		} else if (doc.intake_state === "Made" && doc.sales_order && salesOrderState === 0 && doc.de_record && !doc.delivery_note) {
+			text = text + " " + (maySell ? DELIVERY_NOTE_TEXT : READER_TEXT.delivery_note);
 		}
-		return { text: text.trim(), colour: COLOUR[doc.intake_state] || "gray", buttons: buttons };
+		// Only where the connection keeps the Delivery Engine's details: the order then has a record line.
+		// Not once all of it is delivered: there is nothing left to make.
+		if (maySell && doc.sales_order && doc.de_record && DELIVERABLE.includes(doc.intake_state) && !allDelivered) {
+			buttons.push("delivery_note");
+		}
+		return {
+			text: text.trim(),
+			colour: COLOUR[doc.intake_state] || "gray",
+			buttons: buttons,
+			salesOrderHelp: doc.sales_order ? SALES_ORDER_HELP[salesOrderState] || SALES_ORDER_HELP[0] : "",
+		};
+	}
+
+	// What comes next for a Made order whose Sales Order is submitted, in words for this reader.
+	function afterSubmit(doc, loaded, maySell) {
+		const delivered = Number(loaded.sales_order_delivered) || 0;
+		const status = loaded.sales_order_status;
+		const mayChange = Boolean(loaded.may_change_sales_order_status);
+		const maySubmitNote = Boolean(loaded.may_submit_delivery_note);
+		const pressAfter = maySell && doc.de_record ? " " + NEXT.then_press : "";
+		if (delivered >= 100) {
+			return NEXT.delivered;
+		}
+		if (status === "On Hold") {
+			return (mayChange ? NEXT.on_hold : NEXT.on_hold_other) + pressAfter;
+		}
+		if (status === "Closed") {
+			return (mayChange ? NEXT.closed : NEXT.closed_other) + pressAfter;
+		}
+		const part = delivered > 0 ? NEXT.part + " " : "";
+		if (!doc.de_record) {
+			return part + (maySubmitNote ? NEXT.usual : NEXT.usual_other);
+		}
+		if (doc.delivery_note && loaded.delivery_note_docstatus === 0) {
+			return maySubmitNote ? NEXT.draft_note : NEXT.draft_note_other;
+		}
+		if (part) {
+			return part + (maySell ? NEXT.rest : NEXT.rest_other);
+		}
+		return maySell ? SUBMITTED_DELIVERY_NOTE_TEXT : READER_TEXT.submitted_delivery_note;
 	}
 
 	function maySell() {
@@ -159,6 +225,9 @@
 	function mount(frm) {
 		const view = describe(frm.doc, { sell: maySell(), connection: mayOpenConnection() });
 		frm.set_intro(translate(view.text), view.colour);
+		if (view.salesOrderHelp && frm.set_df_property) {
+			frm.set_df_property("sales_order", "description", translate(view.salesOrderHelp));
+		}
 		if (view.buttons.includes("accept_payment")) {
 			ask(frm, ACCEPT, "The payment is right", "What did you check?");
 		}
@@ -198,9 +267,10 @@
 
 	// What the person is told once the Delivery Note is there.
 	function deliveryNoteMessage(note) {
+		// The details sit in a section ERPNext keeps folded, so the note says where (the re-run of 4 Dec 2026, D.15).
 		const text = note.made
-			? "Draft Delivery Note {0} made. Check it and submit it."
-			: "A draft Delivery Note {0} was already made for this order. Check it and submit it.";
+			? "Draft Delivery Note {0} made. Check it and submit it. The delivery details are in its Instructions box, under More Info, Additional Info."
+			: "A draft Delivery Note {0} was already made for this order. Check it and submit it. The delivery details are in its Instructions box, under More Info, Additional Info.";
 		return translate(text).replace("{0}", note.name);
 	}
 
@@ -244,6 +314,9 @@
 		deliveryNoteMessage: deliveryNoteMessage,
 		TEXT: TEXT,
 		READER_TEXT: READER_TEXT,
+		NEXT: NEXT,
+		DRAFT_KEPT_TEXT: DRAFT_KEPT_TEXT,
+		SALES_ORDER_HELP: SALES_ORDER_HELP,
 		COLOUR: COLOUR,
 		describe: describe,
 		mount: mount,
