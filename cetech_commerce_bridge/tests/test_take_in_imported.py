@@ -8,19 +8,31 @@ stand-in client. Needs cetech_pim with the imported mark (`cetech_pim.services.i
 """
 
 import base64
+import hashlib
+import io
 import json
+import os
 from unittest.mock import patch
 
 import frappe
-from cetech_pim.tests.factories import make_category, make_item, make_user
+from cetech_pim.tests.factories import make_category, make_item, make_model, make_sku, make_user
 
 from cetech_commerce_bridge.tests.test_catalogue_import import StandInStore, product
 from cetech_commerce_bridge.tests.test_take_in import TakeInCase
 from cetech_commerce_bridge.woocommerce import take_in_imported
 from cetech_commerce_bridge.woocommerce.catalogue_import import PRODUCT
 from cetech_commerce_bridge.woocommerce.client import Picture, StoreRefused, StoreUnreachable
-from cetech_commerce_bridge.woocommerce.intake import BATCH, LINE, MAPPING, MODEL, build_map, undo_batch
+from cetech_commerce_bridge.woocommerce.intake import (
+	BATCH,
+	LINE,
+	MAPPING,
+	MODEL,
+	build_map,
+	confirm_matches,
+	undo_batch,
+)
 from cetech_commerce_bridge.woocommerce.take_in_imported import (
+	EVIDENCE,
 	EXCEPTION,
 	RUN,
 	TAKEN_IN_AS_IMPORTED,
@@ -37,6 +49,16 @@ PIXEL = base64.b64decode(
 )
 
 
+def picture_of(address):
+	"""A picture of one pixel, of a colour of its own for each address, so that no two share a file."""
+	from PIL import Image
+
+	colour = tuple(hashlib.sha1(address.encode()).digest()[:3])
+	out = io.BytesIO()
+	Image.new("RGB", (1, 1), colour).save(out, format="PNG")
+	return out.getvalue()
+
+
 class StandInPictures:
 	"""Hands out a picture for every address on the store's own host, and refuses the rest."""
 
@@ -44,14 +66,19 @@ class StandInPictures:
 		self.refuse = set(refuse)
 		self.unreachable = False
 		self.asked = []
+		self.given = {}  # address: (content, kind), for a picture other than the usual one
+		self.on_read = None
 
 	def read_picture(self, address):
 		self.asked.append(address)
+		if self.on_read:
+			self.on_read(address)
 		if self.unreachable:
 			raise StoreUnreachable("SSLError")
 		if address in self.refuse or not address.startswith("https://shop.example.com/"):
 			raise StoreRefused(0, "The picture is not at the store's own address.")
-		return Picture(content=PIXEL, kind="image/png", file_name=address.rsplit("/", 1)[-1])
+		content, kind = self.given.get(address) or (picture_of(address), "image/png")
+		return Picture(content=content, kind=kind, file_name=address.rsplit("/", 1)[-1])
 
 
 class ImportedCase(TakeInCase):
@@ -64,7 +91,7 @@ class ImportedCase(TakeInCase):
 		self.log_error = patcher.start()
 		self.addCleanup(patcher.stop)
 
-	def take_in(self, with_pictures=1, batch_size=None):
+	def new_run(self, with_pictures=1):
 		run = frappe.get_doc(
 			{
 				"doctype": RUN,
@@ -75,8 +102,12 @@ class ImportedCase(TakeInCase):
 		)
 		run.flags.from_take_in = True
 		run.insert(ignore_permissions=True)
-		status = run_take_in(run.name, client=self.pictures, commit=False, batch_size=batch_size)
-		return frappe.get_doc(RUN, run.name), status
+		return run.name
+
+	def take_in(self, with_pictures=1, batch_size=None):
+		run = self.new_run(with_pictures)
+		status = run_take_in(run, client=self.pictures, commit=False, batch_size=batch_size)
+		return frappe.get_doc(RUN, run), status
 
 	def model_of(self, number):
 		return frappe.db.get_value(
@@ -96,19 +127,19 @@ class ImportedCase(TakeInCase):
 		)
 
 	def counts(self):
-		return {
-			doctype: frappe.db.count(doctype)
-			for doctype in (
-				MODEL,
-				"PIM SKU",
-				"Item",
-				MAPPING,
-				"PIM Localized Content",
-				"PIM Product Media",
-				EXCEPTION,
-				"File",
-			)
-		}
+		doctypes = [
+			MODEL,
+			"PIM SKU",
+			"Item",
+			MAPPING,
+			"PIM Localized Content",
+			"PIM Product Media",
+			EXCEPTION,
+			"File",
+		]
+		if frappe.db.table_exists(EVIDENCE):
+			doctypes.append(EVIDENCE)
+		return {doctype: frappe.db.count(doctype) for doctype in doctypes}
 
 	def rake(self, number=1, sku=None, **extra):
 		"""A simple product in a mapped category, with a mapped brand and a picture."""
@@ -359,6 +390,177 @@ class TestTakingInAsImported(ImportedCase):
 		self.assertEqual(frappe.get_doc(BATCH, {"take_in_run": run.name}).item_count, 1)
 
 
+class TestShortTransactions(ImportedCase):
+	"""Found by the review of 4 Dec 2026: a batch of 50 products was one transaction, pictures and all,
+	so the PIM's code counters stayed locked for minutes; a picture the site could not open held its
+	product back; a failed run's Error Log went with the rollback."""
+
+	def test_each_product_is_kept_on_its_own_and_its_pictures_are_read_before_it_is_written(self):
+		self.run_with(StandInStore([self.rake(1), self.rake(2), self.rake(3)]))
+		self.map_garden()
+		run = self.new_run()
+		start = frappe.db.count(MODEL)
+		kept = []  # at each commit: PIM products, the run's last product looked at, its count taken in
+		reads = []  # at each picture read: PIM products now, and at the last commit
+
+		def commit(*args, **kwargs):
+			place, taken_in = frappe.db.get_value(RUN, run, ["last_store_product", "taken_in"])
+			kept.append((frappe.db.count(MODEL) - start, place, taken_in))
+
+		self.pictures.on_read = lambda address: reads.append(
+			(address, frappe.db.count(MODEL) - start, kept[-1][0] if kept else 0)
+		)
+		with patch.object(frappe.db, "commit", commit):
+			self.assertEqual(run_take_in(run, client=self.pictures, commit=True), "Finished")
+		self.assertEqual(len(reads), 3)
+		for address, now, committed in reads:
+			self.assertEqual(now, committed, f"{address} was read while a product was written and not kept")
+		for number in (1, 2, 3):
+			self.assertIn((number, f"{self.store}-{number}", number), kept)
+		self.assertEqual(frappe.db.get_value(RUN, run, ["taken_in", "batches_made"]), (3, 1))
+		self.assertEqual(frappe.get_doc(BATCH, {"take_in_run": run}).item_count, 3)
+
+	def test_a_picture_the_site_cannot_open_is_listed_and_the_product_comes_in(self):
+		broken = "https://shop.example.com/broken.jpg"
+		rake = self.rake(20)
+		rake["images"].append({"id": 11, "src": broken})
+		self.run_with(StandInStore([rake]))
+		self.map_garden()
+		self.pictures.given[broken] = (b"<html>Not found</html>", "image/jpeg")
+		run, _status = self.take_in()
+		self.assertTrue(self.model_of(20))
+		listed = self.exceptions(20, what_kind="Picture Not Taken In")
+		self.assertEqual([e.written_at_store for e in listed], [broken])
+		self.assertIn("the file could not be opened as a picture", listed[0].reason)
+		self.assertEqual(
+			(run.taken_in, run.held_back, run.pictures_taken, run.pictures_not_taken), (1, 0, 1, 1)
+		)
+
+	def test_a_failed_runs_error_log_is_written_after_the_rollback(self):
+		self.run_with(StandInStore([self.rake(1)]))
+		run = self.new_run(with_pictures=0)
+		order = []
+		self.log_error.side_effect = lambda *args, **kwargs: order.append("Error Log")
+
+		def rollback(*args, **kwargs):
+			if not kwargs.get("save_point"):
+				order.append("rollback")
+
+		with (
+			patch.object(frappe.db, "commit", lambda *args, **kwargs: order.append("commit")),
+			patch.object(frappe.db, "rollback", rollback),
+			patch.object(take_in_imported, "_next_rows", side_effect=RuntimeError("the database went away")),
+		):
+			self.assertEqual(run_take_in(run, client=self.pictures, commit=True), "Failed")
+		self.assertEqual(order[-3:], ["rollback", "Error Log", "commit"])
+		self.assertIn("the database went away", frappe.db.get_value(RUN, run, "error"))
+
+
+class TestPossiblyAlreadyInThePIM(ImportedCase):
+	"""Found by the review of 4 Dec 2026: a product the PIM already had was made a second time."""
+
+	def pim_rake(self, code="RAKE-30"):
+		"""A product entered in the PIM by hand, with an item whose ERPNext Item has this code."""
+		model = make_model("takein_pim_rake", "Garden Rake Thirty", self.plain, no_manufacturer_model=1).name
+		make_sku(model, make_item(code).name)
+		return model
+
+	def possibly(self, number):
+		return self.exceptions(number, what_kind="Possibly Already in the PIM")
+
+	def test_a_product_whose_sku_is_in_the_pim_is_held_back_and_names_the_pim_product(self):
+		model = self.pim_rake("RAKE-30")
+		self.run_with(StandInStore([self.rake(30)]))
+		self.map_garden()
+		self.assertEqual(frappe.db.get_value(PRODUCT, f"{self.store}-30", "match_status"), "Matched")
+		before = self.counts()
+		run, _status = self.take_in()
+		self.assertFalse(self.model_of(30))
+		listed = self.possibly(30)
+		self.assertEqual(len(listed), 1)
+		self.assertEqual((listed[0].held_back, listed[0].pim_product), (1, model))
+		self.assertEqual(listed[0].written_at_store, "RAKE-30")
+		self.assertIn(
+			f"its SKU at the store, RAKE-30, is in the PIM, on Garden Rake Thirty ({model})", listed[0].reason
+		)
+		self.assertIn("Intake > Match to another PIM product", listed[0].reason)
+		self.assertIn("Intake > Take in as new", listed[0].reason)
+		self.assertEqual((run.taken_in, run.held_back), (0, 1))
+		self.assertEqual(
+			{k: v for k, v in self.counts().items() if k != EXCEPTION},
+			{k: v for k, v in before.items() if k != EXCEPTION},
+		)
+		self.assertEqual(self.pictures.asked, [])
+
+	def test_a_choice_whose_sku_is_in_the_pim_holds_its_product_back(self):
+		model = self.pim_rake("RAKE-30")
+		rake = self.rake(35, type="variable")
+		self.run_with(
+			StandInStore(
+				[rake],
+				{
+					35: [
+						{
+							"id": 351,
+							"sku": "RAKE-30",
+							"regular_price": "5",
+							"status": "publish",
+							"attributes": [],
+						}
+					]
+				},
+			)
+		)
+		self.map_garden()
+		run, _status = self.take_in()
+		self.assertFalse(self.model_of(35))
+		listed = self.possibly(35)
+		self.assertEqual([e.pim_product for e in listed], [model])
+		self.assertIn("the SKU of one of its choices at the store, RAKE-30, is in the PIM", listed[0].reason)
+		self.assertEqual(run.held_back, 1)
+
+	def test_more_than_one_or_a_suggestion_holds_it_back_too(self):
+		model = self.pim_rake("RAKE-OTHER")
+		sku = frappe.db.get_value("PIM SKU", {"product_model": model})
+		self.run_with(StandInStore([self.rake(31), self.rake(32), self.rake(33), self.rake(34)]))
+		self.map_garden()
+		frappe.db.set_value(
+			PRODUCT,
+			f"{self.store}-31",
+			{
+				"match_status": "More Than One Possible",
+				"possible_matches": f"PIM SKU: {sku}\nPIM Product Model: {model}",
+			},
+		)
+		frappe.db.set_value(
+			PRODUCT, f"{self.store}-32", {"suggestion": "Same Product", "suggested_model": model}
+		)
+		frappe.db.set_value(
+			PRODUCT, f"{self.store}-33", {"suggestion": "Possibly the Same", "suggested_model": model}
+		)
+		run, _status = self.take_in()
+		self.assertEqual((run.taken_in, run.held_back), (1, 3))
+		self.assertTrue(self.model_of(34))
+		self.assertIn("is in the PIM more than once, on Garden Rake Thirty", self.possibly(31)[0].reason)
+		same = self.possibly(32)[0].reason
+		self.assertIn(f"Suggest matches found it to be Garden Rake Thirty ({model})", same)
+		self.assertIn("Intake > Confirm the suggested PIM product", same)
+		self.assertIn("Suggest matches found it may be Garden Rake Thirty", self.possibly(33)[0].reason)
+
+	def test_once_a_person_has_matched_it_the_line_is_closed(self):
+		model = self.pim_rake("RAKE-30")
+		self.run_with(StandInStore([self.rake(30)]))
+		self.map_garden()
+		self.take_in()
+		confirm_matches([f"{self.store}-30"], pim_product=model)
+		run, _status = self.take_in()
+		name = self.possibly(30)[0].name
+		state, note = frappe.db.get_value(EXCEPTION, name, ["state", "dealt_with_note"])
+		self.assertEqual(state, "Dealt With")
+		self.assertIn("A person has decided since: the store product is now Matched by a Person", note)
+		self.assertEqual((run.already_in_pim, run.held_back), (1, 0))
+
+
 class TestRunningItAgain(ImportedCase):
 	def test_a_second_run_makes_nothing_twice(self):
 		self.bits_product(sizes=("50mm", "half an inch"))
@@ -407,6 +609,25 @@ class TestRunningItAgain(ImportedCase):
 		self.assertEqual(frappe.db.get_value(MODEL, model, "product_name"), name_before)
 		self.take_in()
 		self.assertEqual(len(self.exceptions(1, what_kind="Changed at the Store")), 1)
+
+	def test_a_change_dealt_with_is_not_listed_again_but_a_later_change_is(self):
+		# Found by the review of 4 Dec 2026: it came back on every run after a Manager dealt with it.
+		self.run_with(StandInStore([self.rake(1)]))
+		self.map_garden()
+		self.take_in()
+		self.store_changes(1, name="Garden Rake 1 – now in blue")  # noqa: RUF001
+		self.take_in()
+		listed = self.exceptions(1, what_kind="Changed at the Store")
+		mark_dealt_with([listed[0].name], note="Name changed by hand")
+		run, _status = self.take_in()
+		self.assertEqual(len(self.exceptions(1, what_kind="Changed at the Store")), 1)
+		self.assertEqual(len(self.exceptions(1, what_kind="Changed at the Store", state="Open")), 0)
+		self.assertEqual(run.exceptions_listed, 0)
+		self.store_changes(1, name="Garden Rake 1 – now in red")  # noqa: RUF001
+		self.take_in()
+		now = self.exceptions(1, what_kind="Changed at the Store", state="Open")
+		self.assertEqual(len(now), 1)
+		self.assertNotEqual(now[0].name, listed[0].name)
 
 	def store_changes(self, number, meta=None, **fields):
 		"""The store's record as a later reading would bring it."""
@@ -581,6 +802,157 @@ class TestUndoingABatch(ImportedCase):
 		self.assertEqual(frappe.db.get_value(BATCH, batch, "status"), "Done")
 
 
+class TestUndoChecksFirst(ImportedCase):
+	"""Found by the review of 4 Dec 2026: on PIM 0.20 the undo met the store's text kept as evidence,
+	and a refusal part-way had already taken picture files off the disk."""
+
+	def taken_in(self, *numbers):
+		self.run_with(StandInStore([self.rake(number) for number in numbers]))
+		self.map_garden(brand=False)
+		run, _status = self.take_in()
+		return frappe.db.get_value(BATCH, {"take_in_run": run.name})
+
+	def picture_paths(self, model):
+		return [
+			frappe.get_doc("File", name).get_full_path()
+			for name in frappe.get_all(
+				"File", filters={"attached_to_doctype": MODEL, "attached_to_name": model}, pluck="name"
+			)
+		]
+
+	def refused(self, batch):
+		with self.assertRaises(frappe.ValidationError) as caught:
+			undo_imported_batch(batch)
+		self.assertEqual(frappe.db.get_value(BATCH, batch, "status"), "Done")
+		return str(caught.exception)
+
+	def test_the_stores_text_kept_as_evidence_goes_with_the_product(self):
+		if not frappe.db.table_exists(EVIDENCE):
+			self.skipTest("this cetech_pim keeps no evidence for write-ups")
+		if not frappe.db.get_single_value("PIM Settings", "primary_locale"):
+			self.skipTest("no main language: the take-in writes no text")
+		batch = self.taken_in(1)
+		model = self.model_of(1)
+		evidence = frappe.get_all(EVIDENCE, filters={"product_model": model}, fields=["name", "kind"])
+		self.assertEqual([row.kind for row in evidence], ["Shop text"])
+		line = frappe.get_doc(BATCH, batch).items[0]
+		self.assertIn(f"{EVIDENCE}: {evidence[0].name}", line.created)
+		self.assertEqual(undo_imported_batch(batch), "Undone")
+		self.assertFalse(frappe.db.exists(MODEL, model))
+		self.assertFalse(frappe.db.exists(EVIDENCE, evidence[0].name))
+
+	def test_an_item_the_pim_made_that_now_has_a_price_is_kept_and_the_undo_goes_through(self):
+		batch = self.taken_in(2)
+		model = self.model_of(2)
+		code = frappe.db.get_value("PIM SKU", {"product_model": model}, "erp_item")
+		if not frappe.db.exists("Price List", "Takein Selling"):
+			frappe.get_doc(
+				{
+					"doctype": "Price List",
+					"price_list_name": "Takein Selling",
+					"selling": 1,
+					"currency": "GHS",
+				}
+			).insert()
+		frappe.get_doc(
+			{
+				"doctype": "Item Price",
+				"item_code": code,
+				"price_list": "Takein Selling",
+				"price_list_rate": 12,
+			}
+		).insert()
+		self.assertEqual(undo_imported_batch(batch), "Undone")
+		self.assertFalse(frappe.db.exists(MODEL, model))
+		self.assertFalse(frappe.db.exists("PIM SKU", {"erp_item": code}))
+		self.assertTrue(frappe.db.exists("Item", code))
+		note = frappe.db.get_value(BATCH, batch, "undo_note")
+		self.assertIn("1 product removed", note)
+		self.assertIn(f"Kept: ERPNext Item {code} is in use in ERPNext (it has a price)", note)
+
+	def test_a_picture_a_person_added_refuses_the_undo_before_anything_is_removed(self):
+		from cetech_pim.services.media import OTHER_PICTURE_ROLE, add_product_picture
+
+		batch = self.taken_in(1, 2)
+		first, second = self.model_of(1), self.model_of(2)
+		paths = self.picture_paths(first)
+		self.assertTrue(paths and all(os.path.exists(path) for path in paths))
+		added = frappe.get_doc(
+			{
+				"doctype": "File",
+				"file_name": "by-hand.png",
+				"attached_to_doctype": MODEL,
+				"attached_to_name": second,
+				"content": picture_of("by hand"),
+				"is_private": 1,
+				"decode": False,
+			}
+		).insert()
+		add_product_picture(second, added.name, OTHER_PICTURE_ROLE)
+		before = self.counts()
+		said = self.refused(batch)
+		# The first product's picture is still on disk: nothing was taken away before the refusal.
+		self.assertTrue(all(os.path.exists(path) for path in paths))
+		self.assertEqual(self.counts(), before)
+		self.assertIn("Garden Rake 2: a picture or document was added to it", said)
+		self.assertIn("Nothing was removed", said)
+		self.assertNotIn("Garden Rake 1", said)
+
+	def test_evidence_a_person_added_refuses_the_undo(self):
+		if not frappe.db.table_exists(EVIDENCE):
+			self.skipTest("this cetech_pim keeps no evidence for write-ups")
+		from cetech_pim.services.evidence import add_evidence
+
+		batch = self.taken_in(1)
+		add_evidence(self.model_of(1), "note", text="The box says 60 cm.")
+		said = self.refused(batch)
+		self.assertIn("Garden Rake 1: evidence for write-ups was added to it", said)
+		self.assertTrue(self.model_of(1))
+
+	def test_evidence_a_write_up_proposal_names_refuses_the_undo(self):
+		if not frappe.db.table_exists(EVIDENCE):
+			self.skipTest("this cetech_pim keeps no evidence for write-ups")
+		if not frappe.db.get_single_value("PIM Settings", "primary_locale"):
+			self.skipTest("no main language: the take-in writes no text")
+		from cetech_pim.pim.doctype.pim_ai_run.pim_ai_run import WRITER_FLAG
+
+		batch = self.taken_in(1)
+		model = self.model_of(1)
+		evidence = frappe.db.get_value(EVIDENCE, {"product_model": model})
+		proposal = frappe.get_doc(
+			{
+				"doctype": "PIM AI Proposal",
+				"product_model": model,
+				"values": [
+					{"target": "short_description", "proposed_value": "A rake.", "evidence": evidence}
+				],
+			}
+		)
+		proposal.flags[WRITER_FLAG] = True
+		proposal.insert(ignore_permissions=True)
+		said = self.refused(batch)
+		self.assertIn("a write-up proposal names its evidence", said)
+		self.assertIn("a write-up proposal was made for it", said)
+
+	def test_the_pictures_leave_the_disk_only_once_the_undo_is_committed(self):
+		batch = self.taken_in(1)
+		model = self.model_of(1)
+		paths = self.picture_paths(model)
+		self.assertTrue(paths)
+		self.assertEqual(undo_imported_batch(batch), "Undone")
+		self.assertFalse(frappe.db.count("File", {"attached_to_doctype": MODEL, "attached_to_name": model}))
+		# Not committed yet: the files are still there, so a rollback loses none.
+		self.assertTrue(all(os.path.exists(path) for path in paths))
+		after = [
+			call
+			for call in list(frappe.db.after_commit._functions)
+			if getattr(call, "func", None) is take_in_imported.remove_file_contents
+		]
+		self.assertEqual(len(after), 1)
+		after[0]()  # what the commit runs
+		self.assertFalse(any(os.path.exists(path) for path in paths))
+
+
 class TestTheList(ImportedCase):
 	def test_a_manager_marks_exceptions_dealt_with(self):
 		self.run_with(
@@ -616,6 +988,15 @@ class TestTheList(ImportedCase):
 		with self.assertRaises(frappe.ValidationError):
 			doc.delete()
 
+	def test_exceptions_are_found_by_their_store_product_through_an_index(self):
+		# Review of 4 Dec 2026: every product of every run looks its exceptions up by store product.
+		indexed = frappe.db.sql(
+			"""select index_name from information_schema.statistics
+			where table_schema = database() and table_name = %s and column_name = 'store_product'""",
+			f"tab{EXCEPTION}",
+		)
+		self.assertTrue(indexed)
+
 	def test_only_a_manager_may_start_a_take_in(self):
 		self.run_with(StandInStore([self.rake(1)]))
 		editor = make_user("takein.editor@example.com", "PIM Editor")
@@ -643,6 +1024,35 @@ class TestTheList(ImportedCase):
 		with self.assertRaises(frappe.ValidationError) as caught:
 			start_take_in(self.store, with_pictures=1)
 		self.assertIn("Store Connection", str(caught.exception))
+
+
+class TestItemsThePIMCannotMake(ImportedCase):
+	"""Found by the review of 4 Dec 2026: with the PIM not making Items, products came in without their items."""
+
+	def test_start_is_refused_while_the_pim_does_not_make_items(self):
+		self.run_with(StandInStore([self.rake(1)]))
+		self.switch(0)
+		with self.assertRaises(frappe.ValidationError) as caught:
+			start_take_in(self.store, with_pictures=0)
+		self.assertIn(
+			"A PIM Manager ticks The PIM Makes ERPNext Items in PIM Settings, under ERPNext Items",
+			str(caught.exception),
+		)
+		self.assertFalse(frappe.db.exists(RUN, {"external_instance": self.store}))
+
+	def test_an_item_refused_for_more_than_its_values_is_listed_once_as_not_taken_in(self):
+		self.bits_product()
+		frappe.db.set_single_value("PIM Settings", "new_item_group", None)
+		run, _status = self.take_in(with_pictures=0)
+		self.assertTrue(self.model_of(2))
+		listed = self.exceptions(2)
+		kinds = [e.what_kind for e in listed]
+		self.assertNotIn("Choice Not Read", kinds)
+		self.assertEqual(kinds.count("Item Not Taken In"), 2)
+		self.assertTrue(
+			all("No item group is set" in e.reason for e in listed if e.what_kind == "Item Not Taken In")
+		)
+		self.assertEqual(run.items_not_taken_in, 2)
 
 
 class TestWhatTheListSays(ImportedCase):

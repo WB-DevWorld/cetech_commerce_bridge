@@ -36,8 +36,11 @@ PUBLIC_PATHS = ("b2bking_group", "b2bking_rule")
 TIMEOUT = (5, 60)  # seconds to connect, seconds to wait for an answer
 USER_AGENT = "CETECH-Store-App"
 READ_AND_WRITE = "Read and Write"
-# WordPress's picture service, which hands out a store's own pictures under the store's host.
+# WordPress's picture service, which hands out a store's own pictures under the store's host. An
+# address of it is read from the store itself; nothing is asked of the service.
 PICTURE_SERVICE = re.compile(r"^i[0-3]\.wp\.com$")
+# A "." or ".." part of a path, which a server or `requests` may read as "here" or "one folder up".
+DOT_PART = re.compile(r"(^|[/\\])\.{1,2}([/\\]|$)")
 # The largest picture of a product the store app reads from a store.
 MAX_PICTURE_BYTES = 15 * 1024 * 1024
 # The only ways the store app changes a store: create (POST) and change (PUT). Never delete.
@@ -202,12 +205,18 @@ class ReadOnlyClient:
 		return Picture(content=bytes(content), kind=kind, file_name=name)
 
 	def _picture_url(self, address):
-		"""The address, when it is one of the store's own pictures. Raises StoreRefused otherwise.
+		"""The address to read, when it is one of the store's own pictures. Raises StoreRefused otherwise.
 
-		A store's own picture is on the store's own host, or on WordPress's picture service
-		(Jetpack's `i0.wp.com` to `i3.wp.com`) under the store's own host:
-		`https://i0.wp.com/staging.cetechbpa.com/wp-content/uploads/...`. Seen on the staging
-		shop on 28 Nov 2026: every one of its 10,701 picture addresses is of that second kind.
+		A store's own picture is on the store's own host. An address on WordPress's picture
+		service (Jetpack's `i0.wp.com` to `i3.wp.com`) under the store's own host,
+		`https://i0.wp.com/staging.cetechbpa.com/wp-content/uploads/...`, is read from the store
+		itself, `https://staging.cetechbpa.com/wp-content/uploads/...`, without its query (the
+		service's resizing): nothing is asked of wp.com. Seen on the staging shop on 28 Nov 2026:
+		every one of its 10,701 picture addresses is of that second kind.
+
+		An address whose path has a "." or ".." part, written plainly or encoded, is refused on
+		either kind of address: `https://i0.wp.com/<store>/../other.example/x.jpg` passed the check
+		of the host, and `requests` then asked another host (review of 4 Dec 2026, finding 8).
 		"""
 		address = str(address or "").strip()
 		parts = urlsplit(address)
@@ -228,6 +237,13 @@ class ReadOnlyClient:
 			or not (own or served)
 		):
 			raise StoreRefused(0, "it is not one of the store's own pictures")
+		if _has_dot_part(parts.path):
+			raise StoreRefused(
+				0, 'its address has a "." or ".." part, which could lead away from the store\'s pictures'
+			)
+		if served:
+			port = f":{store.port}" if store.port else ""
+			return f"https://{store_host}{port}{parts.path[len(store_host) + 1 :]}"
 		return address
 
 	def _fetch(self, url, params, auth, accept, stream=False):
@@ -342,3 +358,16 @@ def _number(value):
 		return int(value)
 	except (TypeError, ValueError):
 		return None
+
+
+def _has_dot_part(path):
+	"""True when a path has a "." or ".." part, as written or once decoded (also "%2e%2e", "%252e%252e")."""
+	seen = path
+	for _round in range(5):
+		if DOT_PART.search(seen):
+			return True
+		decoded = unquote(seen)
+		if decoded == seen:
+			return False
+		seen = decoded
+	return True  # encoded more often than any picture address is: not read

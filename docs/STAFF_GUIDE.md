@@ -257,13 +257,15 @@ Before you start:
 
 - The store's products are in **Store Products** (Bring in products, above), read recently.
 - The Map's category lines are mapped to a **PIM Family** by a person (Mapped). A product whose categories give it no family is held back, not guessed. A line that is only Suggested does not count until you confirm it.
-- For an item whose code has no ERPNext Item yet, the PIM makes one only when **The PIM Makes ERPNext Items** is ticked in PIM Settings. An item whose ERPNext Item is already there is linked to it, and that Item is not changed.
+- **The PIM Makes ERPNext Items** is ticked in PIM Settings, under ERPNext Items (a PIM Manager does this); Start is refused until it is. The PIM then makes the ERPNext Item for an item whose code has none. An item whose ERPNext Item is already there is linked to it, and that Item is not changed.
 
 1. On the Store Connection, **Bringing in > Take in as imported**. The window says what will happen. Leave **Take the pictures in too** ticked, unless you want a quicker run without pictures (they can come with a later run). Press **Start**.
 2. The **Take-In Run** page opens. It loads itself again as it goes and shows the numbers: **Taken In by This Run**, **Already Taken In, Unchanged**, **Changed at the Store Since, Listed**, **Held Back, Listed**, **Pictures Taken In**. They add up to Products in the Holding List. The run works 50 products at a time, in the background; a whole store takes a long time, so leave the page and come back.
 3. **Stop after this batch** ends the run once the batch it is on is finished. **Go on** takes a stopped or failed run further from where it stood; nothing is taken in twice. Only one run per store at a time.
 4. **Intake batches**, on the run's page, opens the run's batches. Each batch of 50 is an Intake Batch (What Was Done: Take In As Imported). Its page lists, on each product's line, what was made ("Product: ...", "Item CT-008419, with the ERPNext Item the PIM made for it", the pictures).
-5. **Undo this batch**, then Yes, removes what that batch made and what was listed about its products, and puts the store products back as waiting. An ERPNext Item that was there before is never removed; one the PIM made is kept while it has a price, a stock record or variants. The undo is refused at once if one of the batch's products has been sent for review. Otherwise it runs in the background (about 8 minutes for 50 products on the laptop): the page says it is being undone; load it again later. Once undone, the page says who undid it, when, and what was removed and kept. Changes made by hand to a draft product of that batch are lost with it.
+5. **Undo this batch**, then Yes, removes what that batch made and what was listed about its products, and puts the store products back as waiting. The question says how many draft products it removes, and that changes made by hand to them since are lost. An ERPNext Item that was there before is never removed; one the PIM made is kept while it has a price, a stock record or variants, and the page then says which and why. The undo is refused at once, with nothing removed, if one of the batch's products has been sent for review, or if someone has added to one of them since (a picture, evidence for write-ups, an item, text, a write-up); the message names each product and what was added. Otherwise it runs in the background (about 8 minutes for 50 products on the laptop): the page says it is being undone; load it again later. Once undone, the page says who undid it, when, and what was removed and kept.
+
+A product the PIM may have already (its SKU is on a PIM item, or Suggest matches found it the same or possibly the same) is held back and listed as **Possibly Already in the PIM**, not made again.
 
 Run it again later, as often as you like: a product taken in before is not made twice, and one changed at the store since is listed once in Intake Exceptions (Changed at the Store); the PIM product is not changed.
 
@@ -275,10 +277,11 @@ The most common lines:
 
 - **Category Not Mapped**: held back; none of its categories gives it a PIM family. **Map Line** names the line of The Map that decides it. Open that line, choose its PIM Family (or confirm its suggestion), and the next run takes the product in. On a map line, **Products held back for this line** opens the products it holds back.
 - **No Category at the Store**: held back; the store puts it in no category.
+- **Possibly Already in the PIM**: held back, so that the PIM does not get it twice: its SKU (or one of its choices') is already on a PIM item, or Suggest matches found it the same or possibly the same as a PIM product. **PIM Product** names it. Open the store product in **Store Products**: if it is the same product, choose **Intake > Confirm the suggested PIM product** (or **Match to another PIM product**); if it is not, **Intake > Take in as new**. The next run closes the line.
 - **Brand Not Mapped**: taken in without a brand; map the brand on The Map, then choose the brand on the product.
 - **Choice Not Read**, **Check the Linked Item**, **Item Not Taken In**: an item's value, its ERPNext Item, or the item itself needs a person's look.
 - **Picture Not Taken In** and **Pictures Not Fetched Yet**: a picture that will not come, and pictures the store could not hand out yet (the next run with pictures fetches them once).
-- **Changed at the Store**: the store changed the product after it was taken in; nothing in the PIM was changed.
+- **Changed at the Store**: the store changed the product after it was taken in; nothing in the PIM was changed. Once you mark it Dealt with, it is not listed again, unless the store changes the product again.
 
 When you have put a line right, tick it in the list, choose **Actions > Dealt with** and write what was done (PIM Manager). A later run closes a held-back line itself when it takes the product in.
 
@@ -377,6 +380,8 @@ Under **Regular Comparison**, tick **Compare Every Day**. The connection has to 
 | "The PIM does not make ERPNext Items on this site yet, so new products cannot get their items. ..." | A PIM Manager ticks The PIM Makes ERPNext Items in PIM Settings, under ERPNext Items, on Frank's word |
 | "Nothing was taken in. Put these right first, or untick them: ..." | Each line says what to put right, often a store category not mapped to a family on The Map |
 | "This batch cannot be undone: something it made is now in use or approved ..." | Nothing was removed. Take that record out of use in the PIM first |
+| "This batch cannot be undone: some of its products have been worked on since they were taken in ..." | Nothing was removed. The message names each product and what was added to it. Change those products by hand instead, or take off what was added and undo the batch again |
+| "The PIM does not make ERPNext Items on this site yet, so products whose codes match no ERPNext Item would come in without their items ..." | Take in as imported did not start. A PIM Manager ticks The PIM Makes ERPNext Items in PIM Settings, under ERPNext Items, on Frank's word, then starts it again |
 | "A PIM product can be one store product only. Nothing was confirmed." | Two store products point at one PIM product. Match one by hand, or leave one for later |
 | A change Not Confirmed | Look at the store before you press anything |
 | Test the connection: No Key | Nothing was asked of the store. A System Manager pastes the key, Saves, then tests again |

@@ -19,20 +19,31 @@
 	}
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
 	const UNDO = "cetech_commerce_bridge.woocommerce.intake.undo_batch";
+	const IMPORTED = "Take In As Imported";
 
-	// The walk of 30 Nov 2026 saw "Put these 1 store products back ...".
-	function undoQuestion(count) {
+	// The walk of 30 Nov 2026 saw "Put these 1 store products back ...". The review of 4 Dec 2026:
+	// for a batch of Take in as imported, the question says that changes made by hand are lost.
+	function undoQuestion(count, action) {
+		if (action === IMPORTED) {
+			if (Number(count) === 1) {
+				return translate(
+					"Remove the draft product this batch took in, and put its store product back as waiting? Changes made by hand to it since are lost."
+				);
+			}
+			return translate(
+				"Remove the {0} draft products this batch took in, and put their store products back as waiting? Changes made by hand to these draft products since are lost.",
+				[count]
+			);
+		}
 		if (Number(count) === 1) {
 			return translate("Put this store product back as it was before this batch?");
 		}
 		return translate("Put these {0} store products back as they were before this batch?", [count]);
 	}
 
-	const IMPORTED = "Take In As Imported";
-
 	const TEXT = {
 		"Take In As Imported":
-			"These store products were taken into the PIM as imported draft products by a run of Take in as imported, with their text, pictures and items. Made by This Batch, on each product's line, says what was made. Undo this batch removes them and what was listed about them, as long as none has been sent for review. An ERPNext Item that already existed is never removed.",
+			"These store products were taken into the PIM as imported draft products by a run of Take in as imported, with their text, pictures and items. Made by This Batch, on each product's line, says what was made. Undo this batch removes them and what was listed about them, as long as none has been sent for review and nobody has added anything to them since. An ERPNext Item that already existed is never removed.",
 		"Take In As New":
 			"These store products were made in the PIM as new draft products, with their items and ERPNext Items. Made by This Batch, on each product's line, says what was made. Undo this batch removes them, as long as none is in use or approved.",
 		"Confirm Matches":
@@ -80,7 +91,7 @@
 			return;
 		}
 		frm.add_custom_button(translate("Undo this batch"), () =>
-			frappe.confirm(undoQuestion(frm.doc.item_count), () =>
+			frappe.confirm(undoQuestion(frm.doc.item_count, frm.doc.action), () =>
 				frappe.call({
 					method: UNDO,
 					args: { batch: frm.doc.name },
