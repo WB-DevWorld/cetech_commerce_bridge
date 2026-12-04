@@ -297,12 +297,16 @@ class TestReadingAPicture(ConnectionCase):
 		self.assertNotIn(KEY, repr(calls))
 		self.assertTrue(answer.closed)
 
-	def test_a_picture_from_wordpresss_picture_service_under_the_stores_own_host_is_read(self):
+	def test_a_picture_from_wordpresss_picture_service_is_read_from_the_store_itself(self):
+		# Review of 4 Dec 2026: nothing is asked of wp.com; the store's own address, without the
+		# service's query.
 		picture, calls = self.read(
-			"https://i0.wp.com/shop.example.com/wp-content/uploads/rake.png?fit=600%2C600&ssl=1",
+			"https://i0.wp.com/shop.example.com/wp-content/uploads/Rake%20One.png?fit=600%2C600&ssl=1",
 			PictureAnswer(),
 		)
-		self.assertEqual(picture.file_name, "rake.png")
+		self.assertEqual(calls[0]["url"], "https://shop.example.com/wp-content/uploads/Rake%20One.png")
+		self.assertIsNone(calls[0]["params"])
+		self.assertEqual(picture.file_name, "Rake One.png")
 		self.assertIsNone(calls[0]["auth"])
 
 	def test_an_address_elsewhere_is_never_asked(self):
@@ -319,6 +323,33 @@ class TestReadingAPicture(ConnectionCase):
 			with self.subTest(address=address), self.assertRaises(StoreRefused):
 				self.read(address, PictureAnswer())
 			frappe.db.delete(CONNECTION, {"external_instance": self.store.name})
+
+	def test_an_address_with_a_dot_part_is_never_asked(self):
+		# Review of 4 Dec 2026: this one passed, and `requests` asked i0.wp.com/other.example.
+		self.connect()
+		client = ReadOnlyClient(self.store.name)
+		calls = []
+		for address in (
+			"https://i0.wp.com/shop.example.com/../other.example/x.jpg",
+			"https://i0.wp.com/shop.example.com/%2e%2e/other.example/x.jpg",
+			"https://i0.wp.com/shop.example.com/wp-content/%252E%252E/%252E%252E/x.jpg",
+			"https://shop.example.com/wp-content/../../x.png",
+			"https://shop.example.com/wp-content/./x.png",
+			"https://shop.example.com/wp-content/..%2Fx.png",
+			"https://shop.example.com/wp-content/..%5Cx.png",
+		):
+			with (
+				self.subTest(address=address),
+				patch(GET, lambda url, **kwargs: calls.append(url)),
+				self.assertRaises(StoreRefused) as refused,
+			):
+				client.read_picture(address)
+			self.assertIn('"." or ".." part', str(refused.exception))
+		self.assertEqual(calls, [])
+		# A dot inside a name is not a dot part.
+		frappe.db.delete(CONNECTION, {"external_instance": self.store.name})
+		picture, _calls = self.read("https://shop.example.com/wp-content/rake..v2.png", PictureAnswer())
+		self.assertEqual(picture.file_name, "rake..v2.png")
 
 	def test_what_is_not_a_picture_or_too_large_is_refused(self):
 		from cetech_commerce_bridge.woocommerce import client
