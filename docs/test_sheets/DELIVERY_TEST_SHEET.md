@@ -82,3 +82,7 @@ These lines prove the rest of the brief's "proven when" for delivery. They need 
 
 - All 30 November lines kept; the two delivery wording points of 30 November (the help that sent a Sales Manager to make a Delivery Note, the run-together refusal with a jump to the desk's home) and the on hold and delivered-in-full words are now lines D.1, D.18, D.19 and D.25. New lines: the step's own lines (D.4, D.5), a failed shipment (D.9), the top line before and after submitting (D.11, D.14), a closed Sales Order (D.20), and the counts (D.31).
 - All the expected words were seen on 4 December 2026 in a dry run of every line on a laptop site, by calls made as each login (`Claude outputs/cb_lanes_2026-12-04/evidence_sheets/`), not on screen.
+
+## Changed after the re-run of 4 December 2026 (store app, not released)
+
+- Lines brought up to the screens after the fixes of the re-run (`Claude outputs/cb_lanes_2026-12-04/rerun_sheets/RESULTS.md`): D.6 (amounts as money), D.8 (no payment code beside Paid By), D.14 (the Sales Order box's help), D.15 and D.16 (where the details are), D.17 (what comes next for a Sales User), D.20 (who may re-open; reload if Status is missing), D.25 (no button once all is delivered), D.28 (Kind of Change in words), D.29 (a take-back names no one), D.31 (the count step's own words).

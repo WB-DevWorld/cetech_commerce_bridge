@@ -51,3 +51,7 @@ These lines prove the rest of the brief's "proven when" for quantity prices. The
 
 - All 30 November lines kept; 4.9, which failed, now expects the docs of 0.12.0 (PIM and System Managers press the button, a Sales Manager reads the lines); 4.11, found by the checker, is line Q.8. The rule by an attribute's value, not tried on 30 Nov because its stored name was not in the docs, is line Q.6. The web order is now at the shop's own quantity price for the drill (rule 9001), so the line shows that price arriving.
 - All the expected words were seen on 4 December 2026 in a dry run of every line on a laptop site, by calls made as each login (`Claude outputs/cb_lanes_2026-12-04/evidence_sheets/`), not on screen.
+
+## Changed after the re-run of 4 December 2026 (store app, not released)
+
+- Lines brought up to the screens after the fixes of the re-run (`Claude outputs/cb_lanes_2026-12-04/rerun_sheets/RESULTS.md`): Q.1 and Q.2 (the note without a key; the holding list's count), Q.3, Q.4, Q.6, Q.7 (items and Pricing Rules by name, No upper limit), Q.10 (why Ignore Pricing Rule is ticked).

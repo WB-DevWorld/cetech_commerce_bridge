@@ -31,7 +31,9 @@ From 0.6.0 there is a sender for WooCommerce stores, and **Send to the store** o
 | Needs Attention | It failed as often as allowed, or the store refused it | Try again now, Cancel this change |
 | Not Confirmed | Sent, but the store's answer did not come back | Look at the store, then It arrived or It did not arrive |
 | Replaced | A newer change to the same thing took its place. Not sent | Nothing |
-| Cancelled | A PIM Manager stopped it. Not sent | Nothing |
+| Cancelled | Stopped before it was sent: by a PIM Manager or a System Manager (Decided By names them), or taken back by the store app itself, for example when the price it carried is gone or a Delivery Note was cancelled (Decided By is empty; the Note starts "Taken back") | Nothing |
+
+The page shows Kind of Change in words (Product, Choice of a product, Category, New category, Stock figure, Price, Sale price, Group price, Order status); the list keeps the sending code (`order.status.save`) for filtering. The key that keeps changes to one thing in order (`order-status:8107`) is under Technical, as Key of What It Changes.
 
 What can hold a waiting change:
 

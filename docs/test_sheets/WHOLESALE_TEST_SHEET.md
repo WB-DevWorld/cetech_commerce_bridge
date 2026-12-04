@@ -77,3 +77,7 @@ These lines prove the rest of the brief's "proven when" for wholesale. They need
 - All 30 November lines kept; 3.8 and 3.12, which failed, now expect what 0.12.0 put right (W.10, W.14 and W.26); 3.11, not run, is now run with B2BKing's answer described (W.4, W.12), and the answer it must refuse is a line of its own (W.13). New: group prices taken back when the price goes (W.18) or the tick is taken off (W.19).
 - **Wording seen, not changed** (for the session to judge): W.21's note names the group twice in brackets, "Wholesaler (49242) (Sheets Wholesale)"; the Differs line of W.25 gives the store's figure as the store keeps it ("300") beside ERPNext's "350.00"; the refusals of W.8 and W.9 name the group by number only ("B2BKing group 49179") where W.10 gives its name and number.
 - All the expected words were seen on 4 December 2026 in a dry run of every line on a laptop site, by calls made as each login (`Claude outputs/cb_lanes_2026-12-04/evidence_sheets/`), not on screen.
+
+## Changed after the re-run of 4 December 2026 (store app, not released)
+
+- Lines brought up to the screens after the fixes of the re-run (`Claude outputs/cb_lanes_2026-12-04/rerun_sheets/RESULTS.md`): W.8 and W.9 (the group by name; the boxes offer only what saves), W.18 (the pop-up counts what was taken back; a take-back names no one), W.20 and W.23 (the Store Customer's group by name), W.21 (the group named once), W.25 and W.26 (items by name, money, No upper limit, findings first, the note without a key). The wording points of the earlier note above are put right.

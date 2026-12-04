@@ -30,12 +30,14 @@ While running:
 
 ## Make the laptop site
 
-Any bench of the CETECH laptop image (Frappe 16, ERPNext 16, `cetech_pim` and this app) will do, with a site whose name ends in `.localhost`. On Frank's laptop the store app session uses its bench script, `Claude outputs/cb_bench_2026-11-28/cb_bench.sh` (Git Bash; outside this repository), with the database and cache it already runs:
+Any bench of the CETECH laptop image (Frappe 16, ERPNext 16, `cetech_pim` and this app) will do, with a site whose name ends in `.localhost`. On Frank's laptop the store app session uses its bench script, `Claude outputs/cb_bench_2026-11-28/cb_bench.sh` (Git Bash; outside this repository), with the database and cache it already runs.
+
+Three names are the runner's choice, one of each for the run: the container (`<container>`), the site (`<site>`, ending in `.localhost`) and the port (`<port>`). The examples below use `cb-sheets`, `cbsheets.localhost` and `8267`; a run beside another session's uses others (the re-run of 4 December 2026 used `cb-rerun`, `cbrerun.localhost` and `8270`). Put yours in place of them everywhere, the logins' addresses included.
 
 ```bash
 B="Claude outputs/cb_bench_2026-11-28/cb_bench.sh"
-bash "$B" bench cb-sheets 8267 "<absolute path of the PIM checkout>" "<absolute path of this checkout>"
-bash "$B" site cb-sheets cbsheets.localhost      # about 10 minutes
+bash "$B" bench <container> <port> "<absolute path of the PIM checkout>" "<absolute path of this checkout>"
+bash "$B" site <container> <site>      # about 10 minutes
 ```
 
 The checkouts are mounted read-only and live. To run the two apps' test suites on the same site, run them **before** the step `prepare` (or use another site): the sheets' data changes ERPNext settings the suites do not expect.
@@ -45,10 +47,10 @@ The checkouts are mounted read-only and live. To run the two apps' test suites o
 From the root of this checkout, in Git Bash:
 
 ```bash
-bash dev/test_sheets/run_step.sh cb-sheets cbsheets.localhost prepare
+bash dev/test_sheets/run_step.sh <container> <site> prepare
 ```
 
-`prepare` makes everything the four sheets start from: two companies (Sheets Company, GHS; Sheets Market Company, USD) with warehouses, accounts and two tax templates; six price lists; three Customer Groups; four items with prices and stock; two Pricing Rules; one PIM product for each item; the four stand-in stores (Sheets Delivery Shop, Sheets Wholesale Shop, Sheets Quantity Shop, Sheets Market Shop) with their Store Connections, every new feature on them left off; and four logins, switched off. It also marks ERPNext's setup as done, lets each address keep its own sign-in, and allows up to 30 sign-in links an hour. Run again, it leaves what is there as it is. It refuses any site whose name does not end in `.localhost`.
+`prepare` makes everything the four sheets start from: two companies (Sheets Company, GHS; Sheets Market Company, USD) with warehouses, accounts and two tax templates; six price lists; three Customer Groups; four items with prices and stock; two Pricing Rules; one PIM product for each item; the four stand-in stores (Sheets Delivery Shop, Sheets Wholesale Shop, Sheets Quantity Shop, Sheets Market Shop) with their Store Connections, every new feature on them left off; and four logins, switched off. It also marks ERPNext's setup as done, sets the site's time zone to Africa/Accra (a new laptop site starts in Asia/Kolkata, which then shows under every date and time), lets each address keep its own sign-in, and allows up to 30 sign-in links an hour for each address (Frappe's own limit is 5). Run again, it leaves what is there as it is. It refuses any site whose name does not end in `.localhost`.
 
 The other steps are named in the sheets' lines, at the moment they are needed:
 
@@ -70,23 +72,25 @@ Each sheet can be run alone after `prepare`, in any order; the lines of a sheet 
 ## Serve the site and sign in
 
 ```bash
-bash "$B" serve cb-sheets cbsheets.localhost
+bash "$B" serve <container> <site>
 ```
 
-The site then answers on port 8267 at any address of the laptop. Each login uses its own address, so that its sign-in is kept apart from the others' (a browser keeps one sign-in for each address):
+The site then answers on `<port>` at any address of the laptop. Each login uses its own address, so that its sign-in is kept apart from the others' (a browser keeps one sign-in for each address):
 
 | Login | Roles | Address |
 | --- | --- | --- |
-| System | System Manager, with ERPNext's Sales User and Accounts User (the docs: a System Manager alone cannot pick price lists, Customer Groups, warehouses or accounts in the store app's boxes) | `http://127.0.0.1:8267` |
-| Sales | Sales Manager, Sales User | `http://localhost:8267` |
-| PIM | PIM Manager | `http://sheets-pim.localhost:8267` |
-| Narrow | Sales User to start with; changed by the step `narrow` between lines | `http://sheets-narrow.localhost:8267` |
+| System | System Manager, with ERPNext's Sales User and Accounts User (the docs: a System Manager alone cannot pick price lists, Customer Groups, warehouses or accounts in the store app's boxes) | `http://127.0.0.1:<port>` |
+| Sales | Sales Manager, Sales User | `http://localhost:<port>` |
+| PIM | PIM Manager | `http://sheets-pim.localhost:<port>` |
+| Narrow | Sales User to start with; changed by the step `narrow` between lines | `http://sheets-narrow.localhost:<port>` |
 
-For each: `bash dev/test_sheets/run_step.sh cb-sheets cbsheets.localhost login system` (then `sales`, `pim`, `narrow`), and open the printed link once, in a browser window of its own. The link signs in once and lasts 30 minutes; it is never written into the results or the evidence. `<address>` in a sheet means that login's address. After the step `narrow`, reload the Narrow login's page. At the end: `logins-off`.
+For each: `bash dev/test_sheets/run_step.sh <container> <site> login system http://127.0.0.1:<port>` (then `sales`, `pim`, `narrow`, each with its address from the table; on port 8267 the address may be left out), and open the printed link once, in a browser window of its own. The link signs in once and lasts 30 minutes; it is never written into the results or the evidence. `<address>` in a sheet means that login's address. After the step `narrow`, reload the Narrow login's page. At the end: `logins-off`.
+
+**When a sign-in ends.** A sign-in can end in the middle of a sheet: the page says "Session Expired", or asks to sign in (on 4 December 2026 the System login's ended after a laptop step, before W.19). Run the step `login` for that login again and open the new link in the same window, then go back to the line where it ended. If the new link does not keep the sign-in (the desk shows ERPNext's setup page for a moment, or the sign-in page again), make one more and open it. Each address may open 30 links an hour (after `prepare`); past that, the link's page breaks with an error, and the only cure is to wait until the hour is over, so keep a sign-in rather than making links freely. Record in the results which line it happened at.
 
 ## Record the results
 
-One results file for the run, `results_<date>.md`, with a part for each sheet:
+One results file for the run, with a part for each sheet. Name it as the task that asked for the run says (the re-run of 4 December 2026 was asked for `RESULTS.md` beside an `evidence` folder); without a word on it, `results_<date>.md` in the evidence folder below.
 
 | # | Result | What was seen |
 | --- | --- | --- |

@@ -65,7 +65,7 @@ When Make draft Sales Orders makes or finds the Customer for a store order (`doc
 - but only when the Customer is in the group new customers get, or in one of the paired groups: a Customer a person put in another group in ERPNext is left there;
 - a retail order, or a group with no Customer Group paired, changes nothing.
 
-The store's group number and what was done are kept on the **Store Customer** (B2BKing Group at the Store, About the Customer Group).
+The store's group number and what was done are kept on the **Store Customer** (B2BKing Group at the Store, shown by the group's name at the store with its number as the connection's table holds it; About the Customer Group).
 
 ## What the store holds, listed: Store Price Lines
 

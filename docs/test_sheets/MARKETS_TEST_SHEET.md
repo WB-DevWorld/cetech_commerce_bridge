@@ -59,3 +59,7 @@ These lines prove the rest of the brief's "proven when" for markets, the second 
 - Changing a market's currency is refused first for its company's currency (M.16): the words about the market's store come only once the company, warehouses, accounts and lists all agree with the new currency.
 - **Wording seen, not changed:** the Markets list is still titled with the record type's name (M.1), a point from 30 November.
 - All the expected words were seen on 4 December 2026 in a dry run of every line on a laptop site, by calls made as each login (`Claude outputs/cb_lanes_2026-12-04/evidence_sheets/`), not on screen.
+
+## Changed after the re-run of 4 December 2026 (store app, not released)
+
+- Lines brought up to the screens after the fixes of the re-run (`Claude outputs/cb_lanes_2026-12-04/rerun_sheets/RESULTS.md`): M.1 and M.12 (Language by name), M.9 and M.10 (who changes a market), M.11 (the card's name as on screen; the connection titled by the store's name), M.17 (the section open; Dealt With By by name), M.20 (the kept draft).

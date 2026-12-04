@@ -66,6 +66,7 @@ PRODUCTS = {
 	"SHEET-LADDER": ("Sheets Ladder", 7004, {SELLING: 125.00}),
 }
 # Pricing Rules a person keeps in ERPNext, by title.
+TIME_ZONE = "Africa/Accra"
 DRILL_RULE = "Sheets Drill from 10"
 ROPE_RULE = "Sheets Rope wholesale from 5"
 
@@ -676,6 +677,9 @@ def prepare():
 	# opened at (not to the one site address the bench set). More than five links an hour is allowed.
 	update_site_config("host_name", "None")
 	frappe.db.set_single_value("System Settings", "rate_limit_email_link_login", 30)
+	# Dates and times in Ghana's time, as on the shop: a laptop site starts in Asia/Kolkata (the
+	# re-run of 4 Dec 2026 read "Asia/Kolkata" under every date and time).
+	frappe.db.set_single_value("System Settings", "time_zone", TIME_ZONE)
 	frappe.db.commit()
 	for who in LOGINS:
 		email, name, roles, _address = LOGINS[who]

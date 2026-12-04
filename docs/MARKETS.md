@@ -15,7 +15,7 @@ Built on 28 November 2026 for feature 5 of the Commerce Bridge brief. **Switched
 | Market Name | For example Ghana |
 | Country | The market's country |
 | Currency | What its stores sell in. The store's main currency, the company's accounts and the price lists have to be in it too. A new market's Currency starts empty, so that a person chooses it (the site's own default currency is not filled in) |
-| Language | `en` (English) or `fr` (French): what the market's stores show their customers. Kept for sending products; nothing uses it yet |
+| Language | English or French (kept as Frappe's codes `en` and `fr`; the page shows the names): what the market's stores show their customers. Kept for sending products; nothing uses it yet |
 | Company for Orders | The company whose draft Sales Orders the stores' orders become. Its accounts have to be kept in the market's currency |
 | Warehouse for Order Lines | A warehouse of that company |
 | Sales Tax Template | A template of that company (see Tax below). Optional |
