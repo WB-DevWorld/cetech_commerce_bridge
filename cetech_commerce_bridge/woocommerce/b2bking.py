@@ -816,7 +816,9 @@ def holding_list_lines(store):
 		item, pack = items.get(number, (None, 1))
 		lines += _group_price_lines(number, item, pack, values, groups)
 		lines += _tier_lines(number, item, pack, values, row, groups, store_list)
-	return lines, _("Wholesale prices listed from the store products last read: {0}.").format(len(lines))
+	return lines, _("Wholesale prices found in the store products already brought in: {0}.").format(
+		len(lines)
+	)
 
 
 def _group_price_lines(number, item, pack, values, groups):

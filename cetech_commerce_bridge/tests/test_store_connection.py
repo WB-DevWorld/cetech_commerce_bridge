@@ -223,11 +223,13 @@ class TestWhenTheStoreCannotBeAsked(ConnectionCase):
 				b2bking.read_groups(self.store.name, commit=False)
 			_lines, note = woodmart.quantity_lines(self.store.name)
 		self.assertEqual(get.calls, [])
+		self.assertIn(
+			"No key has been entered on this store's connection yet, so nothing was asked of the store.",
+			str(caught.exception),
+		)
+		# WoodMart's part is said beside B2BKing's, whose public list needs no key (W.26, Q.1).
+		self.assertIn("reading them needs the store's key, and none has been entered", note)
 		for said in (str(caught.exception), note):
-			self.assertIn(
-				"No key has been entered on this store's connection yet, so nothing was asked of the store.",
-				said,
-			)
 			self.assertIn("A System Manager pastes the store's key into the Store Connection", said)
 			self.assertNotIn("said no", said)
 			self.assertNotIn("still works", said)

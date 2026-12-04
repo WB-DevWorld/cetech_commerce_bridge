@@ -29,6 +29,7 @@ from cetech_commerce_bridge.markets import store_values
 from cetech_commerce_bridge.woocommerce import price_lines
 from cetech_commerce_bridge.woocommerce.client import (
 	CONNECTION,
+	NoKey,
 	ReadOnlyClient,
 	StoreRefused,
 	StoreUnreachable,
@@ -85,6 +86,13 @@ def quantity_lines(store, client=None):
 		return [], _(
 			"WoodMart's quantity discounts were not read, because the store could not be reached: {0}. Check the address on the store's External Instance, and that the store is up."
 		).format(why_unreachable(exc))
+	except NoKey:
+		# Said without "nothing was asked of the store": B2BKing's public list, read just before in
+		# the same reading, needs no key and may have reached the store, or found it unreachable (the
+		# re-run of 4 Dec 2026, W.26 and Q.1, read the two as one contradiction).
+		return [], _(
+			"WoodMart's quantity discounts were not read: reading them needs the store's key, and none has been entered on this store's connection yet. A System Manager pastes the store's key into the Store Connection, then presses Test the connection."
+		)
 	except StoreRefused as exc:
 		if exc.status == 404:
 			return [], _(

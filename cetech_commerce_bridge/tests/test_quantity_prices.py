@@ -182,6 +182,35 @@ class TestReadingWoodMart(QuantityCase):
 		self.assertEqual(lines, [])
 		self.assertIn("needs a small addition to the shop", note)
 
+	def test_without_a_key_the_note_says_one_true_thing(self):
+		# The re-run of 4 Dec 2026 (W.26, Q.1): the note said the store "could not be reached",
+		# then that "nothing was asked of the store". B2BKing's public list needs no key and is
+		# read first, so WoodMart's part says only what it needs.
+		from cetech_commerce_bridge.woocommerce import b2bking
+		from cetech_commerce_bridge.woocommerce.client import NoKey
+		from cetech_commerce_bridge.woocommerce.price_lines import read_price_rules
+
+		class NoKeyStore:
+			def get(self, path, params=None):
+				raise NoKey()
+
+		lines, note = quantity_lines(self.store, client=NoKeyStore())
+		self.assertEqual(lines, [])
+		self.assertEqual(
+			note,
+			"WoodMart's quantity discounts were not read: reading them needs the store's key, and none has been entered on this store's connection yet. A System Manager pastes the store's key into the Store Connection, then presses Test the connection.",
+		)
+		unreachable = "B2BKing's rules were not read, because the store could not be reached: no connection could be made to it."
+		with (
+			patch.object(b2bking, "rule_lines", return_value=([], unreachable)),
+			patch.object(woodmart, "ReadOnlyClient", return_value=NoKeyStore()),
+			patch.object(frappe.db, "commit"),
+		):
+			said = read_price_rules(self.store)["note"]
+		self.assertNotIn("nothing was asked", said)
+		self.assertIn("could not be reached", said)
+		self.assertIn("Wholesale prices found in the store products already brought in: 0.", said)
+
 	def test_a_rule_is_read_as_woodmart_keeps_it(self):
 		rule = parse_rule(FOR_ALL)
 		self.assertEqual(
