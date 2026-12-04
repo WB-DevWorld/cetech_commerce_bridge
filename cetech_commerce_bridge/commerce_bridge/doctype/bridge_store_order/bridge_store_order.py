@@ -28,9 +28,13 @@ class BridgeStoreOrder(Document):
 				self.set_onload("may_change_sales_order_status", may_change_status(self.sales_order))
 		if self.delivery_note:
 			self.set_onload(
-				"delivery_note_docstatus", frappe.db.get_value("Delivery Note", self.delivery_note, "docstatus")
+				"delivery_note_docstatus",
+				frappe.db.get_value("Delivery Note", self.delivery_note, "docstatus"),
 			)
 		self.set_onload("may_submit_delivery_note", bool(frappe.has_permission("Delivery Note", "submit")))
+		from cetech_commerce_bridge.wording import full_names
+
+		self.set_onload("full_names", full_names(self, ("dealt_with_by", "payment_checked_by")))
 
 	def validate(self):
 		if not self.flags.from_orders:

@@ -526,6 +526,15 @@ class TestTheDraftDeliveryNote(DeliveryCase):
 		self.assertFalse(loaded.may_change_sales_order_status)
 		self.assertFalse(loaded.may_submit_delivery_note)
 
+	def test_the_page_is_given_the_full_name_of_whoever_dealt_with_it(self):
+		# The re-run of 4 Dec 2026 (M.17) read the login's email in Dealt With By.
+		self.submitted(1311)
+		self.assertEqual(self.loaded(1311).full_names, {})
+		name = f"{self.store}-o-1311"
+		frappe.db.set_value(ORDER, name, "dealt_with_by", "Administrator", update_modified=False)
+		full_name = frappe.db.get_value("User", "Administrator", "full_name")
+		self.assertEqual(self.loaded(1311).full_names, {"dealt_with_by": full_name})
+
 	def test_who_may_resume_or_re_open_is_told_how_and_anyone_else_whom_to_ask(self):
 		# The re-run of 4 Dec 2026, D.20: the message sent its reader to Status, Re-open whether or not
 		# their login has it. ERPNext offers Resume and Re-open only with the right to submit Sales Orders.

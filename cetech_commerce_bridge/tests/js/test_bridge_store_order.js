@@ -301,3 +301,27 @@ test("the page asks who may open the Store Connection", () => {
 	assert.match(intros[1], /Store Connection/);
 	global.frappe = { ui: { form: { on() {} } } };
 });
+
+test("Dealt With By and Payment Checked By show the person's full name the server sends", () => {
+	const refreshed = [];
+	const frm = {
+		doc: {
+			dealt_with_by: "sheets.sales@sheets.test",
+			__onload: { full_names: { dealt_with_by: "Sheets Sales" } },
+		},
+		refresh_field: (name) => refreshed.push(name),
+	};
+	page.showFullNames(frm);
+	assert.equal(frm.doc.dealt_with_by_full_name, "Sheets Sales");
+	assert.deepEqual(refreshed, ["dealt_with_by"]);
+});
+
+test("amounts are money in the order's currency, and the store's payment code shows only without words", () => {
+	const field = (name) => meta.fields.find((row) => row.fieldname === name);
+	for (const name of ["total", "shipping_total", "total_tax", "discount_total", "erpnext_total", "refunded_total", "de_charge"]) {
+		assert.equal(field(name).fieldtype, "Currency", name);
+		assert.equal(field(name).options, "currency", name);
+	}
+	assert.equal(field("payment_method").depends_on, "eval:!doc.payment_method_title");
+	assert.equal(meta.show_title_field_in_link, 1);
+});

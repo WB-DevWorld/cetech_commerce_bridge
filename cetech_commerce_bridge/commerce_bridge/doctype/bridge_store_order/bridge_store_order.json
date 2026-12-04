@@ -229,16 +229,18 @@
   },
   {
    "fieldname": "total",
-   "fieldtype": "Float",
+   "fieldtype": "Currency",
    "label": "Total at the Store",
    "in_list_view": 1,
-   "read_only": 1
+   "read_only": 1,
+   "options": "currency"
   },
   {
    "fieldname": "shipping_total",
-   "fieldtype": "Float",
+   "fieldtype": "Currency",
    "label": "Delivery",
-   "read_only": 1
+   "read_only": 1,
+   "options": "currency"
   },
   {
    "fieldname": "delivery_method",
@@ -249,15 +251,17 @@
   },
   {
    "fieldname": "total_tax",
-   "fieldtype": "Float",
+   "fieldtype": "Currency",
    "label": "Tax",
-   "read_only": 1
+   "read_only": 1,
+   "options": "currency"
   },
   {
    "fieldname": "discount_total",
-   "fieldtype": "Float",
+   "fieldtype": "Currency",
    "label": "Discounts",
-   "read_only": 1
+   "read_only": 1,
+   "options": "currency"
   },
   {
    "fieldname": "column_break_money",
@@ -277,21 +281,24 @@
   },
   {
    "fieldname": "erpnext_total",
-   "fieldtype": "Float",
+   "fieldtype": "Currency",
    "label": "Total in the Sales Order",
-   "read_only": 1
+   "read_only": 1,
+   "options": "currency"
   },
   {
    "fieldname": "payment_method",
    "fieldtype": "Data",
    "label": "Payment Method at the Store",
-   "read_only": 1
+   "read_only": 1,
+   "depends_on": "eval:!doc.payment_method_title"
   },
   {
    "fieldname": "refunded_total",
-   "fieldtype": "Float",
+   "fieldtype": "Currency",
    "label": "Refunded at the Store",
-   "read_only": 1
+   "read_only": 1,
+   "options": "currency"
   },
   {
    "fieldname": "delivery_engine_section",
@@ -326,10 +333,11 @@
   },
   {
    "fieldname": "de_charge",
-   "fieldtype": "Float",
+   "fieldtype": "Currency",
    "label": "Delivery Charge Quoted",
    "read_only": 1,
-   "description": "What the Delivery Engine quoted for the delivery. What the customer paid for it is under Delivery above."
+   "description": "What the Delivery Engine quoted for the delivery. What the customer paid for it is under Delivery above.",
+   "options": "currency"
   },
   {
    "fieldname": "column_break_delivery_engine",
@@ -479,10 +487,11 @@
    "fieldtype": "Code",
    "label": "The Store's Record",
    "options": "JSON",
-   "read_only": 1
+   "read_only": 1,
+   "description": "The order exactly as the store gave it, in the store's own form, kept for checking. Everything above is read from it; nothing here needs reading in the usual run of things."
   }
  ],
- "modified": "2026-12-04 12:00:00.000000",
+ "modified": "2026-12-04 13:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Order",
@@ -551,5 +560,6 @@
   }
  ],
  "title_field": "title",
- "track_changes": 1
+ "track_changes": 1,
+ "show_title_field_in_link": 1
 }

@@ -222,7 +222,19 @@
 		return frappe.session.user === "Administrator" || frappe.user.has_role("System Manager");
 	}
 
+	// A login named on the page (Dealt With By, Decided By) shows by its full name: Frappe's link
+	// to a login shows <field>_full_name when the record carries it, and the server sends the names
+	// (the re-run of 4 Dec 2026 read sheets.sales@sheets.test). Nothing is saved.
+	function showFullNames(frm) {
+		const names = (frm.doc.__onload && frm.doc.__onload.full_names) || {};
+		Object.keys(names).forEach(function (fieldname) {
+			frm.doc[fieldname + "_full_name"] = names[fieldname];
+			frm.refresh_field(fieldname);
+		});
+	}
+
 	function mount(frm) {
+		showFullNames(frm);
 		const view = describe(frm.doc, { sell: maySell(), connection: mayOpenConnection() });
 		frm.set_intro(translate(view.text), view.colour);
 		if (view.salesOrderHelp && frm.set_df_property) {
@@ -320,5 +332,6 @@
 		COLOUR: COLOUR,
 		describe: describe,
 		mount: mount,
+		showFullNames: showFullNames,
 	};
 });

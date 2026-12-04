@@ -229,7 +229,7 @@ class TestTheChangeIsTakenBack(ProgressCase):
 		frappe.db.set_value(CHANGE, taken, "decided_by", "Administrator", update_modified=False)
 		# A change a person cancelled keeps its person.
 		self.deliver(self.submitted_sales_order(3104))
-		person = [change.name for change in self.changes() if change.name != taken][0]
+		person = next(change.name for change in self.changes() if change.name != taken)
 		frappe.db.set_value(
 			CHANGE,
 			person,
@@ -240,6 +240,16 @@ class TestTheChangeIsTakenBack(ProgressCase):
 		take_backs_name_no_person.execute()
 		self.assertIsNone(frappe.db.get_value(CHANGE, taken, "decided_by"))
 		self.assertEqual(frappe.db.get_value(CHANGE, person, "decided_by"), "Administrator")
+		# Its page shows the person by full name, and names no one on the take-back.
+		names = {}
+		for change_name in (taken, person):
+			doc = frappe.get_doc(CHANGE, change_name)
+			doc.run_method("onload")
+			names[change_name] = doc.get_onload().full_names
+		self.assertEqual(names[taken], {})
+		self.assertEqual(
+			names[person], {"decided_by": frappe.db.get_value("User", "Administrator", "full_name")}
+		)
 
 	def test_after_it_went_a_person_is_told_and_nothing_is_sent_again(self):
 		note = self.deliver(self.submitted_sales_order(3102))

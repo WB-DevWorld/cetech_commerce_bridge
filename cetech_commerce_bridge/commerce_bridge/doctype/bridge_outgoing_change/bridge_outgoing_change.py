@@ -9,6 +9,11 @@ from frappe.model.document import Document
 class BridgeOutgoingChange(Document):
 	"""One line of the send list. Only `cetech_commerce_bridge.sending` writes it."""
 
+	def onload(self):
+		from cetech_commerce_bridge.wording import full_names
+
+		self.set_onload("full_names", full_names(self, ("decided_by",)))
+
 	def validate(self):
 		if not self.flags.from_send_list:
 			frappe.throw(
