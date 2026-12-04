@@ -998,6 +998,35 @@ class TestTheList(ImportedCase):
 		self.assertIn("Store Connection", str(caught.exception))
 
 
+class TestItemsThePIMCannotMake(ImportedCase):
+	"""Found by the review of 4 Dec 2026: with the PIM not making Items, products came in without their items."""
+
+	def test_start_is_refused_while_the_pim_does_not_make_items(self):
+		self.run_with(StandInStore([self.rake(1)]))
+		self.switch(0)
+		with self.assertRaises(frappe.ValidationError) as caught:
+			start_take_in(self.store, with_pictures=0)
+		self.assertIn(
+			"A PIM Manager ticks The PIM Makes ERPNext Items in PIM Settings, under ERPNext Items",
+			str(caught.exception),
+		)
+		self.assertFalse(frappe.db.exists(RUN, {"external_instance": self.store}))
+
+	def test_an_item_refused_for_more_than_its_values_is_listed_once_as_not_taken_in(self):
+		self.bits_product()
+		frappe.db.set_single_value("PIM Settings", "new_item_group", None)
+		run, _status = self.take_in(with_pictures=0)
+		self.assertTrue(self.model_of(2))
+		listed = self.exceptions(2)
+		kinds = [e.what_kind for e in listed]
+		self.assertNotIn("Choice Not Read", kinds)
+		self.assertEqual(kinds.count("Item Not Taken In"), 2)
+		self.assertTrue(
+			all("No item group is set" in e.reason for e in listed if e.what_kind == "Item Not Taken In")
+		)
+		self.assertEqual(run.items_not_taken_in, 2)
+
+
 class TestWhatTheListSays(ImportedCase):
 	"""Found on screen by the checker on 30 Nov 2026: what Intake Exceptions and the batches say."""
 

@@ -76,7 +76,7 @@ Tick store products and choose **Take in as new** (Actions menu, or Intake on a 
 
 For moving the existing catalogue into the PIM as it is at the store, to be refined there (lane 3, 28 Nov 2026). Code: `woocommerce/take_in_imported.py`. Needs cetech_pim with the imported mark (`cetech_pim.services.imported`).
 
-On the store's Store Connection, a PIM Manager chooses **Bringing in > Take in as imported**, says whether the pictures come too, and presses Start. The **Take-In Run** page opens and shows the numbers as they grow.
+On the store's Store Connection, a PIM Manager chooses **Bringing in > Take in as imported**, says whether the pictures come too, and presses Start. The **Take-In Run** page opens and shows the numbers as they grow. Start is refused while The PIM Makes ERPNext Items is not ticked in PIM Settings (under ERPNext Items): a product whose codes match no ERPNext Item would come in without its items, and no later run adds them.
 
 For each main product of the holding list that is still at the store:
 

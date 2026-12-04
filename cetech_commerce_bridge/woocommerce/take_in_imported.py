@@ -68,7 +68,7 @@ from cetech_commerce_bridge.woocommerce.intake import (
 	_tokens,
 	made_in_words,
 )
-from cetech_commerce_bridge.woocommerce.take_in import CannotTakeIn, _shop_value, read_value
+from cetech_commerce_bridge.woocommerce.take_in import CannotTakeIn, _shop_value, pim_makes_items, read_value
 
 RUN = "Bridge Take-In Run"
 EXCEPTION = "Bridge Intake Exception"
@@ -185,6 +185,15 @@ def start_take_in(store, with_pictures=1):
 		frappe.throw(
 			_(
 				"The PIM on this site cannot take products in as imported yet: it needs the PIM release that marks imported products. Ask whoever looks after the site to update it."
+			),
+			frappe.ValidationError,
+		)
+	if not pim_makes_items():
+		# Review of 4 Dec 2026, finding 5: with the switch off, every product whose codes match no
+		# ERPNext Item came in without its items, and no later run adds them.
+		frappe.throw(
+			_(
+				"The PIM does not make ERPNext Items on this site yet, so products whose codes match no ERPNext Item would come in without their items, and a later run would not add them. A PIM Manager ticks The PIM Makes ERPNext Items in PIM Settings, under ERPNext Items; then start the take-in."
 			),
 			frappe.ValidationError,
 		)
@@ -1460,12 +1469,19 @@ def _items(row, model, plan, made, notes, context):
 
 
 def _one_item(model, item, notes):
-	"""Add one item; on a refusal of its values, once more without them. None when it cannot be added."""
+	"""Add one item; on a refusal of its values, once more without them. None when it cannot be added.
+
+	The PIM's refusals are not told apart by kind, so a refusal counts as one of the values only
+	when the item then comes in without them: only then is Choice Not Read listed. A refusal that
+	stays without the values (no item group, no stock unit, the PIM not making Items) is listed
+	once, as Item Not Taken In (review of 4 Dec 2026, finding 5).
+	"""
 	from cetech_pim.services.imported import ItemNotTakenIn, take_in_item
 
 	tries = [(item.typed, item.label)]
 	if item.typed:
 		tries.append(({}, (item.written or str(item.store_id))[:NAME_LENGTH]))
+	values_refused = None
 	for number, (values, label) in enumerate(tries):
 		savepoint = (
 			f"bridge_item_{hashlib.sha1(f'{model}|{item.store_id}|{number}'.encode()).hexdigest()[:12]}"
@@ -1480,16 +1496,7 @@ def _one_item(model, item, notes):
 		except frappe.ValidationError as exc:
 			frappe.db.rollback(save_point=savepoint)
 			if number + 1 < len(tries):
-				notes.append(
-					(
-						CHOICE_NOT_READ,
-						f"{item.name}: {item.written}",
-						_(
-							"Its values could not be kept on the item ({0}), so the item was added with the store's choices as its name. Check it."
-						).format(_plain(exc)),
-						None,
-					)
-				)
+				values_refused = exc
 				continue
 			notes.append(
 				(
@@ -1500,6 +1507,17 @@ def _one_item(model, item, notes):
 				)
 			)
 			return None
+		if values_refused is not None:
+			notes.append(
+				(
+					CHOICE_NOT_READ,
+					f"{item.name}: {item.written}",
+					_(
+						"Its values could not be kept on the item ({0}), so the item was added with the store's choices as its name. Check it."
+					).format(_plain(values_refused)),
+					None,
+				)
+			)
 		if result.get("item_disabled"):
 			notes.append(
 				(

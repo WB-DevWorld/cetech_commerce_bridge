@@ -257,7 +257,7 @@ Before you start:
 
 - The store's products are in **Store Products** (Bring in products, above), read recently.
 - The Map's category lines are mapped to a **PIM Family** by a person (Mapped). A product whose categories give it no family is held back, not guessed. A line that is only Suggested does not count until you confirm it.
-- For an item whose code has no ERPNext Item yet, the PIM makes one only when **The PIM Makes ERPNext Items** is ticked in PIM Settings. An item whose ERPNext Item is already there is linked to it, and that Item is not changed.
+- **The PIM Makes ERPNext Items** is ticked in PIM Settings, under ERPNext Items (a PIM Manager does this); Start is refused until it is. The PIM then makes the ERPNext Item for an item whose code has none. An item whose ERPNext Item is already there is linked to it, and that Item is not changed.
 
 1. On the Store Connection, **Bringing in > Take in as imported**. The window says what will happen. Leave **Take the pictures in too** ticked, unless you want a quicker run without pictures (they can come with a later run). Press **Start**.
 2. The **Take-In Run** page opens. It loads itself again as it goes and shows the numbers: **Taken In by This Run**, **Already Taken In, Unchanged**, **Changed at the Store Since, Listed**, **Held Back, Listed**, **Pictures Taken In**. They add up to Products in the Holding List. The run works 50 products at a time, in the background; a whole store takes a long time, so leave the page and come back.
