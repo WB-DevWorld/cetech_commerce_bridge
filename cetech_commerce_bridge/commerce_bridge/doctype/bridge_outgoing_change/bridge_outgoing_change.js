@@ -12,6 +12,9 @@
 	root.cetechBridgeOutgoingChange = api;
 	if (root.frappe && root.frappe.ui && root.frappe.ui.form) {
 		root.frappe.ui.form.on("Bridge Outgoing Change", {
+			setup() {
+				api.mountKinds(root.frappe);
+			},
 			refresh(frm) {
 				api.mount(frm);
 			},
@@ -67,6 +70,34 @@
 	// is empty (the re-run of 4 Dec 2026, D.29, W.18, W.19).
 	const TAKEN_BACK =
 		"The store app took this change back before it went to the store, so it was not sent. The Note under Decision says why. Nothing is needed from you.";
+
+	// Kind of Change in words. The sending code (order.status.save) only identifies; staff read the
+	// words (the re-run of 4 Dec 2026, D.29). A code not known here is shown as it is.
+	const KIND = {
+		"catalogue.product.save": "Product",
+		"catalogue.variation.save": "Choice of a product",
+		"catalogue.category.create": "New category",
+		"catalogue.category.save": "Category",
+		"stock.level.save": "Stock figure",
+		"price.regular.save": "Price",
+		"price.sale.save": "Sale price",
+		"price.group.save": "Group price",
+		"order.status.save": "Order status",
+	};
+
+	function kindWords(code) {
+		return KIND[code] ? translate(KIND[code]) : code || "";
+	}
+
+	// Frappe takes a field's own formatter from the record type's fields wherever it shows the box.
+	function mountKinds(frappe) {
+		const fields = frappe.meta && frappe.meta.docfield_map && frappe.meta.docfield_map["Bridge Outgoing Change"];
+		if (fields && fields.operation && !fields.operation.formatter) {
+			fields.operation.formatter = function (value) {
+				return kindWords(value);
+			};
+		}
+	}
 
 	const COLOUR = {
 		Waiting: "blue",
@@ -125,11 +156,23 @@
 		);
 	}
 
+	// A login named on the page (Dealt With By, Decided By) shows by its full name: Frappe's link
+	// to a login shows <field>_full_name when the record carries it, and the server sends the names
+	// (the re-run of 4 Dec 2026 read sheets.sales@sheets.test). Nothing is saved.
+	function showFullNames(frm) {
+		const names = (frm.doc.__onload && frm.doc.__onload.full_names) || {};
+		Object.keys(names).forEach(function (fieldname) {
+			frm.doc[fieldname + "_full_name"] = names[fieldname];
+			frm.refresh_field(fieldname);
+		});
+	}
+
 	function mount(frm) {
 		const frappe = globalThis.frappe;
 		if (frm.is_new()) {
 			return;
 		}
+		showFullNames(frm);
 		const view = describe(frm.doc, canDecide(frappe));
 		if (view.text) {
 			frm.set_intro(translate(view.text), view.colour);
@@ -229,10 +272,14 @@
 		HELD: HELD,
 		TEXT: TEXT,
 		TAKEN_BACK: TAKEN_BACK,
+		KIND: KIND,
+		kindWords: kindWords,
+		mountKinds: mountKinds,
 		COLOUR: COLOUR,
 		LABEL: LABEL,
 		REFERENCE_PROBLEM: REFERENCE_PROBLEM,
 		describe: describe,
 		mount: mount,
+		showFullNames: showFullNames,
 	};
 });

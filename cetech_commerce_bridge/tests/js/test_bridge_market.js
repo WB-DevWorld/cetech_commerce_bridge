@@ -82,4 +82,41 @@ test("the language is English or French", () => {
 	const language = meta.fields.find((field) => field.fieldname === "language");
 	assert.deepEqual(language.options.split("\n"), ["en", "fr"]);
 	assert.equal(language.default, "en");
+	// Kept as Frappe's codes; shown by name (the re-run of 4 Dec 2026, M.23).
+	assert.ok(!/\ben\b|\bfr\b/.test(language.description), language.description);
+	assert.deepEqual(
+		page.LANGUAGES.map((row) => row.value),
+		["en", "fr"]
+	);
+	assert.equal(page.languageName("en"), "English");
+	assert.equal(page.languageName("fr"), "French");
+	const set = {};
+	const field = {};
+	page.mount_languages(
+		{ set_df_property: (name, what, value) => (set[name + "." + what] = value) },
+		{ meta: { docfield_map: { "Bridge Market": { language: field } } } }
+	);
+	assert.deepEqual(set["language.options"], [
+		{ value: "en", label: "English" },
+		{ value: "fr", label: "French" },
+	]);
+	assert.equal(field.formatter("fr"), "French");
+});
+
+test("a reader who may not change a market is told who changes it; a System Manager is not", () => {
+	const said = [];
+	const form = (write) => ({
+		is_new: () => false,
+		perm: [{ read: 1, write: write }],
+		set_intro: (text, colour) => said.push([text, colour]),
+	});
+	page.say_who_changes_it(form(0));
+	page.say_who_changes_it(form(1));
+	assert.deepEqual(said, [["Only a System Manager changes a market. If something here should change, ask one.", "blue"]]);
+});
+
+test("after the company changes, the company's boxes forget what they offered before (M.3)", () => {
+	const warehouse = { $input: { cache: { Warehouse: { "": ["Old - SHC"] } } } };
+	page.forget_offers({ fields_dict: { order_warehouse: warehouse } });
+	assert.deepEqual(warehouse.$input.cache, {});
 });

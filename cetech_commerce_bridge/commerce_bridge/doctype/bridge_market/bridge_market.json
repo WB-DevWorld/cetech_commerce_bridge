@@ -64,7 +64,7 @@
    "options": "en\nfr",
    "default": "en",
    "reqd": 1,
-   "description": "en for English, fr for French: the language the market's stores show their customers. Kept for sending products; nothing uses it yet."
+   "description": "The language the market's stores show their customers. Kept for sending products; nothing uses it yet."
   },
   {
    "fieldname": "orders_section",
@@ -157,7 +157,7 @@
    "group": "Stores"
   }
  ],
- "modified": "2026-11-30 10:40:00.000000",
+ "modified": "2026-12-04 13:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Market",

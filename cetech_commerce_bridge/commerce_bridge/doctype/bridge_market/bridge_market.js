@@ -16,7 +16,12 @@
 			},
 			// Not onload: Frappe 16 fills a new record's defaults after onload (seen on screen, 30 Nov).
 			refresh(frm) {
+				api.mount_languages(frm, root.frappe);
 				api.start_currency_empty(frm);
+				api.say_who_changes_it(frm);
+			},
+			order_company(frm) {
+				api.forget_offers(frm);
 			},
 		});
 	}
@@ -79,5 +84,71 @@
 		}
 	}
 
-	return { filters, mount, startsEmpty, start_currency_empty };
+	// The language by its name. The record keeps Frappe's code (en, fr), which only identifies;
+	// the re-run of 4 Dec 2026 (M.23) read "en" and "fr" on screen.
+	const LANGUAGES = [
+		{ value: "en", label: "English" },
+		{ value: "fr", label: "French" },
+	];
+
+	function languageName(code) {
+		const found = LANGUAGES.find((language) => language.value === code);
+		return found ? translate(found.label) : code || "";
+	}
+
+	// The box offers the names, and shows the name where it may not be changed.
+	function mount_languages(frm, frappe) {
+		if (frm && typeof frm.set_df_property === "function") {
+			frm.set_df_property(
+				"language",
+				"options",
+				LANGUAGES.map((language) => ({ value: language.value, label: translate(language.label) }))
+			);
+		}
+		const fields = frappe && frappe.meta && frappe.meta.docfield_map && frappe.meta.docfield_map["Bridge Market"];
+		if (fields && fields.language && !fields.language.formatter) {
+			fields.language.formatter = function (value) {
+				return languageName(value);
+			};
+		}
+	}
+
+	// For a reader who may not change the market (a PIM Manager, a Sales Manager), the page says
+	// why its boxes cannot be changed and whom to ask (the re-run of 4 Dec 2026, M.10).
+	const READ_ONLY = "Only a System Manager changes a market. If something here should change, ask one.";
+
+	function say_who_changes_it(frm) {
+		if (!frm.is_new() && !(frm.perm && frm.perm[0] && frm.perm[0].write)) {
+			frm.set_intro(translate(READ_ONLY), "blue");
+		}
+	}
+
+	// After Company for Orders changes, the boxes of the company's records forget what they offered
+	// before: Frappe shows a box's last offers at once, before asking again (the re-run of 4 Dec
+	// 2026, M.3: the old company's warehouses, the first time the box opened).
+	function forget_offers(frm) {
+		Object.keys(OF_THE_COMPANY).forEach(function (fieldname) {
+			const field = frm.fields_dict && frm.fields_dict[fieldname];
+			if (field && field.$input) {
+				field.$input.cache = {};
+			}
+		});
+	}
+
+	function translate(text) {
+		return typeof globalThis.__ === "function" ? globalThis.__(text) : text;
+	}
+
+	return {
+		filters,
+		mount,
+		startsEmpty,
+		start_currency_empty,
+		LANGUAGES,
+		languageName,
+		mount_languages,
+		READ_ONLY,
+		say_who_changes_it,
+		forget_offers,
+	};
 });

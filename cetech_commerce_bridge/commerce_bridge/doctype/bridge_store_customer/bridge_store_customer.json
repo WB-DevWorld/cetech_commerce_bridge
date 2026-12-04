@@ -107,7 +107,7 @@
    "fieldname": "b2bking_group",
    "fieldtype": "Int",
    "label": "B2BKing Group at the Store",
-   "description": "The store's number for the customer's wholesale group, as it was on their last order made into a draft Sales Order.",
+   "description": "The customer's wholesale group at the store, by its name there with its number, as it was on their last order made into a draft Sales Order.",
    "read_only": 1,
    "depends_on": "eval:doc.b2bking_group"
   },
@@ -122,7 +122,7 @@
    "read_only": 1
   }
  ],
- "modified": "2026-11-30 21:30:00.000000",
+ "modified": "2026-12-04 13:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Customer",

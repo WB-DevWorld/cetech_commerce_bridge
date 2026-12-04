@@ -11,6 +11,9 @@
 	root.cetechBridgeStoreConnection = api;
 	if (root.frappe && root.frappe.ui && root.frappe.ui.form) {
 		root.frappe.ui.form.on("Bridge Store Connection", {
+			setup(frm) {
+				api.set_queries(frm);
+			},
 			onload(frm) {
 				api.quiet_key_fields(frm);
 			},
@@ -68,11 +71,48 @@
 		);
 	}
 
+	// The boxes offer only what the save accepts: selling price lists, and Customer Groups a
+	// customer can be in, not the headings of the tree (the re-run of 4 Dec 2026, W.8 and W.9: the
+	// box offered Sheets Buying, which the save then refused).
+	const QUERIES = {
+		store_price_list: { selling: 1, enabled: 1 },
+		sale_price_list: { selling: 1, enabled: 1 },
+		order_price_list: { selling: 1, enabled: 1 },
+	};
+	const GROUP_QUERIES = {
+		price_list: { selling: 1, enabled: 1 },
+		customer_group: { is_group: 0 },
+	};
+
+	function set_queries(frm) {
+		Object.keys(QUERIES).forEach(function (fieldname) {
+			frm.set_query(fieldname, function () {
+				return { filters: QUERIES[fieldname] };
+			});
+		});
+		Object.keys(GROUP_QUERIES).forEach(function (fieldname) {
+			frm.set_query(fieldname, "b2bking_groups", function () {
+				return { filters: GROUP_QUERIES[fieldname] };
+			});
+		});
+	}
+
+	// For a reader who may not change the connection (a PIM Manager), the Market box says who
+	// chooses it, in place of how to choose it (the re-run of 4 Dec 2026, M.10).
+	const MARKET_FOR_READERS = "The market this store sells in. Only a System Manager chooses or changes it: ask one if it should change.";
+
+	function say_who_chooses_the_market(frm) {
+		if (!(frm.perm && frm.perm[0] && frm.perm[0].write) && typeof frm.set_df_property === "function") {
+			frm.set_df_property("market", "description", translate(MARKET_FOR_READERS));
+		}
+	}
+
 	function mount(frm) {
 		const frappe = globalThis.frappe;
 		if (frm.is_new()) {
 			return;
 		}
+		say_who_chooses_the_market(frm);
 		const view = describe(frm.doc, canTest(frappe));
 		frm.set_intro(translate(view.text), view.colour);
 		if (view.buttons.includes("test")) {
@@ -395,5 +435,10 @@
 		listedWords: listedWords,
 		mount: mount,
 		quiet_key_fields: quiet_key_fields,
+		QUERIES: QUERIES,
+		GROUP_QUERIES: GROUP_QUERIES,
+		set_queries: set_queries,
+		MARKET_FOR_READERS: MARKET_FOR_READERS,
+		say_who_chooses_the_market: say_who_chooses_the_market,
 	};
 });

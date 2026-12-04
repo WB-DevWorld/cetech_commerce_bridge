@@ -205,9 +205,12 @@ def check_groups(connection):
 				).format(row.idx),
 				frappe.ValidationError,
 			)
+		# The group by its name at the store with its number, as everywhere else (the re-run of
+		# 4 Dec 2026, W.8 and W.9, read the number alone).
+		label = group_label(row, number)
 		if number in seen:
 			frappe.throw(
-				_("B2BKing group {0} is in the table twice. Remove one of the two rows.").format(number),
+				_("B2BKing group {0} is in the table twice. Remove one of the two rows.").format(label),
 				frappe.ValidationError,
 			)
 		seen.add(number)
@@ -215,7 +218,7 @@ def check_groups(connection):
 			frappe.throw(
 				_(
 					"{0} is a heading in the tree of Customer Groups, not a group a customer can be in. Choose one under it for B2BKing group {1}."
-				).format(row.customer_group, number),
+				).format(row.customer_group, label),
 				frappe.ValidationError,
 			)
 		if row.price_list:
@@ -239,7 +242,7 @@ def _check_group_price_list(connection, row):
 	if not cint(selling):
 		frappe.throw(
 			_("{0} is not a selling price list. Choose one used for selling for B2BKing group {1}.").format(
-				row.price_list, row.group_number
+				row.price_list, group_label(row, cint(row.group_number))
 			),
 			frappe.ValidationError,
 		)
@@ -597,7 +600,7 @@ def apply_store_group(order, record, customer):
 		_new_customers_group()
 	}:
 		note = _(
-			"The store puts this customer in B2BKing group {0} ({1}), but a person put the Customer in {2}. It was left in {2}: change it by hand if the store is right."
+			"The store puts this customer in B2BKing group {0}, which the Store Connection pairs with {1}, but a person put the Customer in {2}. It was left in {2}: change it by hand if the store is right."
 		).format(group_label(row, number), wanted, current)
 	else:
 		doc = frappe.get_doc("Customer", customer)
@@ -845,7 +848,7 @@ def _group_price_lines(number, item, pack, values, groups):
 					"source": GROUP_PRICE_LINE,
 					"agreement": agreement,
 					"title": _("{0} price: {1}").format(label, subject),
-					"store_value": at_store or "",
+					"store_value": _store_figure(at_store),
 					"erpnext_value": erp or "",
 					"detail": detail,
 				}
@@ -858,13 +861,24 @@ def _group_price_lines(number, item, pack, values, groups):
 					"source": GROUP_SALE_LINE,
 					"agreement": NOT_COMPARED,
 					"title": _("{0} sale price: {1}").format(label, subject),
-					"store_value": sale,
+					"store_value": _store_figure(sale),
 					"detail": _(
 						"Set at the store. The store app does not send group sale prices, and leaves them as they are."
 					),
 				}
 			)
 	return lines
+
+
+def _store_figure(text):
+	"""A price as the store keeps it ("300"), shown as ERPNext's beside it is ("300.00").
+
+	Text that is not a plain number is shown as it is.
+	"""
+	try:
+		return price_lines.money(float(str(text).strip()))
+	except (TypeError, ValueError):
+		return text or ""
 
 
 def _group_price_agreement(item, row, label, at_store, erp):
@@ -882,7 +896,9 @@ def _group_price_agreement(item, row, label, at_store, erp):
 		).format(row.price_list)
 	if _same_price(at_store, erp):
 		return AGREES, ""
-	return DIFFERS, _("The store shows {0}; {1} gives {2}.").format(at_store, row.price_list, erp)
+	return DIFFERS, _("The store shows {0}; {1} gives {2}.").format(
+		_store_figure(at_store), row.price_list, erp
+	)
 
 
 def _tier_lines(number, item, pack, values, row, groups, store_list):

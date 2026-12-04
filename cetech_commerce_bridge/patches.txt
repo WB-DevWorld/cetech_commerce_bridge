@@ -7,3 +7,4 @@ cetech_commerce_bridge.patches.v0_1.fill_profile_titles
 cetech_commerce_bridge.patches.v0_12.fill_store_names
 cetech_commerce_bridge.patches.v0_12.intake_records_in_plain_words
 cetech_commerce_bridge.patches.v0_13.take_backs_name_no_person
+cetech_commerce_bridge.patches.v0_13.fill_connection_store_names

@@ -107,6 +107,21 @@ class TestKeepingTheKey(ConnectionCase):
 		doc.run_method("onload")
 		self.assertIs(doc.get_onload().key_held, True)
 
+	def test_the_page_is_titled_by_the_stores_name(self):
+		# The re-run of 4 Dec 2026 read the store's code in the browser tab (M.23).
+		from cetech_commerce_bridge.patches.v0_13 import fill_connection_store_names
+
+		name = self.connect()
+		store_name = frappe.db.get_value("PIM External Instance", self.store.name, "instance_name")
+		self.assertTrue(store_name)
+		self.assertEqual(self.row(name, "store_name"), store_name)
+		self.assertEqual(frappe.get_meta(CONNECTION).title_field, "store_name")
+		# A connection made before it kept one is given it, and its last change stays as it was.
+		frappe.db.set_value(CONNECTION, name, "store_name", None, update_modified=False)
+		modified = self.row(name, "modified")
+		fill_connection_store_names.execute()
+		self.assertEqual((self.row(name, "store_name"), self.row(name, "modified")), (store_name, modified))
+
 	def test_a_store_without_https_is_refused(self):
 		frappe.db.set_value("PIM External Instance", self.store.name, "base_url", "http://shop.example.com")
 		with self.assertRaises(frappe.ValidationError):

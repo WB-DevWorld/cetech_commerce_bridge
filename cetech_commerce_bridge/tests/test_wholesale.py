@@ -231,8 +231,11 @@ class TestTheGroups(WholesaleCase):
 				continue
 			doc = frappe.get_doc(CONNECTION, self.connection)
 			doc.b2bking_groups[1].update(row)
-			with self.assertRaises(frappe.ValidationError, msg=str(row)):
+			with self.assertRaises(frappe.ValidationError, msg=str(row)) as caught:
 				doc.save(ignore_permissions=True)
+			if "customer_group" in row or "Buying" in row.get("price_list", ""):
+				# The group by name with its number (the re-run of 4 Dec 2026, W.8 and W.9).
+				self.assertIn("for B2BKing group Wholesaler (49242).", str(caught.exception))
 		doc = frappe.get_doc(CONNECTION, self.connection)
 		doc.send_group_prices = 1
 		with self.assertRaises(frappe.ValidationError):
@@ -623,8 +626,10 @@ class TestWhatTheStoreHolds(WholesaleCase):
 		differ = found[("B2BKing Group Price", differs, None)]
 		self.assertEqual(
 			(differ["agreement"], differ["store_value"], differ["erpnext_value"]),
-			("Differs", "11.5", "10.00"),
+			("Differs", "11.50", "10.00"),
 		)
+		# The store's figure is shown as ERPNext's beside it (the re-run of 4 Dec 2026, W.25: "300").
+		self.assertIn("The store shows 11.50;", differ["detail"])
 		self.assertEqual(found[("B2BKing Group Price", only_erp, None)]["agreement"], "Only in ERPNext")
 		self.assertEqual(found[("B2BKing Group Sale Price", differs, None)]["agreement"], "Not Compared")
 		self.assertEqual(found[("B2BKing Tiered Price", differs, 10.0)]["agreement"], "Agrees")
@@ -762,6 +767,10 @@ class TestCustomersGroups(orders_base.OrdersCase):
 		)
 		self.assertEqual(kept.b2bking_group, 49242)
 		self.assertIn("Wholesaler (49242)", kept.group_note)
+		# Its page shows the group by name with its number (the re-run of 4 Dec 2026 read 49242).
+		doc = frappe.get_doc(STORE_CUSTOMER, {"external_instance": self.store, "store_customer_id": "77"})
+		doc.run_method("onload")
+		self.assertEqual(doc.get_onload().b2bking_group_label, "Wholesaler (49242)")
 
 	def test_with_the_tick_off_the_group_is_left_alone(self):
 		frappe.db.set_value(CONNECTION, self.connection, "read_customer_groups", 0)
@@ -797,3 +806,6 @@ class TestCustomersGroups(orders_base.OrdersCase):
 			STORE_CUSTOMER, {"external_instance": self.store, "store_customer_id": "81"}, "group_note"
 		)
 		self.assertIn("a person put the Customer in _Bridge Chosen", note)
+		# Each group named once, with no brackets inside brackets (the re-run of 4 Dec 2026, W.21).
+		self.assertNotIn(") (", note)
+		self.assertIn("which the Store Connection pairs with", note)

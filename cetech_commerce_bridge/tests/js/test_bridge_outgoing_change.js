@@ -211,3 +211,37 @@ test("a change the store app took back itself is not said to be a PIM Manager's"
 	const rule = section.collapsible_depends_on.replace(/^eval:/, "");
 	assert.equal(Boolean(new Function("doc", `return (${rule});`)({ decision_note: "Taken back: ..." })), true);
 });
+
+test("Decided By shows the person's full name the server sends, not the login's email", () => {
+	const refreshed = [];
+	const frm = {
+		doc: { decided_by: "sheets.system@sheets.test", __onload: { full_names: { decided_by: "Sheets System" } } },
+		refresh_field: (name) => refreshed.push(name),
+	};
+	page.showFullNames(frm);
+	assert.equal(frm.doc.decided_by_full_name, "Sheets System");
+	assert.deepEqual(refreshed, ["decided_by"]);
+	const empty = { doc: { decided_by: "" }, refresh_field: () => assert.fail("nothing to refresh") };
+	page.showFullNames(empty);
+});
+
+test("Kind of Change shows words, not the sending code; an unknown code shows as it is", () => {
+	const sender = fs.readFileSync(path.resolve(__dirname, "..", "..", "woocommerce", "sender.py"), "utf8");
+	const codes = [...sender.matchAll(/^[A-Z_]+ = "([a-z]+\.[a-z_]+\.[a-z]+)"/gm)].map((found) => found[1]);
+	assert.ok(codes.length >= 8, codes.join(", "));
+	for (const code of codes) {
+		assert.ok(page.KIND[code], `no words for ${code}`);
+	}
+	assert.equal(page.kindWords("order.status.save"), "Order status");
+	assert.equal(page.kindWords("something.new.save"), "something.new.save");
+	const field = {};
+	page.mountKinds({ meta: { docfield_map: { "Bridge Outgoing Change": { operation: field } } } });
+	assert.equal(field.formatter("price.group.save"), "Group price");
+});
+
+test("the key of what a change is about sits under Technical, and Kind of Change's help names no code", () => {
+	const names = meta.fields.map((row) => row.fieldname);
+	assert.equal(names.indexOf("business_key"), names.indexOf("technical_section") + 1);
+	const operation = meta.fields.find((row) => row.fieldname === "operation");
+	assert.ok(!/code/.test(operation.description), operation.description);
+});

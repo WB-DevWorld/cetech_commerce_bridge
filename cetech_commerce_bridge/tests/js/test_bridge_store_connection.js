@@ -80,3 +80,30 @@ test("a connection with no key held does not speak of the key it holds", () => {
 	// Once tested, the result says it: No Key, Works and the rest are unchanged.
 	assert.equal(page.describe({ last_test_result: "Works", __onload: { key_held: false } }, true).text, page.TEXT.Works);
 });
+
+test("the price list boxes offer selling lists only, and the group table no headings of the tree (W.8, W.9)", () => {
+	const queries = {};
+	page.set_queries({
+		set_query(fieldname, table, get) {
+			const key = typeof table === "string" ? `${table}.${fieldname}` : fieldname;
+			queries[key] = (typeof table === "function" ? table : get)().filters;
+		},
+	});
+	for (const name of ["store_price_list", "sale_price_list", "order_price_list", "b2bking_groups.price_list"]) {
+		assert.deepEqual(queries[name], { selling: 1, enabled: 1 }, name);
+	}
+	assert.deepEqual(queries["b2bking_groups.customer_group"], { is_group: 0 });
+});
+
+test("a reader who may not change the connection is told who chooses the market (M.10)", () => {
+	const set = {};
+	const form = (write) => ({
+		perm: [{ read: 1, write: write }],
+		set_df_property: (name, what, value) => (set[`${write}.${name}.${what}`] = value),
+	});
+	page.say_who_chooses_the_market(form(0));
+	page.say_who_chooses_the_market(form(1));
+	assert.deepEqual(set, {
+		"0.market.description": "The market this store sells in. Only a System Manager chooses or changes it: ask one if it should change.",
+	});
+});

@@ -8,6 +8,7 @@
  "engine": "InnoDB",
  "field_order": [
   "external_instance",
+  "store_name",
   "store_address",
   "column_break_store",
   "key_access",
@@ -86,6 +87,15 @@
    "in_list_view": 1,
    "set_only_once": 1,
    "description": "The store this connection is for. Its address comes from the store's External Instance."
+  },
+  {
+   "fieldname": "store_name",
+   "fieldtype": "Data",
+   "label": "Store Name",
+   "fetch_from": "external_instance.instance_name",
+   "hidden": 1,
+   "read_only": 1,
+   "description": "The store's name, kept with the connection so that its page is titled by it."
   },
   {
    "fieldname": "store_address",
@@ -490,7 +500,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-30 21:30:00.000000",
+ "modified": "2026-12-04 13:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Connection",
@@ -522,6 +532,7 @@
  "sort_field": "creation",
  "sort_order": "DESC",
  "states": [],
- "title_field": "external_instance",
- "track_changes": 1
+ "title_field": "store_name",
+ "track_changes": 1,
+ "show_title_field_in_link": 1
 }

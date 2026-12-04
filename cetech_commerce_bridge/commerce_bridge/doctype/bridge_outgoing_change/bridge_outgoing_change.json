@@ -13,7 +13,6 @@
   "column_break_what",
   "external_instance",
   "operation",
-  "business_key",
   "sending_section",
   "attempts",
   "max_attempts",
@@ -39,6 +38,7 @@
   "revision",
   "replaces_older",
   "technical_section",
+  "business_key",
   "idempotency_key",
   "payload_hash",
   "correlation_id",
@@ -93,19 +93,11 @@
    "search_index": 1
   },
   {
-   "description": "What kind of change this is, as the sending code names it.",
+   "description": "What kind of change this is, such as a product, a price, a stock figure or an order's status.",
    "fieldname": "operation",
    "fieldtype": "Data",
    "in_standard_filter": 1,
    "label": "Kind of Change",
-   "read_only": 1,
-   "reqd": 1
-  },
-  {
-   "description": "The one thing at the store that this change is about. Changes to the same thing go out in order.",
-   "fieldname": "business_key",
-   "fieldtype": "Data",
-   "label": "What It Changes",
    "read_only": 1,
    "reqd": 1
   },
@@ -275,6 +267,14 @@
    "label": "Technical"
   },
   {
+   "description": "The store app's key for the one thing at the store that this change is about. Changes with the same key go out in order. The Change box at the top says the same in words.",
+   "fieldname": "business_key",
+   "fieldtype": "Data",
+   "label": "Key of What It Changes",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
    "description": "The same change asked for twice has the same guard and is listed once.",
    "fieldname": "idempotency_key",
    "fieldtype": "Data",
@@ -336,7 +336,7 @@
    "link_fieldname": "outgoing_change"
   }
  ],
- "modified": "2026-12-04 12:00:00.000000",
+ "modified": "2026-12-04 13:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Outgoing Change",
