@@ -61,7 +61,9 @@ test("its draft can be made from its page only when none exists and no payment w
 });
 
 test("Make its draft Delivery Note is offered only where the Delivery Engine's details are kept, to a Sales Manager", () => {
-	const made = { intake_state: "Made", sales_order: "SO-1", de_record: "Read, version 2" };
+	// The server says with the page that this login may make Delivery Notes (a draft Sales Order: 0).
+	const mayMake = { sales_order_docstatus: 0, may_make_delivery_note: true };
+	const made = { intake_state: "Made", sales_order: "SO-1", de_record: "Read, version 2", __onload: mayMake };
 	assert.ok(page.describe(made, true).buttons.includes("delivery_note"));
 	assert.match(page.describe(made, true).text, /Make its draft Delivery Note/);
 	assert.ok(!page.describe(made, false).buttons.includes("delivery_note"));
@@ -73,7 +75,7 @@ test("Make its draft Delivery Note is offered only where the Delivery Engine's d
 	]) {
 		assert.ok(!page.describe(doc, true).buttons.includes("delivery_note"), JSON.stringify(doc));
 	}
-	const dealt = { intake_state: "Dealt With by Hand", sales_order: "SO-2", de_record: "None for this order" };
+	const dealt = { intake_state: "Dealt With by Hand", sales_order: "SO-2", de_record: "None for this order", __onload: mayMake };
 	assert.ok(page.describe(dealt, true).buttons.includes("delivery_note"));
 	assert.doesNotMatch(page.describe(dealt, true).text, /Make its draft Delivery Note/);
 	// Once a draft is made, the line stops repeating itself; the button stays for a second delivery.
@@ -96,7 +98,10 @@ test("the Delivery Note button calls the store app's own method and says what wa
 // The re-run of 4 Dec 2026: what comes next once the Sales Order is submitted, for each reader.
 const SUBMITTED = { intake_state: "Made", sales_order: "SO-1", de_record: "Read, version 2" };
 function loaded(values) {
-	return { ...SUBMITTED, __onload: { sales_order_docstatus: 1, sales_order_status: "To Deliver and Bill", ...values } };
+	return {
+		...SUBMITTED,
+		__onload: { sales_order_docstatus: 1, sales_order_status: "To Deliver and Bill", may_make_delivery_note: true, ...values },
+	};
 }
 
 test("D.17: a Sales User with a draft Delivery Note is told to check and submit it, and where it is", () => {
@@ -145,6 +150,42 @@ test("on hold or closed: who may resume or re-open it is told how, anyone else w
 		assert.match(page.describe(theirs, SYSTEM_MANAGER).text, other);
 		assert.doesNotMatch(page.describe(theirs, READER).text, /\bpress\b/i);
 	}
+});
+
+test("a Sales Manager or System Manager who may not make Delivery Notes is not told to press for one, nor offered it", () => {
+	// The review of 0.13.1: such a login (a Sales Manager alone, a System Manager without the Sales
+	// User or Stock User role) was told to press Make its draft Delivery Note, and ERPNext refused it.
+	const ask = /Ask someone with the Sales User or Stock User role to make its Delivery Note: your login may not make Delivery Notes in ERPNext\.$/;
+	for (const seller of [SALES_MANAGER, SYSTEM_MANAGER]) {
+		const say = (doc) => page.describe(doc, seller);
+		const views = {
+			draft: say({ ...SUBMITTED, __onload: { sales_order_docstatus: 0, may_make_delivery_note: false } }),
+			submitted: say(loaded({ may_make_delivery_note: false })),
+			part: say({ ...loaded({ sales_order_delivered: 40, delivery_note_docstatus: 1, may_make_delivery_note: false }), delivery_note: "DN-1" }),
+			on_hold: say(loaded({ sales_order_status: "On Hold", may_change_sales_order_status: true, may_make_delivery_note: false })),
+			closed: say(loaded({ sales_order_status: "Closed", may_change_sales_order_status: false, may_make_delivery_note: false })),
+			dealt: say({ ...loaded({ may_make_delivery_note: false }), intake_state: "Dealt With by Hand" }),
+		};
+		for (const [name, view] of Object.entries(views)) {
+			assert.ok(!view.buttons.includes("delivery_note"), `${name}: ${JSON.stringify(seller)}`);
+			assert.doesNotMatch(view.text, /Make its draft Delivery Note/, name);
+			assert.doesNotMatch(view.text, /\bpress\b/i, name);
+		}
+		assert.match(views.draft.text, /Once its Sales Order is submitted, ask someone with the Sales User or Stock User role to make its Delivery Note: your login may not make Delivery Notes in ERPNext\.$/);
+		assert.match(views.submitted.text, ask);
+		assert.equal(views.submitted.text, "Its Sales Order is submitted, with the store's total. " + page.NEXT.ask);
+		assert.match(views.part.text, /Part of it is delivered\. Ask someone with the Sales User or Stock User role to make a Delivery Note for the rest: your login may not make Delivery Notes in ERPNext\.$/);
+		assert.match(views.on_hold.text, /open the Sales Order and choose Status, Resume\. Then ask someone with the Sales User or Stock User role to make its Delivery Note/);
+		assert.match(views.closed.text, /someone with the Sales User or Sales Manager role re-opens it .*\. Then ask someone with the Sales User or Stock User role to make its Delivery Note/);
+	}
+	// One who may is offered the button and told to press it, as before.
+	const may = page.describe(loaded({}), SALES_MANAGER);
+	assert.ok(may.buttons.includes("delivery_note"));
+	assert.match(may.text, /Press Make its draft Delivery Note/);
+	// A Sales User or PIM Manager reads who does it, whatever their right: the button is a Sales Manager's.
+	const reader = page.describe(loaded({ may_make_delivery_note: true }), READER);
+	assert.deepEqual(reader.buttons, []);
+	assert.match(reader.text, /A Sales Manager makes its draft Delivery Note/);
 });
 
 test("an order the Delivery Engine did not handle says how its Delivery Note is made", () => {
@@ -230,7 +271,7 @@ test("a submitted Sales Order is not called a draft", () => {
 	assert.doesNotMatch(meta.fields.find((field) => field.fieldname === "delivery_note").label, /Draft/);
 	const draft = { intake_state: "Made", sales_order: "SO-1", __onload: { sales_order_docstatus: 0 } };
 	assert.match(page.describe(draft, true).text, /A draft Sales Order exists/);
-	const submitted = { ...draft, de_record: "Read", __onload: { sales_order_docstatus: 1 } };
+	const submitted = { ...draft, de_record: "Read", __onload: { sales_order_docstatus: 1, may_make_delivery_note: true } };
 	const view = page.describe(submitted, true);
 	assert.doesNotMatch(view.text, /draft Sales Order/);
 	assert.match(view.text, /Its Sales Order is submitted/);

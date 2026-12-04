@@ -32,6 +32,11 @@ class BridgeStoreOrder(Document):
 				frappe.db.get_value("Delivery Note", self.delivery_note, "docstatus"),
 			)
 		self.set_onload("may_submit_delivery_note", bool(frappe.has_permission("Delivery Note", "submit")))
+		from cetech_commerce_bridge.woocommerce.delivery import may_make_delivery_note
+
+		# Make its draft Delivery Note is offered, and pressing it named, only to a login that may make
+		# one (the review of 0.13.1: a Sales Manager alone was told to press it, then refused).
+		self.set_onload("may_make_delivery_note", may_make_delivery_note())
 		from cetech_commerce_bridge.wording import full_names
 
 		self.set_onload("full_names", full_names(self, ("dealt_with_by", "payment_checked_by")))

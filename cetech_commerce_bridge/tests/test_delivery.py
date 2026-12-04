@@ -568,6 +568,63 @@ class TestTheDraftDeliveryNote(DeliveryCase):
 			sales_order.reload()
 			sales_order.update_status("Draft")
 
+	def test_a_login_that_may_not_make_delivery_notes_is_not_told_to_press_for_one(self):
+		"""The review of 0.13.1: a Sales Manager alone, or a System Manager without the Sales User or
+		Stock User role, was told to press Make its draft Delivery Note again, and ERPNext then refused
+		it. Each login is told only what it can do; the page is told whether it may make one."""
+		sales_order = self.submitted(1312)
+		alone = make_user("delivery.alone@example.com", "Sales Manager")
+		system = make_user("delivery.system.only@example.com", "System Manager")
+		both = make_user("delivery.both@example.com", "Sales Manager")
+		both.add_roles("Sales User")
+		stock = make_user("delivery.stock@example.com", "System Manager")
+		stock.add_roles("Stock User")
+		ask = "Then ask someone with the Sales User or Stock User role to make its Delivery Note: your login may not make Delivery Notes in ERPNext."
+		# login: (may make Delivery Notes, may resume or re-open the Sales Order)
+		logins = {
+			alone.name: (False, True),
+			system.name: (False, False),
+			both.name: (True, True),
+			stock.name: (True, False),
+		}
+		for user, (may_make, _own) in logins.items():
+			frappe.set_user(user)
+			try:
+				self.assertEqual(delivery.may_make_delivery_note(), may_make, user)
+				self.assertEqual(self.loaded(1312).may_make_delivery_note, may_make, user)
+			finally:
+				frappe.set_user("Administrator")
+		self.assertTrue(self.loaded(1312).may_make_delivery_note)
+		for status, choice in (("On Hold", "Resume"), ("Closed", "Re-open")):
+			sales_order.reload()
+			sales_order.update_status(status)
+			for user, (may_make, own) in logins.items():
+				frappe.set_user(user)
+				try:
+					with self.assertRaises(frappe.ValidationError) as caught:
+						delivery.make_delivery_note(f"{self.store}-o-1312")
+				finally:
+					frappe.set_user("Administrator")
+				said = str(caught.exception)
+				self.assertIn(f"The Sales Order {sales_order.name} is", said)
+				if may_make:
+					self.assertIn("press this button again", said, user)
+					self.assertNotIn("Stock User", said, user)
+				else:
+					self.assertNotIn("press", said, user)
+					self.assertTrue(said.endswith(ask), said)
+				if own:
+					self.assertIn(f"open it and choose Status, {choice}", said)
+					self.assertNotIn("Your login may not re", said)
+				else:
+					self.assertIn(
+						f"ask someone with the Sales User or Sales Manager role to open it and choose Status, {choice}.",
+						said,
+					)
+			sales_order.reload()
+			sales_order.update_status("Draft")
+		self.assertFalse(frappe.db.exists("Delivery Note Item", {"against_sales_order": sales_order.name}))
+
 	def test_only_a_sales_manager_or_system_manager_and_erpnexts_own_permissions(self):
 		self.submitted(1305)
 		clerk = make_user("delivery.clerk@example.com", "Sales User")

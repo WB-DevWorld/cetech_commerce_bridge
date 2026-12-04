@@ -279,25 +279,53 @@ def may_change_status(sales_order):
 	return bool(frappe.has_permission("Sales Order", "submit", doc=sales_order))
 
 
+def may_make_delivery_note():
+	"""Whether this login may make Delivery Notes: ERPNext's own right, which its mapping then checks.
+
+	Of the pilot's roles, Sales User and Stock User have it; a Sales Manager alone, a System Manager
+	alone and a PIM Manager do not (ERPNext 16, Delivery Note's permissions).
+	"""
+	return bool(frappe.has_permission("Delivery Note", "create"))
+
+
 def on_hold_or_closed(sales_order, status):
 	"""Why no Delivery Note is made from a Sales Order on hold or closed, and what to do: said for the
-	person who reads it. Someone who may not resume or re-open it is told who can."""
+	person who reads it. Someone who may not resume or re-open it is told who can; someone who may
+	not make Delivery Notes is not told to press the button again, but whom to ask (the review of
+	0.13.1: a Sales Manager alone was told to press it, and was then refused)."""
 	mine = may_change_status(sales_order)
+	may_make = may_make_delivery_note()
 	if status == "On Hold":
-		if mine:
-			return _(
-				"The Sales Order {0} is on hold, so no Delivery Note is made from it. When it may go ahead, open it and choose Status, Resume, then press this button again."
-			).format(sales_order)
-		return _(
-			"The Sales Order {0} is on hold, so no Delivery Note is made from it. Your login may not resume it: when it may go ahead, ask someone with the Sales User or Sales Manager role to open it and choose Status, Resume. Then press this button again."
-		).format(sales_order)
-	if mine:
-		return _(
-			"The Sales Order {0} is closed, so no Delivery Note is made from it. If something is still to be delivered, open it and choose Status, Re-open, then press this button again."
-		).format(sales_order)
-	return _(
-		"The Sales Order {0} is closed, so no Delivery Note is made from it. Your login may not re-open it: if something is still to be delivered, ask someone with the Sales User or Sales Manager role to open it and choose Status, Re-open. Then press this button again."
-	).format(sales_order)
+		head = _("The Sales Order {0} is on hold, so no Delivery Note is made from it.").format(sales_order)
+		if mine and may_make:
+			how = _("When it may go ahead, open it and choose Status, Resume, then press this button again.")
+		elif mine:
+			how = _("When it may go ahead, open it and choose Status, Resume.")
+		else:
+			how = _(
+				"Your login may not resume it: when it may go ahead, ask someone with the Sales User or Sales Manager role to open it and choose Status, Resume."
+			)
+	else:
+		head = _("The Sales Order {0} is closed, so no Delivery Note is made from it.").format(sales_order)
+		if mine and may_make:
+			how = _(
+				"If something is still to be delivered, open it and choose Status, Re-open, then press this button again."
+			)
+		elif mine:
+			how = _("If something is still to be delivered, open it and choose Status, Re-open.")
+		else:
+			how = _(
+				"Your login may not re-open it: if something is still to be delivered, ask someone with the Sales User or Sales Manager role to open it and choose Status, Re-open."
+			)
+	if not may_make:
+		then = _(
+			"Then ask someone with the Sales User or Stock User role to make its Delivery Note: your login may not make Delivery Notes in ERPNext."
+		)
+	elif not mine:
+		then = _("Then press this button again.")
+	else:
+		then = ""
+	return " ".join(part for part in (head, how, then) if part)
 
 
 def forget_delivery_note(doc, method=None):

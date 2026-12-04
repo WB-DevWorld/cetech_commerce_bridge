@@ -6,6 +6,8 @@
 // waits for a person has been dealt with; Make its draft Delivery Note, once the store's connection
 // keeps the Delivery Engine's details. `describe` decides them and touches no screen. The line names
 // only the buttons its reader has: anyone else is told who does it (the staff guide's walk, 30 Nov).
+// Make its draft Delivery Note goes only to a login that may make Delivery Notes in ERPNext, which
+// the server says with the page (the review of 0.13.1: a Sales Manager alone was told to press it).
 (function (root, factory) {
 	const api = factory();
 	if (typeof module === "object" && module.exports) {
@@ -50,6 +52,9 @@
 
 	const DELIVERY_NOTE_TEXT =
 		"Once its Sales Order is submitted, press Make its draft Delivery Note: it makes the Delivery Note with the delivery details in its Instructions. A person checks it and submits it.";
+	// The same for a Sales Manager or System Manager whose login may not make Delivery Notes.
+	const DELIVERY_NOTE_ASK_TEXT =
+		"Once its Sales Order is submitted, ask someone with the Sales User or Stock User role to make its Delivery Note: your login may not make Delivery Notes in ERPNext.";
 
 	// A Made order whose Sales Order a person has submitted, or cancelled, since it was made.
 	const SUBMITTED_TEXT = "Its Sales Order is submitted, with the store's total.";
@@ -79,6 +84,12 @@
 		closed_other:
 			"It is closed: if something is still to be delivered, someone with the Sales User or Sales Manager role re-opens it (on the Sales Order, Status, Re-open).",
 		then_press: "Then press Make its draft Delivery Note.",
+		// For a Sales Manager or System Manager whose login may not make Delivery Notes.
+		ask: "Ask someone with the Sales User or Stock User role to make its Delivery Note: your login may not make Delivery Notes in ERPNext.",
+		rest_ask:
+			"Ask someone with the Sales User or Stock User role to make a Delivery Note for the rest: your login may not make Delivery Notes in ERPNext.",
+		then_ask:
+			"Then ask someone with the Sales User or Stock User role to make its Delivery Note: your login may not make Delivery Notes in ERPNext.",
 	};
 
 	// An order that waits for a person while its draft Sales Order is kept (the re-run of 4 Dec 2026, M.20).
@@ -125,6 +136,8 @@
 		const seller = maySell ? (reader.connection ? "connection" : "order") : "reader";
 		// 0 draft, 1 submitted, 2 cancelled: sent with the page (`onload` on the server).
 		const loaded = doc.__onload || {};
+		// Whether this login may make Delivery Notes in ERPNext: sent with the page too.
+		const mayNote = maySell && Boolean(loaded.may_make_delivery_note);
 		const salesOrderState = doc.sales_order && doc.__onload ? loaded.sales_order_docstatus : 0;
 		const delivered = Number(loaded.sales_order_delivered) || 0;
 		const allDelivered = salesOrderState === 1 && delivered >= 100;
@@ -169,11 +182,11 @@
 		if (doc.intake_state === "Made" && doc.sales_order && salesOrderState === 1) {
 			text = text + " " + afterSubmit(doc, loaded, maySell);
 		} else if (doc.intake_state === "Made" && doc.sales_order && salesOrderState === 0 && doc.de_record && !doc.delivery_note) {
-			text = text + " " + (maySell ? DELIVERY_NOTE_TEXT : READER_TEXT.delivery_note);
+			text = text + " " + (mayNote ? DELIVERY_NOTE_TEXT : maySell ? DELIVERY_NOTE_ASK_TEXT : READER_TEXT.delivery_note);
 		}
 		// Only where the connection keeps the Delivery Engine's details: the order then has a record line.
-		// Not once all of it is delivered: there is nothing left to make.
-		if (maySell && doc.sales_order && doc.de_record && DELIVERABLE.includes(doc.intake_state) && !allDelivered) {
+		// Not once all of it is delivered: there is nothing left to make. Not to a login ERPNext would refuse.
+		if (mayNote && doc.sales_order && doc.de_record && DELIVERABLE.includes(doc.intake_state) && !allDelivered) {
 			buttons.push("delivery_note");
 		}
 		return {
@@ -190,7 +203,8 @@
 		const status = loaded.sales_order_status;
 		const mayChange = Boolean(loaded.may_change_sales_order_status);
 		const maySubmitNote = Boolean(loaded.may_submit_delivery_note);
-		const pressAfter = maySell && doc.de_record ? " " + NEXT.then_press : "";
+		const mayNote = maySell && Boolean(loaded.may_make_delivery_note);
+		const pressAfter = maySell && doc.de_record ? " " + (mayNote ? NEXT.then_press : NEXT.then_ask) : "";
 		if (delivered >= 100) {
 			return NEXT.delivered;
 		}
@@ -208,9 +222,9 @@
 			return maySubmitNote ? NEXT.draft_note : NEXT.draft_note_other;
 		}
 		if (part) {
-			return part + (maySell ? NEXT.rest : NEXT.rest_other);
+			return part + (mayNote ? NEXT.rest : maySell ? NEXT.rest_ask : NEXT.rest_other);
 		}
-		return maySell ? SUBMITTED_DELIVERY_NOTE_TEXT : READER_TEXT.submitted_delivery_note;
+		return mayNote ? SUBMITTED_DELIVERY_NOTE_TEXT : maySell ? NEXT.ask : READER_TEXT.submitted_delivery_note;
 	}
 
 	function maySell() {
@@ -332,6 +346,7 @@
 		READER_TEXT: READER_TEXT,
 		NEXT: NEXT,
 		DRAFT_KEPT_TEXT: DRAFT_KEPT_TEXT,
+		DELIVERY_NOTE_ASK_TEXT: DELIVERY_NOTE_ASK_TEXT,
 		SALES_ORDER_HELP: SALES_ORDER_HELP,
 		COLOUR: COLOUR,
 		describe: describe,
