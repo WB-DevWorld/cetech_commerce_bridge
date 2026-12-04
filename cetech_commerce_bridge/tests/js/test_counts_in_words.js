@@ -72,6 +72,18 @@ test("undoing a batch of one store product asks about one", () => {
 	assert.equal(batch.undoQuestion(5), "Put these 5 store products back as they were before this batch?");
 });
 
+test("undoing a batch of Take in as imported says that changes made by hand are lost", () => {
+	assert.equal(
+		batch.undoQuestion(1, "Take In As Imported"),
+		"Remove the draft product this batch took in, and put its store product back as waiting? Changes made by hand to it since are lost."
+	);
+	assert.equal(
+		batch.undoQuestion(50, "Take In As Imported"),
+		"Remove the 50 draft products this batch took in, and put their store products back as waiting? Changes made by hand to these draft products since are lost."
+	);
+	assert.equal(batch.undoQuestion(2, "Confirm Matches"), "Put these 2 store products back as they were before this batch?");
+});
+
 test("the connection's answers count in words", () => {
 	assert.equal(connection.mapWords({ new: 1, suggested: 0 }), "Map updated: 1 new line, 0 suggested.");
 	assert.equal(connection.mapWords({ new: 3, suggested: 1 }), "Map updated: 3 new lines, 1 suggested.");
