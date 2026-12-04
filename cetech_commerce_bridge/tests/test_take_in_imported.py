@@ -8,7 +8,10 @@ stand-in client. Needs cetech_pim with the imported mark (`cetech_pim.services.i
 """
 
 import base64
+import hashlib
+import io
 import json
+import os
 from unittest.mock import patch
 
 import frappe
@@ -21,6 +24,7 @@ from cetech_commerce_bridge.woocommerce.catalogue_import import PRODUCT
 from cetech_commerce_bridge.woocommerce.client import Picture, StoreRefused, StoreUnreachable
 from cetech_commerce_bridge.woocommerce.intake import BATCH, LINE, MAPPING, MODEL, build_map, undo_batch
 from cetech_commerce_bridge.woocommerce.take_in_imported import (
+	EVIDENCE,
 	EXCEPTION,
 	RUN,
 	TAKEN_IN_AS_IMPORTED,
@@ -37,6 +41,16 @@ PIXEL = base64.b64decode(
 )
 
 
+def picture_of(address):
+	"""A picture of one pixel, of a colour of its own for each address, so that no two share a file."""
+	from PIL import Image
+
+	colour = tuple(hashlib.sha1(address.encode()).digest()[:3])
+	out = io.BytesIO()
+	Image.new("RGB", (1, 1), colour).save(out, format="PNG")
+	return out.getvalue()
+
+
 class StandInPictures:
 	"""Hands out a picture for every address on the store's own host, and refuses the rest."""
 
@@ -44,14 +58,19 @@ class StandInPictures:
 		self.refuse = set(refuse)
 		self.unreachable = False
 		self.asked = []
+		self.given = {}  # address: (content, kind), for a picture other than the usual one
+		self.on_read = None
 
 	def read_picture(self, address):
 		self.asked.append(address)
+		if self.on_read:
+			self.on_read(address)
 		if self.unreachable:
 			raise StoreUnreachable("SSLError")
 		if address in self.refuse or not address.startswith("https://shop.example.com/"):
 			raise StoreRefused(0, "The picture is not at the store's own address.")
-		return Picture(content=PIXEL, kind="image/png", file_name=address.rsplit("/", 1)[-1])
+		content, kind = self.given.get(address) or (picture_of(address), "image/png")
+		return Picture(content=content, kind=kind, file_name=address.rsplit("/", 1)[-1])
 
 
 class ImportedCase(TakeInCase):
@@ -96,19 +115,19 @@ class ImportedCase(TakeInCase):
 		)
 
 	def counts(self):
-		return {
-			doctype: frappe.db.count(doctype)
-			for doctype in (
-				MODEL,
-				"PIM SKU",
-				"Item",
-				MAPPING,
-				"PIM Localized Content",
-				"PIM Product Media",
-				EXCEPTION,
-				"File",
-			)
-		}
+		doctypes = [
+			MODEL,
+			"PIM SKU",
+			"Item",
+			MAPPING,
+			"PIM Localized Content",
+			"PIM Product Media",
+			EXCEPTION,
+			"File",
+		]
+		if frappe.db.table_exists(EVIDENCE):
+			doctypes.append(EVIDENCE)
+		return {doctype: frappe.db.count(doctype) for doctype in doctypes}
 
 	def rake(self, number=1, sku=None, **extra):
 		"""A simple product in a mapped category, with a mapped brand and a picture."""
@@ -579,6 +598,157 @@ class TestUndoingABatch(ImportedCase):
 		self.assertIn("sent for review", str(caught.exception))
 		self.assertTrue(self.model_of(1))
 		self.assertEqual(frappe.db.get_value(BATCH, batch, "status"), "Done")
+
+
+class TestUndoChecksFirst(ImportedCase):
+	"""Found by the review of 4 Dec 2026: on PIM 0.20 the undo met the store's text kept as evidence,
+	and a refusal part-way had already taken picture files off the disk."""
+
+	def taken_in(self, *numbers):
+		self.run_with(StandInStore([self.rake(number) for number in numbers]))
+		self.map_garden(brand=False)
+		run, _status = self.take_in()
+		return frappe.db.get_value(BATCH, {"take_in_run": run.name})
+
+	def picture_paths(self, model):
+		return [
+			frappe.get_doc("File", name).get_full_path()
+			for name in frappe.get_all(
+				"File", filters={"attached_to_doctype": MODEL, "attached_to_name": model}, pluck="name"
+			)
+		]
+
+	def refused(self, batch):
+		with self.assertRaises(frappe.ValidationError) as caught:
+			undo_imported_batch(batch)
+		self.assertEqual(frappe.db.get_value(BATCH, batch, "status"), "Done")
+		return str(caught.exception)
+
+	def test_the_stores_text_kept_as_evidence_goes_with_the_product(self):
+		if not frappe.db.table_exists(EVIDENCE):
+			self.skipTest("this cetech_pim keeps no evidence for write-ups")
+		if not frappe.db.get_single_value("PIM Settings", "primary_locale"):
+			self.skipTest("no main language: the take-in writes no text")
+		batch = self.taken_in(1)
+		model = self.model_of(1)
+		evidence = frappe.get_all(EVIDENCE, filters={"product_model": model}, fields=["name", "kind"])
+		self.assertEqual([row.kind for row in evidence], ["Shop text"])
+		line = frappe.get_doc(BATCH, batch).items[0]
+		self.assertIn(f"{EVIDENCE}: {evidence[0].name}", line.created)
+		self.assertEqual(undo_imported_batch(batch), "Undone")
+		self.assertFalse(frappe.db.exists(MODEL, model))
+		self.assertFalse(frappe.db.exists(EVIDENCE, evidence[0].name))
+
+	def test_an_item_the_pim_made_that_now_has_a_price_is_kept_and_the_undo_goes_through(self):
+		batch = self.taken_in(2)
+		model = self.model_of(2)
+		code = frappe.db.get_value("PIM SKU", {"product_model": model}, "erp_item")
+		if not frappe.db.exists("Price List", "Takein Selling"):
+			frappe.get_doc(
+				{
+					"doctype": "Price List",
+					"price_list_name": "Takein Selling",
+					"selling": 1,
+					"currency": "GHS",
+				}
+			).insert()
+		frappe.get_doc(
+			{
+				"doctype": "Item Price",
+				"item_code": code,
+				"price_list": "Takein Selling",
+				"price_list_rate": 12,
+			}
+		).insert()
+		self.assertEqual(undo_imported_batch(batch), "Undone")
+		self.assertFalse(frappe.db.exists(MODEL, model))
+		self.assertFalse(frappe.db.exists("PIM SKU", {"erp_item": code}))
+		self.assertTrue(frappe.db.exists("Item", code))
+		note = frappe.db.get_value(BATCH, batch, "undo_note")
+		self.assertIn("1 product removed", note)
+		self.assertIn(f"Kept: ERPNext Item {code} is in use in ERPNext (it has a price)", note)
+
+	def test_a_picture_a_person_added_refuses_the_undo_before_anything_is_removed(self):
+		from cetech_pim.services.media import OTHER_PICTURE_ROLE, add_product_picture
+
+		batch = self.taken_in(1, 2)
+		first, second = self.model_of(1), self.model_of(2)
+		paths = self.picture_paths(first)
+		self.assertTrue(paths and all(os.path.exists(path) for path in paths))
+		added = frappe.get_doc(
+			{
+				"doctype": "File",
+				"file_name": "by-hand.png",
+				"attached_to_doctype": MODEL,
+				"attached_to_name": second,
+				"content": picture_of("by hand"),
+				"is_private": 1,
+				"decode": False,
+			}
+		).insert()
+		add_product_picture(second, added.name, OTHER_PICTURE_ROLE)
+		before = self.counts()
+		said = self.refused(batch)
+		# The first product's picture is still on disk: nothing was taken away before the refusal.
+		self.assertTrue(all(os.path.exists(path) for path in paths))
+		self.assertEqual(self.counts(), before)
+		self.assertIn("Garden Rake 2: a picture or document was added to it", said)
+		self.assertIn("Nothing was removed", said)
+		self.assertNotIn("Garden Rake 1", said)
+
+	def test_evidence_a_person_added_refuses_the_undo(self):
+		if not frappe.db.table_exists(EVIDENCE):
+			self.skipTest("this cetech_pim keeps no evidence for write-ups")
+		from cetech_pim.services.evidence import add_evidence
+
+		batch = self.taken_in(1)
+		add_evidence(self.model_of(1), "note", text="The box says 60 cm.")
+		said = self.refused(batch)
+		self.assertIn("Garden Rake 1: evidence for write-ups was added to it", said)
+		self.assertTrue(self.model_of(1))
+
+	def test_evidence_a_write_up_proposal_names_refuses_the_undo(self):
+		if not frappe.db.table_exists(EVIDENCE):
+			self.skipTest("this cetech_pim keeps no evidence for write-ups")
+		if not frappe.db.get_single_value("PIM Settings", "primary_locale"):
+			self.skipTest("no main language: the take-in writes no text")
+		from cetech_pim.pim.doctype.pim_ai_run.pim_ai_run import WRITER_FLAG
+
+		batch = self.taken_in(1)
+		model = self.model_of(1)
+		evidence = frappe.db.get_value(EVIDENCE, {"product_model": model})
+		proposal = frappe.get_doc(
+			{
+				"doctype": "PIM AI Proposal",
+				"product_model": model,
+				"values": [
+					{"target": "short_description", "proposed_value": "A rake.", "evidence": evidence}
+				],
+			}
+		)
+		proposal.flags[WRITER_FLAG] = True
+		proposal.insert(ignore_permissions=True)
+		said = self.refused(batch)
+		self.assertIn("a write-up proposal names its evidence", said)
+		self.assertIn("a write-up proposal was made for it", said)
+
+	def test_the_pictures_leave_the_disk_only_once_the_undo_is_committed(self):
+		batch = self.taken_in(1)
+		model = self.model_of(1)
+		paths = self.picture_paths(model)
+		self.assertTrue(paths)
+		self.assertEqual(undo_imported_batch(batch), "Undone")
+		self.assertFalse(frappe.db.count("File", {"attached_to_doctype": MODEL, "attached_to_name": model}))
+		# Not committed yet: the files are still there, so a rollback loses none.
+		self.assertTrue(all(os.path.exists(path) for path in paths))
+		after = [
+			call
+			for call in list(frappe.db.after_commit._functions)
+			if getattr(call, "func", None) is take_in_imported.remove_file_contents
+		]
+		self.assertEqual(len(after), 1)
+		after[0]()  # what the commit runs
+		self.assertFalse(any(os.path.exists(path) for path in paths))
 
 
 class TestTheList(ImportedCase):

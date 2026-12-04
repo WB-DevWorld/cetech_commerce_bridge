@@ -35,6 +35,7 @@ overwritten. Nothing is read from the store but pictures, and nothing is written
 import hashlib
 import json
 import re
+from functools import partial
 from urllib.parse import unquote
 
 import frappe
@@ -72,6 +73,9 @@ ACTION = "Take In As Imported"
 TAKEN_IN_AS_IMPORTED = "Taken In as Imported"
 SKU = "PIM SKU"
 CONTENT = "PIM Localized Content"
+# The PIM's evidence for write-ups (cetech_pim 0.20); the take-in keeps the store's text there.
+EVIDENCE = "PIM Product Evidence"
+SHOP_TEXT = "Shop text"
 BATCH_SIZE = 50
 MOST_PICTURES = 12
 NAME_LENGTH = 140
@@ -889,7 +893,13 @@ def _text(model, record, plan, made, notes):
 		if part
 	)
 	try:
-		add_store_text_as_evidence(model, store_text, source=record.get("permalink"))
+		if add_store_text_as_evidence(model, store_text, source=record.get("permalink")):
+			# The batch names it, so that its undo removes it before the product (PIM 0.20).
+			evidence = frappe.db.get_value(
+				EVIDENCE, {"product_model": model}, "name", order_by="creation desc"
+			)
+			if evidence:
+				made.append(f"{EVIDENCE}: {evidence}")
 	except Exception as exc:
 		notes.append(
 			(
@@ -1594,7 +1604,12 @@ def undo_in_the_background(batch):
 
 
 def _check_undo(batch):
-	"""Everything that refuses an undo before anything is removed. Returns the batch and its products."""
+	"""Everything that refuses an undo, checked before anything is removed. Returns the batch and its plan.
+
+	The undo removes only what the batch made. A product sent for review since, or one a person
+	has added to (a picture, an item, evidence for write-ups, a write-up proposal, a file, a store
+	product matched to it), refuses the whole batch here, with the product and what was added.
+	"""
 	from cetech_pim.services.imported import IMPORTED
 
 	_check_manager()
@@ -1615,23 +1630,191 @@ def _check_undo(batch):
 			).format(", ".join(refined[:10])),
 			frappe.ValidationError,
 		)
-	return doc, models
+	plan = _undo_plan(doc)
+	worked_on = _worked_on(doc, plan)
+	if worked_on:
+		said = [
+			f"{frappe.db.get_value(MODEL, model, 'product_name') or model}: {', '.join(words)}"
+			for model, words in worked_on.items()
+		]
+		if len(said) > 10:
+			said = [*said[:10], _("and {0} more").format(len(said) - 10)]
+		frappe.throw(
+			_(
+				"This batch cannot be undone: some of its products have been worked on since they were taken in, and undoing would lose that work. {0}. Nothing was removed. Change these products by hand instead, or take off what was added to them and undo the batch again."
+			).format("; ".join(said)),
+			frappe.ValidationError,
+		)
+	return doc, plan
+
+
+def _undo_plan(doc):
+	"""What undoing the batch removes: for each of its lines, the records it made, newest first.
+
+	From the line's written list, with the store's text the take-in kept as evidence. A line
+	written before the list named that evidence (before 0.13.0's fixes) is given the product's
+	shop text added by the person who ran the take-in.
+	"""
+	plan = frappe._dict(lines={}, removed=set(), store_products=set(), exceptions=set(), models=[])
+	evidence_here = frappe.db.table_exists(EVIDENCE)
+	for item in doc.items:
+		records = []
+		for line in (item.created or "").split("\n"):
+			if ": " not in line:
+				continue
+			doctype, name = (part.strip() for part in line.split(": ", 1))
+			if frappe.db.exists(doctype, name):
+				records.append((doctype, name))
+		model = item.pim_record
+		extra = []
+		if model and evidence_here and not any(doctype == EVIDENCE for doctype, _name in records):
+			extra = [
+				(EVIDENCE, name)
+				for name in frappe.get_all(
+					EVIDENCE,
+					filters={"product_model": model, "kind": SHOP_TEXT, "owner": doc.approved_by},
+					pluck="name",
+				)
+			]
+		newest_first = list(reversed(records))
+		plan.lines[item.name] = [
+			*(record for record in newest_first if record[0] != MODEL),
+			*extra,
+			*(record for record in newest_first if record[0] == MODEL),
+		]
+		plan.removed.update(plan.lines[item.name])
+		if model:
+			plan.models.append(model)
+		plan.store_products.add(item.store_product)
+		plan.store_products.update(
+			frappe.get_all(PRODUCT, filters={"parent_product": item.store_product}, pluck="name")
+		)
+	skus = [name for doctype, name in plan.removed if doctype == SKU]
+	for filters in ({"pim_product": ("in", plan.models or [""])}, {"pim_item": ("in", skus or [""])}):
+		plan.exceptions.update(frappe.get_all(EXCEPTION, filters=filters, pluck="name"))
+	return plan
+
+
+def _worked_on(doc, plan):
+	"""What has been added to the batch's products since, by product: {product: [in words]}.
+
+	Read with Frappe's own link checks (`frappe.model.delete_doc`), the ones a delete makes, so
+	that what would stop the undo part-way stops it here, before anything is removed.
+	"""
+	from frappe.model.delete_doc import get_dynamic_linked_docs, get_linked_docs
+
+	found = {}
+
+	def add(model, words):
+		if words not in found.setdefault(model, []):
+			found[model].append(words)
+
+	for item in doc.items:
+		model = item.pim_record
+		if not model:
+			continue
+		records = plan.lines.get(item.name) or []
+		for doctype, name in records:
+			probe = frappe._dict(doctype=doctype, name=name)
+			for link in get_linked_docs(probe):
+				source = (link["reference_doctype"], link["reference_docname"])
+				# A store product's suggestion is forgotten with the product (intake.forget_suggestions_of).
+				if source[0] == PRODUCT or _undo_removes(source, doc, plan):
+					continue
+				add(model, _added_in_words(source, model))
+			for link in get_dynamic_linked_docs(probe):
+				source = (link["reference_doctype"], link["reference_docname"])
+				# Cleared by the delete itself before it checks: the product's findings (its own
+				# on_trash) and Frappe's workflow actions (its on_trash for every record).
+				if source[0] == "Workflow Action" or (source[0] == "PIM Quality Issue" and doctype == MODEL):
+					continue
+				if _undo_removes(source, doc, plan):
+					continue
+				add(model, _added_in_words(source, model))
+			if doctype == EVIDENCE and _named_by_a_proposal(name):
+				add(model, _("a write-up proposal names its evidence"))
+		# Frappe removes a record's attached files with it, without asking: one a person attached would be lost.
+		holders = [model, *(name for doctype, name in records if doctype == "PIM Media Asset")]
+		for name in frappe.get_all(
+			"File",
+			filters={
+				"attached_to_doctype": ("in", (MODEL, "PIM Media Asset")),
+				"attached_to_name": ("in", holders),
+			},
+			pluck="name",
+		):
+			# The file of a picture a person placed is said as that picture.
+			if ("File", name) not in plan.removed and not frappe.db.exists("PIM Media Asset", {"file": name}):
+				add(model, _("a file was attached to it"))
+	return found
+
+
+def _undo_removes(source, doc, plan):
+	"""True when the undo itself removes or puts back the record that links: it does that first."""
+	doctype, name = source
+	return (
+		source in plan.removed
+		or (doctype == BATCH and name == doc.name)
+		or (doctype == PRODUCT and name in plan.store_products)
+		or (doctype == EXCEPTION and name in plan.exceptions)
+	)
+
+
+def _added_in_words(source, model):
+	"""What a record that links to one of the batch's products is, in staff words."""
+	doctype, name = source
+	if doctype == "PIM Product Media":
+		other = frappe.db.get_value(doctype, name, "product_model")
+		if other and other != model:
+			return _("its picture is also on the product {0}").format(
+				frappe.db.get_value(MODEL, other, "product_name") or other
+			)
+		return _("a picture or document was added to it")
+	words = {
+		EVIDENCE: _("evidence for write-ups was added to it"),
+		"PIM AI Proposal": _("a write-up proposal was made for it"),
+		"PIM AI Run": _("a write-up was asked for it"),
+		SKU: _("an item was added to it"),
+		CONTENT: _("text was added to it"),
+		MAPPING: _("a store product was matched to it"),
+		PRODUCT: _("a store product was matched to it"),
+		BATCH: _("a store product was matched to it"),
+		"PIM Sellable Offer": _("an offer was made for one of its items"),
+		"PIM WooCommerce Publication Profile": _("a store profile was made for it"),
+	}
+	return words.get(doctype) or _("{0} {1} uses it").format(_(doctype), name)
+
+
+def _named_by_a_proposal(evidence):
+	"""True when a write-up proposal names this evidence: the PIM keeps it then (services/evidence.py)."""
+	if not frappe.db.table_exists("PIM AI Proposed Value"):
+		return False
+	return bool(
+		frappe.db.sql(
+			"""select name from `tabPIM AI Proposed Value`
+			where parenttype = 'PIM AI Proposal' and concat(',', evidence, ',') like %s limit 1""",
+			(f"%,{evidence},%",),
+		)
+	)
 
 
 def undo_imported_batch(batch):
 	"""Remove what one batch of Take in as imported made, newest first, and put its store products back.
 
-	Refused, with nothing removed, once one of its products has been sent for review, or when
-	something it made is in use. An ERPNext Item the PIM linked to is never touched; one the PIM
-	made goes only when nothing in ERPNext uses it.
+	Everything that would refuse it is checked first (`_check_undo`), so nothing is removed when
+	it is refused. An ERPNext Item the PIM linked to is never touched. One the PIM made goes last,
+	through the PIM's own step, and is kept, with why, while it has a price, a stock record,
+	variants or anything else in ERPNext that uses it; the undo goes through. The pictures' files
+	leave the disk only once the undo is committed.
 	"""
-	from cetech_pim.services.imported import remove_imported_item
+	from cetech_commerce_bridge.woocommerce.take_in import _remove_item
 
-	doc, models = _check_undo(batch)
+	doc, plan = _check_undo(batch)
 	items_removed = items_kept = 0
+	kept, made_by_pim, files = [], [], []
 	frappe.db.savepoint("bridge_undo_imported")
 	try:
-		for name in frappe.get_all(EXCEPTION, filters={"pim_product": ("in", models or [""])}, pluck="name"):
+		for name in sorted(plan.exceptions):
 			exception = frappe.get_doc(EXCEPTION, name)
 			exception.flags.from_take_in = True
 			exception.delete(ignore_permissions=True)
@@ -1657,20 +1840,29 @@ def undo_imported_batch(batch):
 			)
 			# The batch keeps what it made in words, not as links that would stop the removal.
 			frappe.db.set_value(item.doctype, item.name, {"pim_record": None, "mapping": None})
-			for line in reversed((item.created or "").split("\n")):
-				if not line.strip():
-					continue
-				doctype, name = line.split(": ", 1)
+			for doctype, name in plan.lines.get(item.name) or []:
 				if not frappe.db.exists(doctype, name):
 					continue
 				if doctype == SKU:
-					erp_item = frappe.db.get_value(SKU, name, "erp_item")
-					if remove_imported_item(name):
-						items_removed += 1
-					elif erp_item and frappe.db.exists("Item", erp_item):
-						items_kept += 1
+					row = frappe.db.get_value(SKU, name, ["erp_item", "item_made_by_pim"], as_dict=True)
+					frappe.delete_doc(SKU, name, ignore_permissions=True)
+					if row.erp_item and frappe.db.exists("Item", row.erp_item):
+						if cint(row.item_made_by_pim):
+							made_by_pim.append(row.erp_item)
+						else:
+							items_kept += 1
+				elif doctype == "File":
+					files.append(_remove_file_record(name))
 				else:
 					frappe.delete_doc(doctype, name, ignore_permissions=True, force=doctype == MAPPING)
+		# Last, each ERPNext Item the PIM made, through the PIM's own step. One still in use in
+		# ERPNext is kept, and the batch says which and why, as the undo of Take in as new does.
+		for code in made_by_pim:
+			why = _remove_item(code)
+			if why:
+				kept.append(why)
+			else:
+				items_removed += 1
 	except (frappe.LinkExistsError, frappe.ValidationError, frappe.PermissionError) as exc:
 		frappe.db.rollback(save_point="bridge_undo_imported")
 		frappe.throw(
@@ -1686,14 +1878,38 @@ def undo_imported_batch(batch):
 			"status": "Undone",
 			"undone_by": frappe.session.user,
 			"undone_on": now_datetime(),
-			"undo_note": undo_summary(len(doc.items), items_removed, items_kept),
+			"undo_note": undo_summary(len(doc.items), items_removed, items_kept, kept),
 		},
 	)
+	# Frappe takes a file off the disk the moment its record goes, and a rollback does not bring it
+	# back. So the records went above, and the files go only after the undo is committed.
+	if files:
+		frappe.db.after_commit.add(partial(remove_file_contents, files))
 	return "Undone"
 
 
-def undo_summary(products, items_removed, items_kept):
-	"""What an undo removed and what it kept, in words, for the batch's page."""
+def _remove_file_record(name):
+	"""Remove a picture's File record, and keep the record in hand: its file is removed after the commit."""
+	file = frappe.get_doc("File", name)
+	frappe.delete_doc("File", name, ignore_permissions=True, ignore_on_trash=True)
+	return file
+
+
+def remove_file_contents(files):
+	"""Take the files of removed File records off the disk, as Frappe would have, once the undo is committed.
+
+	Frappe's own step (`File._delete_file_on_disk`) leaves a file that another File record still
+	uses: a picture two products share stays for the other.
+	"""
+	for file in files:
+		try:
+			file._delete_file_on_disk()
+		except Exception:
+			frappe.log_error(title=f"Undo: the file of {file.name} stayed on disk", reference_doctype="File")
+
+
+def undo_summary(products, items_removed, items_kept, kept=()):
+	"""What an undo removed and what it kept, in words, for the batch's page. `kept` says why, Item by Item."""
 	said = [
 		_("1 product removed, with its text, pictures and items")
 		if products == 1
@@ -1711,7 +1927,10 @@ def undo_summary(products, items_removed, items_kept):
 			if items_kept == 1
 			else _("{0} ERPNext Items that were there before kept").format(items_kept)
 		)
-	return "; ".join(said) + "."
+	text = "; ".join(said) + "."
+	if kept:
+		text += " " + _("Kept: {0}").format(" ".join(kept))
+	return text[:2000]
 
 
 # Inside
