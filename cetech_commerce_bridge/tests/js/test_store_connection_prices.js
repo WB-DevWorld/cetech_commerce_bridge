@@ -41,6 +41,19 @@ test("the count of groups found agrees with its words", () => {
 	);
 });
 
+test("Send group prices now says how many waiting group prices it took back (W.18)", () => {
+	assert.equal(page.group_prices_sent({ listed: 0 }), "0 group prices put on the send list.");
+	assert.equal(page.group_prices_sent({ listed: 1, taken_back: 0 }), "1 group price put on the send list.");
+	assert.equal(
+		page.group_prices_sent({ listed: 0, taken_back: 2 }),
+		"0 group prices put on the send list. 2 waiting group prices taken back (each says why on the send list)."
+	);
+	assert.equal(
+		page.group_prices_sent({ listed: 4, taken_back: 1 }),
+		"4 group prices put on the send list. 1 waiting group price taken back (it says why on the send list)."
+	);
+});
+
 test("every switch of the new section starts off, and the section is the last on the form", () => {
 	for (const name of ["send_group_prices", "read_customer_groups"]) {
 		assert.equal(meta.fields.find((field) => field.fieldname === name).default, "0", name);

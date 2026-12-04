@@ -109,13 +109,7 @@
 						callback(r) {
 							if (r.message) {
 								frm.reload_doc();
-								frappe.show_alert({
-									message:
-										r.message.listed === 1
-											? translate("1 group price put on the send list.")
-											: translate("{0} group prices put on the send list.", [r.message.listed || 0]),
-									indicator: "blue",
-								});
+								frappe.show_alert({ message: group_prices_sent(r.message), indicator: "blue" });
 							}
 						},
 					});
@@ -144,6 +138,25 @@
 			frappe.show_alert({ message: note, indicator: "blue" }, 20);
 		}
 		return "opened";
+	}
+
+	// What Send group prices now did, counted: put on the send list, and taken back (the re-run of
+	// 4 Dec 2026, W.18: the pop-up said "0 group prices put on the send list." and not the 2 taken back).
+	function group_prices_sent(counts) {
+		const listed = (counts && counts.listed) || 0;
+		const taken = (counts && counts.taken_back) || 0;
+		let text =
+			listed === 1
+				? translate("1 group price put on the send list.")
+				: translate("{0} group prices put on the send list.", [listed]);
+		if (taken) {
+			text +=
+				" " +
+				(taken === 1
+					? translate("1 waiting group price taken back (it says why on the send list).")
+					: translate("{0} waiting group prices taken back (each says why on the send list).", [taken]));
+		}
+		return text;
 	}
 
 	function groups_found(counts) {
@@ -184,6 +197,7 @@
 		SEND_GROUP_PRICES: SEND_GROUP_PRICES,
 		buttons: buttons,
 		groups_found: groups_found,
+		group_prices_sent: group_prices_sent,
 		read_rules_done: read_rules_done,
 		mount: mount,
 	};

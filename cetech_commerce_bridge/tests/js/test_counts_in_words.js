@@ -93,6 +93,18 @@ test("the connection's answers count in words", () => {
 	assert.equal(connection.listedWords("prices", 0), "0 prices put on the send list.");
 });
 
+test("Send prices now says how many waiting prices it took back (W.18)", () => {
+	assert.equal(
+		connection.listedWords("prices", 0, 2),
+		"0 prices put on the send list. 2 waiting prices taken back (each says why on the send list)."
+	);
+	assert.equal(
+		connection.listedWords("prices", 3, 1),
+		"3 prices put on the send list. 1 waiting price taken back (it says why on the send list)."
+	);
+	assert.equal(connection.listedWords("prices", 3, 0), "3 prices put on the send list.");
+});
+
 test("one group price put on the send list is one", () => {
 	const buttons = {};
 	const alerts = [];

@@ -303,7 +303,7 @@
 							if (r.message) {
 								frm.reload_doc();
 								frappe.show_alert({
-									message: listedWords("prices", r.message.listed),
+									message: listedWords("prices", r.message.listed, takenBack(r.message)),
 									indicator: "blue",
 								});
 							}
@@ -343,9 +343,20 @@
 		prices: ["1 price put on the send list.", "{0} prices put on the send list."],
 	};
 
-	function listedWords(kind, count) {
+	// How many waiting prices and sale prices were taken back, said with the count put on the list.
+	const TAKEN_BACK = ["1 waiting price taken back (it says why on the send list).", "{0} waiting prices taken back (each says why on the send list)."];
+
+	function takenBack(counts) {
+		return ((counts && counts.taken_back) || 0) + ((counts && counts.sales_taken_back) || 0);
+	}
+
+	function listedWords(kind, count, taken) {
 		const [one, many] = LISTED[kind];
-		return count === 1 ? translate(one) : translate(many, [count || 0]);
+		let text = count === 1 ? translate(one) : translate(many, [count || 0]);
+		if (taken) {
+			text += " " + (taken === 1 ? translate(TAKEN_BACK[0]) : translate(TAKEN_BACK[1], [taken]));
+		}
+		return text;
 	}
 
 	// A store's key is not a login password. Frappe's strength meter would send what is typed
