@@ -236,10 +236,22 @@ class TestTheChangeIsTakenBack(ProgressCase):
 			{"status": CANCELLED, "decided_by": "Administrator", "decision_note": "Not wanted"},
 			update_modified=False,
 		)
+		# A manager's own notes that only look like a take-back keep their person (the review of
+		# 0.13.1: the database's LIKE ignores capitals); the store app's other kind of note does not.
+		looks_like, other_kind = (
+			self.cancelled_by_hand(3105, "taken back, not wanted now"),
+			self.cancelled_by_hand(3106, "Taken back by Jeremy: the customer rang"),
+		)
+		market = self.cancelled_by_hand(
+			3107, "Taken back, as nothing is worked out for this store now. The market is not set."
+		)
 		take_backs_name_no_person.execute()
 		take_backs_name_no_person.execute()
 		self.assertIsNone(frappe.db.get_value(CHANGE, taken, "decided_by"))
 		self.assertEqual(frappe.db.get_value(CHANGE, person, "decided_by"), "Administrator")
+		self.assertEqual(frappe.db.get_value(CHANGE, looks_like, "decided_by"), "Administrator")
+		self.assertEqual(frappe.db.get_value(CHANGE, other_kind, "decided_by"), "Administrator")
+		self.assertIsNone(frappe.db.get_value(CHANGE, market, "decided_by"))
 		# Its page shows the person by full name, and names no one on the take-back.
 		names = {}
 		for change_name in (taken, person):
@@ -250,6 +262,19 @@ class TestTheChangeIsTakenBack(ProgressCase):
 		self.assertEqual(
 			names[person], {"decided_by": frappe.db.get_value("User", "Administrator", "full_name")}
 		)
+
+	def cancelled_by_hand(self, number, note):
+		"""A change cancelled with this Note, Administrator in Decided By. Returns its name."""
+		before = {change.name for change in self.changes()}
+		self.deliver(self.submitted_sales_order(number))
+		name = next(change.name for change in self.changes() if change.name not in before)
+		frappe.db.set_value(
+			CHANGE,
+			name,
+			{"status": CANCELLED, "decided_by": "Administrator", "decision_note": note},
+			update_modified=False,
+		)
+		return name
 
 	def test_after_it_went_a_person_is_told_and_nothing_is_sent_again(self):
 		note = self.deliver(self.submitted_sales_order(3102))
