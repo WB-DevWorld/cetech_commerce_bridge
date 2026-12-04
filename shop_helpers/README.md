@@ -1,0 +1,51 @@
+# Shop helpers
+
+Small files a WooCommerce shop would need so that the store app can read something the shop does not show through its API. They are kept here so that they are reviewed, tested and versioned with the store app.
+
+**Nothing in this folder is installed on any shop.** Putting a file on a shop is Frank's decision, each time, staging first (question 12 of the questions for Frank; `docs/QUANTITY_PRICES.md`).
+
+## cetech-quantity-discounts-read.php
+
+A must-use plugin of one file. It lets the store app read WoodMart's quantity discounts ("Dynamic discounts") with the shop's own WooCommerce key. Without it nothing outside the shop can read them, not even with a key (`docs/QUANTITY_PRICES.md` says why).
+
+Written on 4 December 2026 and **not installed** anywhere. Its PHP was checked for mistakes of syntax with PHP 8.4 on the training shop's server (the file was read from standard input; nothing was written there). It has not yet answered on a real shop. Read against WooCommerce 11.3.1 and WoodMart 8.6.6 (training shop) and 8.6.8 (staging shop, 28 and 30 November).
+
+### What it does
+
+- It adds one address to WooCommerce's own API: `GET /wp-json/wc/v3/cetech/quantity-discounts`. Because the address starts with `wc/`, WooCommerce accepts the store's existing key there and checks it as it does for its own lists: a key made for Read, or for Read and Write, may ask; a key made for Write only may not.
+- Only a key whose user may read products that are not published gets an answer: the shop's managers and administrators. This is WooCommerce's own check for reading its product lists. Anyone else is refused.
+- The answer says whether WoodMart's "Dynamic discounts" setting is on, and lists every rule (published, draft, or any other state except the Trash), each with its number, title, state and WoodMart's five settings exactly as WoodMart keeps them: the kind of rule, the tiers, which products, the priority, and how the cart's quantities are counted.
+- Up to 100 rules a page, oldest first. The answer's headers `X-WP-Total` and `X-WP-TotalPages` say how many rules and pages there are; `?page=2` gives the next page. The store app reads every page.
+- On a shop without WoodMart it does nothing at all. With WoodMart's discounts switched off, it answers that they are off, and the store app compares nothing.
+
+A sample answer: [cetech-quantity-discounts-read.sample.json](cetech-quantity-discounts-read.sample.json). It is made from two rules of the training shop as WoodMart keeps them (one draft, one published; the titles are examples). The store app's tests check that this sample, the PHP file and the stand-in shop the tests use all have the same shape (`cetech_commerce_bridge/tests/test_quantity_prices.py`, `TestTheHelperFile`).
+
+### What it does not do
+
+It writes nothing, sends nothing, and adds no setting, table or timed task. It does not change WoodMart, WooCommerce or any other plugin, and it never changes a rule. (WooCommerce itself notes when a key was last used, as it does for every request made with a key.)
+
+### Putting it on a shop (the shop's administrator, only on Frank's word)
+
+1. Copy `cetech-quantity-discounts-read.php` into `wp-content/mu-plugins/` on the shop's server. Make the folder if it is not there. The file belongs to the site's own user, like the shop's other files. Put it in one place only.
+2. There is nothing to switch on: WordPress loads every PHP file in that folder by itself. In the shop's admin it is listed under Plugins, Must-Use, not among the ordinary plugins.
+3. Check that it answers (below).
+
+### Checking that it answers
+
+With the store's key, the one on the store app's Store Connection. Give only the consumer key on the line; curl then asks for the consumer secret, so the secret is not kept in the terminal's history:
+
+```
+curl -u "<consumer key>" "https://<shop address>/wp-json/wc/v3/cetech/quantity-discounts"
+```
+
+- The answer looks like the sample. Then, in the store app, a PIM Manager presses **Read the store's price rules** on the Store Connection; its note says how many rules are in use at the store.
+- "rest_no_route" (404): the file is not in `wp-content/mu-plugins/`, or WoodMart is not on the shop.
+- "woocommerce_rest_cannot_view" or an authentication error (401 or 403): the key is wrong, is made for Write only, or its user may not read products that are not published.
+
+### Taking it out
+
+Delete `cetech-quantity-discounts-read.php` from `wp-content/mu-plugins/`. Nothing else is left behind: it made no setting, table or timed task. The store app then reads nothing again and says so on the Store Connection.
+
+### After an update of WoodMart or WooCommerce
+
+The file reads WoodMart's five settings by their names (`_woodmart_rule_type`, `discount_rules`, `discount_condition`, `woodmart_discount_priority`, `discount_quantities`). If an update of WoodMart renames them, the answer still comes, but each rule's settings are empty and the store app finds no tiers in them. Read WoodMart's `dynamic-discounts/class-admin.php` again after an update, and compare with the sample.
