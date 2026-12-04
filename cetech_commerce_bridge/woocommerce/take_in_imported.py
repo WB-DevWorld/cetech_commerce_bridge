@@ -33,6 +33,7 @@ overwritten. Nothing is read from the store but pictures, and nothing is written
 """
 
 import hashlib
+import io
 import json
 import re
 from functools import partial
@@ -214,7 +215,11 @@ def start_take_in(store, with_pictures=1):
 def stop_take_in(run):
 	"""Ask a run to stop after the batch it is on. What it has taken in stays, and Go on takes it further."""
 	_check_manager()
-	status = frappe.db.get_value(RUN, run, "status")
+	# The run writes its record with each product, holding it meanwhile (`_hold_run`). This reads it
+	# under the same lock, first in a transaction of its own: a read before would make the write
+	# below fail as "record has changed since last read" once the product is kept.
+	frappe.db.commit()
+	status = frappe.db.get_value(RUN, run, "status", for_update=True)
 	if status not in ("Waiting", "Running"):
 		frappe.throw(
 			_("This run is {0}, so there is nothing to stop.").format(_(status or "?")),
@@ -331,19 +336,25 @@ def run_take_in(run, client=None, commit=True, batch_size=None):
 			context.lines = _map_lines(store)
 			context.batch = None
 			for row in rows:
+				# First the product's pictures, while nothing is written: a picture can take a
+				# minute to come, and nothing of the PIM may wait on it (its code counters above all).
+				context.pictures = _read_pictures(_pictures_wanted(row, context), context)
+				_save(commit)
+				# Then the product in a transaction of its own, with the run's numbers and the last
+				# product looked at, so that Go on starts after the last product kept.
+				_hold_run(run)
 				_one_product(row, context)
 				cursor = row.name
-			if context.batch:
-				_finish_batch(context.batch)
-				counts["batches_made"] += 1
-			_save(commit)  # the batch first, then the run's numbers on their own
-			_update(run, last_store_product=cursor, **counts)
-			_save(commit)
+				if context.batch and context.batch.item_count != len(context.batch.items):
+					_finish_batch(context.batch)
+				_update(run, last_store_product=cursor, **counts)
+				_save(commit)
 	except Exception as exc:
-		frappe.log_error(title=f"Take-in {run} stopped", reference_doctype=RUN, reference_name=run)
 		if not commit:
 			raise
 		frappe.db.rollback()
+		# After the rollback, so that it stays: the Error Log is written in the same transaction.
+		frappe.log_error(title=f"Take-in {run} stopped", reference_doctype=RUN, reference_name=run)
 		_update(run, status="Failed", error=f"{type(exc).__name__}: {exc}"[:500])
 		_save(commit)
 		return "Failed"
@@ -357,6 +368,16 @@ def run_take_in(run, client=None, commit=True, batch_size=None):
 	)
 	_save(commit)
 	return "Finished" if finished else "Stopped"
+
+
+def _hold_run(run):
+	"""Lock the run's record first in a product's transaction, so that its numbers can be written last.
+
+	The database refuses a write to a record that another person changed after the transaction
+	first read something ("record has changed since last read"). Locked first, the run's record
+	cannot change meanwhile: a Manager's Stop waits for the product (a second or two).
+	"""
+	frappe.db.sql(f"select name from `tab{RUN}` where name = %s for update", run)
 
 
 def _next_rows(store, cursor, size):
@@ -418,8 +439,9 @@ def _one_product(row, context):
 	return outcome
 
 
-def _decide(row, context):
-	model = frappe.db.get_value(
+def _model_of(row, context):
+	"""The PIM product that carries this store product's number, if any."""
+	return frappe.db.get_value(
 		MAPPING,
 		{
 			"external_instance": context.store,
@@ -429,6 +451,10 @@ def _decide(row, context):
 		},
 		"internal_name",
 	)
+
+
+def _decide(row, context):
+	model = _model_of(row, context)
 	state = row.intake_state or WAITING
 	if model:
 		if state == TAKEN_IN_AS_IMPORTED:
@@ -1011,10 +1037,8 @@ def _fetch_pictures(model, addresses, made, notes, context):
 		frappe.db.savepoint(savepoint)
 		before = len(made)
 		try:
-			picture = context.client.read_picture(address)
-			ending = PICTURE_TYPES.get(picture.kind)
-			if not ending:
-				raise StoreRefused(200, _("it is not a JPG, PNG, WebP or GIF file"))
+			picture = _picture_read(context, address)
+			ending = PICTURE_TYPES[picture.kind]
 			saved = frappe.get_doc(
 				{
 					"doctype": "File",
@@ -1064,6 +1088,8 @@ def _later_reason(later):
 
 def _picture_problem(exc):
 	"""Why a picture could not be read, in words rather than the name of an error."""
+	if isinstance(exc, NotReadInThisRun):
+		return _("it was not read in this run")
 	if isinstance(exc, StoreUnreachable):
 		if "SSL" in str(exc):
 			return _("the address could not be checked as safe: its certificate was not accepted")
@@ -1088,19 +1114,7 @@ def _fetch_later(row, model, context):
 	"""For a product taken in before: fetch the pictures kept for later, and keep them with its batch."""
 	if not context.client:
 		return
-	notes = frappe.get_all(
-		EXCEPTION,
-		filters={"store_product": row.name, "what_kind": PICTURES_NOT_FETCHED, "state": "Open"},
-		fields=["name", "written_at_store", "intake_batch"],
-		order_by="creation asc",
-	)
-	if not notes:
-		return
-	# Pictures are added to a product only while it is a draft or being enriched (cetech_pim 0.19).
-	if frappe.db.get_value(MODEL, model, "editorial_state") not in ("Draft", "Enrichment"):
-		return
-	for note in notes:
-		addresses = [line.strip() for line in (note.written_at_store or "").split("\n") if line.strip()]
+	for note, addresses in _kept_for_later(row, model):
 		made, found = [], []
 		later = _fetch_pictures(model, addresses, made, found, context)
 		if not made and not found:
@@ -1128,6 +1142,91 @@ def _fetch_later(row, model, context):
 				pim_product=model,
 				batch=note.intake_batch,
 			)
+
+
+def _kept_for_later(row, model):
+	"""The picture addresses kept for a later run on a product taken in before: [(its line, addresses)]."""
+	notes = frappe.get_all(
+		EXCEPTION,
+		filters={"store_product": row.name, "what_kind": PICTURES_NOT_FETCHED, "state": "Open"},
+		fields=["name", "written_at_store", "intake_batch"],
+		order_by="creation asc",
+	)
+	# Pictures are added to a product only while it is a draft or being enriched (cetech_pim 0.19).
+	if not notes or frappe.db.get_value(MODEL, model, "editorial_state") not in ("Draft", "Enrichment"):
+		return []
+	return [
+		(note, [line.strip() for line in (note.written_at_store or "").split("\n") if line.strip()])
+		for note in notes
+	]
+
+
+def _pictures_wanted(row, context):
+	"""The picture addresses the writing of this product will need, worked out without writing anything.
+
+	The same decision as `_decide`, in short: a product taken in before wants the pictures kept
+	for later; a product about to be taken in wants its own, once a mapped category gives it a family.
+	"""
+	if not context.client:
+		return []
+	model = _model_of(row, context)
+	if model:
+		if (row.intake_state or WAITING) != TAKEN_IN_AS_IMPORTED:
+			return []
+		return list(dict.fromkeys(address for _note, kept in _kept_for_later(row, model) for address in kept))
+	if (row.intake_state or WAITING) != WAITING or row.kind in ("Grouped", "External"):
+		return []
+	record = json.loads(frappe.db.get_value(PRODUCT, row.name, "store_record") or "{}")
+	if not _categories(record, context.lines["Category"])[0]:
+		return []
+	return _picture_addresses(row, record)[:MOST_PICTURES]
+
+
+def _read_pictures(addresses, context):
+	"""Read each picture from the store before anything of its product is written: {address: Picture or why not}."""
+	read = {}
+	for address in addresses:
+		try:
+			picture = context.client.read_picture(address)
+			if picture.kind not in PICTURE_TYPES:
+				raise StoreRefused(200, _("it is not a JPG, PNG, WebP or GIF file"))
+			_check_readable(picture)
+			read[address] = picture
+		except (StoreUnreachable, StoreRefused) as exc:
+			read[address] = exc
+	return read
+
+
+def _check_readable(picture):
+	"""Refuse a picture the site cannot open (Pillow), as Frappe opens a JPG to take off its metadata.
+
+	Without this the File refused it part-way, with an error that held the whole product back on
+	every run (review of 4 Dec 2026, finding 9).
+	"""
+	from frappe.utils.image import strip_exif_data
+	from PIL import Image
+
+	try:
+		with Image.open(io.BytesIO(picture.content)) as image:
+			image.verify()
+		if PICTURE_TYPES[picture.kind] == "jpg":
+			strip_exif_data(picture.content, "image/jpeg")
+	except Exception:
+		raise StoreRefused(200, _("the file could not be opened as a picture")) from None
+
+
+class NotReadInThisRun(StoreUnreachable):
+	"""A picture the product wanted that was not read before it was written (its store record changed meanwhile)."""
+
+
+def _picture_read(context, address):
+	"""The picture read for this address before the product was written. Raises why it was not."""
+	read = (context.pictures or {}).get(address)
+	if read is None:
+		raise NotReadInThisRun("NotRead")
+	if isinstance(read, Exception):
+		raise read
+	return read
 
 
 def _add_to_batch(row, made):
@@ -1531,6 +1630,8 @@ def _batch(context):
 		batch.flags.from_intake = True
 		batch.insert(ignore_permissions=True)
 		context.batch = batch
+		# Counted with the product that made it: a product held back takes it back with its own counts.
+		context.counts["batches_made"] += 1
 	return context.batch
 
 

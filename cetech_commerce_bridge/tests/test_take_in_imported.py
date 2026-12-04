@@ -83,7 +83,7 @@ class ImportedCase(TakeInCase):
 		self.log_error = patcher.start()
 		self.addCleanup(patcher.stop)
 
-	def take_in(self, with_pictures=1, batch_size=None):
+	def new_run(self, with_pictures=1):
 		run = frappe.get_doc(
 			{
 				"doctype": RUN,
@@ -94,8 +94,12 @@ class ImportedCase(TakeInCase):
 		)
 		run.flags.from_take_in = True
 		run.insert(ignore_permissions=True)
-		status = run_take_in(run.name, client=self.pictures, commit=False, batch_size=batch_size)
-		return frappe.get_doc(RUN, run.name), status
+		return run.name
+
+	def take_in(self, with_pictures=1, batch_size=None):
+		run = self.new_run(with_pictures)
+		status = run_take_in(run, client=self.pictures, commit=False, batch_size=batch_size)
+		return frappe.get_doc(RUN, run), status
 
 	def model_of(self, number):
 		return frappe.db.get_value(
@@ -376,6 +380,72 @@ class TestTakingInAsImported(ImportedCase):
 		self.assertIn("Error Log", held[0].reason)
 		self.assertEqual((run.taken_in, run.held_back, run.pictures_taken), (1, 1, 1))
 		self.assertEqual(frappe.get_doc(BATCH, {"take_in_run": run.name}).item_count, 1)
+
+
+class TestShortTransactions(ImportedCase):
+	"""Found by the review of 4 Dec 2026: a batch of 50 products was one transaction, pictures and all,
+	so the PIM's code counters stayed locked for minutes; a picture the site could not open held its
+	product back; a failed run's Error Log went with the rollback."""
+
+	def test_each_product_is_kept_on_its_own_and_its_pictures_are_read_before_it_is_written(self):
+		self.run_with(StandInStore([self.rake(1), self.rake(2), self.rake(3)]))
+		self.map_garden()
+		run = self.new_run()
+		start = frappe.db.count(MODEL)
+		kept = []  # at each commit: PIM products, the run's last product looked at, its count taken in
+		reads = []  # at each picture read: PIM products now, and at the last commit
+
+		def commit(*args, **kwargs):
+			place, taken_in = frappe.db.get_value(RUN, run, ["last_store_product", "taken_in"])
+			kept.append((frappe.db.count(MODEL) - start, place, taken_in))
+
+		self.pictures.on_read = lambda address: reads.append(
+			(address, frappe.db.count(MODEL) - start, kept[-1][0] if kept else 0)
+		)
+		with patch.object(frappe.db, "commit", commit):
+			self.assertEqual(run_take_in(run, client=self.pictures, commit=True), "Finished")
+		self.assertEqual(len(reads), 3)
+		for address, now, committed in reads:
+			self.assertEqual(now, committed, f"{address} was read while a product was written and not kept")
+		for number in (1, 2, 3):
+			self.assertIn((number, f"{self.store}-{number}", number), kept)
+		self.assertEqual(frappe.db.get_value(RUN, run, ["taken_in", "batches_made"]), (3, 1))
+		self.assertEqual(frappe.get_doc(BATCH, {"take_in_run": run}).item_count, 3)
+
+	def test_a_picture_the_site_cannot_open_is_listed_and_the_product_comes_in(self):
+		broken = "https://shop.example.com/broken.jpg"
+		rake = self.rake(20)
+		rake["images"].append({"id": 11, "src": broken})
+		self.run_with(StandInStore([rake]))
+		self.map_garden()
+		self.pictures.given[broken] = (b"<html>Not found</html>", "image/jpeg")
+		run, _status = self.take_in()
+		self.assertTrue(self.model_of(20))
+		listed = self.exceptions(20, what_kind="Picture Not Taken In")
+		self.assertEqual([e.written_at_store for e in listed], [broken])
+		self.assertIn("the file could not be opened as a picture", listed[0].reason)
+		self.assertEqual(
+			(run.taken_in, run.held_back, run.pictures_taken, run.pictures_not_taken), (1, 0, 1, 1)
+		)
+
+	def test_a_failed_runs_error_log_is_written_after_the_rollback(self):
+		self.run_with(StandInStore([self.rake(1)]))
+		run = self.new_run(with_pictures=0)
+		order = []
+		self.log_error.side_effect = lambda *args, **kwargs: order.append("Error Log")
+
+		def rollback(*args, **kwargs):
+			if not kwargs.get("save_point"):
+				order.append("rollback")
+
+		with (
+			patch.object(frappe.db, "commit", lambda *args, **kwargs: order.append("commit")),
+			patch.object(frappe.db, "rollback", rollback),
+			patch.object(take_in_imported, "_next_rows", side_effect=RuntimeError("the database went away")),
+		):
+			self.assertEqual(run_take_in(run, client=self.pictures, commit=True), "Failed")
+		self.assertEqual(order[-3:], ["rollback", "Error Log", "commit"])
+		self.assertIn("the database went away", frappe.db.get_value(RUN, run, "error"))
 
 
 class TestRunningItAgain(ImportedCase):
