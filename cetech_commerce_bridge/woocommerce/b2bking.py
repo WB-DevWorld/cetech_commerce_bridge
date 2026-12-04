@@ -835,7 +835,7 @@ def _group_price_lines(number, item, pack, values, groups):
 			"erpnext_item": item,
 			"store_reference": number,
 		}
-		subject = item or _("store product {0}").format(number)
+		subject = price_lines.item_words(item) or _("store product {0}").format(number)
 		erp = store_price(item, row.price_list, pack) if item and row and row.price_list else None
 		if at_store or erp:
 			agreement, detail = _group_price_agreement(item, row, label, at_store, erp)
@@ -907,7 +907,7 @@ def _tier_lines(number, item, pack, values, row, groups, store_list):
 			"erpnext_item": item,
 			"store_reference": number,
 		}
-		subject = item or _("store product {0}").format(number)
+		subject = price_lines.item_words(item) or _("store product {0}").format(number)
 		if not item or (group != "b2c" and not customer_group):
 			why = (
 				_("The store product has no ERPNext Item, so there is nothing to compare with.")
@@ -935,13 +935,18 @@ def _tier_lines(number, item, pack, values, row, groups, store_list):
 			title = _("{0} tier {1}: {2}").format(
 				label, price_lines.quantities(shown["from"], shown["to"]), subject
 			)
-			detail = (
-				_(
-					"Read as prices of one. If the store's B2BKing setting Enter % instead of prices is on, they are percentages off."
+			# What was found first, then how the store's figure was read (the re-run of 4 Dec 2026:
+			# What Was Found held only the caveat).
+			detail = {
+				AGREES: _("The store and ERPNext give the same price of one at these quantities."),
+				DIFFERS: _("The store and ERPNext give different prices of one at these quantities."),
+				ONLY_AT_STORE: _("The store has this quantity price; ERPNext has none for it."),
+				ONLY_IN_ERPNEXT: _("ERPNext has this quantity price for the group; the store has none."),
+			}[agreement]
+			if tier:
+				detail += " " + _(
+					"The store's figures are read as prices of one. If the store's B2BKing setting Enter % instead of prices is on, they are percentages off."
 				)
-				if tier
-				else _("ERPNext has this quantity price for the group; the store has none.")
-			)
 			lines.append(
 				price_lines.tier_line(TIER_LINE, tier, twin, agreement, title=title, detail=detail, **base)
 			)

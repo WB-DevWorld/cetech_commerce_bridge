@@ -227,7 +227,7 @@ def product_lines(store, rules):
 					{
 						**base,
 						"agreement": NOT_COMPARED,
-						"title": _("Quantity prices: {0}").format(item),
+						"title": _("Quantity prices: {0}").format(price_lines.item_words(item)),
 						"erpnext_value": _summary(erp_tiers)[:140],
 						"detail": _(
 							"The store product is not in the list of store products brought in, so its rule is not known. Bring in products, then read the price rules again."
@@ -241,7 +241,7 @@ def product_lines(store, rules):
 				{
 					**base,
 					"agreement": NOT_COMPARED,
-					"title": _("Quantity prices: {0}").format(item),
+					"title": _("Quantity prices: {0}").format(price_lines.item_words(item)),
 					"erpnext_value": _summary(erp_tiers)[:140],
 					"detail": _(
 						"Rule {0} at the store has a condition the store app cannot follow (by attribute or by a category's sub-categories). Look at the rule at the store."
@@ -275,7 +275,7 @@ def product_lines(store, rules):
 			{
 				**base,
 				"agreement": agreement,
-				"title": _("Quantity prices: {0}").format(item),
+				"title": _("Quantity prices: {0}").format(price_lines.item_words(item)),
 				"store_reference": f"{number} ({_('rule {0}').format(rule['id'])})" if rule else number,
 				**_quantities(store_tiers or erp_tiers),
 				"store_value": _summary(store_tiers)[:140],
@@ -343,14 +343,14 @@ def _tier_words(tier, twin, found):
 			where, price_lines.describe(tier["kind"], tier["value"])
 		)
 	if found == ONLY_IN_ERPNEXT:
-		return _("{0}: {1} in ERPNext (Pricing Rule {2}); nothing at the store.").format(
-			where, price_lines.describe(twin["kind"], twin["value"]), twin["rule"]
+		return _("{0}: {1} in ERPNext ({2}); nothing at the store.").format(
+			where, price_lines.describe(twin["kind"], twin["value"]), price_lines.rule_words(twin)
 		)
-	return _("{0}: {1} at the store, {2} in ERPNext (Pricing Rule {3}).").format(
+	return _("{0}: {1} at the store, {2} in ERPNext ({3}).").format(
 		where,
 		price_lines.describe(tier["kind"], tier["value"]),
 		price_lines.describe(twin["kind"], twin["value"]),
-		twin["rule"],
+		price_lines.rule_words(twin),
 	)
 
 

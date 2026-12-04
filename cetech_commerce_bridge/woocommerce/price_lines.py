@@ -108,7 +108,7 @@ def erpnext_tiers(item, customer_group=None, price_list=None):
 		else "ifnull(rule.applicable_for, '') = ''"
 	)
 	rows = frappe.db.sql(
-		f"""select rule.name, rule.min_qty, rule.max_qty, rule.rate_or_discount, rule.rate,
+		f"""select rule.name, rule.title, rule.min_qty, rule.max_qty, rule.rate_or_discount, rule.rate,
 			rule.discount_percentage, rule.discount_amount
 		from `tabPricing Rule` rule
 		join `tabPricing Rule Item Code` code on code.parent = rule.name and code.parenttype = 'Pricing Rule'
@@ -139,6 +139,7 @@ def erpnext_tiers(item, customer_group=None, price_list=None):
 				"kind": kind,
 				"value": flt(value),
 				"rule": row.name,
+				"rule_title": row.title,
 			}
 		)
 	return tiers
@@ -185,6 +186,28 @@ def describe(kind, value):
 	return str(value)
 
 
+def rule_words(tier):
+	"""ERPNext's Pricing Rule of a tier, by its title, with its code beside it to find it by.
+
+	The re-run of 4 Dec 2026 read "Pricing Rule PRLE-0001", a code only.
+	"""
+	title = (tier.get("rule_title") or "").strip()
+	if title and title != tier["rule"]:
+		return _('Pricing Rule "{0}", {1}').format(title, tier["rule"])
+	return _("Pricing Rule {0}").format(tier["rule"])
+
+
+def item_words(item):
+	"""An ERPNext Item as staff read it: its name, with its code beside it to find it by.
+
+	The re-run of 4 Dec 2026 read "Quantity prices: SHEET-ROPE", a code only.
+	"""
+	if not item:
+		return ""
+	name = (frappe.get_cached_value("Item", item, "item_name") or "").strip()
+	return _("{0} ({1})").format(name, item) if name and name != item else item
+
+
 def quantities(start, end):
 	if end:
 		return _("from {0} to {1}").format(number(start), number(end))
@@ -229,9 +252,7 @@ def tier_line(source, tier, twin, agreement, **values):
 		"to_quantity": shown["to"] or 0,
 		"store_value": describe(tier["kind"], tier["value"]) if tier else "",
 		"erpnext_value": (
-			describe(twin["kind"], twin["value"]) + " " + _("(Pricing Rule {0})").format(twin["rule"])
-			if twin
-			else ""
+			describe(twin["kind"], twin["value"]) + " (" + rule_words(twin) + ")" if twin else ""
 		),
 		**values,
 	}

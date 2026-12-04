@@ -265,6 +265,10 @@ class TestComparingWithERPNext(QuantityCase):
 		self.assertEqual(found[other]["agreement"], "Differs")
 		self.assertIn("3% off at the store, 4% off in ERPNext", found[other]["detail"])
 		self.assertIn("added up", found[other]["detail"])
+		# Named as staff read them, each code beside its name (the re-run of 4 Dec 2026).
+		self.assertEqual(found[other]["title"], f"Quantity prices: qty-other ({other})")
+		rule = frappe.db.get_value("Pricing Rule", {"title": f"{other} from 10"})
+		self.assertIn(f'(Pricing Rule "{other} from 10", {rule}).', found[other]["detail"])
 		self.assertEqual(found[none_in_erpnext]["agreement"], "Only at the Store")
 		self.assertEqual(found[cable]["agreement"], "Only in ERPNext")
 		self.assertEqual(found["49273"]["agreement"], "Not Compared")
