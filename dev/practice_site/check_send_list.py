@@ -161,6 +161,12 @@ if frappe.db.exists("Workspace", "Store App Overview"):
 	bringing_in = ["Store Products", "Import Runs"] if importing else []
 	if frappe.db.exists("DocType", "Bridge Map Line"):
 		bringing_in += ["The Map", "Intake Batches"]
+	# From the lane 3 take-in (Take in as imported): its runs and what it could not read.
+	if frappe.db.exists("DocType", "Bridge Take-In Run"):
+		bringing_in += ["Take-In Runs", "Intake Exceptions"]
+	# The report of codes that say something, beside them (checker's look of 30 Nov 2026).
+	if frappe.db.exists("Report", "Codes That Say Something"):
+		bringing_in.append("Codes That Say Something")
 	if frappe.db.exists("DocType", "Bridge Difference"):
 		bringing_in += ["Differences", "Alerts"]
 	# From 0.12.0: the store's prices beside ERPNext's.

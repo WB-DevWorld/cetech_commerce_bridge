@@ -1,10 +1,15 @@
 // Copyright (c) 2026, CETECH Ghana
 // License: MIT. See license.txt
 
-// The map: tick suggested lines and confirm them together. Open a line to correct it.
+// The map: tick suggested lines and confirm them together. Open a line to correct it. A category
+// line with a PIM category but no PIM family reads "Mapped, No Family": its products are not
+// taken in until a PIM Manager chooses a family on it.
 frappe.listview_settings["Bridge Map Line"] = {
-	add_fields: ["state"],
+	add_fields: ["state", "kind", "pim_family"],
 	get_indicator(doc) {
+		if (doc.state === "Mapped" && doc.kind === "Category" && !doc.pim_family) {
+			return [__("Mapped, No Family"), "orange", "state,=,Mapped|kind,=,Category|pim_family,is,not set"];
+		}
 		const colour = { "To Map": "red", Suggested: "orange", Mapped: "green", "Leave Out": "gray" };
 		return [__(doc.state), colour[doc.state] || "gray", "state,=," + doc.state];
 	},

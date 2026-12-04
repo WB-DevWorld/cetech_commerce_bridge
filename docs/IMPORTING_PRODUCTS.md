@@ -12,7 +12,7 @@ On the store's **Store Connection**, once **Test the connection** says Works, a 
 
 One **Store Product** for each product and each variation, named after the store and the store's number for it (`staging_shop-1234`), with:
 - what the store calls it, its SKU, its status at the store, prices, categories, brands, attributes, the number of pictures, and the whole record as the store gave it;
-- **not** kept: any cost (the PIM never holds cost, decision D5), including WooCommerce 11's own `cost_of_goods_sold`; stock figures under any name, including a theme's (WoodMart's `woodmart_total_stock_quantity`), because ERPNext is the authority for stock; the number of sales; any key-shaped field. A tick box, The Store Keeps a Cost, says whether there was a cost figure.
+- **not** kept: any cost (the PIM never holds cost, decision D5), including WooCommerce 11's own `cost_of_goods_sold`; stock figures under any name, including a theme's (WoodMart's `woodmart_total_stock_quantity`), because ERPNext is the authority for stock; the number of sales; a plugin's profit per product (`_alg_wc_cog_*`), which says what it cost; a till's stock per outlet (VitePOS `_vt_stocks`); the internet addresses of visitors to a product's page (WoodMart `woodmart_history_of_visits`), which are personal data; any key-shaped field. A tick box, The Store Keeps a Cost, says whether there was a cost figure.
 
 A store builds each product of a page in full before it answers. The staging shop takes about half a second a product, so products are read 25 to a page; its whole catalogue (4,633 products, 4,798 variations, 1,289 requests) took 54 minutes.
 
@@ -51,6 +51,6 @@ On the overview, **Store Products to Match** counts the ones with No Match or Mo
 
 ## Not built yet
 
-- (Taking products in is built: matched to PIM products already there, or taken in as new, in `docs/INTAKE.md`.)
+- (Taking products in is built: matched to PIM products already there, taken in as new, or the whole holding list taken in as imported, in `docs/INTAKE.md`.)
 - SEO text from Yoast: WooCommerce's API hands out only what Yoast shows on the page (`yoast_head_json`), not the fields a person typed. Looked at on 19 Nov 2026: of the staging shop's 4,633 products, none has an SEO title or description of its own (one description holds "% %"); every title is the shop's default, the product's name and " - CETECH Ghana Departmental Hardware Store". So there is nothing to bring in today. It is kept with each product, for when there is.
 - Categories, attributes and brands are mapped to the PIM's in The Map (`docs/INTAKE.md`).

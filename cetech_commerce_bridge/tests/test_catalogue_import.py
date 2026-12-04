@@ -215,6 +215,27 @@ class TestWhatIsKept(ImportCase):
 		_kept, found = clean(product(3, "A-3", meta_data=[{"key": "cost price", "value": ""}]))
 		self.assertFalse(found)
 
+	def test_no_profit_no_tills_stock_and_no_visitors_address_is_kept(self):
+		"""Seen on the staging shop on 30 Nov 2026: a cost plugin's profit, a till's stock, visitors' addresses."""
+		kept, cost_found = clean(
+			{
+				"id": 1,
+				"stock_status": "instock",
+				"meta_data": [
+					{"key": "_alg_wc_cog_profit", "value": "28"},
+					{"key": "_alg_wc_cog_profit_percent", "value": "0"},
+					{"key": "_vt_stocks", "value": {"1": 56}},
+					{"key": "woodmart_history_of_visits", "value": {"51.81.103.245": 1793549495}},
+					{"key": "_vt_barcode", "value": "10013"},
+					{"key": "key_benefits", "value": "Strong"},
+				],
+			}
+		)
+		keys = [row["key"] for row in kept["meta_data"]]
+		self.assertEqual(keys, ["_vt_barcode", "key_benefits"])
+		self.assertTrue(cost_found)
+		self.assertEqual(kept["stock_status"], "instock")
+
 	def test_a_plugins_stock_figure_is_left_out_too(self):
 		kept, _found = clean(
 			product(

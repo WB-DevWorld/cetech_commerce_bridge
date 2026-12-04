@@ -54,10 +54,16 @@ NO_SKU = "No SKU"
 
 KINDS = {"simple": "Simple", "variable": "Variable", "grouped": "Grouped", "external": "External"}
 # Never kept: what a product cost, and stock figures. Matched on the field's name.
-COST_KEY = re.compile(r"cost|cogs|purchase[ _-]?price|buying[ _-]?price|margin|supplier[ _-]?price", re.I)
+COST_KEY = re.compile(
+	r"cost|cogs|(^|_)cog(_|$)|profit|purchase[ _-]?price|buying[ _-]?price|margin|supplier[ _-]?price", re.I
+)
 # Stock figures and sales counts, by WooCommerce's names and by any plugin's (WoodMart keeps
 # `woodmart_total_stock_quantity` among a product's extra fields).
-STOCK_KEY = re.compile(r"stock_quantity|stock_qty|low_stock_amount|total_sales", re.I)
+# A till's stock per outlet (VitePOS `_vt_stocks`, seen on the staging shop on 30 Nov 2026) too.
+STOCK_KEY = re.compile(r"stock_quantity|stock_qty|low_stock_amount|total_sales|(^|_)stocks$", re.I)
+# Who visited a product's page, with their internet address (WoodMart's `woodmart_history_of_visits`,
+# seen on the staging shop on 30 Nov 2026): a visitor's personal data, never kept.
+VISITOR_KEY = re.compile(r"history_of_visits|(^|_)ip(_address)?$|visitor", re.I)
 DROPPED_FIELDS = ("_links",)
 NUMBERED_COPY = re.compile(r"^(pa_)?(?P<base>[a-z0-9-]+?)-(?P<n>\d+)$")
 
@@ -420,7 +426,7 @@ def clean(record):
 		for row in kept["meta_data"]:
 			key = str((row or {}).get("key") or "")
 			value = (row or {}).get("value")
-			if STOCK_KEY.search(key):
+			if STOCK_KEY.search(key) or VISITOR_KEY.search(key):
 				continue
 			if COST_KEY.search(key):
 				cost_found = cost_found or _has_value(value)
