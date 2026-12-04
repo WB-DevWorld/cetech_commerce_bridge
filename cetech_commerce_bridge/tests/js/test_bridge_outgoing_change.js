@@ -212,6 +212,21 @@ test("a change the store app took back itself is not said to be a PIM Manager's"
 	assert.equal(Boolean(new Function("doc", `return (${rule});`)({ decision_note: "Taken back: ..." })), true);
 });
 
+test("a person's cancel is said to be theirs, even when their note starts like a take-back", () => {
+	// The upgrade rehearsal of 4 Dec 2026: a PIM Manager cancelled order 8102's change with this note.
+	const person = page.describe(
+		{
+			status: "Cancelled",
+			decided_by: "sheets.pim@sheets.test",
+			decision_note: "Taken back by hand: the customer collected order 8102 on the phone's word.",
+		},
+		true,
+	);
+	assert.notEqual(person.text, page.TAKEN_BACK);
+	assert.doesNotMatch(person.text, /The store app took this change back/);
+	assert.match(person.text, /cancelled this change, so it was not sent\. Decided By and the Note say who and why\./);
+});
+
 test("Decided By shows the person's full name the server sends, not the login's email", () => {
 	const refreshed = [];
 	const frm = {

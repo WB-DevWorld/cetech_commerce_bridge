@@ -236,22 +236,38 @@ class TestTheChangeIsTakenBack(ProgressCase):
 			{"status": CANCELLED, "decided_by": "Administrator", "decision_note": "Not wanted"},
 			update_modified=False,
 		)
-		# A manager's own notes that only look like a take-back keep their person (the review of
-		# 0.13.1: the database's LIKE ignores capitals); the store app's other kind of note does not.
-		looks_like, other_kind = (
-			self.cancelled_by_hand(3105, "taken back, not wanted now"),
-			self.cancelled_by_hand(3106, "Taken back by Jeremy: the customer rang"),
-		)
+		# A manager's own notes that only look like a take-back keep their person: the review of
+		# 0.13.1 (the database's LIKE ignores capitals), and the upgrade rehearsal of 4 Dec 2026,
+		# where a PIM Manager cancelled order 8102's change with a note of their own.
+		persons_notes = [
+			"taken back, not wanted now",
+			"Taken back by Jeremy: the customer rang",
+			"Taken back by hand: the customer collected order 8102 on the phone's word.",
+			"Taken back: not wanted any more",
+			"Taken back: the Delivery Note was lost, so this is not sent.",
+			"Taken back: " + "the customer rang and asked us to hold it. " * 12,
+		]
+		persons = [self.cancelled_by_hand(3105 + n, note) for n, note in enumerate(persons_notes)]
+		# The store app's own sentences lose theirs, also another kind than a Delivery Note's, and
+		# one the store app cut at 500 characters.
 		market = self.cancelled_by_hand(
-			3107, "Taken back, as nothing is worked out for this store now. The market is not set."
+			3115, "Taken back, as nothing is worked out for this store now. The market is not set."
+		)
+		long_name = "Cordless Impact Drill Kit With Two Batteries " * 3
+		cut = self.cancelled_by_hand(
+			3116,
+			f"Taken back: {long_name} has no price above nought in Wholesale {long_name} for B2BKing "
+			f"group {long_name} any more, so this price is not sent."[:500],
 		)
 		take_backs_name_no_person.execute()
 		take_backs_name_no_person.execute()
 		self.assertIsNone(frappe.db.get_value(CHANGE, taken, "decided_by"))
 		self.assertEqual(frappe.db.get_value(CHANGE, person, "decided_by"), "Administrator")
-		self.assertEqual(frappe.db.get_value(CHANGE, looks_like, "decided_by"), "Administrator")
-		self.assertEqual(frappe.db.get_value(CHANGE, other_kind, "decided_by"), "Administrator")
+		for name, note in zip(persons, persons_notes, strict=True):
+			self.assertEqual(frappe.db.get_value(CHANGE, name, "decided_by"), "Administrator", note)
 		self.assertIsNone(frappe.db.get_value(CHANGE, market, "decided_by"))
+		self.assertEqual(len(frappe.db.get_value(CHANGE, cut, "decision_note")), 500)
+		self.assertIsNone(frappe.db.get_value(CHANGE, cut, "decided_by"))
 		# Its page shows the person by full name, and names no one on the take-back.
 		names = {}
 		for change_name in (taken, person):
