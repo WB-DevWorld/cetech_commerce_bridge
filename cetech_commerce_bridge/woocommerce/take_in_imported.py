@@ -1231,7 +1231,7 @@ def _later_reason(later):
 def _picture_problem(exc):
 	"""Why a picture could not be read, in words rather than the name of an error."""
 	if isinstance(exc, NotReadInThisRun):
-		return _("it was not read in this run")
+		return _("not read before the product was written")
 	if isinstance(exc, StoreUnreachable):
 		if "SSL" in str(exc):
 			return _("the address could not be checked as safe: its certificate was not accepted")
