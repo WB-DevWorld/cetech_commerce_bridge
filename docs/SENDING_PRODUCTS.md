@@ -84,7 +84,7 @@ From PIM 0.20.2 (released 4 Dec 2026), which has the Sent to Store line. When th
 | Listing, Sales Surface | The listing the change was about: a simple product's, or a choice's. The main product of a product with choices is about several listings and names none |
 | Correlation ID | The same as the change's on the send list, so the line leads back to it |
 
-The line is written once, by the send list, right after the change becomes Sent. Nothing is written for a change that failed, was refused, waits or is not confirmed, nor when a person settles a change with It arrived. Categories, stock figures, prices and orders get no such line. If the line cannot be written, the change stays Sent, the store's number is still kept, and the cause goes to the Error Log. On a PIM without this kind of line (0.20.1 and before) nothing is written and sending works as before. A new product's number also gets the PIM's usual Identity Recorded line, as before.
+The line is written once, by the send list, after the change has become Sent and that has been saved: the line comes after, in a step of its own, so nothing that goes wrong with it can undo the Sent record (not even a database deadlock, which throws away everything not yet saved). Nothing is written for a change that failed, was refused, waits or is not confirmed, nor when a person settles a change with It arrived. Categories, stock figures, prices and orders get no such line. If the line cannot be written, the change stays Sent, the store's number is still kept, and the cause goes to the Error Log. On a PIM without this kind of line (0.20.1 and before) nothing is written and sending works as before. A new product's number also gets the PIM's usual Identity Recorded line, as before.
 
 ## Not yet
 

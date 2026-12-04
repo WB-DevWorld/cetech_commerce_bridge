@@ -23,7 +23,16 @@ from cetech_pim.tests.factories import (
 	make_surface,
 )
 
-from cetech_commerce_bridge.sending import CHANGE, NEEDS_ATTENTION, NOT_CONFIRMED, SENT, WILL_RETRY
+from cetech_commerce_bridge.sending import (
+	ATTEMPT,
+	CHANGE,
+	NEEDS_ATTENTION,
+	NOT_CONFIRMED,
+	OUTCOME_SENT,
+	SENT,
+	WILL_RETRY,
+	worker,
+)
 from cetech_commerce_bridge.sending.outbox import enqueue_change
 from cetech_commerce_bridge.sending.store_ids import reference_of
 from cetech_commerce_bridge.sending.sync_log_line import pim_writer, write_sent_line
@@ -257,6 +266,78 @@ class TestTheSendingNeverDependsOnTheLine(LineCase):
 		self.assertEqual(lines(self.store.name), [])
 		# Nothing of the refusal is left on screen for whoever pressed a button.
 		self.assertNotIn("refused for the test", json.dumps(frappe.message_log, default=str))
+
+	def test_a_deadlock_in_the_line_leaves_the_change_sent(self):
+		"""The review of 0.13.1: a deadlock in the PIM's insert makes MariaDB throw the whole
+		transaction away, savepoints and all; the undo to the line's savepoint then raised, and the
+		Sent record, written in the same transaction, was lost. Here each save of the worker stands in
+		for a commit (a savepoint), and the stand-in writer throws away everything since the last one,
+		the line's own savepoint with it, as MariaDB does."""
+		committed = "bridge_test_committed"
+
+		def deadlock(**values):
+			frappe.db.rollback(save_point=committed)
+			raise frappe.QueryDeadlockError(
+				"Deadlock found when trying to get lock; try restarting transaction"
+			)
+
+		model = self.model()
+		name = self.product_change(model.name)
+		with (
+			patch.object(worker, "_save", side_effect=lambda commit: frappe.db.savepoint(committed)),
+			patch.object(pim_sync_log, "append_store_app_line", deadlock, create=True),
+			patch(LOG_ERROR) as logged,
+		):
+			self.assertEqual(process_change(name, commit=False), "sent")
+		self.assertEqual(logged.call_count, 1)
+		change = frappe.db.get_value(CHANGE, name, ["status", "external_reference"], as_dict=True)
+		self.assertEqual(change.status, SENT)
+		self.assertTrue(change.external_reference)
+		self.assertEqual(frappe.db.count(ATTEMPT, {"outgoing_change": name, "outcome": OUTCOME_SENT}), 1)
+		self.assertEqual(
+			reference_of(self.store.name, MODEL, model.name, "product"), change.external_reference
+		)
+		self.assertEqual(lines(self.store.name), [])
+
+	def test_an_undo_that_fails_does_not_escape(self):
+		def refused(**values):
+			raise frappe.QueryDeadlockError("Deadlock found when trying to get lock")
+
+		name = self.product_change(self.model().name)
+		self.assertEqual(process_change(name, commit=False), "sent")
+		real_rollback = frappe.db.rollback
+
+		def rollback(*args, **kwargs):
+			if kwargs.get("save_point") == "bridge_sync_log_line":
+				raise frappe.db.OperationalError(1305, "SAVEPOINT bridge_sync_log_line does not exist")
+			return real_rollback(*args, **kwargs)
+
+		with (
+			patch.object(pim_sync_log, "append_store_app_line", refused, create=True),
+			patch.object(frappe.db, "rollback", side_effect=rollback),
+			patch(LOG_ERROR, side_effect=RuntimeError("the Error Log is not there either")) as logged,
+		):
+			self.assertIsNone(write_sent_line(name))
+		self.assertEqual(logged.call_count, 1)
+		self.assertEqual(frappe.db.get_value(CHANGE, name, "status"), SENT)
+
+	def test_the_line_is_written_only_after_the_sent_record_is_saved(self):
+		steps = []
+		name = self.product_change(self.model().name)
+
+		def saved(commit):
+			steps.append(("saved", frappe.db.get_value(CHANGE, name, "status")))
+
+		with (
+			patch.object(worker, "_save", side_effect=saved),
+			patch.object(
+				worker.sync_log_line,
+				"write_sent_line",
+				side_effect=lambda change: steps.append(("line", change)),
+			),
+		):
+			self.assertEqual(process_change(name, commit=False), "sent")
+		self.assertEqual(steps[-3:], [("saved", SENT), ("line", name), ("saved", SENT)])
 
 	@NEEDS_THE_NEW_PIM
 	def test_a_listing_gone_from_the_pim_leaves_the_line_without_it(self):

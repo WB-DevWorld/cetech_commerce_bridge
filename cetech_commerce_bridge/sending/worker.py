@@ -183,6 +183,12 @@ def process_change(name, commit=True):
 
 	_record(change, attempt_number, started_on, duration_ms, result)
 	_save(commit)
+	if result.outcome == OUTCOME_SENT:
+		# A product or a choice the store confirmed: one line in the PIM's Sync Log. Written only once
+		# the Sent record is saved, so that a database error in it (a deadlock throws the whole
+		# transaction away) can never undo the Sent record (the review of 0.13.1). Never raises.
+		sync_log_line.write_sent_line(name)
+		_save(commit)
 	return result.outcome.lower().replace(" ", "_")
 
 
@@ -337,8 +343,6 @@ def _record(change, attempt_number, started_on, duration_ms, result):
 	if result.outcome == OUTCOME_SENT:
 		store_ids.keep_reference(change.name)
 		store_ids.keep_more_references(change.name, result.more_references)
-		# A product or a choice the store confirmed: one line in the PIM's Sync Log. Never raises.
-		sync_log_line.write_sent_line(change.name)
 
 
 def _save(commit):

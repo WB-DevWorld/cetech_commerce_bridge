@@ -10,13 +10,15 @@ store holds and its number there, and the PIM listing when the change was about 
 carries the change's own fingerprints (correlation id, payload hash, idempotency key), so that the
 line leads back to the change on the send list.
 
-- Only the worker writes it, right after it has marked a change Sent. Nothing is written for a
-  change that failed, was refused, is not confirmed or is held, nor when a person settles a change
-  with It arrived: then no answer of the store's was read.
+- Only the worker writes it, once it has marked a change Sent and saved that (committed it, outside
+  the tests). Nothing is written for a change that failed, was refused, is not confirmed or is
+  held, nor when a person settles a change with It arrived: then no answer of the store's was read.
 - A PIM without that kind of line (0.20.1 and before) has no ``append_store_app_line``. Then
   nothing is written, and sending works as before.
 - Never raises. A change the store confirmed stays Sent whatever happens here; a line that could
-  not be written goes to the Error Log.
+  not be written goes to the Error Log. A deadlock in the PIM's insert makes MariaDB throw the whole
+  transaction away, savepoint and all; the Sent record was saved before, so only the line is lost,
+  and the undo that then finds no savepoint is let go (the review of 0.13.1).
 """
 
 import frappe
@@ -58,18 +60,33 @@ def write_sent_line(name):
 	writer = pim_writer()
 	if writer is None:
 		return None
-	frappe.db.savepoint(SAVEPOINT)
 	try:
+		frappe.db.savepoint(SAVEPOINT)
 		values = line_values(name)
 		if not values:
 			return None
 		return writer(**values).name
 	except Exception:
-		# The PIM refused the line, or the site has not taken the PIM's new kind of line yet.
-		frappe.db.rollback(save_point=SAVEPOINT)
-		frappe.clear_last_message()
-		frappe.log_error(title="Bridge: the PIM's Sync Log line was not written")
+		# The PIM refused the line, the site has not taken the PIM's new kind of line yet, or the
+		# database gave up on the transaction.
+		_let_go()
 		return None
+
+
+def _let_go():
+	"""Undo what the line wrote and note it in the Error Log. Never raises."""
+	try:
+		frappe.db.rollback(save_point=SAVEPOINT)
+	except Exception:
+		# The database already threw the transaction away, and the savepoint with it ("SAVEPOINT
+		# does not exist"). Nothing of the line is left to undo.
+		pass
+	try:
+		frappe.clear_last_message()
+		# After the rollback: the Error Log's row is written in the current transaction.
+		frappe.log_error(title="Bridge: the PIM's Sync Log line was not written")
+	except Exception:
+		pass
 
 
 def line_values(name):
