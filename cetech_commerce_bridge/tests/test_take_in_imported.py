@@ -610,6 +610,25 @@ class TestRunningItAgain(ImportedCase):
 		self.take_in()
 		self.assertEqual(len(self.exceptions(1, what_kind="Changed at the Store")), 1)
 
+	def test_a_change_dealt_with_is_not_listed_again_but_a_later_change_is(self):
+		# Found by the review of 4 Dec 2026: it came back on every run after a Manager dealt with it.
+		self.run_with(StandInStore([self.rake(1)]))
+		self.map_garden()
+		self.take_in()
+		self.store_changes(1, name="Garden Rake 1 – now in blue")  # noqa: RUF001
+		self.take_in()
+		listed = self.exceptions(1, what_kind="Changed at the Store")
+		mark_dealt_with([listed[0].name], note="Name changed by hand")
+		run, _status = self.take_in()
+		self.assertEqual(len(self.exceptions(1, what_kind="Changed at the Store")), 1)
+		self.assertEqual(len(self.exceptions(1, what_kind="Changed at the Store", state="Open")), 0)
+		self.assertEqual(run.exceptions_listed, 0)
+		self.store_changes(1, name="Garden Rake 1 – now in red")  # noqa: RUF001
+		self.take_in()
+		now = self.exceptions(1, what_kind="Changed at the Store", state="Open")
+		self.assertEqual(len(now), 1)
+		self.assertNotEqual(now[0].name, listed[0].name)
+
 	def store_changes(self, number, meta=None, **fields):
 		"""The store's record as a later reading would bring it."""
 		name = f"{self.store}-{number}"

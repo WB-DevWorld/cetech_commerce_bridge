@@ -281,7 +281,7 @@ The most common lines:
 - **Brand Not Mapped**: taken in without a brand; map the brand on The Map, then choose the brand on the product.
 - **Choice Not Read**, **Check the Linked Item**, **Item Not Taken In**: an item's value, its ERPNext Item, or the item itself needs a person's look.
 - **Picture Not Taken In** and **Pictures Not Fetched Yet**: a picture that will not come, and pictures the store could not hand out yet (the next run with pictures fetches them once).
-- **Changed at the Store**: the store changed the product after it was taken in; nothing in the PIM was changed.
+- **Changed at the Store**: the store changed the product after it was taken in; nothing in the PIM was changed. Once you mark it Dealt with, it is not listed again, unless the store changes the product again.
 
 When you have put a line right, tick it in the list, choose **Actions > Dealt with** and write what was done (PIM Manager). A later run closes a held-back line itself when it takes the product in.
 

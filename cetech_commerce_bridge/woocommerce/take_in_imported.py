@@ -1660,6 +1660,18 @@ def _note(
 			frappe.db.set_value(EXCEPTION, listed.name, "map_line", map_line, update_modified=False)
 		return None
 	if supersede:
+		# The same change as the one listed last for this product, which is no longer open: a person
+		# marked it Dealt with (the take-in closes a line only when it lists a newer one). It is not
+		# listed again on every run (review of 4 Dec 2026, finding 6). A change after it is.
+		latest = frappe.get_all(
+			EXCEPTION,
+			filters={"store_product": row.name, "what_kind": kind},
+			fields=["note_key"],
+			order_by="creation desc, name desc",
+			limit=1,
+		)
+		if latest and latest[0].note_key == key:
+			return None
 		_close(
 			{"store_product": row.name, "what_kind": kind, "state": "Open", "note_key": ("!=", key)},
 			_("Listed again, as the store has it now, by take-in run {0}.").format(context.run),
