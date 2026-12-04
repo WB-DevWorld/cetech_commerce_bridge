@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **The shop's helper for WoodMart's quantity discounts is written, and installed nowhere** (`shop_helpers/cetech-quantity-discounts-read.php`, with `shop_helpers/README.md`; `docs/QUANTITY_PRICES.md`). One must-use plugin file a shop's administrator would put in `wp-content/mu-plugins/`, only on Frank's word: it adds `GET /wp-json/wc/v3/cetech/quantity-discounts`, which WooCommerce opens to the store's own key; only a key whose user may read products that are not published gets an answer. It lists every WoodMart rule (published, draft and the rest, with its state) and its five settings as WoodMart keeps them, 100 a page, and whether WoodMart's discounts are on. It writes nothing, sends nothing, adds no setting, table or timed task, and does nothing on a shop without WoodMart; deleting the file removes it. One sample answer is kept beside it, and a test holds the sample, the PHP and the tests' stand-in shop to one shape. Nothing changes on a site: until a shop has the file, the reading says so and reads nothing, as before.
+- **The reading of WoodMart's quantity discounts reads every page** of the helper's answer, not only the first 100 rules.
+
 ## 0.12.1 — 2026-11-30
 
 On the same image base as 0.12.0 (`pim-0.19.0-on-043b0e7b`). Upgrading from 0.12.0: `bench migrate`; it adds Product Feeds (two record types and a menu line), a hidden Store Name on Store Order, Store Customer and Store Price Line (patch `v0_12.fill_store_names` fills older records without changing their dates), a result No Key on Store Connection, and Counts Last Time in words on Alerts. Nothing new is sent anywhere; a product feed is a file a person downloads.
