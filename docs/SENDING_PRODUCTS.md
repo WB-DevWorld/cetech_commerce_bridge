@@ -73,9 +73,21 @@ The store has to be able to reach this site: on 19 Nov 2026 the staging server r
 
 Each attempt is kept, with what the store said and the reading back.
 
+## The PIM's Sync Log
+
+From the PIM version that has the Sent to Store line (the PIM's branch `feat/sync-log-store-app`, asked for on 28 Nov 2026). When the store has confirmed a product or a choice that the send list created or changed there, the PIM's **Sync Log** gets one line of the kind **Sent to Store**, status Succeeded:
+
+| On the line | What it holds |
+| --- | --- |
+| External Instance | The store |
+| External Entity Type, External ID | What the store holds (product, or variation for a choice) and its number there |
+| Listing, Sales Surface | The listing the change was about: a simple product's, or a choice's. The main product of a product with choices is about several listings and names none |
+| Correlation ID | The same as the change's on the send list, so the line leads back to it |
+
+The line is written once, by the send list, right after the change becomes Sent. Nothing is written for a change that failed, was refused, waits or is not confirmed, nor when a person settles a change with It arrived. Categories, stock figures, prices and orders get no such line. If the line cannot be written, the change stays Sent, the store's number is still kept, and the cause goes to the Error Log. On a PIM without this kind of line (0.20.1 and before) nothing is written and sending works as before. A new product's number also gets the PIM's usual Identity Recorded line, as before.
+
 ## Not yet
 
-- Telling the PIM's Sync Log what became of a sending (its Create and Update lines are not open to this app yet).
 - Stock and prices go the same way as a product: `docs/STOCK.md`, `docs/PRICES.md`. Orders come in: `docs/ORDERS.md`.
 
 ## For whoever builds on it
@@ -84,4 +96,5 @@ Each attempt is kept, with what the store said and the reading back.
 - `woocommerce/sender.py`, `Sender`: one change to the store; `store_held_reason(instance)` gives the connection's locks to the send list.
 - `woocommerce/client.py`, `StoreWriter`: `create` (POST) and `change` (PUT), only for a connection that allows sending. `tests/test_bridge_app.py` fails if the client gains another way to write.
 - A change that needs another record at the store first names it in its payload as `waits_for`; the send list holds it until the PIM has that record's number.
-- Tests: `tests/test_sender.py`, against a stand-in store.
+- A product or a choice change names its one PIM listing in its payload as `listing` (never sent to the store); `sending/sync_log_line.py` puts it on the Sync Log line.
+- Tests: `tests/test_sender.py` and `tests/test_sync_log_line.py`, against a stand-in store.

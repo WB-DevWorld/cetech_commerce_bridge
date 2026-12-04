@@ -57,7 +57,11 @@ def send_to_store(profile_name):
 	simple = plan.get("simple_product")
 	if simple:
 		subject = _product_subject(instance, simple["listing"], profile.product_model)
-		listed.append(_list(instance, PRODUCT, subject, "product", simple["document"], common))
+		listed.append(
+			_list(
+				instance, PRODUCT, subject, "product", simple["document"], common, listing=simple["listing"]
+			)
+		)
 
 	parent = plan.get("variable_parent")
 	if parent:
@@ -68,7 +72,17 @@ def send_to_store(profile_name):
 			subject = _variation_subject(instance, variation["listing"])
 			waits = {"doctype": MODEL, "name": model, "entity_type": "product"}
 			listed.append(
-				_list(instance, VARIATION, subject, "variation", variation["document"], common, waits, parent)
+				_list(
+					instance,
+					VARIATION,
+					subject,
+					"variation",
+					variation["document"],
+					common,
+					waits,
+					parent,
+					listing=variation["listing"],
+				)
 			)
 
 	return {
@@ -185,7 +199,7 @@ def _require_sender():
 		frappe.throw(_("Only a PIM Manager may send to a store."), frappe.PermissionError)
 
 
-def _list(instance, operation, subject, entity_type, document, common, waits=None, parent=None):
+def _list(instance, operation, subject, entity_type, document, common, waits=None, parent=None, listing=None):
 	doctype, name = subject
 	title = document.get("name") or (parent or {}).get("document", {}).get("name") or name
 	if operation == VARIATION:
@@ -193,6 +207,10 @@ def _list(instance, operation, subject, entity_type, document, common, waits=Non
 	payload = {**common, "document": document}
 	if waits:
 		payload["waits_for"] = waits
+	if listing:
+		# The one PIM listing the change is about, for the PIM's Sync Log line once the store has
+		# confirmed it (`sending/sync_log_line.py`). Never sent to the store.
+		payload["listing"] = listing
 	return enqueue_change(
 		external_instance=instance,
 		operation=operation,

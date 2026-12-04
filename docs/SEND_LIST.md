@@ -54,7 +54,7 @@ A store gives each record it holds a reference of its own, such as a product num
 | When | What happens |
 | --- | --- |
 | A change is about to go | The sender is handed the reference the PIM holds for that record at that store, in the change's language first, then one kept without a language. None means the store does not have the record yet |
-| The store confirms and names its reference | It is kept in the PIM. The change shows Reference Kept in the PIM. The PIM's Sync Log gets its usual "Identity Recorded" line |
+| The store confirms and names its reference | It is kept in the PIM. The change shows Reference Kept in the PIM. The PIM's Sync Log gets its usual "Identity Recorded" line and, for a product or a choice, a "Sent to Store" line (`docs/SENDING_PRODUCTS.md`, The PIM's Sync Log) |
 | The store names the reference the PIM already holds | Nothing changes |
 | The store names a different reference, or one another record has | Nothing is overwritten. The change stays Sent, shows Sent, Reference Problem in the list, and says in Reference Problem which two do not agree |
 | A PIM Manager settles with It arrived and types the store's reference | The same as when the store names it |
