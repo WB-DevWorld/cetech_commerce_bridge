@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### What the independent review of 0.13.1 found (4 December 2026)
+
+The review (`Claude outputs/cb_lanes_2026-12-04/evidence_review_0131/REVIEW.md`) read the change from 0.13.0 to 0.13.1. Its six points are put right here. Nothing new is sent, written to a shop or switched on; no new record type, no new switch.
+
+- **Up to Quantity's line in words only where it holds** (review point 1). The line "No upper limit: the quantity price holds however many are bought." stood under every Up to Quantity of a Store Price Line, also under one that ends at 9. It now shows only where the box says No upper limit; under a number there is none. Upgrading: `bench migrate` (the record type's help is taken away).
+
 ## 0.13.1 — 2026-12-04
 
 On the image base `pim-0.20.2-on-043b0e7b` (cetech_pim 0.20.2, Frappe 16.60.2, ERPNext 16.60.0), as the PIM session asked on 4 Dec. Needs cetech_pim 0.20.0 or later; the Sync Log line below is written only from cetech_pim 0.20.2 (on 0.20.0 and 0.20.1 nothing is written and sending works as before). Upgrading: `bench migrate`, which runs two patches (`v0_13/take_backs_name_no_person`: take-backs made before name no person in Decided By; `v0_13/fill_connection_store_names`: each Store Connection gets its store's name for its page title). No new switch, no new record type; nothing new is switched on.
