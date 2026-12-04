@@ -249,3 +249,116 @@ class TestWhenTheStoreCannotBeAsked(ConnectionCase):
 			self.assertNotIn("HTTP", said)
 			self.assertNotIn("woocommerce_rest", said)
 			self.assertNotIn("internal_server_error", said)
+
+
+class PictureAnswer:
+	def __init__(self, status=200, kind="image/png", content=b"\x89PNG picture", raises=None):
+		self.status_code = status
+		self.headers = {"Content-Type": kind}
+		self._content = content
+		self._raises = raises
+		self.closed = False
+
+	def iter_content(self, size):
+		if self._raises:
+			raise self._raises
+		for start in range(0, len(self._content), size):
+			yield self._content[start : start + size]
+
+	def close(self):
+		self.closed = True
+
+
+class TestReadingAPicture(ConnectionCase):
+	"""A product's pictures are read from the store's own address, without the key, and only pictures."""
+
+	def read(self, address, answer):
+		self.connect()
+		calls = []
+
+		def get(url, **kwargs):
+			calls.append({"url": url, **kwargs})
+			return answer
+
+		with patch(GET, get):
+			picture = ReadOnlyClient(self.store.name).read_picture(address)
+		return picture, calls
+
+	def test_a_picture_on_the_stores_own_address_is_read_without_the_key(self):
+		answer = PictureAnswer()
+		picture, calls = self.read("https://shop.example.com/wp-content/uploads/rake%20one.png", answer)
+		self.assertEqual(
+			(picture.content, picture.kind, picture.file_name),
+			(b"\x89PNG picture", "image/png", "rake one.png"),
+		)
+		self.assertIsNone(calls[0]["auth"])
+		self.assertFalse(calls[0]["allow_redirects"])
+		self.assertTrue(calls[0]["stream"])
+		self.assertNotIn(KEY, repr(calls))
+		self.assertTrue(answer.closed)
+
+	def test_a_picture_from_wordpresss_picture_service_is_read_from_the_store_itself(self):
+		# Review of 4 Dec 2026: nothing is asked of wp.com; the store's own address, without the
+		# service's query.
+		picture, calls = self.read(
+			"https://i0.wp.com/shop.example.com/wp-content/uploads/Rake%20One.png?fit=600%2C600&ssl=1",
+			PictureAnswer(),
+		)
+		self.assertEqual(calls[0]["url"], "https://shop.example.com/wp-content/uploads/Rake%20One.png")
+		self.assertIsNone(calls[0]["params"])
+		self.assertEqual(picture.file_name, "Rake One.png")
+		self.assertIsNone(calls[0]["auth"])
+
+	def test_an_address_elsewhere_is_never_asked(self):
+		for address in (
+			"https://elsewhere.example.com/rake.png",
+			"https://i0.wp.com/cetechbpa.com/wp-content/uploads/rake.png",
+			"https://i9.wp.com/shop.example.com/rake.png",
+			"https://i0.wp.com.example.org/shop.example.com/rake.png",
+			"http://shop.example.com/rake.png",
+			"https://user:pass@shop.example.com/rake.png",
+			"https://shop.example.com:8443/rake.png",
+			"",
+		):
+			with self.subTest(address=address), self.assertRaises(StoreRefused):
+				self.read(address, PictureAnswer())
+			frappe.db.delete(CONNECTION, {"external_instance": self.store.name})
+
+	def test_an_address_with_a_dot_part_is_never_asked(self):
+		# Review of 4 Dec 2026: this one passed, and `requests` asked i0.wp.com/other.example.
+		self.connect()
+		client = ReadOnlyClient(self.store.name)
+		calls = []
+		for address in (
+			"https://i0.wp.com/shop.example.com/../other.example/x.jpg",
+			"https://i0.wp.com/shop.example.com/%2e%2e/other.example/x.jpg",
+			"https://i0.wp.com/shop.example.com/wp-content/%252E%252E/%252E%252E/x.jpg",
+			"https://shop.example.com/wp-content/../../x.png",
+			"https://shop.example.com/wp-content/./x.png",
+			"https://shop.example.com/wp-content/..%2Fx.png",
+			"https://shop.example.com/wp-content/..%5Cx.png",
+		):
+			with (
+				self.subTest(address=address),
+				patch(GET, lambda url, **kwargs: calls.append(url)),
+				self.assertRaises(StoreRefused) as refused,
+			):
+				client.read_picture(address)
+			self.assertIn('"." or ".." part', str(refused.exception))
+		self.assertEqual(calls, [])
+		# A dot inside a name is not a dot part.
+		frappe.db.delete(CONNECTION, {"external_instance": self.store.name})
+		picture, _calls = self.read("https://shop.example.com/wp-content/rake..v2.png", PictureAnswer())
+		self.assertEqual(picture.file_name, "rake..v2.png")
+
+	def test_what_is_not_a_picture_or_too_large_is_refused(self):
+		from cetech_commerce_bridge.woocommerce import client
+
+		with self.assertRaises(StoreRefused):
+			self.read("https://shop.example.com/page.html", PictureAnswer(kind="text/html"))
+		frappe.db.delete(CONNECTION, {"external_instance": self.store.name})
+		with patch.object(client, "MAX_PICTURE_BYTES", 4), self.assertRaises(StoreRefused):
+			self.read("https://shop.example.com/big.png", PictureAnswer(content=b"12345678"))
+		frappe.db.delete(CONNECTION, {"external_instance": self.store.name})
+		with self.assertRaises(StoreRefused):
+			self.read("https://shop.example.com/gone.png", PictureAnswer(status=404))

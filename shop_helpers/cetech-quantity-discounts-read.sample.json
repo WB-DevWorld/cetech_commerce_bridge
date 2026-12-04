@@ -1,0 +1,75 @@
+{
+ "enabled": true,
+ "rules": [
+  {
+   "id": 49273,
+   "title": "Five to nine",
+   "status": "draft",
+   "_woodmart_rule_type": "bulk",
+   "discount_rules": [
+    {
+     "_woodmart_discount_rules_from": "5",
+     "_woodmart_discount_rules_to": "9",
+     "_woodmart_discount_type": "percentage",
+     "_woodmart_discount_amount_value": "5",
+     "_woodmart_discount_percentage_value": "5"
+    }
+   ],
+   "discount_condition": [
+    {
+     "comparison": "include",
+     "type": "product",
+     "query": "49150",
+     "product-type-query": "simple"
+    }
+   ],
+   "woodmart_discount_priority": "1",
+   "discount_quantities": "individual_product"
+  },
+  {
+   "id": 50439,
+   "title": "Bulk savings",
+   "status": "publish",
+   "_woodmart_rule_type": "bulk",
+   "discount_rules": {
+    "0": {
+     "_woodmart_discount_rules_from": "10",
+     "_woodmart_discount_rules_to": "20",
+     "_woodmart_discount_type": "percentage",
+     "_woodmart_discount_amount_value": "",
+     "_woodmart_discount_percentage_value": "3"
+    },
+    "1795877484746": {
+     "_woodmart_discount_rules_from": "21",
+     "_woodmart_discount_rules_to": "30",
+     "_woodmart_discount_type": "percentage",
+     "_woodmart_discount_amount_value": "",
+     "_woodmart_discount_percentage_value": "5"
+    },
+    "1795877616057": {
+     "_woodmart_discount_rules_from": "31",
+     "_woodmart_discount_rules_to": "50",
+     "_woodmart_discount_type": "percentage",
+     "_woodmart_discount_amount_value": "",
+     "_woodmart_discount_percentage_value": "7"
+    },
+    "1795877930708": {
+     "_woodmart_discount_rules_from": "51",
+     "_woodmart_discount_rules_to": "",
+     "_woodmart_discount_type": "percentage",
+     "_woodmart_discount_amount_value": "",
+     "_woodmart_discount_percentage_value": "10"
+    }
+   },
+   "discount_condition": {
+    "1795876401500": {
+     "comparison": "include",
+     "type": "all",
+     "product-type-query": "simple"
+    }
+   },
+   "woodmart_discount_priority": "1",
+   "discount_quantities": "individual_product"
+  }
+ ]
+}

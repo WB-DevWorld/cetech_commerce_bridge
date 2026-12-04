@@ -37,6 +37,8 @@ OWNED = (
 	"Bridge Store Price Line",
 	"Bridge Product Feed",
 	"Bridge Product Feed Line",
+	"Bridge Take-In Run",
+	"Bridge Intake Exception",
 )
 
 

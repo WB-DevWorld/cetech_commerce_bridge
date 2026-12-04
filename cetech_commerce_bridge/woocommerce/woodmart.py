@@ -13,9 +13,9 @@ rule by priority whose condition fits the product lowers its price; the order ke
 
 The store's key cannot read them, and nothing can write them from outside: the post kind is shown
 in WordPress's public list, but none of its fields is, and WooCommerce's key is not accepted there.
-So the store app reads them only through the small helper written up in `docs/QUANTITY_PRICES.md`
-(`wc/v3/cetech/quantity-discounts`), once Frank has had it put on a shop. Until then the reading
-says so and reads nothing.
+So the store app reads them only through the small helper kept in this repository,
+`shop_helpers/cetech-quantity-discounts-read.php` (`wc/v3/cetech/quantity-discounts`, 100 rules a
+page), once Frank has had it put on a shop. Until then the reading says so and reads nothing.
 
 For each product the store has, the rule that would apply to it is worked out as WoodMart does,
 and its tiers are set beside ERPNext's selling Pricing Rules on the item (`price_lines.erpnext_tiers`).
@@ -47,6 +47,9 @@ from cetech_commerce_bridge.woocommerce.price_lines import (
 from cetech_commerce_bridge.woocommerce.prices import store_price
 
 HELPER_PATH = "cetech/quantity-discounts"
+# The helper gives up to 100 rules a page. 100 pages is far beyond any shop's list of discounts.
+PAGE_SIZE = 100
+MAX_PAGES = 100
 SOURCE = "WoodMart Quantity Discount"
 # WoodMart's own order of conditions: a product's own rule first, then its terms, then "all".
 CONDITION_PRIORITY = {
@@ -77,7 +80,7 @@ def quantity_lines(store, client=None):
 	"""WoodMart's quantity discounts beside ERPNext's, for each product the store has. Reads only."""
 	client = client or ReadOnlyClient(store)
 	try:
-		data = client.get(HELPER_PATH).data
+		enabled, rules = read_rules(client)
 	except StoreUnreachable as exc:
 		return [], _(
 			"WoodMart's quantity discounts were not read, because the store could not be reached: {0}. Check the address on the store's External Instance, and that the store is up."
@@ -90,13 +93,11 @@ def quantity_lines(store, client=None):
 		return [], _("WoodMart's quantity discounts were not read. {0}").format(
 			refusal_words(exc, _("The store did not let this connection's key read the quantity discounts."))
 		)
-	data = data if isinstance(data, dict) else {}
-	rules = [rule for rule in (parse_rule(row) for row in data.get("rules") or []) if rule]
 	lines = [_draft_line(rule) for rule in rules if rule["status"] != "publish"]
 	in_use = sorted(
 		(rule for rule in rules if rule["status"] == "publish"), key=lambda rule: -rule["priority"]
 	)
-	if data.get("enabled") is False:
+	if enabled is False:
 		return lines, _(
 			"WoodMart's quantity discounts are switched off at the store, so none of its rules is in use. Nothing was compared."
 		)
@@ -108,6 +109,25 @@ def quantity_lines(store, client=None):
 	)
 	lines_text = _("1 line") if len(lines) == 1 else _("{0} lines").format(len(lines))
 	return lines, _("WoodMart's quantity discounts: {0}; {1}.").format(rules_text, lines_text)
+
+
+def read_rules(client):
+	"""Whether WoodMart's discounts are on at the store, and every rule the helper gives, page by page.
+
+	Reads only. Raises StoreUnreachable or StoreRefused as the client does.
+	"""
+	enabled, rows = None, []
+	for page in range(1, MAX_PAGES + 1):
+		answer = client.get(HELPER_PATH, {"per_page": PAGE_SIZE, "page": page})
+		data = answer.data if isinstance(answer.data, dict) else {}
+		if page == 1:
+			enabled = data.get("enabled")
+		found = data.get("rules")
+		found = found if isinstance(found, list) else []
+		rows += found
+		if len(found) < PAGE_SIZE or not answer.pages or page >= answer.pages:
+			break
+	return enabled, [rule for rule in (parse_rule(row) for row in rows) if rule]
 
 
 def parse_rule(row):

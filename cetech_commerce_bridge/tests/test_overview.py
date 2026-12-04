@@ -75,7 +75,7 @@ class TestTheOverviewAsShipped(SendListCase):
 		for row in [*workspace["links"], *sidebar["items"]]:
 			if row["type"] != "Link":
 				continue
-			target = "Workspace" if row["link_type"] == "Workspace" else "DocType"
+			target = row["link_type"] if row["link_type"] in ("Workspace", "Report") else "DocType"
 			self.assertTrue(frappe.db.exists(target, row["link_to"]), row["link_to"])
 		labels = [row["label"] for row in sidebar["items"] if row["type"] == "Link"]
 		self.assertEqual(
@@ -94,6 +94,9 @@ class TestTheOverviewAsShipped(SendListCase):
 				"Import Runs",
 				"The Map",
 				"Intake Batches",
+				"Take-In Runs",
+				"Intake Exceptions",
+				"Codes That Say Something",
 				"Differences",
 				"Alerts",
 				"Store Price Lines",

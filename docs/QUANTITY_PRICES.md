@@ -2,7 +2,7 @@
 
 Feature 4 of Frank's list of 27 November 2026: ERPNext's pricing rules and the shop's quantity rules agree, and a web order at a quantity price arrives at that price.
 
-**In short.** WoodMart keeps its quantity discounts where nothing outside the shop can read or write them, not even with a key. So the store app does not write them. It can compare them with ERPNext once the shop has a small helper, which is described below and is **not installed** anywhere; installing it is Frank's decision. A web order at a quantity price already arrives at that price, and a test holds it.
+**In short.** WoodMart keeps its quantity discounts where nothing outside the shop can read or write them, not even with a key. So the store app does not write them. It can compare them with ERPNext once the shop has a small helper, which is written and kept in the store app's repository (`shop_helpers/cetech-quantity-discounts-read.php`) and is **not installed** anywhere; installing it is Frank's decision. A web order at a quantity price already arrives at that price, and a test holds it.
 
 ## How WoodMart keeps and uses them
 
@@ -35,7 +35,7 @@ Even a WordPress login could not change the tiers through WordPress's API, and a
 
 On a Store Connection, under **Wholesale and Quantity Prices**, **Read the store's price rules** (a PIM Manager or a System Manager: only they may open a Store Connection, which holds the store's key; a Sales Manager reads the lines it makes in the menu, Store Price Lines under Watching, `docs/WHOLESALE.md`):
 
-1. asks the shop for its quantity rules through the helper's route, `wc/v3/cetech/quantity-discounts`, with the store's own key;
+1. asks the shop for its quantity rules through the helper's route, `wc/v3/cetech/quantity-discounts`, with the store's own key, page by page (100 rules a page) until it has them all;
 2. on a shop without the helper, reads nothing and says so on the connection: "That needs a small addition to the shop, which only the owner can approve". With no key on the connection yet, nothing is asked of the shop and the note says who enters one; a shop that cannot be reached, or refuses, is said in words, without codes;
 3. with the helper, for each product the store has (the PIM keeps its store number), works out the rule WoodMart would use, as WoodMart does, from the product's categories, tags, brands, delivery class and kind in the list of store products brought in;
 4. sets the rule's tiers beside ERPNext's **selling Pricing Rules on that item**: for everyone (no customer, group or territory), valid today, for the store's price list or for none, with a From Quantity above 1 or an Up to Quantity, giving a price, a percentage off or an amount off. A pack offer's quantities and amounts are counted in packs, as the store counts them;
@@ -48,16 +48,17 @@ Where WoodMart adds up quantities (over a product's choices, or over the rule's 
 
 WoodMart lowers the cart line's price; the order line carries it (`subtotal` and `total` at the lower price). The store app makes the draft Sales Order with each line's rate as the line's total divided by its quantity, **switches ERPNext's Pricing Rules off for that Sales Order** (`ignore_pricing_rule`), sets the rates again after ERPNext has filled its own, and stops for a person if the Sales Order's total differs from the store's (`woocommerce/orders.py`, unchanged since 0.8). Test: `tests/test_quantity_prices.py`, `TestAnOrderAtAQuantityPrice`: 12 drills at 9.00 (10% off 10.00 at the store) arrive at 9.00 and 108.00 in total, although ERPNext's own rule would have given 8.00.
 
-## The smallest helper that would allow it (for Frank; not installed)
+## The smallest helper that would allow it (for Frank; written, not installed)
 
-**What it is.** A small WordPress plugin of one PHP file, "CETECH Quantity Prices", kept in the store app's repository and put on a shop only on Frank's word, staging first. It does not touch WoodMart, the theme, the Delivery Engine or any other plugin, so updates of those do not remove it.
+**What it is.** The reading half is **written** (4 December 2026): `shop_helpers/cetech-quantity-discounts-read.php` in the store app's repository, a WordPress must-use plugin of one PHP file, "CETECH Quantity Discounts (read only)". It is **not installed** on any shop; it goes on a shop only on Frank's word, staging first. `shop_helpers/README.md` says how a shop's administrator puts it in place, checks that it answers, and takes it out. It does not touch WoodMart, the theme, the Delivery Engine or any other plugin, so updates of those do not remove it. Its PHP was checked for syntax with PHP 8.4 on the training shop's server (read from standard input; nothing written there); it has not yet answered on a shop.
 
-**Where it sits.** `wp-content/plugins/cetech-quantity-prices/cetech-quantity-prices.php`, switched on in the shop's Plugins page.
+**Where it would sit.** `wp-content/mu-plugins/cetech-quantity-discounts-read.php`. WordPress loads every file in that folder by itself: nothing to switch on, and staff cannot switch it off by mistake in the Plugins page. To take it out, delete the file; it leaves nothing behind.
 
 **What it does.**
 
-1. **Reading** (about 60 lines). One route in WooCommerce's own family of routes, so that the store's existing key works and WooCommerce itself decides what a Read key may do: `GET /wp-json/wc/v3/cetech/quantity-discounts`, allowed to a key whose user may manage WooCommerce. It answers `{"enabled": <the theme setting>, "rules": [...]}`, each rule with its number, title, state and the five fields exactly as WoodMart keeps them. This is all the store app's reading needs; it is built and tested against this shape.
-2. **Writing** (about 120 more lines, only if Frank wants ERPNext's Pricing Rules to become the shop's rules). `POST` and `PUT` on the same route, for a key made for Read and Write:
+1. **Reading** (written; one file of about 170 lines, most of them comments in plain English). One route in WooCommerce's own family of routes, so that the store's existing key works and WooCommerce itself decides what a Read key may do: `GET /wp-json/wc/v3/cetech/quantity-discounts`, allowed to a key whose user may read products that are not published (WooCommerce's own check for its product lists, `wc_rest_check_post_permissions`: in WooCommerce 11.3.1 it asks for `read_private_products`, which the shop's managers and administrators have). It answers `{"enabled": <the theme setting>, "rules": [...]}`, each rule with its number, title, state (published, draft, or any other but the Trash) and the five fields exactly as WoodMart keeps them; 100 rules a page, oldest first, with the counts in the headers `X-WP-Total` and `X-WP-TotalPages`, as WooCommerce's own lists give them. It writes nothing, sends nothing, adds no setting, table or timed task, and does nothing on a shop without WoodMart. One sample answer is kept beside it (`shop_helpers/cetech-quantity-discounts-read.sample.json`); the store app's tests hold the sample, the PHP and the tests' stand-in shop to one shape (`tests/test_quantity_prices.py`, `TestTheHelperFile`). This is all the store app's reading needs.
+   - WoodMart registers its kind of post only while its "Dynamic discounts" setting is on. So the helper also answers when WoodMart's own settings are there without that kind: it says the discounts are switched off, and the store app compares nothing, rather than taking the shop for one without the helper.
+2. **Writing** (not written; about 120 more lines, only if Frank wants ERPNext's Pricing Rules to become the shop's rules). `POST` and `PUT` on the same route, for a key made for Read and Write:
    - only rules that the helper itself made (it marks them), so that rules staff made at the shop are never changed;
    - only the five fields, checked: kind "bulk", whole quantities, a percentage between 0 and 100 or an amount above nought, a condition naming one product;
    - after each change, it clears WoodMart's copy aside, as WoodMart does on a save;
@@ -65,14 +66,14 @@ WoodMart lowers the cart line's price; the order line carries it (`subtotal` and
 
 **How the store app would then send** (not built). For each item with Pricing Rules for everyone on the item, one shop rule for that product: each Pricing Rule a tier (From and Up to Quantity; Discount Percentage as a percentage, Discount Amount as an amount). A Pricing Rule that gives a **price** (Rate) has no match at WoodMart, which only takes a percentage or an amount off; such an item would stop for a person rather than be turned into an amount that is wrong as soon as the item's price changes. Off by default, behind its own tick, like every other sending.
 
-**About the size.** Reading alone: one file of about 60 lines. With writing: about 180 lines.
+**About the size.** Reading alone: the file as written, about 170 lines with its comments. With writing: about 120 lines more.
 
 ## Questions for Frank
 
-1. Should the helper be put on the staging shop, reading only, so that the comparison can run there? (A shop change: his word, every time.)
+1. Should the helper (`shop_helpers/cetech-quantity-discounts-read.php`, reading only) be put on the staging shop, so that the comparison can run there? (A shop change: his word, every time.)
 2. Is writing wanted at all, or is a list of differences that a person settles at the shop enough?
 3. On a shop with B2BKing and WoodMart both active, WoodMart's discount is worked out on the product's own price (it reads the price "as stored", before B2BKing's group price). Whether a wholesale customer's cart then gets the discount off the retail price or the group price was not tried; it should be tried on the training shop before both are used for the same products.
 
 ## For whoever builds on it
 
-`woocommerce/woodmart.py` (`quantity_lines`, `parse_rule`, `rule_for`, `fits_condition`), `woocommerce/price_lines.py` (`read_price_rules`, `erpnext_tiers`, `compare_tiers`), record type `Bridge Store Price Line`. Tests: `tests/test_quantity_prices.py`.
+`woocommerce/woodmart.py` (`quantity_lines`, `read_rules`, `parse_rule`, `rule_for`, `fits_condition`), `woocommerce/price_lines.py` (`read_price_rules`, `erpnext_tiers`, `compare_tiers`), record type `Bridge Store Price Line`. The shop's half: `shop_helpers/` (the PHP file, its sample answer, its README). Tests: `tests/test_quantity_prices.py`.

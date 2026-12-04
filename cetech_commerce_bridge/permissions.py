@@ -24,6 +24,8 @@ MENU_RECORD_TYPES = (
 	"Bridge Import Run",
 	"Bridge Map Line",
 	"Bridge Intake Batch",
+	"Bridge Take-In Run",
+	"Bridge Intake Exception",
 	"Bridge Difference",
 	"Bridge Alerts",
 	"Bridge Store Price Line",

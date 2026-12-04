@@ -43,6 +43,7 @@ from cetech_commerce_bridge.woocommerce.intake import (
 	_normal,
 	_remember,
 	_rows_for_batch,
+	made_in_words,
 )
 
 TAKE_IN = "Take In As New"
@@ -109,6 +110,7 @@ def take_in_as_new(names):
 		created = _make(row, made, batch.name)
 		_remember(batch, row, created["model"], created["mapping"])
 		batch.items[-1].created = "\n".join(created["records"])
+		batch.items[-1].made_in_words = made_in_words(batch.items[-1].created)
 	_finish_batch(batch)
 	return batch.name
 
@@ -240,11 +242,18 @@ def read_value(dimension, text):
 
 @frappe.whitelist(methods=["POST"])
 def undo_take_in(batch):
-	"""Remove what a Take In As New batch made, newest first, while none of it is in use."""
+	"""Remove what a Take In As New batch made, newest first, while none of it is in use.
+
+	Each ERPNext Item goes through the PIM's own removal (`remove_item_made_by_pim`), which removes
+	only an Item the PIM made and keeps one with a price, a stock record or variants: deleting it
+	here would have had ERPNext drop its prices without a word. An Item kept is said on the batch,
+	with why; the rest of the undo goes through.
+	"""
 	_check_manager()
 	doc = frappe.get_doc(BATCH, batch)
 	if doc.action != TAKE_IN or doc.status != "Done":
 		frappe.throw(_("This is not a Take In As New batch that can be undone."), frappe.ValidationError)
+	removed, kept = 0, []
 	frappe.db.savepoint("bridge_undo_take_in")
 	try:
 		for item in doc.items:
@@ -273,7 +282,16 @@ def undo_take_in(batch):
 				if not line.strip():
 					continue
 				doctype, name = line.split(": ", 1)
-				if frappe.db.exists(doctype, name):
+				if not frappe.db.exists(doctype, name):
+					continue
+				if doctype == "Item":
+					# Last, after the item (PIM SKU) that linked it.
+					why = _remove_item(name)
+					if why:
+						kept.append(why)
+					else:
+						removed += 1
+				else:
 					frappe.delete_doc(doctype, name, ignore_permissions=True, force=doctype == MAPPING)
 	except (frappe.LinkExistsError, frappe.ValidationError, frappe.PermissionError) as exc:
 		frappe.db.rollback(save_point="bridge_undo_take_in")
@@ -284,9 +302,52 @@ def undo_take_in(batch):
 			frappe.ValidationError,
 		)
 	frappe.db.set_value(
-		BATCH, doc.name, {"status": "Undone", "undone_by": frappe.session.user, "undone_on": now_datetime()}
+		BATCH,
+		doc.name,
+		{
+			"status": "Undone",
+			"undone_by": frappe.session.user,
+			"undone_on": now_datetime(),
+			"undo_note": _undo_said(len(doc.items), removed, kept),
+		},
 	)
 	return "Undone"
+
+
+def _remove_item(code):
+	"""Have the PIM remove an ERPNext Item it made. None when removed; otherwise why it was kept."""
+	from cetech_pim.services.items import remove_item_made_by_pim
+
+	savepoint = "bridge_undo_item_" + re.sub(r"[^A-Za-z0-9_]", "_", code)[:40]
+	frappe.db.savepoint(savepoint)
+	try:
+		remove_item_made_by_pim(code)
+	except frappe.ValidationError as exc:  # in use in ERPNext (a price, stock, variants, a link)
+		frappe.db.rollback(save_point=savepoint)
+		frappe.clear_last_message()
+		from cetech_pim.services.content import plain_text
+
+		return plain_text(str(exc))[:500]
+	return None
+
+
+def _undo_said(products, removed, kept):
+	"""What the undo of a Take In As New batch removed, and each ERPNext Item it kept with why."""
+	said = [
+		_("1 product removed, with its items")
+		if products == 1
+		else _("{0} products removed, with their items").format(products)
+	]
+	if removed:
+		said.append(
+			_("1 ERPNext Item the PIM had made removed")
+			if removed == 1
+			else _("{0} ERPNext Items the PIM had made removed").format(removed)
+		)
+	text = "; ".join(said) + "."
+	if kept:
+		text += " " + _("Kept: {0}").format(" ".join(kept))
+	return text[:2000]
 
 
 # Inside

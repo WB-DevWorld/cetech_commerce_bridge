@@ -51,6 +51,9 @@
 		if (doc.intake_state === "Taken In as New") {
 			return [translate("Taken In as New"), "green", "intake_state,=,Taken In as New"];
 		}
+		if (doc.intake_state === "Taken In as Imported") {
+			return [__("Taken In as Imported"), "green", "intake_state,=,Taken In as Imported"];
+		}
 		if (doc.intake_state === "Left for Later") {
 			return [translate("Left for Later"), "gray", "intake_state,=,Left for Later"];
 		}

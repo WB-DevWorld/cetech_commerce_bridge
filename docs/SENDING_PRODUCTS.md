@@ -75,7 +75,7 @@ Each attempt is kept, with what the store said and the reading back.
 
 ## The PIM's Sync Log
 
-From the PIM version that has the Sent to Store line (the PIM's branch `feat/sync-log-store-app`, asked for on 28 Nov 2026). When the store has confirmed a product or a choice that the send list created or changed there, the PIM's **Sync Log** gets one line of the kind **Sent to Store**, status Succeeded:
+From PIM 0.20.2 (released 4 Dec 2026), which has the Sent to Store line. When the store has confirmed a product or a choice that the send list created or changed there, the PIM's **Sync Log** gets one line of the kind **Sent to Store**, status Succeeded:
 
 | On the line | What it holds |
 | --- | --- |
