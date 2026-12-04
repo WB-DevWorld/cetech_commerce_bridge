@@ -165,12 +165,16 @@ test("M.20: an order that waits for a person with its draft Sales Order kept say
 	assert.doesNotMatch(page.describe(submitted, SALES_MANAGER).text, /draft Sales Order is kept/);
 });
 
+const KEPT_PRICES = "Its lines keep the prices the store accepted: Ignore Pricing Rule is ticked on it (section Currency and Price List), so ERPNext's Pricing Rules do not change them.";
+
 test("the help under the Sales Order box follows the Sales Order", () => {
 	const draft = { intake_state: "Made", sales_order: "SO-1", __onload: { sales_order_docstatus: 0 } };
-	assert.equal(page.describe(draft, true).salesOrderHelp, "Made by the store app as a draft. A person checks it and submits it.");
+	// It says why Ignore Pricing Rule is ticked (the re-run of 4 Dec 2026, Q.10).
+	const kept = " " + KEPT_PRICES;
+	assert.equal(page.describe(draft, true).salesOrderHelp, "Made by the store app as a draft. A person checks it and submits it." + kept);
 	assert.equal(
 		page.describe({ ...draft, __onload: { sales_order_docstatus: 1 } }, true).salesOrderHelp,
-		"Made by the store app as a draft, and since submitted by a person."
+		"Made by the store app as a draft, and since submitted by a person." + kept
 	);
 	assert.match(page.describe({ ...draft, __onload: { sales_order_docstatus: 2 } }, true).salesOrderHelp, /cancelled in ERPNext/);
 	assert.equal(page.describe({ intake_state: "Waiting" }, true).salesOrderHelp, "");

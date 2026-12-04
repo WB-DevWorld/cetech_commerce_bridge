@@ -212,7 +212,7 @@
    "fieldname": "sales_order",
    "fieldtype": "Link",
    "label": "Sales Order",
-   "description": "Made by the store app as a draft. A person checks it and submits it.",
+   "description": "Made by the store app as a draft. A person checks it and submits it. Its lines keep the prices the store accepted: Ignore Pricing Rule is ticked on it (section Currency and Price List), so ERPNext's Pricing Rules do not change them.",
    "options": "Sales Order",
    "read_only": 1
   },
@@ -491,7 +491,7 @@
    "description": "The order exactly as the store gave it, in the store's own form, kept for checking. Everything above is read from it; nothing here needs reading in the usual run of things."
   }
  ],
- "modified": "2026-12-04 13:00:00.000000",
+ "modified": "2026-12-04 13:30:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Order",

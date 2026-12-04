@@ -86,9 +86,13 @@
 		"Its draft Sales Order is kept: check it as What Needs a Person says, then submit it, change it or delete it. Once that is done, press Dealt With by Hand and say what you did.";
 
 	// The help under the Sales Order box, by where the Sales Order stands (0 draft, 1 submitted, 2 cancelled).
+	// It says why Ignore Pricing Rule is ticked on it, which ERPNext keeps in a folded section (the
+	// re-run of 4 Dec 2026, Q.10).
+	const KEPT_PRICES =
+		"Its lines keep the prices the store accepted: Ignore Pricing Rule is ticked on it (section Currency and Price List), so ERPNext's Pricing Rules do not change them.";
 	const SALES_ORDER_HELP = {
-		0: "Made by the store app as a draft. A person checks it and submits it.",
-		1: "Made by the store app as a draft, and since submitted by a person.",
+		0: "Made by the store app as a draft. A person checks it and submits it. " + KEPT_PRICES,
+		1: "Made by the store app as a draft, and since submitted by a person. " + KEPT_PRICES,
 		2: "Made by the store app as a draft, and since cancelled in ERPNext.",
 	};
 
