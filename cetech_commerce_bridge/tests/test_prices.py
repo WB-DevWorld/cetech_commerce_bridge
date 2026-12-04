@@ -779,6 +779,8 @@ class TestWaitingSalesTakenBack(SaleCase):
 				"Taken back: Send Prices to This Store was unticked on the Store Connection before this change went to the store.",
 				self.note(name),
 			)
+			# The store app took it back: no person is named (the re-run of 4 Dec 2026, W.19).
+			self.assertIsNone(frappe.db.get_value(CHANGE, name, "decided_by"), name)
 		self.assertEqual(frappe.db.get_value(CHANGE, sent, "status"), SENT)
 		# Saving it again, still unticked, takes nothing more back; ticking it again takes nothing back.
 		doc.reload()

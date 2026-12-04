@@ -99,7 +99,8 @@ def take_back(sales_order, delivery_note):
 				"status": CANCELLED,
 				"held_for": "",
 				"next_attempt_after": None,
-				"decided_by": frappe.session.user,
+				# Taken back by the store app, not decided by a person: no one is named.
+				"decided_by": None,
 				"decided_on": now_datetime(),
 				"decision_note": _(
 					"Taken back: the Delivery Note {0} was cancelled before this change went to the store."

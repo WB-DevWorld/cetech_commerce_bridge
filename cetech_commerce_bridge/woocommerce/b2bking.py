@@ -451,7 +451,8 @@ def take_back(store, valid, reasons, note=None):
 				"status": CANCELLED,
 				"held_for": "",
 				"next_attempt_after": None,
-				"decided_by": frappe.session.user,
+				# Taken back by the store app, not decided by a person: no one is named.
+				"decided_by": None,
 				"decided_on": now_datetime(),
 				"decision_note": (reasons.get(change.business_key) or general)[:500],
 			},

@@ -193,3 +193,21 @@ test("the list colours every status the record type has", () => {
 		assert.ok(source.includes(status), status);
 	}
 });
+
+test("a change the store app took back itself is not said to be a PIM Manager's", () => {
+	// The re-run of 4 Dec 2026 (D.29, W.18, W.19): "A PIM Manager cancelled this change" where no one had.
+	const taken = page.describe({ status: "Cancelled", decision_note: "Taken back: the Delivery Note DN-1 was cancelled." }, true);
+	assert.equal(taken.text, page.TAKEN_BACK);
+	assert.match(taken.text, /^The store app took this change back before it went to the store/);
+	assert.doesNotMatch(taken.text, /PIM Manager/);
+	assert.deepEqual(taken.buttons, []);
+	const person = page.describe({ status: "Cancelled", decided_by: "manager@example.com", decision_note: "Not wanted" }, true);
+	assert.match(person.text, /cancelled this change, so it was not sent\. Decided By and the Note say who and why\./);
+	const status = meta.fields.find((field) => field.fieldname === "status").description;
+	assert.match(status, /Cancelled: stopped before it was sent, by a PIM Manager or a System Manager, or taken back by the store app itself/);
+	const section = meta.fields.find((field) => field.fieldname === "decision_section");
+	assert.equal(section.label, "Decision");
+	// The Note of a take-back is not folded away.
+	const rule = section.collapsible_depends_on.replace(/^eval:/, "");
+	assert.equal(Boolean(new Function("doc", `return (${rule});`)({ decision_note: "Taken back: ..." })), true);
+});

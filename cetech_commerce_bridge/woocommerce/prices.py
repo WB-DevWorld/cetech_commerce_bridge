@@ -474,7 +474,8 @@ def _cancel(name, note):
 			"status": CANCELLED,
 			"held_for": "",
 			"next_attempt_after": None,
-			"decided_by": frappe.session.user,
+			# Taken back by the store app, not decided by a person: no one is named.
+			"decided_by": None,
 			"decided_on": now_datetime(),
 			"decision_note": note[:500],
 		},

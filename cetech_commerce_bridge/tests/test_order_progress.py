@@ -215,7 +215,31 @@ class TestTheChangeIsTakenBack(ProgressCase):
 		change = self.changes()[0]
 		self.assertEqual(change.status, CANCELLED)
 		self.assertIn(note.name, frappe.db.get_value(CHANGE, change.name, "decision_note"))
+		# Taken back by the store app: no person is named as having decided it (re-run of 4 Dec 2026, D.29).
+		self.assertIsNone(frappe.db.get_value(CHANGE, change.name, "decided_by"))
+		self.assertTrue(frappe.db.get_value(CHANGE, change.name, "decided_on"))
 		self.assertEqual(self.shop.writes, [])
+
+	def test_a_take_back_made_before_names_no_person_after_the_patch(self):
+		from cetech_commerce_bridge.patches.v0_13 import take_backs_name_no_person
+
+		note = self.deliver(self.submitted_sales_order(3103))
+		note.cancel()
+		taken = self.changes()[0].name
+		frappe.db.set_value(CHANGE, taken, "decided_by", "Administrator", update_modified=False)
+		# A change a person cancelled keeps its person.
+		self.deliver(self.submitted_sales_order(3104))
+		person = [change.name for change in self.changes() if change.name != taken][0]
+		frappe.db.set_value(
+			CHANGE,
+			person,
+			{"status": CANCELLED, "decided_by": "Administrator", "decision_note": "Not wanted"},
+			update_modified=False,
+		)
+		take_backs_name_no_person.execute()
+		take_backs_name_no_person.execute()
+		self.assertIsNone(frappe.db.get_value(CHANGE, taken, "decided_by"))
+		self.assertEqual(frappe.db.get_value(CHANGE, person, "decided_by"), "Administrator")
 
 	def test_after_it_went_a_person_is_told_and_nothing_is_sent_again(self):
 		note = self.deliver(self.submitted_sales_order(3102))

@@ -58,7 +58,7 @@
   },
   {
    "default": "Waiting",
-   "description": "Waiting: not sent yet. Sending: on its way now. Sent: it reached the store. Will Retry: it failed and will be tried again. Needs Attention: it failed and a PIM Manager has to decide. Not Confirmed: it was sent but the store's answer did not come back. Replaced: a newer change to the same thing took its place. Cancelled: a PIM Manager stopped it.",
+   "description": "Waiting: not sent yet. Sending: on its way now. Sent: it reached the store. Will Retry: it failed and will be tried again. Needs Attention: it failed and a PIM Manager has to decide. Not Confirmed: it was sent but the store's answer did not come back. Replaced: a newer change to the same thing took its place. Cancelled: stopped before it was sent, by a PIM Manager or a System Manager, or taken back by the store app itself; the Note under Decision says why.",
    "fieldname": "status",
    "fieldtype": "Select",
    "in_list_view": 1,
@@ -183,17 +183,18 @@
   },
   {
    "collapsible": 1,
-   "collapsible_depends_on": "eval:doc.decided_by",
+   "collapsible_depends_on": "eval:doc.decided_by || doc.decision_note",
    "fieldname": "decision_section",
    "fieldtype": "Section Break",
-   "label": "Decision by a Person"
+   "label": "Decision"
   },
   {
    "fieldname": "decided_by",
    "fieldtype": "Link",
    "label": "Decided By",
    "options": "User",
-   "read_only": 1
+   "read_only": 1,
+   "description": "The person who decided. Empty when the store app took the change back itself."
   },
   {
    "fieldname": "decided_on",
@@ -335,7 +336,7 @@
    "link_fieldname": "outgoing_change"
   }
  ],
- "modified": "2026-11-14 15:00:00.000000",
+ "modified": "2026-12-04 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Outgoing Change",

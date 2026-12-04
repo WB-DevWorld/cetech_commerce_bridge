@@ -59,8 +59,14 @@
 			"This change was sent, but the store's answer did not come back, so it is not known whether the store has it. Look at the store first. Then use It arrived, or It did not arrive, which sends it again.",
 		Replaced:
 			"A newer change to the same thing took the place of this one. It was not sent, and nothing is needed.",
-		Cancelled: "A PIM Manager cancelled this change. It was not sent.",
+		Cancelled:
+			"A PIM Manager or a System Manager cancelled this change, so it was not sent. Decided By and the Note say who and why.",
 	};
+
+	// A change the store app took back itself, before it went: no person decided it, so Decided By
+	// is empty (the re-run of 4 Dec 2026, D.29, W.18, W.19).
+	const TAKEN_BACK =
+		"The store app took this change back before it went to the store, so it was not sent. The Note under Decision says why. Nothing is needed from you.";
 
 	const COLOUR = {
 		Waiting: "blue",
@@ -93,6 +99,9 @@
 		let text = TEXT[status] || "";
 		if (status === "Waiting" && doc && doc.held_for && HELD[doc.held_for]) {
 			text = HELD[doc.held_for];
+		}
+		if (status === "Cancelled" && doc && !doc.decided_by) {
+			text = TAKEN_BACK;
 		}
 		let colour = COLOUR[status] || "gray";
 		let buttons = (BUTTONS[status] || []).slice();
@@ -219,6 +228,7 @@
 		METHODS: METHODS,
 		HELD: HELD,
 		TEXT: TEXT,
+		TAKEN_BACK: TAKEN_BACK,
 		COLOUR: COLOUR,
 		LABEL: LABEL,
 		REFERENCE_PROBLEM: REFERENCE_PROBLEM,

@@ -407,6 +407,8 @@ class TestGroupPricesOnTheList(WholesaleCase):
 			"Send Group Prices to This Store was unticked",
 			frappe.db.get_value(CHANGE, change.name, "decision_note"),
 		)
+		# The store app took it back: no person is named (the re-run of 4 Dec 2026, W.19).
+		self.assertIsNone(frappe.db.get_value(CHANGE, change.name, "decided_by"))
 
 	def test_a_group_the_store_no_longer_has_gets_nothing(self):
 		self.pair()
