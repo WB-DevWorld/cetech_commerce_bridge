@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Four test sheets for a person who has not seen the code** (`docs/test_sheets/`): Delivery, Wholesale, Quantity prices and Markets, the sheets an independent checker wrote and ran on 30 Nov 2026, brought up to date with 0.12.1. The lines that failed then now expect what was put right; the checker's own find (a quantity price line's upper limit) is a line; each sheet ends with the lines that need a real shop, marked as needing a key or Frank's word, which are not run from the laptop. `README.md` there says who runs them, how to make the laptop site and record a result. The made-up data for them, `dev/test_sheets/` (`run_step.sh <container> <site> <step>`), runs only on a `.localhost` site, uses stand-in stores with no key and an address where nothing answers, and only made-up customers. Nothing in the app changed.
+
 ## 0.12.1 — 2026-11-30
 
 On the same image base as 0.12.0 (`pim-0.19.0-on-043b0e7b`). Upgrading from 0.12.0: `bench migrate`; it adds Product Feeds (two record types and a menu line), a hidden Store Name on Store Order, Store Customer and Store Price Line (patch `v0_12.fill_store_names` fills older records without changing their dates), a result No Key on Store Connection, and Counts Last Time in words on Alerts. Nothing new is sent anywhere; a product feed is a file a person downloads.
