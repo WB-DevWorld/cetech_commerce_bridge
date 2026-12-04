@@ -91,6 +91,22 @@ class TestKeepingTheKey(ConnectionCase):
 		self.assertEqual(self.row(name, "store_address"), "https://shop.example.com/")
 		self.assertEqual(self.row(name, "last_test_result"), "Not Tested")
 
+	def test_the_page_is_told_whether_a_key_is_held(self):
+		# The re-run of 4 Dec 2026: the page spoke of "the key it holds" when none was held.
+		name = self.connect(key=None, secret=None)
+		doc = frappe.get_doc(CONNECTION, name)
+		doc.run_method("onload")
+		self.assertIs(doc.get_onload().key_held, False)
+		doc.consumer_key = KEY
+		doc.save(ignore_permissions=True)
+		doc.run_method("onload")
+		self.assertIs(doc.get_onload().key_held, False, "half a key is no key")
+		doc.consumer_secret = SECRET
+		doc.save(ignore_permissions=True)
+		doc = frappe.get_doc(CONNECTION, name)
+		doc.run_method("onload")
+		self.assertIs(doc.get_onload().key_held, True)
+
 	def test_a_store_without_https_is_refused(self):
 		frappe.db.set_value("PIM External Instance", self.store.name, "base_url", "http://shop.example.com")
 		with self.assertRaises(frappe.ValidationError):

@@ -20,6 +20,11 @@ TEST_FIELDS = (
 class BridgeStoreConnection(Document):
 	"""How the store app reaches one store. The key is kept in Frappe's encrypted password store."""
 
+	def onload(self):
+		# Whether a key is held, so that the page does not speak of "the key it holds" when there is
+		# none (the re-run of 4 Dec 2026). Both halves, as the client needs them; nothing is decrypted.
+		self.set_onload("key_held", key_held(self.name))
+
 	def validate(self):
 		address = (self.store_address or "").strip().lower()
 		if not address.startswith("https://"):
@@ -171,3 +176,15 @@ class BridgeStoreConnection(Document):
 				).format(self.market),
 				frappe.ValidationError,
 			)
+
+
+def key_held(name):
+	"""Whether the connection holds both halves of a store's key, in Frappe's password store."""
+	if not name:
+		return False
+	held = frappe.db.sql(
+		"""select count(distinct fieldname) from `__Auth`
+		where doctype = %s and name = %s and fieldname in ('consumer_key', 'consumer_secret')""",
+		("Bridge Store Connection", name),
+	)[0][0]
+	return held == 2

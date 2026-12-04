@@ -66,3 +66,17 @@ test("a test with no key is not called reached or refused, and says who enters t
 	assert.match(view.text, /A System Manager enters the store's key/);
 	assert.deepEqual(view.buttons, ["test", "check_again"]);
 });
+
+test("a connection with no key held does not speak of the key it holds", () => {
+	// The re-run of 4 Dec 2026: "This connection has not been tried with the key it holds." with no key.
+	const none = page.describe({ last_test_result: "Not Tested", __onload: { key_held: false } }, true);
+	assert.equal(none.text, page.NO_KEY_YET);
+	assert.match(none.text, /^No key has been entered for this store yet, so the connection has not been tested\./);
+	assert.doesNotMatch(none.text, /the key it holds/);
+	assert.equal(none.colour, "orange");
+	assert.deepEqual(none.buttons, ["test", "check_again"]);
+	const held = page.describe({ last_test_result: "Not Tested", __onload: { key_held: true } }, true);
+	assert.match(held.text, /has not been tried with the key it holds/);
+	// Once tested, the result says it: No Key, Works and the rest are unchanged.
+	assert.equal(page.describe({ last_test_result: "Works", __onload: { key_held: false } }, true).text, page.TEXT.Works);
+});

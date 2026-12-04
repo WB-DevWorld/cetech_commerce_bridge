@@ -40,11 +40,17 @@
 
 	const COLOUR = { "Not Tested": "blue", "No Key": "orange", Works: "green", Refused: "red", "Could Not Reach": "orange" };
 
+	// Not tested, and no key held: said plainly, with what to do (the re-run of 4 Dec 2026).
+	const NO_KEY_YET =
+		"No key has been entered for this store yet, so the connection has not been tested. A System Manager enters the store's key under The Store's Key and saves, then presses Test the connection. The test only reads from the store.";
+
 	function describe(doc, canTest) {
 		const result = (doc && doc.last_test_result) || "Not Tested";
+		// The page is told by the server whether a key is held; without word of it, nothing changes.
+		const noKey = result === "Not Tested" && doc && doc.__onload && doc.__onload.key_held === false;
 		return {
-			text: TEXT[result] || "",
-			colour: COLOUR[result] || "gray",
+			text: noKey ? NO_KEY_YET : TEXT[result] || "",
+			colour: noKey ? "orange" : COLOUR[result] || "gray",
 			buttons:
 				canTest && doc && !doc.__unsaved
 					? result === "Works"
@@ -370,6 +376,7 @@
 		CHECK_AGAIN: CHECK_AGAIN,
 		TAKE_IN: TAKE_IN,
 		TEXT: TEXT,
+		NO_KEY_YET: NO_KEY_YET,
 		COLOUR: COLOUR,
 		KEY_FIELDS: KEY_FIELDS,
 		describe: describe,
