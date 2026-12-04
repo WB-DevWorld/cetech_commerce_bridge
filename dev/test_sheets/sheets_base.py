@@ -66,9 +66,11 @@ PRODUCTS = {
 	"SHEET-LADDER": ("Sheets Ladder", 7004, {SELLING: 125.00}),
 }
 # Pricing Rules a person keeps in ERPNext, by title.
-TIME_ZONE = "Africa/Accra"
 DRILL_RULE = "Sheets Drill from 10"
 ROPE_RULE = "Sheets Rope wholesale from 5"
+
+# Dates and times are shown in Ghana's time, as on the shop.
+TIME_ZONE = "Africa/Accra"
 
 # The four stand-in stores: code: (name, the products the PIM knows it has)
 DELIVERY_STORE, WHOLESALE_STORE = "sheets_delivery", "sheets_wholesale"
@@ -692,10 +694,17 @@ def prepare():
 					"send_welcome_email": 0,
 					"user_type": "System User",
 					"enabled": 0,
+					"time_zone": TIME_ZONE,
 				}
 			).insert(ignore_permissions=True)
 			user = frappe.get_doc("User", email)
 			user.add_roles(*roles)
+		# A login keeps its own time zone, made from the site's when the login was made: a login
+		# made by an earlier prepare still reads Asia/Kolkata until it is set here.
+		user = frappe.get_doc("User", email)
+		if user.time_zone != TIME_ZONE:
+			user.time_zone = TIME_ZONE
+			user.save(ignore_permissions=True)
 	frappe.db.commit()
 	say("Ready for the four sheets on this site:")
 	say(f"  Companies: {COMPANY} ({HOME}), {MARKET_COMPANY} ({AWAY})")

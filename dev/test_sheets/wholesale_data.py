@@ -217,7 +217,9 @@ def show_lines(store, note):
 		if row.store_value or row.erpnext_value:
 			say(f"    At the Store: {row.store_value or '-'}; In ERPNext: {row.erpnext_value or '-'}")
 		if row.from_quantity or row.to_quantity:
-			say(f"    From Quantity {row.from_quantity:g}, Up to Quantity {row.to_quantity:g}")
+			# 0 is the store app's way of keeping a quantity price with no end, as the page says it.
+			up_to = f"{row.to_quantity:g}" if row.to_quantity else "no upper limit"
+			say(f"    From Quantity {row.from_quantity:g}, Up to Quantity {up_to}")
 		if row.detail:
 			say("    " + row.detail.replace("\n", "\n    "))
 
