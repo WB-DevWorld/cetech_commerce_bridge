@@ -1,10 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.13.0 — 2026-12-04
+
+On the image base `pim-0.20.1-on-043b0e7b` (cetech_pim 0.20.1, Frappe 16.60.2, ERPNext 16.60.0), the base the live site already runs. Needs cetech_pim 0.20.0 or later, which marks imported products (`services/imported.py`) and removes only an ERPNext Item the PIM made (`services/items.remove_item_made_by_pim`); on an older PIM, Take in as imported refuses to start and says why. Upgrading from 0.12.1: `bench migrate`; it adds Take-In Runs and Intake Exceptions (two record types), the report Codes That Say Something, three menu entries under Bringing in, a new action on Intake Batch and a new intake state on Store Product. One patch, `v0_12.intake_records_in_plain_words`, brings records a take-in made on a laptop before 30 Nov 2026 to the words below; on a site without any, such as the live site, it does nothing. **Nothing is switched on and nothing runs by itself**: a take-in starts only when a PIM Manager presses Take in as imported; nothing is read from a store but its own pictures, and nothing is written there.
 
 ### Take in as imported (branch `feat/lane3-bulk-take-in`, 28 November 2026, lane 3)
 
-Needs cetech_pim with the imported mark (branch `feat/lane3-take-in-as-imported`: `services/imported.py`). Upgrading: `bench migrate`; it adds Take-In Runs and Intake Exceptions, a new action on Intake Batch and a new intake state on Store Product. One patch (`v0_12.intake_records_in_plain_words`) brings records a take-in made before 30 Nov 2026 to the words below; on a site without any it does nothing. Nothing is read from a store but pictures, and nothing is written there.
+Nothing is read from a store but pictures, and nothing is written there.
 
 - **Take in as imported** (`docs/INTAKE.md`, part 5): on a Store Connection, Bringing in > Take in as imported makes every product of the holding list a draft PIM product, as the store has it: name, the store's whole name as the title, short and long text, address name, pictures, family and category, brand, and one item for a simple product or for each variation, with the values of the family's variant dimensions. The PIM marks each one Imported, not yet refined. Each item is linked to the ERPNext Item that already has its code at the store (its SKU, then its number at the store); only where none has it does the PIM make the Item. This app still writes no ERPNext record.
 - **Nothing is dropped unseen.** What cannot be read into the PIM's types is kept as the store wrote it and listed in **Intake Exceptions** with the reason in words: a value without a unit the attribute allows, a choice the PIM does not have, a brand or another category that is not mapped, an item whose ERPNext Item is already another product's, a picture that could not be read, a name already used in the family (the product is named with its store number), an address name longer than the PIM takes (cut at a hyphen; two products of the staging shop), a linked Item whose name has little in common with the store's. A Manager marks an exception Dealt with, with a note.
@@ -34,6 +36,12 @@ What the checker found on screen on 30 Nov 2026 (`lane3.localhost`; faults 1 to 
 - Not changed here: the sentence for a second run in the Take in as imported window (W24) is on the Store Connection's page, which another session is changing.
 - **The undo of Take in as new no longer deletes ERPNext Items itself** (asked by the store app's other session): ERPNext then dropped their item prices without a word. Each Item goes through the PIM's own removal (`cetech_pim.services.items.remove_item_made_by_pim`), which removes only an Item the PIM made and keeps one with a price, a stock record or variants, or one ERPNext still links to. The undo goes through, and the batch says what it removed and each Item it kept, with why ("1 product removed, with its items; 1 ERPNext Item the PIM had made removed. Kept: ERPNext Item CT-000123 is in use in ERPNext (it has a price), so it was not removed. Whoever looks after ERPNext Items decides what happens to it.").
 - Seen on screen afterwards and corrected: an undone batch named the person looking as "You" ("undone by You on ..."); it now gives the person's name. The report's Why Listed column is wide enough for its words.
+
+### Also in this release (4 Dec 2026)
+
+- **The Take in as imported window says what a second run does** (wording finding W24 of the check of 30 Nov): "Run it again later: a product taken in before is not made twice, and a change at the store since then is listed in Intake Exceptions, not copied."
+- **The staff guide** (`docs/STAFF_GUIDE.md`) has the take-in's pages for a PIM Manager: Taking the whole store in as imported, Intake Exceptions, Codes That Say Something.
+- **Merged with 0.12.1** (pull request 27 was cut from 0.11.1): the store client keeps one reading request for the shop's API, its public lists and its pictures; the intake batch's undo question still counts in words ("Put this store product back ...").
 
 ## 0.12.1 — 2026-11-30
 
