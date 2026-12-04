@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.13.1 — 2026-12-04
+
+On the image base `pim-0.20.2-on-043b0e7b` (cetech_pim 0.20.2, Frappe 16.60.2, ERPNext 16.60.0), as the PIM session asked on 4 Dec. Needs cetech_pim 0.20.0 or later; the Sync Log line below is written only from cetech_pim 0.20.2 (on 0.20.0 and 0.20.1 nothing is written and sending works as before). Upgrading: `bench migrate`, which runs two patches (`v0_13/take_backs_name_no_person`: take-backs made before name no person in Decided By; `v0_13/fill_connection_store_names`: each Store Connection gets its store's name for its page title). No new switch, no new record type; nothing new is switched on.
+
+### The store app's half of the PIM's Sync Log (branch `cb/sync-log`)
+
+- **One line in the PIM's Sync Log for each product or choice a store confirmed** (branch `cb/sync-log`, step 3 of the 3 December plan; `docs/SENDING_PRODUCTS.md`, The PIM's Sync Log). When the send list has created or changed a product or a choice at a store and the store has answered that it is done, the PIM's Sync Log gets one Sent to Store line: the store, what the store holds and its number there, the listing when the change was about one listing, and the change's correlation id. Nothing is written for a change that failed, was refused, waits or is not confirmed, nor when a person says It arrived; categories, stock, prices and orders get no line. A line that cannot be written goes to the Error Log and never undoes or stops the sending. It needs the PIM's new kind of line, released in cetech_pim 0.20.2 (4 Dec 2026): on PIM 0.20.1 and before nothing is written and sending works as before. No switch: it only writes a record of what the store already confirmed, and sending itself stays switched off until a System Manager allows it. A product or choice change now names its listing in what is kept on the send list (never sent to the store), so a product listed before this version and sent again with nothing changed is listed once more, and goes as a change to the same product. Upgrading: nothing beyond `bench migrate`. New test: `test_sync_log_line`.
 
 ### What the re-run of test sheets 2 to 5 found (4 December 2026)
 

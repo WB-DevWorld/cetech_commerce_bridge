@@ -9,7 +9,8 @@ Runs in the background from the scheduler. For each change:
 2. Take it, so that no second worker can: one statement moves it from Waiting to Sending, and
    that is saved before anything is sent.
 3. Hand it to the sender for that kind of store.
-4. Write down what came of it, as one Bridge Send Attempt, and move the change on.
+4. Write down what came of it, as one Bridge Send Attempt, and move the change on. A product or a
+   choice the store confirmed also gets one line in the PIM's Sync Log (`sync_log_line`).
 
 A change is never sent twice on a guess. If the worker cannot tell whether the store received
 it, the change becomes Not Confirmed and waits for a person.
@@ -41,6 +42,7 @@ from cetech_commerce_bridge.sending import (
 	WILL_RETRY,
 	senders,
 	store_ids,
+	sync_log_line,
 )
 from cetech_commerce_bridge.sending.outbox import (
 	held_reason,
@@ -335,6 +337,8 @@ def _record(change, attempt_number, started_on, duration_ms, result):
 	if result.outcome == OUTCOME_SENT:
 		store_ids.keep_reference(change.name)
 		store_ids.keep_more_references(change.name, result.more_references)
+		# A product or a choice the store confirmed: one line in the PIM's Sync Log. Never raises.
+		sync_log_line.write_sent_line(change.name)
 
 
 def _save(commit):

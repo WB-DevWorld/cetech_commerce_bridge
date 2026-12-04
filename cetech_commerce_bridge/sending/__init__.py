@@ -12,6 +12,7 @@ waits.
 - ``outbox``: put a change on the list, and the three things a PIM Manager may do with one.
 - ``worker``: take the changes that are due and hand each to its sender, one at a time.
 - ``senders``: what a sender is, and how the worker finds one.
+- ``sync_log_line``: the PIM's Sync Log line for a product or a choice the store confirmed.
 """
 
 CHANGE = "Bridge Outgoing Change"
