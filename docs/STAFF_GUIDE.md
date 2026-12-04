@@ -28,6 +28,8 @@ Everything that reads from a store or sends to one starts switched off. "What is
 | Store Connection | The page that holds a store's key and its switches | the staging shop's connection |
 | Market | The country and currency a store sells in, with the company, warehouses, price lists and tax its orders use | Ghana |
 | Store Products | The store's products as last read, before they are matched to the PIM | Claw Hammer 16oz (store number 8100) |
+| Imported, not yet refined | A draft PIM product taken in from a store as the store had it, waiting for a person to refine it | |
+| Intake Exception | One thing a take-in could not read as the PIM wants it, kept as the store wrote it, with what to do | Brand Not Mapped |
 | Store Price Lines | What the store holds about wholesale and quantity prices, each line beside what ERPNext holds | Wholesaler price: Agrees |
 | B2BKing, WoodMart | The store's add-ons for wholesale groups (B2BKing) and quantity discounts (WoodMart) | |
 
@@ -221,7 +223,7 @@ Once a product and its listings are approved and prepared, and its store plan is
 **Store App > Store Connections**, then the store. You can read it, not change it: the key and the switches are a System Manager's. The line at the top says how the last test went. The buttons, top right:
 
 - **Test the connection** (it only reads). Works: the store answered and took the key. No Key: no key has been entered yet, so nothing was asked of the store; a System Manager enters it. Refused: **What the Store Said** gives the reason. Could Not Reach: the address is wrong or the store is down. A test that could not read the store empties nothing that was known before (its currency and main currency stay).
-- **Bringing in**: Check the products again, Update the map, Compare with the store now, Suggest matches, and, once the test says Works, Bring in products (read only). See the next part.
+- **Bringing in**: Check the products again, Update the map, Take in as imported, Compare with the store now, Suggest matches, and, once the test says Works, Bring in products (read only). See the next parts.
 - **Wholesale and quantity prices**:
   - **Read the B2BKing groups** lists the store's wholesale groups in the table B2BKing Groups. A System Manager then pairs each with an ERPNext Customer Group and a price list.
   - **Read the store's price rules** reads B2BKing's rules, the group and tiered prices of the products last brought in, and WoodMart's discounts, then opens **Store Price Lines**, replacing the store's last list; what was found shows for a while, top right. When nothing could be listed, no empty list opens: a box on the connection, "Nothing to list", says what could not be read and why. Both are also kept in **What the Last Reading of Price Rules Found**. Bring the products in again first for a fresh comparison.
@@ -246,6 +248,43 @@ Nothing in this part changes the store. Matching keeps the store's number for a 
 6. Every step is an **Intake Batch** (Bringing in > Intake Batches): who, when, which store product went to which PIM product. At most 200 at a time. **Undo this batch**, then Yes, puts everything back; the page then says "This batch was undone." An undo is refused once something the batch made is in use or approved, and then nothing is removed.
 
 **Check the products again** matches every product already brought in again, without asking the store. Use it after products were added to the PIM. **Store Products to Match** on the overview counts what is left.
+
+### Taking the whole store in as imported
+
+For moving the store's whole catalogue into the PIM as it is, to be refined there. Every product becomes a **draft** PIM product marked **Imported, not yet refined**. Nothing is changed at the store. The full rules: `docs/INTAKE.md`, part 5.
+
+Before you start:
+
+- The store's products are in **Store Products** (Bring in products, above), read recently.
+- The Map's category lines are mapped to a **PIM Family** by a person (Mapped). A product whose categories give it no family is held back, not guessed. A line that is only Suggested does not count until you confirm it.
+- For an item whose code has no ERPNext Item yet, the PIM makes one only when **The PIM Makes ERPNext Items** is ticked in PIM Settings. An item whose ERPNext Item is already there is linked to it, and that Item is not changed.
+
+1. On the Store Connection, **Bringing in > Take in as imported**. The window says what will happen. Leave **Take the pictures in too** ticked, unless you want a quicker run without pictures (they can come with a later run). Press **Start**.
+2. The **Take-In Run** page opens. It loads itself again as it goes and shows the numbers: **Taken In by This Run**, **Already Taken In, Unchanged**, **Changed at the Store Since, Listed**, **Held Back, Listed**, **Pictures Taken In**. They add up to Products in the Holding List. The run works 50 products at a time, in the background; a whole store takes a long time, so leave the page and come back.
+3. **Stop after this batch** ends the run once the batch it is on is finished. **Go on** takes a stopped or failed run further from where it stood; nothing is taken in twice. Only one run per store at a time.
+4. **Intake batches**, on the run's page, opens the run's batches. Each batch of 50 is an Intake Batch (What Was Done: Take In As Imported). Its page lists, on each product's line, what was made ("Product: ...", "Item CT-008419, with the ERPNext Item the PIM made for it", the pictures).
+5. **Undo this batch**, then Yes, removes what that batch made and what was listed about its products, and puts the store products back as waiting. An ERPNext Item that was there before is never removed; one the PIM made is kept while it has a price, a stock record or variants. The undo is refused at once if one of the batch's products has been sent for review. Otherwise it runs in the background (about 8 minutes for 50 products on the laptop): the page says it is being undone; load it again later. Once undone, the page says who undid it, when, and what was removed and kept. Changes made by hand to a draft product of that batch are lost with it.
+
+Run it again later, as often as you like: a product taken in before is not made twice, and one changed at the store since is listed once in Intake Exceptions (Changed at the Store); the PIM product is not changed.
+
+### Intake Exceptions
+
+**Bringing in > Intake Exceptions** lists everything the take-in could not read as the PIM wants it, one line each, with the product's name, the reason in words and what to do. Nothing is dropped unseen: a held-back product has an open line here, and what could not be read is kept as the store wrote it. A PIM Editor may read this list too.
+
+The most common lines:
+
+- **Category Not Mapped**: held back; none of its categories gives it a PIM family. **Map Line** names the line of The Map that decides it. Open that line, choose its PIM Family (or confirm its suggestion), and the next run takes the product in. On a map line, **Products held back for this line** opens the products it holds back.
+- **No Category at the Store**: held back; the store puts it in no category.
+- **Brand Not Mapped**: taken in without a brand; map the brand on The Map, then choose the brand on the product.
+- **Choice Not Read**, **Check the Linked Item**, **Item Not Taken In**: an item's value, its ERPNext Item, or the item itself needs a person's look.
+- **Picture Not Taken In** and **Pictures Not Fetched Yet**: a picture that will not come, and pictures the store could not hand out yet (the next run with pictures fetches them once).
+- **Changed at the Store**: the store changed the product after it was taken in; nothing in the PIM was changed.
+
+When you have put a line right, tick it in the list, choose **Actions > Dealt with** and write what was done (PIM Manager). A later run closes a held-back line itself when it takes the product in.
+
+### Codes That Say Something
+
+**Bringing in > Codes That Say Something** is a list only; nothing is changed. It shows ERPNext Items whose code says more than which item it is (a colour, a size, a pack or other letters), with the PIM item that links each, and store products sold with a pack or quantity as a choice. **Why Listed** says which. Frank decides what happens to these codes. Tick **Only Items of products taken in** to see only those of products taken in from a store.
 
 ### Watching the store
 

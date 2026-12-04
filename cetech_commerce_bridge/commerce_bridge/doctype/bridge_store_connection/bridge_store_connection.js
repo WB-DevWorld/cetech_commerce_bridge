@@ -166,7 +166,7 @@
 							options:
 								"<p>" +
 								translate(
-									"Every product of this store's holding list becomes a draft product in the PIM, with the store's name, text, pictures, brand and choices, marked Imported, not yet refined. Each item is linked to the ERPNext Item that already has its code at the store; where there is none, the PIM makes it. Only lines of The Map a person confirmed are used. What cannot be read is listed in Intake Exceptions. It runs in the background, a batch at a time, and each batch can be undone. Nothing is changed at the store."
+									"Every product of this store's holding list becomes a draft product in the PIM, with the store's name, text, pictures, brand and choices, marked Imported, not yet refined. Each item is linked to the ERPNext Item that already has its code at the store; where there is none, the PIM makes it. Only lines of The Map a person confirmed are used. What cannot be read is listed in Intake Exceptions. It runs in the background, a batch at a time, and each batch can be undone. Run it again later: a product taken in before is not made twice, and a change at the store since then is listed in Intake Exceptions, not copied. Nothing is changed at the store."
 								) +
 								"</p>",
 						},
