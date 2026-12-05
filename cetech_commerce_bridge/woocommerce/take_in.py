@@ -511,9 +511,11 @@ def _unit(attribute, written):
 	"""The ERPNext unit a store's unit word means, among those the PIM allows for the attribute.
 
 	As written first ("W", "mm", "Litre"); then a plural as its unit: "Watts" is Watt, "Liters"
-	is Litre, "Inches" is Inch (seen on the staging shop, 5 Dec 2026). A plural is compared with
-	unit names only, never with symbols, so that "ms" is not read as "m". A word that is not a
-	unit the attribute allows ("pcs", "steps") is still refused.
+	is Litre, "Inches" is Inch (seen on the staging shop, 5 Dec 2026). A plural is read only on
+	an attribute that lists its units, and only as one of them; it is compared with unit names
+	only, never with symbols, so that "ms" is not read as "m". A word that is not a unit the
+	attribute allows ("pcs", "steps") is still refused, and so is every plural on an attribute
+	that lists no units: there "4 Boxes", "2 Pairs" or "5 Sets" is a count, not a measurement.
 	"""
 	written = _normal(written).replace(" ", "")
 	if not written:
@@ -523,7 +525,7 @@ def _unit(attribute, written):
 		"UOM", filters={"name": ("in", allowed)} if allowed else {"enabled": 1}, fields=["name", "symbol"]
 	)
 	found = _unit_named(units, written, symbols=True)
-	if found:
+	if found or not allowed:
 		return found
 	for ending in ("s", "es"):
 		singular = written[: -len(ending)] if written.endswith(ending) else ""
