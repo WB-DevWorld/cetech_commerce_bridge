@@ -40,3 +40,23 @@ test("the connection's button starts the take-in", () => {
 	assert.equal(run.STOP, "cetech_commerce_bridge.woocommerce.take_in_imported.stop_take_in");
 	assert.equal(run.GO_ON, "cetech_commerce_bridge.woocommerce.take_in_imported.go_on");
 });
+
+test("the page says what undos took back since the run, its numbers kept as the run left them", () => {
+	const said = (undone) =>
+		run
+			.describe({ status: "Finished" }, true, undone)
+			.undone.map((line) => run.fill(line[0], line[1]))
+			.join(" ");
+	assert.equal(said(null), "");
+	assert.equal(said({ batches: 0, products: 0 }), "");
+	// The rehearsal of 5 Dec 2026: four batches undone, the page still said 82 taken in.
+	assert.equal(
+		said({ batches: 4, products: 82 }),
+		"Since this run, 4 of its intake batches were undone. 82 products this run took in are no longer in the PIM: they are back in the holding list, and a later run can take them in again. The numbers below are as the run left them."
+	);
+	assert.equal(
+		said({ batches: 1, products: 1 }),
+		"Since this run, 1 of its intake batches was undone. 1 product this run took in is no longer in the PIM: it is back in the holding list, and a later run can take it in again. The numbers below are as the run left them."
+	);
+	assert.equal(run.describe({ status: "Finished" }, true).undone.length, 0);
+});

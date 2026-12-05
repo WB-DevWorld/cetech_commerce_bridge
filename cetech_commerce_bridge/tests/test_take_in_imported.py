@@ -933,9 +933,17 @@ class TestUndoingABatch(ImportedCase):
 			)
 			self.assertEqual((row.intake_state, row.taken_in_hash), ("Waiting", None))
 		self.assertEqual(frappe.db.get_value(BATCH, batch, "status"), "Undone")
+		# The run's page says what was undone since; its own numbers stay as the run left them.
+		page = frappe.get_doc(RUN, run.name)
+		page.run_method("onload")
+		self.assertEqual(page.get_onload().undone, {"batches": 1, "products": 2})
+		self.assertEqual(frappe.db.get_value(RUN, run.name, "taken_in"), 2)
 		# And it can be taken in again.
 		again, _status = self.take_in()
 		self.assertEqual(again.taken_in, 2)
+		page = frappe.get_doc(RUN, again.name)
+		page.run_method("onload")
+		self.assertEqual(page.get_onload().undone, {"batches": 0, "products": 0})
 
 	def test_undo_gives_the_variations_back_the_match_they_had_before(self):
 		# After an undo the rehearsal of 5 Dec 2026 read every variation as "Not Matched Yet".
