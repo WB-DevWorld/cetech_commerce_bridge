@@ -31,10 +31,10 @@ from cetech_commerce_bridge.woocommerce.client import CONNECTION
 
 ORDER = "Bridge Store Order"
 READERS = frozenset({"System Manager", "Sales Manager"})
-# A store order whose Sales Order is the one to deliver (woocommerce/orders.py). Not one a person
-# dealt with by hand: nothing more is made from it (the check of 0.13.1 on screen, order 8105).
-DELIVERABLE = ("Made",)
-DEALT_WITH = "Dealt With by Hand"
+# A store order whose Sales Order is the one to deliver (woocommerce/orders.py). Dealt With by Hand
+# too: staff mark an order so after putting its Sales Order right themselves, and only this step
+# brings the Delivery Engine's details into the Delivery Note's Instructions.
+DELIVERABLE = ("Made", "Dealt With by Hand")
 
 ORDER_SNAPSHOT = "_cetech_de_delivery_quote_snapshot"
 ORDER_SNAPSHOT_VERSION = "_cetech_de_order_delivery_snapshot_version"
@@ -224,13 +224,6 @@ def make_delivery_note(name):
 			_(
 				"The Sales Order {0} was cancelled in ERPNext, so no Delivery Note can be made from it. If the order is still a sale, make its Sales Order by hand, and its Delivery Note from that."
 			).format(order.sales_order),
-			frappe.ValidationError,
-		)
-	if order.intake_state == DEALT_WITH:
-		frappe.throw(
-			_(
-				"A person has dealt with this store order by hand, so the store app makes nothing more from it. If it still needs a Delivery Note, make it from its Sales Order, as usual: on the Sales Order, Create, Delivery Note."
-			),
 			frappe.ValidationError,
 		)
 	if order.intake_state not in DELIVERABLE:

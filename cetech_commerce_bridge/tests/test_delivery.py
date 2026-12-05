@@ -467,40 +467,50 @@ class TestTheDraftDeliveryNote(DeliveryCase):
 		with self.assertRaisesRegex(frappe.ValidationError, "Tick Keep the Delivery Engine's Details"):
 			delivery.make_delivery_note(f"{self.store}-o-1303")
 
-	def test_no_delivery_note_from_a_cancelled_sales_order_or_an_order_dealt_with_by_hand(self):
+	def test_a_cancelled_sales_order_gets_no_delivery_note_said_plainly(self):
 		# The check of 0.13.1 on screen, order 8105: the store cancelled it after its Sales Order was
 		# made; a person cancelled the Sales Order and marked the order Dealt With by Hand. The button
 		# was still there, and said to submit the cancelled Sales Order.
 		from cetech_commerce_bridge.woocommerce.orders import NEEDS_A_PERSON, deal_with
 
-		cancelled = self.submitted(1305)
-		cancelled.cancel()
-		with self.assertRaises(frappe.ValidationError) as caught:
-			delivery.make_delivery_note(f"{self.store}-o-1305")
-		said = str(caught.exception)
-		self.assertEqual(
-			said,
-			f"The Sales Order {cancelled.name} was cancelled in ERPNext, so no Delivery Note can be made "
-			"from it. If the order is still a sale, make its Sales Order by hand, and its Delivery Note from that.",
-		)
-		self.assertNotIn("submit", said)
-		frappe.db.set_value(ORDER, f"{self.store}-o-1305", "intake_state", NEEDS_A_PERSON)
-		deal_with(f"{self.store}-o-1305", "Cancelled at the store; the Sales Order is cancelled too.")
-		with self.assertRaisesRegex(frappe.ValidationError, "was cancelled in ERPNext"):
-			delivery.make_delivery_note(f"{self.store}-o-1305")
-		# Dealt with by hand, its Sales Order submitted: nothing more is made from it here.
-		self.submitted(1306)
-		frappe.db.set_value(ORDER, f"{self.store}-o-1306", "intake_state", NEEDS_A_PERSON)
-		deal_with(f"{self.store}-o-1306", "Checked the total with the customer.")
-		with self.assertRaises(frappe.ValidationError) as caught:
-			delivery.make_delivery_note(f"{self.store}-o-1306")
-		self.assertEqual(
-			str(caught.exception),
-			"A person has dealt with this store order by hand, so the store app makes nothing more from it. "
-			"If it still needs a Delivery Note, make it from its Sales Order, as usual: on the Sales Order, "
-			"Create, Delivery Note.",
-		)
-		self.assertFalse(self.kept(1306).delivery_note)
+		said_for = {}
+		for number, dealt in ((1305, False), (1306, True)):
+			cancelled = self.submitted(number)
+			cancelled.cancel()
+			if dealt:
+				frappe.db.set_value(ORDER, f"{self.store}-o-{number}", "intake_state", NEEDS_A_PERSON)
+				deal_with(
+					f"{self.store}-o-{number}", "Cancelled at the store; the Sales Order is cancelled too."
+				)
+			with self.assertRaises(frappe.ValidationError) as caught:
+				delivery.make_delivery_note(f"{self.store}-o-{number}")
+			said_for[dealt] = (cancelled.name, str(caught.exception))
+		for dealt, (sales_order, said) in said_for.items():
+			self.assertEqual(
+				said,
+				f"The Sales Order {sales_order} was cancelled in ERPNext, so no Delivery Note can be made "
+				"from it. If the order is still a sale, make its Sales Order by hand, and its Delivery Note from that.",
+				dealt,
+			)
+			self.assertNotIn("submit", said)
+
+	def test_an_order_dealt_with_by_hand_still_gets_its_delivery_note_with_the_details(self):
+		# Staff mark an order Dealt With by Hand after putting its Sales Order right and submitting it
+		# themselves; only this step brings the Delivery Engine's details into the Delivery Note.
+		from cetech_commerce_bridge.woocommerce.orders import NEEDS_A_PERSON, deal_with
+
+		sales_order = self.submitted(1307)
+		frappe.db.set_value(ORDER, f"{self.store}-o-1307", "intake_state", NEEDS_A_PERSON)
+		deal_with(f"{self.store}-o-1307", "Checked the total with the customer, then submitted it.")
+		self.assertEqual(self.kept(1307).intake_state, "Dealt With by Hand")
+		made = delivery.make_delivery_note(f"{self.store}-o-1307")
+		self.assertTrue(made["made"])
+		note = frappe.get_doc("Delivery Note", made["name"])
+		self.assertEqual(note.docstatus, 0)
+		self.assertEqual([row.against_sales_order for row in note.items], [sales_order.name])
+		self.assertIn("Store order 1307.", note.instructions)
+		self.assertIn("From the Delivery Engine: Delivery, Standard Delivery", note.instructions)
+		self.assertEqual(self.kept(1307).delivery_note, note.name)
 
 	def test_no_delivery_note_for_an_order_delivered_in_full(self):
 		self.submitted(1304)

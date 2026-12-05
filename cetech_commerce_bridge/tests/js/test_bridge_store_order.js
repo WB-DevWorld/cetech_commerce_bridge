@@ -75,19 +75,7 @@ test("Make its draft Delivery Note is offered only where the Delivery Engine's d
 	]) {
 		assert.ok(!page.describe(doc, true).buttons.includes("delivery_note"), JSON.stringify(doc));
 	}
-	// Not on an order a person dealt with by hand: nothing more is made from it (the check of 0.13.1
-	// on screen, order 8105), whether its Sales Order is a draft, submitted or cancelled.
-	for (const docstatus of [0, 1, 2]) {
-		const dealt = {
-			intake_state: "Dealt With by Hand",
-			sales_order: "SO-2",
-			de_record: "None for this order",
-			__onload: { ...mayMake, sales_order_docstatus: docstatus },
-		};
-		const view = page.describe(dealt, true);
-		assert.ok(!view.buttons.includes("delivery_note"), String(docstatus));
-		assert.equal(view.text, "A person has dealt with this order. What Was Done says how. Nothing more is made from it.");
-	}
+	// An order dealt with by hand: see "a dealt-with order ..." below.
 	// Once a draft is made, the line stops repeating itself; the button stays for a second delivery.
 	const noted = { ...made, delivery_note: "DN-1" };
 	assert.doesNotMatch(page.describe(noted, true).text, /Make its draft Delivery Note/);
@@ -137,6 +125,39 @@ test("D.25: once all of it is delivered, the line says so and no Delivery Note i
 	// A dealt-with order delivered in full is not offered one either.
 	const dealt = { ...doc, intake_state: "Dealt With by Hand" };
 	assert.ok(!page.describe(dealt, SALES_MANAGER).buttons.includes("delivery_note"));
+});
+
+test("a dealt-with order whose Sales Order is submitted still gets its Delivery Note here; a cancelled or missing one does not", () => {
+	// Staff mark an order Dealt With by Hand after putting its Sales Order right themselves; only this
+	// page's button brings the Delivery Engine's details into the Delivery Note (the session, 5 Dec 2026).
+	const NOTHING_MORE = "A person has dealt with this order. What Was Done says how. Nothing more is made from it.";
+	const submitted = { ...loaded({}), intake_state: "Dealt With by Hand" };
+	const may = page.describe(submitted, SALES_MANAGER);
+	assert.ok(may.buttons.includes("delivery_note"));
+	assert.equal(
+		may.text,
+		"A person has dealt with this order. What Was Done says how. Its Sales Order is submitted. Press Make its draft Delivery Note to make the Delivery Note with the delivery details in its Instructions. A person checks it and submits it."
+	);
+	assert.doesNotMatch(may.text, /Nothing more is made/);
+	// A login that may not make Delivery Notes is told whom to ask; a reader, who does it.
+	const mayNot = page.describe({ ...loaded({ may_make_delivery_note: false }), intake_state: "Dealt With by Hand" }, SALES_MANAGER);
+	assert.ok(!mayNot.buttons.includes("delivery_note"));
+	assert.match(mayNot.text, /Its Sales Order is submitted\. Ask someone with the Sales User or Stock User role to make its Delivery Note: your login may not make Delivery Notes in ERPNext\.$/);
+	const reader = page.describe(submitted, READER);
+	assert.deepEqual(reader.buttons, []);
+	assert.match(reader.text, /Its Sales Order is submitted\. A Sales Manager whose login also has the Sales User or Stock User role makes its draft Delivery Note here/);
+	// Its Sales Order cancelled (order 8105), gone, or never made (order 8403): nothing more is made from it.
+	for (const doc of [
+		{ ...loaded({ sales_order_docstatus: 2, sales_order_status: "Cancelled" }), intake_state: "Dealt With by Hand" },
+		{ ...SUBMITTED, intake_state: "Dealt With by Hand", __onload: { may_make_delivery_note: true } },
+		{ intake_state: "Dealt With by Hand", de_record: "Read, version 2", __onload: { may_make_delivery_note: true } },
+	]) {
+		for (const who of [SYSTEM_MANAGER, SALES_MANAGER, READER]) {
+			const view = page.describe(doc, who);
+			assert.ok(!view.buttons.includes("delivery_note"), JSON.stringify(doc));
+			assert.equal(view.text, NOTHING_MORE, JSON.stringify(doc));
+		}
+	}
 });
 
 test("a cancelled Sales Order offers no Delivery Note: it cannot be submitted again", () => {

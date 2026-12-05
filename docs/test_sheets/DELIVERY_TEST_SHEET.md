@@ -90,4 +90,4 @@ These lines prove the rest of the brief's "proven when" for delivery. They need 
 ## Changed after the review and the on-screen check of 0.13.1 (store app, not released)
 
 - D.18: a Sales Manager alone is not offered Make its draft Delivery Note (the review of 0.13.1, point 4).
-- D.21: goes on to cancel 8105's Sales Order and mark the order Dealt With by Hand; the button stays away (the on-screen check of 0.13.1, order 8105).
+- D.21: goes on to cancel 8105's Sales Order and mark the order Dealt With by Hand; the button stays away (the on-screen check of 0.13.1, order 8105). An order dealt with by hand whose Sales Order is submitted keeps the button; no line of this sheet goes that way.

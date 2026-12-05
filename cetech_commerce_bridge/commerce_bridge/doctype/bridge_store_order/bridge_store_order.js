@@ -108,9 +108,15 @@
 		2: "Made by the store app as a draft, and since cancelled in ERPNext.",
 	};
 
-	// States in which a store order's Sales Order is the one to deliver. Not Dealt With by Hand:
-	// nothing more is made from such an order (the check of 0.13.1 on screen, order 8105).
-	const DELIVERABLE = ["Made"];
+	// States in which a store order's Sales Order is the one to deliver. Dealt With by Hand too: staff
+	// mark an order so after putting its Sales Order right themselves, and only this page's button
+	// brings the Delivery Engine's details into the Delivery Note's Instructions.
+	const DELIVERABLE = ["Made", "Dealt With by Hand"];
+
+	// A dealt-with order whose Sales Order is still there says what comes next, not that nothing more
+	// is made from it (the check of 0.13.1 on screen). Its Sales Order may differ from the store's total.
+	const DEALT_WITH_HEAD = "A person has dealt with this order. What Was Done says how.";
+	const DEALT_WITH_SUBMITTED_TEXT = "Its Sales Order is submitted.";
 
 	const PAYMENT_TEXT =
 		"Check the payment in Paystack. When it is right, press The payment is right and say what you checked; the next Make draft Sales Orders goes on with this order.";
@@ -187,21 +193,30 @@
 		if (maySell && doc.intake_state === "Needs a Person") {
 			buttons.push("deal_with");
 		}
-		// Said only on a Made order: a dealt-with one says that nothing more is made from it.
+		// What comes next once there is a Sales Order to deliver. A dealt-with order whose Sales Order is
+		// cancelled or gone keeps its line: nothing more is made from it.
+		const dealt = doc.intake_state === "Dealt With by Hand";
+		const noteLine = mayNote ? DELIVERY_NOTE_TEXT : maySell ? DELIVERY_NOTE_ASK_TEXT : READER_TEXT.delivery_note;
 		if (doc.intake_state === "Made" && doc.sales_order && salesOrderState === 1) {
 			text = text + " " + afterSubmit(doc, loaded, maySell);
 		} else if (doc.intake_state === "Made" && doc.sales_order && salesOrderState === 0 && doc.de_record && !doc.delivery_note) {
-			text = text + " " + (mayNote ? DELIVERY_NOTE_TEXT : maySell ? DELIVERY_NOTE_ASK_TEXT : READER_TEXT.delivery_note);
+			text = text + " " + noteLine;
+		} else if (dealt && doc.sales_order && salesOrderState === 1) {
+			text = DEALT_WITH_HEAD + " " + DEALT_WITH_SUBMITTED_TEXT + " " + afterSubmit(doc, loaded, maySell);
+		} else if (dealt && doc.sales_order && salesOrderState === 0 && doc.de_record && !doc.delivery_note) {
+			text = DEALT_WITH_HEAD + " " + noteLine;
 		}
 		// Only where the connection keeps the Delivery Engine's details: the order then has a record line.
 		// Not once all of it is delivered: there is nothing left to make. Not to a login ERPNext would refuse.
-		// Not from a cancelled Sales Order, which cannot be submitted again.
+		// Only from a Sales Order that is there, as a draft or submitted: not a cancelled one, which
+		// cannot be submitted again (order 8105), nor one that is gone.
+		const salesOrderThere = salesOrderState === 0 || salesOrderState === 1;
 		if (
 			mayNote &&
 			doc.sales_order &&
+			salesOrderThere &&
 			doc.de_record &&
 			DELIVERABLE.includes(doc.intake_state) &&
-			salesOrderState !== 2 &&
 			!allDelivered
 		) {
 			buttons.push("delivery_note");

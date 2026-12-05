@@ -81,7 +81,7 @@ A Sales User may read store orders and store customers. The buttons on a store o
 | Waiting | No draft Sales Order yet, or the store has not been paid yet | Once it is paid: **Make its draft Sales Order** on the order |
 | Made | A draft Sales Order exists, with the store's total | Open the Sales Order, check it, submit it |
 | Needs a Person | The store app has stopped. **What Needs a Person** says why | Put it right, then make the draft again; or deal with it by hand |
-| Dealt With by Hand | A person did what it needed. **What Was Done** says how | Nothing |
+| Dealt With by Hand | A person did what it needed. **What Was Done** says how | Nothing; or, where its Sales Order is submitted, its Delivery Note (the line at the top says so) |
 | Not for ERPNext | Cancelled, refunded or deleted at the store before anything was made | Nothing |
 
 To narrow the list, use the State box, type an order number in the Order Number box, or type part of a store's name in the **Store Name** box.
@@ -110,7 +110,7 @@ Read **What Needs a Person**. The usual causes:
 | Cancelled or refunded at the store after the draft was made | Cancel or change the Sales Order in ERPNext, then **Dealt With by Hand** |
 | Paid in another currency than the market's, or the store's currency is not known yet | Check the order at the store. A System Manager or PIM Manager presses Test the connection on the Store Connection when the message asks for it; make the Sales Order by hand if it is a sale for ERPNext, then **Dealt With by Hand** |
 
-**Dealt With by Hand.** Once you have done what the order needs, by hand in ERPNext or at the store, press **Dealt With by Hand** on the order. It asks "What did you do?": write it in a few words and press Submit. The State becomes Dealt With by Hand, the order leaves the count of orders waiting for a person, and nothing more is made from it. Who, when and what are kept on the order.
+**Dealt With by Hand.** Once you have done what the order needs, by hand in ERPNext or at the store, press **Dealt With by Hand** on the order. It asks "What did you do?": write it in a few words and press Submit. The State becomes Dealt With by Hand, the order leaves the count of orders waiting for a person, and no Sales Order is made from it. Who, when and what are kept on the order. Where its Sales Order is submitted (you put it right and submitted it yourself), **Make its draft Delivery Note** is still offered on the order, with the delivery details, and the line at the top says so; where its Sales Order is cancelled, or there is none, the line says nothing more is made from it.
 
 **Many at once.** In the Store Orders list, tick the orders, choose **Actions > Dealt With by Hand**, write one note for all of them and press Submit. At most 500 at a time. A ticked order that does not wait for a person is left as it was; the answer counts both, for example "Marked as dealt with: 1. Left as they were, because they did not wait for a person: 1."
 
@@ -375,7 +375,6 @@ Under **Regular Comparison**, tick **Compare Every Day**. The connection has to 
 | "Your login may not make Delivery Notes in ERPNext, so none was made. ..." | Ask for ERPNext's Sales User or Stock User role, or ask someone who has it to press the button |
 | "The Sales Order ... is not submitted. Check it and submit it, then make its Delivery Note." | Submit the Sales Order first |
 | "The Sales Order ... was cancelled in ERPNext, so no Delivery Note can be made from it. ..." | A cancelled Sales Order cannot be submitted again. If the order is still a sale, make its Sales Order by hand and its Delivery Note from that |
-| "A person has dealt with this store order by hand, so the store app makes nothing more from it. ..." | Make its Delivery Note from its Sales Order, as usual: on the Sales Order, Create, Delivery Note |
 | "The Sales Order ... is on hold" or "... is closed" | Open the Sales Order: Status, Resume (or Re-open), then press the button again. If the message says your login may not, ask someone with the Sales User or Sales Manager role, as it says; if it says your login may not make Delivery Notes, ask someone with the Sales User or Stock User role to make it |
 | "The store app took this change back before it went to the store, so it was not sent. ..." (a change on the send list) | Nothing is needed. The Note under Decision says why; Decided By is empty, as no person decided it |
 | "No key has been entered for this store yet, so the connection has not been tested. ..." (a Store Connection) | A System Manager enters the store's key under The Store's Key on the Store Connection and saves, then presses Test the connection |
