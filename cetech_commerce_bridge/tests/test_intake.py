@@ -322,6 +322,12 @@ class TestCategoryNumbers(IntakeCase):
 		self.assertEqual(self.number_of(category), "715")
 		self.assertEqual((self.sending(large.name).sent_here, self.sending(small.name).sent_here), (1, 0))
 		self.assertIn("Send products here", self.sending(small.name).sending_note)
+		# Run a second time, it changes nothing (review of 0.13.3, finding 8).
+		from cetech_commerce_bridge.tests.test_patches_v0_13 import what_the_patches_touch
+
+		once = what_the_patches_touch()
+		category_sending_settled.execute()
+		self.assertEqual(what_the_patches_touch(), once)
 
 
 class TestSuggestions(IntakeCase):

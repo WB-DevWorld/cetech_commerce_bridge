@@ -470,6 +470,9 @@ class TestTakingInAsImported(ImportedCase):
 			),
 			categories=[{"id": 40, "name": "Garden &amp; Outdoor"}],
 		)
+		# The take-in writes a product's text in the PIM's main language. setUp saves the PIM's
+		# settings, which the PIM refuses without one, so the text is there to be checked.
+		self.assertTrue(frappe.db.get_single_value("PIM Settings", "primary_locale"))
 		self.run_with(StandInStore([bearing]))
 		self.map_garden()
 		self.take_in()
@@ -484,24 +487,25 @@ class TestTakingInAsImported(ImportedCase):
 			["title", "short_description", "long_description"],
 			as_dict=True,
 		)
-		if text:
-			self.assertEqual(text.title, whole)
-			self.assertEqual(text.short_description, "Red & Black, it\u2019s 5M long")
-			self.assertNotIn("wp:", text.long_description)
-			self.assertNotIn("<!--", text.long_description)
-			self.assertNotIn("<p></p>", text.long_description.replace(" ", ""))
-			for kept in (
-				"Durable and Reliable</h2>",
-				"<p>Steel balls, double shielded.</p>",
-				"<li>Quiet</li>",
-				"<li>Shielded</li>",
-				"<li>Sealed</li>",
-			):
-				self.assertIn(kept, text.long_description)
-		if frappe.db.table_exists(EVIDENCE):
-			evidence = frappe.db.get_value(EVIDENCE, {"product_model": model}, "text") or ""
-			self.assertIn("Red & Black, it\u2019s 5M long", evidence)
-			self.assertNotIn("&amp;", evidence)
+		self.assertTrue(text, "the take-in wrote no text in the main language")
+		self.assertEqual(text.title, whole)
+		self.assertEqual(text.short_description, "Red & Black, it\u2019s 5M long")
+		self.assertNotIn("wp:", text.long_description)
+		self.assertNotIn("<!--", text.long_description)
+		self.assertNotIn("<p></p>", text.long_description.replace(" ", ""))
+		for kept in (
+			"Durable and Reliable</h2>",
+			"<p>Steel balls, double shielded.</p>",
+			"<li>Quiet</li>",
+			"<li>Shielded</li>",
+			"<li>Sealed</li>",
+		):
+			self.assertIn(kept, text.long_description)
+		if not frappe.db.table_exists(EVIDENCE):
+			self.skipTest("this cetech_pim keeps no evidence for write-ups: the evidence was not checked")
+		evidence = frappe.db.get_value(EVIDENCE, {"product_model": model}, "text") or ""
+		self.assertIn("Red & Black, it\u2019s 5M long", evidence)
+		self.assertNotIn("&amp;", evidence)
 
 	def test_block_markers_go_with_the_half_paragraph_round_them(self):
 		# Seen on the laptop, 5 Dec 2026: the PIM kept that half as an empty paragraph at the top
@@ -1084,6 +1088,12 @@ class TestUndoingABatch(ImportedCase):
 		)
 		variations_matched_after_undo.execute()
 		self.assertEqual(variations(), before)
+		# Run a second time, it changes nothing (review of 0.13.3, finding 8).
+		from cetech_commerce_bridge.tests.test_patches_v0_13 import what_the_patches_touch
+
+		once = what_the_patches_touch()
+		variations_matched_after_undo.execute()
+		self.assertEqual(what_the_patches_touch(), once)
 
 	def test_the_undo_button_starts_the_undo_in_the_background(self):
 		self.run_with(StandInStore([self.rake(1)]))

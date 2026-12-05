@@ -516,6 +516,12 @@ class TestCheckingAgain(ImportCase):
 			frappe.db.get_value(PRODUCT, choice.name, ["title", "modified"]),
 			('Ball Bearing 6200Z (2" diameter) - XH&ZPI (Red & Black)', modified),
 		)
+		# Run a second time, it changes nothing (review of 0.13.3, finding 8).
+		from cetech_commerce_bridge.tests.test_patches_v0_13 import what_the_patches_touch
+
+		once = what_the_patches_touch()
+		holding_list_without_html_codes.execute()
+		self.assertEqual(what_the_patches_touch(), once)
 		# Angle brackets keep their codes, so that nothing the store wrote is read as a tag.
 		from cetech_commerce_bridge.woocommerce.catalogue_import import plain_words
 
