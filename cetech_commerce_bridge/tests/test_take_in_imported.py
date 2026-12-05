@@ -422,6 +422,54 @@ class TestTakingInAsImported(ImportedCase):
 		kept = self.exceptions(34, what_kind="Text Kept as Written")
 		self.assertEqual([e.written_at_store for e in kept], [long_name])
 
+	def test_html_codes_and_wordpress_block_markers_are_left_out(self):
+		# As the staging shop hands them out (5 Dec 2026).
+		bearing = self.rake(
+			36,
+			name="Deep Groove Ball Bearing 6200Z (2&quot; diameter) - XH&amp;ZPI",
+			short_description="<p>Red &amp; Black, it&#8217;s 5M&nbsp;long</p>",
+			description=(
+				"<p><!-- wp:heading --></p>\n"
+				'<h2 class="wp-block-heading">Durable and Reliable</h2>\n'
+				"<p><!-- /wp:heading --></p>\n"
+				'<p><!-- wp:paragraph {"style":{"elements":{"link":{"color":{"text":"black"}}}}} --></p>\n'
+				"<p>Steel balls, double shielded.</p>\n"
+				"<p><!-- /wp:paragraph --></p>\n"
+				"<!-- wp:list --><ul><li>Quiet</li></ul><!-- /wp:list -->"
+			),
+			categories=[{"id": 40, "name": "Garden &amp; Outdoor"}],
+		)
+		self.run_with(StandInStore([bearing]))
+		self.map_garden()
+		self.take_in()
+		whole = 'Deep Groove Ball Bearing 6200Z (2" diameter) - XH&ZPI'
+		line = frappe.db.get_value(PRODUCT, f"{self.store}-36", ["title", "categories"], as_dict=True)
+		self.assertEqual((line.title, line.categories), (whole, "Garden & Outdoor"))
+		model = self.model_of(36)
+		self.assertEqual(frappe.db.get_value(MODEL, model, "product_name"), whole)
+		text = frappe.db.get_value(
+			"PIM Localized Content",
+			{"product_model": model},
+			["title", "short_description", "long_description"],
+			as_dict=True,
+		)
+		if text:
+			self.assertEqual(text.title, whole)
+			self.assertEqual(text.short_description, "Red & Black, it\u2019s 5M long")
+			self.assertNotIn("wp:", text.long_description)
+			self.assertNotIn("<!--", text.long_description)
+			self.assertNotIn("<p></p>", text.long_description.replace(" ", ""))
+			for kept in (
+				"Durable and Reliable</h2>",
+				"<p>Steel balls, double shielded.</p>",
+				"<li>Quiet</li>",
+			):
+				self.assertIn(kept, text.long_description)
+		if frappe.db.table_exists(EVIDENCE):
+			evidence = frappe.db.get_value(EVIDENCE, {"product_model": model}, "text") or ""
+			self.assertIn("Red & Black, it\u2019s 5M long", evidence)
+			self.assertNotIn("&amp;", evidence)
+
 	def test_a_product_that_fails_is_held_back_whole_and_the_others_come_in(self):
 		self.run_with(StandInStore([self.rake(11), self.rake(12)]))
 		self.map_garden()

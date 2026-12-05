@@ -44,7 +44,13 @@ from cetech_pim.publication.identity import record_external_identity
 from frappe import _
 from frappe.utils import cint, now_datetime
 
-from cetech_commerce_bridge.woocommerce.catalogue_import import MATCHED, MORE_THAN_ONE, PRODUCT, own_sku
+from cetech_commerce_bridge.woocommerce.catalogue_import import (
+	MATCHED,
+	MORE_THAN_ONE,
+	PRODUCT,
+	own_sku,
+	plain_words,
+)
 from cetech_commerce_bridge.woocommerce.client import (
 	CONNECTION,
 	ReadOnlyClient,
@@ -110,6 +116,9 @@ STORE_FACT_FIELDS = {
 	"datasheet_url": "Datasheet",
 	"certificate_url": "Certificate",
 }
+# WordPress's block markers in a long description, alone or each in an empty paragraph.
+BLOCK_MARKER = re.compile(r"<!--\s*/?wp:.*?-->", re.S)
+WRAPPED_BLOCK_MARKERS = re.compile(r"<p>\s*(?:<!--\s*/?wp:.*?-->\s*)+</p>[ \t]*\n?", re.S | re.I)
 # What the take-in reads from a store's record. A change to anything else (a view counter, a
 # theme's setting, a till's stock) is not a change of the product, and is not listed.
 TAKEN_IN_KEYS = ("name", "slug", "sku", "type", "description", "short_description", "attributes")
@@ -1027,8 +1036,10 @@ def _text(model, record, plan, made, notes):
 	locale = frappe.db.get_single_value("PIM Settings", "primary_locale")
 	if not locale:
 		return
-	short = plain_text(record.get("short_description"))
-	long = str(record.get("description") or "").strip()
+	# Plain text without the store's HTML codes ("&#8217;", "&amp;"); the long description as the
+	# store wrote it, without WordPress's block markers.
+	short = plain_words(plain_text(record.get("short_description")))
+	long = without_block_markers(record.get("description"))
 	slug = ""
 	written_slug = unquote(str(record.get("slug") or ""))
 	if written_slug:
@@ -1070,7 +1081,12 @@ def _text(model, record, plan, made, notes):
 	made.append(f"{CONTENT}: {content.name}")
 	store_text = "\n\n".join(
 		part
-		for part in (plan.title, short, plain_text(long), *(f"{label}: {value}" for label, value in facts))
+		for part in (
+			plan.title,
+			short,
+			plain_words(plain_text(long)),
+			*(f"{label}: {value}" for label, value in facts),
+		)
 		if part
 	)
 	try:
@@ -1090,6 +1106,19 @@ def _text(model, record, plan, made, notes):
 				None,
 			)
 		)
+
+
+def without_block_markers(text):
+	"""A long description without WordPress's block markers, its content kept as written.
+
+	WordPress's block editor writes how it lays the text out into the text itself, as comments
+	(`<!-- wp:heading {"level":3} -->`, `<!-- /wp:heading -->`), and the shop's formatting wraps
+	each in a paragraph of its own (`<p><!-- wp:heading --></p>`). Seen in 1,698 of the staging
+	shop's products, 5 Dec 2026. The markers and those empty paragraphs go; nothing else.
+	"""
+	text = WRAPPED_BLOCK_MARKERS.sub("", str(text or ""))
+	text = BLOCK_MARKER.sub("", text)
+	return re.sub(r"\n{3,}", "\n\n", text).strip()
 
 
 def web_path(written):
