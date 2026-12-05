@@ -8,6 +8,7 @@ from frappe.model.document import Document
 from frappe.utils import now_datetime
 
 TARGET = {"Category": ("pim_family", "pim_category"), "Attribute": ("pim_attribute",), "Brand": ("brand",)}
+TARGET_FIELDS = tuple(field for fields in TARGET.values() for field in fields)
 MAPPING = "PIM External Entity Mapping"
 FROM_THE_STORE = ("external_instance", "kind", "shop_key", "shop_name", "product_count", "sample_values")
 
@@ -61,6 +62,14 @@ class BridgeMapLine(Document):
 
 	The store app fills it; a PIM Manager says which PIM record it is, or leaves it out.
 	"""
+
+	def __setup__(self):
+		# What it becomes in the PIM is a PIM Manager's choice, or the store app's suggestion. Frappe
+		# would fill these boxes of a new line from a User Permission of whoever updates the map, when
+		# it is marked as default or is their only one for that kind of record (where and how:
+		# `bridge_b2bking_group.py`), and the line would read as mapped. Frappe calls this as it makes
+		# the line in memory, just after emptying the list.
+		self.dont_update_if_missing = [*self.dont_update_if_missing, *TARGET_FIELDS]
 
 	def validate(self):
 		if self.flags.from_intake:
