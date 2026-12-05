@@ -135,6 +135,13 @@ def settle_sending(store, category):
 				"Products in PIM category {0} are sent to store category {1}, not to this one. To send "
 				"them here instead, press Send products here."
 			).format(label, number)
+		elif taken := _kept_for_another(store, category, line.shop_key):
+			# Send products here would be refused on this line: say why, and what to do instead.
+			note = _(
+				"No store category is kept for PIM category {0} yet, so its products cannot be sent to "
+				"the store. This store category's number, {1}, is kept for PIM category {2}: map "
+				"another store category to {0}."
+			).format(label, line.shop_key, _category_name(taken))
 		else:
 			note = _(
 				"No store category is kept for PIM category {0} yet, so its products cannot be sent to "

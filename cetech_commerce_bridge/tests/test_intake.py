@@ -187,7 +187,13 @@ class TestCategoryNumbers(IntakeCase):
 		self.assertEqual((self.number_of(one), self.number_of(two)), ("44", None))
 		self.assertEqual(frappe.db.get_value(LINE, line.name, "pim_category"), two)
 		self.assertEqual(frappe.db.get_value(LINE, line.name, "sent_here"), 0)
-		self.assertIn("No store category is kept for PIM category Two", self.sending(line.name).sending_note)
+		# Send products here would be refused on this line, so the note does not send them to it.
+		self.assertEqual(
+			self.sending(line.name).sending_note,
+			"No store category is kept for PIM category Two yet, so its products cannot be sent to the "
+			"store. This store category's number, 44, is kept for PIM category One: map another store "
+			"category to Two.",
+		)
 
 	def sending(self, name):
 		return frappe.db.get_value(
