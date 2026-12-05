@@ -1091,10 +1091,19 @@ def _tier_lines(number, item, pack, values, row, groups, sides):
 			else:
 				detail = _("The store and ERPNext give the same price of one at these quantities.")
 			if tier and price_lines.same_starts([tier], [{"from": start} for start in woodmart_starts]):
-				detail += " " + price_lines.two_set_ups(
-					[tier["from"]],
-					_("this B2BKing price for everyone and WoodMart's rule {0}").format(woodmart_rule["id"]),
+				# WoodMart's rule by its title too, as WoodMart's own line names it (the wording check
+				# of 0.13.3, F13).
+				rule_title = price_lines.shorten(woodmart_rule["title"], price_lines.RULE_TITLE_LENGTH)
+				both = (
+					_('this B2BKing price for everyone and WoodMart\'s rule {0}, "{1}"').format(
+						woodmart_rule["id"], rule_title
+					)
+					if rule_title
+					else _("this B2BKing price for everyone and WoodMart's rule {0}").format(
+						woodmart_rule["id"]
+					)
 				)
+				detail += " " + price_lines.two_set_ups([tier["from"]], both)
 			if tier:
 				detail += " " + _(
 					"The store's figures are read as prices of one. If the store's B2BKing setting Enter % instead of prices is on, they are percentages off."
@@ -1145,12 +1154,14 @@ def _tier_differences(tier, twin, store_base, erp_base, no_base=None):
 		# B2BKing's tiers are prices, so it is ERPNext's side whose price before the tier is missing.
 		why = no_base or ""
 		if quantities_differ:
+			# What was found first, then who puts it right, as WoodMart's lines do (the wording check of
+			# 0.13.3, F14).
 			return (
 				_(
-					"The price of one could not be compared: ERPNext gives {0}, which is taken off the item's price. {1} The quantities differ too: the store {2}, ERPNext {3}."
+					"The price of one could not be compared: ERPNext gives {0}, which is taken off the item's price. The quantities differ too: the store {2}, ERPNext {3}. {1}"
 				)
 				.format(erp_figure, why, store_range, erp_range)
-				.replace("  ", " ")
+				.strip()
 			)
 		return (
 			_(

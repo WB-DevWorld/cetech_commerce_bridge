@@ -126,7 +126,7 @@ The Store Connection's own checks apply when it is saved. It never ticks or unti
 
 Frank answered: draft Sales Orders only for orders placed from the day of the swap. This is a setting, not part of the script:
 
-- On the live shop's Store Connection, under Orders, a System Manager sets **Drafts Only for Orders Placed From** to the day of the swap, and saves. Make draft Sales Orders then goes only through orders placed on or after that day; older orders stay as Store Orders (`docs/ORDERS.md`).
+- On the live shop's Store Connection, under Orders, a System Manager sets **Only Orders Placed From** to the day of the swap, and saves, before anyone presses **Bring in orders (read only)**. Every reading then asks the store only for the orders placed on or after that day, so no older order, and none of its customer's details, is brought in; Make draft Sales Orders goes only through those orders (`docs/ORDERS.md`).
 - Nothing else that day. Read Orders Every Hour stays off until Frank says who checks and submits the drafts each day (B15); once ticked, it also starts no earlier than that day.
 
 ## Rehearsed

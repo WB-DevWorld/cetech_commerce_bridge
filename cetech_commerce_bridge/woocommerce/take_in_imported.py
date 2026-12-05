@@ -578,7 +578,7 @@ def not_published_reason(status):
 		(
 			why,
 			_(
-				"If it is to be sold, whoever looks after the shop publishes it there; once the store's products have been brought in again (Bring in products, on the Store Connection), the next run takes it in. If it is not to be sold, nothing needs doing."
+				"If it is to be sold, whoever looks after the shop publishes it there; then a PIM Manager or System Manager presses Bring in products on the Store Connection, and the next run of Take in as imported takes it in. If it is not to be sold, nothing needs doing."
 			),
 		)
 	)

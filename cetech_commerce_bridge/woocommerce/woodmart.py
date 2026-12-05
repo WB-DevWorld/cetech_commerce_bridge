@@ -28,6 +28,7 @@ from frappe.utils import cint, flt
 from cetech_commerce_bridge.markets import store_values
 from cetech_commerce_bridge.woocommerce import price_lines
 from cetech_commerce_bridge.woocommerce.b2bking import everyone_tiers
+from cetech_commerce_bridge.woocommerce.catalogue_import import KINDS
 from cetech_commerce_bridge.woocommerce.client import (
 	CONNECTION,
 	NoKey,
@@ -48,10 +49,12 @@ from cetech_commerce_bridge.woocommerce.price_lines import (
 	PRICE,
 )
 from cetech_commerce_bridge.woocommerce.prices import store_price
-from cetech_commerce_bridge.wording import in_words
 
 HELPER_PATH = "cetech/quantity-discounts"
 MAPPING = "PIM External Entity Mapping"
+MAP_LINE = "Bridge Map Line"
+# A rule's condition on a store category or a brand, by the kind of line The Map keeps its name on.
+NAMED_IN_THE_MAP = {"product_cat": "Category", "product_cat_children": "Category", "product_brand": "Brand"}
 # The helper gives up to 100 rules a page. 100 pages is far beyond any shop's list of discounts.
 PAGE_SIZE = 100
 MAX_PAGES = 100
@@ -295,7 +298,7 @@ def product_lines(store, rules, seen=None):
 					"store_reference": _reference(number, unknown),
 					"erpnext_value": _summary(left),
 					"detail": _(
-						"Rule {0} at the store has a condition the store app cannot follow (by attribute or by a category's sub-categories). Look at the rule at the store."
+						"Rule {0} at the store has a condition the store app cannot follow (by attribute or by a category's sub-categories). Whoever looks after the shop checks the rule there."
 					).format(unknown["id"]),
 				}
 			)
@@ -599,9 +602,19 @@ def _rules_not_seen(store, rules, used, items, products, currency, decided):
 
 
 def _store_numbers(store):
-	"""The store's numbers matched to a PIM product (with an ERPNext Item or not), and those the last
-	Bring in products found gone from the store."""
+	"""The store's numbers matched to a PIM product (with an ERPNext Item or not), those the last
+	Bring in products found gone from the store, and the names The Map keeps for the store's
+	categories and brands, by (kind, the store's number). Read once for all the rules not seen."""
 	return frappe._dict(
+		names={
+			(line.kind, str(line.shop_key)): line.shop_name
+			for line in frappe.get_all(
+				MAP_LINE,
+				filters={"external_instance": store, "kind": ("in", ("Category", "Brand"))},
+				fields=["kind", "shop_key", "shop_name"],
+			)
+			if line.shop_name
+		},
 		matched={
 			str(number)
 			for number in frappe.get_all(
@@ -665,15 +678,15 @@ def _why_not_seen(rule, named, items, products, decided, known):
 		)
 		if missing:
 			reasons.append(
-				in_words(
-					len(missing),
+				_for_numbers(
+					missing,
 					_(
 						"store product {0} is matched but not in the list of store products brought in, so the store app cannot tell whether this rule is for it. A PIM Manager or System Manager presses Bring in products on the Store Connection, then reads the store's price rules again."
 					),
 					_(
 						"store products {0} are matched but not in the list of store products brought in, so the store app cannot tell whether this rule is for them. A PIM Manager or System Manager presses Bring in products on the Store Connection, then reads the store's price rules again."
 					),
-				).format(_numbers(missing))
+				)
 			)
 		if not reasons:
 			reasons.append(
@@ -681,7 +694,7 @@ def _why_not_seen(rule, named, items, products, decided, known):
 					"none of the store products brought in comes under this rule, so ERPNext has nothing to set beside it. If the store has products under it, a PIM Manager or System Manager presses Bring in products on the Store Connection, then reads the store's price rules again."
 				)
 			)
-		reasons.append(_("At the store this rule is for {0}.").format(_condition_words(rule)))
+		reasons.append(_("At the store this rule is for {0}.").format(_condition_words(rule, known.names)))
 	return _("Not compared: {0}").format(
 		" ".join([reasons[0], *(_capital(reason) for reason in reasons[1:])])
 	)
@@ -726,12 +739,14 @@ def _reasons(numbers, items, products, decided, known):
 			),
 		),
 		(
+			# What `stock.item_of` needs: a store product matched to a PIM product takes the Item of
+			# that product's one item switched on; a choice takes the Item of the item it is matched to.
 			"no item",
 			_(
-				"store product {0} is matched to a PIM product, but no ERPNext Item is found through that PIM product: its item has none, or it has more than one item, or none switched on. A PIM Manager opens that PIM product and gives its item its ERPNext Item; an Item that ERPNext does not have yet is added by whoever looks after ERPNext Items. Then a PIM Manager or System Manager reads the store's price rules again."
+				"store product {0} is matched to a PIM product, but no ERPNext Item is found through it. The store app needs that PIM product to have exactly one item switched on, with its ERPNext Item; for a choice, the item matched to that choice needs its ERPNext Item. A PIM Manager opens that PIM product and puts that right; an Item that ERPNext does not have yet is added by whoever looks after ERPNext Items. Then a PIM Manager or System Manager reads the store's price rules again."
 			),
 			_(
-				"store products {0} are matched to PIM products, but no ERPNext Item is found through those PIM products: an item has none, or a PIM product has more than one item, or none switched on. A PIM Manager opens those PIM products and gives each item its ERPNext Item; an Item that ERPNext does not have yet is added by whoever looks after ERPNext Items. Then a PIM Manager or System Manager reads the store's price rules again."
+				"store products {0} are matched to PIM products, but no ERPNext Item is found through them. The store app needs each of those PIM products to have exactly one item switched on, with its ERPNext Item; for a choice, the item matched to that choice needs its ERPNext Item. A PIM Manager opens those PIM products and puts that right; an Item that ERPNext does not have yet is added by whoever looks after ERPNext Items. Then a PIM Manager or System Manager reads the store's price rules again."
 			),
 		),
 		(
@@ -773,31 +788,41 @@ def _reasons(numbers, items, products, decided, known):
 		(
 			"not under",
 			_(
-				"as the store app reads this rule, it does not take in store product {0}. Look at the rule at the store."
+				"as the store app reads this rule, it does not cover store product {0}. Whoever looks after the shop checks the rule there."
 			),
 			_(
-				"as the store app reads this rule, it does not take in store products {0}. Look at the rule at the store."
+				"as the store app reads this rule, it does not cover store products {0}. Whoever looks after the shop checks the rule there."
 			),
 		),
 	):
 		found = groups[key]
 		if found:
-			reasons.append(in_words(len(found), one, many).format(_numbers(found)))
+			reasons.append(_for_numbers(found, one, many))
 		if key == "not brought in":
 			# Then those the store app cannot tell about: an earlier rule's condition it cannot follow.
 			for earlier, these in cannot_tell.items():
 				reasons.append(
-					in_words(
-						len(these),
+					_for_numbers(
+						these,
 						_(
-							"the store app cannot tell whether this rule is used for store product {0}: rule {1}, which comes before it at the store, has a condition the store app cannot follow (by attribute or by a category's sub-categories). Look at both rules at the store."
+							"the store app cannot tell whether this rule is used for store product {0}: rule {1}, which comes before it at the store, has a condition the store app cannot follow (by attribute or by a category's sub-categories). Whoever looks after the shop checks both rules there."
 						),
 						_(
-							"the store app cannot tell whether this rule is used for store products {0}: rule {1}, which comes before it at the store, has a condition the store app cannot follow (by attribute or by a category's sub-categories). Look at both rules at the store."
+							"the store app cannot tell whether this rule is used for store products {0}: rule {1}, which comes before it at the store, has a condition the store app cannot follow (by attribute or by a category's sub-categories). Whoever looks after the shop checks both rules there."
 						),
-					).format(_numbers(these), earlier)
+						earlier,
+					)
 				)
 	return reasons
+
+
+def _for_numbers(numbers, one, many, *more):
+	"""`one` or `many` by how many store numbers there are, with the numbers in place of {0}.
+
+	Not `in_words`, which puts the count in place of {0}: "store products 2 are matched" said the
+	count where the numbers were meant, and a sentence with a {1} as well could not be made at all.
+	"""
+	return (one if len(numbers) == 1 else many).format(_numbers(numbers), *more)
 
 
 def _with_choices(numbers, products):
@@ -825,8 +850,15 @@ def _capital(sentence):
 	return sentence[:1].upper() + sentence[1:]
 
 
-def _condition_words(rule):
-	"""What a rule is for at the store, by WoodMart's own numbers: "category 77, not tag 12"."""
+def _condition_words(rule, names=None):
+	"""What a rule is for at the store: "category Building Materials (77), not tag 12".
+
+	A store category or brand is named as The Map keeps it (`names`, by kind and the store's
+	number), with WoodMart's number beside it; one The Map has no line for, and a tag, a shipping
+	class or an attribute term, which the store app keeps no name for, by the number alone. A kind
+	of product is named as Store Products shows it ("Variable").
+	"""
+	names = names or {}
 	kinds = {
 		"all": _("every product"),
 		"product": _("store product {0}"),
@@ -842,6 +874,11 @@ def _condition_words(rule):
 	for condition in rule["conditions"]:
 		kind = condition.get("type")
 		query = condition.get("product-type-query") if kind == "product_type" else condition.get("query")
-		said = kinds.get(kind, _("a condition the store app does not know")).format(query or "")
+		query = str(query or "").strip()
+		if kind == "product_type" and query in KINDS:
+			query = _(KINDS[query])
+		elif name := names.get((NAMED_IN_THE_MAP.get(kind), query)):
+			query = _("{0} ({1})").format(name, query)
+		said = kinds.get(kind, _("a condition the store app does not know")).format(query)
 		words.append(_("not {0}").format(said) if condition.get("comparison") == "exclude" else said)
 	return ", ".join(words) or _("no product")

@@ -281,11 +281,11 @@ def other_currency_words(tier, others, currency):
 		return None
 	said = (
 		_(
-			"ERPNext's {0} from {1} is in {2}, not in the store's {3}, so it is taken to be for another market and is not set beside the store's."
+			"ERPNext's quantity price from {1} ({0}) is in {2}, not in the store's {3}, so it is taken to be for another market and is not set beside the store's quantity price."
 		)
 		if len(there) == 1
 		else _(
-			"ERPNext's {0} from {1} are in {2}, not in the store's {3}, so they are taken to be for other markets and are not set beside the store's."
+			"ERPNext's quantity prices from {1} ({0}) are in {2}, not in the store's {3}, so they are taken to be for other markets and are not set beside the store's quantity price."
 		)
 	)
 	return " ".join(
@@ -303,7 +303,7 @@ def other_currency_words(tier, others, currency):
 
 def _wrong_store_currency():
 	return _(
-		"If it is the store's own currency that is wrong, a System Manager puts it right at the store, then presses Test the connection on the Store Connection."
+		"If it is the store's own currency that is wrong, whoever looks after the shop puts it right there; then a PIM Manager or System Manager presses Test the connection on the Store Connection."
 	)
 
 
