@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.13.2 — 2026-12-05
+
+On the same image base as 0.13.1, `pim-0.20.2-on-043b0e7b` (cetech_pim 0.20.2, Frappe 16.60.2, ERPNext 16.60.0). Needs cetech_pim 0.20.0 or later, as 0.13.1. Fixes only: no new switch, no new record type, nothing new sent to a store. Upgrading: `bench migrate` (two record types change on screen only: the Store Price Line's Up to Quantity loses its fixed help, and the Store Order's Total in the Sales Order shows only once there is a Sales Order). Two patches of earlier releases are changed in place, so that a site upgrading from 0.12.1 (as the live site) runs them right: `v0_13/take_backs_name_no_person` and `v0_12/intake_records_in_plain_words`. On a site that already ran them (the laptop's only), nothing runs again. The live site has neither kind of row (counted by the PIM session on 5 Dec, 08:42 UTC), so there they change nothing either way.
 
 ### What the independent review of 0.13.1 found (4 December 2026)
 
