@@ -890,6 +890,7 @@ def _plan_items(row, record, family, context):
 				unread.append((f"{dimension.attribute_name}: {_clean(text)}", str(reason)))
 		written = _choices_as_written(item) if variable else ""
 		sku, _inherited = own_sku(item, record if variable else None)
+		name = _clean(item.get("name")) or _clean(row.title)
 		planned.append(
 			frappe._dict(
 				store_product=line_name,
@@ -899,7 +900,10 @@ def _plan_items(row, record, family, context):
 				written=written,
 				codes=[code for code in (sku, store_id) if code],
 				unread=unread,
-				name=_clean(item.get("name")) or row.title,
+				name=name,
+				# A store names a variation by its choices alone ("Gold": every one of the staging
+				# shop's 4,802), so it is compared with an Item by its product's name and its own.
+				whole_name=_clean(f"{record.get('name') or row.title} {name}") if variable else name,
 			)
 		)
 	return frappe._dict(entries=planned, missing=missing, dimensions=dimensions, variable=variable)
@@ -1578,7 +1582,7 @@ def _one_item(model, item, notes):
 def _check_item_name(result, item, notes):
 	"""A number can be shared by chance: say so when the linked Item's name and the store's have little in common."""
 	item_name = frappe.db.get_value("Item", result["erp_item"], "item_name") or ""
-	shop, erp = _tokens(item.name), _tokens(item_name)
+	shop, erp = _tokens(item.whole_name), _tokens(item_name)
 	if not shop or not erp:
 		return
 	if 2 * len(shop & erp) / (len(shop) + len(erp)) >= 0.3:
@@ -1586,7 +1590,7 @@ def _check_item_name(result, item, notes):
 	notes.append(
 		(
 			CHECK_LINKED_ITEM,
-			f"{item.name} / {item_name}",
+			f"{item.whole_name} / {item_name}",
 			_(
 				"The item was linked to ERPNext Item {0} because its code is the store's code ({1}), but the two names have little in common. Check that they are the same thing."
 			).format(result["erp_item"], result["code"]),

@@ -470,6 +470,41 @@ class TestTakingInAsImported(ImportedCase):
 			self.assertIn("Red & Black, it\u2019s 5M long", evidence)
 			self.assertNotIn("&amp;", evidence)
 
+	def test_a_choice_named_by_its_option_alone_is_compared_with_its_products_name(self):
+		# The staging shop names every variation by its choices alone ("Gold"). Its Item 21420,
+		# "OXFORD Stainless Steel Door Hinges Gold", was said to have little in common with "Gold".
+		hinge = product(
+			60,
+			"",
+			"variable",
+			name="OXFORD Stainless Steel Door Hinges",
+			categories=[{"id": 40, "name": "Garden"}],
+			attributes=[{"id": 3, "name": "Colour", "slug": "pa_colour", "options": ["Gold", "Silver"]}],
+		)
+		choices = [
+			{
+				"id": number,
+				"name": colour,
+				"sku": sku,
+				"regular_price": "5",
+				"status": "publish",
+				"attributes": [{"id": 3, "name": "Colour", "slug": "pa_colour", "option": colour}],
+			}
+			for number, colour, sku in ((601, "Gold", "HINGE-GOLD"), (602, "Silver", "HINGE-SILVER"))
+		]
+		self.run_with(StandInStore([hinge], {60: choices}))
+		self.map_garden()
+		make_item("HINGE-GOLD", item_name="OXFORD Stainless Steel Door Hinges Gold")
+		make_item("HINGE-SILVER", item_name="Office swivel chair")
+		run, _status = self.take_in()
+		self.assertEqual(run.items_linked, 2)
+		listed = self.exceptions(60, what_kind="Check the Linked Item")
+		# Only the Item that really is something else is said, with the choice's whole name.
+		self.assertEqual(
+			[e.written_at_store for e in listed],
+			["OXFORD Stainless Steel Door Hinges Silver / Office swivel chair"],
+		)
+
 	def test_a_product_that_fails_is_held_back_whole_and_the_others_come_in(self):
 		self.run_with(StandInStore([self.rake(11), self.rake(12)]))
 		self.map_garden()
