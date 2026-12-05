@@ -29,7 +29,7 @@
 
 	const TEXT = {
 		Waiting:
-			"No draft Sales Order yet. Once the store has been paid, press Make its draft Sales Order here, or Make draft Sales Orders on the Store Connection.",
+			"No draft Sales Order yet. Once the order is paid, or taken as cash on delivery, press Make its draft Sales Order here, or Make draft Sales Orders on the Store Connection.",
 		Made: "A draft Sales Order exists, with the store's total. A person checks it and submits it.",
 		"Needs a Person": "This order waits for a person. What Needs a Person says why.",
 		"Dealt With by Hand": "A person has dealt with this order. What Was Done says how. Nothing more is made from it.",
@@ -73,7 +73,8 @@
 			"Its draft Delivery Note is made. Someone with ERPNext's Sales User or Stock User role checks it and submits it.",
 		part: "Part of it is delivered.",
 		rest: "Press Make its draft Delivery Note for the rest.",
-		rest_other: "A Sales Manager makes a draft Delivery Note for the rest.",
+		rest_other:
+			"A Sales Manager whose login also has the Sales User or Stock User role makes a draft Delivery Note for the rest here.",
 		usual: "Make its Delivery Note from the Sales Order, as usual: on the Sales Order, Create, Delivery Note.",
 		usual_other:
 			"Someone with ERPNext's Sales User or Stock User role makes its Delivery Note from the Sales Order, as usual.",
@@ -107,25 +108,33 @@
 		2: "Made by the store app as a draft, and since cancelled in ERPNext.",
 	};
 
-	// States in which a store order's Sales Order is the one to deliver.
-	const DELIVERABLE = ["Made", "Dealt With by Hand"];
+	// States in which a store order's Sales Order is the one to deliver. Not Dealt With by Hand:
+	// nothing more is made from such an order (the check of 0.13.1 on screen, order 8105).
+	const DELIVERABLE = ["Made"];
 
 	const PAYMENT_TEXT =
 		"Check the payment in Paystack. When it is right, press The payment is right and say what you checked; the next Make draft Sales Orders goes on with this order.";
 
 	// The same lines for a Sales Manager, who may not open the Store Connection.
-	const WAITING_SELLER_TEXT = "No draft Sales Order yet. Once the store has been paid, press Make its draft Sales Order.";
+	const WAITING_SELLER_TEXT =
+		"No draft Sales Order yet. Once the order is paid, or taken as cash on delivery, press Make its draft Sales Order.";
 	const PAYMENT_SELLER_TEXT =
 		"Check the payment in Paystack. When it is right, press The payment is right and say what you checked.";
 	const THEN_MAKE_TEXT = "Then press Make its draft Sales Order.";
 
-	// The same lines for someone who has none of the buttons (a Sales User, a PIM Manager).
+	// The same lines for someone who has none of the buttons (a Sales User, a PIM Manager). The
+	// button needs both rights: the Sales Manager role (or System Manager) for the store order, and
+	// ERPNext's Sales User or Stock User role for the Delivery Note; a Sales Manager alone may not
+	// make one (the check of 0.13.1 on screen).
 	const READER_TEXT = {
-		Waiting: "No draft Sales Order yet. Once the store has been paid, a Sales Manager makes its draft Sales Order.",
+		Waiting:
+			"No draft Sales Order yet. Once the order is paid, or taken as cash on delivery, a Sales Manager makes its draft Sales Order.",
 		"Needs a Person": "A Sales Manager puts it right, or deals with it by hand.",
 		payment: "A Sales Manager checks its payment in Paystack.",
-		delivery_note: "Once its Sales Order is submitted, a Sales Manager makes its draft Delivery Note, with the delivery details in its Instructions.",
-		submitted_delivery_note: "A Sales Manager makes its draft Delivery Note, with the delivery details in its Instructions.",
+		delivery_note:
+			"Once its Sales Order is submitted, a Sales Manager whose login also has the Sales User or Stock User role makes its draft Delivery Note here, with the delivery details in its Instructions.",
+		submitted_delivery_note:
+			"A Sales Manager whose login also has the Sales User or Stock User role makes its draft Delivery Note here, with the delivery details in its Instructions.",
 	};
 
 	// `may` says what the reader may do: { sell: the order's buttons, connection: the Store
@@ -186,7 +195,15 @@
 		}
 		// Only where the connection keeps the Delivery Engine's details: the order then has a record line.
 		// Not once all of it is delivered: there is nothing left to make. Not to a login ERPNext would refuse.
-		if (mayNote && doc.sales_order && doc.de_record && DELIVERABLE.includes(doc.intake_state) && !allDelivered) {
+		// Not from a cancelled Sales Order, which cannot be submitted again.
+		if (
+			mayNote &&
+			doc.sales_order &&
+			doc.de_record &&
+			DELIVERABLE.includes(doc.intake_state) &&
+			salesOrderState !== 2 &&
+			!allDelivered
+		) {
 			buttons.push("delivery_note");
 		}
 		return {

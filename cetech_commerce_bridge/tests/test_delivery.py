@@ -467,6 +467,41 @@ class TestTheDraftDeliveryNote(DeliveryCase):
 		with self.assertRaisesRegex(frappe.ValidationError, "Tick Keep the Delivery Engine's Details"):
 			delivery.make_delivery_note(f"{self.store}-o-1303")
 
+	def test_no_delivery_note_from_a_cancelled_sales_order_or_an_order_dealt_with_by_hand(self):
+		# The check of 0.13.1 on screen, order 8105: the store cancelled it after its Sales Order was
+		# made; a person cancelled the Sales Order and marked the order Dealt With by Hand. The button
+		# was still there, and said to submit the cancelled Sales Order.
+		from cetech_commerce_bridge.woocommerce.orders import NEEDS_A_PERSON, deal_with
+
+		cancelled = self.submitted(1305)
+		cancelled.cancel()
+		with self.assertRaises(frappe.ValidationError) as caught:
+			delivery.make_delivery_note(f"{self.store}-o-1305")
+		said = str(caught.exception)
+		self.assertEqual(
+			said,
+			f"The Sales Order {cancelled.name} was cancelled in ERPNext, so no Delivery Note can be made "
+			"from it. If the order is still a sale, make its Sales Order by hand, and its Delivery Note from that.",
+		)
+		self.assertNotIn("submit", said)
+		frappe.db.set_value(ORDER, f"{self.store}-o-1305", "intake_state", NEEDS_A_PERSON)
+		deal_with(f"{self.store}-o-1305", "Cancelled at the store; the Sales Order is cancelled too.")
+		with self.assertRaisesRegex(frappe.ValidationError, "was cancelled in ERPNext"):
+			delivery.make_delivery_note(f"{self.store}-o-1305")
+		# Dealt with by hand, its Sales Order submitted: nothing more is made from it here.
+		self.submitted(1306)
+		frappe.db.set_value(ORDER, f"{self.store}-o-1306", "intake_state", NEEDS_A_PERSON)
+		deal_with(f"{self.store}-o-1306", "Checked the total with the customer.")
+		with self.assertRaises(frappe.ValidationError) as caught:
+			delivery.make_delivery_note(f"{self.store}-o-1306")
+		self.assertEqual(
+			str(caught.exception),
+			"A person has dealt with this store order by hand, so the store app makes nothing more from it. "
+			"If it still needs a Delivery Note, make it from its Sales Order, as usual: on the Sales Order, "
+			"Create, Delivery Note.",
+		)
+		self.assertFalse(self.kept(1306).delivery_note)
+
 	def test_no_delivery_note_for_an_order_delivered_in_full(self):
 		self.submitted(1304)
 		first = delivery.make_delivery_note(f"{self.store}-o-1304")["name"]

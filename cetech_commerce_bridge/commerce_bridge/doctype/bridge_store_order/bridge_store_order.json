@@ -280,6 +280,7 @@
    "read_only": 1
   },
   {
+   "depends_on": "eval:doc.sales_order",
    "fieldname": "erpnext_total",
    "fieldtype": "Currency",
    "label": "Total in the Sales Order",
@@ -491,7 +492,7 @@
    "description": "The order exactly as the store gave it, in the store's own form, kept for checking. Everything above is read from it; nothing here needs reading in the usual run of things."
   }
  ],
- "modified": "2026-12-04 13:30:00.000000",
+ "modified": "2026-12-05 01:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Order",

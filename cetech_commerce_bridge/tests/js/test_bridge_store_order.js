@@ -75,9 +75,19 @@ test("Make its draft Delivery Note is offered only where the Delivery Engine's d
 	]) {
 		assert.ok(!page.describe(doc, true).buttons.includes("delivery_note"), JSON.stringify(doc));
 	}
-	const dealt = { intake_state: "Dealt With by Hand", sales_order: "SO-2", de_record: "None for this order", __onload: mayMake };
-	assert.ok(page.describe(dealt, true).buttons.includes("delivery_note"));
-	assert.doesNotMatch(page.describe(dealt, true).text, /Make its draft Delivery Note/);
+	// Not on an order a person dealt with by hand: nothing more is made from it (the check of 0.13.1
+	// on screen, order 8105), whether its Sales Order is a draft, submitted or cancelled.
+	for (const docstatus of [0, 1, 2]) {
+		const dealt = {
+			intake_state: "Dealt With by Hand",
+			sales_order: "SO-2",
+			de_record: "None for this order",
+			__onload: { ...mayMake, sales_order_docstatus: docstatus },
+		};
+		const view = page.describe(dealt, true);
+		assert.ok(!view.buttons.includes("delivery_note"), String(docstatus));
+		assert.equal(view.text, "A person has dealt with this order. What Was Done says how. Nothing more is made from it.");
+	}
 	// Once a draft is made, the line stops repeating itself; the button stays for a second delivery.
 	const noted = { ...made, delivery_note: "DN-1" };
 	assert.doesNotMatch(page.describe(noted, true).text, /Make its draft Delivery Note/);
@@ -129,11 +139,28 @@ test("D.25: once all of it is delivered, the line says so and no Delivery Note i
 	assert.ok(!page.describe(dealt, SALES_MANAGER).buttons.includes("delivery_note"));
 });
 
+test("a cancelled Sales Order offers no Delivery Note: it cannot be submitted again", () => {
+	// The check of 0.13.1 on screen, order 8105: the button was there, and its answer said to submit
+	// the cancelled Sales Order.
+	const doc = loaded({ sales_order_docstatus: 2, sales_order_status: "Cancelled" });
+	for (const reader of [SYSTEM_MANAGER, SALES_MANAGER, READER]) {
+		const view = page.describe(doc, reader);
+		assert.ok(!view.buttons.includes("delivery_note"), JSON.stringify(reader));
+		assert.equal(view.text, "Its Sales Order was cancelled in ERPNext. If the order is still a sale, make its Sales Order by hand.");
+		assert.doesNotMatch(view.text, /submit/);
+	}
+});
+
 test("part delivered: the rest is offered, in words for the reader", () => {
 	const doc = { ...loaded({ sales_order_delivered: 40, delivery_note_docstatus: 1 }), delivery_note: "DN-1" };
 	assert.match(page.describe(doc, SALES_MANAGER).text, /Part of it is delivered\. Press Make its draft Delivery Note for the rest\.$/);
 	assert.ok(page.describe(doc, SALES_MANAGER).buttons.includes("delivery_note"));
-	assert.match(page.describe(doc, READER).text, /Part of it is delivered\. A Sales Manager makes a draft Delivery Note for the rest\.$/);
+	// The button needs ERPNext's Sales User or Stock User role too: a Sales Manager alone may not make
+	// a Delivery Note (the check of 0.13.1 on screen).
+	assert.match(
+		page.describe(doc, READER).text,
+		/Part of it is delivered\. A Sales Manager whose login also has the Sales User or Stock User role makes a draft Delivery Note for the rest here\.$/
+	);
 });
 
 test("on hold or closed: who may resume or re-open it is told how, anyone else who does it", () => {
@@ -185,7 +212,7 @@ test("a Sales Manager or System Manager who may not make Delivery Notes is not t
 	// A Sales User or PIM Manager reads who does it, whatever their right: the button is a Sales Manager's.
 	const reader = page.describe(loaded({ may_make_delivery_note: true }), READER);
 	assert.deepEqual(reader.buttons, []);
-	assert.match(reader.text, /A Sales Manager makes its draft Delivery Note/);
+	assert.match(reader.text, /A Sales Manager whose login also has the Sales User or Stock User role makes its draft Delivery Note here/);
 });
 
 test("an order the Delivery Engine did not handle says how its Delivery Note is made", () => {
@@ -328,7 +355,10 @@ test("someone without the buttons is told who does it, and no button is named", 
 	assert.match(page.describe({ intake_state: "Waiting" }, READER).text, /a Sales Manager makes its draft Sales Order/);
 	assert.match(page.describe({ intake_state: "Needs a Person" }, READER).text, /A Sales Manager puts it right/);
 	assert.match(page.describe({ intake_state: "Needs a Person", payment_problem: 1 }, READER).text, /A Sales Manager checks its payment/);
-	assert.match(page.describe(ORDERS[3], READER).text, /a Sales Manager makes its draft Delivery Note/);
+	assert.match(
+		page.describe(ORDERS[3], READER).text,
+		/a Sales Manager whose login also has the Sales User or Stock User role makes its draft Delivery Note here/
+	);
 });
 
 test("the page asks who may open the Store Connection", () => {
@@ -369,4 +399,22 @@ test("amounts are money in the order's currency, and the store's payment code sh
 	}
 	assert.equal(field("payment_method").depends_on, "eval:!doc.payment_method_title");
 	assert.equal(meta.show_title_field_in_link, 1);
+});
+
+test("Total in the Sales Order shows only once there is a Sales Order", () => {
+	// The check of 0.13.1 on screen: "Total in the Sales Order ₵ 0.00" on orders with no Sales Order (8101 before, 8403).
+	const field = meta.fields.find((each) => each.fieldname === "erpnext_total");
+	const shown = new Function("doc", `return (${field.depends_on.replace(/^eval:/, "")});`);
+	assert.equal(Boolean(shown({ sales_order: "" })), false);
+	assert.equal(Boolean(shown({})), false);
+	assert.equal(Boolean(shown({ sales_order: "SAL-ORD-2026-00001" })), true);
+});
+
+test("a waiting order's line holds for cash on delivery too", () => {
+	// The check of 0.13.1 on screen: "Once the store has been paid" on 8103, paid on delivery.
+	for (const reader of [SYSTEM_MANAGER, SALES_MANAGER, READER]) {
+		const text = page.describe({ intake_state: "Waiting", payment_method: "cod" }, reader).text;
+		assert.match(text, /^No draft Sales Order yet\. Once the order is paid, or taken as cash on delivery, /, JSON.stringify(reader));
+		assert.doesNotMatch(text, /has been paid/);
+	}
 });
