@@ -48,6 +48,7 @@ from cetech_commerce_bridge.woocommerce.catalogue_import import (
 	MATCHED,
 	MORE_THAN_ONE,
 	PRODUCT,
+	match_variations_again,
 	own_sku,
 	plain_words,
 )
@@ -2186,6 +2187,8 @@ def undo_imported_batch(batch):
 					"taken_in_hash": None,
 				},
 			)
+			# Its variations let go of what the batch made, so that it can be removed; their
+			# matches are worked out again at the end, once it is gone.
 			frappe.db.sql(
 				f"""update `tab{PRODUCT}` set intake_state = %s, intake_batch = null, taken_in_hash = null,
 				match_status = 'Not Matched Yet', matched_doctype = null, matched_record = null,
@@ -2217,6 +2220,10 @@ def undo_imported_batch(batch):
 				kept.append(why)
 			else:
 				items_removed += 1
+		# Each variation back to its match before the take-in, not "Not Matched Yet" (rehearsal of
+		# 5 Dec 2026): worked out again, as Check the products again would, now that what the
+		# batch made is gone.
+		match_variations_again([item.store_product for item in doc.items])
 	except (frappe.LinkExistsError, frappe.ValidationError, frappe.PermissionError) as exc:
 		frappe.db.rollback(save_point="bridge_undo_imported")
 		frappe.throw(

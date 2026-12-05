@@ -52,6 +52,8 @@ MATCHED = "Matched"
 MORE_THAN_ONE = "More Than One Possible"
 NO_MATCH = "No Match"
 NO_SKU = "No SKU"
+# What says a store product's match in the PIM.
+MATCH_FIELDS = ("match_status", "matched_doctype", "matched_record", "matched_by", "possible_matches")
 
 KINDS = {"simple": "Simple", "variable": "Variable", "grouped": "Grouped", "external": "External"}
 # Never kept: what a product cost, and stock figures. Matched on the field's name.
@@ -500,6 +502,29 @@ def match_record(store, kind, store_id, sku):
 	if len(skus) > 1:
 		return {**_several([("PIM SKU", name) for name in skus]), "erpnext_item": erpnext_item}
 	return {**_unmatched(NO_MATCH), "erpnext_item": erpnext_item}
+
+
+def match_variations_again(parents):
+	"""Match the variations of these store products again, as Check the products again would.
+
+	An undo runs it once what the take-in made is gone, so that each variation is back to what it
+	was before the take-in ("No SKU", "No Match", its CETECH SKU), not "Not Matched Yet". Only the
+	match is set; nothing is asked of the store.
+	"""
+	if not parents:
+		return
+	for row in frappe.get_all(
+		PRODUCT,
+		filters={"parent_product": ("in", list(parents)), "kind": "Variation"},
+		fields=["name", "external_instance", "store_id", "sku"],
+	):
+		found = match_record(row.external_instance, "Variation", row.store_id, row.sku)
+		frappe.db.set_value(
+			PRODUCT,
+			row.name,
+			{field: found.get(field) for field in MATCH_FIELDS},
+			update_modified=False,
+		)
 
 
 def problems(record, kind, sku, cost_dropped, store, name, inherited=None):

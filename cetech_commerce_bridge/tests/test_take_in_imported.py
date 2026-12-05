@@ -937,6 +937,62 @@ class TestUndoingABatch(ImportedCase):
 		again, _status = self.take_in()
 		self.assertEqual(again.taken_in, 2)
 
+	def test_undo_gives_the_variations_back_the_match_they_had_before(self):
+		# After an undo the rehearsal of 5 Dec 2026 read every variation as "Not Matched Yet".
+		hook = product(
+			70,
+			"",
+			"variable",
+			name="Wall Hook",
+			categories=[{"id": 40, "name": "Garden"}],
+			attributes=[
+				{"id": 3, "name": "Colour", "slug": "pa_colour", "options": ["Gold", "Silver", "Bronze"]}
+			],
+		)
+		choices = [
+			{
+				"id": number,
+				"name": colour,
+				"sku": sku,
+				"regular_price": "5",
+				"status": "publish",
+				"attributes": [{"id": 3, "name": "Colour", "slug": "pa_colour", "option": colour}],
+			}
+			for number, colour, sku in (
+				(701, "Gold", ""),
+				(702, "Silver", "HOOK-SILVER"),
+				(703, "Bronze", "HOOK-BRONZE"),
+			)
+		]
+		make_item("HOOK-SILVER", item_name="Wall Hook Silver")
+		self.run_with(StandInStore([hook], {70: choices}))
+		self.map_garden()
+		fields = [
+			"match_status",
+			"matched_doctype",
+			"matched_record",
+			"matched_by",
+			"possible_matches",
+			"erpnext_item",
+		]
+
+		def variations():
+			return {
+				number: frappe.db.get_value(PRODUCT, f"{self.store}-{number}", fields, as_dict=True)
+				for number in (701, 702, 703)
+			}
+
+		before = variations()
+		self.assertEqual(
+			[before[n].match_status for n in (701, 702, 703)], ["No SKU", "No Match", "No Match"]
+		)
+		self.assertEqual(before[702].erpnext_item, "HOOK-SILVER")
+		run, _status = self.take_in()
+		self.assertEqual({row.match_status for row in variations().values()}, {"Matched"})
+		self.assertEqual(undo_imported_batch(frappe.db.get_value(BATCH, {"take_in_run": run.name})), "Undone")
+		self.assertEqual(variations(), before)
+		self.assertTrue(frappe.db.exists("Item", "HOOK-SILVER"))
+
 	def test_the_undo_button_starts_the_undo_in_the_background(self):
 		self.run_with(StandInStore([self.rake(1)]))
 		self.map_garden()

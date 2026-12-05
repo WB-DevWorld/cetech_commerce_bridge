@@ -27,7 +27,7 @@ from cetech_pim.publication.identity import record_external_identity
 from frappe import _
 from frappe.utils import flt, now_datetime
 
-from cetech_commerce_bridge.woocommerce.catalogue_import import MATCHED, PRODUCT
+from cetech_commerce_bridge.woocommerce.catalogue_import import MATCHED, PRODUCT, match_variations_again
 from cetech_commerce_bridge.woocommerce.intake import (
 	BATCH,
 	LINE,
@@ -277,6 +277,8 @@ def undo_take_in(batch):
 					"intake_batch": None,
 				},
 			)
+			# Its variations let go of what the batch made, so that it can be removed; their
+			# matches are worked out again at the end, once it is gone.
 			frappe.db.sql(
 				f"""update `tab{PRODUCT}` set intake_state = %s, intake_batch = null, match_status = 'Not Matched Yet',
 				matched_doctype = null, matched_record = null, matched_by = null where parent_product = %s""",
@@ -300,6 +302,8 @@ def undo_take_in(batch):
 						removed += 1
 				else:
 					frappe.delete_doc(doctype, name, ignore_permissions=True, force=doctype == MAPPING)
+		# Each variation back to its match before the take-in (its own SKU matched or not).
+		match_variations_again([item.store_product for item in doc.items])
 	except (frappe.LinkExistsError, frappe.ValidationError, frappe.PermissionError) as exc:
 		frappe.db.rollback(save_point="bridge_undo_take_in")
 		frappe.throw(

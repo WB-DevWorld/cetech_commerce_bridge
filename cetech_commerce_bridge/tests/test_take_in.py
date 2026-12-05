@@ -208,6 +208,11 @@ class TestTakingIn(TakeInCase):
 	def test_undo_removes_what_the_batch_made(self):
 		self.bits_product()
 		before = {doctype: frappe.db.count(doctype) for doctype in (MODEL, "PIM SKU", "Item", MAPPING)}
+		fields = ["match_status", "matched_doctype", "matched_record", "matched_by", "possible_matches"]
+		matched_before = frappe.get_all(
+			PRODUCT, filters={"parent_product": f"{self.store}-2"}, fields=["name", *fields], order_by="name"
+		)
+		self.assertTrue(matched_before)
 		batch = take_in_as_new([f"{self.store}-2"])
 		self.assertEqual(frappe.db.count("PIM SKU"), before["PIM SKU"] + 2)
 		self.assertEqual(undo_batch(batch), "Undone")
@@ -215,6 +220,17 @@ class TestTakingIn(TakeInCase):
 		self.assertEqual(
 			(self.value(2, "intake_state"), self.value(21, "intake_state")), ("Waiting", "Waiting")
 		)
+		# Each variation has the match it had before, not "Not Matched Yet".
+		self.assertEqual(
+			frappe.get_all(
+				PRODUCT,
+				filters={"parent_product": f"{self.store}-2"},
+				fields=["name", *fields],
+				order_by="name",
+			),
+			matched_before,
+		)
+		self.assertNotIn("Not Matched Yet", {row.match_status for row in matched_before})
 		self.assertEqual(frappe.db.get_value(BATCH, batch, "status"), "Undone")
 		self.assertEqual(
 			frappe.db.get_value(BATCH, batch, "undo_note"),
