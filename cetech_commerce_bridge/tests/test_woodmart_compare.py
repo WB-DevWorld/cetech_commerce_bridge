@@ -631,6 +631,20 @@ class TestARuleNoProductLineShows(WoodMartCase):
 			"rule 54402, which comes before it at the store, has a condition the store app cannot follow "
 			"(by attribute or by a category's sub-categories). Look at both rules at the store.",
 		)
+		# Two products: their numbers, not how many (found by the wording check of 0.13.3, whose
+		# plural gave "store products 2"; with a rule number as well, it could not be made at all).
+		for number in (902, 903):
+			self.product(f"cable-{number}", number=number, categories=(77,))
+		cables = staging_rule(
+			id=54401, discount_condition=[{"comparison": "include", "type": "product_cat", "query": "77"}]
+		)
+		lines, _note = self.lines([blue, cables])
+		unseen = next(line for line in lines if line["title"].startswith("Rule 54401"))
+		self.assertIn(
+			"the store app cannot tell whether this rule is used for store products 902, 903: rule 54402, "
+			"which comes before it at the store, has a condition the store app cannot follow",
+			unseen["detail"],
+		)
 
 	def test_a_product_matched_without_an_erpnext_item_says_who_gives_it_one(self):
 		"""Point 5(c): "a PIM Manager matches it" was said of a product already matched."""

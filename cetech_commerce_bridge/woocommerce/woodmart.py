@@ -49,7 +49,6 @@ from cetech_commerce_bridge.woocommerce.price_lines import (
 	PRICE,
 )
 from cetech_commerce_bridge.woocommerce.prices import store_price
-from cetech_commerce_bridge.wording import in_words
 
 HELPER_PATH = "cetech/quantity-discounts"
 MAPPING = "PIM External Entity Mapping"
@@ -679,15 +678,15 @@ def _why_not_seen(rule, named, items, products, decided, known):
 		)
 		if missing:
 			reasons.append(
-				in_words(
-					len(missing),
+				_for_numbers(
+					missing,
 					_(
 						"store product {0} is matched but not in the list of store products brought in, so the store app cannot tell whether this rule is for it. A PIM Manager or System Manager presses Bring in products on the Store Connection, then reads the store's price rules again."
 					),
 					_(
 						"store products {0} are matched but not in the list of store products brought in, so the store app cannot tell whether this rule is for them. A PIM Manager or System Manager presses Bring in products on the Store Connection, then reads the store's price rules again."
 					),
-				).format(_numbers(missing))
+				)
 			)
 		if not reasons:
 			reasons.append(
@@ -798,22 +797,32 @@ def _reasons(numbers, items, products, decided, known):
 	):
 		found = groups[key]
 		if found:
-			reasons.append(in_words(len(found), one, many).format(_numbers(found)))
+			reasons.append(_for_numbers(found, one, many))
 		if key == "not brought in":
 			# Then those the store app cannot tell about: an earlier rule's condition it cannot follow.
 			for earlier, these in cannot_tell.items():
 				reasons.append(
-					in_words(
-						len(these),
+					_for_numbers(
+						these,
 						_(
 							"the store app cannot tell whether this rule is used for store product {0}: rule {1}, which comes before it at the store, has a condition the store app cannot follow (by attribute or by a category's sub-categories). Look at both rules at the store."
 						),
 						_(
 							"the store app cannot tell whether this rule is used for store products {0}: rule {1}, which comes before it at the store, has a condition the store app cannot follow (by attribute or by a category's sub-categories). Look at both rules at the store."
 						),
-					).format(_numbers(these), earlier)
+						earlier,
+					)
 				)
 	return reasons
+
+
+def _for_numbers(numbers, one, many, *more):
+	"""`one` or `many` by how many store numbers there are, with the numbers in place of {0}.
+
+	Not `in_words`, which puts the count in place of {0}: "store products 2 are matched" said the
+	count where the numbers were meant, and a sentence with a {1} as well could not be made at all.
+	"""
+	return (one if len(numbers) == 1 else many).format(_numbers(numbers), *more)
 
 
 def _with_choices(numbers, products):
