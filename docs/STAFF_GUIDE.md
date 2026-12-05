@@ -324,7 +324,7 @@ Sending needs a key made for **Read/Write** at the store, **What the Key May Do*
 Under **Orders** on the connection:
 
 1. Fill in **Company for Orders**, **Warehouse for Order Lines**, **Selling Price List** (it only fills the form; each line keeps the store's price), **Account for Delivery Charges** and **Account for Tax**. Without an account, an order with that charge waits for a person.
-2. **Drafts Only for Orders Placed From**: the first day whose orders become drafts. Until it is chosen, Make draft Sales Orders makes none and says so, so that years of old orders never all become drafts at once.
+2. **Drafts Only for Orders Placed From**: the first day whose orders are read and become drafts. Choose it before the first Bring in orders: the first reading asks the store only for the orders placed from that day, so that the store's older orders and their customers' details are not brought in, and years of old orders never all become drafts at once. Until it is chosen, no orders are read and Make draft Sales Orders makes none; each says so.
 3. Save.
 4. **Orders > Bring in orders (read only)**. It asks first: "It reads only, but it brings in the customers' names, emails, phones and addresses." Yes: "Reading orders in the background." **What the Last Reading Found**, on the connection, then says how many orders were read, or why the reading stopped. For a real store, only on Frank's word.
 5. **Orders > Make draft Sales Orders** makes the drafts of the store's waiting orders from that day. Nothing is submitted. Its answer counts the drafts made, the orders waiting for a person, the orders not paid yet and the older orders left as they are, for example "Draft Sales Orders made: 3. Waiting for a person: 1. Not paid yet: 2. Left as Store Orders, placed before (the day chosen): 7. Nothing was submitted." Open **Store Orders** to see what was made.
@@ -380,6 +380,7 @@ Under **Regular Comparison**, tick **Compare Every Day**. The connection has to 
 | "No key has been entered for this store yet, so the connection has not been tested. ..." (a Store Connection) | A System Manager enters the store's key under The Store's Key on the Store Connection and saves, then presses Test the connection |
 | "Only a System Manager changes a market. If something here should change, ask one." | You may read the market; ask a System Manager for any change |
 | "Choose Drafts Only for Orders Placed From on the Store Connection first. ..." | A System Manager chooses the day on the connection |
+| "No orders were read: Drafts Only for Orders Placed From has no day on the Store Connection. ..." (Bring in orders, or What the Last Reading Found on the connection) | A System Manager chooses the day under Orders on the Store Connection and saves, then presses Bring in orders (read only) |
 | "Insufficient Permission for Price List" in a box | Your login also needs ERPNext's Sales User role |
 | "The PIM does not make ERPNext Items on this site yet, so new products cannot get their items. ..." | A PIM Manager ticks The PIM Makes ERPNext Items in PIM Settings, under ERPNext Items, on Frank's word |
 | "Nothing was taken in. Put these right first, or untick them: ..." | Each line says what to put right, often a store category not mapped to a family on The Map |

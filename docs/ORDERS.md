@@ -6,7 +6,12 @@ From 0.8.0, on Frank's choice of 20 November 2026: a store's orders become **dra
 
 ## 1. Bring in orders (read only)
 
-On a **Store Connection**, under Orders, a System Manager presses **Bring in orders (read only)**; with Read Orders Every Hour ticked it happens by itself, every hour. Orders are a Sales and System Manager matter: a PIM Manager may open a connection, but its Orders menu is not offered to them and the store app refuses them; a Sales Manager may not open a connection at all, since it holds the store's key. Sales Managers work from the **Store Orders** list. In the background the store app reads every order changed since the last reading (WooCommerce's "changed after", in GMT, with 15 minutes to spare) into **Store Orders** (`Bridge Store Order`). It only reads from the store.
+On a **Store Connection**, under Orders, a System Manager presses **Bring in orders (read only)**; with Read Orders Every Hour ticked it happens by itself, every hour. Orders are a Sales and System Manager matter: a PIM Manager may open a connection, but its Orders menu is not offered to them and the store app refuses them; a Sales Manager may not open a connection at all, since it holds the store's key. Sales Managers work from the **Store Orders** list. In the background the store app reads the store's orders into **Store Orders** (`Bridge Store Order`). It only reads from the store.
+
+- **The first reading** of a store asks only for the orders **placed** on or after the connection's **Drafts Only for Orders Placed From** day (WooCommerce's "placed after", in GMT, from the last second before that day began in the site's time zone).
+- **Each later reading** asks for every order changed since the last reading (WooCommerce's "changed after", in GMT, with 15 minutes to spare). An older order that the store changes after the first reading (completed or refunded, say) is read then; it stays a Store Order, and neither Make draft Sales Orders nor the hour makes a draft of it (2 below).
+
+**Until that day is chosen, no orders are read** (next release; found by the swap-day run sheet on 5 December 2026). Before, a store's first reading sent no date, so it asked for every order the store ever had: on the live shop about 15,000 orders, each with its customer's name, email, phone and address, and a reading that long might not finish in its time. Drafts Only for Orders Placed From limited only which orders became drafts, not which were read. Now **Bring in orders (read only)** refuses at once and starts nothing, and the hourly reading asks the store nothing and makes no draft. Both say: "No orders were read: Drafts Only for Orders Placed From has no day on the Store Connection. The store app reads only the orders placed from that day, so that the store's older orders and their customers' details are not brought in. A System Manager chooses the day under Orders on the Store Connection and saves, then presses Bring in orders (read only)." The button says it on screen; the hour writes it in What the Last Reading Found. Choose the day before the first reading: a day moved earlier afterwards does not read the orders placed before it.
 
 Kept for each order: its number and status at the store, when it was ordered and paid, the customer's name, email and phone, the money as the store accepted it (total, delivery, tax, discounts), how it was paid and the payment reference, and the store's whole record. From 0.11 also the **Delivery Method** the customer chose at checkout (the names of the order's delivery lines at the store, such as Local pickup or Flat rate, joined with commas) and the **Customer's Note**, what the customer wrote at checkout (trimmed, at most 1,000 characters). Left out: the customer's IP address and browser, links, the payment page address, and any field shaped like a key or password.
 
@@ -20,7 +25,7 @@ Once an order is settled, its customer's details can be cleared after a number o
 
 ## Every hour, when ticked
 
-On Frank's choice of 23 November 2026. Under Orders on the connection, **Read Orders Every Hour** (off until someone ticks it; it needs the Company for Orders and the Warehouse for Order Lines first). Then every hour the store app does what the two buttons do:
+On Frank's choice of 23 November 2026. Under Orders on the connection, **Read Orders Every Hour** (off until someone ticks it; it needs the Company for Orders and the Warehouse for Order Lines first, and it reads nothing until Drafts Only for Orders Placed From is chosen, 1 above). Then every hour the store app does what the two buttons do:
 
 1. it reads the store's new and changed orders (step 1 below);
 2. it makes draft Sales Orders (step 2 below), **but only of waiting orders placed from the moment the tick was set** (shown as Hourly Drafts for Orders Placed From). Older orders are kept as Store Orders and left to a person, so that a shop's years of old orders never all become drafts at once.
@@ -133,7 +138,7 @@ Then, when a person submits a Delivery Note and the Sales Order of a store order
 
 ## For whoever builds on it
 
-`woocommerce/orders.py`: `bring_in_orders`, `read_due_stores` (hourly), `read_and_make`, `read_orders`, `keep_order`, `make_sales_orders`, `make_sales_order`, `payment_problem`, `accept_payment`. Tests: `tests/test_orders.py`, with made-up orders and the tests' own company (`tests/erp.py`).
+`woocommerce/orders.py`: `bring_in_orders`, `read_due_stores` (hourly), `read_and_make`, `read_orders` (the first reading with WooCommerce's `after`, later ones with `modified_after`, none without the day: `no_day_words`), `keep_order`, `make_sales_orders`, `make_sales_order`, `payment_problem`, `accept_payment`. Tests: `tests/test_orders.py`, with made-up orders and the tests' own company (`tests/erp.py`).
 
 `woocommerce/delivery.py`: `details` (one order's REST answer to the Store Order's delivery fields), `tell_sales_order`, `make_delivery_note`, `forget_delivery_note` (a Delivery Note's `on_trash`). Tests: `tests/test_delivery.py`, with made-up orders in the shapes the plugin's code writes.
 
