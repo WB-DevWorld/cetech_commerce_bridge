@@ -139,7 +139,11 @@ PICTURES_NOT_FETCHED = "Pictures Not Fetched Yet"
 TEXT_KEPT = "Text Kept as Written"
 NAME_CHANGED = "Name Changed"
 CHANGED_AT_STORE = "Changed at the Store"
-HELD_BACK_KINDS = (CATEGORY_NOT_MAPPED, NO_CATEGORY, NOT_SINGLE, COULD_NOT, POSSIBLY_IN_PIM)
+NOT_PUBLISHED = "Not Published at the Store"
+HELD_BACK_KINDS = (CATEGORY_NOT_MAPPED, NO_CATEGORY, NOT_SINGLE, NOT_PUBLISHED, COULD_NOT, POSSIBLY_IN_PIM)
+# The only status at the store whose products are taken in (Frank, 5 Dec 2026): not a product
+# pending review, a draft, a private or a scheduled one.
+PUBLISHED = "publish"
 
 COUNTS = (
 	"looked_at",
@@ -405,7 +409,7 @@ def _next_rows(store, cursor, size):
 	return frappe.db.sql(
 		f"""select name, title, kind, store_id, sku, external_instance, intake_state, match_status,
 			matched_doctype, matched_record, matched_by, possible_matches, suggestion, suggested_model,
-			content_hash, taken_in_hash, permalink
+			content_hash, taken_in_hash, permalink, store_status
 		from `tab{PRODUCT}`
 		where external_instance = %(store)s and kind != 'Variation' and gone_from_store = 0
 			and name > %(cursor)s
@@ -500,6 +504,10 @@ def _decide(row, context):
 			).format(_(row.kind).lower()),
 		)
 		return "held_back"
+	status = store_status(row)
+	if status != PUBLISHED:
+		_held_back(context, row, NOT_PUBLISHED, status_in_words(status), not_published_reason(status))
+		return "held_back"
 	possibly = possibly_in_pim(row)
 	if possibly:
 		models, written, reason = possibly
@@ -512,6 +520,38 @@ def _decide(row, context):
 	_make(row, record, plan, context)
 	_close_held_back(row, context)
 	return "taken_in"
+
+
+def store_status(row):
+	"""The product's status at the store ("publish", "pending", "draft", "private", "future").
+
+	From the holding list; for a line kept before it had the status, from the store's record.
+	"""
+	status = row.get("store_status")
+	if not status:
+		record = json.loads(frappe.db.get_value(PRODUCT, row.name, "store_record") or "{}")
+		status = str(record.get("status") or "")
+	return (status or "").strip().lower()
+
+
+def status_in_words(status):
+	"""A store's status as WooCommerce shows it in its own screens."""
+	words = {
+		"pending": _("Pending review"),
+		"draft": _("Draft"),
+		"auto-draft": _("Draft"),
+		"private": _("Private"),
+		"future": _("Scheduled"),
+		"trash": _("In the bin"),
+	}
+	return words.get(status) or status or _("no status")
+
+
+def not_published_reason(status):
+	"""Why a product the shop has not published was not taken in, and what to do."""
+	return _(
+		"At the store this product is {0}, not published, so it was not taken in: Take in as imported takes in only products the shop has published. If it is to be sold, whoever looks after the shop publishes it there; once the store's products have been brought in again (Bring in products, on the Store Connection), the next run takes it in. If it is not to be sold, nothing needs doing."
+	).format(status_in_words(status))
 
 
 def possibly_in_pim(row):
@@ -1363,6 +1403,8 @@ def _pictures_wanted(row, context):
 			return []
 		return list(dict.fromkeys(address for _note, kept in _kept_for_later(row, model) for address in kept))
 	if (row.intake_state or WAITING) != WAITING or row.kind in ("Grouped", "External"):
+		return []
+	if store_status(row) != PUBLISHED:
 		return []
 	if possibly_in_pim(row):
 		return []

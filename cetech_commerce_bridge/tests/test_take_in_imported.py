@@ -470,6 +470,50 @@ class TestTakingInAsImported(ImportedCase):
 			self.assertIn("Red & Black, it\u2019s 5M long", evidence)
 			self.assertNotIn("&amp;", evidence)
 
+	def test_only_products_the_shop_has_published_are_taken_in(self):
+		# Frank, 5 Dec 2026: staging has 810 products pending review, 66 drafts and 1 private one.
+		shop = [
+			self.rake(41),
+			self.rake(42, status="pending"),
+			self.rake(43, status="draft"),
+			self.rake(44, status="private"),
+			self.rake(45, status="future"),
+		]
+		self.run_with(StandInStore(shop))
+		self.map_garden()
+		run, _status = self.take_in()
+		self.assertTrue(self.model_of(41))
+		self.assertFalse(any(self.model_of(n) for n in (42, 43, 44, 45)))
+		self.assertEqual((run.taken_in, run.held_back), (1, 4))
+		held = {
+			n: [(e.what_kind, e.held_back, e.state, e.written_at_store) for e in self.exceptions(n)]
+			for n in (42, 43, 44, 45)
+		}
+		self.assertEqual(
+			held,
+			{
+				42: [("Not Published at the Store", 1, "Open", "Pending review")],
+				43: [("Not Published at the Store", 1, "Open", "Draft")],
+				44: [("Not Published at the Store", 1, "Open", "Private")],
+				45: [("Not Published at the Store", 1, "Open", "Scheduled")],
+			},
+		)
+		reason = self.exceptions(42)[0].reason
+		self.assertIn("At the store this product is Pending review, not published", reason)
+		self.assertIn("Bring in products", reason)
+		# Nothing of them was read from the store.
+		self.assertEqual(self.pictures.asked, ["https://shop.example.com/rake-41.png"])
+
+		# Once the shop publishes it and its products are brought in again, the next run takes it in.
+		shop[1] = self.rake(42)
+		self.run_with(StandInStore(shop))
+		run, _status = self.take_in()
+		self.assertTrue(self.model_of(42))
+		self.assertEqual(
+			[e.state for e in self.exceptions(42, what_kind="Not Published at the Store")], ["Dealt With"]
+		)
+		self.assertEqual((run.taken_in, run.already_taken_in, run.held_back), (1, 1, 3))
+
 	def test_a_choice_named_by_its_option_alone_is_compared_with_its_products_name(self):
 		# The staging shop names every variation by its choices alone ("Gold"). Its Item 21420,
 		# "OXFORD Stainless Steel Door Hinges Gold", was said to have little in common with "Gold".
