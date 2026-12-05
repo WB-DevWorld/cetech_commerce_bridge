@@ -41,6 +41,7 @@ from cetech_commerce_bridge.woocommerce.take_in_imported import (
 	start_take_in,
 	undo_imported_batch,
 	undo_in_the_background,
+	without_block_markers,
 )
 
 # A picture of one pixel, as a store would hand one out.
@@ -435,7 +436,15 @@ class TestTakingInAsImported(ImportedCase):
 				'<p><!-- wp:paragraph {"style":{"elements":{"link":{"color":{"text":"black"}}}}} --></p>\n'
 				"<p>Steel balls, double shielded.</p>\n"
 				"<p><!-- /wp:paragraph --></p>\n"
-				"<!-- wp:list --><ul><li>Quiet</li></ul><!-- /wp:list -->"
+				"<!-- wp:list --><ul><li>Quiet</li></ul><!-- /wp:list -->\n"
+				# As 1,078 of the staging shop's products have it: the first item's marker after the
+				# list's own tag, with a closing paragraph tag that closes nothing.
+				"<p><!-- wp:list --></p>\n"
+				'<ul class="wp-block-list"><!-- wp:list-item --></p>\n'
+				"<li>Shielded</li>\n"
+				"<p><!-- /wp:list-item --></p>\n"
+				"</ul>\n"
+				"<p><!-- /wp:list --></p>"
 			),
 			categories=[{"id": 40, "name": "Garden &amp; Outdoor"}],
 		)
@@ -463,12 +472,41 @@ class TestTakingInAsImported(ImportedCase):
 				"Durable and Reliable</h2>",
 				"<p>Steel balls, double shielded.</p>",
 				"<li>Quiet</li>",
+				"<li>Shielded</li>",
 			):
 				self.assertIn(kept, text.long_description)
 		if frappe.db.table_exists(EVIDENCE):
 			evidence = frappe.db.get_value(EVIDENCE, {"product_model": model}, "text") or ""
 			self.assertIn("Red & Black, it\u2019s 5M long", evidence)
 			self.assertNotIn("&amp;", evidence)
+
+	def test_block_markers_go_with_the_closing_paragraph_tag_that_closes_nothing(self):
+		# Seen on the laptop, 5 Dec 2026: the PIM kept that tag as an empty paragraph at the top
+		# of 22 of 228 products' lists.
+		self.assertEqual(
+			without_block_markers('<ul class="wp-block-list"><!-- wp:list-item --></p>\n<li>A</li>\n</ul>'),
+			'<ul class="wp-block-list">\n<li>A</li>\n</ul>',
+		)
+		self.assertEqual(
+			without_block_markers("<ol><!-- wp:list-item --> </p><li>B</li></ol>"), "<ol><li>B</li></ol>"
+		)
+		# A closing paragraph tag that closes a paragraph is kept.
+		self.assertEqual(
+			without_block_markers("<p>Strong<br><!-- /wp:paragraph --></p>"), "<p>Strong<br></p>"
+		)
+		self.assertEqual(
+			without_block_markers("<p>Set includes:<!-- wp:list --></p>"), "<p>Set includes:</p>"
+		)
+		# A paragraph opened by one marker and closed after another keeps the shop's words between
+		# them (WoodMart's button, 3 of the staging shop's products).
+		button = without_block_markers(
+			"<p><!-- wp:wd/button --><br />\n"
+			'<a class="btn"><span>Read more</span></a><br />\n'
+			"<!-- /wp:wd/button --></div>\n"
+			"<p><!-- /wp:wd/collapsible-content --></p>\n"
+		)
+		self.assertIn("<span>Read more</span>", button)
+		self.assertNotIn("wp:", button)
 
 	def test_only_products_the_shop_has_published_are_taken_in(self):
 		# Frank, 5 Dec 2026: staging has 810 products pending review, 66 drafts and 1 private one.

@@ -117,9 +117,16 @@ STORE_FACT_FIELDS = {
 	"datasheet_url": "Datasheet",
 	"certificate_url": "Certificate",
 }
-# WordPress's block markers in a long description, alone or each in an empty paragraph.
-BLOCK_MARKER = re.compile(r"<!--\s*/?wp:.*?-->", re.S)
-WRAPPED_BLOCK_MARKERS = re.compile(r"<p>\s*(?:<!--\s*/?wp:.*?-->\s*)+</p>[ \t]*\n?", re.S | re.I)
+# WordPress's block markers in a long description, alone or each in an empty paragraph. One marker
+# ends at its own "-->", never at a later one: else a paragraph opened by a marker and closed by
+# another took the shop's words between them with it (a "Read more" button, 3 products, 5 Dec 2026).
+MARKER = r"<!--\s*/?wp:(?:(?!-->).)*-->"
+BLOCK_MARKER = re.compile(MARKER, re.S)
+WRAPPED_BLOCK_MARKERS = re.compile(rf"<p>\s*(?:{MARKER}\s*)+</p>[ \t]*\n?", re.S | re.I)
+# A marker right after the opening tag of a list, a block or a rule, with a closing paragraph tag
+# after it that closes nothing: `<ul class="wp-block-list"><!-- wp:list-item --></p>`. The PIM
+# would read that tag as an empty paragraph inside the list.
+MARKER_AND_STRAY_P = re.compile(rf"(<(?:ul|ol|div|hr)\b[^>]*>)\s*(?:{MARKER}\s*)+</p>", re.S | re.I)
 # What the take-in reads from a store's record. A change to anything else (a view counter, a
 # theme's setting, a till's stock) is not a change of the product, and is not listed.
 TAKEN_IN_KEYS = ("name", "slug", "sku", "type", "description", "short_description", "attributes")
@@ -1159,9 +1166,13 @@ def without_block_markers(text):
 	WordPress's block editor writes how it lays the text out into the text itself, as comments
 	(`<!-- wp:heading {"level":3} -->`, `<!-- /wp:heading -->`), and the shop's formatting wraps
 	each in a paragraph of its own (`<p><!-- wp:heading --></p>`). Seen in 1,698 of the staging
-	shop's products, 5 Dec 2026. The markers and those empty paragraphs go; nothing else.
+	shop's products, 5 Dec 2026. The markers and those empty paragraphs go; nothing else. Where
+	a list's first item opens, the formatting leaves a closing paragraph tag that closes nothing
+	(`<ul><!-- wp:list-item --></p>`, in 1,078 of them): it goes with its marker, or the PIM
+	would keep an empty paragraph at the top of each list.
 	"""
 	text = WRAPPED_BLOCK_MARKERS.sub("", str(text or ""))
+	text = MARKER_AND_STRAY_P.sub(r"\1", text)
 	text = BLOCK_MARKER.sub("", text)
 	return re.sub(r"\n{3,}", "\n\n", text).strip()
 
