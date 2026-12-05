@@ -88,6 +88,23 @@ class Shop:
 		return Answer(data=self.orders, total=len(self.orders), pages=1)
 
 
+class ShopThatFilters(Shop):
+	"""Answers as WooCommerce does to after and modified_after: placed, and changed, strictly after
+	the moment given in GMT; both when both are given."""
+
+	def get(self, path, params=None):
+		self.asked.append((path, dict(params or {})))
+		params = params or {}
+
+		def wanted(record):
+			placed = record.get("date_created_gmt") or ""
+			changed = record.get("date_modified_gmt") or placed
+			return placed > params.get("after", "") and changed > params.get("modified_after", "")
+
+		found = [record for record in self.orders if wanted(record)]
+		return Answer(data=found, total=len(found), pages=1)
+
+
 class OrdersCase(PIMTestCase):
 	@classmethod
 	def setUpClass(cls):
@@ -180,9 +197,10 @@ class TestReadingOrders(OrdersCase):
 
 
 class TestTheFirstReading(OrdersCase):
-	"""A store's first reading asks only for the orders placed from Drafts Only for Orders Placed
-	From, never for every order the store ever had with its customers' details (the swap-day run
-	sheet, 5 Dec 2026). Without that day nothing is asked of the store."""
+	"""Every reading asks only for the orders placed from Drafts Only for Orders Placed From, never
+	for every order the store ever had with its customers' details (the swap-day run sheet, 5 Dec
+	2026), nor for an older order the store changes later (Frank's B14). Without that day nothing is
+	asked of the store."""
 
 	def at(self, zone):
 		from unittest import mock
@@ -224,7 +242,7 @@ class TestTheFirstReading(OrdersCase):
 		self.assertTrue(self.read_until())
 		self.assertEqual(self.note(), "1 order read: 1 new, 0 changed.")
 
-	def test_a_later_reading_asks_for_what_changed_as_before(self):
+	def test_a_later_reading_asks_for_what_changed_and_was_placed_from_the_day(self):
 		self.at("Africa/Accra")
 		frappe.db.set_value(
 			CONNECTION,
@@ -235,8 +253,38 @@ class TestTheFirstReading(OrdersCase):
 		read_orders(self.store, client=shop, commit=False)
 		((_path, params),) = shop.asked
 		self.assertEqual(params["modified_after"], "2026-12-09T09:45:00")
+		self.assertEqual(params["after"], "2026-12-07T23:59:59")
 		self.assertEqual(params["dates_are_gmt"], "true")
-		self.assertNotIn("after", params)
+
+	def test_an_older_order_is_never_read_even_when_the_store_changes_it_later(self):
+		self.at("Africa/Accra")
+		frappe.db.set_value(CONNECTION, self.connection, "drafts_from", "2026-12-08")
+		placed_before = {"date_created_gmt": "2026-11-01T08:00:00"}
+		at_midnight = {"date_created_gmt": "2026-12-08T00:00:00"}
+		read_orders(
+			self.store,
+			client=ShopThatFilters(
+				[
+					order(7008, **placed_before, date_modified_gmt="2026-11-02T08:00:00"),
+					order(7009, **at_midnight, date_modified_gmt="2026-12-08T00:00:00"),
+				]
+			),
+			commit=False,
+		)
+		self.assertIsNone(self.state(7008))
+		self.assertEqual(self.state(7009).intake_state, WAITING)
+		# The store completes both after the first reading.
+		frappe.db.set_value(CONNECTION, self.connection, "orders_read_until", "2026-12-09 10:00:00")
+		shop = ShopThatFilters(
+			[
+				order(7008, "completed", **placed_before, date_modified_gmt="2026-12-10T08:00:00"),
+				order(7009, "completed", **at_midnight, date_modified_gmt="2026-12-10T08:00:00"),
+			]
+		)
+		counts = read_orders(self.store, client=shop, commit=False)
+		self.assertEqual((counts["read"], counts["changed"]), (1, 1))
+		self.assertIsNone(self.state(7008))
+		self.assertEqual(frappe.db.get_value(ORDER, f"{self.store}-o-7009", "store_status"), "completed")
 
 	def test_without_the_day_nothing_is_asked_of_the_store_and_the_note_says_why(self):
 		frappe.db.set_value(CONNECTION, self.connection, "drafts_from", None)
