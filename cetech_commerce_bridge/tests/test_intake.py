@@ -250,6 +250,38 @@ class TestCategoryNumbers(IntakeCase):
 			[small.name],
 		)
 
+	def test_when_the_move_to_the_larger_is_refused_no_note_says_the_smaller_has_the_most(self):
+		# As when the server's list of waiting work is full: Frappe refuses the removal of the kept
+		# number, and the smaller store category stays kept. Its notes say why truly.
+		from unittest.mock import patch
+
+		category, small, large = self.two_of_a_name()
+		self.map_to(small, category)
+		with patch.object(frappe, "delete_doc", side_effect=frappe.QueueOverloaded):
+			self.map_to(large, category)
+		self.assertEqual(self.number_of(category), "552")
+		self.assertEqual((small.sent_here, large.sent_here), (1, 0))
+		self.assertIn("It was the first mapped to it.", self.sending(small.name).sending_note)
+		self.assertIn("That one was the first mapped to it.", large.sending_note)
+		self.assertNotIn("most products", self.sending(small.name).sending_note + large.sending_note)
+
+	def test_a_store_category_of_another_name_is_told_why_the_larger_gets_the_products(self):
+		self.shop(
+			product(1, "1", categories=[{"id": 552, "name": "Building Materials"}]),
+			*(product(n, str(n), categories=[{"id": 715, "name": "Building Materials"}]) for n in (2, 3, 4)),
+			product(5, "5", categories=[{"id": 990, "name": "Construction"}]),
+		)
+		build_map(self.store)
+		category = make_category("intake_building_cat", "Building Materials").name
+		for number in (552, 990, 715):
+			self.map_to(frappe.get_doc(LINE, f"{self.store}-c-{number}"), category)
+		self.assertEqual(self.number_of(category), "715")
+		self.assertIn(
+			"are sent to store category 715 (Building Materials, 3 products), not to this one. Of the "
+			"store's categories named Building Materials, that one has the most products.",
+			self.sending(f"{self.store}-c-990").sending_note,
+		)
+
 	def test_the_one_with_most_products_mapped_first_stays(self):
 		category, small, large = self.two_of_a_name()
 		self.map_to(large, category)
