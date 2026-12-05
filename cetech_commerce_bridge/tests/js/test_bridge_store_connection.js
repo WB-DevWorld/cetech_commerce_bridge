@@ -127,14 +127,80 @@ test("a reader who may not change the connection is told who chooses the market 
 test("a row added by hand to the group table starts with no Customer Group and no price list", () => {
 	// Frappe's page fills a new row's empty boxes from the site's defaults and the person's own
 	// (Selling Settings' Default Customer Group: Individual on the pilot). Only a person pairs a group.
+	// Add row draws the row and opens its editor before this handler runs (on-screen check of
+	// 0.13.3), so the row is emptied through frappe.model.set_value, which redraws both boxes, and
+	// not by writing the row alone. The screen is the proof that the boxes show empty; this holds
+	// that the handler asks Frappe to empty them.
 	const row = { doctype: "Bridge B2BKing Group", name: "new-row-1", customer_group: "Individual", price_list: "Wholesale" };
+	const calls = [];
 	global.frappe.get_doc = (doctype, name) => (doctype === row.doctype && name === row.name ? row : undefined);
+	global.frappe.model = {
+		set_value(doctype, name, values) {
+			calls.push([doctype, name, values]);
+			Object.assign(row, values);
+			return Promise.resolve();
+		},
+	};
 	try {
-		handlers["Bridge B2BKing Group"].b2bking_groups_add({}, row.doctype, row.name);
+		const done = handlers["Bridge B2BKing Group"].b2bking_groups_add({}, row.doctype, row.name);
+		assert.ok(done && typeof done.then === "function", "the handler hands Frappe the set_value's promise");
 	} finally {
 		delete global.frappe.get_doc;
+		delete global.frappe.model;
 	}
+	assert.deepEqual(calls, [["Bridge B2BKing Group", "new-row-1", { customer_group: null, price_list: null }]]);
 	assert.equal(row.customer_group, null);
 	assert.equal(row.price_list, null);
 	assert.deepEqual(page.GROUP_BOXES_LEFT_EMPTY, ["customer_group", "price_list"]);
+});
+
+test("a new row Frappe left empty is not touched, and only the box Frappe filled is emptied", () => {
+	const rows = {
+		bare: { doctype: "Bridge B2BKing Group", name: "bare", customer_group: null },
+		one: { doctype: "Bridge B2BKing Group", name: "one", customer_group: "Individual", price_list: null },
+	};
+	const calls = [];
+	global.frappe.get_doc = (doctype, name) => rows[name];
+	global.frappe.model = { set_value: (doctype, name, values) => calls.push([name, values]) };
+	try {
+		handlers["Bridge B2BKing Group"].b2bking_groups_add({}, "Bridge B2BKing Group", "bare");
+		handlers["Bridge B2BKing Group"].b2bking_groups_add({}, "Bridge B2BKing Group", "one");
+		handlers["Bridge B2BKing Group"].b2bking_groups_add({}, "Bridge B2BKing Group", "gone");
+	} finally {
+		delete global.frappe.get_doc;
+		delete global.frappe.model;
+	}
+	assert.deepEqual(calls, [["one", { customer_group: null }]]);
+});
+
+test("the Take in as imported question says only published products are taken in (wording point 1 of 0.13.3)", () => {
+	// The check of 0.13.3 on screen: it said "Every product of this store's holding list becomes a
+	// draft product", where 7 of 13 were taken in and the rest held back.
+	const text = page.TAKE_IN_QUESTION;
+	assert.doesNotMatch(text, /Every product of this store's holding list becomes/);
+	assert.match(text, /^Every product of this store's holding list that is published at the store becomes a draft product in the PIM/);
+	assert.match(text, /A product not published there, such as one pending review or a draft, is held back/);
+	// The kind is named as the server names it.
+	const server = fs.readFileSync(path.resolve(__dirname, "..", "..", "woocommerce", "take_in_imported.py"), "utf8");
+	const kind = server.match(/^NOT_PUBLISHED = "([^"]+)"$/m)[1];
+	assert.equal(kind, "Not Published at the Store");
+	assert.ok(text.includes(`listed in Intake Exceptions as ${kind}; the line there says what to do.`), text);
+	assert.match(text, /Nothing is changed at the store\.$/);
+});
+
+test("Bring in orders with no day says the server's refusal at once and asks nothing (wording point 4 of 0.13.3)", () => {
+	// The server's words, joined from orders.no_day_words, are the page's word for word.
+	const server = fs.readFileSync(path.resolve(__dirname, "..", "..", "woocommerce", "orders.py"), "utf8");
+	const body = server.slice(server.indexOf("def no_day_words():"), server.indexOf("def keep_order("));
+	const words = [...body.matchAll(/^\s*"([^"]*)"\s*$/gm)].map((m) => m[1]).join("");
+	assert.ok(words.length > 200, words);
+	assert.equal(page.NO_ORDER_DAY, words);
+	assert.match(page.NO_ORDER_DAY, /^No orders were read: no day is chosen in Only Orders Placed From/);
+	// Known to be empty only when nothing on the page is unsaved.
+	const form = (drafts_from, dirty) => ({ doc: { drafts_from }, is_dirty: () => dirty });
+	assert.equal(page.order_day_missing(form(null, false)), true);
+	assert.equal(page.order_day_missing(form("", false)), true);
+	assert.equal(page.order_day_missing(form("2026-01-01", false)), false);
+	assert.equal(page.order_day_missing(form(null, true)), false, "unsaved: the saved day is not known, so the server decides");
+	assert.equal(page.order_day_missing(form("2026-01-01", true)), false);
 });
