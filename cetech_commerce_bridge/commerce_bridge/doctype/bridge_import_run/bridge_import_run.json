@@ -131,7 +131,8 @@
    "label": "Requests to the Store",
    "read_only": 1,
    "default": "0",
-   "non_negative": 1
+   "non_negative": 1,
+   "description": "Every try counts: a request the store did not answer in time, or could not be reached for, is tried again after a short wait, and counted again. So this can be a little more than the store's own log shows."
   },
   {
    "fieldname": "column_break_read",
@@ -233,7 +234,7 @@
  "in_create": 1,
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-19 03:00:00.000000",
+ "modified": "2026-12-05 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Import Run",
