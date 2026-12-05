@@ -827,6 +827,19 @@ class TestWhatTheStoreHolds(WholesaleCase):
 			(False, False),
 		)
 
+	def test_where_the_price_of_one_and_the_quantities_both_cannot_agree_the_step_comes_last(self):
+		"""The wording check of 0.13.3, F14: what was found first, then who puts it right, as
+		WoodMart's lines say it. The step stood before the last finding."""
+		tier = {"from": 10, "to": 49, "kind": price_lines.PRICE, "value": 9}
+		twin = {"from": 10, "to": 20, "kind": price_lines.PERCENT_OFF, "value": 5}
+		found = (
+			"The price of one could not be compared: ERPNext gives 5% off, which is taken off the item's "
+			"price. The quantities differ too: the store from 10 to 49, ERPNext from 10 to 20."
+		)
+		step = "Someone adds the item's price."
+		self.assertEqual(b2bking._tier_differences(tier, twin, 10, None, step), f"{found} {step}")
+		self.assertEqual(b2bking._tier_differences(tier, twin, 10, None), found)
+
 	def test_a_long_pricing_rule_title_does_not_stop_the_reading(self):
 		"""The review of 0.13.1: In ERPNext carries the rule's title, and one longer than about 98
 		characters was too long for its box, so Read the price rules failed for the whole store."""

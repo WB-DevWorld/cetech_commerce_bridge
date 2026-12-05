@@ -504,10 +504,19 @@ class TestOnePricingRuleJudgedOnce(WoodMartCase):
 			"price for everyone. " + NOT_TRIED,
 			on_woodmart.detail,
 		)
+		# WoodMart's rule by its title too, as WoodMart's own line names it (the wording check of
+		# 0.13.3, F13); a rule with no title by its number.
 		self.assertIn(
 			"The store has two set-ups at quantity 11 on this product: this B2BKing price for everyone "
-			"and WoodMart's rule 54395. " + NOT_TRIED,
+			f'and WoodMart\'s rule 54395, "{STAGING_TITLE}". ' + NOT_TRIED,
 			on_b2bking.detail,
+		)
+		_note, lines = self.read_all(rules=[dict(eleven, title="")])
+		on_b2bking = next(
+			line for line in lines if line.source == b2bking.TIER_LINE and line.from_quantity == 11
+		)
+		self.assertIn(
+			"this B2BKing price for everyone and WoodMart's rule 54395. " + NOT_TRIED, on_b2bking.detail
 		)
 		# Where they start apart, neither line says so.
 		_note, lines = self.read_all()
