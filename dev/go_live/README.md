@@ -2,7 +2,9 @@
 
 `ghana_setup.py` makes, on the new site, what the store app needs for the Ghana market and for wholesale, from Frank's answers of 5 December 2026: questions 6 and 16 of the store app's questions (`Claude outputs/cb_lanes_2026-11-28/QUESTIONS_FOR_FRANK.md`), and input lines B12 to B14 (`Claude outputs/go_live_72h_2026-11-27/02_INPUTS_FROM_FRANK.md`).
 
-It is not part of the app: the image leaves out `dev/`. Copy the file to the server for the run.
+It is not part of the app: the image leaves out `dev/`. The file is copied into the site's backend container for the run (below).
+
+**Before `--apply`: Frank's answers to questions 37 to 42.** They name the warehouses, the Account for Tax, the sale price list, the lists' names and whether each group takes its own list as its default. `--apply` refuses until both warehouses are named on the command line; a dry run shows this script's suggestion.
 
 ## What it makes, when missing
 
@@ -11,7 +13,7 @@ It is not part of the app: the image leaves out `dev/`. Copy the file to the ser
 | A Customer Group heading | **Wholesale**, under All Customer Groups | Q6 |
 | Eight Customer Groups, under Wholesale | **B2B Users, Distributor, Wholesaler, Reseller, Retailer, Contractor, Corporate, VIP** | Q6; the training shop's eight B2BKing groups, read on 5 Dec 2026 |
 | Eight selling price lists, in GHS, with no prices | **Wholesale** (for B2B Users), **Distributor, Wholesaler, Reseller, Retailer, Contractor, Corporate, VIP** | Q6: one list for each group, named after it; B2B Users takes the general wholesale list |
-| The account for delivery charges | **Delivery Income - CETECH**, under the group of the company's Default Income Account (Direct Income - CETECH) | B13 |
+| The account for delivery charges | **Delivery Income - CETECH**, an income account under the group of the company's Default Income Account (Direct Income - CETECH) | B13 |
 | The store app's market | **Ghana**, see below | Q16, B12 |
 
 The market Ghana:
@@ -20,60 +22,105 @@ The market Ghana:
 | --- | --- | --- |
 | Country, Currency, Language | Ghana, GHS, English | |
 | Company for Orders | CETECH Ghana | Q16: the company the ERPNext set-up made (its name read on the copy of production, 4 Dec 2026) |
-| Warehouse for Order Lines | Stores - CETECH | **To confirm**: B12's default for "the shop's dispatch warehouse" |
+| Warehouse for Order Lines | named with `--order-warehouse` | **Frank's answer.** Suggested in a dry run: Stores - CETECH, B12's default for "the shop's dispatch warehouse". Not decided: the new site has seven warehouses (Warehouse Goods (Live in Market), Shipped from Abroad, Physical Store, Goods In Transit, Finished Goods, Work In Progress, Stores) |
+| Warehouses Whose Stock the Stores Show | named with `--stock-warehouses "A,B"` | **Frank's answer**: "its selling warehouses". Suggested in a dry run: Stores - CETECH. If it is the wrong one, a store shows its products out of stock once Send Stock Figures is on |
 | Sales Tax Template | Inclusive - Ghana Standard Sales 2026 - CETECH | Q16: production's template with tax included in the price |
 | Account for Delivery Charges | Delivery Income - CETECH | B13 |
 | Account for Tax | empty | **To confirm**: the set-up keeps VAT, NHIL and GETFund in three accounts and names none for a store's tax. Empty: an order the store charged tax on waits for a person. The shops work out no tax today (read 4 Dec), so the template does the tax |
-| Warehouses Whose Stock the Stores Show | Stores - CETECH | **To confirm**: "its selling warehouses"; the new site has one selling warehouse |
 | Price List for the Store's Prices | Standard Selling | B12 |
 | Price List for Sale Prices | empty | **To confirm**: not in the answers; empty keeps the shops' own sale prices |
 
-Also **to confirm**: the price lists' names (one name for a group and its list, as Q6 proposed; "Wholesaler" and "Wholesale" sit side by side).
+Also **to confirm**: the price lists' names (one name for a group and its list, as Q6 proposed; "Wholesaler" and "Wholesale" sit side by side); and question 42, each group's own list as its Default Price List in ERPNext. The script does not set that. If Frank says yes, a System Manager sets it on each Customer Group after the run: this script never changes a record that exists.
 
 The company, the warehouses, the template and Standard Selling are not made: they come from the site. A run refuses, saying which, when one is missing or does not fit (another company's, a template that adds tax on top, a list not for selling in GHS).
 
 The PIM session's ERPNext set-up (`cetech_pim/dev/erpnext_setup/setup_settings.py`) also makes the Wholesale list (its step B3) and Delivery Income (step B9), in the same shape and place. Either may run first: tried both ways on the laptop, and each finds the other's as already there.
 
-## How to run
+### What the site must hold first, or the run refuses
 
-As a System Manager on the server, from the bench's `sites` folder, as plain Python:
+- **No customer with the name of the heading or of one of the eight groups.** ERPNext 16.60 does not allow a Customer Group and a customer of one name, either way round: it refuses a new Customer Group named like a customer, and a customer named like a group. The dry run names both; Frank decides which is renamed. Afterwards, a new store customer called exactly "VIP" or "Retailer" (a shop's company or person name) would be refused by ERPNext too, and that order would wait for a person.
+- **A Default Price List in Selling Settings.** When it is empty, ERPNext makes the first new selling list the default for every new quotation, order and till. The new site's set-up wizard sets Standard Selling.
+- **An income group for the account**, in the company's own chart, and **no companies under CETECH Ghana**: ERPNext would make the account in each of them as well.
+- An existing Delivery Income must be an income account of the company, not a group, not switched off.
+
+Names are found whatever their capitals and runs of spaces ("B2B  Users" is B2B Users, and is used as it is); a hyphen makes another name.
+
+## How to run on the server
+
+The PIM session runs it, with Frank's word given in that session. It acts as Administrator: whoever runs it has the server, and what it makes shows as made by Administrator.
 
 ```
-../env/bin/python /path/to/ghana_setup.py <site>             # dry run: reads, writes nothing
-../env/bin/python /path/to/ghana_setup.py <site> --apply     # makes what is missing
+B=<the site's backend container>          # docker ps --format '{{.Names}}' | grep backend
+SITE=pim.cetechbpa.com
+BENCH=/home/frappe/frappe-bench
+
+# 1. A backup first.
+docker exec $B bash -c "cd $BENCH && bench --site $SITE backup"
+
+# 2. The file into the container.
+docker cp ghana_setup.py $B:/tmp/ghana_setup.py
+
+# 3. As the container's own user (no -u root), from the sites folder. -W ignore hides harmless
+#    SyntaxWarnings from a package in the image.
+docker exec $B bash -c "cd $BENCH/sites && ../env/bin/python -W ignore /tmp/ghana_setup.py $SITE"
+docker exec $B bash -c "cd $BENCH/sites && ../env/bin/python -W ignore /tmp/ghana_setup.py $SITE --apply --order-warehouse '<name>' --stock-warehouses '<name>,<name>'"
+docker exec $B bash -c "cd $BENCH/sites && ../env/bin/python -W ignore /tmp/ghana_setup.py $SITE"
+
+# 4. The file out again (docker cp left it owned by root).
+docker exec -u root $B rm -f /tmp/ghana_setup.py
 ```
 
-It cannot run through `bench --site <site> execute`, which runs only functions of an installed app ("App ghana_setup is not installed", Frappe 16.52).
+Never run the script itself with `-u root`: it could leave log files the site can no longer write. It cannot run through `bench --site <site> execute`, which runs only functions of an installed app ("App ghana_setup is not installed", Frappe 16.52).
 
-To use other names than those above: `--company`, `--order-warehouse`, `--stock-warehouses "A,B"` (without " - CETECH"; it is added), `--tax-template` (the title), `--tax-account`, `--sale-price-list`.
+To use other names than those above: `--company`, `--order-warehouse`, `--stock-warehouses "A,B"` (without " - CETECH"; it is added), `--tax-template` (the title), `--tax-account`, `--delivery-account`, `--store-price-list`, `--sale-price-list`.
 
-Each line says what was looked at and what happens: **would be made** (dry run), **made**, **already there**, **note** (something differs from these names and is left as it is, for a person) or **refused** (with what to do). The last lines count them. The exit code is 1 when something was refused or failed.
+Each line says what was looked at and what happens: **would be made** (dry run), **made**, **already there**, **differs** (a record that exists has other values than these names; reported and left as it is), **note** (for a person to read) or **refused** (with what to do). The last lines count them.
 
-- It never changes or removes anything that exists. A market Ghana, a group or a list that is already there with other values is reported as a note and left.
-- With `--apply` it writes everything or nothing: if anything is refused, nothing is written; if a record cannot be made, nothing from that run is kept.
+| Exit code | Meaning |
+| --- | --- |
+| 0 | Finished; nothing differs |
+| 1 | Nothing was written: something was refused, a record could not be made, or the run was stopped before it saved |
+| 2 | Finished, and records that exist differ from these names: the lines marked differs say how, and nothing was changed for them (with `--apply`, what was missing was made) |
+| 3 | Stopped while saving or after saving: a dry run shows what is on the site |
+
+- It never changes or removes anything that exists.
+- With `--apply` it writes everything or nothing: if anything is refused, nothing is written; if a record cannot be made, nothing from that run is kept and nothing needs undoing.
+- Stopped part-way (Ctrl-C, a lost connection, a deadlock), its last line says "Stopped: nothing from this run was kept". Stopped after it saved, the last line says so, and a dry run shows the site as it is.
 - A second `--apply` makes nothing; a dry run afterwards is the check that all is there.
 - It writes no Item, stock, price, ledger entry, order or send-list change, and reaches no shop. It ticks no switch.
 
 ## Pairing one store's B2BKing groups
 
-Per store, once its groups have been read:
+Per store, once its groups have been read, from the same place:
 
 ```
-../env/bin/python /path/to/ghana_setup.py <site> --pair-store "<store's name>"           # dry run
-../env/bin/python /path/to/ghana_setup.py <site> --pair-store "<store's name>" --apply
+docker exec $B bash -c "cd $BENCH/sites && ../env/bin/python -W ignore /tmp/ghana_setup.py $SITE --pair-store '<store>'"
+docker exec $B bash -c "cd $BENCH/sites && ../env/bin/python -W ignore /tmp/ghana_setup.py $SITE --pair-store '<store>' --apply"
 ```
 
-The store's name is as its Store Connection shows it (or the connection's own name). For each B2BKing group in the connection's table, found by its name (spaces and capitals do not count), it fills ERPNext Customer Group and Price List for This Group with the group and list above (B2B Users with Wholesale). It refuses, and pairs nothing, when a group at the store has another name: it lists them; a System Manager pairs those by hand on the Store Connection (with ERPNext's Sales User role as well, or the boxes refuse to offer a list or a group: `docs/WHOLESALE.md`), then runs it again. A box a person already filled is left as it is; a group no longer at the store is left alone. The Store Connection's own checks apply when it is saved (a list in another currency than the store's is refused). It never ticks Send Group Prices to This Store or Set Customers' Groups from the Store.
+The store's name is as its Store Connection shows it (or the connection's own name); an empty name is refused. It refuses, and pairs nothing, unless the connection is ready: its Market is Ghana, its main currency was read as GHS (Test the connection), and Send Group Prices to This Store is off (pairing with it on would start sending group prices in the next round).
+
+For each B2BKing group in the connection's table, found by its name (spaces and capitals do not count), it fills ERPNext Customer Group and Price List for This Group with the group and list above (B2B Users with Wholesale), only where both are empty or one already holds this script's choice. Otherwise:
+
+- A row a person paired differently (either box holds something else) is left whole and listed; its empty box stays empty.
+- A group with another name than the eight: when a person has filled either of its boxes, it is left as it is and listed. When both are empty, the script refuses and pairs nothing; it lists them. Ask Frank how each is paired; a System Manager fills at least one box by hand on the Store Connection (with ERPNext's Sales User role as well, or the boxes refuse to offer a list or a group: `docs/WHOLESALE.md`), then the script is run again.
+- Two groups at the store with one name apart from capitals and spaces: refused, both named; a person pairs them by hand.
+- A group no longer at the store is left alone. A group's list that is switched off is refused for that group.
+
+The Store Connection's own checks apply when it is saved. It never ticks or unticks Send Group Prices to This Store or Set Customers' Groups from the Store.
+
+**Known problem, to settle in the app before the pairing on the new site.** On a site where Selling Settings has a Default Customer Group (the PIM session's set-up, step B5, sets Individual), **Read the B2BKing groups** puts that group into ERPNext Customer Group on every new row. The script then counts each row as paired by a person and pairs nothing; and with Set Customers' Groups from the Store on, wholesale customers would be filed as Individual. Seen on the laptop on 5 Dec 2026 (evidence 50 to 53); after the boxes were emptied by hand, the pairing paired all eight (57 to 60).
 
 ## On the new site, in this order
 
 1. The PIM session's ERPNext set-up, if it is to run (it may also come after).
-2. This script: dry run; read it; `--apply`; a dry run again (0 would be made).
-3. Frank types the shop's key into its Store Connection, in a browser opened for him. A System Manager or PIM Manager presses **Test the connection**: it reads the store's main currency, which has to be GHS.
-4. **Read the B2BKing groups** on the connection (Wholesale and quantity prices).
+2. Frank's answers to questions 37 to 42. A backup.
+3. This script: dry run; read every line; `--apply` with the warehouses Frank named; a dry run again (0 would be made, exit code 0).
+4. Frank types the shop's key into its Store Connection, in a browser opened for him. A System Manager or PIM Manager presses **Test the connection**: it reads the store's main currency, which has to be GHS.
 5. A System Manager chooses **Market: Ghana** on the connection.
-6. `--pair-store "<store>"`: dry run, then `--apply`.
-7. Every switch stays off (Sending to This Store Is Allowed, Send Stock Figures to This Store, Send Prices to This Store, Read Orders Every Hour, Tell the Store When an Order Is Delivered, Send Group Prices to This Store, Set Customers' Groups from the Store) until Frank's word for each.
+6. **Read the B2BKing groups** on the connection (Wholesale and quantity prices). Check the ERPNext Customer Group boxes are empty (the known problem above).
+7. `--pair-store "<store>"`: dry run, then `--apply`.
+8. Every switch stays off (Sending to This Store Is Allowed, Send Stock Figures to This Store, Send Prices to This Store, Read Orders Every Hour, Tell the Store When an Order Is Delivered, Send Group Prices to This Store, Set Customers' Groups from the Store) until Frank's word for each.
 
 ## On the day of the swap (B14)
 
@@ -84,10 +131,10 @@ Frank answered: draft Sales Orders only for orders placed from the day of the sw
 
 ## Rehearsed
 
-On 5 December 2026, on laptop sites (Frappe 16.52.0, ERPNext 16.51.1, PIM 0.20.2, store app 0.13.1), each with ERPNext's set-up wizard for CETECH Ghana (CETECH, GHS) and the PIM session's `laptop_fixture.py`, as that session tries its own set-up, plus the three warehouses the new site has beyond the wizard's:
+On 5 December 2026, on laptop sites, each with ERPNext's set-up wizard for CETECH Ghana (CETECH, GHS) and the PIM session's `laptop_fixture.py`, as that session tries its own set-up, plus the three warehouses the new site has beyond the wizard's. Outputs: `Claude outputs/cb_lanes_2026-12-04/evidence_golive_setup/` (`RESULTS.md` there lists them).
 
-- **This script first**: dry run 19 would be made; `--apply` 19 made; again nothing; then the PIM session's B3 and B9 found the list and the account already right. Pairing a stand-in store with the training shop's eight groups and numbers: 8 paired, then nothing; a stand-in with a group named "Trade customers" refused, nothing written. With `--company "No Such Company"`: refused, exit code 1.
-- **The PIM session's set-up first** (64 changes): dry run 17 would be made (the Wholesale list and Delivery Income already there); `--apply` 17; again nothing.
-- On both: no Item, price, stock, ledger entry, order or send-list change.
+- **Production's versions** (Frappe 16.60.2, ERPNext 16.60.0, PIM 0.20.2, this script as it is now), the PIM session's set-up first (64 changes): dry run 17 would be made; `--apply` without the warehouses refused; a customer named VIP refused in the dry run and in `--apply`, nothing written; `--apply` with the warehouses named 17 made; again nothing; ERPNext's own two name rules seen. Pairing a stand-in with the training shop's eight groups: 8 paired after the known problem was put right by hand, then nothing; a group named "Trade customers" refused. A market with other warehouses: both differences listed, exit code 2.
+- **The laptop's versions** (Frappe 16.52.0, ERPNext 16.51.1), with this script before the review of 5 Dec: this script first, 19 made; the PIM session's set-up first, 17 made; then nothing; pairing 8.
+- On all: no Item, price, stock, ledger entry, order or send-list change.
 
-The outputs: `Claude outputs/cb_lanes_2026-12-04/evidence_golive_setup/`. Tests: `cetech_commerce_bridge/tests/test_go_live_setup.py`.
+Tests: `cetech_commerce_bridge/tests/test_go_live_setup.py`.
