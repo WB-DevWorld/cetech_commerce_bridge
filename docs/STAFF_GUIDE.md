@@ -328,7 +328,7 @@ Under **Orders** on the connection:
 3. Save.
 4. **Orders > Bring in orders (read only)**. It asks first: "It reads only, but it brings in the customers' names, emails, phones and addresses." Yes: "Reading orders in the background." **What the Last Reading Found**, on the connection, then says how many orders were read, or why the reading stopped. For a real store, only on Frank's word.
 5. **Orders > Make draft Sales Orders** makes the drafts of the store's waiting orders from that day. Nothing is submitted. Its answer counts the drafts made, the orders waiting for a person, the orders not paid yet and the older orders left as they are, for example "Draft Sales Orders made: 3. Waiting for a person: 1. Not paid yet: 2. Left as Store Orders, placed before (the day chosen): 7. Nothing was submitted." Open **Store Orders** to see what was made.
-6. **Read Orders Every Hour** does steps 4 and 5 by itself, for orders placed from the moment it was ticked.
+6. **Read Orders Every Hour** does steps 4 and 5 by itself, for orders placed from the moment it was ticked. It is saved only with the day of step 2 chosen.
 7. **Clear Customers' Details After (Days)**: 0 means never. With a number, once a day the store app clears the customer's name, email, phone, note and the store's record from finished orders that many days old. Frank decides how many days.
 
 ### Stock and prices
@@ -380,6 +380,7 @@ Under **Regular Comparison**, tick **Compare Every Day**. The connection has to 
 | "No key has been entered for this store yet, so the connection has not been tested. ..." (a Store Connection) | A System Manager enters the store's key under The Store's Key on the Store Connection and saves, then presses Test the connection |
 | "Only a System Manager changes a market. If something here should change, ask one." | You may read the market; ask a System Manager for any change |
 | "Choose Drafts Only for Orders Placed From on the Store Connection first. ..." | A System Manager chooses the day on the connection |
+| "Choose a day in Drafts Only for Orders Placed From first, or untick Read Orders Every Hour. ..." (saving a Store Connection) | Choose the day under Orders on the connection, or untick Read Orders Every Hour, then save |
 | "No orders were read: Drafts Only for Orders Placed From has no day on the Store Connection. ..." (Bring in orders, or What the Last Reading Found on the connection) | A System Manager chooses the day under Orders on the Store Connection and saves, then presses Bring in orders (read only) |
 | "Insufficient Permission for Price List" in a box | Your login also needs ERPNext's Sales User role |
 | "The PIM does not make ERPNext Items on this site yet, so new products cannot get their items. ..." | A PIM Manager ticks The PIM Makes ERPNext Items in PIM Settings, under ERPNext Items, on Frank's word |

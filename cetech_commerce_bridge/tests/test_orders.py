@@ -738,6 +738,24 @@ class TestReadingEveryHour(OrdersCase):
 		self.assertEqual(counts["made"] + counts["needs_a_person"], 0)
 		self.assertEqual(self.state(1504).problem, problem)
 
+	def test_the_tick_needs_a_day_to_read_from(self):
+		frappe.db.set_value(CONNECTION, self.connection, "drafts_from", None)
+		doc = frappe.get_doc(CONNECTION, self.connection)
+		doc.read_orders_hourly = 1
+		with self.assertRaises(frappe.ValidationError) as caught:
+			doc.save(ignore_permissions=True)
+		self.assertEqual(
+			str(caught.exception),
+			"Choose a day in Drafts Only for Orders Placed From first, or untick Read Orders Every Hour. "
+			"No orders are read without that day.",
+		)
+		self.assertFalse(frappe.db.get_value(CONNECTION, self.connection, "read_orders_hourly"))
+		doc = frappe.get_doc(CONNECTION, self.connection)
+		doc.read_orders_hourly = 1
+		doc.drafts_from = "2026-12-08"
+		doc.save(ignore_permissions=True)
+		self.assertTrue(doc.hourly_orders_from)
+
 	def test_the_tick_needs_the_company_and_warehouse_and_remembers_when_it_was_set(self):
 		doc = frappe.get_doc(CONNECTION, self.connection)
 		doc.order_warehouse = None

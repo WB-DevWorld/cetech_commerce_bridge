@@ -25,7 +25,7 @@ Once an order is settled, its customer's details can be cleared after a number o
 
 ## Every hour, when ticked
 
-On Frank's choice of 23 November 2026. Under Orders on the connection, **Read Orders Every Hour** (off until someone ticks it; it needs the Company for Orders and the Warehouse for Order Lines first, and it reads nothing until Drafts Only for Orders Placed From is chosen, 1 above). Then every hour the store app does what the two buttons do:
+On Frank's choice of 23 November 2026. Under Orders on the connection, **Read Orders Every Hour** (off until someone ticks it; it needs the Company for Orders, the Warehouse for Order Lines and a day in Drafts Only for Orders Placed From first: a connection with it ticked and one of them missing is not saved, and says which to choose. Ticked on a connection saved before the day was needed, it reads nothing until the day is chosen, 1 above). Then every hour the store app does what the two buttons do:
 
 1. it reads the store's new and changed orders (step 1 below);
 2. it makes draft Sales Orders (step 2 below), **but only of waiting orders placed from the moment the tick was set** (shown as Hourly Drafts for Orders Placed From). Older orders are kept as Store Orders and left to a person, so that a shop's years of old orders never all become drafts at once.

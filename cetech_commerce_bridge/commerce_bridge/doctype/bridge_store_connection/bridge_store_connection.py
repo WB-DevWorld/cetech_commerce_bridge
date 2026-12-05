@@ -119,6 +119,14 @@ class BridgeStoreConnection(Document):
 				),
 				frappe.ValidationError,
 			)
+		if not self.drafts_from:
+			# Without the day the hourly reading reads nothing (woocommerce/orders.py, read_orders).
+			frappe.throw(
+				_(
+					"Choose a day in Drafts Only for Orders Placed From first, or untick Read Orders Every Hour. No orders are read without that day."
+				),
+				frappe.ValidationError,
+			)
 		before = self.get_doc_before_save()
 		if before is None or not before.read_orders_hourly or not self.hourly_orders_from:
 			self.hourly_orders_from = frappe.utils.now_datetime()

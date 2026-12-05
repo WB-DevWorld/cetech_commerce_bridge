@@ -337,7 +337,7 @@
    "fieldtype": "Check",
    "label": "Read Orders Every Hour",
    "default": "0",
-   "description": "Every hour, read the store's new and changed orders, as Bring in orders does, and make draft Sales Orders for those placed from the moment this was ticked. Needs the Company for Orders and the Warehouse for Order Lines. Only reads from the store; nothing is submitted."
+   "description": "Every hour, read the store's new and changed orders, as Bring in orders does, and make draft Sales Orders for those placed from the moment this was ticked. Needs the Company for Orders, the Warehouse for Order Lines and a day in Drafts Only for Orders Placed From. Only reads from the store; nothing is submitted."
   },
   {
    "fieldname": "clear_details_after_days",
@@ -500,7 +500,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-05 12:00:00.000000",
+ "modified": "2026-12-05 12:30:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Connection",
