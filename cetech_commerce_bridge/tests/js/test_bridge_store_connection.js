@@ -81,6 +81,18 @@ test("a connection with no key held does not speak of the key it holds", () => {
 	assert.equal(page.describe({ last_test_result: "Works", __onload: { key_held: false } }, true).text, page.TEXT.Works);
 });
 
+test("every line about entering the key says it one way, the way the page shows it", () => {
+	// The check of 0.13.1 on screen: "enters ... under The Store's Key and saves" here, "pastes the
+	// store's key into the Store Connection" in the answers of other buttons.
+	const one = "A System Manager enters the store's key under The Store's Key on the Store Connection and saves, then presses Test the connection.";
+	const section = meta.fields.find((field) => field.fieldname === "key_section");
+	assert.equal(section.label, "The Store's Key");
+	for (const text of [page.TEXT["No Key"], page.NO_KEY_YET]) {
+		assert.ok(text.includes(one), text);
+		assert.doesNotMatch(text, /pastes/);
+	}
+});
+
 test("the price list boxes offer selling lists only, and the group table no headings of the tree (W.8, W.9)", () => {
 	const queries = {};
 	page.set_queries({

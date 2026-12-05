@@ -62,7 +62,7 @@ def execute(filters=None):
 def message():
 	"""The line under the report's title: what it is for, and what to do with a line."""
 	return _(
-		"A list only: nothing here changes a code. Each line is an ERPNext Item whose code says more than which item it is, or a store product sold with a pack or quantity as a choice. Frank decides what happens to these codes; until then they stay as they are."
+		"A list only: nothing here changes a code. Each line is an ERPNext Item whose code says more than which item it is, or a store product sold with a pack or quantity as a choice. The business owner decides what happens to these codes; until then they stay as they are."
 	)
 
 

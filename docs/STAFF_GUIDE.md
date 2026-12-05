@@ -287,7 +287,7 @@ When you have put a line right, tick it in the list, choose **Actions > Dealt wi
 
 ### Codes That Say Something
 
-**Bringing in > Codes That Say Something** is a list only; nothing is changed. It shows ERPNext Items whose code says more than which item it is (a colour, a size, a pack or other letters), with the PIM item that links each, and store products sold with a pack or quantity as a choice. **Why Listed** says which. Frank decides what happens to these codes. Tick **Only Items of products taken in** to see only those of products taken in from a store.
+**Bringing in > Codes That Say Something** is a list only; nothing is changed. It shows ERPNext Items whose code says more than which item it is (a colour, a size, a pack or other letters), with the PIM item that links each, and store products sold with a pack or quantity as a choice. **Why Listed** says which. The business owner decides what happens to these codes. Tick **Only Items of products taken in** to see only those of products taken in from a store.
 
 ### Watching the store
 
@@ -374,9 +374,11 @@ Under **Regular Comparison**, tick **Compare Every Day**. The connection has to 
 | "Insufficient Permission for PIM External Instance" | A box that leads to a store's External Instance, which Sales staff may not read. In a list, filter by **Store Name** instead |
 | "Your login may not make Delivery Notes in ERPNext, so none was made. ..." | Ask for ERPNext's Sales User or Stock User role, or ask someone who has it to press the button |
 | "The Sales Order ... is not submitted. Check it and submit it, then make its Delivery Note." | Submit the Sales Order first |
+| "The Sales Order ... was cancelled in ERPNext, so no Delivery Note can be made from it. ..." | A cancelled Sales Order cannot be submitted again. If the order is still a sale, make its Sales Order by hand and its Delivery Note from that |
+| "A person has dealt with this store order by hand, so the store app makes nothing more from it. ..." | Make its Delivery Note from its Sales Order, as usual: on the Sales Order, Create, Delivery Note |
 | "The Sales Order ... is on hold" or "... is closed" | Open the Sales Order: Status, Resume (or Re-open), then press the button again. If the message says your login may not, ask someone with the Sales User or Sales Manager role, as it says; if it says your login may not make Delivery Notes, ask someone with the Sales User or Stock User role to make it |
 | "The store app took this change back before it went to the store, so it was not sent. ..." (a change on the send list) | Nothing is needed. The Note under Decision says why; Decided By is empty, as no person decided it |
-| "No key has been entered for this store yet, so the connection has not been tested. ..." (a Store Connection) | A System Manager enters the store's key under The Store's Key, saves, then presses Test the connection |
+| "No key has been entered for this store yet, so the connection has not been tested. ..." (a Store Connection) | A System Manager enters the store's key under The Store's Key on the Store Connection and saves, then presses Test the connection |
 | "Only a System Manager changes a market. If something here should change, ask one." | You may read the market; ask a System Manager for any change |
 | "Choose Drafts Only for Orders Placed From on the Store Connection first. ..." | A System Manager chooses the day on the connection |
 | "Insufficient Permission for Price List" in a box | Your login also needs ERPNext's Sales User role |

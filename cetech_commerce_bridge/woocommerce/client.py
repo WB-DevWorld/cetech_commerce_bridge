@@ -76,7 +76,7 @@ class NoKey(StoreRefused):
 
 def no_key_words():
 	return _(
-		"No key has been entered on this store's connection yet, so nothing was asked of the store. A System Manager pastes the store's key into the Store Connection, then presses Test the connection."
+		"No key has been entered on this store's connection yet, so nothing was asked of the store. A System Manager enters the store's key under The Store's Key on the Store Connection and saves, then presses Test the connection."
 	)
 
 

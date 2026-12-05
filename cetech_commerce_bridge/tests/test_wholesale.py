@@ -220,8 +220,14 @@ class TestTheGroups(WholesaleCase):
 	def test_the_table_is_checked_when_the_connection_is_saved(self):
 		doc = frappe.get_doc(CONNECTION, self.connection)
 		doc.append("b2bking_groups", {"group_number": 49242})
-		with self.assertRaises(frappe.ValidationError):
+		with self.assertRaises(frappe.ValidationError) as caught:
 			doc.save(ignore_permissions=True)
+		# The row added by hand has only the number; the group is named from the row that has it (the
+		# check of 0.13.1 on screen, W.7).
+		self.assertEqual(
+			str(caught.exception),
+			"B2BKing group Wholesaler (49242) is in the table twice. Remove one of the two rows.",
+		)
 		for row in (
 			{"customer_group": "All Customer Groups"},
 			{"price_list": "Standard Buying"} if frappe.db.exists("Price List", "Standard Buying") else None,
@@ -236,6 +242,12 @@ class TestTheGroups(WholesaleCase):
 			if "customer_group" in row or "Buying" in row.get("price_list", ""):
 				# The group by name with its number (the re-run of 4 Dec 2026, W.8 and W.9).
 				self.assertIn("for B2BKing group Wholesaler (49242).", str(caught.exception))
+			else:
+				# And the same list as the store's normal prices (the check of 0.13.1 on screen, W.11).
+				self.assertIn(
+					"B2BKing group Wholesaler (49242) has the same price list as the store's normal prices.",
+					str(caught.exception),
+				)
 		doc = frappe.get_doc(CONNECTION, self.connection)
 		doc.send_group_prices = 1
 		with self.assertRaises(frappe.ValidationError):

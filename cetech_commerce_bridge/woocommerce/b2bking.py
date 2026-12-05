@@ -196,6 +196,13 @@ def group_numbers(status):
 def check_groups(connection):
 	"""The connection's checks for its B2BKing table. Called when the connection is saved."""
 	seen = set()
+	# A group's name at the store, from any row that has it: a row added by hand has only the number
+	# (the check of 0.13.1 on screen, W.7, read "B2BKing group 49242 is in the table twice").
+	names = {
+		cint(row.group_number): row.group_name
+		for row in connection.get("b2bking_groups") or []
+		if row.group_name
+	}
 	for row in connection.get("b2bking_groups") or []:
 		number = cint(row.group_number)
 		if number <= 0:
@@ -207,7 +214,7 @@ def check_groups(connection):
 			)
 		# The group by its name at the store with its number, as everywhere else (the re-run of
 		# 4 Dec 2026, W.8 and W.9, read the number alone).
-		label = group_label(row, number)
+		label = group_label(row, number, names.get(number))
 		if number in seen:
 			frappe.throw(
 				_("B2BKing group {0} is in the table twice. Remove one of the two rows.").format(label),
@@ -222,7 +229,7 @@ def check_groups(connection):
 				frappe.ValidationError,
 			)
 		if row.price_list:
-			_check_group_price_list(connection, row)
+			_check_group_price_list(connection, row, label)
 	if connection.get("send_group_prices") and not any(
 		row.price_list for row in connection.get("b2bking_groups") or []
 	):
@@ -234,7 +241,7 @@ def check_groups(connection):
 		)
 
 
-def _check_group_price_list(connection, row):
+def _check_group_price_list(connection, row, label):
 	selling, currency = frappe.db.get_value("Price List", row.price_list, ["selling", "currency"]) or (
 		0,
 		None,
@@ -242,7 +249,7 @@ def _check_group_price_list(connection, row):
 	if not cint(selling):
 		frappe.throw(
 			_("{0} is not a selling price list. Choose one used for selling for B2BKing group {1}.").format(
-				row.price_list, group_label(row, cint(row.group_number))
+				row.price_list, label
 			),
 			frappe.ValidationError,
 		)
@@ -258,7 +265,7 @@ def _check_group_price_list(connection, row):
 		frappe.throw(
 			_(
 				"B2BKing group {0} has the same price list as the store's normal prices. Choose the group's own list, or leave it empty."
-			).format(row.group_number),
+			).format(label),
 			frappe.ValidationError,
 		)
 	# The store's own currency: its market's when it has one, else its main currency, else the one
@@ -269,7 +276,7 @@ def _check_group_price_list(connection, row):
 		frappe.throw(
 			_(
 				"The price list for B2BKing group {0}, {1}, is in {2}, but the store sells in {3}. Choose a list in {3}, or leave the group's price list empty."
-			).format(group_label(row, cint(row.group_number)), row.price_list, currency, sells_in),
+			).format(label, row.price_list, currency, sells_in),
 			frappe.ValidationError,
 		)
 	normal = normal_list and frappe.db.get_value("Price List", normal_list, "currency")
@@ -277,7 +284,7 @@ def _check_group_price_list(connection, row):
 		frappe.throw(
 			_(
 				"The price list for B2BKing group {0} is in {1}, the store's normal prices in {2}. Choose a list in {2}."
-			).format(row.group_number, currency, normal),
+			).format(label, currency, normal),
 			frappe.ValidationError,
 		)
 
@@ -294,8 +301,10 @@ def groups_of(store):
 	}
 
 
-def group_label(row, number):
-	name = (row.group_name if row else None) or ""
+def group_label(row, number, name=None):
+	"""A B2BKing group as staff read it: its name at the store with its number, or the number alone
+	when no name is known. `name` stands in for a row that has none."""
+	name = (row.group_name if row else None) or name or ""
 	return f"{name} ({number})" if name else str(number)
 
 

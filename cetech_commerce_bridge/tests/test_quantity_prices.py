@@ -198,7 +198,7 @@ class TestReadingWoodMart(QuantityCase):
 		self.assertEqual(lines, [])
 		self.assertEqual(
 			note,
-			"WoodMart's quantity discounts were not read: reading them needs the store's key, and none has been entered on this store's connection yet. A System Manager pastes the store's key into the Store Connection, then presses Test the connection.",
+			"WoodMart's quantity discounts were not read: reading them needs the store's key, and none has been entered on this store's connection yet. A System Manager enters the store's key under The Store's Key on the Store Connection and saves, then presses Test the connection.",
 		)
 		unreachable = "B2BKing's rules were not read, because the store could not be reached: no connection could be made to it."
 		with (

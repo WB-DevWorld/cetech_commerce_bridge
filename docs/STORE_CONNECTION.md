@@ -27,7 +27,7 @@ Three requests, all reading: the store's status (`system_status`), one product (
 | Result | Meaning |
 | --- | --- |
 | Not Tested | The key it holds has not been tried. With no key held yet, the page says so instead: "No key has been entered for this store yet, so the connection has not been tested.", and what to do |
-| No Key | No key has been entered yet, so nothing was asked of the store. A System Manager enters the store's key under The Store's Key, then presses Test the connection |
+| No Key | No key has been entered yet, so nothing was asked of the store. A System Manager enters the store's key under The Store's Key on the Store Connection and saves, then presses Test the connection |
 | Works | The store answered and accepted the key |
 | Refused | The store answered no. What the Store Said gives its reason, never the key |
 | Could Not Reach | No answer: wrong address, the store is down, or the line dropped. What the Store Said says which in words (no connection could be made, it did not answer in time, its security certificate was not accepted) |

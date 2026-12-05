@@ -89,7 +89,9 @@ class TestCodesThatSaySomething(ImportCase):
 		for said in (CODE_SAYS_MORE, PACK_AS_A_CHOICE, message):
 			self.assertNotRegex(said, r"\bD2[12]\b")
 		self.assertIn("nothing here changes a code", message)
-		self.assertIn("Frank decides what happens to these codes", message)
+		# A role, not a person (the check of 0.13.1 on screen read "Frank decides ...").
+		self.assertIn("The business owner decides what happens to these codes", message)
+		self.assertNotIn("Frank", message)
 
 	def test_a_manager_finds_it_in_the_store_apps_menu_and_overview(self):
 		menu = frappe.get_all(

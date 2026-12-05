@@ -91,7 +91,7 @@ def quantity_lines(store, client=None):
 		# the same reading, needs no key and may have reached the store, or found it unreachable (the
 		# re-run of 4 Dec 2026, W.26 and Q.1, read the two as one contradiction).
 		return [], _(
-			"WoodMart's quantity discounts were not read: reading them needs the store's key, and none has been entered on this store's connection yet. A System Manager pastes the store's key into the Store Connection, then presses Test the connection."
+			"WoodMart's quantity discounts were not read: reading them needs the store's key, and none has been entered on this store's connection yet. A System Manager enters the store's key under The Store's Key on the Store Connection and saves, then presses Test the connection."
 		)
 	except StoreRefused as exc:
 		if exc.status == 404:

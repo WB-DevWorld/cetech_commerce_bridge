@@ -245,7 +245,10 @@ class TestWhenTheStoreCannotBeAsked(ConnectionCase):
 		# WoodMart's part is said beside B2BKing's, whose public list needs no key (W.26, Q.1).
 		self.assertIn("reading them needs the store's key, and none has been entered", note)
 		for said in (str(caught.exception), note):
-			self.assertIn("A System Manager pastes the store's key into the Store Connection", said)
+			self.assertIn(
+				"A System Manager enters the store's key under The Store's Key on the Store Connection and saves",
+				said,
+			)
 			self.assertNotIn("said no", said)
 			self.assertNotIn("still works", said)
 
