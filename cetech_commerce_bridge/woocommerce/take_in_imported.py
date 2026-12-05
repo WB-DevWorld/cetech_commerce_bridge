@@ -560,14 +560,28 @@ def status_in_words(status):
 		"future": _("Scheduled"),
 		"trash": _("In the bin"),
 	}
-	return words.get(status) or status or _("no status")
+	return words.get(status) or status or _("No status")
 
 
 def not_published_reason(status):
 	"""Why a product the shop has not published was not taken in, and what to do."""
-	return _(
-		"At the store this product is marked {0}, not published, so it was not taken in: Take in as imported takes in only products the shop has published. If it is to be sold, whoever looks after the shop publishes it there; once the store's products have been brought in again (Bring in products, on the Store Connection), the next run takes it in. If it is not to be sold, nothing needs doing."
-	).format(status_in_words(status))
+	if status:
+		why = _(
+			"At the store this product is marked {0}, not published, so it was not taken in: Take in as imported takes in only products the shop has published."
+		).format(status_in_words(status))
+	else:
+		# Not "marked no status" (review of 0.13.3, finding 9).
+		why = _(
+			"At the store this product has no status, so it was not taken in: Take in as imported takes in only products the shop has published."
+		)
+	return " ".join(
+		(
+			why,
+			_(
+				"If it is to be sold, whoever looks after the shop publishes it there; once the store's products have been brought in again (Bring in products, on the Store Connection), the next run takes it in. If it is not to be sold, nothing needs doing."
+			),
+		)
+	)
 
 
 def possibly_in_pim(row):

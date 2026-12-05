@@ -574,6 +574,15 @@ class TestTakingInAsImported(ImportedCase):
 		reason = self.exceptions(42)[0].reason
 		self.assertIn("At the store this product is marked Pending review, not published", reason)
 		self.assertIn("Bring in products", reason)
+		# A product with no status is not "marked no status" (review of 0.13.3, finding 9).
+		self.assertEqual(take_in_imported.status_in_words(None), "No status")
+		self.assertEqual(take_in_imported.status_in_words("trash"), "In the bin")
+		none = take_in_imported.not_published_reason(None)
+		self.assertTrue(
+			none.startswith("At the store this product has no status, so it was not taken in: "), none
+		)
+		self.assertNotIn("marked", none)
+		self.assertEqual(none.split(": ", 1)[1], reason.split(": ", 1)[1])
 		# Nothing of them was read from the store.
 		self.assertEqual(self.pictures.asked, ["https://shop.example.com/rake-41.png"])
 
