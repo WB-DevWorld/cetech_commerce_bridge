@@ -2,7 +2,7 @@
 
 Feature 4 of Frank's list of 27 November 2026: ERPNext's pricing rules and the shop's quantity rules agree, and a web order at a quantity price arrives at that price.
 
-**In short.** WoodMart keeps its quantity discounts where nothing outside the shop can read or write them, not even with a key. So the store app does not write them. It can compare them with ERPNext once the shop has a small helper, which is written and kept in the store app's repository (`shop_helpers/cetech-quantity-discounts-read.php`) and is **not installed** anywhere; installing it is Frank's decision. A web order at a quantity price already arrives at that price, and a test holds it.
+**In short.** WoodMart keeps its quantity discounts where nothing outside the shop can read or write them, not even with a key. So the store app does not write them. It can compare them with ERPNext once the shop has a small helper, which is written and kept in the store app's repository (`shop_helpers/cetech-quantity-discounts-read.php`). It is **on the staging shop since 5 December 2026, 09:24** (Frank's answer to question 12), and on no other shop; putting it on another shop is Frank's decision, each time. A web order at a quantity price already arrives at that price, and a test holds it.
 
 ## How WoodMart keeps and uses them
 
@@ -57,9 +57,9 @@ Read on staging's one rule on 5 December 2026 (`Claude outputs/cb_lanes_2026-12-
 
 WoodMart lowers the cart line's price; the order line carries it (`subtotal` and `total` at the lower price). The store app makes the draft Sales Order with each line's rate as the line's total divided by its quantity, **switches ERPNext's Pricing Rules off for that Sales Order** (`ignore_pricing_rule`), sets the rates again after ERPNext has filled its own, and stops for a person if the Sales Order's total differs from the store's (`woocommerce/orders.py`, unchanged since 0.8). Test: `tests/test_quantity_prices.py`, `TestAnOrderAtAQuantityPrice`: 12 drills at 9.00 (10% off 10.00 at the store) arrive at 9.00 and 108.00 in total, although ERPNext's own rule would have given 8.00.
 
-## The smallest helper that would allow it (for Frank; written, not installed)
+## The smallest helper that allows it (on the staging shop only)
 
-**What it is.** The reading half is **written** (4 December 2026): `shop_helpers/cetech-quantity-discounts-read.php` in the store app's repository, a WordPress must-use plugin of one PHP file, "CETECH Quantity Discounts (read only)". It is **not installed** on any shop; it goes on a shop only on Frank's word, staging first. `shop_helpers/README.md` says how a shop's administrator puts it in place, checks that it answers, and takes it out. It does not touch WoodMart, the theme, the Delivery Engine or any other plugin, so updates of those do not remove it. Its PHP was checked for syntax with PHP 8.4 on the training shop's server (read from standard input; nothing written there); it has not yet answered on a shop.
+**What it is.** The reading half is **written** (4 December 2026): `shop_helpers/cetech-quantity-discounts-read.php` in the store app's repository, a WordPress must-use plugin of one PHP file, "CETECH Quantity Discounts (read only)". It is **on the staging shop since 5 December 2026, 09:24** (Frank's answer to question 12; the file `wp-content/mu-plugins/cetech-quantity-discounts-read.php`, 5,885 bytes, seen in the shop's must-use plugins that day: `Claude outputs/cb_lanes_2026-12-04/evidence_ghs_checklist/09_test_records_files_and_email_stop.txt`), and on **no other shop**. It goes on another shop only on Frank's word, each time. `shop_helpers/README.md` says how a shop's administrator puts it in place, checks that it answers, and takes it out. It does not touch WoodMart, the theme, the Delivery Engine or any other plugin, so updates of those do not remove it. Its PHP was checked for syntax with PHP 8.4 on the training shop's server (read from standard input; nothing written there); it first answered on the staging shop on 5 December 2026, when the store app read staging's one rule through it, exactly as the raw answer has it (`Claude outputs/cb_lanes_2026-12-04/evidence_woodmart_staging/RESULTS.md`).
 
 **Where it would sit.** `wp-content/mu-plugins/cetech-quantity-discounts-read.php`. WordPress loads every file in that folder by itself: nothing to switch on, and staff cannot switch it off by mistake in the Plugins page. To take it out, delete the file; it leaves nothing behind.
 
@@ -79,7 +79,7 @@ WoodMart lowers the cart line's price; the order line carries it (`subtotal` and
 
 ## Questions for Frank
 
-1. Should the helper (`shop_helpers/cetech-quantity-discounts-read.php`, reading only) be put on the staging shop, so that the comparison can run there? (A shop change: his word, every time.)
+1. Answered: the helper (reading only) went on the staging shop on 5 December 2026 at 09:24, on Frank's answer to question 12. Another shop (a training shop, the live shop) needs his word again, each time.
 2. Is writing wanted at all, or is a list of differences that a person settles at the shop enough?
 3. On a shop with B2BKing and WoodMart both active, WoodMart's discount is worked out on the product's own price (it reads the price "as stored", before B2BKing's group price). Whether a wholesale customer's cart then gets the discount off the retail price or the group price was not tried; it should be tried on the training shop before both are used for the same products.
 

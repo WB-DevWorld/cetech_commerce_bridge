@@ -8,7 +8,7 @@ Run it on a laptop site, as `README.md` in this folder says. Nothing in this she
 
 - **The store:** Sheets Quantity Shop (`sheets_quantity`). Its Store Connection: `<address>/app/bridge-store-connection/sheets_quantity`. No key; its address leads nowhere. Its Selling Price List is Sheets Selling. The PIM knows three of its products: 7001 Sheets Drill (`SHEET-DRILL`, 10.00 at the shop and in Sheets Selling), 7002 Sheets Saw (`SHEET-SAW`, 400.00), 7003 Sheets Rope (`SHEET-ROPE`, 15.00).
 - **ERPNext, as a person set it up:** the Pricing Rule "Sheets Drill from 10": selling, for everyone, Sheets Company, `SHEET-DRILL`, from a quantity of 10, price 9.70. Find it in Selling, Pricing Rule: `<address>/app/pricing-rule?title=Sheets%20Drill%20from%2010`.
-- **WoodMart's quantity discounts**, given by the steps in place of the shop. No shop has the helper that shows them yet (`docs/QUANTITY_PRICES.md`); the stand-in answers as the helper is written up to answer, `{"enabled": true, "rules": [...]}`, each rule with WoodMart 8.6.8's own fields, or as a shop without the helper (not found). Its five rules:
+- **WoodMart's quantity discounts**, given by the steps in place of the shop. Only the staging shop has the helper that shows them (since 5 December 2026; `docs/QUANTITY_PRICES.md`), and the laptop reaches no shop; the stand-in answers as the helper is written up to answer, `{"enabled": true, "rules": [...]}`, each rule with WoodMart 8.6.8's own fields, or as a shop without the helper (not found). Its five rules:
 
 | Rule | State | For | Tiers | How the cart is counted |
 | --- | --- | --- | --- | --- |
@@ -44,7 +44,7 @@ These lines prove the rest of the brief's "proven when" for quantity prices. The
 
 | # | Do this | Needs | Must be seen |
 | --- | --- | --- | --- |
-| QR.1 | Have the helper of `docs/QUANTITY_PRICES.md` put on the staging shop | Frank's word (only the owner approves a change to a shop) | The helper's route answers the store app's key; nothing else of the shop changes |
+| QR.1 | Have the helper of `docs/QUANTITY_PRICES.md` put on the staging shop (done on 5 December 2026 at 09:24, on Frank's answer 12; it answered the store app's key that morning) | Frank's word (only the owner approves a change to a shop) | The helper's route answers the store app's key; nothing else of the shop changes |
 | QR.2 | Read the store's price rules of the staging shop | Needs a key (and QR.1) | WoodMart's real rules beside ERPNext's Pricing Rules, as in Q.3 to Q.8 |
 | QR.3 | A **test** order at the staging shop at a quantity price (enough of one product for a WoodMart rule), by the one test customer Frank approved; read it; make its draft Sales Order | Needs a key and Frank's word (the shop must not email real customers) | The Sales Order at the shop's quantity price, Ignore Pricing Rule ticked, as in Q.10 |
 | QR.4 | Read the store's price rules of a training shop that has both B2BKing and WoodMart's quantity discounts | Needs a key and Frank's word (for the helper there) | B2BKing's lines and WoodMart's in one list |

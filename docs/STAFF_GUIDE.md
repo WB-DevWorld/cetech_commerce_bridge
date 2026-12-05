@@ -64,7 +64,7 @@ Each switch is off until the person named switches it on, on Frank's word. Untic
 | Customers' wholesale groups from the store | Store Connection, Wholesale and Quantity Prices: **Set Customers' Groups from the Store** | System Manager |
 | A market for a store | Store Connection, Market: **Market** | System Manager |
 | New PIM products with their ERPNext Items (Take in as new) | PIM Settings, ERPNext Items: **The PIM Makes ERPNext Items** | PIM Manager |
-| Reading WoodMart's quantity discounts | a small addition to the store, not installed anywhere | Frank decides |
+| Reading WoodMart's quantity discounts | a small addition to the store: on the staging shop since 5 December 2026, on no other shop | Frank decides, for each shop |
 
 The one thing that starts switched on is the alerts in the bell ("PIM Manager: the overview and the alerts").
 

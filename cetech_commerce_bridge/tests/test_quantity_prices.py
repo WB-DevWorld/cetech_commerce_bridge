@@ -522,7 +522,9 @@ class TestTheHelperFile(QuantityCase):
 			SAMPLE_ANSWER.name,
 			"wp-content/mu-plugins/",
 			f"/wp-json/wc/v3/{woodmart.HELPER_PATH}",
-			"not installed",
+			# Where it is: on the staging shop since 5 Dec 2026, 09:24 (Frank's answer 12), nowhere else.
+			"on the staging shop since 5 December 2026",
+			"Nothing is on any other shop.",
 		):
 			self.assertIn(said, readme)
 
