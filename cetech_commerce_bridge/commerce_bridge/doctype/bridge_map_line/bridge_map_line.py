@@ -125,16 +125,24 @@ def settle_sending(store, category):
 	holder = next((line for line in lines if line.shop_key == number), None)
 	others = [line for line in lines if line is not holder]
 	label = _category_name(category)
+	largest = bool(holder) and _the_largest_of_its_name(holder, others)
 	for line in lines:
 		if line is holder:
-			note = _sent_here(label, line, others) if others else None
+			note = _sent_here(label, line, others, largest) if others else None
 		elif holder:
-			note = _sent_elsewhere(label, line, holder)
+			note = _sent_elsewhere(label, line, holder, largest)
 		elif number:
 			note = _(
 				"Products in PIM category {0} are sent to store category {1}, not to this one. To send "
 				"them here instead, press Send products here."
 			).format(label, number)
+		elif taken := _kept_for_another(store, category, line.shop_key):
+			# Send products here would be refused on this line: say why, and what to do instead.
+			note = _(
+				"No store category is kept for PIM category {0} yet, so its products cannot be sent to "
+				"the store. This store category's number, {1}, is kept for PIM category {2}: map "
+				"another store category to {0}."
+			).format(label, line.shop_key, _category_name(taken))
 		else:
 			note = _(
 				"No store category is kept for PIM category {0} yet, so its products cannot be sent to "
@@ -190,7 +198,18 @@ def send_products_here(line):
 	)
 
 
-def _sent_here(label, line, others):
+def _the_largest_of_its_name(holder, others):
+	"""Whether the store category products go to has more products than every other of its name.
+
+	Not so when the rule's move to a larger one was refused (as when the server's list of waiting
+	work is full, and Frappe refuses the removal of the kept number): then it was the first mapped.
+	"""
+	name = _same_name(holder.shop_name)
+	same = [other for other in others if _same_name(other.shop_name) == name]
+	return bool(same) and all(cint(holder.product_count) > cint(other.product_count) for other in same)
+
+
+def _sent_here(label, line, others, largest):
 	listed = "; ".join(
 		_("store category {0} ({1}, {2})").format(
 			other.shop_key, escape_html(other.shop_name), _products(other.product_count)
@@ -199,7 +218,7 @@ def _sent_here(label, line, others):
 	)
 	if line.sending_chosen_by:
 		why = _("{0} chose this one.").format(escape_html(get_fullname(line.sending_chosen_by)))
-	elif any(_same_name(other.shop_name) == _same_name(line.shop_name) for other in others):
+	elif largest:
 		why = _("Of the store's categories of this name, this one has the most products.")
 	else:
 		why = _("It was the first mapped to it.")
@@ -209,14 +228,18 @@ def _sent_here(label, line, others):
 	).format(label, why, listed)
 
 
-def _sent_elsewhere(label, line, holder):
+def _sent_elsewhere(label, line, holder, largest):
 	there = _("store category {0} ({1}, {2})").format(
 		holder.shop_key, escape_html(holder.shop_name), _products(holder.product_count)
 	)
 	if holder.sending_chosen_by:
 		why = _("{0} chose that one.").format(escape_html(get_fullname(holder.sending_chosen_by)))
-	elif _same_name(holder.shop_name) == _same_name(line.shop_name):
+	elif largest and _same_name(holder.shop_name) == _same_name(line.shop_name):
 		why = _("Of the store's categories of this name, that one has the most products.")
+	elif largest:
+		why = _("Of the store's categories named {0}, that one has the most products.").format(
+			escape_html(holder.shop_name)
+		)
 	else:
 		why = _("That one was the first mapped to it.")
 	return _(
@@ -348,6 +371,12 @@ class BridgeMapLine(Document):
 		if before and before.pim_category and before.pim_category != self.pim_category:
 			# The store categories still mapped to the PIM category it left say afresh where theirs go.
 			settle_sending(self.external_instance, before.pim_category)
+		# What was just written went to the database only; the saved form is drawn from this
+		# document, so it carries the new values too, and shows them without a reload (review of
+		# 0.13.3, finding 3: the line products now go to still read unticked, with the button).
+		now = frappe.db.get_value(LINE, self.name, SENDING_FIELDS, as_dict=True) or {}
+		for field in SENDING_FIELDS:
+			self.set(field, now.get(field))
 
 	def on_trash(self):
 		frappe.throw(

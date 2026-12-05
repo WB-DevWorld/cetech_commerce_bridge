@@ -239,17 +239,36 @@ class TestTakingIn(TakeInCase):
 			"1 product removed, with its items; 2 ERPNext Items the PIM had made removed.",
 		)
 
-	def test_an_undo_stopped_by_an_error_without_words_says_so_plainly(self):
-		# As Take in as imported's undo (laptop, 5 Dec 2026): not "in use or approved ()".
+	def test_an_undo_stopped_by_a_refusal_without_words_is_logged_and_says_when(self):
+		# As Take in as imported's undo (review of 0.13.3): not "in use or approved ()", not "just now".
+		from cetech_commerce_bridge.woocommerce import take_in
+
 		self.bits_product()
 		batch = take_in_as_new([f"{self.store}-2"])
 		model = self.value(2, "matched_record")
-		with patch.object(frappe, "delete_doc", side_effect=frappe.PermissionError):
+		with (
+			patch.object(take_in, "jobs_queue_full", return_value=False),
+			patch.object(
+				frappe, "log_error", return_value=frappe._dict(creation="2026-12-05 11:30:00")
+			) as log,
+			patch.object(frappe, "delete_doc", side_effect=frappe.PermissionError),
+		):
 			with self.assertRaises(frappe.ValidationError) as caught:
 				undo_batch(batch)
-		self.assertIn("could not be undone just now, and nothing was removed", str(caught.exception))
+		self.assertIn("The undo of this batch was refused, and nothing was removed.", str(caught.exception))
+		self.assertEqual(log.call_args.kwargs["reference_name"], batch)
 		self.assertTrue(frappe.db.exists(MODEL, model))
 		self.assertEqual(frappe.db.get_value(BATCH, batch, "status"), "Done")
+		# The server's list of waiting work full: try again, nothing logged.
+		with (
+			patch.object(take_in, "jobs_queue_full", return_value=True),
+			patch.object(frappe, "log_error") as log,
+			patch.object(frappe, "delete_doc", side_effect=frappe.PermissionError),
+		):
+			with self.assertRaises(frappe.ValidationError) as caught:
+				undo_batch(batch)
+		self.assertIn("could not be undone just now", str(caught.exception))
+		self.assertFalse(log.called)
 
 	def test_undo_keeps_an_item_with_a_price_and_says_why(self):
 		# Deleting the Item would have had ERPNext drop its price without a word.
@@ -375,6 +394,29 @@ class TestTakingIn(TakeInCase):
 		):
 			with self.assertRaises(CannotTakeIn, msg=written):
 				read_value(dimensions[code], written)
+		# On an attribute that lists no units, a plural is a count, not a unit, and is still
+		# refused; where the attribute lists the unit, it is read (review of 0.13.3, finding 6).
+		for name in ("Box", "Pair", "Set"):
+			ensure_uom(name)
+		for code, units in (("pack", ()), ("packed", ("Box", "Pair", "Set"))):
+			attribute = make_attribute(
+				f"takein_{code}",
+				code.title(),
+				group.name,
+				"Measurement",
+				allowed_units=[{"uom": unit} for unit in units],
+			)
+			dimensions[code] = frappe._dict(
+				attribute=attribute.name, attribute_name=code.title(), data_type="Measurement"
+			)
+		for written in ("4 Boxes", "2 Pairs", "5 Sets", "2600 Watts"):
+			with self.assertRaises(CannotTakeIn, msg=written):
+				read_value(dimensions["pack"], written)
+		self.assertEqual(read_value(dimensions["pack"], "4 Box"), {"value": 4, "uom": "Box"})
+		for written, value, unit in (("4 Boxes", 4, "Box"), ("2 Pairs", 2, "Pair"), ("5 Sets", 5, "Set")):
+			self.assertEqual(
+				read_value(dimensions["packed"], written), {"value": value, "uom": unit}, written
+			)
 
 	def test_an_editor_may_not_take_in(self):
 		self.bits_product()

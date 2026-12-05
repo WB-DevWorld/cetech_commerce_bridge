@@ -187,7 +187,13 @@ class TestCategoryNumbers(IntakeCase):
 		self.assertEqual((self.number_of(one), self.number_of(two)), ("44", None))
 		self.assertEqual(frappe.db.get_value(LINE, line.name, "pim_category"), two)
 		self.assertEqual(frappe.db.get_value(LINE, line.name, "sent_here"), 0)
-		self.assertIn("No store category is kept for PIM category Two", self.sending(line.name).sending_note)
+		# Send products here would be refused on this line, so the note does not send them to it.
+		self.assertEqual(
+			self.sending(line.name).sending_note,
+			"No store category is kept for PIM category Two yet, so its products cannot be sent to the "
+			"store. This store category's number, 44, is kept for PIM category One: map another store "
+			"category to Two.",
+		)
 
 	def sending(self, name):
 		return frappe.db.get_value(
@@ -220,9 +226,15 @@ class TestCategoryNumbers(IntakeCase):
 		self.map_to(small, category)
 		self.assertEqual(self.number_of(category), "552")
 		self.assertEqual(self.sending(small.name).sent_here, 1)
+		# The saved document is what the form shows next (review of 0.13.3, finding 3).
+		self.assertEqual(small.sent_here, 1)
 		self.map_to(large, category)
 		self.assertEqual(self.number_of(category), "715")
 		kept, other = self.sending(large.name), self.sending(small.name)
+		self.assertEqual(
+			(large.sent_here, large.sending_note, large.sending_chosen_by),
+			(1, kept.sending_note, None),
+		)
 		self.assertEqual((kept.sent_here, other.sent_here), (1, 0))
 		# Said on both, never chosen silently: the other is listed for a person to choose.
 		self.assertEqual(
@@ -236,6 +248,38 @@ class TestCategoryNumbers(IntakeCase):
 		self.assertEqual(
 			frappe.get_all(LINE, filters={"pim_category": category, "sent_here": 0}, pluck="name"),
 			[small.name],
+		)
+
+	def test_when_the_move_to_the_larger_is_refused_no_note_says_the_smaller_has_the_most(self):
+		# As when the server's list of waiting work is full: Frappe refuses the removal of the kept
+		# number, and the smaller store category stays kept. Its notes say why truly.
+		from unittest.mock import patch
+
+		category, small, large = self.two_of_a_name()
+		self.map_to(small, category)
+		with patch.object(frappe, "delete_doc", side_effect=frappe.QueueOverloaded):
+			self.map_to(large, category)
+		self.assertEqual(self.number_of(category), "552")
+		self.assertEqual((small.sent_here, large.sent_here), (1, 0))
+		self.assertIn("It was the first mapped to it.", self.sending(small.name).sending_note)
+		self.assertIn("That one was the first mapped to it.", large.sending_note)
+		self.assertNotIn("most products", self.sending(small.name).sending_note + large.sending_note)
+
+	def test_a_store_category_of_another_name_is_told_why_the_larger_gets_the_products(self):
+		self.shop(
+			product(1, "1", categories=[{"id": 552, "name": "Building Materials"}]),
+			*(product(n, str(n), categories=[{"id": 715, "name": "Building Materials"}]) for n in (2, 3, 4)),
+			product(5, "5", categories=[{"id": 990, "name": "Construction"}]),
+		)
+		build_map(self.store)
+		category = make_category("intake_building_cat", "Building Materials").name
+		for number in (552, 990, 715):
+			self.map_to(frappe.get_doc(LINE, f"{self.store}-c-{number}"), category)
+		self.assertEqual(self.number_of(category), "715")
+		self.assertIn(
+			"are sent to store category 715 (Building Materials, 3 products), not to this one. Of the "
+			"store's categories named Building Materials, that one has the most products.",
+			self.sending(f"{self.store}-c-990").sending_note,
 		)
 
 	def test_the_one_with_most_products_mapped_first_stays(self):
@@ -258,9 +302,19 @@ class TestCategoryNumbers(IntakeCase):
 		chosen = self.sending(small.name)
 		self.assertEqual((chosen.sent_here, chosen.sending_chosen_by), (1, "Administrator"))
 		self.assertIn("chose that one", self.sending(large.name).sending_note)
-		# Saving the larger one again does not take the person's choice back.
+		# Neither the rule nor the upgrade takes the person's choice back (review of 0.13.3,
+		# finding 2): saving the larger one again, saving the chosen one, the upgrade's patch.
+		from cetech_commerce_bridge.patches.v0_13 import category_sending_settled
+
 		self.map_to(large, category)
 		self.assertEqual(self.number_of(category), "552")
+		self.assertEqual((large.sent_here, large.sending_chosen_by), (0, None))
+		self.map_to(small, category)
+		self.assertEqual((small.sent_here, small.sending_chosen_by), (1, "Administrator"))
+		category_sending_settled.execute()
+		self.assertEqual(self.number_of(category), "552")
+		self.assertEqual(self.sending(small.name), chosen)
+		self.assertIn("chose that one", self.sending(large.name).sending_note)
 		# The sending fields are the store app's: a hand-made change to them is not kept.
 		large.reload()
 		large.sent_here = 1
@@ -300,6 +354,12 @@ class TestCategoryNumbers(IntakeCase):
 		self.assertEqual(self.number_of(category), "715")
 		self.assertEqual((self.sending(large.name).sent_here, self.sending(small.name).sent_here), (1, 0))
 		self.assertIn("Send products here", self.sending(small.name).sending_note)
+		# Run a second time, it changes nothing (review of 0.13.3, finding 8).
+		from cetech_commerce_bridge.tests.test_patches_v0_13 import what_the_patches_touch
+
+		once = what_the_patches_touch()
+		category_sending_settled.execute()
+		self.assertEqual(what_the_patches_touch(), once)
 
 
 class TestSuggestions(IntakeCase):

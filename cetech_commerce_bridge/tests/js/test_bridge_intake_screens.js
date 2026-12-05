@@ -106,3 +106,55 @@ test("a store category whose PIM category's products go elsewhere may be chosen 
 	assert.deepEqual(list.get_indicator({ ...mapped, pim_family: null, sent_here: 0 }).slice(0, 2), ["Mapped, No Family", "orange"]);
 	delete global.__;
 });
+
+test("after Send products here the line is read again, and the line products are sent to offers no button", () => {
+	// Review of 0.13.3, finding 3: the saved line is drawn from what the server sends back.
+	const saved = global.frappe;
+	const calls = [];
+	const buttons = {};
+	const intros = [];
+	global.frappe = {
+		...saved,
+		session: { user: "manager@example.com" },
+		user: { has_role: (role) => role === "PIM Manager" },
+		confirm: (_question, yes) => yes(),
+		call: (options) => {
+			calls.push(options.method);
+			options.callback({ message: "sent" });
+		},
+		show_alert: () => {},
+		set_route: () => {},
+	};
+	const form = (doc) => ({
+		doc,
+		is_new: () => false,
+		is_dirty: () => false,
+		set_intro: (text) => intros.push(text),
+		add_custom_button: (label, action) => {
+			buttons[label] = action;
+		},
+		reload_doc: () => calls.push("reload"),
+	});
+	const mapped = {
+		name: "store-c-552",
+		kind: "Category",
+		state: "Mapped",
+		pim_family: "f",
+		pim_category: "building_materials",
+	};
+	try {
+		mapLine.mount(form({ ...mapped, sent_here: 0, sending_note: "Products are sent to 715, not to this one." }));
+		assert.deepEqual(intros, ["Products are sent to 715, not to this one."]);
+		buttons["Send products here"]();
+		assert.deepEqual(calls, [mapLine.SEND_HERE, "reload"]);
+		for (const label of Object.keys(buttons)) {
+			delete buttons[label];
+		}
+		intros.length = 0;
+		mapLine.mount(form({ ...mapped, sent_here: 1, sending_note: "Products are sent to this store category." }));
+		assert.deepEqual(Object.keys(buttons), ["Products held back for this line"]);
+		assert.deepEqual(intros, []);
+	} finally {
+		global.frappe = saved;
+	}
+});

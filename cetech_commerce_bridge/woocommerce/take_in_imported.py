@@ -77,9 +77,9 @@ from cetech_commerce_bridge.woocommerce.intake import (
 from cetech_commerce_bridge.woocommerce.take_in import (
 	CannotTakeIn,
 	_shop_value,
-	not_undone_just_now,
 	pim_makes_items,
 	read_value,
+	why_undo_refused,
 )
 
 RUN = "Bridge Take-In Run"
@@ -560,14 +560,28 @@ def status_in_words(status):
 		"future": _("Scheduled"),
 		"trash": _("In the bin"),
 	}
-	return words.get(status) or status or _("no status")
+	return words.get(status) or status or _("No status")
 
 
 def not_published_reason(status):
 	"""Why a product the shop has not published was not taken in, and what to do."""
-	return _(
-		"At the store this product is marked {0}, not published, so it was not taken in: Take in as imported takes in only products the shop has published. If it is to be sold, whoever looks after the shop publishes it there; once the store's products have been brought in again (Bring in products, on the Store Connection), the next run takes it in. If it is not to be sold, nothing needs doing."
-	).format(status_in_words(status))
+	if status:
+		why = _(
+			"At the store this product is marked {0}, not published, so it was not taken in: Take in as imported takes in only products the shop has published."
+		).format(status_in_words(status))
+	else:
+		# Not "marked no status" (review of 0.13.3, finding 9).
+		why = _(
+			"At the store this product has no status, so it was not taken in: Take in as imported takes in only products the shop has published."
+		)
+	return " ".join(
+		(
+			why,
+			_(
+				"If it is to be sold, whoever looks after the shop publishes it there; once the store's products have been brought in again (Bring in products, on the Store Connection), the next run takes it in. If it is not to be sold, nothing needs doing."
+			),
+		)
+	)
 
 
 def possibly_in_pim(row):
@@ -815,7 +829,9 @@ def cut_at_a_word(text, length):
 	text = (text or "").strip()
 	if len(text) <= length:
 		return text
-	cut = text[: length + 1].rsplit(" ", 1)[0].rstrip(" ,;:-")
+	head = text[: length + 1]
+	# No space to cut at: the first `length` letters (review of 0.13.3: it gave one letter more).
+	cut = head.rsplit(" ", 1)[0].rstrip(" ,;:-") if " " in head else ""
 	return cut if len(cut) >= length // 2 else text[:length].strip()
 
 
@@ -1200,7 +1216,10 @@ def web_path(written):
 		return "", False
 	if len(slug) <= NAME_LENGTH:
 		return slug, False
-	return slug[: NAME_LENGTH + 1].rsplit("-", 1)[0].strip("-"), True
+	# Cut at a hyphen, as a name is cut at a space; with none in the first half, at the limit.
+	head = slug[: NAME_LENGTH + 1]
+	cut = head.rsplit("-", 1)[0].strip("-") if "-" in head else ""
+	return (cut if len(cut) >= NAME_LENGTH // 2 else slug[:NAME_LENGTH].strip("-")), True
 
 
 def cut_web_path_reason(slug):
@@ -2247,9 +2266,10 @@ def undo_imported_batch(batch):
 		match_variations_again([item.store_product for item in doc.items])
 	except (frappe.LinkExistsError, frappe.ValidationError, frappe.PermissionError) as exc:
 		frappe.db.rollback(save_point="bridge_undo_imported")
+		refused = why_undo_refused(exc, batch)
+		if refused:
+			frappe.throw(refused, frappe.ValidationError)
 		why = frappe.utils.escape_html(_plain(exc))[:300]
-		if not why.strip():
-			frappe.throw(not_undone_just_now(), frappe.ValidationError)
 		frappe.throw(
 			_(
 				"This batch cannot be undone: something it made is now in use ({0}). Nothing was removed."

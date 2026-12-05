@@ -29,6 +29,10 @@ def execute():
 		(CODED,),
 		as_dict=True,
 	)
+	# Each store record read is kept until the patch ends, a line's and its main product's. On
+	# the staging shop's copy that was 1,962 lines, within the laptop's migrate of 1 min 33 s;
+	# the live site holds no holding list today, so there it reads nothing (review of 0.13.3,
+	# finding 7: left so).
 	records = {}
 
 	def record_of(name):

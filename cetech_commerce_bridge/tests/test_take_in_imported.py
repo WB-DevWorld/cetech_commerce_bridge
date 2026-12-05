@@ -414,7 +414,10 @@ class TestTakingInAsImported(ImportedCase):
 
 	def test_a_name_longer_than_the_pim_takes_is_cut_between_two_words_and_listed(self):
 		long_name = "Coach Screw Hex Lag Screw " + " ".join(["Heavy-Duty Corrosion-Resistant Steel"] * 5)
-		self.run_with(StandInStore([self.rake(34, name=long_name)]))
+		# No space in its first 141 letters (review of 0.13.3: it came out one letter too long, and
+		# the PIM refused it).
+		part_number = "HSS-" + "0123456789" * 15
+		self.run_with(StandInStore([self.rake(34, name=long_name), self.rake(35, name=part_number)]))
 		self.map_garden()
 		self.take_in()
 		name = frappe.db.get_value(MODEL, self.model_of(34), "product_name")
@@ -422,6 +425,22 @@ class TestTakingInAsImported(ImportedCase):
 		self.assertTrue(long_name.startswith(name + " "), name)
 		kept = self.exceptions(34, what_kind="Text Kept as Written")
 		self.assertEqual([e.written_at_store for e in kept], [long_name])
+		self.assertEqual(frappe.db.get_value(MODEL, self.model_of(35), "product_name"), part_number[:140])
+		self.assertFalse(self.exceptions(35, what_kind="Could Not Be Taken In"))
+
+	def test_a_name_or_web_path_is_cut_to_the_limit_at_most(self):
+		cut, web_path = take_in_imported.cut_at_a_word, take_in_imported.web_path
+		for length in (140, 141, 142, 200):
+			no_space = "x" * length
+			self.assertEqual(cut(no_space, 140), no_space[:140], length)
+			self.assertEqual(web_path(no_space), (no_space[:140], length > 140), length)
+		self.assertEqual(cut("x" * 150 + " tail", 140), "x" * 140)
+		self.assertEqual(cut("x" * 139 + " tail", 140), "x" * 139)
+		# The space just after the limit: all 140 letters before it.
+		self.assertEqual(cut("x" * 140 + " tail", 140), "x" * 140)
+		# A second product of the same name: its store number fits too.
+		self.assertEqual(len(cut("x" * 200, 140 - len(" (33)")) + " (33)"), 140)
+		self.assertEqual(web_path("ab-" + "x" * 150), ("ab-" + "x" * 137, True))
 
 	def test_html_codes_and_wordpress_block_markers_are_left_out(self):
 		# As the staging shop hands them out (5 Dec 2026).
@@ -451,6 +470,9 @@ class TestTakingInAsImported(ImportedCase):
 			),
 			categories=[{"id": 40, "name": "Garden &amp; Outdoor"}],
 		)
+		# The take-in writes a product's text in the PIM's main language. setUp saves the PIM's
+		# settings, which the PIM refuses without one, so the text is there to be checked.
+		self.assertTrue(frappe.db.get_single_value("PIM Settings", "primary_locale"))
 		self.run_with(StandInStore([bearing]))
 		self.map_garden()
 		self.take_in()
@@ -465,24 +487,25 @@ class TestTakingInAsImported(ImportedCase):
 			["title", "short_description", "long_description"],
 			as_dict=True,
 		)
-		if text:
-			self.assertEqual(text.title, whole)
-			self.assertEqual(text.short_description, "Red & Black, it\u2019s 5M long")
-			self.assertNotIn("wp:", text.long_description)
-			self.assertNotIn("<!--", text.long_description)
-			self.assertNotIn("<p></p>", text.long_description.replace(" ", ""))
-			for kept in (
-				"Durable and Reliable</h2>",
-				"<p>Steel balls, double shielded.</p>",
-				"<li>Quiet</li>",
-				"<li>Shielded</li>",
-				"<li>Sealed</li>",
-			):
-				self.assertIn(kept, text.long_description)
-		if frappe.db.table_exists(EVIDENCE):
-			evidence = frappe.db.get_value(EVIDENCE, {"product_model": model}, "text") or ""
-			self.assertIn("Red & Black, it\u2019s 5M long", evidence)
-			self.assertNotIn("&amp;", evidence)
+		self.assertTrue(text, "the take-in wrote no text in the main language")
+		self.assertEqual(text.title, whole)
+		self.assertEqual(text.short_description, "Red & Black, it\u2019s 5M long")
+		self.assertNotIn("wp:", text.long_description)
+		self.assertNotIn("<!--", text.long_description)
+		self.assertNotIn("<p></p>", text.long_description.replace(" ", ""))
+		for kept in (
+			"Durable and Reliable</h2>",
+			"<p>Steel balls, double shielded.</p>",
+			"<li>Quiet</li>",
+			"<li>Shielded</li>",
+			"<li>Sealed</li>",
+		):
+			self.assertIn(kept, text.long_description)
+		if not frappe.db.table_exists(EVIDENCE):
+			self.skipTest("this cetech_pim keeps no evidence for write-ups: the evidence was not checked")
+		evidence = frappe.db.get_value(EVIDENCE, {"product_model": model}, "text") or ""
+		self.assertIn("Red & Black, it\u2019s 5M long", evidence)
+		self.assertNotIn("&amp;", evidence)
 
 	def test_block_markers_go_with_the_half_paragraph_round_them(self):
 		# Seen on the laptop, 5 Dec 2026: the PIM kept that half as an empty paragraph at the top
@@ -551,6 +574,15 @@ class TestTakingInAsImported(ImportedCase):
 		reason = self.exceptions(42)[0].reason
 		self.assertIn("At the store this product is marked Pending review, not published", reason)
 		self.assertIn("Bring in products", reason)
+		# A product with no status is not "marked no status" (review of 0.13.3, finding 9).
+		self.assertEqual(take_in_imported.status_in_words(None), "No status")
+		self.assertEqual(take_in_imported.status_in_words("trash"), "In the bin")
+		none = take_in_imported.not_published_reason(None)
+		self.assertTrue(
+			none.startswith("At the store this product has no status, so it was not taken in: "), none
+		)
+		self.assertNotIn("marked", none)
+		self.assertEqual(none.split(": ", 1)[1], reason.split(": ", 1)[1])
 		# Nothing of them was read from the store.
 		self.assertEqual(self.pictures.asked, ["https://shop.example.com/rake-41.png"])
 
@@ -994,6 +1026,11 @@ class TestUndoingABatch(ImportedCase):
 		page = frappe.get_doc(RUN, again.name)
 		page.run_method("onload")
 		self.assertEqual(page.get_onload().undone, {"batches": 0, "products": 0})
+		# Taken in again, they are in the PIM: the first run's page no longer counts them as out
+		# of it (review of 0.13.3, finding 5).
+		page = frappe.get_doc(RUN, run.name)
+		page.run_method("onload")
+		self.assertEqual(page.get_onload().undone, {"batches": 1, "products": 0})
 
 	def test_undo_gives_the_variations_back_the_match_they_had_before(self):
 		# After an undo the rehearsal of 5 Dec 2026 read every variation as "Not Matched Yet".
@@ -1060,6 +1097,12 @@ class TestUndoingABatch(ImportedCase):
 		)
 		variations_matched_after_undo.execute()
 		self.assertEqual(variations(), before)
+		# Run a second time, it changes nothing (review of 0.13.3, finding 8).
+		from cetech_commerce_bridge.tests.test_patches_v0_13 import what_the_patches_touch
+
+		once = what_the_patches_touch()
+		variations_matched_after_undo.execute()
+		self.assertEqual(what_the_patches_touch(), once)
 
 	def test_the_undo_button_starts_the_undo_in_the_background(self):
 		self.run_with(StandInStore([self.rake(1)]))
@@ -1131,18 +1174,56 @@ class TestUndoChecksFirst(ImportedCase):
 		self.assertEqual(frappe.db.get_value(BATCH, batch, "status"), "Done")
 		return str(caught.exception)
 
-	def test_an_undo_stopped_by_an_error_without_words_says_so_plainly(self):
-		# Seen on the laptop, 5 Dec 2026: with the server's list of waiting background work full,
-		# Frappe's own check stopped a step without a word, and the undo said "in use ()".
+	def test_an_undo_stopped_by_a_refusal_without_words_is_logged_and_says_when(self):
+		# Review of 0.13.3: a bare permission refusal is not "just now"; it goes to the Error Log,
+		# named after the batch, and the person is given its time for the System Manager.
+		from cetech_commerce_bridge.woocommerce import take_in
+
 		batch = self.taken_in(1)
 		model = self.model_of(1)
-		with patch.object(frappe, "delete_doc", side_effect=frappe.PermissionError):
+		logged = frappe._dict(creation="2026-12-05 11:30:00")
+		with (
+			patch.object(take_in, "jobs_queue_full", return_value=False),
+			patch.object(frappe, "log_error", return_value=logged) as log_error,
+			patch.object(frappe, "delete_doc", side_effect=frappe.PermissionError),
+		):
 			with self.assertRaises(frappe.ValidationError) as caught:
 				undo_imported_batch(batch)
 		message = str(caught.exception)
-		self.assertIn("could not be undone just now, and nothing was removed", message)
-		self.assertIn("tell the System Manager", message)
+		self.assertIn("The undo of this batch was refused, and nothing was removed.", message)
+		self.assertIn(frappe.utils.format_datetime("2026-12-05 11:30:00"), message)
+		self.assertIn("the Error Log says why", message)
+		self.assertNotIn("just now", message)
 		self.assertNotIn("()", message)
+		self.assertEqual(log_error.call_count, 1)
+		self.assertEqual(log_error.call_args.kwargs["reference_name"], batch)
+		self.assertIn(batch, log_error.call_args.kwargs["title"])
+		self.assertTrue(frappe.db.exists(MODEL, model))
+		self.assertEqual(frappe.db.get_value(BATCH, batch, "status"), "Done")
+
+	def test_an_undo_stopped_because_the_servers_waiting_work_is_full_says_try_again(self):
+		# Seen on the laptop, 5 Dec 2026: Frappe 16 refuses a removal's clean-up job when its list
+		# of waiting work is full. A System Manager gets QueueOverloaded; anyone else a bare refusal
+		# from Frappe's own check of the queue. Neither is logged: it passes.
+		from cetech_commerce_bridge.woocommerce import take_in
+
+		batch = self.taken_in(1)
+		model = self.model_of(1)
+		full = frappe.QueueOverloaded("Too many queued background jobs (650). Please retry after some time.")
+		for refusal, queue_full in ((full, False), (frappe.PermissionError, True)):
+			with (
+				patch.object(take_in, "jobs_queue_full", return_value=queue_full),
+				patch.object(frappe, "log_error") as log_error,
+				patch.object(frappe, "delete_doc", side_effect=refusal),
+			):
+				with self.assertRaises(frappe.ValidationError) as caught:
+					undo_imported_batch(batch)
+			message = str(caught.exception)
+			self.assertIn("could not be undone just now, and nothing was removed", message)
+			self.assertIn("the server has too much work waiting", message)
+			self.assertIn("Try again in a few minutes", message)
+			self.assertNotIn("in use", message)
+			self.assertFalse(log_error.called)
 		self.assertTrue(frappe.db.exists(MODEL, model))
 		self.assertEqual(frappe.db.get_value(BATCH, batch, "status"), "Done")
 
