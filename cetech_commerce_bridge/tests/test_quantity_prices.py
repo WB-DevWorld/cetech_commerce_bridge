@@ -142,37 +142,65 @@ class QuantityCase(orders_base.OrdersCase):
 		size = make_attribute("qty_size", "Size", group.name, "Text")
 		self.family = make_family("qty_tools", "Quantity Tools", [{"attribute": size.name}]).name
 
-	def product(self, code, categories=(), price="10.00"):
+	def product(
+		self, code, categories=(), price="10.00", number=None, erp_price=10, meta=(), brought_in=True
+	):
+		"""A matched product with its Item, as the PIM keeps it, and the store's own record of it in
+		the holding list (unless not `brought_in`), with `meta` among its fields. `erp_price` is the
+		item's price in the store's price list (none when None)."""
 		self.number += 1
+		number = number or self.number
 		model = make_model(
 			f"qty_{code.replace('-', '_')}", f"Quantity {code}", self.family, no_manufacturer_model=1
 		).name
 		item = make_item(code.upper(), item_name=code).name
 		make_sku(model, item)
-		make_mapping(self.store, MODEL, model, str(self.number), entity_type="product")
-		doc = frappe.get_doc(
-			{
-				"doctype": "Bridge Store Product",
-				"title": code,
-				"external_instance": self.store,
-				"store_id": str(self.number),
-				"kind": "Simple",
-				"match_status": "Matched",
-				"regular_price": price,
-				"store_record": json.dumps(
-					{"id": self.number, "type": "simple", "categories": [{"id": c} for c in categories]}
-				),
+		make_mapping(self.store, MODEL, model, str(number), entity_type="product")
+		if brought_in:
+			record = {
+				"id": number,
+				"type": "simple",
+				"categories": [{"id": c} for c in categories],
+				"meta_data": list(meta),
 			}
-		)
-		doc.flags.from_import = True
-		doc.insert(ignore_permissions=True)
-		frappe.get_doc(
-			{"doctype": "Item Price", "item_code": item, "price_list": erp.PRICE_LIST, "price_list_rate": 10}
-		).insert(ignore_permissions=True)
+			doc = frappe.get_doc(
+				{
+					"doctype": "Bridge Store Product",
+					"title": code,
+					"external_instance": self.store,
+					"store_id": str(number),
+					"kind": "Simple",
+					"match_status": "Matched",
+					"regular_price": price,
+					"store_record": json.dumps(record),
+				}
+			)
+			doc.flags.from_import = True
+			doc.insert(ignore_permissions=True)
+		if erp_price is not None:
+			frappe.get_doc(
+				{
+					"doctype": "Item Price",
+					"item_code": item,
+					"price_list": erp.PRICE_LIST,
+					"price_list_rate": erp_price,
+				}
+			).insert(ignore_permissions=True)
 		return item
 
-	def lines(self, rules, enabled=True):
-		frappe.db.set_value(CONNECTION, self.connection, "store_price_list", erp.PRICE_LIST)
+	def lines(self, rules, enabled=True, currency=None):
+		"""WoodMart's lines for the stand-in's rules. The store's prices are in the tests' company's
+		currency, as a connection test leaves it known, unless `currency` says otherwise ("": not known)."""
+		currency = erp.currency() if currency is None else currency
+		frappe.db.set_value(
+			CONNECTION,
+			self.connection,
+			{
+				"store_price_list": erp.PRICE_LIST,
+				"store_main_currency": currency or None,
+				"store_currency": currency or None,
+			},
+		)
 		return quantity_lines(self.store, client=Helper(rules, enabled))
 
 
@@ -304,7 +332,8 @@ class TestComparingWithERPNext(QuantityCase):
 		lines, _note = self.lines([five_to_nine])
 		line = next(line for line in lines if line.get("erpnext_item") == item)
 		self.assertEqual((line["from_quantity"], line["to_quantity"]), (5, 9))
-		self.assertEqual(line["store_value"], "2.00 off from 5 to 9")
+		# In the store's currency, and taken off the price of one (the WoodMart reading of 5 Dec 2026).
+		self.assertEqual(line["store_value"], f"2.00 {erp.currency()} off each from 5 to 9")
 		lines, _note = self.lines([FOR_ALL])
 		line = next(line for line in lines if line.get("erpnext_item") == item)
 		self.assertEqual((line["from_quantity"], line["to_quantity"]), (10, 0))

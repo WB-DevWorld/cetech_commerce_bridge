@@ -81,6 +81,14 @@ RULES = [
 		{"type": "product_attr_term", "query": "88"},
 		priority="1",
 	),
+	# For store product 7009, which the PIM does not know: a rule on no product's line.
+	rule(
+		9005,
+		"Hammer three or more",
+		"publish",
+		[tier(3, "", "amount", "2")],
+		{"type": "product", "query": "7009"},
+	),
 ]
 
 

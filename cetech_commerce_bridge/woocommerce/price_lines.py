@@ -24,6 +24,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, getdate, now_datetime, nowdate
 
+from cetech_commerce_bridge.markets import store_values
 from cetech_commerce_bridge.sending import MANAGER_ROLES
 from cetech_commerce_bridge.woocommerce.client import CONNECTION
 
@@ -60,12 +61,19 @@ def read_price_rules(store):
 	found, note = b2bking.rule_lines(store)
 	lines += found
 	notes.append(note)
-	found, note = b2bking.holding_list_lines(store)
+	# WoodMart is worked out first, and listed last as before. B2BKing's tiered prices for everyone
+	# and WoodMart's rules are both set beside ERPNext's Pricing Rules for everyone on the item, and
+	# each such Pricing Rule is listed once (the WoodMart reading of 5 Dec 2026, F2: one Pricing Rule
+	# both "Agrees" and "the store has none"): one that B2BKing's tier starts beside is judged there,
+	# and WoodMart's line leaves it out; every other one is on WoodMart's line, and B2BKing's tiers
+	# leave it out. Both judge it when both have a quantity price starting at its quantity.
+	on_woodmart = set()
+	woodmart_found, woodmart_note = woodmart.quantity_lines(store, shown=on_woodmart)
+	found, note = b2bking.holding_list_lines(store, judged_elsewhere=on_woodmart)
 	lines += found
 	notes.append(note)
-	found, note = woodmart.quantity_lines(store)
-	lines += found
-	notes.append(note)
+	lines += woodmart_found
+	notes.append(woodmart_note)
 	counts = replace_lines(store, lines)
 	text = " ".join(part for part in notes if part)
 	frappe.db.set_value(
@@ -120,7 +128,8 @@ def erpnext_tiers(item, customer_group=None, price_list=None):
 	From selling Pricing Rules on the item itself (Apply On: Item Code), giving a price or a discount
 	(not free items), with a From Quantity (Min Qty) above 1 or an Up to Quantity (Max Qty). A rule
 	for a price list other than the store's is left out; so is one for a customer, a territory, or
-	another group. Each as {from, to, kind, value, rule}, in the item's own unit, lowest first.
+	another group. Each as {from, to, kind, value, rule, rule_title, currency}, in the item's own unit,
+	lowest first. The currency is the Pricing Rule's own: ERPNext gives its price or amount in it.
 	"""
 	today = getdate(nowdate())
 	values = {"item": item, "today": today, "group": customer_group or "", "price_list": price_list or ""}
@@ -131,7 +140,7 @@ def erpnext_tiers(item, customer_group=None, price_list=None):
 	)
 	rows = frappe.db.sql(
 		f"""select rule.name, rule.title, rule.min_qty, rule.max_qty, rule.rate_or_discount, rule.rate,
-			rule.discount_percentage, rule.discount_amount
+			rule.discount_percentage, rule.discount_amount, rule.currency
 		from `tabPricing Rule` rule
 		join `tabPricing Rule Item Code` code on code.parent = rule.name and code.parenttype = 'Pricing Rule'
 		where code.item_code = %(item)s and rule.selling = 1 and rule.disable = 0
@@ -162,9 +171,29 @@ def erpnext_tiers(item, customer_group=None, price_list=None):
 				"value": flt(value),
 				"rule": row.name,
 				"rule_title": row.title,
+				"currency": row.currency,
 			}
 		)
 	return tiers
+
+
+def store_currency(store):
+	"""The currency the store's prices are in, or None when it is not known yet.
+
+	As B2BKing's group price lists are checked (`b2bking._check_group_price_list`): the market's
+	currency when the store has a market, else the store's main currency, else the one the last
+	connection test read.
+	"""
+	known = (
+		store_values(store, ("currency", "store_main_currency", "store_currency"), as_dict=True)
+		or frappe._dict()
+	)
+	return known.currency or known.store_main_currency or known.store_currency or None
+
+
+def set_beside(store_tiers, erp_tiers):
+	"""The ERPNext Pricing Rules that `compare_tiers` sets beside one of the store's tiers."""
+	return {twin["rule"] for tier, twin, _found in compare_tiers(store_tiers, erp_tiers) if tier and twin}
 
 
 def in_store_units(tiers, pack):
@@ -198,13 +227,19 @@ def price_after(base, kind, value):
 	return None
 
 
-def describe(kind, value):
+def describe(kind, value, currency=None, each=False):
+	"""A quantity price in words: "price 9.70", "3% off", "2.00 off".
+
+	With a currency, a price or an amount names it ("price 9.70 GHS", "2.00 USD off"); a percentage
+	has none. With `each`, an amount off says that it comes off the price of one ("2.00 off each").
+	"""
+	figure = f"{money(value)} {currency}" if currency else money(value)
 	if kind == PRICE:
-		return _("price {0}").format(money(value))
+		return _("price {0}").format(figure)
 	if kind == PERCENT_OFF:
 		return _("{0}% off").format(number(value))
 	if kind == AMOUNT_OFF:
-		return _("{0} off").format(money(value))
+		return _("{0} off each").format(figure) if each else _("{0} off").format(figure)
 	return str(value)
 
 

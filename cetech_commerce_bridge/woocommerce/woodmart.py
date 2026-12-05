@@ -27,6 +27,7 @@ from frappe.utils import cint, flt
 
 from cetech_commerce_bridge.markets import store_values
 from cetech_commerce_bridge.woocommerce import price_lines
+from cetech_commerce_bridge.woocommerce.b2bking import everyone_tiers
 from cetech_commerce_bridge.woocommerce.client import (
 	CONNECTION,
 	NoKey,
@@ -44,6 +45,7 @@ from cetech_commerce_bridge.woocommerce.price_lines import (
 	ONLY_AT_STORE,
 	ONLY_IN_ERPNEXT,
 	PERCENT_OFF,
+	PRICE,
 )
 from cetech_commerce_bridge.woocommerce.prices import store_price
 
@@ -77,8 +79,12 @@ def counting_words(counting):
 	return None
 
 
-def quantity_lines(store, client=None):
-	"""WoodMart's quantity discounts beside ERPNext's, for each product the store has. Reads only."""
+def quantity_lines(store, client=None, shown=None):
+	"""WoodMart's quantity discounts beside ERPNext's, for each product the store has. Reads only.
+
+	`shown`, when given, gets (Item, Pricing Rule) for each ERPNext Pricing Rule that WoodMart's lines
+	show, so that B2BKing's tiers for everyone do not list it again as only in ERPNext.
+	"""
 	client = client or ReadOnlyClient(store)
 	try:
 		enabled, rules = read_rules(client)
@@ -101,7 +107,8 @@ def quantity_lines(store, client=None):
 		return [], _("WoodMart's quantity discounts were not read. {0}").format(
 			refusal_words(exc, _("The store did not let this connection's key read the quantity discounts."))
 		)
-	lines = [_draft_line(rule) for rule in rules if rule["status"] != "publish"]
+	currency = price_lines.store_currency(store)
+	lines = [_draft_line(rule, currency) for rule in rules if rule["status"] != "publish"]
 	in_use = sorted(
 		(rule for rule in rules if rule["status"] == "publish"), key=lambda rule: -rule["priority"]
 	)
@@ -109,7 +116,7 @@ def quantity_lines(store, client=None):
 		return lines, _(
 			"WoodMart's quantity discounts are switched off at the store, so none of its rules is in use. Nothing was compared."
 		)
-	lines += product_lines(store, in_use)
+	lines += product_lines(store, in_use, shown)
 	rules_text = (
 		_("1 rule in use at the store")
 		if len(in_use) == 1
@@ -210,24 +217,44 @@ def fits_condition(product, conditions):
 	return False
 
 
-def product_lines(store, rules):
-	"""One line for each product the store has with a quantity discount at the store or in ERPNext."""
+def product_lines(store, rules, shown=None):
+	"""One line for each product the store has with a quantity discount at the store or in ERPNext,
+	then one for each rule in use that no product's line shows, saying why.
+
+	The store's tiers and ERPNext's are compared only in one currency: the store's
+	(`price_lines.store_currency`) against each Pricing Rule's own. The store app converts nothing
+	(the WoodMart reading of 5 Dec 2026, F1: 2.00 off in USD was "the same" as 2.00 off in GHS).
+
+	Each ERPNext Pricing Rule for everyone is listed once (F2: one Pricing Rule was both "Agrees" and
+	"the store has none"). One that B2BKing's tiered price for everyone on the product starts beside
+	is judged on B2BKing's line, and left out here unless a WoodMart tier starts beside it too. Every
+	other one is on this product's line, and `shown` gets (Item, Pricing Rule) for it, so that
+	B2BKing's tiers do not list it again as only in ERPNext.
+	"""
 	items = price_lines.items_by_number(store)
 	store_list = store_values(store, "store_price_list")
+	currency = price_lines.store_currency(store)
+	list_problem = _price_list_problem(store, store_list, currency)
 	products = _products(store)
-	lines = []
+	shown = set() if shown is None else shown
+	lines, used = [], set()
 	for number in sorted(items, key=cint):
 		item, pack = items[number]
 		product = products.get(number)
 		erp_tiers = price_lines.in_store_units(price_lines.erpnext_tiers(item, None, store_list), pack)
-		base = {"source": SOURCE, "erpnext_item": item, "store_reference": number}
+		base = {
+			"source": SOURCE,
+			"erpnext_item": item,
+			"store_reference": number,
+			"title": _("Quantity prices: {0}").format(price_lines.item_words(item)),
+		}
 		if not product:
 			if erp_tiers:
+				shown.update((item, twin["rule"]) for twin in erp_tiers)
 				lines.append(
 					{
 						**base,
 						"agreement": NOT_COMPARED,
-						"title": _("Quantity prices: {0}").format(price_lines.item_words(item)),
 						"erpnext_value": _summary(erp_tiers)[:140],
 						"detail": _(
 							"The store product is not in the list of store products brought in, so its rule is not known. Bring in products, then read the price rules again."
@@ -235,35 +262,59 @@ def product_lines(store, rules):
 					}
 				)
 			continue
+		on_b2bking = price_lines.set_beside(product["everyone_tiers"], erp_tiers)
 		rule, unknown = rule_for(product, rules)
 		if rule is UNKNOWN:
+			used.add(unknown["id"])
+			left = [twin for twin in erp_tiers if twin["rule"] not in on_b2bking]
+			shown.update((item, twin["rule"]) for twin in left)
 			lines.append(
 				{
 					**base,
 					"agreement": NOT_COMPARED,
-					"title": _("Quantity prices: {0}").format(price_lines.item_words(item)),
-					"erpnext_value": _summary(erp_tiers)[:140],
+					"store_reference": _reference(number, unknown),
+					"erpnext_value": _summary(left)[:140],
 					"detail": _(
 						"Rule {0} at the store has a condition the store app cannot follow (by attribute or by a category's sub-categories). Look at the rule at the store."
 					).format(unknown["id"]),
 				}
 			)
 			continue
+		if rule:
+			used.add(rule["id"])
 		store_tiers = rule["tiers"] if rule else []
-		if not store_tiers and not erp_tiers:
-			continue
 		store_base = _store_price_now(product)
-		erp_base = store_price(item, store_list, pack) if store_list else None
-		compared = list(price_lines.compare_tiers(store_tiers, erp_tiers, store_base, erp_base))
-		if not erp_tiers:
-			agreement = ONLY_AT_STORE
-		elif not store_tiers:
-			agreement = ONLY_IN_ERPNEXT
-		elif all(found == AGREES for _tier, _twin, found in compared):
-			agreement = AGREES
+		erp_base = store_price(item, store_list, pack) if store_list and not list_problem else None
+		compared = [
+			(tier, twin, found)
+			for tier, twin, found in price_lines.compare_tiers(store_tiers, erp_tiers, store_base, erp_base)
+			if not (found == ONLY_IN_ERPNEXT and twin["rule"] in on_b2bking)
+		]
+		if not compared:
+			continue
+		erp_shown = sorted((twin for _tier, twin, _found in compared if twin), key=lambda twin: twin["from"])
+		shown.update((item, twin["rule"]) for twin in erp_shown)
+		problem = _currency_problem(currency, erp_shown) if store_tiers and erp_shown else None
+		if problem:
+			agreement, detail = NOT_COMPARED, [problem]
 		else:
-			agreement = DIFFERS
-		detail = [_tier_words(tier, twin, found) for tier, twin, found in compared]
+			if not erp_shown:
+				agreement = ONLY_AT_STORE
+			elif not store_tiers:
+				agreement = ONLY_IN_ERPNEXT
+			elif all(found == AGREES for _tier, _twin, found in compared):
+				agreement = AGREES
+			else:
+				agreement = DIFFERS
+			sides = frappe._dict(
+				currency=currency,
+				store_base=store_base,
+				erp_base=erp_base,
+				no_store_base=_("the store product has no price in the list of store products brought in"),
+				no_erp_base=list_problem
+				or _("ERPNext has no price for the item in {0}").format(store_list or ""),
+			)
+			detail = [_tier_words(tier, twin, found, sides) for tier, twin, found in compared]
 		counting = counting_words(rule["counting"]) if rule else None
 		if counting:
 			detail.append(
@@ -275,19 +326,68 @@ def product_lines(store, rules):
 			{
 				**base,
 				"agreement": agreement,
-				"title": _("Quantity prices: {0}").format(price_lines.item_words(item)),
-				"store_reference": f"{number} ({_('rule {0}').format(rule['id'])})" if rule else number,
-				**_quantities(store_tiers or erp_tiers),
-				"store_value": _summary(store_tiers)[:140],
-				"erpnext_value": _summary(erp_tiers)[:140],
+				"store_reference": _reference(number, rule) if rule else number,
+				**_quantities(store_tiers or erp_shown),
+				"store_value": _summary(store_tiers, currency)[:140],
+				"erpnext_value": _summary(erp_shown)[:140],
 				"detail": "\n".join(detail)[:1000],
 			}
 		)
-	return lines
+	return lines + _rules_not_seen(rules, used, items, products, currency)
+
+
+def _price_list_problem(store, store_list, currency):
+	"""Why ERPNext's price of an item cannot be used to work out a price of one, or None.
+
+	It says where the list is chosen: on the store's market when it has one (`markets.store_values`
+	takes the market's), else on the Store Connection.
+	"""
+	market = frappe.db.get_value(CONNECTION, store, "market")
+	if not store_list:
+		if market:
+			return _(
+				"the market {0} has no Price List for the Store's Prices; a System Manager chooses one there"
+			).format(market)
+		return _(
+			"the Store Connection has no Price List for the Store's Prices; a System Manager chooses one there"
+		)
+	list_currency = frappe.db.get_value("Price List", store_list, "currency")
+	if currency and list_currency != currency:
+		where = _("the market {0}").format(market) if market else _("the Store Connection")
+		return _(
+			"the Price List for the Store's Prices, {0}, is in {1}, not in the store's {2}; a System Manager chooses one in {2} on {3}"
+		).format(store_list, list_currency, currency, where)
+	return None
+
+
+def _currency_problem(currency, erp_tiers):
+	"""Why the store's tiers and ERPNext's are not compared, in words, or None when they can be.
+
+	Only figures in one currency are compared, as B2BKing's group price lists are kept to the store's
+	currency (`b2bking._check_group_price_list`): the store app converts nothing.
+	"""
+	if not currency:
+		return _(
+			"Not compared: the store app does not know yet which currency the store's prices are in. A PIM Manager or System Manager presses Test the connection on the Store Connection, then reads the store's price rules again."
+		)
+	others = [twin for twin in erp_tiers if twin.get("currency") != currency]
+	if not others:
+		return None
+	return _(
+		"Not compared: the store's prices are in {0}, ERPNext's in {1} ({2}). The store app converts nothing between currencies, so a Sales Manager compares them by hand."
+	).format(
+		currency,
+		", ".join(sorted({str(twin.get("currency")) for twin in others})),
+		"; ".join(price_lines.rule_words(twin) for twin in others),
+	)
 
 
 def _products(store):
-	"""{store number: what WoodMart looks at} for the store's products and choices, from the holding list."""
+	"""{store number: what WoodMart looks at} for the store's products and choices, from the holding list.
+
+	With each, B2BKing's tiered prices for everyone that it holds (`everyone_tiers`): ERPNext's
+	Pricing Rules set beside those are judged on B2BKing's lines.
+	"""
 	found, parents = {}, {}
 	for row in frappe.get_all(
 		price_lines.PRODUCT,
@@ -306,6 +406,7 @@ def _products(store):
 			"terms": terms,
 			"regular_price": row.regular_price,
 			"sale_price": row.sale_price,
+			"everyone_tiers": everyone_tiers(record),
 			"parent": row.parent_product if row.kind == "Variation" else None,
 		}
 		parents[row.name] = str(row.store_id)
@@ -317,6 +418,7 @@ def _products(store):
 				**parent,
 				"regular_price": product["regular_price"],
 				"sale_price": product["sale_price"],
+				"everyone_tiers": product["everyone_tiers"],
 			}
 	return found
 
@@ -326,32 +428,97 @@ def _store_price_now(product):
 	return flt(price) if flt(price) > 0 else None
 
 
-def _summary(tiers):
+def _figure(tier, currency=None):
+	"""One tier's figure in words: money in `currency`, or in the tier's own (ERPNext's: its Pricing
+	Rule's); an amount off "each", as WoodMart and ERPNext both take it off the price of one."""
+	return price_lines.describe(tier["kind"], tier["value"], currency or tier.get("currency"), each=True)
+
+
+def _summary(tiers, currency=None):
 	return "; ".join(
-		f"{price_lines.describe(tier['kind'], tier['value'])} {price_lines.quantities(tier['from'], tier['to'])}"
-		for tier in tiers
+		f"{_figure(tier, currency)} {price_lines.quantities(tier['from'], tier['to'])}" for tier in tiers
 	)
 
 
-def _tier_words(tier, twin, found):
+def _money(value, currency):
+	return f"{price_lines.money(value)} {currency}" if currency else price_lines.money(value)
+
+
+def _working(tier, base):
+	"""How a tier gives its price of one: "price 48.00", "50.00 less 2.00", "10.00 less 3%"."""
+	if tier["kind"] == PRICE:
+		return _("price {0}").format(price_lines.money(tier["value"]))
+	if tier["kind"] == PERCENT_OFF:
+		return _("{0} less {1}%").format(price_lines.money(base), price_lines.number(tier["value"]))
+	return _("{0} less {1}").format(price_lines.money(base), price_lines.money(tier["value"]))
+
+
+def _tier_words(tier, twin, found, sides):
+	"""What Was Found for one tier: each side's figure, and for a pair, what was compared.
+
+	The WoodMart reading of 5 Dec 2026 (F6): "the same on both sides" for "2.00 off" against
+	"price 48.00" did not say how; and an Agrees line did not name the Pricing Rule.
+	"""
 	shown = tier or twin
 	where = price_lines.quantities(shown["from"], shown["to"])
-	if found == AGREES:
-		return _("{0}: the same on both sides.").format(where)
 	if found == ONLY_AT_STORE:
-		return _("{0}: {1} at the store; nothing in ERPNext.").format(
-			where, price_lines.describe(tier["kind"], tier["value"])
-		)
+		return _("{0}: {1} at the store; nothing in ERPNext.").format(where, _figure(tier, sides.currency))
+	rule = price_lines.rule_words(twin)
 	if found == ONLY_IN_ERPNEXT:
-		return _("{0}: {1} in ERPNext ({2}); nothing at the store.").format(
-			where, price_lines.describe(twin["kind"], twin["value"]), price_lines.rule_words(twin)
+		return _("{0}: {1} in ERPNext ({2}); nothing at the store.").format(where, _figure(twin), rule)
+	same_kind = tier["kind"] == twin["kind"]
+	store_price = price_lines.price_after(sides.store_base, tier["kind"], tier["value"])
+	erp_price = price_lines.price_after(sides.erp_base, twin["kind"], twin["value"])
+	if found == AGREES:
+		if same_kind and abs(tier["value"] - twin["value"]) < 0.005:
+			return _("{0}: {1} at the store and in ERPNext ({2}).").format(
+				where, _figure(tier, sides.currency), rule
+			)
+		return _("{0}: {1} each on both sides: the store's {2}, ERPNext's {3} ({4}).").format(
+			where,
+			_money(store_price, sides.currency),
+			_working(tier, sides.store_base),
+			_working(twin, sides.erp_base),
+			rule,
 		)
-	return _("{0}: {1} at the store, {2} in ERPNext ({3}).").format(
-		where,
-		price_lines.describe(tier["kind"], tier["value"]),
-		price_lines.describe(twin["kind"], twin["value"]),
-		price_lines.rule_words(twin),
-	)
+	quantities_differ, price_differs = price_lines.differences(tier, twin, sides.store_base, sides.erp_base)
+	words = [
+		_("{0}: {1} at the store, {2} in ERPNext ({3}).").format(
+			where, _figure(tier, sides.currency), _figure(twin), rule
+		)
+	]
+	if quantities_differ:
+		words.append(
+			_("The quantities differ: the store {0}, ERPNext {1}.").format(
+				price_lines.quantities(tier["from"], tier["to"]),
+				price_lines.quantities(twin["from"], twin["to"]),
+			)
+		)
+	if not same_kind:
+		if price_differs is None:
+			why = sides.no_store_base if store_price is None else sides.no_erp_base
+			words.append(_("The price of one could not be worked out to compare them: {0}.").format(why))
+		else:
+			# What each side that takes something off comes to; a price says it already.
+			worked = []
+			if tier["kind"] != PRICE:
+				worked.append(
+					_("{0} each at the store ({1})").format(
+						_money(store_price, sides.currency), _working(tier, sides.store_base)
+					)
+				)
+			if twin["kind"] != PRICE:
+				worked.append(
+					_("{0} each in ERPNext ({1})").format(
+						_money(erp_price, sides.currency), _working(twin, sides.erp_base)
+					)
+				)
+			words.append(
+				_("That is {0}.").format(worked[0])
+				if len(worked) == 1
+				else _("That is {0} and {1}.").format(*worked)
+			)
+	return " ".join(words)
 
 
 def _quantities(tiers):
@@ -361,15 +528,125 @@ def _quantities(tiers):
 	return {"from_quantity": tiers[0]["from"], "to_quantity": tiers[-1]["to"] or 0}
 
 
-def _draft_line(rule):
+def _rule_title(rule):
+	"""A rule as staff find it at the store: its number and WoodMart's own title."""
+	if rule["title"]:
+		return _("Rule {0}: {1}").format(rule["id"], rule["title"])[:140]
+	return _("Rule {0}").format(rule["id"])
+
+
+def _reference(number, rule):
+	"""The store's number for a product, with the rule the store uses for it, by WoodMart's own title.
+
+	The WoodMart reading of 5 Dec 2026 (F4): the title of rule 54395 says "2%" while the rule gives
+	2.00 off each, and the title was shown nowhere. It is shown as WoodMart keeps it, not judged.
+	"""
+	title = price_lines.shorten(rule["title"], price_lines.RULE_TITLE_LENGTH)
+	if title:
+		return _('{0} (rule {1}, "{2}")').format(number, rule["id"], title)
+	return _("{0} (rule {1})").format(number, rule["id"])
+
+
+def _draft_line(rule, currency=None):
 	return {
 		"source": SOURCE,
 		"agreement": NOT_COMPARED,
-		"title": _("Rule {0}: {1}").format(rule["id"], rule["title"])[:140],
+		"title": _rule_title(rule),
 		"store_reference": str(rule["id"]),
 		**_quantities(rule["tiers"]),
-		"store_value": _summary(rule["tiers"])[:140],
+		"store_value": _summary(rule["tiers"], currency)[:140],
 		"detail": _("Not published at the store ({0}), so not in use.").format(
 			rule["status"] or _("no state")
 		),
 	}
+
+
+def _rules_not_seen(rules, used, items, products, currency):
+	"""A line for each rule in use at the store that no product's line shows, saying why and what to do.
+
+	The WoodMart reading of 5 Dec 2026 (F3): before product 53532 was matched, the note said only
+	"1 rule in use at the store; 0 lines", and the rule was seen nowhere.
+	"""
+	lines = []
+	for rule in rules:
+		if rule["id"] in used or not rule["tiers"]:
+			continue
+		named = _named_products(rule)
+		lines.append(
+			{
+				"source": SOURCE,
+				"agreement": NOT_COMPARED,
+				"title": _rule_title(rule),
+				"store_reference": (
+					_("{0} (rule {1})").format(", ".join(named), rule["id"]) if named else str(rule["id"])
+				),
+				**_quantities(rule["tiers"]),
+				"store_value": _summary(rule["tiers"], currency)[:140],
+				"detail": _why_not_seen(rule, named, items, products),
+			}
+		)
+	return lines
+
+
+def _named_products(rule):
+	"""The store's numbers of the products a rule takes in one by one, in the rule's own order."""
+	named = []
+	for condition in rule["conditions"]:
+		number = str(cint(condition.get("query")))
+		if (
+			condition.get("type") == "product"
+			and condition.get("comparison") != "exclude"
+			and number != "0"
+			and number not in named
+		):
+			named.append(number)
+	return named
+
+
+def _why_not_seen(rule, named, items, products):
+	"""Why a rule in use at the store is on no product's line, and what to do, in words."""
+	unmatched = [number for number in named if number not in items]
+	if unmatched:
+		text = (
+			_(
+				"Not compared: store product {0} is not matched to a PIM product with an ERPNext Item, so ERPNext has nothing to set beside this rule. A PIM Manager matches it to its PIM product in Store Products (after Bring in products, if it is not listed there), then reads the store's price rules again."
+			)
+			if len(unmatched) == 1
+			else _(
+				"Not compared: store products {0} are not matched to PIM products with an ERPNext Item, so ERPNext has nothing to set beside this rule. A PIM Manager matches them to their PIM products in Store Products (after Bring in products, if they are not listed there), then reads the store's price rules again."
+			)
+		)
+		return text.format(", ".join(unmatched))
+	missing = [number for number in named if number not in products]
+	if missing:
+		text = (
+			_(
+				"Not compared: store product {0} is not in the list of store products brought in, so the store app cannot tell which rule the store uses for it. A PIM Manager or System Manager presses Bring in products on the Store Connection, then reads the store's price rules again."
+			)
+			if len(missing) == 1
+			else _(
+				"Not compared: store products {0} are not in the list of store products brought in, so the store app cannot tell which rule the store uses for them. A PIM Manager or System Manager presses Bring in products on the Store Connection, then reads the store's price rules again."
+			)
+		)
+		return text.format(", ".join(missing))
+	if named:
+		text = (
+			_(
+				"Not compared: at the store another rule comes first for store product {0}, so this rule is not used for it. That product's line shows the rule the store uses."
+			)
+			if len(named) == 1
+			else _(
+				"Not compared: at the store another rule comes first for store products {0}, so this rule is not used for them. Their lines show the rule the store uses."
+			)
+		)
+		return text.format(", ".join(named))
+	if any(
+		number in products and fits_condition(products[number], rule["conditions"]) is not False
+		for number in items
+	):
+		return _(
+			"Not compared: at the store another rule comes first for every matched store product under this rule, so it is not used for them. Their lines show the rule the store uses."
+		)
+	return _(
+		"Not compared: none of the store products matched to a PIM product with an ERPNext Item comes under this rule, so ERPNext has nothing to set beside it. A PIM Manager matches the store products it is for in Store Products, then reads the store's price rules again."
+	)

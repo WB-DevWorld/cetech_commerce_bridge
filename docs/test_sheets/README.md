@@ -6,7 +6,7 @@ A test sheet is a list of lines, each saying what to do, as which login, and wha
 | --- | --- | --- | --- |
 | `DELIVERY_TEST_SHEET.md` | 2. Delivery: the Delivery Engine's record, the draft Delivery Note, telling the shop | 32 | 5 |
 | `WHOLESALE_TEST_SHEET.md` | 3. Wholesale through B2BKing: groups, group prices, customers' groups | 29 | 5 |
-| `QUANTITY_PRICES_TEST_SHEET.md` | 4. Quantity prices: WoodMart's quantity discounts beside ERPNext's Pricing Rules | 12 | 4 |
+| `QUANTITY_PRICES_TEST_SHEET.md` | 4. Quantity prices: WoodMart's quantity discounts beside ERPNext's Pricing Rules | 13 | 4 |
 | `MARKETS_TEST_SHEET.md` | 5. Markets: company, currency, price lists, warehouses and tax for each store | 23 | 5 |
 | `SENDING_TEST_SHEET.md` | 1. Sending. Run by a script, not by hand: against a stand-in shop on the laptop, or against the staging shop with Frank's word and a key. It says how | 32 | |
 
