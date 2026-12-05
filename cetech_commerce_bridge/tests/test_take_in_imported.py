@@ -1000,6 +1000,16 @@ class TestUndoingABatch(ImportedCase):
 		self.assertEqual(undo_imported_batch(frappe.db.get_value(BATCH, {"take_in_run": run.name})), "Undone")
 		self.assertEqual(variations(), before)
 		self.assertTrue(frappe.db.exists("Item", "HOOK-SILVER"))
+		# What an undo of 0.13.1 left, the upgrade puts right once.
+		from cetech_commerce_bridge.patches.v0_13 import variations_matched_after_undo
+
+		frappe.db.sql(
+			f"""update `tab{PRODUCT}` set match_status = 'Not Matched Yet', matched_doctype = null,
+			matched_record = null, matched_by = null where parent_product = %s""",
+			f"{self.store}-70",
+		)
+		variations_matched_after_undo.execute()
+		self.assertEqual(variations(), before)
 
 	def test_the_undo_button_starts_the_undo_in_the_background(self):
 		self.run_with(StandInStore([self.rake(1)]))
