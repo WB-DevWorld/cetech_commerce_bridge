@@ -1,6 +1,6 @@
 # CETECH store app: guide for staff
 
-For Sales Managers and Sales Users, the PIM Manager and the System Manager. Version 0.13.2. Written for 0.12.0 after a walk of every screen on 30 November 2026; the take-in's pages added for 0.13.0; the messages changed by the re-run of 4 December brought up to date for 0.13.1, and those changed by the checks of 0.13.1 for 0.13.2.
+For Sales Managers and Sales Users, the PIM Manager and the System Manager. Version 0.13.3. Written for 0.12.0 after a walk of every screen on 30 November 2026; the take-in's pages added for 0.13.0; the messages changed by the re-run of 4 December brought up to date for 0.13.1, those changed by the checks of 0.13.1 for 0.13.2, and those changed by the take-in of the staging shop's catalogue and the checks of 5 December for 0.13.3.
 
 ## What this is
 
