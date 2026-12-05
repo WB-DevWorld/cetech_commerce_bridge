@@ -1,6 +1,7 @@
 """The store app's set-up for the Ghana market at go-live, from Frank's answers of 5 December 2026.
 
-Questions 6 and 16 of the store app's questions, and input lines B12 to B14 (README beside this file).
+Questions 6, 16, 42 and 43 of the store app's questions, and input lines B12 to B14 (README beside
+this file).
 
 Run on the server, inside the site's backend container, as the container's own user (never as
 root), from the bench's `sites` folder, as plain Python. It acts as Administrator. Take a backup
@@ -25,16 +26,21 @@ where ERPNext adds it):
 	--tax-template <title>  --tax-account <name>  --delivery-account <name>
 	--store-price-list <name>  --sale-price-list <name>
 
-The set-up makes, when missing: a Customer Group heading for wholesale with the eight B2BKing groups
-of the training shop under it; one selling price list in GHS for each group (B2B Users takes the
-general wholesale list); the account for delivery charges under the company's income accounts; the
-store app's market for Ghana with those links. The pairing fills, on one store's Store Connection,
-each B2BKing group's ERPNext Customer Group and price list, by the group's name.
+The set-up makes, when missing: one selling price list in GHS for each of the training shop's eight
+B2BKing groups (B2B Users takes the general wholesale list); a Customer Group heading for wholesale
+with the eight groups under it, each with its own list as its Default Price List (question 42); the
+account for delivery charges under the company's income accounts, with the Account Type Chargeable
+(question 43); the store app's market for Ghana with those links. The pairing fills, on one store's
+Store Connection, each B2BKing group's ERPNext Customer Group and price list, by the group's name.
 
-What it never does: change or remove anything that exists (a difference is reported and left for a
-person); write an Item, stock, a price, a ledger entry or anything at a shop; tick a switch on a
-Store Connection. With --apply it writes everything or nothing: when something is refused, or a
-record cannot be made, nothing from that run is kept. A second run makes nothing.
+Of what exists it changes two boxes only, and only when they are empty: a group's Default Price
+List, and the delivery account's Account Type. Any other value there, and every other difference, is
+reported and left for a person.
+
+What it never does: remove anything; write an Item, stock, a price, a ledger entry or anything at a
+shop; tick a switch on a Store Connection. With --apply it writes everything or nothing: when
+something is refused, or a record cannot be made or set, nothing from that run is kept. A second run
+makes and sets nothing.
 
 Exit codes:
 	0  finished; nothing differs
@@ -91,14 +97,19 @@ GHANA = {
 	),
 }
 
-# The only record types the set-up makes; it changes none. The pairing changes one thing only: the
-# B2BKing groups table of one Store Connection.
+# The only record types the set-up makes. Of records that exist it fills two empty boxes only (FILLS).
+# The pairing changes one thing only: the B2BKing groups table of one Store Connection.
 MAKES = ("Customer Group", "Price List", "Account", "Bridge Market")
+FILLS = (("Customer Group", "default_price_list"), ("Account", "account_type"))
 PAIRS_ON = "Bridge Store Connection"
 MARKET = "Bridge Market"
 SAVEPOINT = "store_app_ghana_setup"
+# Question 43: an account is offered for a charge added by hand to a Sales Order's taxes and charges
+# when its type is Tax, Chargeable or Expense Account (`public/js/controllers/accounts.js`, ERPNext
+# 16.60.0). No ERPNext check ties the type to the account's root type.
+CHARGEABLE = "Chargeable"
 
-WOULD, THERE, DIFFERS, NOTE, REFUSED = "would", "there", "differs", "note", "refused"
+WOULD, SET, THERE, DIFFERS, NOTE, REFUSED = "would", "set", "there", "differs", "note", "refused"
 DONE, NOTHING_WRITTEN, DIFFERENCES, CHECK_WITH_A_DRY_RUN = 0, 1, 2, 3
 
 # Where a run is, for the closing line when it is stopped: reading, writing, saving or saved.
@@ -191,6 +202,7 @@ class Run:
 		self.entries = []
 		self.counts = Counter()
 		self.todo = []
+		self.fills = set()
 		self.failed = None
 		self.written = False
 
@@ -205,6 +217,12 @@ class Run:
 		self.line(what, WOULD, why)
 		self.todo.append((what, make))
 
+	def fill(self, what, change, why=""):
+		"""An empty box of a record that exists, to be filled in (FILLS)."""
+		self.line(what, SET, why)
+		self.todo.append((what, change))
+		self.fills.add(what)
+
 	@property
 	def ok(self):
 		return not self.counts[REFUSED] and not self.failed
@@ -218,6 +236,8 @@ class Run:
 	def words(self, status):
 		if status == WOULD:
 			return self.made if self.written else f"would be {self.made}"
+		if status == SET:
+			return "set" if self.written else "would be set"
 		return {THERE: self.there_word, DIFFERS: "differs", NOTE: "note", REFUSED: "refused"}[status]
 
 	def text(self):
@@ -236,7 +256,7 @@ class Run:
 		found = f"{c[THERE]} {self.there_word}, {differ}{plural(c[NOTE], 'note')}, {c[REFUSED]} refused"
 		if self.failed:
 			return [
-				f"FAILED while making {self.failed}",
+				f"FAILED while {self.failed}",
 				"Nothing from this run was kept, so nothing needs undoing. Put right what it names, then "
 				"run the script again.",
 			]
@@ -244,16 +264,18 @@ class Run:
 			tail = "Nothing was written."
 			if c[REFUSED]:
 				tail += f" With --apply nothing would be {self.made} until what was refused is put right."
-			lines = [f"Dry run: {c[WOULD]} would be {self.made}, {found}.", tail]
+			setting = f"{c[SET]} would be set, " if c[SET] else ""
+			lines = [f"Dry run: {c[WOULD]} would be {self.made}, {setting}{found}.", tail]
 		elif c[REFUSED]:
 			return [
 				f"Nothing was written: {c[REFUSED]} refused.",
 				"Put right what was refused, then run the script again.",
 			]
-		elif not c[WOULD]:
+		elif not c[WOULD] and not c[SET]:
 			lines = [f"Applied: nothing was missing; {found}.", "Nothing needed writing."]
 		else:
-			lines = [f"Applied: {c[WOULD]} {self.made}, {found}.", "Written."]
+			setting = f"{c[SET]} set, " if c[SET] else ""
+			lines = [f"Applied: {c[WOULD]} {self.made}, {setting}{found}.", "Written."]
 		if c[DIFFERS] and not c[REFUSED]:
 			lines.append(
 				f"Exit code 2: {plural(c[DIFFERS], 'difference')} from this script's names, and nothing was "
@@ -293,7 +315,8 @@ def finish(run, commit):
 			undo()
 			frappe.clear_messages()
 			STAGE["now"] = "reading"
-			run.failed = f"{making}: {frappe.utils.strip_html(str(exc)).strip()}"
+			doing = "setting" if making in run.fills else "making"
+			run.failed = f"{doing} {making}: {frappe.utils.strip_html(str(exc)).strip()}"
 		except BaseException:
 			# Ctrl-C or a stop from outside: back to before the writes, and main() says so.
 			undo()
@@ -358,8 +381,9 @@ def plan_setup(run, names):
 			f"{currency} with --company",
 		)
 		return
-	plan_groups(run, names)
-	plan_price_lists(run, names, currency)
+	# The lists come first: a group made or set here takes its list as its Default Price List.
+	lists = plan_price_lists(run, names, currency)
+	plan_groups(run, names, lists)
 	delivery = plan_delivery_account(run, names, company, abbr)
 	links = plan_market_links(run, names, company, abbr, currency)
 	plan_market(run, names, company, links | {"delivery_account": delivery})
@@ -382,8 +406,9 @@ def customer_clash(group):
 	)
 
 
-def plan_groups(run, names):
-	"""The heading and the eight groups under it."""
+def plan_groups(run, names, lists):
+	"""The heading and the eight groups under it, each with its own list as its Default Price List.
+	`lists` holds each group's list as it is found on the site or is to be made (plan_price_lists)."""
 	import frappe
 	from frappe.utils.nestedset import get_root_of
 
@@ -430,10 +455,14 @@ def plan_groups(run, names):
 			).insert()
 
 		run.would(f"heading {heading}, under {root}", make_heading)
-	for group, _price_list in names["groups"]:
+	for group, price_list in names["groups"]:
+		own = lists.get(price_list)
 		existing = same_name("Customer Group", group)
 		found = existing and frappe.db.get_value(
-			"Customer Group", existing, ["is_group", "parent_customer_group"], as_dict=True
+			"Customer Group",
+			existing,
+			["is_group", "parent_customer_group", "default_price_list"],
+			as_dict=True,
 		)
 		if found and found.is_group:
 			run.line(
@@ -452,31 +481,72 @@ def plan_groups(run, names):
 			if existing != group:
 				why = f"{spelt(existing, group)}. {why}"
 			run.line(f"customer group {existing}", DIFFERS, why)
+			plan_default_list(run, existing, found.default_price_list, own)
 		elif found:
 			why = spelt(existing, group)
 			run.line(f"customer group {existing}", NOTE if why else THERE, why)
+			plan_default_list(run, existing, found.default_price_list, own)
 		elif clash := customer_clash(group):
 			run.line(f"customer group {group}", REFUSED, clash)
 		else:
 
-			def make_group(group=group, heading=heading):
+			def make_group(group=group, heading=heading, own=own):
 				frappe.get_doc(
 					{
 						"doctype": "Customer Group",
 						"customer_group_name": group,
 						"is_group": 0,
 						"parent_customer_group": heading,
+						"default_price_list": own,
 					}
 				).insert()
 
-			run.would(f"customer group {group}, under {heading}", make_group)
+			with_list = f", with Default Price List {own}" if own else ""
+			run.would(f"customer group {group}, under {heading}{with_list}", make_group)
+
+
+def plan_default_list(run, group, current, own):
+	"""Question 42: a group that exists takes its own list as its Default Price List, so that a Sales
+	Order made by hand for one of its customers starts from the group's prices. Only an empty box is
+	filled: another list there is left as it is. No line when its list is refused (`own` is None)."""
+	import frappe
+
+	if not own or (current and key(current) == key(own)):
+		return
+	if current:
+		run.line(
+			f"customer group {group}",
+			DIFFERS,
+			f"Its Default Price List is {current}, not {own}; left as it is. If Frank says it should "
+			"change, a System Manager changes it on the Customer Group's form",
+		)
+		return
+	what = f"customer group {group}, Default Price List {own}"
+	# ERPNext (from 16.60) saves no change to a Customer Group while a customer has its name.
+	if clash := customer_clash(group):
+		run.line(what, REFUSED, clash)
+		return
+
+	def set_default(group=group, own=own):
+		doc = frappe.get_doc("Customer Group", group)
+		doc.default_price_list = own
+		doc.save()
+
+	run.fill(
+		what,
+		set_default,
+		"A Sales Order made by hand for a customer in this group then starts from the same prices the "
+		"store gives the group",
+	)
 
 
 def plan_price_lists(run, names, currency):
+	"""The groups' lists. Returns each list's name as found on the site or to be made; a refused one
+	is left out."""
 	import frappe
 
 	run.section(f"Price lists for the B2BKing groups, for selling in {currency}")
-	seen, to_make = set(), []
+	seen, to_make, lists = set(), [], {}
 	for _group, price_list in names["groups"]:
 		if price_list in seen:
 			continue
@@ -503,9 +573,11 @@ def plan_price_lists(run, names, currency):
 				"on orders, so the pairing will not use it. If Frank agrees, a System Manager ticks "
 				"Enabled on it",
 			)
+			lists[price_list] = existing
 		elif found:
 			why = spelt(existing, price_list)
 			run.line(f"price list {existing} (for {users})", NOTE if why else THERE, why)
+			lists[price_list] = existing
 		else:
 
 			def make_list(price_list=price_list):
@@ -521,6 +593,7 @@ def plan_price_lists(run, names, currency):
 				).insert()
 
 			to_make.append(price_list)
+			lists[price_list] = price_list
 			run.would(
 				f"price list {price_list} (for {users}), for selling, in {currency}, with no prices",
 				make_list,
@@ -536,6 +609,7 @@ def plan_price_lists(run, names, currency):
 			"Default Price List first (ask Frank which; ERPNext's set-up sets Standard Selling). Then the "
 			"script is run again",
 		)
+	return lists
 
 
 def income_group(company):
@@ -569,7 +643,7 @@ def plan_delivery_account(run, names, company, abbr):
 		found = frappe.db.get_value(
 			"Account",
 			existing,
-			["name", "parent_account", "is_group", "disabled", "root_type", "company"],
+			["name", "parent_account", "is_group", "disabled", "root_type", "company", "account_type"],
 			as_dict=True,
 		)
 		problem = (
@@ -592,6 +666,7 @@ def plan_delivery_account(run, names, company, abbr):
 			return None
 		why = spelt(found.name, given)
 		run.line(f"account {found.name} (under {shown(found.parent_account)})", NOTE if why else THERE, why)
+		plan_account_type(run, found, company)
 		return found.name
 	parent = income_group(company)
 	group = parent and frappe.db.get_value(
@@ -630,12 +705,55 @@ def plan_delivery_account(run, names, company, abbr):
 				"parent_account": parent,
 				"company": company,
 				"is_group": 0,
-				"account_type": "",
+				"account_type": CHARGEABLE,
 			}
 		).insert()
 
-	run.would(f"account {given}, under {parent}", make_account)
+	run.would(f"account {given}, under {parent}, with Account Type {CHARGEABLE}", make_account)
 	return given
+
+
+def plan_account_type(run, found, company):
+	"""Question 43: the delivery account that exists takes the Account Type Chargeable, so that ERPNext
+	offers it when a delivery charge is added by hand to a Sales Order's taxes and charges. It changes
+	no figure. Only an empty box is filled: another type there is left as it is."""
+	import frappe
+	from frappe.utils.nestedset import get_descendants_of
+
+	if found.account_type == CHARGEABLE:
+		return
+	if found.account_type:
+		run.line(
+			f"account {found.name}",
+			DIFFERS,
+			f"Its Account Type is {found.account_type}, not {CHARGEABLE}; left as it is. If Frank says it "
+			"should change, a System Manager changes it in the chart of accounts",
+		)
+		return
+	what = f"account {found.name}, Account Type {CHARGEABLE}"
+	# Saving the account, ERPNext changes or makes the account of this name in every company under it
+	# (`account.py`, validate_root_company_and_sync_account_to_children).
+	below = get_descendants_of("Company", company)
+	if below:
+		run.line(
+			what,
+			REFUSED,
+			f"{company} has companies under it ({', '.join(below)}): ERPNext would change or make this "
+			"account in each of them too, and this script changes nothing in other companies. Ask Frank "
+			"first: a System Manager can set the Account Type by hand. Then the script is run again",
+		)
+		return
+
+	def set_type(name=found.name):
+		doc = frappe.get_doc("Account", name)
+		doc.account_type = CHARGEABLE
+		doc.save()
+
+	run.fill(
+		what,
+		set_type,
+		"ERPNext then offers it when a delivery charge is added by hand to a Sales Order's taxes and charges",
+	)
 
 
 def plan_market_links(run, names, company, abbr, currency):

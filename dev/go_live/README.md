@@ -1,20 +1,33 @@
 # The store app's set-up for the Ghana market at go-live
 
-`ghana_setup.py` makes, on the new site, what the store app needs for the Ghana market and for wholesale, from Frank's answers of 5 December 2026: questions 6 and 16 of the store app's questions (`Claude outputs/cb_lanes_2026-11-28/QUESTIONS_FOR_FRANK.md`), and input lines B12 to B14 (`Claude outputs/go_live_72h_2026-11-27/02_INPUTS_FROM_FRANK.md`).
+`ghana_setup.py` makes, on the new site, what the store app needs for the Ghana market and for wholesale, from Frank's answers of 5 December 2026: questions 6, 16, 42 and 43 of the store app's questions (`Claude outputs/cb_lanes_2026-11-28/QUESTIONS_FOR_FRANK.md`), and input lines B12 to B14 (`Claude outputs/go_live_72h_2026-11-27/02_INPUTS_FROM_FRANK.md`).
 
 It is not part of the app: the image leaves out `dev/`. The file is copied into the site's backend container for the run (below).
 
-**Before `--apply`: Frank's answers to questions 37 to 42.** They name the warehouses, the Account for Tax, the sale price list, the lists' names and whether each group takes its own list as its default. `--apply` refuses until both warehouses are named on the command line; a dry run shows this script's suggestion.
+**Before `--apply`: Frank's answers to questions 37 to 42.** They name the warehouses, the Account for Tax, the sale price list and the lists' names. Question 42 is answered: see What it sets on what exists, below. `--apply` refuses until both warehouses are named on the command line; a dry run shows this script's suggestion.
 
 ## What it makes, when missing
 
 | What | Name | From |
 | --- | --- | --- |
-| A Customer Group heading | **Wholesale**, under All Customer Groups | Q6 |
-| Eight Customer Groups, under Wholesale | **B2B Users, Distributor, Wholesaler, Reseller, Retailer, Contractor, Corporate, VIP** | Q6; the training shop's eight B2BKing groups, read on 5 Dec 2026 |
 | Eight selling price lists, in GHS, with no prices | **Wholesale** (for B2B Users), **Distributor, Wholesaler, Reseller, Retailer, Contractor, Corporate, VIP** | Q6: one list for each group, named after it; B2B Users takes the general wholesale list |
-| The account for delivery charges | **Delivery Income - CETECH**, an income account under the group of the company's Default Income Account (Direct Income - CETECH) | B13 |
+| A Customer Group heading | **Wholesale**, under All Customer Groups | Q6 |
+| Eight Customer Groups, under Wholesale, each with its own list above as its **Default Price List** | **B2B Users, Distributor, Wholesaler, Reseller, Retailer, Contractor, Corporate, VIP** | Q6; the training shop's eight B2BKing groups, read on 5 Dec 2026. Q42 for the Default Price List |
+| The account for delivery charges | **Delivery Income - CETECH**, an income account with the **Account Type Chargeable**, under the group of the company's Default Income Account (Direct Income - CETECH) | B13. Q43 for the Account Type |
 | The store app's market | **Ghana**, see below | Q16, B12 |
+
+The lists are made first, so that a group made in the same run can take its list as its default.
+
+## What it sets on what exists, when empty
+
+Two boxes only, and only when they are empty. A value a person or another script put there is left as it is and listed as **differs** (exit code 2).
+
+| Box | Set to | Why | From |
+| --- | --- | --- | --- |
+| A wholesale group's **Default Price List** (one of the eight above, wherever it is in the tree) | The group's own list | A Sales Order made by hand for a customer in the group then starts from the same prices the store gives the group. ERPNext takes a customer's own Default Price List first, then its group's; a switched-off list it passes over until Enabled is ticked | Q42, answered yes on 5 Dec 2026 |
+| Delivery Income's **Account Type** | Chargeable | ERPNext then offers it in the list when staff add a delivery charge by hand to a Sales Order's taxes and charges. The list holds only accounts of type Tax, Chargeable or Expense Account; an account without a type shows only once staff type part of its name and no account of those types matches it. It changes no figure: no entry is made or moved | Q43, answered as recommended on 5 Dec 2026 |
+
+Checked in ERPNext 16.60.0's own code (`account.py`, `customer_group.py`, `party.py`, `public/js/controllers/accounts.js`): nothing ties an Account Type to the account's root type, so an income account may be Chargeable, and a ledger account's type may be changed (ERPNext stops a change only away from Stock when stock entries exist, and warns on one away from Receivable or Payable when entries exist). Saving the account also changes or makes an account of that name in every company under CETECH Ghana, and ERPNext 16.60 saves no change to a Customer Group while a customer has its name. The script refuses both cases before anything is written.
 
 The market Ghana:
 
@@ -30,18 +43,18 @@ The market Ghana:
 | Price List for the Store's Prices | Standard Selling | B12 |
 | Price List for Sale Prices | empty | **To confirm**: not in the answers; empty keeps the shops' own sale prices |
 
-Also **to confirm**: the price lists' names (one name for a group and its list, as Q6 proposed; "Wholesaler" and "Wholesale" sit side by side); and question 42, each group's own list as its Default Price List in ERPNext. The script does not set that. If Frank says yes, a System Manager sets it on each Customer Group after the run: this script never changes a record that exists.
+Also **to confirm**: the price lists' names (one name for a group and its list, as Q6 proposed; "Wholesaler" and "Wholesale" sit side by side).
 
 The company, the warehouses, the template and Standard Selling are not made: they come from the site. A run refuses, saying which, when one is missing or does not fit (another company's, a template that adds tax on top, a list not for selling in GHS).
 
-The PIM session's ERPNext set-up (`cetech_pim/dev/erpnext_setup/setup_settings.py`) also makes the Wholesale list (its step B3) and Delivery Income (step B9), in the same shape and place. Either may run first: tried both ways on the laptop, and each finds the other's as already there.
+The PIM session's ERPNext set-up (`cetech_pim/dev/erpnext_setup/setup_settings.py`) also makes the Wholesale list (its step B3) and Delivery Income (step B9), in the same place. Either may run first: tried both ways on the laptop, and each finds the other's as already there. Up to PIM 0.20.3 its Delivery Income has no Account Type (its own half of question 43 is the PIM session's); when it runs first, this script sets Chargeable on it, in one line marked would be set, then set.
 
 ### What the site must hold first, or the run refuses
 
-- **No customer with the name of the heading or of one of the eight groups.** ERPNext 16.60 does not allow a Customer Group and a customer of one name, either way round: it refuses a new Customer Group named like a customer, and a customer named like a group. The dry run names both; Frank decides which is renamed. Afterwards, a new store customer called exactly "VIP" or "Retailer" (a shop's company or person name) would be refused by ERPNext too, and that order would wait for a person.
+- **No customer with the name of the heading or of one of the eight groups.** ERPNext 16.60 does not allow a Customer Group and a customer of one name, either way round: it refuses a new Customer Group named like a customer, and a customer named like a group, and it saves no change to a group while a customer has its name (so a group that exists with an empty Default Price List cannot be given one). The dry run names both; Frank decides which is renamed. Afterwards, a new store customer called exactly "VIP" or "Retailer" (a shop's company or person name) would be refused by ERPNext too, and that order would wait for a person.
 - **A Default Price List in Selling Settings.** When it is empty, ERPNext makes the first new selling list the default for every new quotation, order and till. The new site's set-up wizard sets Standard Selling.
-- **An income group for the account**, in the company's own chart, and **no companies under CETECH Ghana**: ERPNext would make the account in each of them as well.
-- An existing Delivery Income must be an income account of the company, not a group, not switched off.
+- **An income group for the account**, in the company's own chart, and **no companies under CETECH Ghana**: ERPNext would make the account in each of them as well, or, when it exists with no Account Type, change theirs too.
+- An existing Delivery Income must be an income account of the company, not a group, not switched off. With no Account Type it is given Chargeable; with another type it is left and listed as differs.
 
 Names are found whatever their capitals and runs of spaces ("B2B  Users" is B2B Users, and is used as it is); a hyphen makes another name.
 
@@ -74,7 +87,7 @@ Never run the script itself with `-u root`: it could leave log files the site ca
 
 To use other names than those above: `--company`, `--order-warehouse`, `--stock-warehouses "A,B"` (without " - CETECH"; it is added), `--tax-template` (the title), `--tax-account`, `--delivery-account`, `--store-price-list`, `--sale-price-list`.
 
-Each line says what was looked at and what happens: **would be made** (dry run), **made**, **already there**, **differs** (a record that exists has other values than these names; reported and left as it is), **note** (for a person to read) or **refused** (with what to do). The last lines count them.
+Each line says what was looked at and what happens: **would be made** (dry run), **made**, **would be set** (dry run) and **set** (an empty box of a record that exists, filled in: see What it sets on what exists), **already there**, **differs** (a record that exists has other values than these names; reported and left as it is), **note** (for a person to read) or **refused** (with what to do). The last lines count them.
 
 | Exit code | Meaning |
 | --- | --- |
@@ -83,10 +96,10 @@ Each line says what was looked at and what happens: **would be made** (dry run),
 | 2 | Finished, and records that exist differ from these names: the lines marked differs say how, and nothing was changed for them (with `--apply`, what was missing was made) |
 | 3 | Stopped while saving or after saving: a dry run shows what is on the site |
 
-- It never changes or removes anything that exists.
-- With `--apply` it writes everything or nothing: if anything is refused, nothing is written; if a record cannot be made, nothing from that run is kept and nothing needs undoing.
+- It removes nothing. Of what exists it changes two boxes only, and only when they are empty: a wholesale group's Default Price List and Delivery Income's Account Type. Every other difference is listed as differs and left as it is.
+- With `--apply` it writes everything or nothing: if anything is refused, nothing is written; if a record cannot be made or set, nothing from that run is kept and nothing needs undoing.
 - Stopped part-way (Ctrl-C, a lost connection, a deadlock), its last line says "Stopped: nothing from this run was kept". Stopped after it saved, the last line says so, and a dry run shows the site as it is.
-- A second `--apply` makes nothing; a dry run afterwards is the check that all is there.
+- A second `--apply` makes and sets nothing; a dry run afterwards is the check that all is there.
 - It writes no Item, stock, price, ledger entry, order or send-list change, and reaches no shop. It ticks no switch.
 
 ## Pairing one store's B2BKing groups
@@ -115,7 +128,7 @@ The Store Connection's own checks apply when it is saved. It never ticks or unti
 
 1. The PIM session's ERPNext set-up, if it is to run (it may also come after).
 2. Frank's answers to questions 37 to 42. A backup.
-3. This script: dry run; read every line; `--apply` with the warehouses Frank named; a dry run again (0 would be made, exit code 0).
+3. This script: dry run; read every line; `--apply` with the warehouses Frank named; a dry run again (0 would be made, none would be set, exit code 0).
 4. Frank types the shop's key into its Store Connection, in a browser opened for him. A System Manager or PIM Manager presses **Test the connection**: it reads the store's main currency, which has to be GHS.
 5. A System Manager chooses **Market: Ghana** on the connection.
 6. **Read the B2BKing groups** on the connection (Wholesale and quantity prices). Check the ERPNext Customer Group and Price List for This Group boxes are empty (a row read before 0.13.3 may hold Individual: see Rows read before 0.13.3 above).
@@ -136,5 +149,7 @@ On 5 December 2026, on laptop sites, each with ERPNext's set-up wizard for CETEC
 - **Production's versions** (Frappe 16.60.2, ERPNext 16.60.0, PIM 0.20.2, this script as it is now), the PIM session's set-up first (64 changes): dry run 17 would be made; `--apply` without the warehouses refused; a customer named VIP refused in the dry run and in `--apply`, nothing written; `--apply` with the warehouses named 17 made; again nothing; ERPNext's own two name rules seen. Pairing a stand-in with the training shop's eight groups: 8 paired after the boxes Frappe had filled were emptied by hand (put right in the app for 0.13.3), then nothing; a group named "Trade customers" refused. A market with other warehouses: both differences listed, exit code 2.
 - **The laptop's versions** (Frappe 16.52.0, ERPNext 16.51.1), with this script before the review of 5 Dec: this script first, 19 made; the PIM session's set-up first, 17 made; then nothing; pairing 8.
 - On all: no Item, price, stock, ledger entry, order or send-list change.
+
+Questions 42 and 43 (after 0.13.3) are tried by the tests only, on a laptop site (Frappe 16.52.0, ERPNext 16.51.1, PIM 0.20.2): each group made with its list as its default, one that exists with none given it, one with another left and listed; Delivery Income made Chargeable, one with no type given it, one of another type left and listed; the dry run of each writes nothing. Not yet rehearsed on a site set up as the new one. Outputs: `Claude outputs/cb_lanes_2026-12-04/evidence_setup0134/`.
 
 Tests: `cetech_commerce_bridge/tests/test_go_live_setup.py`.

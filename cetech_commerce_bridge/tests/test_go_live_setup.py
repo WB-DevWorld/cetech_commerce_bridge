@@ -204,6 +204,13 @@ class TestTheNames(GoLiveCase):
 		made |= {script().MARKET} if '"doctype": MARKET' in text else set()
 		self.assertLessEqual(made, set(script().MAKES))
 		self.assertEqual(text.count('"doctype":'), 5)
+		# What exists is saved in three places only: the pairing's Store Connection, and the two empty
+		# boxes the set-up fills (questions 42 and 43).
+		self.assertEqual(text.count(".save()"), 3)
+		self.assertEqual(
+			script().FILLS, (("Customer Group", "default_price_list"), ("Account", "account_type"))
+		)
+		self.assertEqual(script().CHARGEABLE, "Chargeable")
 		for never in (
 			"requests",
 			"woocommerce.client",
@@ -258,6 +265,22 @@ class TestTheSetUp(GoLiveCase):
 		text = self.text(run)
 		self.assertIn("heading _GL Wholesale, under All Customer Groups: would be made", text)
 		self.assertIn("price list _GL Wholesale (for _GL B2B Users)", text)
+		# Questions 42 and 43, on what the run makes.
+		self.assertIn(
+			"customer group _GL B2B Users, under _GL Wholesale, with Default Price List _GL Wholesale: "
+			"would be made",
+			text,
+		)
+		self.assertIn(
+			"customer group _GL VIP, under _GL Wholesale, with Default Price List _GL VIP: would be made",
+			text,
+		)
+		self.assertRegex(
+			text, rf"account {re.escape(DELIVERY)}, under .+, with Account Type Chargeable: would be made"
+		)
+		# Nothing to set when nothing exists: the summary names no setting.
+		self.assertRegex(text, r"Dry run: 19 would be made, \d+ already there")
+		self.assertNotIn("would be set", text)
 		self.assertIn("Dry run: 19 would be made", text)
 		self.assertIn("Nothing was written.", text)
 		self.assertIn("account for tax: note", text)
@@ -298,19 +321,34 @@ class TestTheSetUp(GoLiveCase):
 		)
 		self.assertEqual((heading.is_group, heading.parent_customer_group), (1, "All Customer Groups"))
 		for group_name, price_list in GROUPS:
+			# Question 42: each group with its own list as its Default Price List.
 			self.assertEqual(
-				frappe.db.get_value("Customer Group", group_name, ["is_group", "parent_customer_group"]),
-				(0, "_GL Wholesale"),
+				frappe.db.get_value(
+					"Customer Group",
+					group_name,
+					["is_group", "parent_customer_group", "default_price_list"],
+				),
+				(0, "_GL Wholesale", price_list),
 			)
 			self.assertEqual(
 				frappe.db.get_value("Price List", price_list, ["selling", "buying", "currency", "enabled"]),
 				(1, 0, erp.currency(), 1),
 			)
 			self.assertFalse(frappe.db.count("Item Price", {"price_list": price_list}))
+		self.assertFalse(frappe.db.get_value("Customer Group", "_GL Wholesale", "default_price_list"))
 		income = frappe.db.get_value("Company", erp.COMPANY, "default_income_account")
+		# Question 43: an income account of type Chargeable.
 		self.assertEqual(
-			frappe.db.get_value("Account", DELIVERY, ["company", "is_group", "parent_account", "root_type"]),
-			(erp.COMPANY, 0, frappe.db.get_value("Account", income, "parent_account"), "Income"),
+			frappe.db.get_value(
+				"Account", DELIVERY, ["company", "is_group", "parent_account", "root_type", "account_type"]
+			),
+			(
+				erp.COMPANY,
+				0,
+				frappe.db.get_value("Account", income, "parent_account"),
+				"Income",
+				"Chargeable",
+			),
 		)
 		made = frappe.get_doc(MARKET, "_GL Ghana")
 		self.assertEqual(
@@ -525,6 +563,7 @@ class TestTheSetUp(GoLiveCase):
 				frappe.db.rollback(save_point="gl_case")
 
 	def income_account(self, **values):
+		"""Delivery Income as the PIM session's set-up makes it (step B9): an income ledger, no type."""
 		income = frappe.db.get_value("Company", erp.COMPANY, "default_income_account")
 		doc = frappe.get_doc(
 			{
@@ -533,6 +572,7 @@ class TestTheSetUp(GoLiveCase):
 				"company": erp.COMPANY,
 				"parent_account": frappe.db.get_value("Account", income, "parent_account"),
 				"is_group": values.get("is_group", 0),
+				"account_type": values.get("account_type", ""),
 			}
 		).insert()
 		if values.get("disabled"):
@@ -543,8 +583,80 @@ class TestTheSetUp(GoLiveCase):
 		account = erp.account("_GL Delivery Income", "Chargeable")
 		run = self.set_up(True)
 		self.assertTrue(run.ok, run.text())
+		self.assertEqual(run.exit_code, 0)
 		self.assertEqual(frappe.db.get_value(MARKET, "_GL Ghana", "delivery_account"), account)
 		self.assertEqual(frappe.db.get_value("Account", account, "account_type"), "Chargeable")
+		# Already Chargeable: nothing to set, and no line says so.
+		self.assertEqual(run.counts["set"], 0, run.text())
+		self.assertNotIn("Account Type", self.text(run))
+
+	def test_an_account_with_no_type_is_given_chargeable(self):
+		"""Question 43, the PIM session's set-up first: its Delivery Income has no Account Type."""
+		account = self.income_account()
+		before = frappe.db.get_value("Account", account, ["parent_account"], as_dict=True)
+		dry = self.set_up(False)
+		self.assertTrue(dry.ok, dry.text())
+		self.assertEqual((dry.exit_code, dry.counts["would"], dry.counts["set"]), (0, 18, 1), dry.text())
+		text = self.text(dry)
+		self.assertIn(f"account {account} (under {before.parent_account}): already there", text)
+		self.assertIn(
+			f"account {account}, Account Type Chargeable: would be set. ERPNext then offers it when a "
+			"delivery charge is added by hand to a Sales Order's taxes and charges",
+			text,
+		)
+		self.assertIn("Dry run: 18 would be made, 1 would be set, ", text)
+		# The dry run wrote nothing.
+		self.assertFalse(frappe.db.get_value("Account", account, "account_type"))
+		run = self.set_up(True)
+		self.assertTrue(run.ok and run.written, run.text())
+		self.assertEqual(run.exit_code, 0)
+		self.assertIn(
+			f"account {account}, Account Type Chargeable: set. ERPNext then offers it", self.text(run)
+		)
+		self.assertIn("Applied: 18 made, 1 set, ", self.text(run))
+		after = frappe.db.get_value(
+			"Account",
+			account,
+			["parent_account", "root_type", "is_group", "account_type"],
+			as_dict=True,
+		)
+		self.assertEqual(
+			(after.parent_account, after.root_type, after.is_group, after.account_type),
+			(before.parent_account, "Income", 0, "Chargeable"),
+		)
+		self.assertEqual(frappe.db.get_value(MARKET, "_GL Ghana", "delivery_account"), account)
+		again = self.set_up(True)
+		self.assertEqual((again.counts["would"], again.counts["set"]), (0, 0), again.text())
+		self.assertFalse(again.written)
+
+	def test_an_account_of_another_type_is_left_and_listed(self):
+		account = self.income_account(account_type="Income Account")
+		dry = self.set_up(False)
+		self.assertEqual((dry.ok, dry.exit_code, dry.counts["set"]), (True, 2, 0), dry.text())
+		self.assertIn(
+			f"account {account}: differs. Its Account Type is Income Account, not Chargeable; left as it "
+			"is. If Frank says it should change, a System Manager changes it in the chart of accounts",
+			self.text(dry),
+		)
+		run = self.set_up(True)
+		self.assertTrue(run.written, run.text())
+		self.assertEqual(run.exit_code, 2)
+		self.assertEqual(frappe.db.get_value("Account", account, "account_type"), "Income Account")
+		self.assertEqual(frappe.db.get_value(MARKET, "_GL Ghana", "delivery_account"), account)
+
+	def test_no_type_is_set_for_a_company_with_companies_under_it(self):
+		"""ERPNext would change or make the account in each company under it too (account.py)."""
+		account = self.income_account()
+		with mock.patch("frappe.utils.nestedset.get_descendants_of", return_value=["_GL Branch"]):
+			run = self.set_up(True)
+		self.assertFalse(run.ok or run.written)
+		self.assertIn(
+			f"account {account}, Account Type Chargeable: refused. {erp.COMPANY} has companies under it "
+			"(_GL Branch): ERPNext would change or make this account in each of them too, and this script "
+			"changes nothing in other companies",
+			self.text(run),
+		)
+		self.assertFalse(frappe.db.get_value("Account", account, "account_type"))
 
 	def test_the_group_for_a_new_account_must_be_the_companys_income(self):
 		liabilities = frappe.db.get_value(
@@ -634,6 +746,121 @@ class TestTheSetUp(GoLiveCase):
 		run = self.set_up(True)
 		self.assertTrue(run.written)
 		self.assertEqual(frappe.db.get_value("Price List", "_GL VIP", "enabled"), 0)
+		# The group still takes it as its default: ERPNext passes over a switched-off default on an
+		# order (`party.py`, get_default_price_list) and uses it once Enabled is ticked.
+		self.assertEqual(frappe.db.get_value("Customer Group", "_GL VIP", "default_price_list"), "_GL VIP")
+
+	def heading_with_vip(self, **values):
+		"""The heading and the group VIP under it, made by hand before the run."""
+		group("_GL Wholesale", is_group=1)
+		name = group("_GL VIP", parent="_GL Wholesale")
+		if values:
+			doc = frappe.get_doc("Customer Group", name)
+			doc.update(values)
+			doc.save()
+		return name
+
+	def test_a_group_with_no_default_list_is_given_its_own(self):
+		"""Question 42, on a group that exists: its empty Default Price List is filled, nothing else."""
+		vip = self.heading_with_vip()
+		dry = self.set_up(False)
+		self.assertTrue(dry.ok, dry.text())
+		self.assertEqual((dry.exit_code, dry.counts["would"], dry.counts["set"]), (0, 17, 1), dry.text())
+		text = self.text(dry)
+		self.assertIn("customer group _GL VIP: already there", text)
+		self.assertIn(
+			"customer group _GL VIP, Default Price List _GL VIP: would be set. A Sales Order made by hand "
+			"for a customer in this group then starts from the same prices the store gives the group",
+			text,
+		)
+		self.assertIn("Dry run: 17 would be made, 1 would be set, ", text)
+		self.assertFalse(frappe.db.get_value("Customer Group", vip, "default_price_list"))
+		written = []
+		save = Document.save
+
+		def watched(doc, *args, **kwargs):
+			written.append(doc.doctype)
+			return save(doc, *args, **kwargs)
+
+		with mock.patch.object(Document, "save", watched):
+			run = self.set_up(True)
+		self.assertTrue(run.ok and run.written, run.text())
+		self.assertEqual(run.exit_code, 0)
+		self.assertEqual(written, ["Customer Group"])
+		self.assertIn(
+			"customer group _GL VIP, Default Price List _GL VIP: set. A Sales Order", self.text(run)
+		)
+		self.assertIn("Applied: 17 made, 1 set, ", self.text(run))
+		self.assertEqual(
+			frappe.db.get_value(
+				"Customer Group", vip, ["is_group", "parent_customer_group", "default_price_list"]
+			),
+			(0, "_GL Wholesale", "_GL VIP"),
+		)
+		again = self.set_up(True)
+		self.assertEqual((again.counts["would"], again.counts["set"]), (0, 0), again.text())
+		self.assertEqual(again.summary()[1:], ["Nothing needed writing."])
+
+	def test_a_group_with_another_default_list_is_left_and_listed(self):
+		"""A person's choice is not written over: listed as differs, exit code 2."""
+		vip = self.heading_with_vip(default_price_list=erp.PRICE_LIST)
+		dry = self.set_up(False)
+		self.assertEqual((dry.ok, dry.exit_code, dry.counts["set"]), (True, 2, 0), dry.text())
+		self.assertIn(
+			f"customer group _GL VIP: differs. Its Default Price List is {erp.PRICE_LIST}, not _GL VIP; "
+			"left as it is. If Frank says it should change, a System Manager changes it on the Customer "
+			"Group's form",
+			self.text(dry),
+		)
+		run = self.set_up(True)
+		self.assertTrue(run.written, run.text())
+		self.assertEqual(run.exit_code, 2)
+		self.assertIn("Exit code 2: 1 difference from this script's names", self.text(run))
+		self.assertEqual(frappe.db.get_value("Customer Group", vip, "default_price_list"), erp.PRICE_LIST)
+		# The other seven were made with their own.
+		self.assertEqual(
+			frappe.db.get_value("Customer Group", "_GL Retailer", "default_price_list"), "_GL Retailer"
+		)
+
+	def test_a_group_named_like_a_customer_is_not_given_a_default(self):
+		"""ERPNext (from 16.60) saves no change to a Customer Group while a customer has its name. A
+		customer of that name can be older than 16.60; written here past ERPNext's own check."""
+		vip = self.heading_with_vip()
+		customer = frappe.get_doc(
+			{
+				"doctype": "Customer",
+				"customer_name": "_GL VIP",
+				"customer_type": "Company",
+				"customer_group": "_Bridge Customers",
+				"territory": "_Bridge Territory",
+			}
+		)
+		customer.name = "_GL VIP"
+		customer.db_insert()
+		run = self.set_up(True)
+		self.assertFalse(run.ok or run.written, run.text())
+		self.assertIn(
+			"customer group _GL VIP, Default Price List _GL VIP: refused. A customer is named _GL VIP, and "
+			"ERPNext does not allow a Customer Group and a customer of one name.",
+			self.text(run),
+		)
+		self.assertFalse(frappe.db.get_value("Customer Group", vip, "default_price_list"))
+
+	def test_a_failure_while_setting_says_setting_and_keeps_nothing(self):
+		module = script()
+		run = module.Run(True, echo=False)
+		module.plan_setup(run, module.names_with(test_names()))
+
+		def cannot():
+			frappe.throw("A stand-in box that cannot be set.")
+
+		run.fill("a stand-in box", cannot)
+		module.finish(run, commit=False)
+		self.assertFalse(run.ok or run.written)
+		self.assertEqual(
+			run.summary()[0], "FAILED while setting a stand-in box: A stand-in box that cannot be set."
+		)
+		self.assertFalse(frappe.db.exists("Customer Group", "_GL Wholesale"))
 
 	def test_a_name_with_other_spaces_is_found_and_not_made_twice(self):
 		"""Runs of spaces and capitals do not count; a hyphen does."""
@@ -643,6 +870,9 @@ class TestTheSetUp(GoLiveCase):
 		self.assertTrue(run.written, run.text())
 		text = self.text(run)
 		self.assertIn(f"customer group {odd}: differs. It is on this site as {odd!r}; used as it is.", text)
+		# Under another heading, it still takes its own list as its default (question 42).
+		self.assertIn(f"customer group {odd}, Default Price List _GL VIP: set.", text)
+		self.assertEqual(frappe.db.get_value("Customer Group", odd, "default_price_list"), "_GL VIP")
 		self.assertFalse(
 			frappe.db.exists("Customer Group", {"name": "_GL VIP", "parent_customer_group": "_GL Wholesale"})
 		)
