@@ -349,6 +349,8 @@ class TestTheFirstReading(OrdersCase):
 		self.assertIn("System Manager", writers)
 		self.assertIn("Until a day is chosen, no orders are read", field.description)
 		self.assertIn("their customers' details are not brought in", field.description)
+		# The hourly box by its name, not "every hour" (the wording check of 0.13.3, F12).
+		self.assertIn("and Read Orders Every Hour, when ticked, starts no earlier than it", field.description)
 		self.assertEqual(field.label, "Only Orders Placed From")
 
 

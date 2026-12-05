@@ -330,7 +330,7 @@
    "fieldname": "drafts_from",
    "fieldtype": "Date",
    "label": "Only Orders Placed From",
-   "description": "Choose it before the first reading of orders. Bring in orders and the hourly reading ask the store only for the orders placed on or after this day, every time, so that the store's older orders and their customers' details are not brought in, not even when the store changes such an order later. Until a day is chosen, no orders are read, and the connection cannot be saved with Read Orders Every Hour ticked. Make draft Sales Orders goes only through the orders placed on or after this day, and every hour, when ticked, starts no earlier than it; older orders stay as Store Orders."
+   "description": "Choose it before the first reading of orders. Bring in orders and the hourly reading ask the store only for the orders placed on or after this day, every time, so that the store's older orders and their customers' details are not brought in, not even when the store changes such an order later. Until a day is chosen, no orders are read, and the connection cannot be saved with Read Orders Every Hour ticked. Make draft Sales Orders goes only through the orders placed on or after this day, and Read Orders Every Hour, when ticked, starts no earlier than it; older orders stay as Store Orders."
   },
   {
    "fieldname": "read_orders_hourly",
