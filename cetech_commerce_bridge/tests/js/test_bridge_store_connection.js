@@ -3,7 +3,11 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 
-global.frappe = { ui: { form: { on() {} } } };
+// What the page tells Frappe to do on each record type's events, kept to be called here.
+const handlers = {};
+global.frappe = {
+	ui: { form: { on: (doctype, events) => Object.assign((handlers[doctype] = handlers[doctype] || {}), events) } },
+};
 
 const DOCTYPE_DIR = path.resolve(__dirname, "..", "..", "commerce_bridge", "doctype", "bridge_store_connection");
 const page = require(path.join(DOCTYPE_DIR, "bridge_store_connection.js"));
@@ -118,4 +122,19 @@ test("a reader who may not change the connection is told who chooses the market 
 	assert.deepEqual(set, {
 		"0.market.description": "The market this store sells in. Only a System Manager chooses or changes it: ask one if it should change.",
 	});
+});
+
+test("a row added by hand to the group table starts with no Customer Group and no price list", () => {
+	// Frappe's page fills a new row's empty boxes from the site's defaults and the person's own
+	// (Selling Settings' Default Customer Group: Individual on the pilot). Only a person pairs a group.
+	const row = { doctype: "Bridge B2BKing Group", name: "new-row-1", customer_group: "Individual", price_list: "Wholesale" };
+	global.frappe.get_doc = (doctype, name) => (doctype === row.doctype && name === row.name ? row : undefined);
+	try {
+		handlers["Bridge B2BKing Group"].b2bking_groups_add({}, row.doctype, row.name);
+	} finally {
+		delete global.frappe.get_doc;
+	}
+	assert.equal(row.customer_group, null);
+	assert.equal(row.price_list, null);
+	assert.deepEqual(page.GROUP_BOXES_LEFT_EMPTY, ["customer_group", "price_list"]);
 });
