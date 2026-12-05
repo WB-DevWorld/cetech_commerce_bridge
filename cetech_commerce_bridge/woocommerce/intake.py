@@ -630,33 +630,43 @@ def _finish_batch(batch):
 	batch.save(ignore_permissions=True)
 
 
-def made_in_words(created):
+def made_in_words(created, undone=False):
 	"""What a take-in made for one store product, in staff words, for the batch's page.
 
 	`created` is the batch row's written list ("PIM SKU: PIM-SKU-00012", one record a line), kept
 	for the undo. This says the same with names: the product, its text's language, each item by
 	its PIM code and whether its ERPNext Item was made by the PIM or was there before, the
 	pictures, the store's numbers. Written when the row is written, so it stays after an undo.
+
+	`undone`: the batch was undone, so what it made was removed. Nothing is then looked up by its
+	number, which Frappe may have given to a later record of the same kind (it takes a series back
+	when its newest record is deleted; the upgrade rehearsal of 4 Dec 2026 met PIM-MAP-00013 so):
+	each record reads as removed since.
 	"""
 	words, pictures, numbers = [], [0, 0], [0, 0]  # [kept, removed since]
 	gone = _("(removed since)")
+
+	def value(doctype, name, fields, as_dict=False):
+		return None if undone else frappe.db.get_value(doctype, name, fields, as_dict=as_dict)
+
+	def exists(doctype, name):
+		return False if undone else bool(frappe.db.exists(doctype, name))
+
 	for line in (created or "").split("\n"):
 		if ": " not in line:
 			continue
 		doctype, name = (part.strip() for part in line.split(": ", 1))
 		if doctype == MODEL:
-			product = frappe.db.get_value(MODEL, name, "product_name")
+			product = value(MODEL, name, "product_name")
 			words.append(_("Product: {0}").format(product) if product else _("A product {0}").format(gone))
 		elif doctype == "PIM Localized Content":
-			locale = frappe.db.get_value(doctype, name, "locale")
+			locale = value(doctype, name, "locale")
 			language = locale and (frappe.db.get_value("Language", locale, "language_name") or locale)
 			words.append(
 				_("Its text in {0}").format(language) if language else _("Its text {0}").format(gone)
 			)
 		elif doctype == "PIM SKU":
-			sku = frappe.db.get_value(
-				doctype, name, ["sku_code", "erp_item", "item_made_by_pim"], as_dict=True
-			)
+			sku = value(doctype, name, ["sku_code", "erp_item", "item_made_by_pim"], as_dict=True)
 			if not sku:
 				words.append(_("An item {0}").format(gone))
 			elif cint(sku.item_made_by_pim):
@@ -670,9 +680,9 @@ def made_in_words(created):
 			else:
 				words.append(_("Item {0}").format(sku.sku_code))
 		elif doctype == "File":
-			pictures[0 if frappe.db.exists(doctype, name) else 1] += 1
+			pictures[0 if exists(doctype, name) else 1] += 1
 		elif doctype == MAPPING:
-			numbers[0 if frappe.db.exists(doctype, name) else 1] += 1
+			numbers[0 if exists(doctype, name) else 1] += 1
 	for count, still in ((pictures[0], True), (pictures[1], False)):
 		if count:
 			said = _("1 picture") if count == 1 else _("{0} pictures").format(count)

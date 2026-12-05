@@ -60,7 +60,7 @@ class TakeInCase(ImportCase):
 	def value(self, number, field):
 		return frappe.db.get_value(PRODUCT, f"{self.store}-{number}", field)
 
-	def bits_product(self, sizes=("50mm", "60mm")):
+	def bits_product(self, sizes=("50mm", "60mm"), others=()):
 		self.run_with(
 			StandInStore(
 				[
@@ -71,7 +71,8 @@ class TakeInCase(ImportCase):
 						name="Masonry Drill Bit – for concrete",  # noqa: RUF001 (the en dash the store uses)
 						categories=[{"id": 41, "name": "Drill Bits"}],
 						attributes=[{"id": 9, "name": "Size", "slug": "pa_size-8", "options": list(sizes)}],
-					)
+					),
+					*others,
 				],
 				{
 					2: [
@@ -247,6 +248,48 @@ class TestTakingIn(TakeInCase):
 		self.assertIn(f"Kept: ERPNext Item {priced} is in use in ERPNext (it has a price)", note)
 		# The refusal is said on the batch, not as an error over a finished undo.
 		self.assertFalse([message for message in frappe.local.message_log if priced in str(message)])
+
+	def test_an_undone_batch_is_not_described_by_numbers_given_out_again(self):
+		# The upgrade rehearsal of 4 Dec 2026: after an undo, Frappe gave a freed number to the next
+		# record of its kind (it takes a series back when its newest record is deleted), and the 0.12
+		# patch that writes the words of older batch rows described that record (PIM-MAP-00013).
+		from cetech_commerce_bridge.patches.v0_12.intake_records_in_plain_words import batch_rows_in_words
+
+		self.bits_product(
+			others=[product(1, "", name="Garden Rake - strong", categories=[{"id": 40, "name": "Garden"}])]
+		)
+		self.mapped("Category", "40", pim_family=self.plain)
+		undone = take_in_as_new([f"{self.store}-2"])
+		self.assertEqual(undo_batch(undone), "Undone")
+		done = take_in_as_new([f"{self.store}-1"])
+		rows = {batch: frappe.get_doc(BATCH, batch).items[0] for batch in (undone, done)}
+		lines = [line.split(": ", 1) for line in rows[undone].created.split("\n") if ": " in line]
+		given_again = [(kind, name) for kind, name in lines if frappe.db.exists(kind, name)]
+		# The numbers were given again (to the rake's records), so the old words would describe them.
+		self.assertIn("PIM SKU", [kind for kind, _name in given_again])
+		self.assertIn(MAPPING, [kind for kind, _name in given_again])
+		# Rows made before 0.13.0 have no words; the patch writes them.
+		for row in rows.values():
+			frappe.db.set_value(row.doctype, row.name, "made_in_words", "", update_modified=False)
+		batch_rows_in_words()
+		words = {
+			batch: frappe.db.get_value(rows[batch].doctype, rows[batch].name, "made_in_words")
+			for batch in rows
+		}
+		self.assertNotIn("Garden Rake", words[undone])
+		self.assertNotIn("kept in the PIM", words[undone])
+		self.assertEqual(
+			words[undone].split("\n"),
+			[
+				"A product (removed since)",
+				"An item (removed since)",
+				"An item (removed since)",
+				"The store's numbers for the product and 2 of its items (removed since)",
+			],
+		)
+		# A batch that was not undone is still described by what it made.
+		self.assertIn("Product: Garden Rake", words[done])
+		self.assertIn("The store's number for the product, kept in the PIM", words[done])
 
 	def test_an_editor_may_not_take_in(self):
 		self.bits_product()

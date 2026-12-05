@@ -12,7 +12,8 @@ Found by the checker's look of 30 Nov 2026 (`lane3.localhost`):
 - the open exceptions whose reason is now worded otherwise (brand not mapped, the web path, a
   product changed at the store, held back for its categories) get the new words, with the
   fingerprint the take-in now gives them, so that a later run does not list them a second time;
-- each row of a take-in batch says in words what it made.
+- each row of a take-in batch says in words what it made; a row of an undone batch says each
+  record was removed since, without looking up its number, which may name a later record now.
 
 Only records the take-in made; on a site without any it does nothing. Running it again changes
 nothing. Display only: `modified` is not changed.
@@ -25,6 +26,7 @@ import frappe
 EXCEPTION = "Bridge Intake Exception"
 PRODUCT = "Bridge Store Product"
 ROW = "Bridge Intake Batch Item"
+BATCH = "Bridge Intake Batch"
 
 # The words of 28 Nov 2026 that changed.
 OLD_BRAND_END = " Then choose the brand on the product."
@@ -170,8 +172,12 @@ def batch_rows_in_words():
 
 	if not frappe.db.has_column(ROW, "made_in_words"):
 		return
-	for name, created in frappe.db.sql(
-		f"""select name, created from `tab{ROW}`
-		where coalesce(created, '') != '' and coalesce(made_in_words, '') = ''"""
+	# An undone batch's records are gone, and their numbers may name later records now (the upgrade
+	# rehearsal of 4 Dec 2026): its rows say only what it made, each removed since.
+	for name, created, status in frappe.db.sql(
+		f"""select i.name, i.created, b.status from `tab{ROW}` i
+		left join `tab{BATCH}` b on b.name = i.parent
+		where coalesce(i.created, '') != '' and coalesce(i.made_in_words, '') = ''"""
 	):
-		frappe.db.set_value(ROW, name, "made_in_words", made_in_words(created), update_modified=False)
+		words = made_in_words(created, undone=status == "Undone")
+		frappe.db.set_value(ROW, name, "made_in_words", words, update_modified=False)
