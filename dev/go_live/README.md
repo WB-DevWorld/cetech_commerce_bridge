@@ -109,7 +109,7 @@ For each B2BKing group in the connection's table, found by its name (spaces and 
 
 The Store Connection's own checks apply when it is saved. It never ticks or unticks Send Group Prices to This Store or Set Customers' Groups from the Store.
 
-**Known problem, to settle in the app before the pairing on the new site.** On a site where Selling Settings has a Default Customer Group (the PIM session's set-up, step B5, sets Individual), **Read the B2BKing groups** puts that group into ERPNext Customer Group on every new row. The script then counts each row as paired by a person and pairs nothing; and with Set Customers' Groups from the Store on, wholesale customers would be filed as Individual. Seen on the laptop on 5 Dec 2026 (evidence 50 to 53); after the boxes were emptied by hand, the pairing paired all eight (57 to 60).
+**Rows read before 0.13.3.** Up to store app 0.13.2, on a site where Selling Settings has a Default Customer Group (the PIM session's set-up, step B5, sets Individual), **Read the B2BKing groups** put that group into ERPNext Customer Group on every new row, and could put the person's own default price list into Price List for This Group. The script then counted each row as paired by a person and paired nothing (seen on the laptop on 5 Dec 2026, evidence 50 to 53; after the boxes were emptied by hand, the pairing paired all eight, 57 to 60). From 0.13.3 a new row comes in with both boxes empty. Rows read before stay as they were, and the pairing lists them as paired by a person: empty a row's boxes by hand if no one chose them, then pair again. The live site has no Store Connection, so it has no such row.
 
 ## On the new site, in this order
 
@@ -118,7 +118,7 @@ The Store Connection's own checks apply when it is saved. It never ticks or unti
 3. This script: dry run; read every line; `--apply` with the warehouses Frank named; a dry run again (0 would be made, exit code 0).
 4. Frank types the shop's key into its Store Connection, in a browser opened for him. A System Manager or PIM Manager presses **Test the connection**: it reads the store's main currency, which has to be GHS.
 5. A System Manager chooses **Market: Ghana** on the connection.
-6. **Read the B2BKing groups** on the connection (Wholesale and quantity prices). Check the ERPNext Customer Group boxes are empty (the known problem above).
+6. **Read the B2BKing groups** on the connection (Wholesale and quantity prices). Check the ERPNext Customer Group and Price List for This Group boxes are empty (a row read before 0.13.3 may hold Individual: see Rows read before 0.13.3 above).
 7. `--pair-store "<store>"`: dry run, then `--apply`.
 8. Every switch stays off (Sending to This Store Is Allowed, Send Stock Figures to This Store, Send Prices to This Store, Read Orders Every Hour, Tell the Store When an Order Is Delivered, Send Group Prices to This Store, Set Customers' Groups from the Store) until Frank's word for each.
 
@@ -133,7 +133,7 @@ Frank answered: draft Sales Orders only for orders placed from the day of the sw
 
 On 5 December 2026, on laptop sites, each with ERPNext's set-up wizard for CETECH Ghana (CETECH, GHS) and the PIM session's `laptop_fixture.py`, as that session tries its own set-up, plus the three warehouses the new site has beyond the wizard's. Outputs: `Claude outputs/cb_lanes_2026-12-04/evidence_golive_setup/` (`RESULTS.md` there lists them).
 
-- **Production's versions** (Frappe 16.60.2, ERPNext 16.60.0, PIM 0.20.2, this script as it is now), the PIM session's set-up first (64 changes): dry run 17 would be made; `--apply` without the warehouses refused; a customer named VIP refused in the dry run and in `--apply`, nothing written; `--apply` with the warehouses named 17 made; again nothing; ERPNext's own two name rules seen. Pairing a stand-in with the training shop's eight groups: 8 paired after the known problem was put right by hand, then nothing; a group named "Trade customers" refused. A market with other warehouses: both differences listed, exit code 2.
+- **Production's versions** (Frappe 16.60.2, ERPNext 16.60.0, PIM 0.20.2, this script as it is now), the PIM session's set-up first (64 changes): dry run 17 would be made; `--apply` without the warehouses refused; a customer named VIP refused in the dry run and in `--apply`, nothing written; `--apply` with the warehouses named 17 made; again nothing; ERPNext's own two name rules seen. Pairing a stand-in with the training shop's eight groups: 8 paired after the boxes Frappe had filled were emptied by hand (put right in the app for 0.13.3), then nothing; a group named "Trade customers" refused. A market with other warehouses: both differences listed, exit code 2.
 - **The laptop's versions** (Frappe 16.52.0, ERPNext 16.51.1), with this script before the review of 5 Dec: this script first, 19 made; the PIM session's set-up first, 17 made; then nothing; pairing 8.
 - On all: no Item, price, stock, ledger entry, order or send-list change.
 

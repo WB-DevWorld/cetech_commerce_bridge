@@ -22,6 +22,11 @@
 				api.mount(frm);
 			},
 		});
+		root.frappe.ui.form.on("Bridge B2BKing Group", {
+			b2bking_groups_add(frm, cdt, cdn) {
+				api.empty_new_group_row(root.frappe.get_doc(cdt, cdn));
+			},
+		});
 	}
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
 	const METHOD = "cetech_commerce_bridge.woocommerce.connection.test_connection";
@@ -94,6 +99,21 @@
 			frm.set_query(fieldname, "b2bking_groups", function () {
 				return { filters: GROUP_QUERIES[fieldname] };
 			});
+		});
+	}
+
+	// A row added by hand to B2BKing Groups starts with no Customer Group and no price list: Frappe's
+	// page fills a new row's empty boxes from the site's defaults and the person's own (Selling
+	// Settings' Default Customer Group, Individual on the pilot), and only a person pairs a group.
+	// The server leaves them as they come too (`bridge_b2bking_group.py`).
+	const GROUP_BOXES_LEFT_EMPTY = ["customer_group", "price_list"];
+
+	function empty_new_group_row(row) {
+		if (!row) {
+			return;
+		}
+		GROUP_BOXES_LEFT_EMPTY.forEach(function (fieldname) {
+			row[fieldname] = null;
 		});
 	}
 
@@ -438,6 +458,8 @@
 		QUERIES: QUERIES,
 		GROUP_QUERIES: GROUP_QUERIES,
 		set_queries: set_queries,
+		GROUP_BOXES_LEFT_EMPTY: GROUP_BOXES_LEFT_EMPTY,
+		empty_new_group_row: empty_new_group_row,
 		MARKET_FOR_READERS: MARKET_FOR_READERS,
 		say_who_chooses_the_market: say_who_chooses_the_market,
 	};
