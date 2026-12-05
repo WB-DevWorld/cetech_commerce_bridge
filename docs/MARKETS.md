@@ -57,6 +57,10 @@ How an order paid in the second currency arrives, read in the switcher's code on
 
 When the store charged tax itself, it goes to the market's Account for Tax as the store charged it, as before. When the store charged none and the market names a **Sales Tax Template**, the draft Sales Order names the template and takes its rows, and ERPNext works out the tax from them. The store's total is never changed: with a template whose tax is included in the price, the total stays the store's; with one that adds tax on top, the draft is kept and the order waits for a person, saying both totals. Which template a market uses, and whether its tax is included in the price, is for the owner and the ERPNext set-up to decide.
 
+## The Ghana market at go-live
+
+Frank answered on 5 December 2026 (question 16 of the store app's questions, input lines B12 and B13): the company the ERPNext set-up made, in GHS; Standard Selling; the shop's dispatch warehouse for order lines and its selling warehouses for stock; the Ghana tax template with tax included in the price; a new Delivery Income account. `dev/go_live/ghana_setup.py` makes the market Ghana from these on the new site, with the account when it is missing, and changes nothing that exists; a System Manager runs it on the server, dry run first. Its README lists the names, the ones still to confirm (the warehouses, the Account for Tax, the sale price list), and the steps for the day of the swap.
+
 ## Not yet
 
 - Language does nothing yet: sending products in French needs a store plan in French.
