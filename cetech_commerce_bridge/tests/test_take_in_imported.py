@@ -414,7 +414,10 @@ class TestTakingInAsImported(ImportedCase):
 
 	def test_a_name_longer_than_the_pim_takes_is_cut_between_two_words_and_listed(self):
 		long_name = "Coach Screw Hex Lag Screw " + " ".join(["Heavy-Duty Corrosion-Resistant Steel"] * 5)
-		self.run_with(StandInStore([self.rake(34, name=long_name)]))
+		# No space in its first 141 letters (review of 0.13.3: it came out one letter too long, and
+		# the PIM refused it).
+		part_number = "HSS-" + "0123456789" * 15
+		self.run_with(StandInStore([self.rake(34, name=long_name), self.rake(35, name=part_number)]))
 		self.map_garden()
 		self.take_in()
 		name = frappe.db.get_value(MODEL, self.model_of(34), "product_name")
@@ -422,6 +425,22 @@ class TestTakingInAsImported(ImportedCase):
 		self.assertTrue(long_name.startswith(name + " "), name)
 		kept = self.exceptions(34, what_kind="Text Kept as Written")
 		self.assertEqual([e.written_at_store for e in kept], [long_name])
+		self.assertEqual(frappe.db.get_value(MODEL, self.model_of(35), "product_name"), part_number[:140])
+		self.assertFalse(self.exceptions(35, what_kind="Could Not Be Taken In"))
+
+	def test_a_name_or_web_path_is_cut_to_the_limit_at_most(self):
+		cut, web_path = take_in_imported.cut_at_a_word, take_in_imported.web_path
+		for length in (140, 141, 142, 200):
+			no_space = "x" * length
+			self.assertEqual(cut(no_space, 140), no_space[:140], length)
+			self.assertEqual(web_path(no_space), (no_space[:140], length > 140), length)
+		self.assertEqual(cut("x" * 150 + " tail", 140), "x" * 140)
+		self.assertEqual(cut("x" * 139 + " tail", 140), "x" * 139)
+		# The space just after the limit: all 140 letters before it.
+		self.assertEqual(cut("x" * 140 + " tail", 140), "x" * 140)
+		# A second product of the same name: its store number fits too.
+		self.assertEqual(len(cut("x" * 200, 140 - len(" (33)")) + " (33)"), 140)
+		self.assertEqual(web_path("ab-" + "x" * 150), ("ab-" + "x" * 137, True))
 
 	def test_html_codes_and_wordpress_block_markers_are_left_out(self):
 		# As the staging shop hands them out (5 Dec 2026).

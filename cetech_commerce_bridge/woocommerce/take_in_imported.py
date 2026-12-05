@@ -815,7 +815,9 @@ def cut_at_a_word(text, length):
 	text = (text or "").strip()
 	if len(text) <= length:
 		return text
-	cut = text[: length + 1].rsplit(" ", 1)[0].rstrip(" ,;:-")
+	head = text[: length + 1]
+	# No space to cut at: the first `length` letters (review of 0.13.3: it gave one letter more).
+	cut = head.rsplit(" ", 1)[0].rstrip(" ,;:-") if " " in head else ""
 	return cut if len(cut) >= length // 2 else text[:length].strip()
 
 
@@ -1200,7 +1202,10 @@ def web_path(written):
 		return "", False
 	if len(slug) <= NAME_LENGTH:
 		return slug, False
-	return slug[: NAME_LENGTH + 1].rsplit("-", 1)[0].strip("-"), True
+	# Cut at a hyphen, as a name is cut at a space; with none in the first half, at the limit.
+	head = slug[: NAME_LENGTH + 1]
+	cut = head.rsplit("-", 1)[0].strip("-") if "-" in head else ""
+	return (cut if len(cut) >= NAME_LENGTH // 2 else slug[:NAME_LENGTH].strip("-")), True
 
 
 def cut_web_path_reason(slug):
