@@ -119,8 +119,11 @@ class BridgeStoreConnection(Document):
 				),
 				frappe.ValidationError,
 			)
-		if not self.drafts_from:
+		if not self.drafts_from and not (self.flags.from_connection_test or self.flags.from_b2bking):
 			# Without the day the hourly reading reads nothing (woocommerce/orders.py, read_orders).
+			# Not on the store app's own saves (a connection test's result, the B2BKing groups read):
+			# a connection ticked without a day before 0.13.3 would lose what the store answered, and
+			# the hourly reading already says why it read nothing (the upgrade rehearsal, 5 Dec 2026).
 			frappe.throw(
 				_(
 					"Choose a day in Only Orders Placed From first, or untick Read Orders Every Hour. No orders are read without that day."

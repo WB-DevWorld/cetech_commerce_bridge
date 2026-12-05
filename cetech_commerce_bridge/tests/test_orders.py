@@ -757,6 +757,22 @@ class TestReadingEveryHour(OrdersCase):
 		doc.save(ignore_permissions=True)
 		self.assertTrue(doc.hourly_orders_from)
 
+	def test_a_connection_ticked_without_a_day_before_0_13_3_keeps_the_store_app_s_own_saves(self):
+		# Up to 0.13.2 the tick was saved without the day. The connection test and the B2BKing reading
+		# save the connection to keep what the store answered; they are not refused for the day, while a
+		# person's save still is (the upgrade rehearsal of 5 Dec 2026).
+		frappe.db.set_value(CONNECTION, self.connection, {"drafts_from": None, "read_orders_hourly": 1})
+		for flag in ("from_connection_test", "from_b2bking"):
+			doc = frappe.get_doc(CONNECTION, self.connection)
+			doc.last_test_note = flag
+			doc.flags[flag] = True
+			doc.save(ignore_permissions=True)
+			self.assertEqual(frappe.db.get_value(CONNECTION, self.connection, "last_test_note"), flag)
+		doc = frappe.get_doc(CONNECTION, self.connection)
+		doc.last_test_note = "a person's save"
+		with self.assertRaises(frappe.ValidationError):
+			doc.save(ignore_permissions=True)
+
 	def test_the_tick_needs_the_company_and_warehouse_and_remembers_when_it_was_set(self):
 		doc = frappe.get_doc(CONNECTION, self.connection)
 		doc.order_warehouse = None
