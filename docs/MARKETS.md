@@ -59,7 +59,7 @@ When the store charged tax itself, it goes to the market's Account for Tax as th
 
 ## The Ghana market at go-live
 
-Frank answered on 5 December 2026 (question 16 of the store app's questions, input lines B12 and B13): the company the ERPNext set-up made, in GHS; Standard Selling; the shop's dispatch warehouse for order lines and its selling warehouses for stock; the Ghana tax template with tax included in the price; a new Delivery Income account. `dev/go_live/ghana_setup.py` makes the market Ghana from these on the new site, with the account when it is missing, and changes nothing that exists; a System Manager runs it on the server, dry run first. Its README lists the names, the ones still to confirm (the warehouses, the Account for Tax, the sale price list), and the steps for the day of the swap.
+Frank answered on 5 December 2026 (question 16 of the store app's questions, input lines B12 and B13): the company the ERPNext set-up made, in GHS; Standard Selling; the shop's dispatch warehouse for order lines and its selling warehouses for stock; the Ghana tax template with tax included in the price; a new Delivery Income account. `dev/go_live/ghana_setup.py` makes the market Ghana from these on the new site, with the account when it is missing, and changes nothing that exists; it is run on the server, dry run first. Which warehouses is not decided: they wait for Frank's answers to questions 37 to 42, and `--apply` refuses until both are named on the command line. Its README lists the names, the ones still to confirm (the warehouses, the Account for Tax, the sale price list), and the steps for the day of the swap.
 
 ## Not yet
 

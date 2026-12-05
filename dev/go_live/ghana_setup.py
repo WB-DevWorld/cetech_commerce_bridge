@@ -2,12 +2,18 @@
 
 Questions 6 and 16 of the store app's questions, and input lines B12 to B14 (README beside this file).
 
-Run by a System Manager on the server, from the bench's `sites` folder, as plain Python:
+Run on the server, inside the site's backend container, as the container's own user (never as
+root), from the bench's `sites` folder, as plain Python. It acts as Administrator. Take a backup
+first. The README beside this file gives the exact commands.
 
-	../env/bin/python /path/to/ghana_setup.py <site>                         dry run: reads, writes nothing
-	../env/bin/python /path/to/ghana_setup.py <site> --apply                 makes what is missing
-	../env/bin/python /path/to/ghana_setup.py <site> --pair-store "<store>"  dry run of one store's pairing
-	../env/bin/python /path/to/ghana_setup.py <site> --pair-store "<store>" --apply
+	../env/bin/python -W ignore /tmp/ghana_setup.py <site>                          dry run: reads, writes nothing
+	../env/bin/python -W ignore /tmp/ghana_setup.py <site> --apply \\
+		--order-warehouse "<name>" --stock-warehouses "<name>,<name>"                makes what is missing
+	../env/bin/python -W ignore /tmp/ghana_setup.py <site> --pair-store "<store>"   dry run of one store's pairing
+	../env/bin/python -W ignore /tmp/ghana_setup.py <site> --pair-store "<store>" --apply
+
+--apply refuses until both warehouses are named on the command line: they are Frank's answers to
+questions 37 to 42, which come first. A dry run shows this script's suggestion.
 
 It cannot run through `bench --site <site> execute`: that runs only functions of an installed app
 (Frappe 16.52, `frappe.get_attr`: "App ghana_setup is not installed"), and the app does not ship
@@ -16,7 +22,8 @@ its `dev` folder.
 Options of the set-up, each replacing one name of GHANA below (the company's abbreviation is added
 where ERPNext adds it):
 	--company <name>  --order-warehouse <name>  --stock-warehouses "<name>,<name>"
-	--tax-template <title>  --tax-account <name>  --sale-price-list <name>
+	--tax-template <title>  --tax-account <name>  --delivery-account <name>
+	--store-price-list <name>  --sale-price-list <name>
 
 The set-up makes, when missing: a Customer Group heading for wholesale with the eight B2BKing groups
 of the training shop under it; one selling price list in GHS for each group (B2B Users takes the
@@ -28,6 +35,14 @@ What it never does: change or remove anything that exists (a difference is repor
 person); write an Item, stock, a price, a ledger entry or anything at a shop; tick a switch on a
 Store Connection. With --apply it writes everything or nothing: when something is refused, or a
 record cannot be made, nothing from that run is kept. A second run makes nothing.
+
+Exit codes:
+	0  finished; nothing differs
+	1  nothing was written: something was refused, a record could not be made, or the run was stopped
+	   before it saved
+	2  finished, and records that exist differ from this script's names: they are listed as "differs"
+	   and nothing was changed for them (with --apply, what was missing was made)
+	3  stopped while saving or after saving: a dry run shows what is on the site
 """
 
 import sys
@@ -43,13 +58,14 @@ GHANA = {
 	"country": "Ghana",
 	"currency": "GHS",
 	"language": "en",
-	# B12's default and Q16's "the shop's dispatch warehouse for order lines". To confirm.
+	# B12's suggestion for Q16's "the shop's dispatch warehouse for order lines". Not decided: --apply
+	# refuses until it is named on the command line (questions 37 to 42).
 	"order_warehouse": "Stores",
-	# Q16: "its selling warehouses for stock". The new site has one selling warehouse. To confirm.
+	# Q16: "its selling warehouses for stock". Not decided, as above.
 	"stock_warehouses": ("Stores",),
-	# B12's default.
+	# B12.
 	"store_price_list": "Standard Selling",
-	# Not in the answers. Empty: the stores keep their own sale prices (docs/PRICES.md).
+	# Not in the answers. Empty: the stores keep their own sale prices (docs/PRICES.md). To confirm.
 	"sale_price_list": None,
 	# Q16: "the Ghana tax template from the set-up with tax included in the price": production's own.
 	"sales_tax_template": "Inclusive - Ghana Standard Sales 2026",
@@ -82,7 +98,11 @@ PAIRS_ON = "Bridge Store Connection"
 MARKET = "Bridge Market"
 SAVEPOINT = "store_app_ghana_setup"
 
-WOULD, THERE, NOTE, REFUSED = "would", "there", "note", "refused"
+WOULD, THERE, DIFFERS, NOTE, REFUSED = "would", "there", "differs", "note", "refused"
+DONE, NOTHING_WRITTEN, DIFFERENCES, CHECK_WITH_A_DRY_RUN = 0, 1, 2, 3
+
+# Where a run is, for the closing line when it is stopped: reading, writing, saving or saved.
+STAGE = {"now": "reading"}
 
 # The market's boxes as its form names them.
 MARKET_BOXES = (
@@ -100,6 +120,8 @@ MARKET_BOXES = (
 STOCK_BOX = "Warehouses Whose Stock the Stores Show"
 # A market keeps Frappe's language codes; people read the names (as the market's form shows them).
 LANGUAGES = {"en": "English", "fr": "French"}
+# Frank's answers that name the warehouses (and the rest of what is "to confirm").
+OPEN_QUESTIONS = "questions 37 to 42"
 
 
 def in_words(field, value):
@@ -120,7 +142,7 @@ def shown(value):
 
 
 def key(name):
-	"""A group's name as compared: spaces and capitals do not count."""
+	"""A name as compared: capitals and runs of spaces do not count; hyphens and other marks do."""
 	return " ".join((name or "").split()).casefold()
 
 
@@ -129,6 +151,35 @@ def full(name, abbr):
 	if not name:
 		return None
 	return name if name.endswith(f" - {abbr}") else f"{name} - {abbr}"
+
+
+def same_name(doctype, name, filters=None, field="name"):
+	"""The record whose `field` is `name` apart from capitals and runs of spaces, or None.
+
+	The database already finds a name whatever its capitals and trailing spaces; this also finds
+	"B2B  Users" for "B2B Users", so that a second record is never made beside it. "B2B-Users" is
+	another name."""
+	import frappe
+
+	if not name or not name.strip():
+		return None
+	pattern = "%".join(
+		word.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") for word in name.split()
+	)
+	rows = frappe.get_all(
+		doctype,
+		filters={**(filters or {}), field: ("like", pattern)},
+		fields=sorted({"name", field}),
+		order_by="creation asc",
+	)
+	matching = [row for row in rows if key(row[field]) == key(name)]
+	exact = [row for row in matching if row[field] == name]
+	return (exact or matching)[0].name if matching else None
+
+
+def spelt(found, name):
+	"""Why a record found under another spelling is still this one."""
+	return "" if found == name else f"It is on this site as {found!r}; used as it is"
 
 
 class Run:
@@ -158,10 +209,16 @@ class Run:
 	def ok(self):
 		return not self.counts[REFUSED] and not self.failed
 
+	@property
+	def exit_code(self):
+		if not self.ok:
+			return NOTHING_WRITTEN
+		return DIFFERENCES if self.counts[DIFFERS] else DONE
+
 	def words(self, status):
 		if status == WOULD:
 			return self.made if self.written else f"would be {self.made}"
-		return {THERE: self.there_word, NOTE: "note", REFUSED: "refused"}[status]
+		return {THERE: self.there_word, DIFFERS: "differs", NOTE: "note", REFUSED: "refused"}[status]
 
 	def text(self):
 		out = []
@@ -175,22 +232,49 @@ class Run:
 
 	def summary(self):
 		c = self.counts
-		found = f"{c[THERE]} {self.there_word}, {plural(c[NOTE], 'note')}, {c[REFUSED]} refused"
+		differ = f"{plural(c[DIFFERS], 'difference')}, " if c[DIFFERS] else ""
+		found = f"{c[THERE]} {self.there_word}, {differ}{plural(c[NOTE], 'note')}, {c[REFUSED]} refused"
 		if self.failed:
-			return [f"FAILED while making {self.failed}", "Nothing from this run was kept."]
+			return [
+				f"FAILED while making {self.failed}",
+				"Nothing from this run was kept, so nothing needs undoing. Put right what it names, then "
+				"run the script again.",
+			]
 		if not self.apply:
 			tail = "Nothing was written."
 			if c[REFUSED]:
-				tail += " With --apply nothing would be made until what was refused is put right."
-			return [f"Dry run: {c[WOULD]} would be {self.made}, {found}.", tail]
-		if c[REFUSED]:
+				tail += f" With --apply nothing would be {self.made} until what was refused is put right."
+			lines = [f"Dry run: {c[WOULD]} would be {self.made}, {found}.", tail]
+		elif c[REFUSED]:
 			return [
 				f"Nothing was written: {c[REFUSED]} refused.",
-				"Put right what was refused, then run this again.",
+				"Put right what was refused, then run the script again.",
 			]
-		if not c[WOULD]:
-			return [f"Applied: nothing was missing; {found}.", "Nothing needed writing."]
-		return [f"Applied: {c[WOULD]} {self.made}, {found}.", "Written."]
+		elif not c[WOULD]:
+			lines = [f"Applied: nothing was missing; {found}.", "Nothing needed writing."]
+		else:
+			lines = [f"Applied: {c[WOULD]} {self.made}, {found}.", "Written."]
+		if c[DIFFERS] and not c[REFUSED]:
+			lines.append(
+				f"Exit code 2: {plural(c[DIFFERS], 'difference')} from this script's names, and nothing was "
+				f"changed for {'it' if c[DIFFERS] == 1 else 'them'}. Read the lines marked differs before "
+				"going on."
+			)
+		return lines
+
+
+def undo():
+	"""Back to before this run's writes: to the savepoint or, when the database has already ended the
+	transaction (a deadlock, a lost connection), the whole transaction. Nothing has been saved."""
+	import frappe
+
+	try:
+		frappe.db.rollback(save_point=SAVEPOINT)
+	except Exception:
+		try:
+			frappe.db.rollback()
+		except Exception:
+			pass  # The connection is gone: the database keeps nothing that was not saved.
 
 
 def finish(run, commit):
@@ -198,6 +282,7 @@ def finish(run, commit):
 	import frappe
 
 	if run.apply and run.ok and run.todo:
+		STAGE["now"] = "writing"
 		frappe.db.savepoint(SAVEPOINT)
 		making = None
 		try:
@@ -205,13 +290,21 @@ def finish(run, commit):
 				making = step
 				make()
 		except Exception as exc:
-			frappe.db.rollback(save_point=SAVEPOINT)
+			undo()
 			frappe.clear_messages()
+			STAGE["now"] = "reading"
 			run.failed = f"{making}: {frappe.utils.strip_html(str(exc)).strip()}"
+		except BaseException:
+			# Ctrl-C or a stop from outside: back to before the writes, and main() says so.
+			undo()
+			STAGE["now"] = "reading"
+			raise
 		else:
 			run.written = True
 			if commit:
+				STAGE["now"] = "saving"
 				frappe.db.commit()
+				STAGE["now"] = "saved"
 	if run.echo:
 		for text in run.text() + run.summary():
 			print(text, flush=True)
@@ -222,6 +315,7 @@ def finish(run, commit):
 
 
 def names_with(overrides):
+	"""GHANA with the given names in place. `named` says which were given (on the command line)."""
 	names = dict(GHANA)
 	for field, value in (overrides or {}).items():
 		if field not in names:
@@ -229,6 +323,7 @@ def names_with(overrides):
 		if field == "stock_warehouses" and isinstance(value, str):
 			value = tuple(part.strip() for part in value.split(",") if part.strip())
 		names[field] = value
+	names["named"] = frozenset(overrides or ())
 	return names
 
 
@@ -270,35 +365,61 @@ def plan_setup(run, names):
 	plan_market(run, names, company, links | {"delivery_account": delivery})
 
 
+def customer_clash(group):
+	"""A customer with the group's name: ERPNext (from 16.60) refuses a Customer Group named like a
+	customer, and a customer named like a group (`customer_group.py` validate, `customer.py`
+	on_update)."""
+	import frappe
+
+	found = frappe.db.get_value("Customer", group, ["name", "customer_name"], as_dict=True)
+	if not found:
+		return None
+	also = f" ({found.customer_name})" if found.customer_name and found.customer_name != found.name else ""
+	return (
+		f"A customer is named {found.name}{also}, and ERPNext does not allow a Customer Group and a "
+		f"customer of one name. Ask Frank which of the two is renamed: the customer {found.name}, or "
+		f"the Customer Group {group}, which needs a change to this script. Then the script is run again"
+	)
+
+
 def plan_groups(run, names):
+	"""The heading and the eight groups under it."""
 	import frappe
 	from frappe.utils.nestedset import get_root_of
 
 	heading = names["heading"]
 	run.section(f"Customer Groups: the heading {heading} and the eight B2BKing groups under it")
 	root = get_root_of("Customer Group")
-	found = frappe.db.get_value(
-		"Customer Group", heading, ["is_group", "parent_customer_group"], as_dict=True
+	existing = same_name("Customer Group", heading)
+	found = existing and frappe.db.get_value(
+		"Customer Group", existing, ["is_group", "parent_customer_group"], as_dict=True
 	)
 	if found and not found.is_group:
 		run.line(
-			f"heading {heading}",
+			f"heading {existing}",
 			REFUSED,
 			"A customer group of that name exists, but customers can be in it: it is not a heading, so "
-			"the eight groups cannot go under it. A System Manager renames it in the tree of Customer "
-			"Groups, then runs this again",
+			"the eight groups cannot go under it. Ask Frank which: a System Manager renames that group in "
+			"the tree of Customer Groups, or the heading gets another name (a change to this script). "
+			"Then the script is run again",
 		)
 	elif found:
-		run.line(f"heading {heading} (under {shown(found.parent_customer_group)})", THERE)
+		why = spelt(existing, heading)
+		run.line(
+			f"heading {existing} (under {shown(found.parent_customer_group)})", NOTE if why else THERE, why
+		)
+		heading = existing
 	elif not root:
 		run.line(
 			f"heading {heading}",
 			REFUSED,
 			"The tree of Customer Groups has no top. Run ERPNext's set-up first",
 		)
+	elif clash := customer_clash(heading):
+		run.line(f"heading {heading}", REFUSED, clash)
 	else:
 
-		def make_heading():
+		def make_heading(heading=heading):
 			frappe.get_doc(
 				{
 					"doctype": "Customer Group",
@@ -310,26 +431,35 @@ def plan_groups(run, names):
 
 		run.would(f"heading {heading}, under {root}", make_heading)
 	for group, _price_list in names["groups"]:
-		found = frappe.db.get_value(
-			"Customer Group", group, ["is_group", "parent_customer_group"], as_dict=True
+		existing = same_name("Customer Group", group)
+		found = existing and frappe.db.get_value(
+			"Customer Group", existing, ["is_group", "parent_customer_group"], as_dict=True
 		)
 		if found and found.is_group:
 			run.line(
-				f"customer group {group}",
+				f"customer group {existing}",
 				REFUSED,
 				"It is a heading in the tree of Customer Groups: a customer cannot be in it, so B2BKing's "
-				"group cannot be paired with it. A System Manager renames it in the tree, then runs this again",
+				"group cannot be paired with it. Ask Frank which: a System Manager renames it in the tree, "
+				"or the group gets another name (a change to this script). Then the script is run again",
 			)
-		elif found:
+		elif found and key(found.parent_customer_group) != key(heading):
 			why = (
-				""
-				if found.parent_customer_group == heading
-				else f"It is under {shown(found.parent_customer_group)}, not under {heading}; left there"
+				f"It is under {shown(found.parent_customer_group)}, not under {heading}; left there. It "
+				"can still be paired. If Frank wants it under the heading, a System Manager moves it in "
+				"the tree of Customer Groups"
 			)
-			run.line(f"customer group {group}", THERE if not why else NOTE, why)
+			if existing != group:
+				why = f"{spelt(existing, group)}. {why}"
+			run.line(f"customer group {existing}", DIFFERS, why)
+		elif found:
+			why = spelt(existing, group)
+			run.line(f"customer group {existing}", NOTE if why else THERE, why)
+		elif clash := customer_clash(group):
+			run.line(f"customer group {group}", REFUSED, clash)
 		else:
 
-			def make_group(group=group):
+			def make_group(group=group, heading=heading):
 				frappe.get_doc(
 					{
 						"doctype": "Customer Group",
@@ -346,26 +476,36 @@ def plan_price_lists(run, names, currency):
 	import frappe
 
 	run.section(f"Price lists for the B2BKing groups, for selling in {currency}")
-	seen = set()
+	seen, to_make = set(), []
 	for _group, price_list in names["groups"]:
 		if price_list in seen:
 			continue
 		seen.add(price_list)
 		users = ", ".join(g for g, p in names["groups"] if p == price_list)
-		found = frappe.db.get_value(
-			"Price List", price_list, ["selling", "currency", "enabled"], as_dict=True
+		existing = same_name("Price List", price_list)
+		found = existing and frappe.db.get_value(
+			"Price List", existing, ["selling", "currency", "enabled"], as_dict=True
 		)
 		if found and (not found.selling or found.currency != currency):
 			kind = "not for selling" if not found.selling else f"in {found.currency}"
 			run.line(
-				f"price list {price_list} (for {users})",
+				f"price list {existing} (for {users})",
 				REFUSED,
-				f"It exists, but it is {kind}. The group's prices need a selling list in {currency}. "
-				f"A System Manager puts that right on the price list's form, then runs this again",
+				f"It exists, but it is {kind}. The group's prices need a selling list in {currency}. Ask "
+				"Frank first; if he agrees, a System Manager puts that right on the price list's form. "
+				"Then the script is run again",
+			)
+		elif found and not found.enabled:
+			run.line(
+				f"price list {existing} (for {users})",
+				DIFFERS,
+				"It is switched off (Enabled unticked); left as it is. ERPNext refuses a switched-off list "
+				"on orders, so the pairing will not use it. If Frank agrees, a System Manager ticks "
+				"Enabled on it",
 			)
 		elif found:
-			why = "" if found.enabled else "It is switched off (Enabled unticked); left as it is"
-			run.line(f"price list {price_list} (for {users})", NOTE if why else THERE, why)
+			why = spelt(existing, price_list)
+			run.line(f"price list {existing} (for {users})", NOTE if why else THERE, why)
 		else:
 
 			def make_list(price_list=price_list):
@@ -380,10 +520,22 @@ def plan_price_lists(run, names, currency):
 					}
 				).insert()
 
+			to_make.append(price_list)
 			run.would(
 				f"price list {price_list} (for {users}), for selling, in {currency}, with no prices",
 				make_list,
 			)
+	# ERPNext makes a new selling list the default of Selling Settings when it has none
+	# (`price_list.py`, set_default_if_missing): this script would then change a setting.
+	if to_make and not frappe.db.get_single_value("Selling Settings", "selling_price_list", cache=False):
+		run.line(
+			"Selling Settings, Default Price List",
+			REFUSED,
+			f"It is empty. ERPNext would make the first new list, {to_make[0]}, which holds no prices, the "
+			"default for every new quotation, order and till. A System Manager sets Selling Settings' "
+			"Default Price List first (ask Frank which; ERPNext's set-up sets Standard Selling). Then the "
+			"script is run again",
+		)
 
 
 def income_group(company):
@@ -403,6 +555,7 @@ def income_group(company):
 def plan_delivery_account(run, names, company, abbr):
 	"""The Account for Delivery Charges (B13). Returns its name, found or to be made, or None."""
 	import frappe
+	from frappe.utils.nestedset import get_descendants_of
 
 	account_name = names["delivery_account"]
 	run.section("The account for delivery charges")
@@ -411,39 +564,61 @@ def plan_delivery_account(run, names, company, abbr):
 		return None
 	given = full(account_name, abbr)
 	plain = account_name[: -len(f" - {abbr}")] if account_name.endswith(f" - {abbr}") else account_name
-	found = frappe.db.get_value(
-		"Account",
-		{"company": company, "account_name": plain},
-		["name", "parent_account", "is_group", "disabled"],
-		as_dict=True,
-	)
-	if found and found.is_group:
-		run.line(
-			f"account {found.name}",
-			REFUSED,
-			"It is a group of accounts: a charge cannot go to it. A System Manager renames it in the "
-			"chart of accounts, then runs this again",
+	existing = same_name("Account", plain, {"company": company}, field="account_name")
+	if existing:
+		found = frappe.db.get_value(
+			"Account",
+			existing,
+			["name", "parent_account", "is_group", "disabled", "root_type", "company"],
+			as_dict=True,
 		)
-		return None
-	if found and found.disabled:
-		run.line(
-			f"account {found.name}",
-			REFUSED,
-			"It is switched off (Disabled ticked): a delivery charge cannot go to it. A System Manager "
-			"unticks Disabled on it, then runs this again",
+		problem = (
+			"a group of accounts"
+			if found.is_group
+			else "switched off (Disabled ticked)"
+			if found.disabled
+			else f"not an income account (its root type is {shown(found.root_type)})"
+			if found.root_type != "Income"
+			else None
 		)
-		return None
-	if found:
-		run.line(f"account {found.name} (under {shown(found.parent_account)})", THERE)
+		if problem:
+			run.line(
+				f"account {found.name}",
+				REFUSED,
+				f"It is {problem}: a delivery charge cannot be booked to it. Ask Frank first: a System "
+				"Manager can put it right in the chart of accounts, or another is named with "
+				"--delivery-account. Then the script is run again",
+			)
+			return None
+		why = spelt(found.name, given)
+		run.line(f"account {found.name} (under {shown(found.parent_account)})", NOTE if why else THERE, why)
 		return found.name
 	parent = income_group(company)
-	if not parent:
+	group = parent and frappe.db.get_value(
+		"Account", parent, ["root_type", "is_group", "company", "disabled"], as_dict=True
+	)
+	if not group or group.root_type != "Income" or not group.is_group or group.company != company:
 		run.line(
 			f"account {given}",
 			REFUSED,
-			"The company's chart has no group for income (neither the group of its Default Income "
-			"Account nor Direct Income). A System Manager makes the account by hand under the "
-			"company's income, then runs this again",
+			(
+				f"The group that would hold it, {parent}, is not a group of {company}'s income"
+				if parent
+				else "The company's chart has no group for income (neither the group of its Default "
+				"Income Account nor Direct Income)"
+			)
+			+ ". Ask Frank first: a System Manager can make the account by hand under the company's "
+			"income. Then the script is run again",
+		)
+		return None
+	below = get_descendants_of("Company", company)
+	if below:
+		run.line(
+			f"account {given}",
+			REFUSED,
+			f"{company} has companies under it ({', '.join(below)}): ERPNext would make this account in "
+			"each of them too, and this script makes nothing in other companies. Ask Frank first: a "
+			"System Manager can make the account by hand. Then the script is run again",
 		)
 		return None
 
@@ -476,16 +651,37 @@ def plan_market_links(run, names, company, abbr, currency):
 		"store_price_list": names["store_price_list"],
 		"sale_price_list": names["sale_price_list"],
 	}
-	for label, warehouse in [("warehouse for order lines", links["order_warehouse"])] + [
-		("warehouse whose stock the stores show", w) for w in links["stock_warehouses"]
+	unnamed = [
+		option
+		for field, option in (
+			("order_warehouse", "--order-warehouse"),
+			("stock_warehouses", "--stock-warehouses"),
+		)
+		if field not in names["named"]
+	]
+	if unnamed:
+		run.line(
+			"the market's warehouses",
+			REFUSED if run.apply else NOTE,
+			f"Not named with {' and '.join(unnamed)}, so the lines below show this script's suggestion, "
+			f"which is not decided. They are Frank's answers to {OPEN_QUESTIONS}; the run that makes "
+			"the market names them" + ("" if run.apply else ". --apply refuses until then"),
+		)
+	for label, option, warehouse in [
+		("warehouse for order lines", "--order-warehouse", links["order_warehouse"])
+	] + [
+		("warehouse whose stock the stores show", "--stock-warehouses", w) for w in links["stock_warehouses"]
 	]:
 		found = frappe.db.get_value("Warehouse", warehouse, ["company", "is_group", "disabled"], as_dict=True)
 		if not found:
-			why = "There is no warehouse of that name. Name the right one with --order-warehouse or --stock-warehouses"
+			why = f"There is no warehouse of that name. Name the right one with {option}"
 		elif found.company != company:
-			why = f"It belongs to {found.company}, not to {company}. Name one of {company}'s"
+			why = f"It belongs to {found.company}, not to {company}. Name one of {company}'s with {option}"
 		elif found.is_group or found.disabled:
-			why = "It is a group of warehouses or switched off: stock cannot be kept in it. Name another one"
+			why = (
+				"It is a group of warehouses or switched off: stock cannot be kept in it. Name another "
+				f"with {option}"
+			)
 		else:
 			run.line(f"{label} {warehouse}", THERE)
 			continue
@@ -505,9 +701,12 @@ def plan_market_links(run, names, company, abbr, currency):
 		if not found:
 			why = "There is no sales tax template of that name. Name the right one with --tax-template"
 		elif found.company != company:
-			why = f"It belongs to {found.company}, not to {company}. Name one of {company}'s"
+			why = f"It belongs to {found.company}, not to {company}. Name one of {company}'s with --tax-template"
 		elif found.disabled:
-			why = "It is switched off. A System Manager switches it on, or names another with --tax-template"
+			why = (
+				"It is switched off. Ask Frank first: a System Manager can switch it on, or another is "
+				"named with --tax-template"
+			)
 		elif not rows:
 			why = "It holds no tax lines. Name the one that holds Ghana's taxes with --tax-template"
 		elif not all(rows):
@@ -539,11 +738,12 @@ def plan_market_links(run, names, company, abbr, currency):
 			"account for tax",
 			NOTE,
 			"None named, so the market's Account for Tax stays empty: an order the store charged tax "
-			"on waits for a person. To choose one later, a System Manager fills it on the market's form",
+			"on waits for a person. Which account, if any, is Frank's choice; a System Manager then fills "
+			"it on the market's form",
 		)
-	for label, field in (
-		("for the store's prices", "store_price_list"),
-		("for sale prices", "sale_price_list"),
+	for label, field, option in (
+		("for the store's prices", "store_price_list", "--store-price-list"),
+		("for sale prices", "sale_price_list", "--sale-price-list"),
 	):
 		price_list = links[field]
 		if not price_list:
@@ -555,8 +755,7 @@ def plan_market_links(run, names, company, abbr, currency):
 			run.line(
 				f"price list {label} {price_list}",
 				REFUSED,
-				f"It is not a selling price list in {currency}. Name another"
-				+ (" with --sale-price-list" if field == "sale_price_list" else ""),
+				f"It is not a selling price list in {currency}. Name another with {option}",
 			)
 		else:
 			run.line(f"price list {label} {price_list}", THERE)
@@ -564,7 +763,8 @@ def plan_market_links(run, names, company, abbr, currency):
 		run.line(
 			f"price list for sale prices {links['sale_price_list']}",
 			REFUSED,
-			"It is the same as the one for the store's prices. Name a second list, or none",
+			"It is the same as the one for the store's prices. Name a second list with "
+			"--sale-price-list, or none",
 		)
 	return links
 
@@ -586,7 +786,10 @@ def plan_market(run, names, company, links):
 		"store_price_list": links["store_price_list"],
 		"sale_price_list": links["sale_price_list"],
 	}
-	others = frappe.get_all(MARKET, filters={"order_company": company, "name": ("!=", market)}, pluck="name")
+	existing = same_name(MARKET, market)
+	others = frappe.get_all(
+		MARKET, filters={"order_company": company, "name": ("!=", existing or market)}, pluck="name"
+	)
 	if others:
 		run.line(
 			f"other markets of {company}",
@@ -594,8 +797,8 @@ def plan_market(run, names, company, links):
 			f"{', '.join(others)} already use{'s' if len(others) == 1 else ''} this company; left as "
 			f"{'it is' if len(others) == 1 else 'they are'}",
 		)
-	if frappe.db.exists(MARKET, market):
-		doc = frappe.get_doc(MARKET, market)
+	if existing:
+		doc = frappe.get_doc(MARKET, existing)
 		differences = []
 		for field, label in MARKET_BOXES:
 			want = wanted[field]
@@ -610,12 +813,14 @@ def plan_market(run, names, company, links):
 				f"{', '.join(links['stock_warehouses'])}"
 			)
 		if not differences:
-			run.line(f"market {market}", THERE)
+			why = spelt(existing, market)
+			run.line(f"market {existing}", NOTE if why else THERE, why)
 		for difference in differences:
 			run.line(
-				f"market {market}",
-				NOTE,
-				f"{difference}. Left as it is: a System Manager changes it on the market's form if it should",
+				f"market {existing}",
+				DIFFERS,
+				f"{difference}. Left as it is; if Frank says it should change, a System Manager changes "
+				"it on the market's form",
 			)
 		return
 
@@ -642,7 +847,7 @@ def find_connection(store):
 	"""A Store Connection by its own name, or by the store's name."""
 	import frappe
 
-	if not store:
+	if not store or not store.strip():
 		return None
 	if frappe.db.exists(PAIRS_ON, store):
 		return store
@@ -650,17 +855,63 @@ def find_connection(store):
 	return found[0] if len(found) == 1 else None
 
 
-def run_pairing(store, apply=False, commit=True, echo=True, groups=None):
-	"""One store's B2BKing groups paired with the set-up's Customer Groups and price lists, by name."""
+def run_pairing(store, apply=False, commit=True, echo=True, **overrides):
+	"""One store's B2BKing groups paired with the set-up's Customer Groups and price lists, by name.
+	The overrides are the set-up's names (the tests' own); the command line gives none."""
 	run = Run(apply, made="paired", there="already paired", echo=echo)
-	plan_pairing(run, store, groups or GHANA["groups"])
+	plan_pairing(run, store, names_with(overrides))
 	return finish(run, commit)
 
 
-def plan_pairing(run, store, groups):
+def plan_connection(run, doc, shop, names):
+	"""What the Store Connection must be before its groups are paired: in the market, in its
+	currency, and not yet sending group prices (pairing would change what goes out)."""
+	market, currency = names["market"], names["currency"]
+	where = f"store {shop}"
+	existing = same_name(MARKET, market)
+	if not existing:
+		run.line(
+			where,
+			REFUSED,
+			f"The market {market} is not on this site yet. Run the set-up first (this script without "
+			"--pair-store), then the pairing again",
+		)
+	elif doc.market != existing:
+		run.line(
+			where,
+			REFUSED,
+			f"Its Market is {shown(doc.market)}, not {existing}. A System Manager chooses {existing} in "
+			"the Market box of its Store Connection and saves it; then the script is run again",
+		)
+	if not doc.store_main_currency:
+		run.line(
+			where,
+			REFUSED,
+			"The store's main currency has not been read yet. A System Manager presses Test the "
+			"connection on its Store Connection; then the script is run again",
+		)
+	elif doc.store_main_currency != currency:
+		run.line(
+			where,
+			REFUSED,
+			f"The store's main currency is {doc.store_main_currency}, not {currency}: the groups' price "
+			f"lists in {currency} cannot serve it. Ask Frank; nothing is paired",
+		)
+	if doc.send_group_prices:
+		run.line(
+			where,
+			REFUSED,
+			"Send Group Prices to This Store is ticked, so pairing now would start sending group prices "
+			"in the next round. Ask Frank first: a System Manager unticks it, the script is run, and it "
+			"is ticked again on Frank's word",
+		)
+
+
+def plan_pairing(run, store, names):
 	import frappe
 	from frappe.utils import cint
 
+	groups = names["groups"]
 	connection = find_connection(store)
 	if not connection:
 		run.line(
@@ -673,71 +924,110 @@ def plan_pairing(run, store, groups):
 	doc = frappe.get_doc(PAIRS_ON, connection)
 	shop = doc.store_name or connection
 	run.section(f"B2BKing groups on the Store Connection of {shop}")
+	plan_connection(run, doc, shop, names)
 	rows = doc.b2bking_groups or []
 	if not rows:
 		run.line(
 			f"store {shop}",
 			REFUSED,
 			"Its Store Connection holds no B2BKing groups yet. A PIM Manager or System Manager presses "
-			"Read the B2BKing groups on it (Wholesale and quantity prices), then this is run again",
+			"Read the B2BKing groups on it (Wholesale and quantity prices), then the script is run again",
 		)
 		return
 	wanted = {key(group): (group, price_list) for group, price_list in groups}
-	unmatched, changes, at_store = [], [], set()
+	at_store = [row for row in rows if cint(row.at_store)]
+	same = {}
+	for row in at_store:
+		same.setdefault(key(row.group_name), []).append(row)
+	unmatched, changes, seen = [], [], set()
+
+	def label_of(row):
+		return f"B2BKing group {row.group_name or '(no name yet)'} ({row.group_number})"
+
 	for row in rows:
-		label = f"B2BKing group {row.group_name or '(no name yet)'} ({row.group_number})"
+		label = label_of(row)
 		if not cint(row.at_store):
 			run.line(label, NOTE, "It is no longer at the store; left as it is")
 			continue
 		pair = wanted.get(key(row.group_name))
 		if not pair:
-			if row.customer_group and row.price_list:
+			if row.customer_group or row.price_list:
 				run.line(
 					label,
 					NOTE,
-					f"Paired by a person with {row.customer_group} and {row.price_list}; left as it is",
+					f"Not one of the eight; paired by a person (Customer Group {shown(row.customer_group)}, "
+					f"Price List {shown(row.price_list)}); left as it is",
 				)
 			else:
 				unmatched.append(label)
 			continue
-		at_store.add(key(row.group_name))
+		seen.add(key(row.group_name))
 		group, price_list = pair
+		twins = same[key(row.group_name)]
+		if len(twins) > 1:
+			if row is twins[0] and any(not (r.customer_group or r.price_list) for r in twins):
+				run.line(
+					" and ".join(label_of(r) for r in twins),
+					REFUSED,
+					"Their names are the same apart from capitals and spaces, so the script cannot tell "
+					f"which one is {group}; nothing is paired. Ask Frank which; a System Manager fills the "
+					"boxes of each by hand on the Store Connection (Wholesale and Quantity Prices). Then "
+					"the script is run again",
+				)
+			elif row is twins[0]:
+				run.line(
+					" and ".join(label_of(r) for r in twins),
+					NOTE,
+					"Their names are the same apart from capitals and spaces; each was paired by a person; "
+					"left as they are",
+				)
+			continue
+		found_group = same_name("Customer Group", group)
+		found_list = same_name("Price List", price_list)
 		missing = [
 			f"the {kind} {name}"
-			for kind, doctype, name in (
-				("customer group", "Customer Group", group),
-				("price list", "Price List", price_list),
+			for kind, name, found in (
+				("customer group", group, found_group),
+				("price list", price_list, found_list),
 			)
-			if not frappe.db.exists(doctype, name)
+			if not found
 		]
 		if missing:
 			run.line(
 				label,
 				REFUSED,
 				f"{upper_first(' and '.join(missing))} {'is' if len(missing) == 1 else 'are'} not on this "
-				"site yet. Run the set-up first (this script without --pair-store), then this again",
+				"site yet. Run the set-up first (this script without --pair-store), then the pairing again",
 			)
 			continue
-		boxes, kept = {}, []
-		for field, box, want in (
-			("customer_group", "ERPNext Customer Group", group),
-			("price_list", "Price List for This Group", price_list),
-		):
-			have = row.get(field)
-			if not have:
-				boxes[field] = want
-			elif have != want:
-				kept.append(f"its {box} is {have}, not {want}; left as it is")
+		if not cint(frappe.db.get_value("Price List", found_list, "enabled")):
+			run.line(
+				label,
+				REFUSED,
+				f"The price list {found_list} is switched off (Enabled unticked), and ERPNext refuses it on "
+				"orders. Ask Frank first: a System Manager can tick Enabled on it. Then the pairing is run "
+				"again",
+			)
+			continue
+		group, price_list = found_group, found_list
+		have = {"customer_group": row.customer_group, "price_list": row.price_list}
+		want = {"customer_group": group, "price_list": price_list}
+		other = [
+			f"its {box} is {have[field]}, not {want[field]}"
+			for field, box in (
+				("customer_group", "ERPNext Customer Group"),
+				("price_list", "Price List for This Group"),
+			)
+			if have[field] and key(have[field]) != key(want[field])
+		]
+		if other:
+			# A person paired it differently: the row is left whole, its empty box too.
+			run.line(label, NOTE, f"Paired by a person: {'; '.join(other)}; left as it is")
+			continue
+		boxes = {field: value for field, value in want.items() if not have[field]}
 		if boxes:
 			changes.append((row.name, boxes))
-			run.line(
-				f"{label}: Customer Group {boxes.get('customer_group', row.customer_group)}, "
-				f"Price List {boxes.get('price_list', row.price_list)}",
-				WOULD,
-				upper_first("; ".join(kept)),
-			)
-		elif kept:
-			run.line(label, NOTE, upper_first("; ".join(kept)))
+			run.line(f"{label}: Customer Group {group}, Price List {price_list}", WOULD)
 		else:
 			run.line(f"{label}: Customer Group {group}, Price List {price_list}", THERE)
 	if unmatched:
@@ -745,12 +1035,13 @@ def plan_pairing(run, store, groups):
 			", ".join(unmatched),
 			REFUSED,
 			f"{'Its name is' if len(unmatched) == 1 else 'Their names are'} not one of the eight this "
-			f"script pairs ({', '.join(g for g, _p in groups)}), so nothing is paired. A System Manager "
-			"pairs "
-			f"{'it' if len(unmatched) == 1 else 'them'} by hand on the Store Connection (Wholesale and "
-			"Quantity Prices), then runs this again",
+			f"script pairs ({', '.join(g for g, _p in groups)}), so nothing is paired. Ask Frank how "
+			f"{'it is' if len(unmatched) == 1 else 'they are'} paired; a System Manager fills at least "
+			f"one box of {'it' if len(unmatched) == 1 else 'each'} by hand on the Store Connection "
+			"(Wholesale and Quantity Prices), and the script then leaves "
+			f"{'it as it is' if len(unmatched) == 1 else 'them as they are'}. Then the script is run again",
 		)
-	absent = [g for g, _p in groups if key(g) not in at_store]
+	absent = [g for g, _p in groups if key(g) not in seen]
 	if absent:
 		run.line(
 			"not at this store",
@@ -785,6 +1076,8 @@ OPTIONS = {
 	"--stock-warehouses": "stock_warehouses",
 	"--tax-template": "sales_tax_template",
 	"--tax-account": "tax_account",
+	"--delivery-account": "delivery_account",
+	"--store-price-list": "store_price_list",
 	"--sale-price-list": "sale_price_list",
 }
 
@@ -798,6 +1091,8 @@ def parse(argv):
 			apply = True
 		elif arg == "--pair-store" and i + 1 < len(argv):
 			store = argv[i + 1]
+			if not store.strip():
+				raise SystemExit("--pair-store needs the store's name, as its Store Connection shows it.")
 			i += 1
 		elif arg in OPTIONS and i + 1 < len(argv):
 			overrides[OPTIONS[arg]] = argv[i + 1]
@@ -809,35 +1104,82 @@ def parse(argv):
 		i += 1
 	if not site:
 		raise SystemExit(__doc__)
-	if store and overrides:
+	if store is not None and overrides:
 		raise SystemExit("The options name the set-up's records; --pair-store takes none of them.")
 	return site, store, apply, overrides
+
+
+def say(text):
+	"""A closing line, on the screen even when the output it was piped into is gone."""
+	for stream in (sys.stdout, sys.stderr):
+		try:
+			print(text, file=stream, flush=True)
+			return
+		except Exception:
+			continue
+
+
+def stopped(exc):
+	"""The closing line and exit code of a run stopped by an error or by Ctrl-C."""
+	import traceback
+
+	import frappe
+
+	stage = STAGE["now"]
+	if stage in ("reading", "writing"):
+		try:
+			frappe.db.rollback()
+		except Exception:
+			pass  # The connection is gone: the database keeps nothing that was not saved.
+	if not isinstance(exc, KeyboardInterrupt):
+		try:
+			traceback.print_exception(exc)
+		except Exception:
+			pass
+	if stage == "saved":
+		say("Stopped after everything was written and saved. A dry run shows what is on the site.")
+		return CHECK_WITH_A_DRY_RUN
+	if stage == "saving":
+		say("Stopped while saving. A dry run shows whether this run's records were kept.")
+		return CHECK_WITH_A_DRY_RUN
+	say("Stopped: nothing from this run was kept. It can be run again.")
+	return NOTHING_WRITTEN
 
 
 def main(argv):
 	site, store, apply, overrides = parse(argv)
 	import frappe
 
+	STAGE["now"] = "reading"
 	frappe.init(site=site, sites_path=".")
 	frappe.connect()
 	frappe.set_user("Administrator")
 	try:
 		import cetech_commerce_bridge
 
-		does = "pairs what is not paired yet" if store else "makes what is missing"
+		if store is not None:
+			does, what = "pairs what is not paired yet", f"the pairing of the store {store}"
+		else:
+			does, what = "makes what is missing", "the set-up for the Ghana market"
 		mode = f"APPLY: {does}" if apply else "DRY RUN: reads only, writes nothing"
-		what = f"the pairing of the store {store}" if store else "the set-up for the Ghana market"
 		print(
-			f"Site {site}, store app {cetech_commerce_bridge.__version__}, Frappe {frappe.__version__}: "
-			f"{what}. {mode}.",
+			f"Site {site}, store app {cetech_commerce_bridge.__version__}, Frappe {frappe.__version__}, "
+			f"as Administrator: {what}. {mode}.",
 			flush=True,
 		)
-		run = run_pairing(store, apply=apply) if store else run_setup(apply=apply, **overrides)
+		run = run_pairing(store, apply=apply) if store is not None else run_setup(apply=apply, **overrides)
 		if not run.written:
 			frappe.db.rollback()
+		return run.exit_code
+	except SystemExit:
+		raise
+	except BaseException as exc:
+		return stopped(exc)
 	finally:
-		frappe.destroy()
-	return 0 if run.ok else 1
+		try:
+			frappe.destroy()
+		except Exception:
+			pass
 
 
 if __name__ == "__main__":
