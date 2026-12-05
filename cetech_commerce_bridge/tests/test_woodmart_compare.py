@@ -5,18 +5,22 @@
 5 December 2026 found, put right (`Claude outputs/cb_lanes_2026-12-04/evidence_woodmart_staging/`).
 
 F1 the currencies; F2 one Pricing Rule judged twice; F3 a rule whose product is not matched;
-F4 the rule's own title; F6 what "the same on both sides" compared. No store is reached: the rule
-is the staging shop's real answer through the helper (`helper_answer_2026-12-05.json`), word for
-word; the products, items and Pricing Rules are made up in its likeness.
+F4 the rule's own title; F6 what "the same on both sides" compared. Then the review of those fixes
+(`evidence_review_0133/REVIEW_WOODMART.md`, 5 Dec 2026), point by point as the coordinator decided
+them. No store is reached: the rule is the staging shop's real answer through the helper
+(`helper_answer_2026-12-05.json`), word for word; the products, items and Pricing Rules are made up
+in its likeness.
 """
 
 import copy
+import json
 from unittest.mock import patch
 
 import frappe
+from cetech_pim.tests.factories import make_mapping, make_model
 
 from cetech_commerce_bridge.tests import erp
-from cetech_commerce_bridge.tests.test_markets import second_currency
+from cetech_commerce_bridge.tests.test_markets import second_company, second_currency
 from cetech_commerce_bridge.tests.test_quantity_prices import (
 	CONNECTION,
 	DRAFT,
@@ -26,6 +30,7 @@ from cetech_commerce_bridge.tests.test_quantity_prices import (
 	pricing_rule,
 )
 from cetech_commerce_bridge.woocommerce import b2bking, price_lines, woodmart
+from cetech_commerce_bridge.woocommerce.client import NoKey
 from cetech_commerce_bridge.woocommerce.price_lines import store_currency
 
 # Rule 54395 as the helper gave it from the staging shop on 5 Dec 2026. Its title has two en dashes.
@@ -54,6 +59,15 @@ STAGING_PRODUCT = 53532
 # B2BKing's tiered prices for everyone on the same product at the staging shop (RESULTS.md, part 1).
 EVERYONE = [{"key": "b2bking_product_pricetiers_group_b2c", "value": "11:49;20:47;50:45;"}]
 STAND_IN = "Stand-in SC-1589 from 5 to 9"
+# What both lines say where WoodMart and B2BKing start a price at the same quantity (point 8).
+NOT_TRIED = (
+	"What the cart charges when both apply has not been tried, so neither line says what a customer "
+	"pays there."
+)
+WRONG_CURRENCY = (
+	"If it is the store's own currency that is wrong, a System Manager puts it right at the store, "
+	"then presses Test the connection on the Store Connection."
+)
 
 
 def staging_rule(**changed):
@@ -73,21 +87,58 @@ class WoodMartCase(QuantityCase):
 		values = {"number": STAGING_PRODUCT, "price": "50.00", "erp_price": 50, **values}
 		return self.product("sc-1589", **values)
 
-	def stand_in(self, item, kind="Discount Amount", value=2, minimum=5, maximum=9, title=STAND_IN):
+	def stand_in(self, item, kind="Discount Amount", value=2, minimum=5, maximum=9, title=STAND_IN, **extra):
 		"""The stand-in Pricing Rule of the reading, for everyone on the item."""
-		return pricing_rule(item, minimum, maximum, kind, value, title=title).name
+		return pricing_rule(item, minimum, maximum, kind, value, title=title, **extra).name
+
+	def hold(self, number, categories=()):
+		"""A store product of the store's own in the list of store products brought in."""
+		doc = frappe.get_doc(
+			{
+				"doctype": "Bridge Store Product",
+				"title": f"Store product {number}",
+				"external_instance": self.store,
+				"store_id": str(number),
+				"kind": "Simple",
+				"match_status": "Matched",
+				"regular_price": "10.00",
+				"store_record": json.dumps(
+					{"id": number, "type": "simple", "categories": [{"id": c} for c in categories]}
+				),
+			}
+		)
+		doc.flags.from_import = True
+		doc.insert(ignore_permissions=True)
+
+	def market(self, name, currency):
+		"""A market of the tests' company in `currency`, with no price lists."""
+		return (
+			frappe.get_doc(
+				{
+					"doctype": "Bridge Market",
+					"market_name": name,
+					"country": "Ghana",
+					"currency": currency,
+					"language": "en",
+					"order_company": erp.COMPANY,
+					"order_warehouse": self.warehouse,
+				}
+			)
+			.insert(ignore_permissions=True)
+			.name
+		)
 
 	def woodmart_line(self, rules=None, currency=None, item=None):
 		lines, _note = self.lines([STAGING_RULE] if rules is None else rules, currency=currency)
 		return next(line for line in lines if line.get("erpnext_item") == item)
 
-	def read_all(self, rules=None, helper=None):
+	def read_all(self, rules=None, helper=None, currency=None):
 		"""Read the store's price rules as the button does: B2BKing's rules left out, the helper (or
 		`helper`) standing in for the shop. Returns the note and the lines as they were kept."""
 		frappe.db.set_value(
 			CONNECTION,
 			self.connection,
-			{"store_price_list": erp.PRICE_LIST, "store_main_currency": self.home},
+			{"store_price_list": erp.PRICE_LIST, "store_main_currency": currency or self.home},
 		)
 		helper = helper or Helper([STAGING_RULE] if rules is None else rules)
 		with (
@@ -125,29 +176,65 @@ class TestTheStagingAnswer(WoodMartCase):
 
 
 class TestCurrencies(WoodMartCase):
-	"""F1: 2.00 off in USD at the store and 2.00 off in GHS in ERPNext were "the same on both sides"."""
+	"""F1: 2.00 off in USD at the store and 2.00 off in GHS in ERPNext were "the same on both sides".
 
-	def test_figures_in_two_currencies_are_not_compared_and_both_are_named(self):
+	The review of 5 Dec 2026, point 4: one Pricing Rule in another currency stopped the whole line,
+	and the rules in the store's currency were then judged nowhere. A rule in another currency is
+	for another market: it is neither set beside the store's figures nor stops their comparison.
+	"""
+
+	def test_a_pricing_rule_in_another_currency_is_for_another_market_and_named_where_a_tier_starts(self):
 		item = self.silver_crest()
 		rule = self.stand_in(item)
 		# The store's prices in another currency than the Pricing Rule's, as staging's on 5 Dec.
 		line = self.woodmart_line(currency=self.away, item=item)
-		self.assertEqual(line["agreement"], "Not Compared")
+		self.assertEqual(line["agreement"], "Only at the Store")
 		self.assertEqual(line["store_value"], f"2.00 {self.away} off each from 5 to 9")
-		self.assertEqual(line["erpnext_value"], f"2.00 {self.home} off each from 5 to 9")
+		self.assertEqual(line["erpnext_value"], "")
 		self.assertEqual(
 			line["detail"],
-			f"Not compared: the store's prices are in {self.away}, ERPNext's in {self.home} "
-			f'(Pricing Rule "{STAND_IN}", {rule}). The store app converts nothing between currencies, '
-			"so a Sales Manager compares them by hand.",
+			f"from 5 to 9: 2.00 {self.away} off each at the store; nothing in ERPNext in {self.away}. "
+			f"ERPNext's Pricing Rule \"{STAND_IN}\", {rule} from 5 is in {self.home}, not in the store's "
+			f"{self.away}, so it is taken to be for another market and is not set beside the store's. "
+			+ WRONG_CURRENCY,
 		)
-		# Round C: a price of 48.00 against 50.00 less 2.00 is not compared across currencies either.
+		# Never "compare them by hand": the store's own currency may be the mistake (point 11).
+		self.assertNotIn("by hand", line["detail"])
+		# Round C: a price of 48.00 is never "the same" as 50.00 less 2.00 across currencies either.
 		frappe.db.set_value(
 			"Pricing Rule", rule, {"rate_or_discount": "Rate", "rate": 48, "discount_amount": 0}
 		)
 		line = self.woodmart_line(currency=self.away, item=item)
-		self.assertEqual(line["agreement"], "Not Compared")
-		self.assertEqual(line["erpnext_value"], f"price 48.00 {self.home} from 5 to 9")
+		self.assertEqual(line["agreement"], "Only at the Store")
+		self.assertIn(f"from 5 is in {self.home}", line["detail"])
+
+	def test_rules_in_two_currencies_on_one_item_only_the_stores_is_judged(self):
+		"""Point 4: a rule for a Ghana market and one for a Nigeria market on one item."""
+		frappe.db.set_value("Currency", "NGN", "enabled", 1)
+		item = self.silver_crest()
+		# The Nigerian rule is made first, so that its code sorts first, as in the review's case.
+		naira = self.stand_in(item, kind="Rate", value=7000, title="Nigeria from 5", currency="NGN")
+		cedi = self.stand_in(item)
+		line = self.woodmart_line(item=item)
+		self.assertEqual(line["agreement"], "Agrees")
+		self.assertEqual(line["erpnext_value"], f"2.00 {self.home} off each from 5 to 9")
+		self.assertIn(cedi, line["detail"])
+		self.assertNotIn(naira, line["detail"])
+		# A store in NGN is set beside the NGN rule alone.
+		line = self.woodmart_line(currency="NGN", item=item)
+		self.assertEqual(line["agreement"], "Differs")
+		self.assertEqual(line["erpnext_value"], "price 7000.00 NGN from 5 to 9")
+		self.assertIn(naira, line["detail"])
+		self.assertNotIn(cedi, line["detail"])
+
+	def test_a_pricing_rule_for_another_company_is_left_out(self):
+		"""Point 4: only the rules for the store's company (its orders are that company's)."""
+		frappe.db.set_value(CONNECTION, self.connection, "order_company", erp.COMPANY)
+		item = self.silver_crest()
+		self.stand_in(item, company=second_company())
+		self.assertEqual(self.woodmart_line(item=item)["agreement"], "Only at the Store")
+		self.stand_in(item, title="For every company", company=None)
+		self.assertEqual(self.woodmart_line(item=item)["agreement"], "Agrees")
 
 	def test_in_one_currency_they_are_compared_and_the_line_names_it(self):
 		item = self.silver_crest()
@@ -192,32 +279,43 @@ class TestCurrencies(WoodMartCase):
 		)
 		self.stand_in(item, kind="Discount Percentage", value=2)
 		line = self.woodmart_line([percent], currency=self.away, item=item)
-		self.assertEqual(line["agreement"], "Not Compared")
+		self.assertEqual(line["agreement"], "Only at the Store")
 		self.assertEqual(self.woodmart_line([percent], item=item)["agreement"], "Agrees")
 
-	def test_the_stores_currency_is_its_markets_then_its_main_then_the_tested(self):
-		"""As B2BKing's group price lists are checked against it (`b2bking._check_group_price_list`)."""
+	def test_a_store_whose_own_currency_is_not_its_markets_is_not_compared(self):
+		"""Point 2: a USD shop on a GHS market was compared as GHS. The store's currency is the one it
+		reports itself (its main currency, else the one the test read), and while it is not its
+		market's, nothing is compared, on WoodMart's lines or B2BKing's."""
 		frappe.db.set_value(
 			CONNECTION, self.connection, {"store_currency": self.away, "store_main_currency": None}
 		)
 		self.assertEqual(store_currency(self.store), self.away)
 		frappe.db.set_value(CONNECTION, self.connection, "store_main_currency", self.home)
 		self.assertEqual(store_currency(self.store), self.home)
-		market = frappe.get_doc(
-			{
-				"doctype": "Bridge Market",
-				"market_name": "WoodMart Compare Market",
-				"country": "Ghana",
-				"currency": self.home,
-				"language": "en",
-				"order_company": erp.COMPANY,
-				"order_warehouse": self.warehouse,
-			}
-		).insert(ignore_permissions=True)
-		frappe.db.set_value(
-			CONNECTION, self.connection, {"market": market.name, "store_main_currency": self.away}
+		item = self.silver_crest(meta=EVERYONE)
+		self.stand_in(item)
+		self.stand_in(item, kind="Rate", value=49, minimum=11, maximum=19, title="Stand-in from 11")
+		market = self.market("WoodMart Compare Market", self.home)
+		frappe.db.set_value(CONNECTION, self.connection, "market", market)
+		# The shop reports another main currency than its market's, as staging's USD on 5 Dec.
+		_note, lines = self.read_all(currency=self.away)
+		self.assertEqual(store_currency(self.store), self.away)
+		stop = (
+			f"Not compared. This store's main currency is {self.away}, but its market {market} is in "
+			f"{self.home}. Nothing is worked out for the store until they agree: a System Manager "
+			f"chooses a market in {self.away} on the Store Connection. Ask one. " + WRONG_CURRENCY
 		)
-		self.assertEqual(store_currency(self.store), self.home)
+		line = next(line for line in lines if line.source == woodmart.SOURCE)
+		self.assertEqual((line.agreement, line.detail), ("Not Compared", stop))
+		# The store's figures are named in the currency the store itself reports.
+		self.assertEqual(line.store_value, f"2.00 {self.away} off each from 5 to 9")
+		eleven = next(line for line in lines if line.source == b2bking.TIER_LINE and line.from_quantity == 11)
+		self.assertEqual(eleven.agreement, "Not Compared")
+		self.assertTrue(eleven.detail.startswith(stop), eleven.detail)
+		# Once they agree, the lines are compared again.
+		_note, lines = self.read_all(currency=self.home)
+		line = next(line for line in lines if line.source == woodmart.SOURCE)
+		self.assertEqual(line.agreement, "Agrees")
 
 	def test_erpnexts_price_in_another_currency_is_not_used_to_work_out_a_price(self):
 		away_list = frappe.get_doc(
@@ -245,7 +343,8 @@ class TestCurrencies(WoodMartCase):
 		)
 		lines, _note = woodmart.quantity_lines(self.store, client=Helper([STAGING_RULE]))
 		line = next(line for line in lines if line.get("erpnext_item") == item)
-		self.assertEqual(line["agreement"], "Differs")
+		# Point 3: the price of one could not be worked out, so the two may well agree: Not Compared.
+		self.assertEqual(line["agreement"], "Not Compared")
 		self.assertIn(
 			"The price of one could not be worked out to compare them. The Price List for the Store's "
 			f"Prices, {away_list.name}, is in {self.away}, not in the store's {self.home}; a System "
@@ -336,16 +435,83 @@ class TestOnePricingRuleJudgedOnce(WoodMartCase):
 			line for line in lines if line.source == b2bking.TIER_LINE and line.from_quantity == 100
 		)
 		self.assertEqual(hundred.agreement, "Only in ERPNext")
-		self.assertEqual(hundred.detail, "ERPNext has this quantity price for everyone; the store has none.")
+		self.assertEqual(hundred.detail, NOT_READ)
 		self.assertIn(
 			"Wholesale prices found in the store products already brought in: 3. "
 			"Wholesale prices only in ERPNext: 1.",
 			note,
 		)
 
+	def test_b2bkings_line_says_whether_woodmarts_discounts_were_read(self):
+		"""Point 7: "the store has none" was said while WoodMart's discounts had not been read."""
+		item = self.silver_crest(meta=EVERYONE)
+		self.stand_in(item, kind="Rate", value=44, minimum=100, maximum=0, title="Stand-in from 100")
+
+		class NoKeyStore:
+			def get(self, path, params=None):
+				raise NoKey()
+
+		def hundred(helper):
+			_note, lines = self.read_all(helper=helper)
+			return next(
+				line for line in lines if line.source == b2bking.TIER_LINE and line.from_quantity == 100
+			).detail
+
+		self.assertEqual(hundred(Helper(None)), NOT_READ)
+		self.assertEqual(hundred(NoKeyStore()), NOT_READ)
+		self.assertEqual(
+			hundred(Helper([STAGING_RULE], enabled=False)),
+			"ERPNext has this quantity price for everyone. B2BKing at the store has none from this "
+			"quantity, and WoodMart's quantity discounts are switched off at the store.",
+		)
+
+	def test_where_both_start_at_one_quantity_both_lines_say_the_store_has_two_set_ups(self):
+		"""Point 8 (Frank's questions 33 and 34): one Pricing Rule judged on both lines, and neither
+		verdict is what the cart charges, which has not been tried."""
+		item = self.silver_crest(meta=EVERYONE)
+		self.stand_in(item, minimum=11, maximum=19, title="Stand-in from 11")
+		eleven = staging_rule(
+			discount_rules=[
+				dict(
+					STAGING_RULE["discount_rules"][0],
+					_woodmart_discount_rules_from="11",
+					_woodmart_discount_rules_to="19",
+				)
+			]
+		)
+		_note, lines = self.read_all(rules=[eleven])
+		on_woodmart = next(line for line in lines if line.source == woodmart.SOURCE)
+		on_b2bking = next(
+			line for line in lines if line.source == b2bking.TIER_LINE and line.from_quantity == 11
+		)
+		self.assertEqual((on_woodmart.agreement, on_b2bking.agreement), ("Agrees", "Differs"))
+		self.assertIn(
+			"The store has two set-ups at quantity 11 on this product: this WoodMart rule and B2BKing's "
+			"price for everyone. " + NOT_TRIED,
+			on_woodmart.detail,
+		)
+		self.assertIn(
+			"The store has two set-ups at quantity 11 on this product: this B2BKing price for everyone "
+			"and WoodMart's rule 54395. " + NOT_TRIED,
+			on_b2bking.detail,
+		)
+		# Where they start apart, neither line says so.
+		_note, lines = self.read_all()
+		self.assertFalse([line for line in lines if "two set-ups" in (line.detail or "")])
+
+
+NOT_READ = (
+	"ERPNext has this quantity price for everyone. B2BKing at the store has none from this quantity; "
+	"WoodMart's quantity discounts were not read (the reading's note says why), so the store may have "
+	"one there."
+)
+
 
 class TestARuleNoProductLineShows(WoodMartCase):
-	"""F3: before 53532 was matched, the note said "1 rule in use at the store; 0 lines" and no more."""
+	"""F3: before 53532 was matched, the note said "1 rule in use at the store; 0 lines" and no more.
+
+	The review of 5 Dec 2026, point 5: three of the reasons were not the true one.
+	"""
 
 	def test_a_rule_for_a_product_not_matched_is_listed_with_why_and_what_to_do(self):
 		lines, note = self.lines([STAGING_RULE])
@@ -359,10 +525,9 @@ class TestARuleNoProductLineShows(WoodMartCase):
 		self.assertEqual(line["store_value"], f"2.00 {self.home} off each from 5 to 9")
 		self.assertEqual(
 			line["detail"],
-			"Not compared: store product 53532 is not matched to a PIM product with an ERPNext Item, so "
-			"ERPNext has nothing to set beside this rule. A PIM Manager matches it to its PIM product in "
-			"Store Products (after Bring in products, if it is not listed there), then reads the store's "
-			"price rules again.",
+			"Not compared: store product 53532 is not matched to a PIM product, so ERPNext has nothing to "
+			"set beside this rule for it. A PIM Manager matches it to its PIM product in Store Products "
+			"(after Bring in products, if it is not listed there), then reads the store's price rules again.",
 		)
 		self.assertEqual(note, "WoodMart's quantity discounts: 1 rule in use at the store; 1 line.")
 
@@ -393,7 +558,8 @@ class TestARuleNoProductLineShows(WoodMartCase):
 			"not used for it. That product's line shows the rule the store uses.",
 		)
 
-	def test_a_rule_for_a_category_with_no_matched_product_in_it_says_so(self):
+	def test_a_rule_for_a_category_says_what_it_is_for_and_the_true_reason(self):
+		"""Point 5(b): a matched product not brought in may be under the rule: Bring in products."""
 		self.silver_crest(categories=(12,))
 		cables = staging_rule(
 			id=54401, discount_condition=[{"comparison": "include", "type": "product_cat", "query": "77"}]
@@ -401,8 +567,61 @@ class TestARuleNoProductLineShows(WoodMartCase):
 		lines, _note = self.lines([cables])
 		unseen = next(line for line in lines if line["title"].startswith("Rule 54401"))
 		self.assertEqual(unseen["store_reference"], "54401")
-		self.assertIn(
-			"none of the store products matched to a PIM product with an ERPNext Item", unseen["detail"]
+		# The tests' store has product 901 matched and never brought in: it may be in category 77.
+		self.assertEqual(
+			unseen["detail"],
+			"Not compared: store product 901 is matched but not in the list of store products brought "
+			"in, so the store app cannot tell whether this rule is for it. A PIM Manager or System "
+			"Manager presses Bring in products on the Store Connection, then reads the store's price "
+			"rules again. At the store this rule is for category 77.",
+		)
+		# Brought in, and outside category 77: no product comes under the rule.
+		self.hold(901, categories=(12,))
+		lines, _note = self.lines([cables])
+		unseen = next(line for line in lines if line["title"].startswith("Rule 54401"))
+		self.assertEqual(
+			unseen["detail"],
+			"Not compared: none of the store products brought in comes under this rule, so ERPNext has "
+			"nothing to set beside it. At the store this rule is for category 77.",
+		)
+		# In category 77 and matched, it is on its product's line, not here.
+		self.product("cable-902", number=902, categories=(77,))
+		lines, _note = self.lines([cables])
+		self.assertFalse([line for line in lines if line["title"].startswith("Rule 54401")])
+
+	def test_after_a_rule_the_store_app_cannot_follow_it_says_it_cannot_tell(self):
+		"""Point 5(a): "another rule comes first" was said where the store app cannot tell."""
+		self.silver_crest()
+		blue = staging_rule(
+			id=54402,
+			title="Blue things",
+			woodmart_discount_priority="5",
+			discount_condition=[{"comparison": "include", "type": "product_attr_term", "query": "3"}],
+		)
+		lines, _note = self.lines([blue, STAGING_RULE])
+		unseen = next(line for line in lines if line["title"].startswith("Rule 54395"))
+		self.assertEqual(
+			unseen["detail"],
+			"Not compared: the store app cannot tell whether this rule is used for store product 53532: "
+			"rule 54402, which comes before it at the store, has a condition the store app cannot follow "
+			"(by attribute or by a category's sub-categories). Look at both rules at the store.",
+		)
+
+	def test_a_product_matched_without_an_erpnext_item_says_who_gives_it_one(self):
+		"""Point 5(c): "a PIM Manager matches it" was said of a product already matched."""
+		model = make_model("qty_no_item", "Quantity no item", self.family, no_manufacturer_model=1).name
+		make_mapping(self.store, "PIM Product Model", model, "53533", entity_type="product")
+		rule = staging_rule(
+			discount_condition=[{"comparison": "include", "type": "product", "query": "53533"}]
+		)
+		lines, _note = self.lines([rule])
+		self.assertEqual(
+			lines[0]["detail"],
+			"Not compared: store product 53533 is matched to a PIM product, but the store app finds no "
+			"ERPNext Item for it there: its PIM item has none, or the PIM product has more than one item "
+			"or none switched on. A PIM Manager opens that PIM product and gives its item its ERPNext "
+			"Item; an Item that ERPNext does not have yet is added by whoever looks after ERPNext Items. "
+			"Then a PIM Manager reads the store's price rules again.",
 		)
 
 
@@ -487,6 +706,16 @@ class TestWhatWasCompared(WoodMartCase):
 			line["detail"],
 		)
 
+	def test_a_line_differs_only_where_something_is_known_to_differ(self):
+		"""Point 3: a tier whose price of one cannot be worked out makes the line Not Compared."""
+		self.assertEqual(price_lines.line_agreement(["Agrees", "Agrees"]), "Agrees")
+		self.assertEqual(price_lines.line_agreement(["Agrees", "Not Compared"]), "Not Compared")
+		self.assertEqual(price_lines.line_agreement(["Not Compared", "Only in ERPNext"]), "Differs")
+		self.assertEqual(price_lines.line_agreement(["Not Compared", "Differs"]), "Differs")
+		item = self.silver_crest(erp_price=None)
+		self.stand_in(item, kind="Discount Percentage", value=2)
+		self.assertEqual(self.woodmart_line(item=item)["agreement"], "Not Compared")
+
 	def test_quantities_that_end_elsewhere_are_said(self):
 		item = self.silver_crest()
 		self.stand_in(item, maximum=10)
@@ -497,3 +726,51 @@ class TestWhatWasCompared(WoodMartCase):
 			line["detail"],
 		)
 		self.assertIn("The quantities differ: the store from 5 to 9, ERPNext from 5 to 10.", line["detail"])
+
+
+class TestNothingIsCutInTwo(WoodMartCase):
+	"""Point 6: In ERPNext was cut at a fixed letter ("price 1048.00" read "price 10"), and What Was
+	Found stopped at 1,000 characters without a word."""
+
+	def test_many_tiers_are_cut_between_whole_tiers(self):
+		item = self.silver_crest(price="1000.00", erp_price=1000)
+		tiers = ((10, 19, 1048), (20, 49, 1000), (50, 99, 990), (100, 199, 980), (200, 0, 970))
+		rules = [
+			self.stand_in(item, kind="Rate", value=rate, minimum=low, maximum=high, title=f"Big from {low}")
+			for low, high, rate in tiers
+		]
+		whole = [
+			f"price {rate:.2f} {self.home} {price_lines.quantities(low, high)}" for low, high, rate in tiers
+		]
+		line = self.woodmart_line(rules=[], item=item)
+		value = line["erpnext_value"]
+		self.assertLessEqual(len(value), 140)
+		self.assertTrue(value.endswith("; …"), value)
+		kept = value[: -len("; …")].split("; ")
+		self.assertEqual(kept, whole[: len(kept)])
+		self.assertLess(len(kept), len(whole))
+		# What Was Found names every Pricing Rule, each whole.
+		for rule in rules:
+			self.assertIn(rule, line["detail"])
+
+	def test_what_was_found_says_how_many_pricing_rules_it_leaves_out_and_where_they_are(self):
+		rules = [f"PRLE-{start:04d}" for start in range(10, 210, 10)]
+		parts = [f"from {rule[5:]}: price 9.00 GHS in ERPNext (Pricing Rule {rule})." for rule in rules]
+		text = price_lines.lines_within(parts, rules, "SC-1589", length=500)
+		said = text.split("\n")
+		self.assertLessEqual(len(text), 500)
+		self.assertEqual(said[:-1], parts[: len(said) - 1])
+		self.assertEqual(
+			said[-1],
+			f"{len(parts) - len(said) + 1} more of ERPNext's Pricing Rules are left out here, for lack of "
+			"room. All of them are in ERPNext under Selling, Pricing Rule, with a filter on the item "
+			"SC-1589.",
+		)
+		self.assertEqual(
+			price_lines.lines_within(parts[:2], rules[:2], "SC-1589", length=500), "\n".join(parts[:2])
+		)
+
+	def test_a_box_is_cut_after_a_whole_word(self):
+		self.assertEqual(price_lines.shorten("price 1048.00 GHS from 10 to 19", 12), "price…")
+		self.assertEqual(price_lines.shorten("price 1048.00 GHS from 10 to 19", 19), "price 1048.00 GHS…")
+		self.assertEqual(price_lines.shorten("price 9.00", 140), "price 9.00")

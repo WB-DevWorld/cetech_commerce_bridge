@@ -368,6 +368,51 @@ class TestComparingWithERPNext(QuantityCase):
 			[tier["from"] for tier in erpnext_tiers(item, "_Bridge Customers", erp.PRICE_LIST)], [30.0]
 		)
 
+	def test_a_rule_for_all_customer_groups_or_all_territories_is_for_everyone(self):
+		"""The review of 5 Dec 2026, point 9: ERPNext gives such a rule to every customer, so it is a
+		quantity price for everyone, as one for no group is."""
+		from frappe.utils.nestedset import get_root_of
+
+		item = self.product("qty-all")
+		groups = pricing_rule(
+			item,
+			10,
+			20,
+			"Discount Percentage",
+			3,
+			applicable_for="Customer Group",
+			customer_group=get_root_of("Customer Group"),
+		)
+		pricing_rule(
+			item,
+			21,
+			0,
+			"Discount Percentage",
+			5,
+			applicable_for="Territory",
+			territory=get_root_of("Territory"),
+		)
+		self.assertEqual([tier["from"] for tier in erpnext_tiers(item, None, erp.PRICE_LIST)], [10.0, 21.0])
+		# A group's own tiers are still its own Customer Group's.
+		self.assertEqual(erpnext_tiers(item, "_Bridge Customers", erp.PRICE_LIST), [])
+		lines, _note = self.lines([FOR_ALL])
+		line = next(line for line in lines if line.get("erpnext_item") == item)
+		self.assertEqual(line["agreement"], "Agrees")
+		self.assertIn(groups.name, line["detail"])
+
+	def test_a_rule_for_another_company_is_left_out(self):
+		"""The review of 5 Dec 2026, point 4: as ERPNext leaves it out of the store's company's orders."""
+		from cetech_commerce_bridge.tests.test_markets import second_company
+
+		item = self.product("qty-company")
+		pricing_rule(item, 10, 0, "Discount Percentage", 3)
+		pricing_rule(item, 20, 0, "Discount Percentage", 4, company=second_company())
+		self.assertEqual(
+			[tier["from"] for tier in erpnext_tiers(item, None, erp.PRICE_LIST, erp.COMPANY)], [10.0]
+		)
+		# Without a company (a store whose orders are not set up), every company's is read.
+		self.assertEqual([tier["from"] for tier in erpnext_tiers(item, None, erp.PRICE_LIST)], [10.0, 20.0])
+
 
 class TestAnOrderAtAQuantityPrice(QuantityCase):
 	def test_a_web_order_at_a_quantity_price_arrives_at_that_price(self):

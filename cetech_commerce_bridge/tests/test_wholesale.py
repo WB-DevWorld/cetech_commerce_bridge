@@ -779,7 +779,10 @@ class TestWhatTheStoreHolds(WholesaleCase):
 			for line in lines
 			if line["source"] == "B2BKing Tiered Price" and line["from_quantity"] == 10
 		}
-		self.assertEqual({found[item]["agreement"] for item in found}, {"Differs"})
+		self.assertEqual({found[item]["agreement"] for item in (ends, dearer, both)}, {"Differs"})
+		# The review of 5 Dec 2026, point 3: the price of one could not be worked out, so the two
+		# may well agree. Not Compared, not Differs, and the line says who puts it right.
+		self.assertEqual(found[unknown]["agreement"], "Not Compared")
 		said = {item: found[item]["detail"] for item in (ends, dearer, both, unknown)}
 		self.assertTrue(
 			said[ends].startswith(
@@ -907,19 +910,31 @@ class TestWhatTheStoreHolds(WholesaleCase):
 		price = found["B2BKing Group Price"]
 		self.assertEqual(price["agreement"], "Not Compared")
 		self.assertEqual((price["store_value"], price["erpnext_value"]), (f"10.00 {away}", f"10.00 {home}"))
-		self.assertEqual(
-			price["detail"],
-			f"Not compared: the store's prices are in {away}, ERPNext's in {home} (price list "
-			f"{WHOLESALE_LIST}). The store app converts nothing between currencies, so a Sales Manager "
-			"compares them by hand.",
+		wrong = (
+			"If it is the store's own currency that is wrong, a System Manager puts it right at the "
+			"store, then presses Test the connection on the Store Connection."
 		)
+		self.assertTrue(
+			price["detail"].startswith(
+				f"Not compared: the store's prices are in {away}, ERPNext's in {home} (price list "
+				f"{WHOLESALE_LIST}). The store app converts nothing between currencies. A System Manager "
+				f"chooses a price list in {away} for B2BKing group "
+			),
+			price["detail"],
+		)
+		self.assertTrue(price["detail"].endswith(" on the Store Connection. " + wrong), price["detail"])
+		# The review of 5 Dec 2026, point 11: never "compare them by hand".
+		self.assertNotIn("by hand", price["detail"])
+		# Point 4: the group's Pricing Rule in the other currency is for another market. It is not
+		# set beside the store's tier; it is named, as it starts where the store's tier does.
 		tier = found["B2BKing Tiered Price"]
-		self.assertEqual(tier["agreement"], "Not Compared")
-		self.assertEqual(tier["store_value"], f"price 9.00 {away}")
+		self.assertEqual(tier["agreement"], "Only at the Store")
+		self.assertEqual((tier["store_value"], tier["erpnext_value"]), (f"price 9.00 {away}", ""))
 		self.assertTrue(
 			tier["detail"].startswith(
-				f"Not compared: the store's prices are in {away}, ERPNext's in {home} (Pricing Rule "
-				f'"{item} wholesale from 10", {rule}).'
+				f"The store has this quantity price; ERPNext has none for it in {away}. ERPNext's Pricing "
+				f'Rule "{item} wholesale from 10", {rule} from 10 is in {home}, not in the store\'s {away}, '
+				"so it is taken to be for another market and is not set beside the store's. " + wrong
 			),
 			tier["detail"],
 		)
@@ -937,6 +952,61 @@ class TestWhatTheStoreHolds(WholesaleCase):
 				line["detail"],
 			)
 		self.assertEqual({line["store_value"] for line in lines}, {"10.00", "price 9.00"})
+
+	def test_while_the_store_disagrees_with_its_market_nothing_is_compared(self):
+		"""The review of 5 Dec 2026, point 2: the comparison stops where the rest of the store app does."""
+		self.pair()
+		item = self.simple("whl-c5", 1944)
+		self.price(item, 10)
+		self.hold(1944, meta_data=[{"key": FIELD, "value": "10"}, {"key": TIERS, "value": "10:9;"}])
+		self.group_rule(item, 10, 0)
+		problem = "This store's main currency is GHS, but its market Test is in USD."
+		with patch("cetech_commerce_bridge.woocommerce.price_lines.market_problem", return_value=problem):
+			lines, _note = b2bking.holding_list_lines(self.store.name)
+		found = {line["source"]: line for line in lines}
+		self.assertEqual(
+			(found["B2BKing Group Price"]["agreement"], found["B2BKing Group Price"]["detail"]),
+			("Not Compared", f"Not compared. {problem}"),
+		)
+		tier = found["B2BKing Tiered Price"]
+		self.assertEqual(tier["agreement"], "Not Compared")
+		self.assertTrue(tier["detail"].startswith(f"Not compared. {problem}"), tier["detail"])
+		# Agreeing again, they are compared.
+		lines, _note = b2bking.holding_list_lines(self.store.name)
+		self.assertEqual({line["agreement"] for line in lines}, {"Agrees"})
+
+	def test_b2bkings_tiers_are_set_beside_the_rules_in_the_stores_currency_only(self):
+		"""The review of 5 Dec 2026, points 1 and 4: B2BKing's tiers, as WoodMart's lines."""
+		self.pair()
+		home = erp.currency()
+		frappe.db.set_value("Currency", "NGN", "enabled", 1)
+		item = self.simple("whl-c6", 1945)
+		self.price(item, 10)
+		self.hold(1945, meta_data=[{"key": TIERS, "value": "10:9;"}])
+		naira = frappe.get_doc(
+			{
+				"doctype": "Pricing Rule",
+				"title": "Wholesale Nigeria from 10",
+				"apply_on": "Item Code",
+				"items": [{"item_code": item}],
+				"selling": 1,
+				"applicable_for": "Customer Group",
+				"customer_group": WHOLESALE_GROUP,
+				"min_qty": 10,
+				"price_or_product_discount": "Price",
+				"rate_or_discount": "Rate",
+				"rate": 1200,
+				"company": erp.COMPANY,
+				"currency": "NGN",
+			}
+		).insert(ignore_permissions=True)
+		cedi = self.group_rule(item, 10, 0).name
+		lines, _note = b2bking.holding_list_lines(self.store.name)
+		tier = next(line for line in lines if line["source"] == "B2BKing Tiered Price")
+		self.assertEqual(tier["agreement"], "Agrees")
+		self.assertIn(cedi, tier["erpnext_value"])
+		self.assertNotIn(naira.name, tier["erpnext_value"] + tier["detail"])
+		self.assertEqual(tier["store_value"], f"price 9.00 {home}")
 
 	def test_every_box_of_a_line_is_kept_within_its_length(self):
 		self.pair()
@@ -958,9 +1028,19 @@ class TestWhatTheStoreHolds(WholesaleCase):
 			filters={"external_instance": self.store.name},
 			fields=["title", "store_reference", "store_value", "erpnext_value", "detail"],
 		)[0]
+		# A text with no space at all is cut inside its one word, and says so with "…"; one with
+		# spaces is cut after a whole word (the review of 5 Dec 2026, point 6).
 		for field in ("title", "store_reference", "store_value", "erpnext_value"):
-			self.assertEqual(saved[field], "x" * 140, field)
-		self.assertEqual(saved.detail, "y" * price_lines.SMALL_TEXT_LENGTH)
+			self.assertEqual(saved[field], "x" * 139 + "…", field)
+		self.assertEqual(saved.detail, "y" * (price_lines.SMALL_TEXT_LENGTH - 1) + "…")
+		text = "price 1048.00 GHS from 10 to 19; " * 600
+		price_lines.replace_lines(self.store.name, [dict(line, detail=text)])
+		detail = frappe.db.get_value(price_lines.LINE, {"external_instance": self.store.name}, "detail")
+		self.assertLessEqual(len(detail), price_lines.SMALL_TEXT_LENGTH)
+		self.assertTrue(detail.endswith("…"), detail[-40:])
+		kept = detail[:-1]
+		self.assertTrue(text.startswith(kept))
+		self.assertIn(text[len(kept)], " ;", detail[-40:])
 
 
 class TestPublicLists(WholesaleCase):
