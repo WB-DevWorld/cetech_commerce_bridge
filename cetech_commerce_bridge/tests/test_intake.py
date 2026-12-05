@@ -264,9 +264,19 @@ class TestCategoryNumbers(IntakeCase):
 		chosen = self.sending(small.name)
 		self.assertEqual((chosen.sent_here, chosen.sending_chosen_by), (1, "Administrator"))
 		self.assertIn("chose that one", self.sending(large.name).sending_note)
-		# Saving the larger one again does not take the person's choice back.
+		# Neither the rule nor the upgrade takes the person's choice back (review of 0.13.3,
+		# finding 2): saving the larger one again, saving the chosen one, the upgrade's patch.
+		from cetech_commerce_bridge.patches.v0_13 import category_sending_settled
+
 		self.map_to(large, category)
 		self.assertEqual(self.number_of(category), "552")
+		self.assertEqual((large.sent_here, large.sending_chosen_by), (0, None))
+		self.map_to(small, category)
+		self.assertEqual((small.sent_here, small.sending_chosen_by), (1, "Administrator"))
+		category_sending_settled.execute()
+		self.assertEqual(self.number_of(category), "552")
+		self.assertEqual(self.sending(small.name), chosen)
+		self.assertIn("chose that one", self.sending(large.name).sending_note)
 		# The sending fields are the store app's: a hand-made change to them is not kept.
 		large.reload()
 		large.sent_here = 1
