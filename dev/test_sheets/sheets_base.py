@@ -276,6 +276,25 @@ def store_name(store):
 # --------------------------------
 
 
+def ghana_time():
+	"""Dates and times in Ghana's time, as on the shop, before anything is dated.
+
+	A laptop site starts in Asia/Kolkata (the re-run of 4 Dec 2026 read "Asia/Kolkata" under every
+	date and time), 5.5 hours ahead of Accra. Set later, as it was up to 0.13.1, a site prepared in
+	the evening had its stock received tomorrow and its Item Prices valid from tomorrow, so a
+	Delivery Note found no stock and Send group prices now found no price (the upgrade rehearsal of
+	4 Dec 2026). Frappe keeps the setting in two caches; both are cleared, so that this step's own
+	dates are Accra's too.
+	"""
+	from frappe.core.doctype.system_settings.system_settings import clear_system_settings_cache
+
+	if frappe.db.get_single_value("System Settings", "time_zone") != TIME_ZONE:
+		frappe.db.set_single_value("System Settings", "time_zone", TIME_ZONE)
+		frappe.db.commit()
+	clear_system_settings_cache()
+	frappe.local.system_settings = None
+
+
 def erpnext_setup():
 	"""Basic records ERPNext's setup wizard makes, on a site where it was never run."""
 	if not frappe.db.exists("Warehouse Type", "Transit"):
@@ -286,6 +305,11 @@ def erpnext_setup():
 	frappe.db.sql(
 		"update `tabInstalled Application` set is_setup_complete=1 where app_name in ('frappe', 'erpnext')"
 	)
+	# And its home page is the workspace, as the wizard leaves it when it finishes (Frappe's
+	# `disable_future_access`). Left at the setup wizard, the desk and the wizard sent each other
+	# back once a migrate marked the setup complete in System Settings (the upgrade rehearsal of
+	# 4 Dec 2026).
+	frappe.db.set_default("desktop:home_page", "workspace")
 	for currency in (HOME, AWAY):
 		frappe.db.set_value("Currency", currency, "enabled", 1)
 
@@ -639,6 +663,7 @@ def prepare():
 	"""Everything the four sheets start from. Safe to run again: what is there is left as it is."""
 	from frappe.installer import update_site_config
 
+	ghana_time()  # first: the fiscal year, the stock and the prices below are dated
 	erpnext_setup()
 	company(COMPANY, ABBR, HOME)
 	company(MARKET_COMPANY, MARKET_ABBR, AWAY)
@@ -679,9 +704,6 @@ def prepare():
 	# opened at (not to the one site address the bench set). More than five links an hour is allowed.
 	update_site_config("host_name", "None")
 	frappe.db.set_single_value("System Settings", "rate_limit_email_link_login", 30)
-	# Dates and times in Ghana's time, as on the shop: a laptop site starts in Asia/Kolkata (the
-	# re-run of 4 Dec 2026 read "Asia/Kolkata" under every date and time).
-	frappe.db.set_single_value("System Settings", "time_zone", TIME_ZONE)
 	frappe.db.commit()
 	for who in LOGINS:
 		email, name, roles, _address = LOGINS[who]
