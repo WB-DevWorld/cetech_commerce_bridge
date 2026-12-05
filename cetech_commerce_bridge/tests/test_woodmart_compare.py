@@ -65,8 +65,8 @@ NOT_TRIED = (
 	"pays there."
 )
 WRONG_CURRENCY = (
-	"If it is the store's own currency that is wrong, a System Manager puts it right at the store, "
-	"then presses Test the connection on the Store Connection."
+	"If it is the store's own currency that is wrong, whoever looks after the shop puts it right "
+	"there; then a PIM Manager or System Manager presses Test the connection on the Store Connection."
 )
 
 
@@ -194,9 +194,9 @@ class TestCurrencies(WoodMartCase):
 		self.assertEqual(
 			line["detail"],
 			f"from 5 to 9: 2.00 {self.away} off each at the store; nothing in ERPNext in {self.away}. "
-			f"ERPNext's Pricing Rule \"{STAND_IN}\", {rule} from 5 is in {self.home}, not in the store's "
-			f"{self.away}, so it is taken to be for another market and is not set beside the store's. "
-			+ WRONG_CURRENCY,
+			f'ERPNext\'s quantity price from 5 (Pricing Rule "{STAND_IN}", {rule}) is in {self.home}, '
+			f"not in the store's {self.away}, so it is taken to be for another market and is not set "
+			"beside the store's quantity price. " + WRONG_CURRENCY,
 		)
 		# Never "compare them by hand": the store's own currency may be the mistake (point 11).
 		self.assertNotIn("by hand", line["detail"])
@@ -206,7 +206,7 @@ class TestCurrencies(WoodMartCase):
 		)
 		line = self.woodmart_line(currency=self.away, item=item)
 		self.assertEqual(line["agreement"], "Only at the Store")
-		self.assertIn(f"from 5 is in {self.home}", line["detail"])
+		self.assertIn(f'from 5 (Pricing Rule "{STAND_IN}", {rule}) is in {self.home}', line["detail"])
 
 	def test_rules_in_two_currencies_on_one_item_only_the_stores_is_judged(self):
 		"""Point 4: a rule for a Ghana market and one for a Nigeria market on one item."""
@@ -235,9 +235,9 @@ class TestCurrencies(WoodMartCase):
 		]
 		self.assertEqual(
 			price_lines.other_currency_words({"from": 5}, others, "GHS"),
-			'ERPNext\'s Pricing Rule "Nigeria from 5", PRLE-0001; Pricing Rule "Togo from 5", PRLE-0002 '
-			"from 5 are in NGN, XOF, not in the store's GHS, so they are taken to be for other markets and "
-			"are not set beside the store's. " + WRONG_CURRENCY,
+			'ERPNext\'s quantity prices from 5 (Pricing Rule "Nigeria from 5", PRLE-0001; Pricing Rule '
+			'"Togo from 5", PRLE-0002) are in NGN, XOF, not in the store\'s GHS, so they are taken to be '
+			"for other markets and are not set beside the store's quantity price. " + WRONG_CURRENCY,
 		)
 		self.assertIsNone(price_lines.other_currency_words({"from": 20}, others, "GHS"))
 

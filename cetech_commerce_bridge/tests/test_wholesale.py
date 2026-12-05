@@ -911,8 +911,9 @@ class TestWhatTheStoreHolds(WholesaleCase):
 		self.assertEqual(price["agreement"], "Not Compared")
 		self.assertEqual((price["store_value"], price["erpnext_value"]), (f"10.00 {away}", f"10.00 {home}"))
 		wrong = (
-			"If it is the store's own currency that is wrong, a System Manager puts it right at the "
-			"store, then presses Test the connection on the Store Connection."
+			"If it is the store's own currency that is wrong, whoever looks after the shop puts it right "
+			"there; then a PIM Manager or System Manager presses Test the connection on the Store "
+			"Connection."
 		)
 		self.assertTrue(
 			price["detail"].startswith(
@@ -932,9 +933,10 @@ class TestWhatTheStoreHolds(WholesaleCase):
 		self.assertEqual((tier["store_value"], tier["erpnext_value"]), (f"price 9.00 {away}", ""))
 		self.assertTrue(
 			tier["detail"].startswith(
-				f"The store has this quantity price; ERPNext has none for it in {away}. ERPNext's Pricing "
-				f'Rule "{item} wholesale from 10", {rule} from 10 is in {home}, not in the store\'s {away}, '
-				"so it is taken to be for another market and is not set beside the store's. " + wrong
+				f"The store has this quantity price; ERPNext has none for it in {away}. ERPNext's quantity "
+				f'price from 10 (Pricing Rule "{item} wholesale from 10", {rule}) is in {home}, not in the '
+				f"store's {away}, so it is taken to be for another market and is not set beside the store's "
+				"quantity price. " + wrong
 			),
 			tier["detail"],
 		)
