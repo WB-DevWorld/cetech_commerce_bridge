@@ -164,9 +164,19 @@ class TestCategoryNumbers(IntakeCase):
 		build_map(self.store)
 		second = frappe.get_doc(LINE, f"{self.store}-c-43")
 		second.pim_category = category
+		frappe.local.message_log = []
 		second.save()
 		self.assertEqual(second.state, "Mapped")
 		self.assertEqual(self.number_of(category), "42")
+		# The message on the save names no store category by its number alone; the line's Where
+		# Products Are Sent names it (the wording check of 0.13.3, F9).
+		self.assertIn(
+			"PIM category Drills already has another store category's number, so this store category's "
+			"number, 43, was not kept for it. Products in PIM category Drills are sent to that other "
+			"store category, named under Where Products Are Sent on this line. To send them to this one "
+			"instead, press Send products here.",
+			str(frappe.local.message_log),
+		)
 		# Other names: the first stays, and the second says so, for a person to choose.
 		self.assertEqual(frappe.db.get_value(LINE, first.name, "sent_here"), 1)
 		said = frappe.db.get_value(LINE, second.name, ["sent_here", "sending_note"], as_dict=True)
@@ -174,7 +184,8 @@ class TestCategoryNumbers(IntakeCase):
 		self.assertIn(
 			"are sent to store category 42 (Drills, 1 product), not to this one.", said.sending_note
 		)
-		self.assertIn("That one was the first mapped to it.", said.sending_note)
+		# "It was the first mapped to it": two "it"s for two things (the wording check, F6).
+		self.assertIn("That one was the first mapped to Drills.", said.sending_note)
 
 	def test_a_number_another_pim_category_holds_is_not_kept_twice(self):
 		one = make_category("intake_one_cat", "One").name
@@ -261,8 +272,10 @@ class TestCategoryNumbers(IntakeCase):
 			self.map_to(large, category)
 		self.assertEqual(self.number_of(category), "552")
 		self.assertEqual((small.sent_here, large.sent_here), (1, 0))
-		self.assertIn("It was the first mapped to it.", self.sending(small.name).sending_note)
-		self.assertIn("That one was the first mapped to it.", large.sending_note)
+		self.assertIn(
+			"This one was the first mapped to Building Materials.", self.sending(small.name).sending_note
+		)
+		self.assertIn("That one was the first mapped to Building Materials.", large.sending_note)
 		self.assertNotIn("most products", self.sending(small.name).sending_note + large.sending_note)
 
 	def test_a_store_category_of_another_name_is_told_why_the_larger_gets_the_products(self):

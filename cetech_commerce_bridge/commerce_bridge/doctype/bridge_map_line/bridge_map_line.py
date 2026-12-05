@@ -68,10 +68,11 @@ def keep_category_number(line):
 	elif held and held.external_id != line.shop_key:
 		frappe.msgprint(
 			_(
-				"PIM category {0} already has the store's category number {1}, so number {2} was not "
-				"kept for it. Products are sent to category {1}. To send them to this one instead, "
-				"press Send products here."
-			).format(_category_name(line.pim_category), held.external_id, line.shop_key),
+				"PIM category {0} already has another store category's number, so this store category's "
+				"number, {1}, was not kept for it. Products in PIM category {0} are sent to that other "
+				"store category, named under Where Products Are Sent on this line. To send them to this "
+				"one instead, press Send products here."
+			).format(_category_name(line.pim_category), line.shop_key),
 			alert=True,
 		)
 	settle_sending(line.external_instance, line.pim_category)
@@ -222,7 +223,7 @@ def _sent_here(label, line, others, largest):
 	elif largest:
 		why = _("Of the store's categories of this name, this one has the most products.")
 	else:
-		why = _("It was the first mapped to it.")
+		why = _("This one was the first mapped to {0}.").format(label)
 	return _(
 		"Products in PIM category {0} are sent to this store category. {1} Also mapped to {0}: {2}. To send "
 		"them to one of those instead, open its line and press Send products here."
@@ -242,7 +243,7 @@ def _sent_elsewhere(label, line, holder, largest):
 			escape_html(holder.shop_name)
 		)
 	else:
-		why = _("That one was the first mapped to it.")
+		why = _("That one was the first mapped to {0}.").format(label)
 	return _(
 		"Products in PIM category {0} are sent to {1}, not to this one. {2} To send them here instead, "
 		"press Send products here."
