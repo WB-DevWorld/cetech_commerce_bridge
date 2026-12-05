@@ -254,10 +254,11 @@ class MarketCase(PIMTestCase):
 		return doc.name
 
 	def connect(self, store, main_currency, market=None, **values):
-		"""A store's connection as a connection test leaves it: the store's main currency known."""
-		doc = frappe.get_doc({"doctype": CONNECTION, "external_instance": store, **values}).insert(
-			ignore_permissions=True
-		)
+		"""A store's connection as a connection test leaves it: the store's main currency known.
+		Its orders are read from 1 Jan 2026 (no orders are read without that day)."""
+		doc = frappe.get_doc(
+			{"doctype": CONNECTION, "external_instance": store, "drafts_from": "2026-01-01", **values}
+		).insert(ignore_permissions=True)
 		frappe.db.set_value(
 			CONNECTION,
 			doc.name,

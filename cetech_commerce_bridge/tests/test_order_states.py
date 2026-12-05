@@ -104,8 +104,9 @@ class TestDealtWithByHand(OrdersCase):
 
 class TestDraftsOnlyFromAChosenDay(OrdersCase):
 	def test_the_button_makes_no_draft_until_the_day_is_chosen(self):
-		frappe.db.set_value(CONNECTION, self.connection, "drafts_from", None)
+		# Read while a day was chosen: without one, no orders are read at all.
 		self.read(order(3201))
+		frappe.db.set_value(CONNECTION, self.connection, "drafts_from", None)
 		with self.assertRaises(frappe.ValidationError):
 			make_sales_orders(store=self.store)
 		self.assertEqual(self.state(3201).intake_state, WAITING)

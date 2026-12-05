@@ -330,7 +330,7 @@
    "fieldname": "drafts_from",
    "fieldtype": "Date",
    "label": "Drafts Only for Orders Placed From",
-   "description": "Make draft Sales Orders goes only through this store's orders placed on or after this day; older orders stay as Store Orders. It has to be chosen before the button makes any draft, so that years of old orders never all become drafts at once. Every hour, when ticked, also starts no earlier than this day."
+   "description": "Choose it before the first reading of orders: the first Bring in orders, or the first hourly reading, asks the store only for the orders placed on or after this day, so that the store's older orders and their customers' details are not brought in. Until a day is chosen, no orders are read. Make draft Sales Orders goes only through this store's orders placed on or after this day; older orders stay as Store Orders, so that years of old orders never all become drafts at once. Every hour, when ticked, also starts no earlier than this day."
   },
   {
    "fieldname": "read_orders_hourly",
@@ -500,7 +500,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-04 13:00:00.000000",
+ "modified": "2026-12-05 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Connection",

@@ -179,6 +179,130 @@ class TestReadingOrders(OrdersCase):
 			frappe.delete_doc(ORDER, doc.name, ignore_permissions=True)
 
 
+class TestTheFirstReading(OrdersCase):
+	"""A store's first reading asks only for the orders placed from Drafts Only for Orders Placed
+	From, never for every order the store ever had with its customers' details (the swap-day run
+	sheet, 5 Dec 2026). Without that day nothing is asked of the store."""
+
+	def at(self, zone):
+		from unittest import mock
+
+		patcher = mock.patch(
+			"cetech_commerce_bridge.woocommerce.orders.get_system_timezone", return_value=zone
+		)
+		patcher.start()
+		self.addCleanup(patcher.stop)
+
+	def note(self):
+		return frappe.db.get_value(CONNECTION, self.connection, "last_orders_note")
+
+	def read_until(self):
+		return frappe.db.get_value(CONNECTION, self.connection, "orders_read_until")
+
+	def assert_refused(self, words):
+		self.assertTrue(words.startswith("No orders were read: "), words)
+		self.assertIn("Drafts Only for Orders Placed From has no day", words)
+		self.assertIn(
+			"so that the store's older orders and their customers' details are not brought in", words
+		)
+		self.assertIn("A System Manager chooses the day", words)
+
+	def test_the_first_reading_asks_only_for_orders_placed_from_the_day(self):
+		# An hour ahead of GMT, so that the turn into the store's GMT shows.
+		self.at("Africa/Lagos")
+		frappe.db.set_value(CONNECTION, self.connection, "drafts_from", "2026-12-08")
+		self.assertIsNone(self.read_until())
+		shop = Shop([order(7001, date_created_gmt="2026-12-08T09:00:00")])
+		counts = read_orders(self.store, client=shop, commit=False)
+		((path, params),) = shop.asked
+		self.assertEqual(path, "orders")
+		# Placed after the last second before the day began in Lagos: from midnight there on.
+		self.assertEqual(params["after"], "2026-12-07T22:59:59")
+		self.assertEqual(params["dates_are_gmt"], "true")
+		self.assertNotIn("modified_after", params)
+		self.assertEqual((counts["read"], counts["new"]), (1, 1))
+		self.assertTrue(self.read_until())
+		self.assertEqual(self.note(), "1 order read: 1 new, 0 changed.")
+
+	def test_a_later_reading_asks_for_what_changed_as_before(self):
+		self.at("Africa/Accra")
+		frappe.db.set_value(
+			CONNECTION,
+			self.connection,
+			{"drafts_from": "2026-12-08", "orders_read_until": "2026-12-09 10:00:00"},
+		)
+		shop = Shop([order(7002)])
+		read_orders(self.store, client=shop, commit=False)
+		((_path, params),) = shop.asked
+		self.assertEqual(params["modified_after"], "2026-12-09T09:45:00")
+		self.assertEqual(params["dates_are_gmt"], "true")
+		self.assertNotIn("after", params)
+
+	def test_without_the_day_nothing_is_asked_of_the_store_and_the_note_says_why(self):
+		frappe.db.set_value(CONNECTION, self.connection, "drafts_from", None)
+		# Neither a first reading nor a later one.
+		for until in (None, "2026-12-09 10:00:00"):
+			frappe.db.set_value(CONNECTION, self.connection, "orders_read_until", until)
+			shop = Shop([order(7003)])
+			counts = read_orders(self.store, client=shop, commit=False)
+			self.assertEqual(shop.asked, [])
+			self.assertEqual(counts["read"], 0)
+			self.assertIsNone(self.state(7003))
+			self.assert_refused(self.note())
+			# Nothing counts as read: the next reading is the same as this one would have been.
+			self.assertEqual(str(self.read_until()) if until else self.read_until(), until)
+
+	def test_the_button_refuses_before_anything_is_started(self):
+		from unittest import mock
+
+		from cetech_commerce_bridge.woocommerce.orders import bring_in_orders
+
+		queued = []
+		patcher = mock.patch(
+			"cetech_commerce_bridge.woocommerce.orders.frappe.enqueue",
+			side_effect=lambda method, **kw: queued.append(kw),
+		)
+		patcher.start()
+		self.addCleanup(patcher.stop)
+		frappe.db.set_value(CONNECTION, self.connection, "drafts_from", None)
+		with self.assertRaises(frappe.ValidationError) as caught:
+			bring_in_orders(self.store)
+		self.assertEqual(queued, [])
+		self.assert_refused(str(caught.exception))
+		frappe.db.set_value(CONNECTION, self.connection, "drafts_from", "2026-12-08")
+		self.assertEqual(bring_in_orders(self.store), "Started")
+		self.assertEqual([q["store"] for q in queued], [self.store])
+
+	def test_the_hourly_reading_refuses_the_same_way_and_makes_no_draft(self):
+		from cetech_commerce_bridge.woocommerce.orders import read_and_make
+
+		# Read while the day was chosen: it waits.
+		self.read(order(7004, date_created_gmt="2026-12-10T08:00:00"))
+		doc = frappe.get_doc(CONNECTION, self.connection)
+		doc.read_orders_hourly = 1
+		doc.save(ignore_permissions=True)
+		frappe.db.set_value(
+			CONNECTION, self.connection, {"hourly_orders_from": "2026-11-19 00:00:00", "drafts_from": None}
+		)
+		shop = Shop([order(7005)])
+		counts = read_and_make(self.store, client=shop, commit=False)
+		self.assertEqual(shop.asked, [])
+		self.assertEqual((counts["read"], counts["made"]), (0, 0))
+		self.assertIsNone(self.state(7005))
+		self.assertEqual(self.state(7004).intake_state, WAITING)
+		self.assert_refused(self.note())
+
+	def test_a_system_manager_can_choose_the_day_and_its_help_says_why(self):
+		field = frappe.get_meta(CONNECTION).get_field("drafts_from")
+		self.assertFalse(field.read_only or field.hidden or field.depends_on or field.permlevel)
+		writers = {
+			row.role for row in frappe.get_meta(CONNECTION).permissions if row.write and not row.permlevel
+		}
+		self.assertIn("System Manager", writers)
+		self.assertIn("Until a day is chosen, no orders are read", field.description)
+		self.assertIn("their customers' details are not brought in", field.description)
+
+
 class TestDraftSalesOrders(OrdersCase):
 	def test_a_paid_order_becomes_a_draft_sales_order_at_the_stores_prices(self):
 		self.read(order(2001))
@@ -459,6 +583,7 @@ class TestStoreCustomers(OrdersCase):
 				"order_company": erp.COMPANY,
 				"order_warehouse": self.warehouse,
 				"order_price_list": erp.PRICE_LIST,
+				"drafts_from": "2026-01-01",
 			}
 		).insert(ignore_permissions=True)
 		mine = self.made(5012, customer_id=62, email="abena@example.com")

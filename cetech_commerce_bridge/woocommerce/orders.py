@@ -6,10 +6,12 @@
 Frank's choice (20 Nov 2026): orders become **draft** Sales Orders, which a person checks and
 submits; the store's total is kept as the store accepted it.
 
-1. **Bring in orders (read only)** on a Store Connection reads the store's orders changed since
-   the last reading into `Bridge Store Order`. It only reads from the store. Reading a store's
-   real orders brings in its customers' names and addresses; on the staging shop that waits for
-   Frank's word.
+1. **Bring in orders (read only)** on a Store Connection reads the store's orders into
+   `Bridge Store Order`: the first time only the orders placed from the connection's Drafts Only
+   for Orders Placed From day, then the orders changed since the last reading. Without that day
+   nothing is read (the swap-day run sheet, 5 Dec 2026: the first reading had asked for every order
+   the store ever had). It only reads from the store. Reading a store's real orders brings in its
+   customers' names and addresses; on the staging shop that waits for Frank's word.
 2. **Make draft Sales Orders** turns each waiting order into a draft Sales Order:
    - only an order the store has been paid for, or is handling (processing, on-hold, completed);
    - each line's product is found through the store number the PIM keeps (or an ERPNext Item
@@ -102,8 +104,11 @@ NOTE_LENGTH = 1000
 
 @frappe.whitelist(methods=["POST"])
 def bring_in_orders(store):
-	"""Read the store's orders in the background. Reads only from the store."""
+	"""Read the store's orders in the background. Reads only from the store. Refused at once, with
+	nothing started, while the connection has no Drafts Only for Orders Placed From day."""
 	_check(READERS)
+	if not frappe.db.get_value(CONNECTION, store, "drafts_from"):
+		frappe.throw(no_day_words(), frappe.ValidationError)
 	frappe.enqueue(
 		"cetech_commerce_bridge.woocommerce.orders.read_orders",
 		queue="long",
@@ -137,9 +142,10 @@ def read_and_make(store, client=None, commit=True):
 	)
 	if not connection or not connection.read_orders_hourly or not connection.hourly_orders_from:
 		return {}
-	since = in_gmt(connection.hourly_orders_from)
-	if connection.drafts_from:
-		since = max(since, in_gmt(get_datetime(connection.drafts_from)))
+	if not connection.drafts_from:
+		# No reading without the day, and no drafts either: read_orders says why on the connection.
+		return {**read_orders(store, client=client, commit=commit), "made": 0, "needs_a_person": 0}
+	since = max(in_gmt(connection.hourly_orders_from), in_gmt(get_datetime(connection.drafts_from)))
 	counts = read_orders(store, client=client, commit=commit)
 	names = frappe.get_all(
 		ORDER,
@@ -187,15 +193,27 @@ def in_gmt(value):
 
 
 def read_orders(store, client=None, commit=True):
-	"""Read every order changed since the last reading. Returns counts of what was found."""
+	"""Read the store's orders into Store Orders. The first reading asks only for the orders placed
+	from the connection's Drafts Only for Orders Placed From day; each later one, for every order
+	changed since the last reading. Without that day nothing is asked of the store, and the
+	connection's note says why. Returns counts of what was found."""
+	counts = {"read": 0, "new": 0, "changed": 0}
+	connection = frappe.db.get_value(CONNECTION, store, ["orders_read_until", "drafts_from"], as_dict=True)
+	if not connection or not connection.drafts_from:
+		# Never every order the store ever had, with its customers' details (5 Dec 2026).
+		_note(store, no_day_words(), None, commit)
+		return counts
 	client = client or ReadOnlyClient(store)
-	since = frappe.db.get_value(CONNECTION, store, "orders_read_until")
 	started = now_datetime()
 	params = {"per_page": PAGE_SIZE, "orderby": "id", "order": "asc"}
-	if since:
-		after = in_gmt(since) - timedelta(minutes=SPARE_MINUTES)
+	if connection.orders_read_until:
+		after = in_gmt(connection.orders_read_until) - timedelta(minutes=SPARE_MINUTES)
 		params.update(modified_after=after.strftime("%Y-%m-%dT%H:%M:%S"), dates_are_gmt="true")
-	counts = {"read": 0, "new": 0, "changed": 0}
+	else:
+		# The first reading: WooCommerce's after is "placed after" that moment (its date query
+		# leaves the moment itself out), so ask from the last second before the day began.
+		after = in_gmt(get_datetime(connection.drafts_from)) - timedelta(seconds=1)
+		params.update(after=after.strftime("%Y-%m-%dT%H:%M:%S"), dates_are_gmt="true")
 	page = 1
 	try:
 		while True:
@@ -234,6 +252,16 @@ def read_orders(store, client=None, commit=True):
 		commit,
 	)
 	return counts
+
+
+def no_day_words():
+	"""Why no orders are read while the connection has no Drafts Only for Orders Placed From day."""
+	return _(
+		"No orders were read: Drafts Only for Orders Placed From has no day on the Store Connection. "
+		"The store app reads only the orders placed from that day, so that the store's older orders "
+		"and their customers' details are not brought in. A System Manager chooses the day under "
+		"Orders on the Store Connection and saves, then presses Bring in orders (read only)."
+	)
 
 
 def keep_order(store, record):
