@@ -36,7 +36,6 @@ from cetech_commerce_bridge.woocommerce.intake import (
 	WAITING,
 	_check_manager,
 	_clean,
-	_core_name,
 	_finish_batch,
 	_names,
 	_new_batch,
@@ -192,7 +191,8 @@ def plan(row):
 				", ".join(str(a.get("option") or "") for a in item.get("attributes") or [])
 			) or str(store_id)
 		planned.append({"store_product": line_name, "store_id": store_id, "values": values, "label": label})
-	name = _clean(_core_name(record.get("name") or row.title))[:140]
+	# The store's name, whole, as Take in as imported keeps it (Frank, 5 Dec 2026).
+	name = _clean(record.get("name") or row.title)[:140]
 	if not name:
 		raise CannotTakeIn(_("it has no name at the store."))
 	return {"name": name, "family": family, "category": category, "brand": brand, "items": planned}

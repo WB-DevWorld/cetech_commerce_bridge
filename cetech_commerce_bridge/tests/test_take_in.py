@@ -108,7 +108,7 @@ class TestTakingIn(TakeInCase):
 		self.assertEqual(self.value(1, "match_status"), MATCHED)
 		self.assertEqual(
 			frappe.db.get_value(MODEL, model, ["product_name", "product_family", "lifecycle_status"]),
-			("Garden Rake", self.plain, "Draft"),
+			("Garden Rake - strong", self.plain, "Draft"),
 		)
 		skus = frappe.get_all("PIM SKU", filters={"product_model": model}, fields=["sku_code", "erp_item"])
 		self.assertEqual(len(skus), 1)

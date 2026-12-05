@@ -63,7 +63,6 @@ from cetech_commerce_bridge.woocommerce.intake import (
 	_check_manager,
 	_check_not_decided_again,
 	_clean,
-	_core_name,
 	_names,
 	_tokens,
 	made_in_words,
@@ -694,8 +693,10 @@ def _plan(row, record, context):
 			)
 		)
 
+	# The store's name, whole: what is in brackets or after a dash is often the size or colour
+	# ("Wall Plug (M12) - 1pcs"). Staff refine names in the PIM (Frank, 5 Dec 2026).
 	whole_name = _clean(record.get("name") or row.title)
-	name = _clean(_core_name(whole_name))[:NAME_LENGTH] or whole_name[:NAME_LENGTH]
+	name = cut_at_a_word(whole_name, NAME_LENGTH)
 	if not name:
 		_held_back(
 			context,
@@ -711,13 +712,16 @@ def _plan(row, record, context):
 				TEXT_KEPT,
 				whole_name,
 				_(
-					"The store's name is longer than the PIM's title takes ({0} letters), so the title was cut. The whole name is here."
+					"The store's name is longer than the PIM takes for a product's name and title ({0} letters), so both were cut, between two words. The whole name is here."
 				).format(NAME_LENGTH),
 				None,
 			)
 		)
 	if frappe.db.exists(MODEL, {"product_name": name, "product_family": family}):
-		named = f"{name[: NAME_LENGTH - 20]} ({row.store_id})"
+		# Two store products of one name in one family (the PIM takes one): the second keeps the
+		# whole name and carries its number at the store in brackets after it.
+		number = f" ({row.store_id})"
+		named = cut_at_a_word(name, NAME_LENGTH - len(number)) + number
 		notes.append(
 			(
 				NAME_CHANGED,
@@ -731,7 +735,7 @@ def _plan(row, record, context):
 		name = named
 	return frappe._dict(
 		name=name,
-		title=whole_name[:NAME_LENGTH],
+		title=cut_at_a_word(whole_name, NAME_LENGTH),
 		family=family,
 		category=category,
 		extra_categories=extra,
@@ -739,6 +743,15 @@ def _plan(row, record, context):
 		notes=notes,
 		sold=_plan_items(row, record, family, context),
 	)
+
+
+def cut_at_a_word(text, length):
+	"""The text, or as much of it as fits in `length` letters, cut between two words where it can be."""
+	text = (text or "").strip()
+	if len(text) <= length:
+		return text
+	cut = text[: length + 1].rsplit(" ", 1)[0].rstrip(" ,;:-")
+	return cut if len(cut) >= length // 2 else text[:length].strip()
 
 
 def _categories(record, category_lines):

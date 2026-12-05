@@ -143,16 +143,14 @@ class ImportedCase(TakeInCase):
 
 	def rake(self, number=1, sku=None, **extra):
 		"""A simple product in a mapped category, with a mapped brand and a picture."""
-		return product(
-			number,
-			sku or f"RAKE-{number}",
-			name=f"Garden Rake {number} – strong steel",  # noqa: RUF001 (the en dash the store uses)
-			categories=[{"id": 40, "name": "Garden"}],
-			short_description="<p>A <b>strong</b> rake.</p>",
-			description="<p>Steel head, wooden handle.</p>",
-			images=[{"id": 9, "src": f"https://shop.example.com/rake-{number}.png", "alt": ""}],
-			**extra,
-		)
+		fields = {
+			"name": f"Garden Rake {number} – strong steel",  # noqa: RUF001 (the en dash the store uses)
+			"categories": [{"id": 40, "name": "Garden"}],
+			"short_description": "<p>A <b>strong</b> rake.</p>",
+			"description": "<p>Steel head, wooden handle.</p>",
+			"images": [{"id": 9, "src": f"https://shop.example.com/rake-{number}.png", "alt": ""}],
+		}
+		return product(number, sku or f"RAKE-{number}", **{**fields, **extra})
 
 	def map_garden(self, brand=True):
 		build_map(self.store)
@@ -178,7 +176,8 @@ class TestTakingInAsImported(ImportedCase):
 			["product_name", "product_family", "brand", "editorial_state", "imported_state", "imported_from"],
 			as_dict=True,
 		)
-		self.assertEqual(row.product_name, "Garden Rake 1")
+		# The store's name, whole (Frank, 5 Dec 2026).
+		self.assertEqual(row.product_name, "Garden Rake 1 \u2013 strong steel")
 		self.assertEqual(row.product_family, self.plain)
 		self.assertEqual(row.brand, "Takein Test Brand")
 		self.assertEqual(row.editorial_state, "Draft")
@@ -315,7 +314,10 @@ class TestTakingInAsImported(ImportedCase):
 		self.run_with(StandInStore([first, second]))
 		self.map_garden()
 		self.take_in()
-		self.assertEqual(frappe.db.get_value(MODEL, self.model_of(6), "product_name"), "Garden Rake 5 (6)")
+		self.assertEqual(
+			frappe.db.get_value(MODEL, self.model_of(6), "product_name"),
+			"Garden Rake 5 \u2013 strong steel (6)",
+		)
 		self.assertEqual([e.what_kind for e in self.exceptions(6)], ["Name Changed"])
 
 	def test_a_picture_that_cannot_be_read_is_listed_and_the_product_still_comes_in(self):
@@ -386,6 +388,40 @@ class TestTakingInAsImported(ImportedCase):
 		self.assertEqual(frappe.db.count("PIM SKU", {"erp_item": "RAKE-9"}), 1)
 		self.assertEqual((run.taken_in, run.items_linked, run.items_not_taken_in), (2, 1, 1))
 
+	def test_the_stores_name_is_kept_whole(self):
+		# Before, "Wall Plug (M12) - 1pcs" came in as "Wall Plug", and its M14 brother as
+		# "Wall Plug (10144)": they differed only by number (rehearsal of 5 Dec 2026).
+		self.run_with(
+			StandInStore(
+				[
+					self.rake(31, name="Wall Plug (M12) - 1pcs"),
+					self.rake(32, name="Wall Plug (M14) - 1pcs"),
+					self.rake(33, name="Wall Plug (M14) - 1pcs"),
+				]
+			)
+		)
+		self.map_garden()
+		self.take_in()
+		names = [frappe.db.get_value(MODEL, self.model_of(n), "product_name") for n in (31, 32, 33)]
+		# Two of one name in one family: the second keeps the whole name, with its number at the store.
+		self.assertEqual(
+			names, ["Wall Plug (M12) - 1pcs", "Wall Plug (M14) - 1pcs", "Wall Plug (M14) - 1pcs (33)"]
+		)
+		self.assertFalse(self.exceptions(31, what_kind="Name Changed"))
+		self.assertFalse(self.exceptions(32, what_kind="Name Changed"))
+		self.assertEqual(len(self.exceptions(33, what_kind="Name Changed")), 1)
+
+	def test_a_name_longer_than_the_pim_takes_is_cut_between_two_words_and_listed(self):
+		long_name = "Coach Screw Hex Lag Screw " + " ".join(["Heavy-Duty Corrosion-Resistant Steel"] * 5)
+		self.run_with(StandInStore([self.rake(34, name=long_name)]))
+		self.map_garden()
+		self.take_in()
+		name = frappe.db.get_value(MODEL, self.model_of(34), "product_name")
+		self.assertLessEqual(len(name), 140)
+		self.assertTrue(long_name.startswith(name + " "), name)
+		kept = self.exceptions(34, what_kind="Text Kept as Written")
+		self.assertEqual([e.written_at_store for e in kept], [long_name])
+
 	def test_a_product_that_fails_is_held_back_whole_and_the_others_come_in(self):
 		self.run_with(StandInStore([self.rake(11), self.rake(12)]))
 		self.map_garden()
@@ -399,7 +435,7 @@ class TestTakingInAsImported(ImportedCase):
 		with patch.object(take_in_imported, "_text", failing):
 			run, _status = self.take_in()
 		self.assertFalse(self.model_of(11))
-		self.assertFalse(frappe.db.exists(MODEL, {"product_name": "Garden Rake 11"}))
+		self.assertFalse(frappe.db.exists(MODEL, {"product_name": "Garden Rake 11 \u2013 strong steel"}))
 		self.assertTrue(self.model_of(12))
 		held = self.exceptions(11)
 		self.assertEqual([(e.what_kind, e.held_back) for e in held], [("Could Not Be Taken In", 1)])
@@ -912,7 +948,7 @@ class TestUndoChecksFirst(ImportedCase):
 		# The first product's picture is still on disk: nothing was taken away before the refusal.
 		self.assertTrue(all(os.path.exists(path) for path in paths))
 		self.assertEqual(self.counts(), before)
-		self.assertIn("Garden Rake 2: a picture or document was added to it", said)
+		self.assertIn("Garden Rake 2 \u2013 strong steel: a picture or document was added to it", said)
 		self.assertIn("Nothing was removed", said)
 		self.assertNotIn("Garden Rake 1", said)
 
@@ -924,7 +960,7 @@ class TestUndoChecksFirst(ImportedCase):
 		batch = self.taken_in(1)
 		add_evidence(self.model_of(1), "note", text="The box says 60 cm.")
 		said = self.refused(batch)
-		self.assertIn("Garden Rake 1: evidence for write-ups was added to it", said)
+		self.assertIn("Garden Rake 1 \u2013 strong steel: evidence for write-ups was added to it", said)
 		self.assertTrue(self.model_of(1))
 
 	def test_evidence_a_write_up_proposal_names_refuses_the_undo(self):
