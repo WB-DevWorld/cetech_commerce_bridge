@@ -24,7 +24,7 @@
 		});
 		root.frappe.ui.form.on("Bridge B2BKing Group", {
 			b2bking_groups_add(frm, cdt, cdn) {
-				api.empty_new_group_row(root.frappe.get_doc(cdt, cdn));
+				return api.empty_new_group_row(cdt, cdn);
 			},
 		});
 	}
@@ -51,6 +51,22 @@
 	// Not tested, and no key held: said plainly, with what to do (the re-run of 4 Dec 2026).
 	const NO_KEY_YET =
 		"No key has been entered for this store yet, so the connection has not been tested. A System Manager enters the store's key under The Store's Key on the Store Connection and saves, then presses Test the connection. The test only reads from the store.";
+
+	// The question before Take in as imported. Only products the shop has published are taken in;
+	// the others are held back under the kind Not Published at the Store (`take_in_imported.py`).
+	const TAKE_IN_QUESTION =
+		"Every product of this store's holding list that is published at the store becomes a draft product in the PIM, with the store's name, text, pictures, brand and choices, marked Imported, not yet refined. A product not published there, such as one pending review or a draft, is held back and listed in Intake Exceptions as Not Published at the Store; the line there says what to do. Each item is linked to the ERPNext Item that already has its code at the store; where there is none, the PIM makes it. Only lines of The Map a person confirmed are used. What cannot be read is listed in Intake Exceptions. It runs in the background, a batch at a time, and each batch can be undone. Run it again later: a product taken in before is not made twice, and a change at the store since then is listed in Intake Exceptions, not copied. Nothing is changed at the store.";
+
+	// The server's own refusal of Bring in orders without a day (`orders.no_day_words`), word for word.
+	const NO_ORDER_DAY =
+		"No orders were read: no day is chosen in Only Orders Placed From on the Store Connection. The store app reads only the orders placed from that day, so that the store's older orders and their customers' details are not brought in. A System Manager chooses the day under Orders on the Store Connection and saves, then presses Bring in orders (read only).";
+
+	// The page knows the saved connection has no day: the box is empty and nothing is unsaved. With
+	// unsaved changes the saved day is not known here, so the question is asked and the server decides.
+	function order_day_missing(frm) {
+		const unsaved = typeof frm.is_dirty === "function" ? frm.is_dirty() : Boolean(frm.doc && frm.doc.__unsaved);
+		return !(frm.doc && frm.doc.drafts_from) && !unsaved;
+	}
 
 	function describe(doc, canTest) {
 		const result = (doc && doc.last_test_result) || "Not Tested";
@@ -106,15 +122,25 @@
 	// page fills a new row's empty boxes from the site's defaults and the person's own (Selling
 	// Settings' Default Customer Group, Individual on the pilot), and only a person pairs a group.
 	// The server leaves them as they come too (`bridge_b2bking_group.py`).
+	// Emptied with frappe.model.set_value, which also redraws both boxes. Add row (and Insert Below,
+	// Insert Above, Duplicate) draws the row and opens its editor before this runs, so emptying the
+	// row alone left the editor and the row showing Individual over an empty box (on-screen check
+	// of 0.13.3).
 	const GROUP_BOXES_LEFT_EMPTY = ["customer_group", "price_list"];
 
-	function empty_new_group_row(row) {
+	function empty_new_group_row(cdt, cdn) {
+		const frappe = globalThis.frappe;
+		const row = frappe.get_doc(cdt, cdn);
 		if (!row) {
 			return;
 		}
-		GROUP_BOXES_LEFT_EMPTY.forEach(function (fieldname) {
-			row[fieldname] = null;
-		});
+		const filled = GROUP_BOXES_LEFT_EMPTY.filter((fieldname) => row[fieldname]);
+		if (!filled.length) {
+			return;
+		}
+		const empty = {};
+		filled.forEach((fieldname) => (empty[fieldname] = null));
+		return frappe.model.set_value(cdt, cdn, empty);
 	}
 
 	// For a reader who may not change the connection (a PIM Manager), the Market box says who
@@ -229,12 +255,7 @@
 						{
 							fieldname: "intro",
 							fieldtype: "HTML",
-							options:
-								"<p>" +
-								translate(
-									"Every product of this store's holding list becomes a draft product in the PIM, with the store's name, text, pictures, brand and choices, marked Imported, not yet refined. Each item is linked to the ERPNext Item that already has its code at the store; where there is none, the PIM makes it. Only lines of The Map a person confirmed are used. What cannot be read is listed in Intake Exceptions. It runs in the background, a batch at a time, and each batch can be undone. Run it again later: a product taken in before is not made twice, and a change at the store since then is listed in Intake Exceptions, not copied. Nothing is changed at the store."
-								) +
-								"</p>",
+							options: "<p>" + translate(TAKE_IN_QUESTION) + "</p>",
 						},
 						{
 							fieldname: "with_pictures",
@@ -282,6 +303,11 @@
 			frm.add_custom_button(
 				translate("Bring in orders (read only)"),
 				function () {
+					// With no day saved the server refuses (`orders.no_day_words`): say so at once, ask nothing.
+					if (order_day_missing(frm)) {
+						frappe.msgprint({ message: translate(NO_ORDER_DAY), indicator: "red" });
+						return;
+					}
 					frappe.confirm(
 						translate(
 							"Read this store's orders into Store Orders? It reads only, but it brings in the customers' names, emails, phones and addresses."
@@ -462,5 +488,8 @@
 		empty_new_group_row: empty_new_group_row,
 		MARKET_FOR_READERS: MARKET_FOR_READERS,
 		say_who_chooses_the_market: say_who_chooses_the_market,
+		TAKE_IN_QUESTION: TAKE_IN_QUESTION,
+		NO_ORDER_DAY: NO_ORDER_DAY,
+		order_day_missing: order_day_missing,
 	};
 });
