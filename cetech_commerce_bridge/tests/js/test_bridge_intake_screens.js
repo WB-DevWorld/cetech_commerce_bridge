@@ -79,3 +79,30 @@ test("a take-in run's tick and its count of pictures have names of their own, an
 	assert.equal(field(run, "pictures_taken").label, "Pictures Taken In");
 	assert.match(field(run, "exceptions_listed").description, /^Everything this run listed in Intake Exceptions: the products held back/);
 });
+
+test("a store category whose PIM category's products go elsewhere may be chosen by a manager, and the list says so", () => {
+	const mapped = { kind: "Category", state: "Mapped", pim_family: "f", pim_category: "building_materials" };
+	assert.equal(mapLine.may_send_here({ ...mapped, sent_here: 0 }, true), true);
+	assert.equal(mapLine.may_send_here({ ...mapped, sent_here: 1 }, true), false);
+	assert.equal(mapLine.may_send_here({ ...mapped, sent_here: 0 }, false), false);
+	assert.equal(mapLine.may_send_here({ ...mapped, pim_category: null, sent_here: 0 }, true), false);
+	assert.equal(mapLine.may_send_here({ ...mapped, kind: "Brand", sent_here: 0 }, true), false);
+	assert.equal(mapLine.may_send_here({ ...mapped, state: "Leave Out", sent_here: 0 }, true), false);
+	assert.equal(
+		mapLine.SEND_HERE,
+		"cetech_commerce_bridge.commerce_bridge.doctype.bridge_map_line.bridge_map_line.send_products_here"
+	);
+	const data = meta("bridge_map_line");
+	for (const name of ["sent_here", "sending_note", "sending_chosen_by"]) {
+		assert.equal(field(data, name).read_only, 1, name);
+	}
+	const settings = {};
+	global.frappe.listview_settings = settings;
+	global.__ = (text) => text;
+	require(path.join(DOCTYPES, "bridge_map_line", "bridge_map_line_list.js"));
+	const list = settings["Bridge Map Line"];
+	assert.deepEqual(list.get_indicator({ ...mapped, sent_here: 0 }).slice(0, 2), ["Mapped, Not Sent Here", "blue"]);
+	assert.deepEqual(list.get_indicator({ ...mapped, sent_here: 1 }).slice(0, 2), ["Mapped", "green"]);
+	assert.deepEqual(list.get_indicator({ ...mapped, pim_family: null, sent_here: 0 }).slice(0, 2), ["Mapped, No Family", "orange"]);
+	delete global.__;
+});

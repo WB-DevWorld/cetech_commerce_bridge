@@ -27,7 +27,7 @@ from cetech_pim.publication.identity import record_external_identity
 from frappe import _
 from frappe.utils import flt, now_datetime
 
-from cetech_commerce_bridge.woocommerce.catalogue_import import MATCHED, PRODUCT
+from cetech_commerce_bridge.woocommerce.catalogue_import import MATCHED, PRODUCT, match_variations_again
 from cetech_commerce_bridge.woocommerce.intake import (
 	BATCH,
 	LINE,
@@ -36,7 +36,6 @@ from cetech_commerce_bridge.woocommerce.intake import (
 	WAITING,
 	_check_manager,
 	_clean,
-	_core_name,
 	_finish_batch,
 	_names,
 	_new_batch,
@@ -50,7 +49,9 @@ TAKE_IN = "Take In As New"
 TAKEN_IN = "Taken In as New"
 SKU = "PIM SKU"
 NUMBER = re.compile(r"^\s*([0-9]+(?:[.,][0-9]+)?)\s*(.*?)\s*$")
-# Unit words a store writes, and the ERPNext unit they mean, when the unit has no symbol.
+# Unit words a store writes, and the ERPNext unit they mean, when the unit has no symbol. A plural
+# ("Watts", "Liters", "Millimeters") is read as its unit by `_unit`; only plurals that are not the
+# word with an "s" are written here.
 UNIT_WORDS = {
 	"mm": "millimeter",
 	"millimetre": "millimeter",
@@ -63,14 +64,19 @@ UNIT_WORDS = {
 	"ltr": "litre",
 	"liter": "litre",
 	"litres": "litre",
+	"mililitre": "millilitre",  # written so on the staging shop
+	"mililiter": "millilitre",
 	"kg": "kg",
 	"kgs": "kg",
+	"kilogram": "kg",
 	"g": "gram",
+	"lbs": "pound",
 	"w": "watt",
 	"v": "volt",
 	"in": "inch",
 	"inches": "inch",
 	'"': "inch",
+	"feet": "foot",
 	"nm": "newton meter",
 	"n.m": "newton meter",
 }
@@ -185,7 +191,8 @@ def plan(row):
 				", ".join(str(a.get("option") or "") for a in item.get("attributes") or [])
 			) or str(store_id)
 		planned.append({"store_product": line_name, "store_id": store_id, "values": values, "label": label})
-	name = _clean(_core_name(record.get("name") or row.title))[:140]
+	# The store's name, whole, as Take in as imported keeps it (Frank, 5 Dec 2026).
+	name = _clean(record.get("name") or row.title)[:140]
 	if not name:
 		raise CannotTakeIn(_("it has no name at the store."))
 	return {"name": name, "family": family, "category": category, "brand": brand, "items": planned}
@@ -270,6 +277,8 @@ def undo_take_in(batch):
 					"intake_batch": None,
 				},
 			)
+			# Its variations let go of what the batch made, so that it can be removed; their
+			# matches are worked out again at the end, once it is gone.
 			frappe.db.sql(
 				f"""update `tab{PRODUCT}` set intake_state = %s, intake_batch = null, match_status = 'Not Matched Yet',
 				matched_doctype = null, matched_record = null, matched_by = null where parent_product = %s""",
@@ -293,12 +302,17 @@ def undo_take_in(batch):
 						removed += 1
 				else:
 					frappe.delete_doc(doctype, name, ignore_permissions=True, force=doctype == MAPPING)
+		# Each variation back to its match before the take-in (its own SKU matched or not).
+		match_variations_again([item.store_product for item in doc.items])
 	except (frappe.LinkExistsError, frappe.ValidationError, frappe.PermissionError) as exc:
 		frappe.db.rollback(save_point="bridge_undo_take_in")
+		why = frappe.utils.escape_html(str(exc))[:300]
+		if not why.strip():
+			frappe.throw(not_undone_just_now(), frappe.ValidationError)
 		frappe.throw(
 			_(
 				"This batch cannot be undone: something it made is now in use or approved ({0}). Nothing was removed."
-			).format(frappe.utils.escape_html(str(exc))[:300]),
+			).format(why),
 			frappe.ValidationError,
 		)
 	frappe.db.set_value(
@@ -312,6 +326,18 @@ def undo_take_in(batch):
 		},
 	)
 	return "Undone"
+
+
+def not_undone_just_now():
+	"""What an undo says when the error that stopped it has no words.
+
+	That is not something in use: the server refused a step of its own. Seen on the laptop on
+	5 Dec 2026, with the server's list of waiting background work full: Frappe's check of it
+	failed without a word for a person who is not a System Manager, and the undo said "in use ()".
+	"""
+	return _(
+		"This batch could not be undone just now, and nothing was removed. Try again in a few minutes; if it is refused again, tell the System Manager."
+	)
 
 
 def _remove_item(code):
@@ -440,7 +466,13 @@ def _shop_value(item, attributes, pim_attribute, single):
 
 
 def _unit(attribute, written):
-	"""The ERPNext unit a store's unit word means, among those the PIM allows for the attribute."""
+	"""The ERPNext unit a store's unit word means, among those the PIM allows for the attribute.
+
+	As written first ("W", "mm", "Litre"); then a plural as its unit: "Watts" is Watt, "Liters"
+	is Litre, "Inches" is Inch (seen on the staging shop, 5 Dec 2026). A plural is compared with
+	unit names only, never with symbols, so that "ms" is not read as "m". A word that is not a
+	unit the attribute allows ("pcs", "steps") is still refused.
+	"""
 	written = _normal(written).replace(" ", "")
 	if not written:
 		return None
@@ -448,11 +480,31 @@ def _unit(attribute, written):
 	units = frappe.get_all(
 		"UOM", filters={"name": ("in", allowed)} if allowed else {"enabled": 1}, fields=["name", "symbol"]
 	)
-	meant = UNIT_WORDS.get(written, written)
+	found = _unit_named(units, written, symbols=True)
+	if found:
+		return found
+	for ending in ("s", "es"):
+		singular = written[: -len(ending)] if written.endswith(ending) else ""
+		if len(singular) >= 3:
+			found = _unit_named(units, singular, symbols=False)
+			if found:
+				return found
+	return None
+
+
+def _unit_named(units, word, symbols):
+	if symbols:
+		for unit in units:
+			if word in (_normal(unit.symbol).replace(" ", ""), _normal(unit.name).replace(" ", "")):
+				return unit.name
+	meant = _spelling(UNIT_WORDS.get(word, word))
 	for unit in units:
-		if written in (_normal(unit.symbol).replace(" ", ""), _normal(unit.name).replace(" ", "")):
-			return unit.name
-	for unit in units:
-		if _normal(unit.name) == meant or _normal(unit.name).rstrip("s") == meant:
+		name = _spelling(_normal(unit.name))
+		if meant in (name, name.rstrip("s")):
 			return unit.name
 	return None
+
+
+def _spelling(word):
+	"""Litre and liter, metre and meter, as one word: ERPNext writes Litre but Millimeter."""
+	return re.sub(r"tre\b", "ter", word)

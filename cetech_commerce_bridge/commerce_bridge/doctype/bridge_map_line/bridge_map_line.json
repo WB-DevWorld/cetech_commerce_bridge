@@ -19,6 +19,9 @@
   "pim_category",
   "pim_attribute",
   "brand",
+  "sent_here",
+  "sending_note",
+  "sending_chosen_by",
   "column_break_pim",
   "suggestion_note",
   "decided_by",
@@ -126,6 +129,32 @@
    "depends_on": "eval:doc.kind=='Brand'"
   },
   {
+   "fieldname": "sent_here",
+   "fieldtype": "Check",
+   "label": "Products Are Sent Here",
+   "read_only": 1,
+   "default": "0",
+   "in_standard_filter": 1,
+   "depends_on": "eval:doc.kind=='Category' && doc.pim_category",
+   "description": "Ticked: products in the PIM category are sent to this store category. The PIM keeps one store category for a PIM category; when several are mapped to it, Where Products Are Sent says which one and why, and Send products here chooses another."
+  },
+  {
+   "fieldname": "sending_note",
+   "fieldtype": "Small Text",
+   "label": "Where Products Are Sent",
+   "read_only": 1,
+   "depends_on": "eval:doc.sending_note"
+  },
+  {
+   "fieldname": "sending_chosen_by",
+   "fieldtype": "Link",
+   "label": "Chosen By",
+   "options": "User",
+   "read_only": 1,
+   "depends_on": "eval:doc.sending_chosen_by",
+   "description": "The person who chose this store category for the PIM category's products, with Send products here. The store app does not change a person's choice."
+  },
+  {
    "fieldname": "column_break_pim",
    "fieldtype": "Column Break"
   },
@@ -151,7 +180,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-30 18:00:00.000000",
+ "modified": "2026-12-05 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Map Line",

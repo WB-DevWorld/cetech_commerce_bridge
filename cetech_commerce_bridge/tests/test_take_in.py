@@ -6,6 +6,8 @@
 Needs cetech_pim with the PIM making ERPNext Items (its D14, 0.16). No store is reached.
 """
 
+from unittest.mock import patch
+
 import frappe
 from cetech_pim.tests.factories import (
 	default_uom,
@@ -21,7 +23,7 @@ from cetech_pim.tests.factories import (
 from cetech_commerce_bridge.tests.test_catalogue_import import ImportCase, StandInStore, product
 from cetech_commerce_bridge.woocommerce.catalogue_import import MATCHED, PRODUCT
 from cetech_commerce_bridge.woocommerce.intake import BATCH, LINE, MAPPING, MODEL, build_map, undo_batch
-from cetech_commerce_bridge.woocommerce.take_in import TAKEN_IN, take_in_as_new
+from cetech_commerce_bridge.woocommerce.take_in import TAKEN_IN, CannotTakeIn, read_value, take_in_as_new
 
 
 class TakeInCase(ImportCase):
@@ -108,7 +110,7 @@ class TestTakingIn(TakeInCase):
 		self.assertEqual(self.value(1, "match_status"), MATCHED)
 		self.assertEqual(
 			frappe.db.get_value(MODEL, model, ["product_name", "product_family", "lifecycle_status"]),
-			("Garden Rake", self.plain, "Draft"),
+			("Garden Rake - strong", self.plain, "Draft"),
 		)
 		skus = frappe.get_all("PIM SKU", filters={"product_model": model}, fields=["sku_code", "erp_item"])
 		self.assertEqual(len(skus), 1)
@@ -208,6 +210,11 @@ class TestTakingIn(TakeInCase):
 	def test_undo_removes_what_the_batch_made(self):
 		self.bits_product()
 		before = {doctype: frappe.db.count(doctype) for doctype in (MODEL, "PIM SKU", "Item", MAPPING)}
+		fields = ["match_status", "matched_doctype", "matched_record", "matched_by", "possible_matches"]
+		matched_before = frappe.get_all(
+			PRODUCT, filters={"parent_product": f"{self.store}-2"}, fields=["name", *fields], order_by="name"
+		)
+		self.assertTrue(matched_before)
 		batch = take_in_as_new([f"{self.store}-2"])
 		self.assertEqual(frappe.db.count("PIM SKU"), before["PIM SKU"] + 2)
 		self.assertEqual(undo_batch(batch), "Undone")
@@ -215,11 +222,34 @@ class TestTakingIn(TakeInCase):
 		self.assertEqual(
 			(self.value(2, "intake_state"), self.value(21, "intake_state")), ("Waiting", "Waiting")
 		)
+		# Each variation has the match it had before, not "Not Matched Yet".
+		self.assertEqual(
+			frappe.get_all(
+				PRODUCT,
+				filters={"parent_product": f"{self.store}-2"},
+				fields=["name", *fields],
+				order_by="name",
+			),
+			matched_before,
+		)
+		self.assertNotIn("Not Matched Yet", {row.match_status for row in matched_before})
 		self.assertEqual(frappe.db.get_value(BATCH, batch, "status"), "Undone")
 		self.assertEqual(
 			frappe.db.get_value(BATCH, batch, "undo_note"),
 			"1 product removed, with its items; 2 ERPNext Items the PIM had made removed.",
 		)
+
+	def test_an_undo_stopped_by_an_error_without_words_says_so_plainly(self):
+		# As Take in as imported's undo (laptop, 5 Dec 2026): not "in use or approved ()".
+		self.bits_product()
+		batch = take_in_as_new([f"{self.store}-2"])
+		model = self.value(2, "matched_record")
+		with patch.object(frappe, "delete_doc", side_effect=frappe.PermissionError):
+			with self.assertRaises(frappe.ValidationError) as caught:
+				undo_batch(batch)
+		self.assertIn("could not be undone just now, and nothing was removed", str(caught.exception))
+		self.assertTrue(frappe.db.exists(MODEL, model))
+		self.assertEqual(frappe.db.get_value(BATCH, batch, "status"), "Done")
 
 	def test_undo_keeps_an_item_with_a_price_and_says_why(self):
 		# Deleting the Item would have had ERPNext drop its price without a word.
@@ -290,6 +320,61 @@ class TestTakingIn(TakeInCase):
 		# A batch that was not undone is still described by what it made.
 		self.assertIn("Product: Garden Rake", words[done])
 		self.assertIn("The store's number for the product, kept in the PIM", words[done])
+
+	def test_plural_unit_words_are_read_as_their_units(self):
+		# Written so on the staging shop's real products (rehearsal of 5 Dec 2026): before, every
+		# one of them was refused, and no item got its value.
+		group = make_group("takein_units", "Units")
+		for name in ("Watt", "Kilowatt", "Litre", "Millilitre", "Inch", "Kg", "Foot", "Meter"):
+			ensure_uom(name)
+		frappe.db.set_value("UOM", "Litre", "symbol", "l")
+		measured = {
+			"power": ("Watt", "Kilowatt"),
+			"volume": ("Litre", "Millilitre"),
+			"length": ("Millimeter", "Inch", "Foot", "Meter"),
+			"weight": ("Kg",),
+		}
+		dimensions = {}
+		for code, units in measured.items():
+			attribute = make_attribute(
+				f"takein_{code}",
+				code.title(),
+				group.name,
+				"Measurement",
+				allowed_units=[{"uom": unit} for unit in units],
+			)
+			dimensions[code] = frappe._dict(
+				attribute=attribute.name, attribute_name=code.title(), data_type="Measurement"
+			)
+		read = [
+			("power", "2600 Watts", 2600, "Watt"),
+			("power", "1500Watts", 1500, "Watt"),
+			("power", "2 Kilowatts", 2, "Kilowatt"),
+			("volume", "4 Liters", 4, "Litre"),
+			("volume", "20 Litres", 20, "Litre"),
+			("volume", "1 Liter", 1, "Litre"),
+			("volume", "500 Milliliters", 500, "Millilitre"),
+			("volume", "250 mililitres", 250, "Millilitre"),
+			("volume", "5 l", 5, "Litre"),
+			("length", "50 Millimeters", 50, "Millimeter"),
+			("length", "12 Millimetres", 12, "Millimeter"),
+			("length", "6 Inches", 6, "Inch"),
+			("length", "10 Feet", 10, "Foot"),
+			("weight", "25 Kilograms", 25, "Kg"),
+			("weight", "3 kgs", 3, "Kg"),
+		]
+		for code, written, value, unit in read:
+			self.assertEqual(read_value(dimensions[code], written), {"value": value, "uom": unit}, written)
+		# Words that are not a unit the attribute allows are still refused.
+		for code, written in (
+			("power", "4 pcs"),
+			("length", "4 steps"),
+			("length", "3 ms"),
+			("power", "5 Liters"),
+			("volume", "2 Watts"),
+		):
+			with self.assertRaises(CannotTakeIn, msg=written):
+				read_value(dimensions[code], written)
 
 	def test_an_editor_may_not_take_in(self):
 		self.bits_product()

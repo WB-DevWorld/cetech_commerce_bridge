@@ -454,6 +454,75 @@ class TestCheckingAgain(ImportCase):
 		self.assertIsNone(self.line(21).sku)
 		self.assertEqual(frappe.db.get_value(RUN, run, "no_sku"), 1)
 
+	def test_names_are_kept_without_the_stores_html_codes_and_check_again_puts_old_ones_right(self):
+		# As the staging shop hands them out (5 Dec 2026): "XH&amp;ZPI", "Business &amp; Industrial".
+		store = StandInStore(
+			[
+				product(
+					3,
+					"P-3",
+					"variable",
+					name="Ball Bearing 6200Z (2&quot; diameter) - XH&amp;ZPI",
+					categories=[{"id": 7, "name": "Business &amp; Industrial"}],
+					brands=[{"id": 8, "name": "Black &amp; Decker"}],
+					attributes=[{"id": 1, "name": "Colour", "options": ["Red &amp; Black"]}],
+				)
+			],
+			{
+				3: [
+					{
+						"id": 31,
+						"sku": "P-31",
+						"regular_price": "5",
+						"status": "publish",
+						"attributes": [{"id": 1, "name": "Colour", "option": "Red &amp; Black"}],
+					}
+				]
+			},
+		)
+		self.run_with(store)
+		main, choice = self.line(3), self.line(31)
+		self.assertEqual(main.title, 'Ball Bearing 6200Z (2" diameter) - XH&ZPI')
+		self.assertEqual(
+			(main.categories, main.brands, main.attributes_text),
+			("Business & Industrial", "Black & Decker", "Colour: Red & Black"),
+		)
+		self.assertEqual(choice.title, 'Ball Bearing 6200Z (2" diameter) - XH&ZPI (Red & Black)')
+		# Lines kept before 0.13.2 carry the codes; Check the products again puts them right.
+		frappe.db.set_value(
+			PRODUCT,
+			main.name,
+			{"title": "Ball Bearing - XH&amp;ZPI", "categories": "Business &amp; Industrial"},
+		)
+		recheck(self.store, commit=False)
+		main = self.line(3)
+		self.assertEqual(
+			(main.title, main.categories),
+			('Ball Bearing 6200Z (2" diameter) - XH&ZPI', "Business & Industrial"),
+		)
+		# The upgrade does the same once, for every holding list, without changing `modified`.
+		from cetech_commerce_bridge.patches.v0_13 import holding_list_without_html_codes
+
+		frappe.db.set_value(
+			PRODUCT,
+			choice.name,
+			"title",
+			"Ball Bearing - XH&amp;ZPI (Red &amp; Black)",
+			update_modified=False,
+		)
+		modified = frappe.db.get_value(PRODUCT, choice.name, "modified")
+		holding_list_without_html_codes.execute()
+		self.assertEqual(
+			frappe.db.get_value(PRODUCT, choice.name, ["title", "modified"]),
+			('Ball Bearing 6200Z (2" diameter) - XH&ZPI (Red & Black)', modified),
+		)
+		# Angle brackets keep their codes, so that nothing the store wrote is read as a tag.
+		from cetech_commerce_bridge.woocommerce.catalogue_import import plain_words
+
+		self.assertEqual(
+			plain_words("Hose &lt;img src=x&gt; &amp; Reel <b>"), "Hose &lt;img src=x&gt; & Reel &lt;b&gt;"
+		)
+
 	def test_check_again_reads_variations_against_their_own_main_product(self):
 		store = StandInStore(
 			[product(2, "P-2", "variable")],

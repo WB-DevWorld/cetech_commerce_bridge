@@ -17,6 +17,7 @@ not kept: the PIM never holds cost (decision D5), and ERPNext is the authority f
 """
 
 import hashlib
+import html
 import json
 import re
 import time
@@ -51,6 +52,8 @@ MATCHED = "Matched"
 MORE_THAN_ONE = "More Than One Possible"
 NO_MATCH = "No Match"
 NO_SKU = "No SKU"
+# What says a store product's match in the PIM.
+MATCH_FIELDS = ("match_status", "matched_doctype", "matched_record", "matched_by", "possible_matches")
 
 KINDS = {"simple": "Simple", "variable": "Variable", "grouped": "Grouped", "external": "External"}
 # Never kept: what a product cost, and stock figures. Matched on the field's name.
@@ -271,7 +274,7 @@ def keep(store, record, run, parent=None):
 	now = now_datetime()
 	kind = "Variation" if parent else KINDS.get(str(record.get("type") or ""), "Simple")
 	values = {
-		"title": _title(record, parent),
+		**plain_fields(record, parent),
 		"kind": kind,
 		"parent_product": f"{store}-{parent['id']}" if parent else None,
 		"store_status": str(record.get("status") or "")[:20] or None,
@@ -279,9 +282,6 @@ def keep(store, record, run, parent=None):
 		"permalink": str(record.get("permalink") or "")[:500] or None,
 		"regular_price": str(record.get("regular_price") or "")[:20] or None,
 		"sale_price": str(record.get("sale_price") or "")[:20] or None,
-		"categories": _names(record.get("categories")),
-		"brands": _names(record.get("brands")),
-		"attributes_text": _attributes_text(record),
 		"image_count": len(record.get("images") or ([record["image"]] if record.get("image") else [])),
 		"modified_at_store": _when(record.get("date_modified_gmt")),
 		"gone_from_store": 0,
@@ -390,7 +390,11 @@ def recheck(store, commit=True):
 		frappe.db.set_value(
 			PRODUCT,
 			row.name,
-			assess(store, record_of(row.name), parent, row.name, row.kind, cost),
+			{
+				**assess(store, record_of(row.name), parent, row.name, row.kind, cost),
+				# Kept before 0.13.2 with the store's HTML codes in them ("XH&amp;ZPI").
+				**plain_fields(record_of(row.name), parent),
+			},
 			update_modified=False,
 		)
 		if commit and number % 200 == 0:
@@ -500,6 +504,29 @@ def match_record(store, kind, store_id, sku):
 	return {**_unmatched(NO_MATCH), "erpnext_item": erpnext_item}
 
 
+def match_variations_again(parents):
+	"""Match the variations of these store products again, as Check the products again would.
+
+	An undo runs it once what the take-in made is gone, so that each variation is back to what it
+	was before the take-in ("No SKU", "No Match", its CETECH SKU), not "Not Matched Yet". Only the
+	match is set; nothing is asked of the store.
+	"""
+	if not parents:
+		return
+	for row in frappe.get_all(
+		PRODUCT,
+		filters={"parent_product": ("in", list(parents)), "kind": "Variation"},
+		fields=["name", "external_instance", "store_id", "sku"],
+	):
+		found = match_record(row.external_instance, "Variation", row.store_id, row.sku)
+		frappe.db.set_value(
+			PRODUCT,
+			row.name,
+			{field: found.get(field) for field in MATCH_FIELDS},
+			update_modified=False,
+		)
+
+
 def problems(record, kind, sku, cost_dropped, store, name, inherited=None):
 	"""What has to be put right before this product can be taken into the PIM, in plain words."""
 	found = []
@@ -569,33 +596,57 @@ def _unmatched(status):
 	}
 
 
+def plain_words(text):
+	"""A store's plain text as a person reads it: HTML character codes decoded ("XH&amp;ZPI" is
+	"XH&ZPI", "&#8217;" an apostrophe), and spaces and line breaks as single spaces.
+
+	WooCommerce hands out the names of products, categories, brands and choices with their codes,
+	as WordPress keeps them (the staging shop, 5 Dec 2026: 152 product names, 1,850 categories).
+	Only "<" and ">" keep their codes: the desk shows what the holding list keeps as it is, and a
+	bracket decoded there could be read as the start of a tag.
+	"""
+	words = " ".join(html.unescape(str(text or "")).split())
+	return words.replace("<", "&lt;").replace(">", "&gt;")
+
+
 def _title(record, parent):
-	name = str(record.get("name") or "").strip()
+	name = plain_words(record.get("name"))
 	if parent:
 		options = ", ".join(
-			str(a.get("option") or "") for a in record.get("attributes") or [] if a.get("option")
+			plain_words(a.get("option")) for a in record.get("attributes") or [] if a.get("option")
 		)
 		name = (
-			f"{parent.get('name') or ''} ({options})" if options else (name or str(parent.get("name") or ""))
+			f"{plain_words(parent.get('name'))} ({options})"
+			if options
+			else (name or plain_words(parent.get("name")))
 		)
 	return (name or f"#{record.get('id')}")[:140]
 
 
 def _names(rows):
-	names = [str(row.get("name") or "") for row in rows or [] if isinstance(row, dict) and row.get("name")]
+	names = [plain_words(row.get("name")) for row in rows or [] if isinstance(row, dict) and row.get("name")]
 	return "\n".join(names)[:2000] or None
 
 
 def _attributes_text(record):
 	lines = []
 	for attribute in record.get("attributes") or []:
+		name = plain_words(attribute.get("name"))
 		if attribute.get("option") is not None:
-			lines.append(f"{attribute.get('name')}: {attribute.get('option')}")
+			lines.append(f"{name}: {plain_words(attribute.get('option'))}")
 		else:
-			lines.append(
-				f"{attribute.get('name')}: {', '.join(str(o) for o in attribute.get('options') or [])}"
-			)
+			lines.append(f"{name}: {', '.join(plain_words(o) for o in attribute.get('options') or [])}")
 	return "\n".join(lines)[:2000] or None
+
+
+def plain_fields(record, parent):
+	"""The holding list's fields a person reads, from the store's record, without HTML codes."""
+	return {
+		"title": _title(record, parent),
+		"categories": _names(record.get("categories")),
+		"brands": _names(record.get("brands")),
+		"attributes_text": _attributes_text(record),
+	}
 
 
 def _when(text):

@@ -7,6 +7,7 @@ No store is reached: the store products are brought in from a stand-in, as in th
 """
 
 import frappe
+from cetech_pim.publication.identity import record_external_identity
 from cetech_pim.tests.factories import (
 	make_attribute,
 	make_category,
@@ -166,6 +167,14 @@ class TestCategoryNumbers(IntakeCase):
 		second.save()
 		self.assertEqual(second.state, "Mapped")
 		self.assertEqual(self.number_of(category), "42")
+		# Other names: the first stays, and the second says so, for a person to choose.
+		self.assertEqual(frappe.db.get_value(LINE, first.name, "sent_here"), 1)
+		said = frappe.db.get_value(LINE, second.name, ["sent_here", "sending_note"], as_dict=True)
+		self.assertEqual(said.sent_here, 0)
+		self.assertIn(
+			"are sent to store category 42 (Drills, 1 product), not to this one.", said.sending_note
+		)
+		self.assertIn("That one was the first mapped to it.", said.sending_note)
 
 	def test_a_number_another_pim_category_holds_is_not_kept_twice(self):
 		one = make_category("intake_one_cat", "One").name
@@ -177,6 +186,120 @@ class TestCategoryNumbers(IntakeCase):
 		line.save()
 		self.assertEqual((self.number_of(one), self.number_of(two)), ("44", None))
 		self.assertEqual(frappe.db.get_value(LINE, line.name, "pim_category"), two)
+		self.assertEqual(frappe.db.get_value(LINE, line.name, "sent_here"), 0)
+		self.assertIn("No store category is kept for PIM category Two", self.sending(line.name).sending_note)
+
+	def sending(self, name):
+		return frappe.db.get_value(
+			LINE, name, ["sent_here", "sending_note", "sending_chosen_by"], as_dict=True
+		)
+
+	def two_of_a_name(self):
+		"""The staging shop's two "Building Materials": 552 with few products, 715 with most."""
+		self.shop(
+			product(1, "1", categories=[{"id": 552, "name": "Building Materials"}]),
+			*(product(n, str(n), categories=[{"id": 715, "name": "Building Materials"}]) for n in (2, 3, 4)),
+		)
+		build_map(self.store)
+		category = make_category("intake_building_cat", "Building Materials").name
+		return (
+			category,
+			frappe.get_doc(LINE, f"{self.store}-c-552"),
+			frappe.get_doc(LINE, f"{self.store}-c-715"),
+		)
+
+	def map_to(self, line, category):
+		line.reload()
+		line.pim_category = category
+		line.save()
+
+	def test_of_two_store_categories_of_one_name_the_one_with_most_products_is_kept(self):
+		# Rehearsal of 5 Dec 2026: the "Building Materials" with 4 products had been kept, not the one with 72.
+		category, small, large = self.two_of_a_name()
+		self.assertEqual((small.product_count, large.product_count), (1, 3))
+		self.map_to(small, category)
+		self.assertEqual(self.number_of(category), "552")
+		self.assertEqual(self.sending(small.name).sent_here, 1)
+		self.map_to(large, category)
+		self.assertEqual(self.number_of(category), "715")
+		kept, other = self.sending(large.name), self.sending(small.name)
+		self.assertEqual((kept.sent_here, other.sent_here), (1, 0))
+		# Said on both, never chosen silently: the other is listed for a person to choose.
+		self.assertEqual(
+			other.sending_note,
+			"Products in PIM category Building Materials are sent to store category 715 (Building Materials,"
+			" 3 products), not to this one. Of the store's categories of this name, that one has the most"
+			" products. To send them here instead, press Send products here.",
+		)
+		self.assertIn("this one has the most products", kept.sending_note)
+		self.assertIn("store category 552 (Building Materials, 1 product)", kept.sending_note)
+		self.assertEqual(
+			frappe.get_all(LINE, filters={"pim_category": category, "sent_here": 0}, pluck="name"),
+			[small.name],
+		)
+
+	def test_the_one_with_most_products_mapped_first_stays(self):
+		category, small, large = self.two_of_a_name()
+		self.map_to(large, category)
+		self.map_to(small, category)
+		self.assertEqual(self.number_of(category), "715")
+		self.assertEqual((self.sending(large.name).sent_here, self.sending(small.name).sent_here), (1, 0))
+
+	def test_a_person_may_choose_the_other_and_the_choice_stays(self):
+		from cetech_commerce_bridge.commerce_bridge.doctype.bridge_map_line.bridge_map_line import (
+			send_products_here,
+		)
+
+		category, small, large = self.two_of_a_name()
+		self.map_to(small, category)
+		self.map_to(large, category)
+		self.assertIn("from now on", send_products_here(small.name))
+		self.assertEqual(self.number_of(category), "552")
+		chosen = self.sending(small.name)
+		self.assertEqual((chosen.sent_here, chosen.sending_chosen_by), (1, "Administrator"))
+		self.assertIn("chose that one", self.sending(large.name).sending_note)
+		# Saving the larger one again does not take the person's choice back.
+		self.map_to(large, category)
+		self.assertEqual(self.number_of(category), "552")
+		# The sending fields are the store app's: a hand-made change to them is not kept.
+		large.reload()
+		large.sent_here = 1
+		large.save()
+		self.assertEqual(self.sending(large.name).sent_here, 0)
+
+	def test_send_products_here_is_for_a_manager_and_a_mapped_line(self):
+		from cetech_commerce_bridge.commerce_bridge.doctype.bridge_map_line.bridge_map_line import (
+			send_products_here,
+		)
+
+		_category, small, _large = self.two_of_a_name()
+		with self.assertRaises(frappe.ValidationError):
+			send_products_here(small.name)
+		editor = make_user("intake_map_editor@example.com", "PIM Editor")
+		frappe.set_user(editor.name)
+		try:
+			with self.assertRaises(frappe.PermissionError):
+				send_products_here(small.name)
+		finally:
+			frappe.set_user("Administrator")
+
+	def test_the_upgrade_moves_a_number_kept_for_the_smaller_one_and_says_so(self):
+		from cetech_commerce_bridge.patches.v0_13 import category_sending_settled
+
+		category, small, large = self.two_of_a_name()
+		self.map_to(small, category)
+		self.map_to(large, category)
+		# As 0.13.1 left it: the first mapped kept, and nothing written on the lines.
+		frappe.db.delete(
+			"PIM External Entity Mapping",
+			{"external_instance": self.store, "internal_doctype": "PIM Category", "internal_name": category},
+		)
+		record_external_identity(self.store, "PIM Category", category, "552", "category")
+		frappe.db.sql(f"update `tab{LINE}` set sent_here = 0, sending_note = null, sending_chosen_by = null")
+		category_sending_settled.execute()
+		self.assertEqual(self.number_of(category), "715")
+		self.assertEqual((self.sending(large.name).sent_here, self.sending(small.name).sent_here), (1, 0))
+		self.assertIn("Send products here", self.sending(small.name).sending_note)
 
 
 class TestSuggestions(IntakeCase):

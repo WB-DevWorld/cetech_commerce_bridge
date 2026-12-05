@@ -42,7 +42,7 @@
    "fieldtype": "Select",
    "label": "What",
    "read_only": 1,
-   "options": "Category Not Mapped\nNo Category at the Store\nNot a Single Product\nCould Not Be Taken In\nPossibly Already in the PIM\nBrand Not Mapped\nCategory Kept as Written\nChoice Not Read\nItem Not Taken In\nCheck the Linked Item\nPicture Not Taken In\nPictures Not Fetched Yet\nText Kept as Written\nName Changed\nChanged at the Store",
+   "options": "Category Not Mapped\nNo Category at the Store\nNot a Single Product\nNot Published at the Store\nCould Not Be Taken In\nPossibly Already in the PIM\nBrand Not Mapped\nCategory Kept as Written\nChoice Not Read\nItem Not Taken In\nCheck the Linked Item\nPicture Not Taken In\nPictures Not Fetched Yet\nText Kept as Written\nName Changed\nChanged at the Store",
    "reqd": 1,
    "in_list_view": 1,
    "in_standard_filter": 1
@@ -183,7 +183,7 @@
  "in_create": 1,
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-04 13:00:00.000000",
+ "modified": "2026-12-05 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Intake Exception",

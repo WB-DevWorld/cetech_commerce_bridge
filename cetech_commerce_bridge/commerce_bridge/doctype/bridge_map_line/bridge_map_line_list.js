@@ -3,12 +3,16 @@
 
 // The map: tick suggested lines and confirm them together. Open a line to correct it. A category
 // line with a PIM category but no PIM family reads "Mapped, No Family": its products are not
-// taken in until a PIM Manager chooses a family on it.
+// taken in until a PIM Manager chooses a family on it. One whose PIM category's products are sent
+// to another store category reads "Mapped, Not Sent Here", for a person to check and choose.
 frappe.listview_settings["Bridge Map Line"] = {
-	add_fields: ["state", "kind", "pim_family"],
+	add_fields: ["state", "kind", "pim_family", "pim_category", "sent_here"],
 	get_indicator(doc) {
 		if (doc.state === "Mapped" && doc.kind === "Category" && !doc.pim_family) {
 			return [__("Mapped, No Family"), "orange", "state,=,Mapped|kind,=,Category|pim_family,is,not set"];
+		}
+		if (doc.state === "Mapped" && doc.kind === "Category" && doc.pim_category && !doc.sent_here) {
+			return [__("Mapped, Not Sent Here"), "blue", "state,=,Mapped|kind,=,Category|pim_category,is,set|sent_here,=,0"];
 		}
 		const colour = { "To Map": "red", Suggested: "orange", Mapped: "green", "Leave Out": "gray" };
 		return [__(doc.state), colour[doc.state] || "gray", "state,=," + doc.state];

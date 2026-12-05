@@ -3,7 +3,8 @@
 
 // The page of one run of Take in as imported: where it stands, its numbers, a way to stop it or
 // take it further, and the ways to what it made and what it listed. `describe` decides the line
-// and the buttons and touches no screen. While the run works, the page loads itself again.
+// and the buttons and touches no screen. While the run works, the page loads itself again. The
+// numbers stay as the run left them; when batches of it were undone since, the line says so.
 (function (root, factory) {
 	const api = factory();
 	if (typeof module === "object" && module.exports) {
@@ -37,7 +38,32 @@
 
 	const COLOUR = { Waiting: "blue", Running: "blue", Finished: "green", Stopped: "gray", Failed: "red" };
 
-	function describe(doc, canAct) {
+	// What undos took back since the run, from the server (`onload`): [text, values].
+	const UNDONE = {
+		oneBatch: "Since this run, 1 of its intake batches was undone.",
+		batches: "Since this run, {0} of its intake batches were undone.",
+		oneProduct:
+			"1 product this run took in is no longer in the PIM: it is back in the holding list, and a later run can take it in again.",
+		products:
+			"{0} products this run took in are no longer in the PIM: they are back in the holding list, and a later run can take them in again.",
+		numbers: "The numbers below are as the run left them.",
+	};
+
+	function undoneLines(undone) {
+		const batches = (undone && undone.batches) || 0;
+		const products = (undone && undone.products) || 0;
+		if (!batches) {
+			return [];
+		}
+		const lines = [batches === 1 ? [UNDONE.oneBatch, []] : [UNDONE.batches, [batches]]];
+		if (products) {
+			lines.push(products === 1 ? [UNDONE.oneProduct, []] : [UNDONE.products, [products]]);
+		}
+		lines.push([UNDONE.numbers, []]);
+		return lines;
+	}
+
+	function describe(doc, canAct, undone) {
 		const status = (doc && doc.status) || "Waiting";
 		const buttons = [];
 		if (canAct && (status === "Waiting" || status === "Running") && !(doc && doc.stop_requested)) {
@@ -49,6 +75,7 @@
 		buttons.push("exceptions", "batches");
 		return {
 			text: TEXT[status] || "",
+			undone: undoneLines(undone),
 			colour: COLOUR[status] || "gray",
 			buttons: buttons,
 			reload: status === "Waiting" || status === "Running",
@@ -65,8 +92,10 @@
 
 	function mount(frm) {
 		const frappe = globalThis.frappe;
-		const view = describe(frm.doc, canAct(frappe));
-		frm.set_intro(translate(view.text), view.colour);
+		const undone = (frm.doc.__onload && frm.doc.__onload.undone) || null;
+		const view = describe(frm.doc, canAct(frappe), undone);
+		const undoneText = view.undone.map((line) => translate(line[0], line[1])).join(" ");
+		frm.set_intro(translate(view.text) + (undoneText ? "<br><br>" + undoneText : ""), view.colour);
 		if (view.buttons.includes("stop")) {
 			frm.add_custom_button(translate("Stop after this batch"), function () {
 				frappe.call({ method: STOP, args: { run: frm.doc.name }, callback: () => frm.reload_doc() });
@@ -93,12 +122,27 @@
 		}
 	}
 
-	function translate(text) {
+	function translate(text, values) {
 		if (typeof globalThis.__ === "function") {
-			return globalThis.__(text);
+			return globalThis.__(text, values);
 		}
-		return text;
+		return fill(text, values);
 	}
 
-	return { STOP: STOP, GO_ON: GO_ON, TEXT: TEXT, COLOUR: COLOUR, describe: describe, mount: mount };
+	function fill(text, values) {
+		return String(text).replace(/\{(\d+)\}/g, (whole, index) =>
+			values && values[index] !== undefined ? String(values[index]) : whole
+		);
+	}
+
+	return {
+		STOP: STOP,
+		GO_ON: GO_ON,
+		TEXT: TEXT,
+		COLOUR: COLOUR,
+		UNDONE: UNDONE,
+		describe: describe,
+		fill: fill,
+		mount: mount,
+	};
 });

@@ -41,6 +41,7 @@ from cetech_commerce_bridge.woocommerce.take_in_imported import (
 	start_take_in,
 	undo_imported_batch,
 	undo_in_the_background,
+	without_block_markers,
 )
 
 # A picture of one pixel, as a store would hand one out.
@@ -143,16 +144,14 @@ class ImportedCase(TakeInCase):
 
 	def rake(self, number=1, sku=None, **extra):
 		"""A simple product in a mapped category, with a mapped brand and a picture."""
-		return product(
-			number,
-			sku or f"RAKE-{number}",
-			name=f"Garden Rake {number} – strong steel",  # noqa: RUF001 (the en dash the store uses)
-			categories=[{"id": 40, "name": "Garden"}],
-			short_description="<p>A <b>strong</b> rake.</p>",
-			description="<p>Steel head, wooden handle.</p>",
-			images=[{"id": 9, "src": f"https://shop.example.com/rake-{number}.png", "alt": ""}],
-			**extra,
-		)
+		fields = {
+			"name": f"Garden Rake {number} – strong steel",  # noqa: RUF001 (the en dash the store uses)
+			"categories": [{"id": 40, "name": "Garden"}],
+			"short_description": "<p>A <b>strong</b> rake.</p>",
+			"description": "<p>Steel head, wooden handle.</p>",
+			"images": [{"id": 9, "src": f"https://shop.example.com/rake-{number}.png", "alt": ""}],
+		}
+		return product(number, sku or f"RAKE-{number}", **{**fields, **extra})
 
 	def map_garden(self, brand=True):
 		build_map(self.store)
@@ -178,7 +177,8 @@ class TestTakingInAsImported(ImportedCase):
 			["product_name", "product_family", "brand", "editorial_state", "imported_state", "imported_from"],
 			as_dict=True,
 		)
-		self.assertEqual(row.product_name, "Garden Rake 1")
+		# The store's name, whole (Frank, 5 Dec 2026).
+		self.assertEqual(row.product_name, "Garden Rake 1 \u2013 strong steel")
 		self.assertEqual(row.product_family, self.plain)
 		self.assertEqual(row.brand, "Takein Test Brand")
 		self.assertEqual(row.editorial_state, "Draft")
@@ -271,6 +271,24 @@ class TestTakingInAsImported(ImportedCase):
 		self.assertFalse(any(e.held_back for e in listed))
 		self.assertEqual(run.taken_in, 1)
 
+	def test_items_get_their_values_from_plural_unit_words(self):
+		# The staging shop writes "2600 Watts", "4 Liters", "50 Millimeters": none was read before.
+		self.bits_product(sizes=("50 Millimeters", "60 millimetres"))
+		self.take_in()
+		model = self.model_of(2)
+		values = frappe.get_all(
+			"PIM Product Attribute Value",
+			filters={"parenttype": "PIM SKU", "attribute": self.size},
+			fields=["parent", "measurement_value", "measurement_uom"],
+		)
+		mine = {
+			(row.measurement_value, row.measurement_uom)
+			for row in values
+			if frappe.db.get_value("PIM SKU", row.parent, "product_model") == model
+		}
+		self.assertEqual(mine, {(50.0, "Millimeter"), (60.0, "Millimeter")})
+		self.assertFalse(self.exceptions(2, what_kind="Choice Not Read"))
+
 	def test_a_long_address_name_is_cut_at_a_hyphen_and_listed(self):
 		# Seen on the staging shop: two products whose address name was longer than the PIM takes.
 		rake = self.rake(14, slug="garden-hand-tool-set-" + "-".join(["short-garden-rake-and-fork"] * 8))
@@ -297,7 +315,10 @@ class TestTakingInAsImported(ImportedCase):
 		self.run_with(StandInStore([first, second]))
 		self.map_garden()
 		self.take_in()
-		self.assertEqual(frappe.db.get_value(MODEL, self.model_of(6), "product_name"), "Garden Rake 5 (6)")
+		self.assertEqual(
+			frappe.db.get_value(MODEL, self.model_of(6), "product_name"),
+			"Garden Rake 5 \u2013 strong steel (6)",
+		)
 		self.assertEqual([e.what_kind for e in self.exceptions(6)], ["Name Changed"])
 
 	def test_a_picture_that_cannot_be_read_is_listed_and_the_product_still_comes_in(self):
@@ -368,6 +389,216 @@ class TestTakingInAsImported(ImportedCase):
 		self.assertEqual(frappe.db.count("PIM SKU", {"erp_item": "RAKE-9"}), 1)
 		self.assertEqual((run.taken_in, run.items_linked, run.items_not_taken_in), (2, 1, 1))
 
+	def test_the_stores_name_is_kept_whole(self):
+		# Before, "Wall Plug (M12) - 1pcs" came in as "Wall Plug", and its M14 brother as
+		# "Wall Plug (10144)": they differed only by number (rehearsal of 5 Dec 2026).
+		self.run_with(
+			StandInStore(
+				[
+					self.rake(31, name="Wall Plug (M12) - 1pcs"),
+					self.rake(32, name="Wall Plug (M14) - 1pcs"),
+					self.rake(33, name="Wall Plug (M14) - 1pcs"),
+				]
+			)
+		)
+		self.map_garden()
+		self.take_in()
+		names = [frappe.db.get_value(MODEL, self.model_of(n), "product_name") for n in (31, 32, 33)]
+		# Two of one name in one family: the second keeps the whole name, with its number at the store.
+		self.assertEqual(
+			names, ["Wall Plug (M12) - 1pcs", "Wall Plug (M14) - 1pcs", "Wall Plug (M14) - 1pcs (33)"]
+		)
+		self.assertFalse(self.exceptions(31, what_kind="Name Changed"))
+		self.assertFalse(self.exceptions(32, what_kind="Name Changed"))
+		self.assertEqual(len(self.exceptions(33, what_kind="Name Changed")), 1)
+
+	def test_a_name_longer_than_the_pim_takes_is_cut_between_two_words_and_listed(self):
+		long_name = "Coach Screw Hex Lag Screw " + " ".join(["Heavy-Duty Corrosion-Resistant Steel"] * 5)
+		self.run_with(StandInStore([self.rake(34, name=long_name)]))
+		self.map_garden()
+		self.take_in()
+		name = frappe.db.get_value(MODEL, self.model_of(34), "product_name")
+		self.assertLessEqual(len(name), 140)
+		self.assertTrue(long_name.startswith(name + " "), name)
+		kept = self.exceptions(34, what_kind="Text Kept as Written")
+		self.assertEqual([e.written_at_store for e in kept], [long_name])
+
+	def test_html_codes_and_wordpress_block_markers_are_left_out(self):
+		# As the staging shop hands them out (5 Dec 2026).
+		bearing = self.rake(
+			36,
+			name="Deep Groove Ball Bearing 6200Z (2&quot; diameter) - XH&amp;ZPI",
+			short_description="<p>Red &amp; Black, it&#8217;s 5M&nbsp;long</p>",
+			description=(
+				"<p><!-- wp:heading --></p>\n"
+				'<h2 class="wp-block-heading">Durable and Reliable</h2>\n'
+				"<p><!-- /wp:heading --></p>\n"
+				'<p><!-- wp:paragraph {"style":{"elements":{"link":{"color":{"text":"black"}}}}} --></p>\n'
+				"<p>Steel balls, double shielded.</p>\n"
+				"<p><!-- /wp:paragraph --></p>\n"
+				"<!-- wp:list --><ul><li>Quiet</li></ul><!-- /wp:list -->\n"
+				# As 1,077 of the staging shop's products have it: the first item's marker after the
+				# list's own tag, with a closing paragraph tag that closes nothing, and the last
+				# item's marker in a paragraph never closed before the end of the list.
+				"<p><!-- wp:list --></p>\n"
+				'<ul class="wp-block-list"><!-- wp:list-item --></p>\n'
+				"<li>Shielded</li>\n"
+				"<p><!-- /wp:list-item --></p>\n"
+				"<p><!-- wp:list-item --></p>\n"
+				"<li>Sealed</li>\n"
+				"<p><!-- /wp:list-item --></ul>\n"
+				"<p><!-- /wp:list --></p>"
+			),
+			categories=[{"id": 40, "name": "Garden &amp; Outdoor"}],
+		)
+		self.run_with(StandInStore([bearing]))
+		self.map_garden()
+		self.take_in()
+		whole = 'Deep Groove Ball Bearing 6200Z (2" diameter) - XH&ZPI'
+		line = frappe.db.get_value(PRODUCT, f"{self.store}-36", ["title", "categories"], as_dict=True)
+		self.assertEqual((line.title, line.categories), (whole, "Garden & Outdoor"))
+		model = self.model_of(36)
+		self.assertEqual(frappe.db.get_value(MODEL, model, "product_name"), whole)
+		text = frappe.db.get_value(
+			"PIM Localized Content",
+			{"product_model": model},
+			["title", "short_description", "long_description"],
+			as_dict=True,
+		)
+		if text:
+			self.assertEqual(text.title, whole)
+			self.assertEqual(text.short_description, "Red & Black, it\u2019s 5M long")
+			self.assertNotIn("wp:", text.long_description)
+			self.assertNotIn("<!--", text.long_description)
+			self.assertNotIn("<p></p>", text.long_description.replace(" ", ""))
+			for kept in (
+				"Durable and Reliable</h2>",
+				"<p>Steel balls, double shielded.</p>",
+				"<li>Quiet</li>",
+				"<li>Shielded</li>",
+				"<li>Sealed</li>",
+			):
+				self.assertIn(kept, text.long_description)
+		if frappe.db.table_exists(EVIDENCE):
+			evidence = frappe.db.get_value(EVIDENCE, {"product_model": model}, "text") or ""
+			self.assertIn("Red & Black, it\u2019s 5M long", evidence)
+			self.assertNotIn("&amp;", evidence)
+
+	def test_block_markers_go_with_the_half_paragraph_round_them(self):
+		# Seen on the laptop, 5 Dec 2026: the PIM kept that half as an empty paragraph at the top
+		# or the bottom of the lists of 22 of 228 products.
+		self.assertEqual(
+			without_block_markers('<ul class="wp-block-list"><!-- wp:list-item --></p>\n<li>A</li>\n</ul>'),
+			'<ul class="wp-block-list">\n<li>A</li>\n</ul>',
+		)
+		self.assertEqual(
+			without_block_markers("<ol><!-- wp:list-item --> </p><li>B</li></ol>"), "<ol><li>B</li></ol>"
+		)
+		self.assertEqual(
+			without_block_markers("<ul><li>C</li>\n<p><!-- /wp:list-item --></ul>"), "<ul><li>C</li>\n</ul>"
+		)
+		# Of a list inside a list item, too.
+		self.assertEqual(
+			without_block_markers("<li>D<ul><li>E</li></ul>\n<p><!-- /wp:list-item --></li>"),
+			"<li>D<ul><li>E</li></ul>\n</li>",
+		)
+		# A closing paragraph tag that closes a paragraph is kept.
+		self.assertEqual(
+			without_block_markers("<p>Strong<br><!-- /wp:paragraph --></p>"), "<p>Strong<br></p>"
+		)
+		self.assertEqual(
+			without_block_markers("<p>Set includes:<!-- wp:list --></p>"), "<p>Set includes:</p>"
+		)
+		# A paragraph opened by one marker and closed after another keeps the shop's words between
+		# them (WoodMart's button, 3 of the staging shop's products).
+		button = without_block_markers(
+			"<p><!-- wp:wd/button --><br />\n"
+			'<a class="btn"><span>Read more</span></a><br />\n'
+			"<!-- /wp:wd/button --></div>\n"
+			"<p><!-- /wp:wd/collapsible-content --></p>\n"
+		)
+		self.assertIn("<span>Read more</span>", button)
+		self.assertNotIn("wp:", button)
+
+	def test_only_products_the_shop_has_published_are_taken_in(self):
+		# Frank, 5 Dec 2026: staging has 810 products pending review, 66 drafts and 1 private one.
+		shop = [
+			self.rake(41),
+			self.rake(42, status="pending"),
+			self.rake(43, status="draft"),
+			self.rake(44, status="private"),
+			self.rake(45, status="future"),
+		]
+		self.run_with(StandInStore(shop))
+		self.map_garden()
+		run, _status = self.take_in()
+		self.assertTrue(self.model_of(41))
+		self.assertFalse(any(self.model_of(n) for n in (42, 43, 44, 45)))
+		self.assertEqual((run.taken_in, run.held_back), (1, 4))
+		held = {
+			n: [(e.what_kind, e.held_back, e.state, e.written_at_store) for e in self.exceptions(n)]
+			for n in (42, 43, 44, 45)
+		}
+		self.assertEqual(
+			held,
+			{
+				42: [("Not Published at the Store", 1, "Open", "Pending review")],
+				43: [("Not Published at the Store", 1, "Open", "Draft")],
+				44: [("Not Published at the Store", 1, "Open", "Private")],
+				45: [("Not Published at the Store", 1, "Open", "Scheduled")],
+			},
+		)
+		reason = self.exceptions(42)[0].reason
+		self.assertIn("At the store this product is marked Pending review, not published", reason)
+		self.assertIn("Bring in products", reason)
+		# Nothing of them was read from the store.
+		self.assertEqual(self.pictures.asked, ["https://shop.example.com/rake-41.png"])
+
+		# Once the shop publishes it and its products are brought in again, the next run takes it in.
+		shop[1] = self.rake(42)
+		self.run_with(StandInStore(shop))
+		run, _status = self.take_in()
+		self.assertTrue(self.model_of(42))
+		self.assertEqual(
+			[e.state for e in self.exceptions(42, what_kind="Not Published at the Store")], ["Dealt With"]
+		)
+		self.assertEqual((run.taken_in, run.already_taken_in, run.held_back), (1, 1, 3))
+
+	def test_a_choice_named_by_its_option_alone_is_compared_with_its_products_name(self):
+		# The staging shop names every variation by its choices alone ("Gold"). Its Item 21420,
+		# "OXFORD Stainless Steel Door Hinges Gold", was said to have little in common with "Gold".
+		hinge = product(
+			60,
+			"",
+			"variable",
+			name="OXFORD Stainless Steel Door Hinges",
+			categories=[{"id": 40, "name": "Garden"}],
+			attributes=[{"id": 3, "name": "Colour", "slug": "pa_colour", "options": ["Gold", "Silver"]}],
+		)
+		choices = [
+			{
+				"id": number,
+				"name": colour,
+				"sku": sku,
+				"regular_price": "5",
+				"status": "publish",
+				"attributes": [{"id": 3, "name": "Colour", "slug": "pa_colour", "option": colour}],
+			}
+			for number, colour, sku in ((601, "Gold", "HINGE-GOLD"), (602, "Silver", "HINGE-SILVER"))
+		]
+		self.run_with(StandInStore([hinge], {60: choices}))
+		self.map_garden()
+		make_item("HINGE-GOLD", item_name="OXFORD Stainless Steel Door Hinges Gold")
+		make_item("HINGE-SILVER", item_name="Office swivel chair")
+		run, _status = self.take_in()
+		self.assertEqual(run.items_linked, 2)
+		listed = self.exceptions(60, what_kind="Check the Linked Item")
+		# Only the Item that really is something else is said, with the choice's whole name.
+		self.assertEqual(
+			[e.written_at_store for e in listed],
+			["OXFORD Stainless Steel Door Hinges Silver / Office swivel chair"],
+		)
+
 	def test_a_product_that_fails_is_held_back_whole_and_the_others_come_in(self):
 		self.run_with(StandInStore([self.rake(11), self.rake(12)]))
 		self.map_garden()
@@ -381,7 +612,7 @@ class TestTakingInAsImported(ImportedCase):
 		with patch.object(take_in_imported, "_text", failing):
 			run, _status = self.take_in()
 		self.assertFalse(self.model_of(11))
-		self.assertFalse(frappe.db.exists(MODEL, {"product_name": "Garden Rake 11"}))
+		self.assertFalse(frappe.db.exists(MODEL, {"product_name": "Garden Rake 11 \u2013 strong steel"}))
 		self.assertTrue(self.model_of(12))
 		held = self.exceptions(11)
 		self.assertEqual([(e.what_kind, e.held_back) for e in held], [("Could Not Be Taken In", 1)])
@@ -752,9 +983,83 @@ class TestUndoingABatch(ImportedCase):
 			)
 			self.assertEqual((row.intake_state, row.taken_in_hash), ("Waiting", None))
 		self.assertEqual(frappe.db.get_value(BATCH, batch, "status"), "Undone")
+		# The run's page says what was undone since; its own numbers stay as the run left them.
+		page = frappe.get_doc(RUN, run.name)
+		page.run_method("onload")
+		self.assertEqual(page.get_onload().undone, {"batches": 1, "products": 2})
+		self.assertEqual(frappe.db.get_value(RUN, run.name, "taken_in"), 2)
 		# And it can be taken in again.
 		again, _status = self.take_in()
 		self.assertEqual(again.taken_in, 2)
+		page = frappe.get_doc(RUN, again.name)
+		page.run_method("onload")
+		self.assertEqual(page.get_onload().undone, {"batches": 0, "products": 0})
+
+	def test_undo_gives_the_variations_back_the_match_they_had_before(self):
+		# After an undo the rehearsal of 5 Dec 2026 read every variation as "Not Matched Yet".
+		hook = product(
+			70,
+			"",
+			"variable",
+			name="Wall Hook",
+			categories=[{"id": 40, "name": "Garden"}],
+			attributes=[
+				{"id": 3, "name": "Colour", "slug": "pa_colour", "options": ["Gold", "Silver", "Bronze"]}
+			],
+		)
+		choices = [
+			{
+				"id": number,
+				"name": colour,
+				"sku": sku,
+				"regular_price": "5",
+				"status": "publish",
+				"attributes": [{"id": 3, "name": "Colour", "slug": "pa_colour", "option": colour}],
+			}
+			for number, colour, sku in (
+				(701, "Gold", ""),
+				(702, "Silver", "HOOK-SILVER"),
+				(703, "Bronze", "HOOK-BRONZE"),
+			)
+		]
+		make_item("HOOK-SILVER", item_name="Wall Hook Silver")
+		self.run_with(StandInStore([hook], {70: choices}))
+		self.map_garden()
+		fields = [
+			"match_status",
+			"matched_doctype",
+			"matched_record",
+			"matched_by",
+			"possible_matches",
+			"erpnext_item",
+		]
+
+		def variations():
+			return {
+				number: frappe.db.get_value(PRODUCT, f"{self.store}-{number}", fields, as_dict=True)
+				for number in (701, 702, 703)
+			}
+
+		before = variations()
+		self.assertEqual(
+			[before[n].match_status for n in (701, 702, 703)], ["No SKU", "No Match", "No Match"]
+		)
+		self.assertEqual(before[702].erpnext_item, "HOOK-SILVER")
+		run, _status = self.take_in()
+		self.assertEqual({row.match_status for row in variations().values()}, {"Matched"})
+		self.assertEqual(undo_imported_batch(frappe.db.get_value(BATCH, {"take_in_run": run.name})), "Undone")
+		self.assertEqual(variations(), before)
+		self.assertTrue(frappe.db.exists("Item", "HOOK-SILVER"))
+		# What an undo of 0.13.1 left, the upgrade puts right once.
+		from cetech_commerce_bridge.patches.v0_13 import variations_matched_after_undo
+
+		frappe.db.sql(
+			f"""update `tab{PRODUCT}` set match_status = 'Not Matched Yet', matched_doctype = null,
+			matched_record = null, matched_by = null where parent_product = %s""",
+			f"{self.store}-70",
+		)
+		variations_matched_after_undo.execute()
+		self.assertEqual(variations(), before)
 
 	def test_the_undo_button_starts_the_undo_in_the_background(self):
 		self.run_with(StandInStore([self.rake(1)]))
@@ -826,6 +1131,21 @@ class TestUndoChecksFirst(ImportedCase):
 		self.assertEqual(frappe.db.get_value(BATCH, batch, "status"), "Done")
 		return str(caught.exception)
 
+	def test_an_undo_stopped_by_an_error_without_words_says_so_plainly(self):
+		# Seen on the laptop, 5 Dec 2026: with the server's list of waiting background work full,
+		# Frappe's own check stopped a step without a word, and the undo said "in use ()".
+		batch = self.taken_in(1)
+		model = self.model_of(1)
+		with patch.object(frappe, "delete_doc", side_effect=frappe.PermissionError):
+			with self.assertRaises(frappe.ValidationError) as caught:
+				undo_imported_batch(batch)
+		message = str(caught.exception)
+		self.assertIn("could not be undone just now, and nothing was removed", message)
+		self.assertIn("tell the System Manager", message)
+		self.assertNotIn("()", message)
+		self.assertTrue(frappe.db.exists(MODEL, model))
+		self.assertEqual(frappe.db.get_value(BATCH, batch, "status"), "Done")
+
 	def test_the_stores_text_kept_as_evidence_goes_with_the_product(self):
 		if not frappe.db.table_exists(EVIDENCE):
 			self.skipTest("this cetech_pim keeps no evidence for write-ups")
@@ -894,7 +1214,7 @@ class TestUndoChecksFirst(ImportedCase):
 		# The first product's picture is still on disk: nothing was taken away before the refusal.
 		self.assertTrue(all(os.path.exists(path) for path in paths))
 		self.assertEqual(self.counts(), before)
-		self.assertIn("Garden Rake 2: a picture or document was added to it", said)
+		self.assertIn("Garden Rake 2 \u2013 strong steel: a picture or document was added to it", said)
 		self.assertIn("Nothing was removed", said)
 		self.assertNotIn("Garden Rake 1", said)
 
@@ -906,7 +1226,7 @@ class TestUndoChecksFirst(ImportedCase):
 		batch = self.taken_in(1)
 		add_evidence(self.model_of(1), "note", text="The box says 60 cm.")
 		said = self.refused(batch)
-		self.assertIn("Garden Rake 1: evidence for write-ups was added to it", said)
+		self.assertIn("Garden Rake 1 \u2013 strong steel: evidence for write-ups was added to it", said)
 		self.assertTrue(self.model_of(1))
 
 	def test_evidence_a_write_up_proposal_names_refuses_the_undo(self):

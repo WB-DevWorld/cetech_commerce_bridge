@@ -44,7 +44,14 @@ from cetech_pim.publication.identity import record_external_identity
 from frappe import _
 from frappe.utils import cint, now_datetime
 
-from cetech_commerce_bridge.woocommerce.catalogue_import import MATCHED, MORE_THAN_ONE, PRODUCT, own_sku
+from cetech_commerce_bridge.woocommerce.catalogue_import import (
+	MATCHED,
+	MORE_THAN_ONE,
+	PRODUCT,
+	match_variations_again,
+	own_sku,
+	plain_words,
+)
 from cetech_commerce_bridge.woocommerce.client import (
 	CONNECTION,
 	ReadOnlyClient,
@@ -63,12 +70,17 @@ from cetech_commerce_bridge.woocommerce.intake import (
 	_check_manager,
 	_check_not_decided_again,
 	_clean,
-	_core_name,
 	_names,
 	_tokens,
 	made_in_words,
 )
-from cetech_commerce_bridge.woocommerce.take_in import CannotTakeIn, _shop_value, pim_makes_items, read_value
+from cetech_commerce_bridge.woocommerce.take_in import (
+	CannotTakeIn,
+	_shop_value,
+	not_undone_just_now,
+	pim_makes_items,
+	read_value,
+)
 
 RUN = "Bridge Take-In Run"
 EXCEPTION = "Bridge Intake Exception"
@@ -111,6 +123,18 @@ STORE_FACT_FIELDS = {
 	"datasheet_url": "Datasheet",
 	"certificate_url": "Certificate",
 }
+# WordPress's block markers in a long description, alone or each in an empty paragraph. One marker
+# ends at its own "-->", never at a later one: else a paragraph opened by a marker and closed by
+# another took the shop's words between them with it (a "Read more" button, 3 products, 5 Dec 2026).
+MARKER = r"<!--\s*/?wp:(?:(?!-->).)*-->"
+BLOCK_MARKER = re.compile(MARKER, re.S)
+WRAPPED_BLOCK_MARKERS = re.compile(rf"<p>\s*(?:{MARKER}\s*)+</p>[ \t]*\n?", re.S | re.I)
+# A marker right after the opening tag of a list, a list item, a block or a rule, with a closing
+# paragraph tag after it that closes nothing: `<ul class="wp-block-list"><!-- wp:list-item --></p>`.
+# And its mirror, a paragraph opened for markers only and never closed before the end of a list
+# or a block: `<p><!-- /wp:list-item --></ul>`. The PIM would read either as an empty paragraph.
+MARKER_AND_STRAY_P = re.compile(rf"(<(?:ul|ol|li|div|hr)\b[^>]*>)\s*(?:{MARKER}\s*)+</p>", re.S | re.I)
+UNCLOSED_P_OF_MARKERS = re.compile(rf"<p>\s*(?:{MARKER}\s*)+(?=</(?!p\s*>)[a-z0-9]+\s*>)", re.S | re.I)
 # What the take-in reads from a store's record. A change to anything else (a view counter, a
 # theme's setting, a till's stock) is not a change of the product, and is not listed.
 TAKEN_IN_KEYS = ("name", "slug", "sku", "type", "description", "short_description", "attributes")
@@ -131,7 +155,11 @@ PICTURES_NOT_FETCHED = "Pictures Not Fetched Yet"
 TEXT_KEPT = "Text Kept as Written"
 NAME_CHANGED = "Name Changed"
 CHANGED_AT_STORE = "Changed at the Store"
-HELD_BACK_KINDS = (CATEGORY_NOT_MAPPED, NO_CATEGORY, NOT_SINGLE, COULD_NOT, POSSIBLY_IN_PIM)
+NOT_PUBLISHED = "Not Published at the Store"
+HELD_BACK_KINDS = (CATEGORY_NOT_MAPPED, NO_CATEGORY, NOT_SINGLE, NOT_PUBLISHED, COULD_NOT, POSSIBLY_IN_PIM)
+# The only status at the store whose products are taken in (Frank, 5 Dec 2026): not a product
+# pending review, a draft, a private or a scheduled one.
+PUBLISHED = "publish"
 
 COUNTS = (
 	"looked_at",
@@ -397,7 +425,7 @@ def _next_rows(store, cursor, size):
 	return frappe.db.sql(
 		f"""select name, title, kind, store_id, sku, external_instance, intake_state, match_status,
 			matched_doctype, matched_record, matched_by, possible_matches, suggestion, suggested_model,
-			content_hash, taken_in_hash, permalink
+			content_hash, taken_in_hash, permalink, store_status
 		from `tab{PRODUCT}`
 		where external_instance = %(store)s and kind != 'Variation' and gone_from_store = 0
 			and name > %(cursor)s
@@ -492,6 +520,10 @@ def _decide(row, context):
 			).format(_(row.kind).lower()),
 		)
 		return "held_back"
+	status = store_status(row)
+	if status != PUBLISHED:
+		_held_back(context, row, NOT_PUBLISHED, status_in_words(status), not_published_reason(status))
+		return "held_back"
 	possibly = possibly_in_pim(row)
 	if possibly:
 		models, written, reason = possibly
@@ -504,6 +536,38 @@ def _decide(row, context):
 	_make(row, record, plan, context)
 	_close_held_back(row, context)
 	return "taken_in"
+
+
+def store_status(row):
+	"""The product's status at the store ("publish", "pending", "draft", "private", "future").
+
+	From the holding list; for a line kept before it had the status, from the store's record.
+	"""
+	status = row.get("store_status")
+	if not status:
+		record = json.loads(frappe.db.get_value(PRODUCT, row.name, "store_record") or "{}")
+		status = str(record.get("status") or "")
+	return (status or "").strip().lower()
+
+
+def status_in_words(status):
+	"""A store's status as WooCommerce shows it in its own screens."""
+	words = {
+		"pending": _("Pending review"),
+		"draft": _("Draft"),
+		"auto-draft": _("Draft"),
+		"private": _("Private"),
+		"future": _("Scheduled"),
+		"trash": _("In the bin"),
+	}
+	return words.get(status) or status or _("no status")
+
+
+def not_published_reason(status):
+	"""Why a product the shop has not published was not taken in, and what to do."""
+	return _(
+		"At the store this product is marked {0}, not published, so it was not taken in: Take in as imported takes in only products the shop has published. If it is to be sold, whoever looks after the shop publishes it there; once the store's products have been brought in again (Bring in products, on the Store Connection), the next run takes it in. If it is not to be sold, nothing needs doing."
+	).format(status_in_words(status))
 
 
 def possibly_in_pim(row):
@@ -694,8 +758,10 @@ def _plan(row, record, context):
 			)
 		)
 
+	# The store's name, whole: what is in brackets or after a dash is often the size or colour
+	# ("Wall Plug (M12) - 1pcs"). Staff refine names in the PIM (Frank, 5 Dec 2026).
 	whole_name = _clean(record.get("name") or row.title)
-	name = _clean(_core_name(whole_name))[:NAME_LENGTH] or whole_name[:NAME_LENGTH]
+	name = cut_at_a_word(whole_name, NAME_LENGTH)
 	if not name:
 		_held_back(
 			context,
@@ -711,13 +777,16 @@ def _plan(row, record, context):
 				TEXT_KEPT,
 				whole_name,
 				_(
-					"The store's name is longer than the PIM's title takes ({0} letters), so the title was cut. The whole name is here."
+					"The store's name is longer than the PIM takes for a product's name and title ({0} letters), so both were cut, between two words. The whole name is here: read the name in the PIM, and change it there if it reads badly."
 				).format(NAME_LENGTH),
 				None,
 			)
 		)
 	if frappe.db.exists(MODEL, {"product_name": name, "product_family": family}):
-		named = f"{name[: NAME_LENGTH - 20]} ({row.store_id})"
+		# Two store products of one name in one family (the PIM takes one): the second keeps the
+		# whole name and carries its number at the store in brackets after it.
+		number = f" ({row.store_id})"
+		named = cut_at_a_word(name, NAME_LENGTH - len(number)) + number
 		notes.append(
 			(
 				NAME_CHANGED,
@@ -731,7 +800,7 @@ def _plan(row, record, context):
 		name = named
 	return frappe._dict(
 		name=name,
-		title=whole_name[:NAME_LENGTH],
+		title=cut_at_a_word(whole_name, NAME_LENGTH),
 		family=family,
 		category=category,
 		extra_categories=extra,
@@ -739,6 +808,15 @@ def _plan(row, record, context):
 		notes=notes,
 		sold=_plan_items(row, record, family, context),
 	)
+
+
+def cut_at_a_word(text, length):
+	"""The text, or as much of it as fits in `length` letters, cut between two words where it can be."""
+	text = (text or "").strip()
+	if len(text) <= length:
+		return text
+	cut = text[: length + 1].rsplit(" ", 1)[0].rstrip(" ,;:-")
+	return cut if len(cut) >= length // 2 else text[:length].strip()
 
 
 def _categories(record, category_lines):
@@ -868,6 +946,7 @@ def _plan_items(row, record, family, context):
 				unread.append((f"{dimension.attribute_name}: {_clean(text)}", str(reason)))
 		written = _choices_as_written(item) if variable else ""
 		sku, _inherited = own_sku(item, record if variable else None)
+		name = _clean(item.get("name")) or _clean(row.title)
 		planned.append(
 			frappe._dict(
 				store_product=line_name,
@@ -877,7 +956,10 @@ def _plan_items(row, record, family, context):
 				written=written,
 				codes=[code for code in (sku, store_id) if code],
 				unread=unread,
-				name=_clean(item.get("name")) or row.title,
+				name=name,
+				# A store names a variation by its choices alone ("Gold": every one of the staging
+				# shop's 4,802), so it is compared with an Item by its product's name and its own.
+				whole_name=_clean(f"{record.get('name') or row.title} {name}") if variable else name,
 			)
 		)
 	return frappe._dict(entries=planned, missing=missing, dimensions=dimensions, variable=variable)
@@ -1014,8 +1096,10 @@ def _text(model, record, plan, made, notes):
 	locale = frappe.db.get_single_value("PIM Settings", "primary_locale")
 	if not locale:
 		return
-	short = plain_text(record.get("short_description"))
-	long = str(record.get("description") or "").strip()
+	# Plain text without the store's HTML codes ("&#8217;", "&amp;"); the long description as the
+	# store wrote it, without WordPress's block markers.
+	short = plain_words(plain_text(record.get("short_description")))
+	long = without_block_markers(record.get("description"))
 	slug = ""
 	written_slug = unquote(str(record.get("slug") or ""))
 	if written_slug:
@@ -1057,7 +1141,12 @@ def _text(model, record, plan, made, notes):
 	made.append(f"{CONTENT}: {content.name}")
 	store_text = "\n\n".join(
 		part
-		for part in (plan.title, short, plain_text(long), *(f"{label}: {value}" for label, value in facts))
+		for part in (
+			plan.title,
+			short,
+			plain_words(plain_text(long)),
+			*(f"{label}: {value}" for label, value in facts),
+		)
 		if part
 	)
 	try:
@@ -1077,6 +1166,25 @@ def _text(model, record, plan, made, notes):
 				None,
 			)
 		)
+
+
+def without_block_markers(text):
+	"""A long description without WordPress's block markers, its content kept as written.
+
+	WordPress's block editor writes how it lays the text out into the text itself, as comments
+	(`<!-- wp:heading {"level":3} -->`, `<!-- /wp:heading -->`), and the shop's formatting wraps
+	each in a paragraph of its own (`<p><!-- wp:heading --></p>`). Seen in 1,698 of the staging
+	shop's products, 5 Dec 2026. The markers and those empty paragraphs go; nothing else. At the
+	ends of a list the formatting leaves half a paragraph round a marker: a closing tag that
+	closes nothing (`<ul><!-- wp:list-item --></p>`) or an opening one never closed
+	(`<p><!-- /wp:list-item --></ul>`). That half goes with its marker; left in, the PIM kept it
+	as an empty paragraph, at the top or the bottom of each list (1,077 of the 1,698).
+	"""
+	text = WRAPPED_BLOCK_MARKERS.sub("", str(text or ""))
+	text = MARKER_AND_STRAY_P.sub(r"\1", text)
+	text = UNCLOSED_P_OF_MARKERS.sub("", text)
+	text = BLOCK_MARKER.sub("", text)
+	return re.sub(r"\n{3,}", "\n\n", text).strip()
 
 
 def web_path(written):
@@ -1318,6 +1426,8 @@ def _pictures_wanted(row, context):
 		return list(dict.fromkeys(address for _note, kept in _kept_for_later(row, model) for address in kept))
 	if (row.intake_state or WAITING) != WAITING or row.kind in ("Grouped", "External"):
 		return []
+	if store_status(row) != PUBLISHED:
+		return []
 	if possibly_in_pim(row):
 		return []
 	record = json.loads(frappe.db.get_value(PRODUCT, row.name, "store_record") or "{}")
@@ -1536,7 +1646,7 @@ def _one_item(model, item, notes):
 def _check_item_name(result, item, notes):
 	"""A number can be shared by chance: say so when the linked Item's name and the store's have little in common."""
 	item_name = frappe.db.get_value("Item", result["erp_item"], "item_name") or ""
-	shop, erp = _tokens(item.name), _tokens(item_name)
+	shop, erp = _tokens(item.whole_name), _tokens(item_name)
 	if not shop or not erp:
 		return
 	if 2 * len(shop & erp) / (len(shop) + len(erp)) >= 0.3:
@@ -1544,7 +1654,7 @@ def _check_item_name(result, item, notes):
 	notes.append(
 		(
 			CHECK_LINKED_ITEM,
-			f"{item.name} / {item_name}",
+			f"{item.whole_name} / {item_name}",
 			_(
 				"The item was linked to ERPNext Item {0} because its code is the store's code ({1}), but the two names have little in common. Check that they are the same thing."
 			).format(result["erp_item"], result["code"]),
@@ -2098,6 +2208,8 @@ def undo_imported_batch(batch):
 					"taken_in_hash": None,
 				},
 			)
+			# Its variations let go of what the batch made, so that it can be removed; their
+			# matches are worked out again at the end, once it is gone.
 			frappe.db.sql(
 				f"""update `tab{PRODUCT}` set intake_state = %s, intake_batch = null, taken_in_hash = null,
 				match_status = 'Not Matched Yet', matched_doctype = null, matched_record = null,
@@ -2129,12 +2241,19 @@ def undo_imported_batch(batch):
 				kept.append(why)
 			else:
 				items_removed += 1
+		# Each variation back to its match before the take-in, not "Not Matched Yet" (rehearsal of
+		# 5 Dec 2026): worked out again, as Check the products again would, now that what the
+		# batch made is gone.
+		match_variations_again([item.store_product for item in doc.items])
 	except (frappe.LinkExistsError, frappe.ValidationError, frappe.PermissionError) as exc:
 		frappe.db.rollback(save_point="bridge_undo_imported")
+		why = frappe.utils.escape_html(_plain(exc))[:300]
+		if not why.strip():
+			frappe.throw(not_undone_just_now(), frappe.ValidationError)
 		frappe.throw(
 			_(
 				"This batch cannot be undone: something it made is now in use ({0}). Nothing was removed."
-			).format(frappe.utils.escape_html(_plain(exc))[:300]),
+			).format(why),
 			frappe.ValidationError,
 		)
 	frappe.db.set_value(
