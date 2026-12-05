@@ -129,10 +129,12 @@ STORE_FACT_FIELDS = {
 MARKER = r"<!--\s*/?wp:(?:(?!-->).)*-->"
 BLOCK_MARKER = re.compile(MARKER, re.S)
 WRAPPED_BLOCK_MARKERS = re.compile(rf"<p>\s*(?:{MARKER}\s*)+</p>[ \t]*\n?", re.S | re.I)
-# A marker right after the opening tag of a list, a block or a rule, with a closing paragraph tag
-# after it that closes nothing: `<ul class="wp-block-list"><!-- wp:list-item --></p>`. The PIM
-# would read that tag as an empty paragraph inside the list.
-MARKER_AND_STRAY_P = re.compile(rf"(<(?:ul|ol|div|hr)\b[^>]*>)\s*(?:{MARKER}\s*)+</p>", re.S | re.I)
+# A marker right after the opening tag of a list, a list item, a block or a rule, with a closing
+# paragraph tag after it that closes nothing: `<ul class="wp-block-list"><!-- wp:list-item --></p>`.
+# And its mirror, a paragraph opened for markers only and never closed before the end of a list
+# or a block: `<p><!-- /wp:list-item --></ul>`. The PIM would read either as an empty paragraph.
+MARKER_AND_STRAY_P = re.compile(rf"(<(?:ul|ol|li|div|hr)\b[^>]*>)\s*(?:{MARKER}\s*)+</p>", re.S | re.I)
+UNCLOSED_P_OF_MARKERS = re.compile(rf"<p>\s*(?:{MARKER}\s*)+(?=</(?!p\s*>)[a-z0-9]+\s*>)", re.S | re.I)
 # What the take-in reads from a store's record. A change to anything else (a view counter, a
 # theme's setting, a till's stock) is not a change of the product, and is not listed.
 TAKEN_IN_KEYS = ("name", "slug", "sku", "type", "description", "short_description", "attributes")
@@ -1172,13 +1174,15 @@ def without_block_markers(text):
 	WordPress's block editor writes how it lays the text out into the text itself, as comments
 	(`<!-- wp:heading {"level":3} -->`, `<!-- /wp:heading -->`), and the shop's formatting wraps
 	each in a paragraph of its own (`<p><!-- wp:heading --></p>`). Seen in 1,698 of the staging
-	shop's products, 5 Dec 2026. The markers and those empty paragraphs go; nothing else. Where
-	a list's first item opens, the formatting leaves a closing paragraph tag that closes nothing
-	(`<ul><!-- wp:list-item --></p>`, in 1,078 of them): it goes with its marker, or the PIM
-	would keep an empty paragraph at the top of each list.
+	shop's products, 5 Dec 2026. The markers and those empty paragraphs go; nothing else. At the
+	ends of a list the formatting leaves half a paragraph round a marker: a closing tag that
+	closes nothing (`<ul><!-- wp:list-item --></p>`) or an opening one never closed
+	(`<p><!-- /wp:list-item --></ul>`). That half goes with its marker; left in, the PIM kept it
+	as an empty paragraph, at the top or the bottom of each list (1,077 of the 1,698).
 	"""
 	text = WRAPPED_BLOCK_MARKERS.sub("", str(text or ""))
 	text = MARKER_AND_STRAY_P.sub(r"\1", text)
+	text = UNCLOSED_P_OF_MARKERS.sub("", text)
 	text = BLOCK_MARKER.sub("", text)
 	return re.sub(r"\n{3,}", "\n\n", text).strip()
 

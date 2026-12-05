@@ -437,13 +437,16 @@ class TestTakingInAsImported(ImportedCase):
 				"<p>Steel balls, double shielded.</p>\n"
 				"<p><!-- /wp:paragraph --></p>\n"
 				"<!-- wp:list --><ul><li>Quiet</li></ul><!-- /wp:list -->\n"
-				# As 1,078 of the staging shop's products have it: the first item's marker after the
-				# list's own tag, with a closing paragraph tag that closes nothing.
+				# As 1,077 of the staging shop's products have it: the first item's marker after the
+				# list's own tag, with a closing paragraph tag that closes nothing, and the last
+				# item's marker in a paragraph never closed before the end of the list.
 				"<p><!-- wp:list --></p>\n"
 				'<ul class="wp-block-list"><!-- wp:list-item --></p>\n'
 				"<li>Shielded</li>\n"
 				"<p><!-- /wp:list-item --></p>\n"
-				"</ul>\n"
+				"<p><!-- wp:list-item --></p>\n"
+				"<li>Sealed</li>\n"
+				"<p><!-- /wp:list-item --></ul>\n"
 				"<p><!-- /wp:list --></p>"
 			),
 			categories=[{"id": 40, "name": "Garden &amp; Outdoor"}],
@@ -473,6 +476,7 @@ class TestTakingInAsImported(ImportedCase):
 				"<p>Steel balls, double shielded.</p>",
 				"<li>Quiet</li>",
 				"<li>Shielded</li>",
+				"<li>Sealed</li>",
 			):
 				self.assertIn(kept, text.long_description)
 		if frappe.db.table_exists(EVIDENCE):
@@ -480,15 +484,23 @@ class TestTakingInAsImported(ImportedCase):
 			self.assertIn("Red & Black, it\u2019s 5M long", evidence)
 			self.assertNotIn("&amp;", evidence)
 
-	def test_block_markers_go_with_the_closing_paragraph_tag_that_closes_nothing(self):
-		# Seen on the laptop, 5 Dec 2026: the PIM kept that tag as an empty paragraph at the top
-		# of 22 of 228 products' lists.
+	def test_block_markers_go_with_the_half_paragraph_round_them(self):
+		# Seen on the laptop, 5 Dec 2026: the PIM kept that half as an empty paragraph at the top
+		# or the bottom of the lists of 22 of 228 products.
 		self.assertEqual(
 			without_block_markers('<ul class="wp-block-list"><!-- wp:list-item --></p>\n<li>A</li>\n</ul>'),
 			'<ul class="wp-block-list">\n<li>A</li>\n</ul>',
 		)
 		self.assertEqual(
 			without_block_markers("<ol><!-- wp:list-item --> </p><li>B</li></ol>"), "<ol><li>B</li></ol>"
+		)
+		self.assertEqual(
+			without_block_markers("<ul><li>C</li>\n<p><!-- /wp:list-item --></ul>"), "<ul><li>C</li>\n</ul>"
+		)
+		# Of a list inside a list item, too.
+		self.assertEqual(
+			without_block_markers("<li>D<ul><li>E</li></ul>\n<p><!-- /wp:list-item --></li>"),
+			"<li>D<ul><li>E</li></ul>\n</li>",
 		)
 		# A closing paragraph tag that closes a paragraph is kept.
 		self.assertEqual(
