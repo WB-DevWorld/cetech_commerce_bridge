@@ -21,7 +21,7 @@ from cetech_pim.tests.factories import (
 from cetech_commerce_bridge.tests.test_catalogue_import import ImportCase, StandInStore, product
 from cetech_commerce_bridge.woocommerce.catalogue_import import MATCHED, PRODUCT
 from cetech_commerce_bridge.woocommerce.intake import BATCH, LINE, MAPPING, MODEL, build_map, undo_batch
-from cetech_commerce_bridge.woocommerce.take_in import TAKEN_IN, take_in_as_new
+from cetech_commerce_bridge.woocommerce.take_in import TAKEN_IN, CannotTakeIn, read_value, take_in_as_new
 
 
 class TakeInCase(ImportCase):
@@ -290,6 +290,61 @@ class TestTakingIn(TakeInCase):
 		# A batch that was not undone is still described by what it made.
 		self.assertIn("Product: Garden Rake", words[done])
 		self.assertIn("The store's number for the product, kept in the PIM", words[done])
+
+	def test_plural_unit_words_are_read_as_their_units(self):
+		# Written so on the staging shop's real products (rehearsal of 5 Dec 2026): before, every
+		# one of them was refused, and no item got its value.
+		group = make_group("takein_units", "Units")
+		for name in ("Watt", "Kilowatt", "Litre", "Millilitre", "Inch", "Kg", "Foot", "Meter"):
+			ensure_uom(name)
+		frappe.db.set_value("UOM", "Litre", "symbol", "l")
+		measured = {
+			"power": ("Watt", "Kilowatt"),
+			"volume": ("Litre", "Millilitre"),
+			"length": ("Millimeter", "Inch", "Foot", "Meter"),
+			"weight": ("Kg",),
+		}
+		dimensions = {}
+		for code, units in measured.items():
+			attribute = make_attribute(
+				f"takein_{code}",
+				code.title(),
+				group.name,
+				"Measurement",
+				allowed_units=[{"uom": unit} for unit in units],
+			)
+			dimensions[code] = frappe._dict(
+				attribute=attribute.name, attribute_name=code.title(), data_type="Measurement"
+			)
+		read = [
+			("power", "2600 Watts", 2600, "Watt"),
+			("power", "1500Watts", 1500, "Watt"),
+			("power", "2 Kilowatts", 2, "Kilowatt"),
+			("volume", "4 Liters", 4, "Litre"),
+			("volume", "20 Litres", 20, "Litre"),
+			("volume", "1 Liter", 1, "Litre"),
+			("volume", "500 Milliliters", 500, "Millilitre"),
+			("volume", "250 mililitres", 250, "Millilitre"),
+			("volume", "5 l", 5, "Litre"),
+			("length", "50 Millimeters", 50, "Millimeter"),
+			("length", "12 Millimetres", 12, "Millimeter"),
+			("length", "6 Inches", 6, "Inch"),
+			("length", "10 Feet", 10, "Foot"),
+			("weight", "25 Kilograms", 25, "Kg"),
+			("weight", "3 kgs", 3, "Kg"),
+		]
+		for code, written, value, unit in read:
+			self.assertEqual(read_value(dimensions[code], written), {"value": value, "uom": unit}, written)
+		# Words that are not a unit the attribute allows are still refused.
+		for code, written in (
+			("power", "4 pcs"),
+			("length", "4 steps"),
+			("length", "3 ms"),
+			("power", "5 Liters"),
+			("volume", "2 Watts"),
+		):
+			with self.assertRaises(CannotTakeIn, msg=written):
+				read_value(dimensions[code], written)
 
 	def test_an_editor_may_not_take_in(self):
 		self.bits_product()

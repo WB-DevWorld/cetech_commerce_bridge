@@ -271,6 +271,24 @@ class TestTakingInAsImported(ImportedCase):
 		self.assertFalse(any(e.held_back for e in listed))
 		self.assertEqual(run.taken_in, 1)
 
+	def test_items_get_their_values_from_plural_unit_words(self):
+		# The staging shop writes "2600 Watts", "4 Liters", "50 Millimeters": none was read before.
+		self.bits_product(sizes=("50 Millimeters", "60 millimetres"))
+		self.take_in()
+		model = self.model_of(2)
+		values = frappe.get_all(
+			"PIM Product Attribute Value",
+			filters={"parenttype": "PIM SKU", "attribute": self.size},
+			fields=["parent", "measurement_value", "measurement_uom"],
+		)
+		mine = {
+			(row.measurement_value, row.measurement_uom)
+			for row in values
+			if frappe.db.get_value("PIM SKU", row.parent, "product_model") == model
+		}
+		self.assertEqual(mine, {(50.0, "Millimeter"), (60.0, "Millimeter")})
+		self.assertFalse(self.exceptions(2, what_kind="Choice Not Read"))
+
 	def test_a_long_address_name_is_cut_at_a_hyphen_and_listed(self):
 		# Seen on the staging shop: two products whose address name was longer than the PIM takes.
 		rake = self.rake(14, slug="garden-hand-tool-set-" + "-".join(["short-garden-rake-and-fork"] * 8))

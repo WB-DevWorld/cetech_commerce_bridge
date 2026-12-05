@@ -50,7 +50,9 @@ TAKE_IN = "Take In As New"
 TAKEN_IN = "Taken In as New"
 SKU = "PIM SKU"
 NUMBER = re.compile(r"^\s*([0-9]+(?:[.,][0-9]+)?)\s*(.*?)\s*$")
-# Unit words a store writes, and the ERPNext unit they mean, when the unit has no symbol.
+# Unit words a store writes, and the ERPNext unit they mean, when the unit has no symbol. A plural
+# ("Watts", "Liters", "Millimeters") is read as its unit by `_unit`; only plurals that are not the
+# word with an "s" are written here.
 UNIT_WORDS = {
 	"mm": "millimeter",
 	"millimetre": "millimeter",
@@ -63,14 +65,19 @@ UNIT_WORDS = {
 	"ltr": "litre",
 	"liter": "litre",
 	"litres": "litre",
+	"mililitre": "millilitre",  # written so on the staging shop
+	"mililiter": "millilitre",
 	"kg": "kg",
 	"kgs": "kg",
+	"kilogram": "kg",
 	"g": "gram",
+	"lbs": "pound",
 	"w": "watt",
 	"v": "volt",
 	"in": "inch",
 	"inches": "inch",
 	'"': "inch",
+	"feet": "foot",
 	"nm": "newton meter",
 	"n.m": "newton meter",
 }
@@ -440,7 +447,13 @@ def _shop_value(item, attributes, pim_attribute, single):
 
 
 def _unit(attribute, written):
-	"""The ERPNext unit a store's unit word means, among those the PIM allows for the attribute."""
+	"""The ERPNext unit a store's unit word means, among those the PIM allows for the attribute.
+
+	As written first ("W", "mm", "Litre"); then a plural as its unit: "Watts" is Watt, "Liters"
+	is Litre, "Inches" is Inch (seen on the staging shop, 5 Dec 2026). A plural is compared with
+	unit names only, never with symbols, so that "ms" is not read as "m". A word that is not a
+	unit the attribute allows ("pcs", "steps") is still refused.
+	"""
 	written = _normal(written).replace(" ", "")
 	if not written:
 		return None
@@ -448,11 +461,31 @@ def _unit(attribute, written):
 	units = frappe.get_all(
 		"UOM", filters={"name": ("in", allowed)} if allowed else {"enabled": 1}, fields=["name", "symbol"]
 	)
-	meant = UNIT_WORDS.get(written, written)
+	found = _unit_named(units, written, symbols=True)
+	if found:
+		return found
+	for ending in ("s", "es"):
+		singular = written[: -len(ending)] if written.endswith(ending) else ""
+		if len(singular) >= 3:
+			found = _unit_named(units, singular, symbols=False)
+			if found:
+				return found
+	return None
+
+
+def _unit_named(units, word, symbols):
+	if symbols:
+		for unit in units:
+			if word in (_normal(unit.symbol).replace(" ", ""), _normal(unit.name).replace(" ", "")):
+				return unit.name
+	meant = _spelling(UNIT_WORDS.get(word, word))
 	for unit in units:
-		if written in (_normal(unit.symbol).replace(" ", ""), _normal(unit.name).replace(" ", "")):
-			return unit.name
-	for unit in units:
-		if _normal(unit.name) == meant or _normal(unit.name).rstrip("s") == meant:
+		name = _spelling(_normal(unit.name))
+		if meant in (name, name.rstrip("s")):
 			return unit.name
 	return None
+
+
+def _spelling(word):
+	"""Litre and liter, metre and meter, as one word: ERPNext writes Litre but Millimeter."""
+	return re.sub(r"tre\b", "ter", word)
