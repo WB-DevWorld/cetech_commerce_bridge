@@ -7,8 +7,8 @@ Frank's choice (20 Nov 2026): orders become **draft** Sales Orders, which a pers
 submits; the store's total is kept as the store accepted it.
 
 1. **Bring in orders (read only)** on a Store Connection reads the store's orders into
-   `Bridge Store Order`: only the orders placed from the connection's Drafts Only for Orders Placed
-   From day, every time; after the first reading, only those of them changed since the last one.
+   `Bridge Store Order`: only the orders placed from the day in the connection's Only Orders
+   Placed From, every time; after the first reading, only those of them changed since the last one.
    Without that day nothing is read (the swap-day run sheet, 5 Dec 2026: the first reading had
    asked for every order the store ever had; Frank's B14: orders placed before that day are never
    wanted). It only reads from the store. Reading a store's real orders brings in its customers'
@@ -106,7 +106,7 @@ NOTE_LENGTH = 1000
 @frappe.whitelist(methods=["POST"])
 def bring_in_orders(store):
 	"""Read the store's orders in the background. Reads only from the store. Refused at once, with
-	nothing started, while the connection has no Drafts Only for Orders Placed From day."""
+	nothing started, while the connection has no day in Only Orders Placed From."""
 	_check(READERS)
 	if not frappe.db.get_value(CONNECTION, store, "drafts_from"):
 		frappe.throw(no_day_words(), frappe.ValidationError)
@@ -195,8 +195,8 @@ def in_gmt(value):
 
 def read_orders(store, client=None, commit=True):
 	"""Read the store's orders into Store Orders. Every reading asks only for the orders placed from
-	the connection's Drafts Only for Orders Placed From day, and each after the first only for those
-	of them changed since the last reading, so that an older order is never read, even when the store
+	the day in the connection's Only Orders Placed From, and each after the first only for those of
+	them changed since the last reading, so that an older order is never read, even when the store
 	changes it later. Without that day nothing is asked of the store, and the connection's note says
 	why. Returns counts of what was found."""
 	counts = {"read": 0, "new": 0, "changed": 0}
@@ -261,9 +261,9 @@ def read_orders(store, client=None, commit=True):
 
 
 def no_day_words():
-	"""Why no orders are read while the connection has no Drafts Only for Orders Placed From day."""
+	"""Why no orders are read while the connection has no day in Only Orders Placed From."""
 	return _(
-		"No orders were read: Drafts Only for Orders Placed From has no day on the Store Connection. "
+		"No orders were read: no day is chosen in Only Orders Placed From on the Store Connection. "
 		"The store app reads only the orders placed from that day, so that the store's older orders "
 		"and their customers' details are not brought in. A System Manager chooses the day under "
 		"Orders on the Store Connection and saves, then presses Bring in orders (read only)."
@@ -397,7 +397,7 @@ def _drafts_start(store):
 	if not day:
 		frappe.throw(
 			_(
-				"Choose Drafts Only for Orders Placed From on the Store Connection first. Orders placed before that day stay as Store Orders."
+				"Choose a day in Only Orders Placed From on the Store Connection first. Orders placed before that day stay as Store Orders."
 			),
 			frappe.ValidationError,
 		)

@@ -197,7 +197,7 @@ class TestReadingOrders(OrdersCase):
 
 
 class TestTheFirstReading(OrdersCase):
-	"""Every reading asks only for the orders placed from Drafts Only for Orders Placed From, never
+	"""Every reading asks only for the orders placed from the day in Only Orders Placed From, never
 	for every order the store ever had with its customers' details (the swap-day run sheet, 5 Dec
 	2026), nor for an older order the store changes later (Frank's B14). Without that day nothing is
 	asked of the store."""
@@ -219,7 +219,7 @@ class TestTheFirstReading(OrdersCase):
 
 	def assert_refused(self, words):
 		self.assertTrue(words.startswith("No orders were read: "), words)
-		self.assertIn("Drafts Only for Orders Placed From has no day", words)
+		self.assertIn("no day is chosen in Only Orders Placed From on the Store Connection", words)
 		self.assertIn(
 			"so that the store's older orders and their customers' details are not brought in", words
 		)
@@ -349,6 +349,7 @@ class TestTheFirstReading(OrdersCase):
 		self.assertIn("System Manager", writers)
 		self.assertIn("Until a day is chosen, no orders are read", field.description)
 		self.assertIn("their customers' details are not brought in", field.description)
+		self.assertEqual(field.label, "Only Orders Placed From")
 
 
 class TestDraftSalesOrders(OrdersCase):
@@ -746,7 +747,7 @@ class TestReadingEveryHour(OrdersCase):
 			doc.save(ignore_permissions=True)
 		self.assertEqual(
 			str(caught.exception),
-			"Choose a day in Drafts Only for Orders Placed From first, or untick Read Orders Every Hour. "
+			"Choose a day in Only Orders Placed From first, or untick Read Orders Every Hour. "
 			"No orders are read without that day.",
 		)
 		self.assertFalse(frappe.db.get_value(CONNECTION, self.connection, "read_orders_hourly"))
