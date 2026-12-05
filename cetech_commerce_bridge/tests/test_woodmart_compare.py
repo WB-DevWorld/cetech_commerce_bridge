@@ -139,7 +139,7 @@ class TestCurrencies(WoodMartCase):
 			line["detail"],
 			f"Not compared: the store's prices are in {self.away}, ERPNext's in {self.home} "
 			f'(Pricing Rule "{STAND_IN}", {rule}). The store app converts nothing between currencies, '
-			"so a person compares them by hand.",
+			"so a Sales Manager compares them by hand.",
 		)
 		# Round C: a price of 48.00 against 50.00 less 2.00 is not compared across currencies either.
 		frappe.db.set_value(
@@ -248,8 +248,36 @@ class TestCurrencies(WoodMartCase):
 		self.assertEqual(line["agreement"], "Differs")
 		self.assertIn(
 			"The price of one could not be worked out to compare them: the Price List for the Store's "
-			f"Prices, {away_list.name}, is in {self.away}, not in the store's {self.home}.",
+			f"Prices, {away_list.name}, is in {self.away}, not in the store's {self.home}; a System "
+			f"Manager chooses one in {self.home} on the Store Connection.",
 			line["detail"],
+		)
+
+	def test_a_store_with_a_market_is_told_to_choose_the_list_on_its_market(self):
+		"""A store with a market takes its Price List for the Store's Prices from the market."""
+		item = self.silver_crest()
+		self.stand_in(item, kind="Discount Percentage", value=2)
+		market = frappe.get_doc(
+			{
+				"doctype": "Bridge Market",
+				"market_name": "WoodMart Compare No List",
+				"country": "Ghana",
+				"currency": self.home,
+				"language": "en",
+				"order_company": erp.COMPANY,
+				"order_warehouse": self.warehouse,
+			}
+		).insert(ignore_permissions=True)
+		frappe.db.set_value(
+			CONNECTION, self.connection, {"market": market.name, "store_main_currency": self.home}
+		)
+		lines, _note = woodmart.quantity_lines(self.store, client=Helper([STAGING_RULE]))
+		line = next(line for line in lines if line.get("erpnext_item") == item)
+		self.assertTrue(
+			line["detail"].endswith(
+				f"the market {market.name} has no Price List for the Store's Prices; a System Manager "
+				"chooses one there."
+			)
 		)
 
 
