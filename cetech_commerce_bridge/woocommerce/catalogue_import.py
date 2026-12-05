@@ -602,8 +602,11 @@ def plain_words(text):
 
 	WooCommerce hands out the names of products, categories, brands and choices with their codes,
 	as WordPress keeps them (the staging shop, 5 Dec 2026: 152 product names, 1,850 categories).
+	Only "<" and ">" keep their codes: the desk shows what the holding list keeps as it is, and a
+	bracket decoded there could be read as the start of a tag.
 	"""
-	return " ".join(html.unescape(str(text or "")).split())
+	words = " ".join(html.unescape(str(text or "")).split())
+	return words.replace("<", "&lt;").replace(">", "&gt;")
 
 
 def _title(record, parent):

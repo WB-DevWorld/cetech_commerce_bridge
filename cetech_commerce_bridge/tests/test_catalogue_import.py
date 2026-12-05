@@ -516,6 +516,12 @@ class TestCheckingAgain(ImportCase):
 			frappe.db.get_value(PRODUCT, choice.name, ["title", "modified"]),
 			('Ball Bearing 6200Z (2" diameter) - XH&ZPI (Red & Black)', modified),
 		)
+		# Angle brackets keep their codes, so that nothing the store wrote is read as a tag.
+		from cetech_commerce_bridge.woocommerce.catalogue_import import plain_words
+
+		self.assertEqual(
+			plain_words("Hose &lt;img src=x&gt; &amp; Reel <b>"), "Hose &lt;img src=x&gt; & Reel &lt;b&gt;"
+		)
 
 	def test_check_again_reads_variations_against_their_own_main_product(self):
 		store = StandInStore(
