@@ -51,14 +51,14 @@ The Store Price Lines of W.25 (W.26 has the same, without the rule):
 | Line | Kind | Store and ERPNext | What else is shown |
 | --- | --- | --- | --- |
 | Rule 9101: Wholesale five off | B2BKing Rule | Not Compared | "5% off, for group Wholesaler (49242), on the whole cart, when the cart holds more than 9." |
-| Wholesaler (49242) price: Sheets Drill (SHEET-DRILL) | B2BKing Group Price | Agrees | At the Store 8.50; In ERPNext 8.50; What Was Found empty |
-| Wholesaler (49242) price: Sheets Saw (SHEET-SAW) | B2BKing Group Price | Differs | At the Store 300.00; In ERPNext 350.00; "The store shows 300.00; Sheets Wholesale gives 350.00." |
-| Wholesaler (49242) price: Sheets Rope (SHEET-ROPE) | B2BKing Group Price | Only in ERPNext | In ERPNext 12.00; "ERPNext has a price for this group; the store has none. Sending group prices would give the store 12.00." |
-| Wholesaler (49242) price: store product 7009 | B2BKing Group Price | Not Compared | At the Store 18.00; "The store product has no ERPNext Item, so there is nothing to compare with." |
-| Trade customers (49179) price: Sheets Drill (SHEET-DRILL) | B2BKing Group Price | Not Compared | At the Store 9.00; "B2BKing group Trade customers (49179) has no price list on the Store Connection." |
-| Wholesaler (49242) sale price: Sheets Drill (SHEET-DRILL) | B2BKing Group Sale Price | Not Compared | At the Store 8.00; "Set at the store. The store app does not send group sale prices, and leaves them as they are." |
-| Everyone tier from 3: Sheets Saw (SHEET-SAW) | B2BKing Tiered Price | Only at the Store | At the Store "price 380.00"; From Quantity 3, Up to Quantity "No upper limit"; "The store has this quantity price; ERPNext has none for it. The store's figures are read as prices of one. If the store's B2BKing setting Enter % instead of prices is on, they are percentages off." |
-| Wholesaler (49242) tier from 5: Sheets Rope (SHEET-ROPE) | B2BKing Tiered Price | Agrees | At the Store "price 11.00"; In ERPNext "price 11.00 (Pricing Rule "Sheets Rope wholesale from 5", PRLE-…)"; From Quantity 5, Up to Quantity "No upper limit"; "The store and ERPNext give the same price of one at these quantities.", then the same note on prices of one |
+| Wholesaler (49242) price: Sheets Drill (SHEET-DRILL) | B2BKing Group Price | Agrees | At the Store 8.50 GHS; In ERPNext 8.50 GHS; What Was Found empty |
+| Wholesaler (49242) price: Sheets Saw (SHEET-SAW) | B2BKing Group Price | Differs | At the Store 300.00 GHS; In ERPNext 350.00 GHS; "The store shows 300.00 GHS; Sheets Wholesale gives 350.00 GHS." |
+| Wholesaler (49242) price: Sheets Rope (SHEET-ROPE) | B2BKing Group Price | Only in ERPNext | In ERPNext 12.00 GHS; "ERPNext has a price for this group; the store has none. Sending group prices would give the store 12.00 GHS." |
+| Wholesaler (49242) price: store product 7009 | B2BKing Group Price | Not Compared | At the Store 18.00 GHS; "The store product has no ERPNext Item, so there is nothing to compare with." |
+| Trade customers (49179) price: Sheets Drill (SHEET-DRILL) | B2BKing Group Price | Not Compared | At the Store 9.00 GHS; "B2BKing group Trade customers (49179) has no price list on the Store Connection." |
+| Wholesaler (49242) sale price: Sheets Drill (SHEET-DRILL) | B2BKing Group Sale Price | Not Compared | At the Store 8.00 GHS; "Set at the store. The store app does not send group sale prices, and leaves them as they are." |
+| Everyone tier from 3: Sheets Saw (SHEET-SAW) | B2BKing Tiered Price | Only at the Store | At the Store "price 380.00 GHS"; From Quantity 3, Up to Quantity "No upper limit"; "The store has this quantity price; ERPNext has none for it. The store's figures are read as prices of one. If the store's B2BKing setting Enter % instead of prices is on, they are percentages off." |
+| Wholesaler (49242) tier from 5: Sheets Rope (SHEET-ROPE) | B2BKing Tiered Price | Agrees | At the Store "price 11.00 GHS"; In ERPNext "price 11.00 GHS (Pricing Rule "Sheets Rope wholesale from 5", PRLE-…)"; From Quantity 5, Up to Quantity "No upper limit"; "The store and ERPNext give the same price of one at these quantities.", then the same note on prices of one |
 
 ## On a real shop
 
@@ -85,3 +85,4 @@ These lines prove the rest of the brief's "proven when" for wholesale. They need
 ## Changed after the reading of staging's WoodMart rule (5 December 2026; store app, not released)
 
 - W.25 and W.26: the note counts the prices the store holds apart from the one only ERPNext has (Sheets Rope's group price), "... already brought in: 7. Wholesale prices only in ERPNext: 1."; before, the 8 counted it as found in the store products (`CHANGELOG.md`, Unreleased, F2). Seen on 5 December 2026 in a run of the steps `wholesale-groups-first` and `wholesale-price-rules` on a laptop site, with group 49242 paired by a script (`Claude outputs/cb_lanes_2026-12-04/evidence_wmfix/07_sheet_steps.txt`), not on screen; the nine lines were as in the table above.
+- The table of W.25 and W.26: every amount names the store's currency, GHS, at the store and in ERPNext, as the WoodMart lines do; B2BKing's group prices and tiers are compared only in the store's currency (`CHANGELOG.md`, Unreleased). Seen on 5 December 2026 in a run of `wholesale-price-rules` on the laptop site (`Claude outputs/cb_lanes_2026-12-04/evidence_wmfix2/06_sheet_steps_again.txt`), not on screen.
