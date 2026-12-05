@@ -1131,18 +1131,56 @@ class TestUndoChecksFirst(ImportedCase):
 		self.assertEqual(frappe.db.get_value(BATCH, batch, "status"), "Done")
 		return str(caught.exception)
 
-	def test_an_undo_stopped_by_an_error_without_words_says_so_plainly(self):
-		# Seen on the laptop, 5 Dec 2026: with the server's list of waiting background work full,
-		# Frappe's own check stopped a step without a word, and the undo said "in use ()".
+	def test_an_undo_stopped_by_a_refusal_without_words_is_logged_and_says_when(self):
+		# Review of 0.13.3: a bare permission refusal is not "just now"; it goes to the Error Log,
+		# named after the batch, and the person is given its time for the System Manager.
+		from cetech_commerce_bridge.woocommerce import take_in
+
 		batch = self.taken_in(1)
 		model = self.model_of(1)
-		with patch.object(frappe, "delete_doc", side_effect=frappe.PermissionError):
+		logged = frappe._dict(creation="2026-12-05 11:30:00")
+		with (
+			patch.object(take_in, "jobs_queue_full", return_value=False),
+			patch.object(frappe, "log_error", return_value=logged) as log_error,
+			patch.object(frappe, "delete_doc", side_effect=frappe.PermissionError),
+		):
 			with self.assertRaises(frappe.ValidationError) as caught:
 				undo_imported_batch(batch)
 		message = str(caught.exception)
-		self.assertIn("could not be undone just now, and nothing was removed", message)
-		self.assertIn("tell the System Manager", message)
+		self.assertIn("The undo of this batch was refused, and nothing was removed.", message)
+		self.assertIn(frappe.utils.format_datetime("2026-12-05 11:30:00"), message)
+		self.assertIn("the Error Log says why", message)
+		self.assertNotIn("just now", message)
 		self.assertNotIn("()", message)
+		self.assertEqual(log_error.call_count, 1)
+		self.assertEqual(log_error.call_args.kwargs["reference_name"], batch)
+		self.assertIn(batch, log_error.call_args.kwargs["title"])
+		self.assertTrue(frappe.db.exists(MODEL, model))
+		self.assertEqual(frappe.db.get_value(BATCH, batch, "status"), "Done")
+
+	def test_an_undo_stopped_because_the_servers_waiting_work_is_full_says_try_again(self):
+		# Seen on the laptop, 5 Dec 2026: Frappe 16 refuses a removal's clean-up job when its list
+		# of waiting work is full. A System Manager gets QueueOverloaded; anyone else a bare refusal
+		# from Frappe's own check of the queue. Neither is logged: it passes.
+		from cetech_commerce_bridge.woocommerce import take_in
+
+		batch = self.taken_in(1)
+		model = self.model_of(1)
+		full = frappe.QueueOverloaded("Too many queued background jobs (650). Please retry after some time.")
+		for refusal, queue_full in ((full, False), (frappe.PermissionError, True)):
+			with (
+				patch.object(take_in, "jobs_queue_full", return_value=queue_full),
+				patch.object(frappe, "log_error") as log_error,
+				patch.object(frappe, "delete_doc", side_effect=refusal),
+			):
+				with self.assertRaises(frappe.ValidationError) as caught:
+					undo_imported_batch(batch)
+			message = str(caught.exception)
+			self.assertIn("could not be undone just now, and nothing was removed", message)
+			self.assertIn("the server has too much work waiting", message)
+			self.assertIn("Try again in a few minutes", message)
+			self.assertNotIn("in use", message)
+			self.assertFalse(log_error.called)
 		self.assertTrue(frappe.db.exists(MODEL, model))
 		self.assertEqual(frappe.db.get_value(BATCH, batch, "status"), "Done")
 

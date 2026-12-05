@@ -306,9 +306,10 @@ def undo_take_in(batch):
 		match_variations_again([item.store_product for item in doc.items])
 	except (frappe.LinkExistsError, frappe.ValidationError, frappe.PermissionError) as exc:
 		frappe.db.rollback(save_point="bridge_undo_take_in")
+		refused = why_undo_refused(exc, batch)
+		if refused:
+			frappe.throw(refused, frappe.ValidationError)
 		why = frappe.utils.escape_html(str(exc))[:300]
-		if not why.strip():
-			frappe.throw(not_undone_just_now(), frappe.ValidationError)
 		frappe.throw(
 			_(
 				"This batch cannot be undone: something it made is now in use or approved ({0}). Nothing was removed."
@@ -328,16 +329,57 @@ def undo_take_in(batch):
 	return "Undone"
 
 
-def not_undone_just_now():
-	"""What an undo says when the error that stopped it has no words.
+def why_undo_refused(exc, batch):
+	"""What the person is told when an undo was stopped by the server, not by something in use; else None.
 
-	That is not something in use: the server refused a step of its own. Seen on the laptop on
-	5 Dec 2026, with the server's list of waiting background work full: Frappe's check of it
-	failed without a word for a person who is not a System Manager, and the undo said "in use ()".
+	Call it while the error is being handled, after the rollback. Two cases (laptop, 5 Dec 2026, and
+	the review of 0.13.3):
+
+	- The server's list of waiting background work is full, so Frappe 16 refuses the clean-up job a
+	  removal queues: `QueueOverloaded`, or, for a person who is not a System Manager, a bare
+	  permission refusal from Frappe's own check of the queue. That passes: try again later.
+	- Any other error with no words of its own, such as a permission refusal somewhere in the PIM or
+	  ERPNext. It is written to the Error Log, named after the batch, and the person is given its
+	  time to pass on, so that the System Manager can find why.
+
+	An error with words of its own returns None: the caller says what it says.
 	"""
-	return _(
-		"This batch could not be undone just now, and nothing was removed. Try again in a few minutes; if it is refused again, tell the System Manager."
+	if isinstance(exc, frappe.QueueOverloaded):
+		return not_undone_just_now()
+	if frappe.utils.strip_html(str(exc)).strip():
+		return None
+	if jobs_queue_full():
+		return not_undone_just_now()
+	log = frappe.log_error(
+		title=f"Undo of intake batch {batch} refused", reference_doctype=BATCH, reference_name=batch
 	)
+	when = (log and log.get("creation")) or now_datetime()
+	return _(
+		"The undo of this batch was refused, and nothing was removed. Give the System Manager this time, {0}: the Error Log says why."
+	).format(frappe.utils.format_datetime(when))
+
+
+def not_undone_just_now():
+	"""What an undo says when the server's list of waiting background work is full."""
+	return _(
+		"This batch could not be undone just now, and nothing was removed: the server has too much work waiting. Try again in a few minutes; if it is refused again, tell the System Manager."
+	)
+
+
+def jobs_queue_full():
+	"""True when Frappe 16 would refuse a new background job because its list of waiting work is full.
+
+	Frappe's own test (`frappe/utils/background_jobs.py`, `_check_queue_size`), made without raising,
+	on the queue a removal's clean-up job goes to. False when the queue cannot be read.
+	"""
+	from frappe.utils import cint
+	from frappe.utils.background_jobs import MAX_QUEUED_JOBS, _site_count, get_queue
+
+	try:
+		limit = (cint(frappe.conf.max_queued_jobs) or MAX_QUEUED_JOBS) + _site_count() * 50
+		return cint(get_queue("default").count) >= limit
+	except Exception:
+		return False
 
 
 def _remove_item(code):
