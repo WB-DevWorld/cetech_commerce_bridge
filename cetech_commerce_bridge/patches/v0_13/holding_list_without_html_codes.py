@@ -1,7 +1,7 @@
 # Copyright (c) 2026, CETECH Ghana
 # License: MIT. See license.txt
 
-"""Take the store's HTML codes out of the names a holding list kept before 0.13.2.
+"""Take the store's HTML codes out of the names a holding list kept before 0.13.3.
 
 WooCommerce hands out the names of products, categories, brands and choices with their HTML
 codes ("XH&amp;ZPI", "Business &amp; Industrial"); the rehearsal against the staging shop's real

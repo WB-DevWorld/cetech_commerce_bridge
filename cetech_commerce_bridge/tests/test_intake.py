@@ -343,7 +343,7 @@ class TestCategoryNumbers(IntakeCase):
 		category, small, large = self.two_of_a_name()
 		self.map_to(small, category)
 		self.map_to(large, category)
-		# As 0.13.1 left it: the first mapped kept, and nothing written on the lines.
+		# As 0.13.2 left it: the first mapped kept, and nothing written on the lines.
 		frappe.db.delete(
 			"PIM External Entity Mapping",
 			{"external_instance": self.store, "internal_doctype": "PIM Category", "internal_name": category},

@@ -11,7 +11,7 @@ Code: `cetech_commerce_bridge/woocommerce/intake.py`. On the store's Store Conne
 - Tick suggested lines and choose **Confirm suggestions** (Actions menu) to accept them together.
 - Open a line to choose its PIM record by hand; it becomes **Mapped**. Or set it to **Leave Out**.
 - A store category mapped to a **PIM category** keeps the store's category number in the PIM (from 0.6.0). That is what sending a product in that category needs. The PIM keeps one number for one category, so when several store categories are mapped to the same PIM category, products are sent to one of them:
-  - of store categories **of the same name**, the one with the **most products** (from 0.13.2). The staging shop has two "Building Materials", with 72 products and with 4, and two "Sandpaper", with 119 and with 1; up to 0.13.1 the first mapped was kept, and on the laptop that was the small one each time. The upgrade puts that right;
+  - of store categories **of the same name**, the one with the **most products** (from 0.13.3). The staging shop has two "Building Materials", with 72 products and with 4, and two "Sandpaper", with 119 and with 1; up to 0.13.2 the first mapped was kept, and on the laptop that was the small one each time. The upgrade puts that right;
   - of store categories of different names, the first one mapped, as before;
   - whichever a PIM Manager chose with **Send products here** on its line. A person's choice stays: the store app does not change it.
 
@@ -68,7 +68,7 @@ For a store product with nothing like it in the PIM. Frank moved the PIM's decis
 
 Tick store products and choose **Take in as new** (Actions menu, or Intake on a product's page). For each one:
 
-- a new **draft** PIM product, named as the store names it, whole (from 0.13.2: what is in brackets or after a dash is kept), in the PIM family and category of its mapped category, with its mapped brand;
+- a new **draft** PIM product, named as the store names it, whole (from 0.13.3: what is in brackets or after a dash is kept), in the PIM family and category of its mapped category, with its mapped brand;
 - one PIM item (SKU) for a simple product, one for each variation of a variable product, each with the values its family's variant dimensions need, read from the store's attributes through the mapped attributes. A measurement is read as a number and a unit the PIM allows for it ("50mm" as 50 Millimeter; a unit written in the plural, "2000 Watts", "1.5 Liters", "500 Millimeters", as its unit, where the attribute lists its units; on one that lists none, "4 Boxes" is a count and is not read); a choice must be one of the PIM's choices ("Cream");
 - each item's ERPNext Item, made by the PIM's own function `cetech_pim.services.items.create_sku_with_item` (code = the item's CT- code, D21; never a price, cost or stock record). This app writes no ERPNext record itself;
 - the store's numbers kept in the PIM: the product's for the PIM product, each variation's for its item.

@@ -392,7 +392,7 @@ def recheck(store, commit=True):
 			row.name,
 			{
 				**assess(store, record_of(row.name), parent, row.name, row.kind, cost),
-				# Kept before 0.13.2 with the store's HTML codes in them ("XH&amp;ZPI").
+				# Kept before 0.13.3 with the store's HTML codes in them ("XH&amp;ZPI").
 				**plain_fields(record_of(row.name), parent),
 			},
 			update_modified=False,

@@ -488,7 +488,7 @@ class TestCheckingAgain(ImportCase):
 			("Business & Industrial", "Black & Decker", "Colour: Red & Black"),
 		)
 		self.assertEqual(choice.title, 'Ball Bearing 6200Z (2" diameter) - XH&ZPI (Red & Black)')
-		# Lines kept before 0.13.2 carry the codes; Check the products again puts them right.
+		# Lines kept before 0.13.3 carry the codes; Check the products again puts them right.
 		frappe.db.set_value(
 			PRODUCT,
 			main.name,

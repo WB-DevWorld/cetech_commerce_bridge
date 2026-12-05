@@ -11,7 +11,7 @@ On the store's **Store Connection**, once **Test the connection** says Works, a 
 ## What it keeps
 
 One **Store Product** for each product and each variation, named after the store and the store's number for it (`staging_shop-1234`), with:
-- what the store calls it, its SKU, its status at the store, prices, categories, brands, attributes, the number of pictures, and the whole record as the store gave it. Names are kept as plain words: WooCommerce hands them out with HTML codes ("XH&amp;ZPI", "Business &amp; Industrial"), and the holding list keeps "XH&ZPI" and "Business & Industrial" (from 0.13.2; the upgrade puts right the names kept before, from the record each line keeps, without asking the store);
+- what the store calls it, its SKU, its status at the store, prices, categories, brands, attributes, the number of pictures, and the whole record as the store gave it. Names are kept as plain words: WooCommerce hands them out with HTML codes ("XH&amp;ZPI", "Business &amp; Industrial"), and the holding list keeps "XH&ZPI" and "Business & Industrial" (from 0.13.3; the upgrade puts right the names kept before, from the record each line keeps, without asking the store);
 - **not** kept: any cost (the PIM never holds cost, decision D5), including WooCommerce 11's own `cost_of_goods_sold`; stock figures under any name, including a theme's (WoodMart's `woodmart_total_stock_quantity`), because ERPNext is the authority for stock; the number of sales; a plugin's profit per product (`_alg_wc_cog_*`), which says what it cost; a till's stock per outlet (VitePOS `_vt_stocks`); the internet addresses of visitors to a product's page (WoodMart `woodmart_history_of_visits`), which are personal data; any key-shaped field. A tick box, The Store Keeps a Cost, says whether there was a cost figure.
 
 A store builds each product of a page in full before it answers, so products are read 25 to a page. **Plan on about an hour and a half for the staging shop**: on 5 Dec 2026 its whole catalogue, 4,640 products and 4,802 variations, took 96 minutes (on 18 Nov, 4,633 products had taken 54).
@@ -47,7 +47,7 @@ Each store product lists, in words, what has to be put right before it is taken 
 - the SKU is only the store's own number for it, not a real SKU;
 - a variation with no SKU of its own: WooCommerce shows such a variation with its main product's SKU, and the import does not take that for the variation's own.
 
-**Check the products again**, on the Store Connection, matches every kept product again and lists again what to tidy, from what is kept, without asking the store. Use it after products have been added to the PIM. On the staging shop it took **about 7 minutes** for 9,442 items (5 Dec 2026). It also puts right names kept before 0.13.2 with the store's HTML codes in them.
+**Check the products again**, on the Store Connection, matches every kept product again and lists again what to tidy, from what is kept, without asking the store. Use it after products have been added to the PIM. On the staging shop it took **about 7 minutes** for 9,442 items (5 Dec 2026). It also puts right names kept before 0.13.3 with the store's HTML codes in them.
 
 On the overview, **Store Products to Match** counts the ones with No Match or More Than One Possible. In the menu: Bringing in (Store Products, Import Runs).
 

@@ -1087,7 +1087,7 @@ class TestUndoingABatch(ImportedCase):
 		self.assertEqual(undo_imported_batch(frappe.db.get_value(BATCH, {"take_in_run": run.name})), "Undone")
 		self.assertEqual(variations(), before)
 		self.assertTrue(frappe.db.exists("Item", "HOOK-SILVER"))
-		# What an undo of 0.13.1 left, the upgrade puts right once.
+		# What an undo of 0.13.2 or before left, the upgrade puts right once.
 		from cetech_commerce_bridge.patches.v0_13 import variations_matched_after_undo
 
 		frappe.db.sql(

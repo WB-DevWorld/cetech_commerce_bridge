@@ -3,7 +3,7 @@
 
 """Say on The Map where each PIM category's products are sent, and keep the largest of a name.
 
-Up to 0.13.1 the first store category mapped to a PIM category kept its number, and a second
+Up to 0.13.2 the first store category mapped to a PIM category kept its number, and a second
 was told so once, in a message that went by. The rehearsal against the staging shop's catalogue
 (5 Dec 2026) found the smaller of two of the same name kept: "Building Materials" with 4
 products, not the one with 72, and "Sandpaper" with 1, not the one with 119. For every PIM
