@@ -41,6 +41,10 @@ The connection refuses a group number twice, a heading of the Customer Group tre
 
 **ERPNext's own permissions.** A System Manager alone cannot pick a price list, a Customer Group, a warehouse, an account or a tax template in these boxes: ERPNext lets only some of its own roles read or pick those records, and System Manager is not one of them (the box answers "Insufficient Permission for Price List", say). The person who sets them up also needs ERPNext's **Sales User** role, which covers all five; **Accounts User** also does. Read in ERPNext's own permissions (16.51.1, on the laptop) on 30 November 2026.
 
+### At go-live
+
+Frank answered question 1 below on 5 December 2026: the recommendation stands. `dev/go_live/ghana_setup.py` makes on the new site the Customer Group heading Wholesale with one group under it for each of the training shop's eight B2BKing groups (B2B Users, Distributor, Wholesaler, Reseller, Retailer, Contractor, Corporate, VIP), and one selling price list in GHS for each, named after it, with B2B Users on the general list Wholesale. Then, for one store at a time, once its groups have been read, `--pair-store` fills step 2 above by the groups' names; it pairs nothing when a group at the store has another name, and lists it. It ticks neither switch of step 3. Its README says how.
+
 ## Group prices to the store
 
 Every hour, and at once with **Send group prices now**, for each group that has a price list, is still at the store and whose list is in the store's currency:

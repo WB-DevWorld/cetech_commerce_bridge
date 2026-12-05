@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### The set-up for the Ghana market at go-live (branch `cb/go-live-setup`)
+
+- **`dev/go_live/ghana_setup.py`**, from Frank's answers of 5 December 2026 (questions 6 and 16, input lines B12 to B14). A System Manager runs it on the new site from the bench's `sites` folder; a dry run unless `--apply`. It makes, when missing: the Customer Group heading Wholesale and the training shop's eight B2BKing groups under it; one selling price list in GHS for each group (B2B Users on the general list Wholesale); the account Delivery Income under the company's income; the market Ghana (CETECH Ghana, Stores - CETECH, Standard Selling, the tax-included Ghana template, Delivery Income). It never changes or removes what exists, writes everything or nothing, and writes no Item, stock, price, ledger entry or anything at a shop. `--pair-store "<store>"` pairs one store's B2BKing groups with these by name, and refuses, pairing nothing, when a group has another name. B14 (drafts only from the day of the swap) is a step for that day in its README, not part of the script. The PIM session's set-up makes the Wholesale list and Delivery Income in the same shape; either can run first. Not in the app's image (`dev/` is left out). Tests: `tests/test_go_live_setup.py`. Docs: `dev/go_live/README.md`, `docs/MARKETS.md`, `docs/WHOLESALE.md`.
+
 ## 0.13.1 — 2026-12-04
 
 On the image base `pim-0.20.2-on-043b0e7b` (cetech_pim 0.20.2, Frappe 16.60.2, ERPNext 16.60.0), as the PIM session asked on 4 Dec. Needs cetech_pim 0.20.0 or later; the Sync Log line below is written only from cetech_pim 0.20.2 (on 0.20.0 and 0.20.1 nothing is written and sending works as before). Upgrading: `bench migrate`, which runs two patches (`v0_13/take_backs_name_no_person`: take-backs made before name no person in Decided By; `v0_13/fill_connection_store_names`: each Store Connection gets its store's name for its page title). No new switch, no new record type; nothing new is switched on.
