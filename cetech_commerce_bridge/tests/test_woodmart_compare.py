@@ -17,7 +17,7 @@ import json
 from unittest.mock import patch
 
 import frappe
-from cetech_pim.tests.factories import make_mapping, make_model
+from cetech_pim.tests.factories import make_item, make_mapping, make_model, make_sku
 
 from cetech_commerce_bridge.tests import erp
 from cetech_commerce_bridge.tests.test_markets import second_company, second_currency
@@ -631,13 +631,92 @@ class TestARuleNoProductLineShows(WoodMartCase):
 			discount_condition=[{"comparison": "include", "type": "product", "query": "53533"}]
 		)
 		lines, _note = self.lines([rule])
+		# What `stock.item_of` needs, said whole: the wording check of 0.13.3, F8 ("gives its item its
+		# ERPNext Item" did not help a PIM product with no item or several switched on).
 		self.assertEqual(
 			lines[0]["detail"],
 			"Not compared: store product 53533 is matched to a PIM product, but no ERPNext Item is found "
-			"through that PIM product: its item has none, or it has more than one item, or none switched "
-			"on. A PIM Manager opens that PIM product and gives its item its ERPNext Item; an Item that "
+			"through it. The store app needs that PIM product to have exactly one item switched on, with "
+			"its ERPNext Item; for a choice, the item matched to that choice needs its ERPNext Item. A PIM "
+			"Manager opens that PIM product and puts that right; an Item that ERPNext does not have yet is "
+			"added by whoever looks after ERPNext Items. Then a PIM Manager or System Manager reads the "
+			"store's price rules again.",
+		)
+		# Two items switched on, each with its Item: no Item is taken either.
+		two = make_model("qty_two_items", "Quantity two items", self.family, no_manufacturer_model=1).name
+		for code in ("QTY-TWO-A", "QTY-TWO-B"):
+			make_sku(two, make_item(code, item_name=code).name)
+		make_mapping(self.store, "PIM Product Model", two, "53534", entity_type="product")
+		rule = staging_rule(
+			discount_condition=[
+				{"comparison": "include", "type": "product", "query": "53533"},
+				{"comparison": "include", "type": "product", "query": "53534"},
+			]
+		)
+		lines, _note = self.lines([rule])
+		self.assertEqual(
+			lines[0]["detail"],
+			"Not compared: store products 53533, 53534 are matched to PIM products, but no ERPNext Item is "
+			"found through them. The store app needs each of those PIM products to have exactly one item "
+			"switched on, with its ERPNext Item; for a choice, the item matched to that choice needs its "
+			"ERPNext Item. A PIM Manager opens those PIM products and puts that right; an Item that "
 			"ERPNext does not have yet is added by whoever looks after ERPNext Items. Then a PIM Manager "
 			"or System Manager reads the store's price rules again.",
+		)
+
+	def test_a_named_product_the_rule_does_not_cover_says_so_in_words_of_its_own(self):
+		"""The wording check of 0.13.3, F5: "does not take in" read as Take in as new or as imported."""
+		self.silver_crest()
+		# The rule names 53532 and leaves it out again: as WoodMart reads it, it is not for 53532.
+		rule = staging_rule(
+			discount_condition=[
+				{"comparison": "exclude", "type": "product", "query": "53532"},
+				{"comparison": "include", "type": "product", "query": "53532"},
+			]
+		)
+		lines, _note = self.lines([rule])
+		unseen = next(line for line in lines if line["title"].startswith("Rule 54395"))
+		self.assertEqual(
+			unseen["detail"],
+			"Not compared: as the store app reads this rule, it does not cover store product 53532. Look "
+			"at the rule at the store.",
+		)
+
+	def test_a_rule_names_the_store_category_as_the_map_has_it_and_the_kind_as_shown(self):
+		"""The wording check of 0.13.3, F10: "category 77" and "products of the kind variable"."""
+		self.hold(901, categories=(12,))
+		for kind, number, name in (("Category", "77", "Cables"), ("Brand", "12", "Bosch")):
+			line = frappe.get_doc(
+				{
+					"doctype": "Bridge Map Line",
+					"external_instance": self.store,
+					"kind": kind,
+					"shop_key": number,
+					"shop_name": name,
+				}
+			)
+			line.flags.from_intake = True
+			line.insert(ignore_permissions=True)
+		rule = staging_rule(
+			id=54403,
+			discount_condition=[
+				{"comparison": "include", "type": "product_cat", "query": "77"},
+				{"comparison": "include", "type": "product_cat", "query": "78"},
+				{"comparison": "exclude", "type": "product_brand", "query": "12"},
+				{"comparison": "include", "type": "product_type", "product-type-query": "variable"},
+				{"comparison": "include", "type": "product_tag", "query": "5"},
+			],
+		)
+		lines, _note = self.lines([rule])
+		unseen = next(line for line in lines if line["title"].startswith("Rule 54403"))
+		# The Map's name with the store's number beside it; a category The Map has no line for, and
+		# a tag, which the store app keeps no name for, by the number alone.
+		self.assertTrue(
+			unseen["detail"].endswith(
+				"At the store this rule is for category Cables (77), category 78, not brand Bosch (12), "
+				"products of the kind Variable, tag 5."
+			),
+			unseen["detail"],
 		)
 
 
