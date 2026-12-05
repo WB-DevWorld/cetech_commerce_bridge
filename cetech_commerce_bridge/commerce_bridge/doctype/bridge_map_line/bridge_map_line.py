@@ -42,7 +42,7 @@ def keep_category_number(line):
 			frappe.msgprint(
 				_(
 					"The store's category number {0} is already kept for another PIM category, so it was not "
-					"kept for {1}."
+					"kept for {1}. Choose another store category for {1}."
 				).format(line.shop_key, _category_name(line.pim_category)),
 				alert=True,
 			)

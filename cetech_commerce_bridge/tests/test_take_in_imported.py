@@ -499,7 +499,7 @@ class TestTakingInAsImported(ImportedCase):
 			},
 		)
 		reason = self.exceptions(42)[0].reason
-		self.assertIn("At the store this product is Pending review, not published", reason)
+		self.assertIn("At the store this product is marked Pending review, not published", reason)
 		self.assertIn("Bring in products", reason)
 		# Nothing of them was read from the store.
 		self.assertEqual(self.pictures.asked, ["https://shop.example.com/rake-41.png"])

@@ -551,7 +551,7 @@ def status_in_words(status):
 def not_published_reason(status):
 	"""Why a product the shop has not published was not taken in, and what to do."""
 	return _(
-		"At the store this product is {0}, not published, so it was not taken in: Take in as imported takes in only products the shop has published. If it is to be sold, whoever looks after the shop publishes it there; once the store's products have been brought in again (Bring in products, on the Store Connection), the next run takes it in. If it is not to be sold, nothing needs doing."
+		"At the store this product is marked {0}, not published, so it was not taken in: Take in as imported takes in only products the shop has published. If it is to be sold, whoever looks after the shop publishes it there; once the store's products have been brought in again (Bring in products, on the Store Connection), the next run takes it in. If it is not to be sold, nothing needs doing."
 	).format(status_in_words(status))
 
 
@@ -762,7 +762,7 @@ def _plan(row, record, context):
 				TEXT_KEPT,
 				whole_name,
 				_(
-					"The store's name is longer than the PIM takes for a product's name and title ({0} letters), so both were cut, between two words. The whole name is here."
+					"The store's name is longer than the PIM takes for a product's name and title ({0} letters), so both were cut, between two words. The whole name is here: read the name in the PIM, and change it there if it reads badly."
 				).format(NAME_LENGTH),
 				None,
 			)
