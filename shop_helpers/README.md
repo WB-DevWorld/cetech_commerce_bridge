@@ -2,13 +2,13 @@
 
 Small files a WooCommerce shop would need so that the store app can read something the shop does not show through its API. They are kept here so that they are reviewed, tested and versioned with the store app.
 
-**Nothing in this folder is installed on any shop.** Putting a file on a shop is Frank's decision, each time, staging first (question 12 of the questions for Frank; `docs/QUANTITY_PRICES.md`).
+**One file of this folder is on one shop:** `cetech-quantity-discounts-read.php`, on the staging shop since 5 December 2026, 09:24 (Frank's answer to question 12 of the questions for Frank; `docs/QUANTITY_PRICES.md`). Nothing is on any other shop. Putting a file on a shop is Frank's decision, each time.
 
 ## cetech-quantity-discounts-read.php
 
 A must-use plugin of one file. It lets the store app read WoodMart's quantity discounts ("Dynamic discounts") with the shop's own WooCommerce key. Without it nothing outside the shop can read them, not even with a key (`docs/QUANTITY_PRICES.md` says why).
 
-Written on 4 December 2026 and **not installed** anywhere. Its PHP was checked for mistakes of syntax with PHP 8.4 on the training shop's server (the file was read from standard input; nothing was written there). It has not yet answered on a real shop. Read against WooCommerce 11.3.1 and WoodMart 8.6.6 (training shop) and 8.6.8 (staging shop, 28 and 30 November).
+Written on 4 December 2026. **On the staging shop since 5 December 2026, 09:24**, and on no other shop. Its PHP was checked for mistakes of syntax with PHP 8.4 on the training shop's server (the file was read from standard input; nothing was written there). It first answered on the staging shop on 5 December 2026: the store app read staging's one rule through it, nothing lost. Read against WooCommerce 11.3.1 and WoodMart 8.6.6 (training shop) and 8.6.8 (staging shop, 28 and 30 November).
 
 ### What it does
 

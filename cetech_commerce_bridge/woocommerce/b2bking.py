@@ -803,21 +803,41 @@ def _rule_meta(meta, key):
 	return str(value or "").strip()
 
 
-def holding_list_lines(store, judged_elsewhere=frozenset()):
+def holding_list_lines(store, woodmart=None):
 	"""Group prices, group sale prices and tiered prices the store's products hold, beside ERPNext's.
 
 	From the holding list of store products, as the last reading of the store left it.
-	`judged_elsewhere` holds (Item, Pricing Rule) pairs that WoodMart's lines already show: such a
-	Pricing Rule is not listed again among the tiers for everyone as only in ERPNext (the WoodMart
-	reading of 5 Dec 2026, F2: one Pricing Rule both "Agrees" with WoodMart's rule and "the store has
-	none" here). One that a tier for everyone starts beside is still judged here.
+	`woodmart` (`price_lines.woodmart_seen`) is what WoodMart's reading found. A Pricing Rule that
+	WoodMart's lines already show is not listed again among the tiers for everyone as only in ERPNext
+	(the WoodMart reading of 5 Dec 2026, F2: one Pricing Rule both "Agrees" with WoodMart's rule and
+	"the store has none" here). One that a tier for everyone starts beside is still judged here; where
+	WoodMart's rule starts at that quantity too, the line says the store has two set-ups there. When
+	WoodMart's discounts were not read, a price only in ERPNext says so, never "the store has none"
+	(the review of 5 Dec 2026, points 7 and 8). Without `woodmart`, they count as not read.
 
 	The note counts what the store's products hold; prices found only in ERPNext are counted apart
 	(F2: "found in the store products: 4" counted a line that only ERPNext has).
+
+	Figures are compared only in the store's currency (`price_lines.store_currency`), as WoodMart's
+	are: a group's price list in another currency, or a store whose currency is not known yet, gives
+	Not Compared and says why (the WoodMart reading of 5 Dec 2026, F1, on B2BKing's lines too). Only
+	ERPNext's Pricing Rules in the store's currency, and for its company, are set beside the store's
+	tiers; one in another currency is for another market (the review of 5 Dec 2026, point 4). A store
+	whose settings do not agree with its market is not compared at all (point 2). Money names its
+	currency.
 	"""
 	groups = groups_of(store)
 	items = price_lines.items_by_number(store)
 	store_list = store_values(store, "store_price_list")
+	currency = price_lines.store_currency(store)
+	sides = frappe._dict(
+		currency=currency,
+		company=price_lines.store_company(store),
+		stop=price_lines.market_stop(store),
+		store_list=store_list,
+		store_list_problem=price_lines.store_list_problem(store, store_list, currency),
+		woodmart=price_lines.woodmart_seen() if woodmart is None else woodmart,
+	)
 	lines, held = [], {}
 	for number, _kind, record, row in price_lines.holding_rows(store, "b2bking_"):
 		values = {}
@@ -833,9 +853,10 @@ def holding_list_lines(store, judged_elsewhere=frozenset()):
 	for number in sorted(set(held) | set(items), key=cint):
 		values, row = held.get(number, ({}, None))
 		item, pack = items.get(number, (None, 1))
-		lines += _group_price_lines(number, item, pack, values, groups)
-		lines += _tier_lines(number, item, pack, values, row, groups, store_list, judged_elsewhere)
-	only_in_erpnext = sum(1 for line in lines if line["agreement"] == ONLY_IN_ERPNEXT)
+		lines += _group_price_lines(number, item, pack, values, groups, sides)
+		lines += _tier_lines(number, item, pack, values, row, groups, sides)
+	# A line with nothing at the store is ERPNext's alone, whatever was found about it.
+	only_in_erpnext = sum(1 for line in lines if not line.get("store_value"))
 	note = _("Wholesale prices found in the store products already brought in: {0}.").format(
 		len(lines) - only_in_erpnext
 	)
@@ -852,8 +873,8 @@ def everyone_tiers(record):
 	return []
 
 
-def _group_price_lines(number, item, pack, values, groups):
-	lines = []
+def _group_price_lines(number, item, pack, values, groups, sides):
+	lines, currency = [], sides.currency
 	numbers = {cint(group) for (what, group) in values if group != "b2c" and what != "product_pricetiers"}
 	numbers |= {group for group, row in groups.items() if row.price_list and item}
 	for group in sorted(numbers):
@@ -868,16 +889,17 @@ def _group_price_lines(number, item, pack, values, groups):
 		}
 		subject = price_lines.item_words(item) or _("store product {0}").format(number)
 		erp = store_price(item, row.price_list, pack) if item and row and row.price_list else None
+		erp_currency = price_lines.list_currency(row.price_list) if erp else None
 		if at_store or erp:
-			agreement, detail = _group_price_agreement(item, row, label, at_store, erp)
+			agreement, detail = _group_price_agreement(item, row, label, at_store, erp, sides)
 			lines.append(
 				{
 					**base,
 					"source": GROUP_PRICE_LINE,
 					"agreement": agreement,
 					"title": _("{0} price: {1}").format(label, subject),
-					"store_value": _store_figure(at_store),
-					"erpnext_value": erp or "",
+					"store_value": _store_figure(at_store, currency),
+					"erpnext_value": price_lines.money_in(erp, erp_currency) if erp else "",
 					"detail": detail,
 				}
 			)
@@ -889,7 +911,7 @@ def _group_price_lines(number, item, pack, values, groups):
 					"source": GROUP_SALE_LINE,
 					"agreement": NOT_COMPARED,
 					"title": _("{0} sale price: {1}").format(label, subject),
-					"store_value": _store_figure(sale),
+					"store_value": _store_figure(sale, currency),
 					"detail": _(
 						"Set at the store. The store app does not send group sale prices, and leaves them as they are."
 					),
@@ -898,45 +920,69 @@ def _group_price_lines(number, item, pack, values, groups):
 	return lines
 
 
-def _store_figure(text):
-	"""A price as the store keeps it ("300"), shown as ERPNext's beside it is ("300.00").
+def _store_figure(text, currency=None):
+	"""A price as the store keeps it ("300"), shown as ERPNext's beside it is ("300.00 GHS").
 
-	Text that is not a plain number is shown as it is.
+	In the store's currency when it is known. Text that is not a plain number is shown as it is.
 	"""
 	try:
-		return price_lines.money(float(str(text).strip()))
+		return price_lines.money_in(float(str(text).strip()), currency)
 	except (TypeError, ValueError):
 		return text or ""
 
 
-def _group_price_agreement(item, row, label, at_store, erp):
+def _group_price_agreement(item, row, label, at_store, erp, sides):
+	currency = sides.currency
 	if not item:
 		return NOT_COMPARED, _("The store product has no ERPNext Item, so there is nothing to compare with.")
 	if not (row and row.price_list):
-		return NOT_COMPARED, _("B2BKing group {0} has no price list on the Store Connection.").format(label)
+		return NOT_COMPARED, _(
+			"B2BKing group {0} has no price list on the Store Connection; a System Manager chooses one there."
+		).format(label)
+	# A store whose settings do not agree with its market: nothing is compared, or sent (point 2).
+	if sides.stop:
+		return NOT_COMPARED, sides.stop
+	# Only in the store's currency: the group's price list is set beside the store's figure, whichever
+	# side has a price (sending, too, takes only a list in the store's currency).
+	problem = price_lines.currency_problem(
+		currency,
+		[price_lines.list_side(row.price_list)],
+		remedy=_(
+			"A System Manager chooses a price list in {0} for B2BKing group {1} on the Store Connection."
+		).format(currency, label),
+	)
+	if problem:
+		return NOT_COMPARED, problem
 	if not at_store:
 		return ONLY_IN_ERPNEXT, _(
 			"ERPNext has a price for this group; the store has none. Sending group prices would give the store {0}."
-		).format(erp)
+		).format(price_lines.money_in(erp, currency))
 	if erp is None:
-		return ONLY_AT_STORE, _(
-			"The store has a price for this group; {0} has no price for the item."
-		).format(row.price_list)
+		return ONLY_AT_STORE, _("The store has a price for this group; {0}").format(
+			price_lines.no_item_price(row.price_list)
+		)
 	if _same_price(at_store, erp):
 		return AGREES, ""
 	return DIFFERS, _("The store shows {0}; {1} gives {2}.").format(
-		_store_figure(at_store), row.price_list, erp
+		_store_figure(at_store, currency), row.price_list, price_lines.money_in(erp, currency)
 	)
 
 
-def _tier_lines(number, item, pack, values, row, groups, store_list, judged_elsewhere=frozenset()):
-	lines = []
+def _tier_lines(number, item, pack, values, row, groups, sides):
+	"""Each tier the store holds beside ERPNext's Pricing Rules for the same people.
+
+	`sides` holds what `holding_list_lines` worked out: the store's currency and company, what stops
+	the store being compared (`price_lines.market_stop`), its Price List for the Store's Prices and
+	what keeps that list from being used (`price_lines.store_list_problem`), and what WoodMart's
+	reading found (`price_lines.woodmart_seen`).
+	"""
+	lines, currency = [], sides.currency
 	for (what, group), text in sorted(values.items()):
 		tiers = parse_tiers(text) if what == "product_pricetiers" else []
 		if not tiers:
 			continue
 		if group == "b2c":
-			label, customer_group, price_list, group_number = _("Everyone"), None, store_list, None
+			label, customer_group, price_list, group_number = _("Everyone"), None, sides.store_list, None
 			store_base = row.regular_price if row else None
 		else:
 			group_number = cint(group)
@@ -966,63 +1012,153 @@ def _tier_lines(number, item, pack, values, row, groups, store_list, judged_else
 				)
 				lines.append(
 					price_lines.tier_line(
-						TIER_LINE, tier, None, NOT_COMPARED, title=title, detail=why, **base
+						TIER_LINE,
+						tier,
+						None,
+						NOT_COMPARED,
+						currency=currency,
+						title=title,
+						detail=why,
+						**base,
 					)
 				)
 			continue
-		erp_tiers = price_lines.in_store_units(
-			price_lines.erpnext_tiers(item, customer_group, price_list), pack
+		every = price_lines.in_store_units(
+			price_lines.erpnext_tiers(item, customer_group, price_list, sides.company), pack
 		)
-		erp_base = store_price(item, price_list, pack) if price_list else None
+		# While the store's settings do not agree with its market, every one is shown and none compared.
+		erp_tiers, other_tiers = (every, []) if sides.stop else price_lines.in_currency(every, currency)
+		# The price of the item before a tier, to work out a price of one: only from a list in the
+		# store's currency. Otherwise, why not, and who puts it right.
+		if group == "b2c":
+			no_base = sides.store_list_problem
+		elif not price_list:
+			no_base = _(
+				"B2BKing group {0} has no price list on the Store Connection; a System Manager chooses one there."
+			).format(label)
+		elif currency and price_lines.list_currency(price_list) != currency:
+			no_base = _(
+				"The price list for B2BKing group {0}, {1}, is in {2}, not in the store's {3}; a System Manager chooses one in {3} on the Store Connection."
+			).format(label, price_list, price_lines.list_currency(price_list), currency)
+		else:
+			no_base = None
+		erp_base = store_price(item, price_list, pack) if price_list and not no_base else None
+		no_base = no_base or (price_lines.no_item_price(price_list) if price_list else None)
+		# Where WoodMart's rule for this product starts too (point 8).
+		woodmart_rule, woodmart_starts = (
+			sides.woodmart.starts.get(str(number), (None, [])) if group == "b2c" else (None, [])
+		)
 		for tier, twin, agreement in price_lines.compare_tiers(tiers, erp_tiers, store_base, erp_base):
-			if agreement == ONLY_IN_ERPNEXT and group == "b2c" and (item, twin["rule"]) in judged_elsewhere:
+			if (
+				agreement == ONLY_IN_ERPNEXT
+				and group == "b2c"
+				and (item, twin["rule"]) in sides.woodmart.rules
+			):
 				continue
+			# Only in the store's currency, as WoodMart's lines (F1), and only while the store's
+			# settings agree with its market.
+			problem = None
+			if tier and twin:
+				problem = sides.stop or price_lines.currency_problem(currency, [price_lines.rule_side(twin)])
+			if problem:
+				agreement = NOT_COMPARED
 			shown = tier or twin
 			title = _("{0} tier {1}: {2}").format(
 				label, price_lines.quantities(shown["from"], shown["to"]), subject
 			)
 			# What was found first, then how the store's figure was read (the re-run of 4 Dec 2026:
 			# What Was Found held only the caveat).
-			if agreement == DIFFERS:
-				detail = _tier_differences(tier, twin, store_base, erp_base)
+			if problem:
+				detail = problem
+			elif agreement in (DIFFERS, NOT_COMPARED):
+				# Not Compared here: the price of one could not be worked out (point 3).
+				detail = _tier_differences(tier, twin, store_base, erp_base, no_base)
+			elif agreement == ONLY_IN_ERPNEXT:
+				detail = _only_in_erpnext(group, sides.woodmart.state)
+			elif agreement == ONLY_AT_STORE:
+				other = price_lines.other_currency_words(tier, other_tiers, currency)
+				if other:
+					# Nothing in the store's currency; a rule for another market starts there (point 4).
+					detail = (
+						_("The store has this quantity price; ERPNext has none for it in {0}.").format(
+							currency
+						)
+						+ " "
+						+ other
+					)
+				else:
+					detail = _("The store has this quantity price; ERPNext has none for it.")
 			else:
-				detail = {
-					AGREES: _("The store and ERPNext give the same price of one at these quantities."),
-					ONLY_AT_STORE: _("The store has this quantity price; ERPNext has none for it."),
-					ONLY_IN_ERPNEXT: (
-						_("ERPNext has this quantity price for everyone; the store has none.")
-						if group == "b2c"
-						else _("ERPNext has this quantity price for the group; the store has none.")
-					),
-				}[agreement]
+				detail = _("The store and ERPNext give the same price of one at these quantities.")
+			if tier and price_lines.same_starts([tier], [{"from": start} for start in woodmart_starts]):
+				detail += " " + price_lines.two_set_ups(
+					[tier["from"]],
+					_("this B2BKing price for everyone and WoodMart's rule {0}").format(woodmart_rule["id"]),
+				)
 			if tier:
 				detail += " " + _(
 					"The store's figures are read as prices of one. If the store's B2BKing setting Enter % instead of prices is on, they are percentages off."
 				)
 			lines.append(
-				price_lines.tier_line(TIER_LINE, tier, twin, agreement, title=title, detail=detail, **base)
+				price_lines.tier_line(
+					TIER_LINE, tier, twin, agreement, currency=currency, title=title, detail=detail, **base
+				)
 			)
 	return lines
 
 
-def _tier_differences(tier, twin, store_base, erp_base):
+def _only_in_erpnext(group, woodmart_state):
+	"""What Was Found for a Pricing Rule no tier at the store starts beside: what was looked at.
+
+	The review of 5 Dec 2026, point 7: "the store has none" was said while WoodMart's quantity
+	discounts, which are for everyone, had not been read.
+	"""
+	if group != "b2c":
+		return _(
+			"ERPNext has this quantity price for the group. B2BKing at the store has none for the group from this quantity."
+		)
+	if woodmart_state == price_lines.WOODMART_OFF:
+		return _(
+			"ERPNext has this quantity price for everyone. B2BKing at the store has none from this quantity, and WoodMart's quantity discounts are switched off at the store."
+		)
+	if woodmart_state == price_lines.WOODMART_NOT_READ:
+		return _(
+			"ERPNext has this quantity price for everyone. B2BKing at the store has none from this quantity; WoodMart's quantity discounts were not read, so the store may have one there. A PIM Manager or System Manager sees why on the Store Connection."
+		)
+	return _("ERPNext has this quantity price for everyone; the store has none.")
+
+
+def _tier_differences(tier, twin, store_base, erp_base, no_base=None):
 	"""What Was Found for a tier that differs: the price of one, the quantities it covers, or both.
 
 	The review of 0.13.1 found "different prices of one" said of a tier whose price was the same and
-	whose quantities ended elsewhere (10 to 49 at the store, 10 to 20 in ERPNext).
+	whose quantities ended elsewhere (10 to 49 at the store, 10 to 20 in ERPNext). Where the price of
+	one cannot be worked out, `no_base` says why and who puts it right (the WoodMart reading of
+	5 Dec 2026: "has no price for the item" said what was missing, not who adds it); over the same
+	quantities that tier is Not Compared, not Differs (the review of 5 Dec 2026, point 3).
 	"""
 	quantities_differ, price_differs = price_lines.differences(tier, twin, store_base, erp_base)
 	store_range = price_lines.quantities(tier["from"], tier["to"])
 	erp_range = price_lines.quantities(twin["from"], twin["to"])
-	erp_figure = price_lines.describe(twin["kind"], twin["value"])
+	erp_figure = price_lines.describe(twin["kind"], twin["value"], twin.get("currency"))
 	if price_differs is None:
+		# B2BKing's tiers are prices, so it is ERPNext's side whose price before the tier is missing.
+		why = no_base or ""
 		if quantities_differ:
-			return _(
-				"The price of one could not be compared: ERPNext gives {0}, but has no price for the item to take it off. The quantities differ too: the store {1}, ERPNext {2}."
-			).format(erp_figure, store_range, erp_range)
-		return _(
-			"The price of one could not be compared at these quantities: ERPNext gives {0}, but has no price for the item to take it off."
-		).format(erp_figure)
+			return (
+				_(
+					"The price of one could not be compared: ERPNext gives {0}, which is taken off the item's price. {1} The quantities differ too: the store {2}, ERPNext {3}."
+				)
+				.format(erp_figure, why, store_range, erp_range)
+				.replace("  ", " ")
+			)
+		return (
+			_(
+				"The price of one could not be compared at these quantities: ERPNext gives {0}, which is taken off the item's price. {1}"
+			)
+			.format(erp_figure, why)
+			.strip()
+		)
 	if price_differs and quantities_differ:
 		return _(
 			"The store and ERPNext give different prices of one, and over different quantities: the store {0}, ERPNext {1}."

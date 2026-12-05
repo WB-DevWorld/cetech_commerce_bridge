@@ -3,8 +3,8 @@
 
 """Stand-in data for the quantity prices sheet (docs/test_sheets/QUANTITY_PRICES_TEST_SHEET.md).
 
-No shop has the helper that shows WoodMart's quantity discounts (docs/QUANTITY_PRICES.md). The
-stand-in answers as the helper is written up to answer, `{"enabled": true, "rules": [...]}`, each rule
+Only the staging shop has the helper that shows WoodMart's quantity discounts (docs/QUANTITY_PRICES.md),
+and the laptop reaches no shop. The stand-in answers as the helper is written up to answer, `{"enabled": true, "rules": [...]}`, each rule
 with WoodMart 8.6.8's own fields; or as a shop without the helper ("not found").
 """
 
