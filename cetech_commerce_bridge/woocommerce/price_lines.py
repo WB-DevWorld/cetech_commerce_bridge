@@ -196,6 +196,89 @@ def set_beside(store_tiers, erp_tiers):
 	return {twin["rule"] for tier, twin, _found in compare_tiers(store_tiers, erp_tiers) if tier and twin}
 
 
+def currency_problem(currency, sides):
+	"""Why the store's figures and ERPNext's are not compared, in words, or None when they can be.
+
+	`sides` holds (currency, words) for each ERPNext figure set beside the store's: a Pricing Rule
+	(`rule_side`) or a price list (`list_side`). Only figures in the store's currency (`store_currency`)
+	are compared, for WoodMart's lines and B2BKing's alike: the store app converts nothing (the WoodMart
+	reading of 5 Dec 2026, F1: 2.00 off in USD was "the same" as 2.00 off in GHS).
+	"""
+	if not currency:
+		return _(
+			"Not compared: the store app does not know yet which currency the store's prices are in. A PIM Manager or System Manager presses Test the connection on the Store Connection, then reads the store's price rules again."
+		)
+	others = [(theirs, words) for theirs, words in sides if theirs != currency]
+	if not others:
+		return None
+	return _(
+		"Not compared: the store's prices are in {0}, ERPNext's in {1} ({2}). The store app converts nothing between currencies, so a Sales Manager compares them by hand."
+	).format(
+		currency,
+		", ".join(sorted({str(theirs) for theirs, _words in others})),
+		"; ".join(words for _theirs, words in others),
+	)
+
+
+def rule_side(tier):
+	"""An ERPNext tier as `currency_problem` takes it: its Pricing Rule's currency, and the rule."""
+	return tier.get("currency"), rule_words(tier)
+
+
+def list_side(price_list):
+	"""A price list as `currency_problem` takes it: its currency, and its name."""
+	return list_currency(price_list), _("price list {0}").format(price_list)
+
+
+def list_currency(price_list):
+	return frappe.db.get_value("Price List", price_list, "currency") if price_list else None
+
+
+def money_in(value, currency=None):
+	"""An amount as the lines show it: "8.50 GHS", or "8.50" while the currency is not known."""
+	return f"{money(value)} {currency}" if currency else money(value)
+
+
+def store_list_problem(store, store_list, currency):
+	"""Why ERPNext's prices in the Price List for the Store's Prices cannot be set beside the store's,
+	or None. It says where a System Manager chooses the list: on the store's market when it has one
+	(`markets.store_values` takes the market's), else on the Store Connection.
+	"""
+	market = frappe.db.get_value(CONNECTION, store, "market")
+	if not store_list:
+		if market:
+			return _(
+				"The market {0} has no Price List for the Store's Prices; a System Manager chooses one there."
+			).format(market)
+		return _(
+			"The Store Connection has no Price List for the Store's Prices; a System Manager chooses one there."
+		)
+	theirs = list_currency(store_list)
+	if currency and theirs != currency:
+		where = _("the market {0}").format(market) if market else _("the Store Connection")
+		return _(
+			"The Price List for the Store's Prices, {0}, is in {1}, not in the store's {2}; a System Manager chooses one in {2} on {3}."
+		).format(store_list, theirs, currency, where)
+	return None
+
+
+def no_item_price(price_list):
+	"""ERPNext has no price for the item in `price_list`: what is missing, who adds it, what comes next.
+
+	The WoodMart reading of 5 Dec 2026: the line said what was missing, not who puts it right.
+	"""
+	return _(
+		"ERPNext has no price for the item in {0}. Someone with ERPNext's Sales Master Manager role adds it there (Selling, Item Price), then a PIM Manager or System Manager reads the store's price rules again."
+	).format(price_list)
+
+
+def no_store_price():
+	"""The store product has no price in the holding list: where its price comes from, and who fetches it."""
+	return _(
+		"The store product has no price in the list of store products brought in. Its price comes from the store with Bring in products: a PIM Manager or System Manager presses it on the Store Connection, then reads the store's price rules again."
+	)
+
+
 def in_store_units(tiers, pack):
 	"""ERPNext's tiers counted as the store counts: in packs, with prices and amounts per pack."""
 	pack = flt(pack) or 1
@@ -317,17 +400,22 @@ def differences(tier, twin, store_base=None, erp_base=None):
 	return not same_range, abs(store_price - erp_price) >= 0.005
 
 
-def tier_line(source, tier, twin, agreement, **values):
-	"""One line for a tier at the store and its ERPNext twin."""
+def tier_line(source, tier, twin, agreement, currency=None, **values):
+	"""One line for a tier at the store and its ERPNext twin.
+
+	Money names its currency: the store's (`currency`, when known) and the Pricing Rule's own.
+	"""
 	shown = tier or twin
 	return {
 		"source": source,
 		"agreement": agreement,
 		"from_quantity": shown["from"],
 		"to_quantity": shown["to"] or 0,
-		"store_value": describe(tier["kind"], tier["value"]) if tier else "",
+		"store_value": describe(tier["kind"], tier["value"], currency) if tier else "",
 		"erpnext_value": (
-			describe(twin["kind"], twin["value"]) + " (" + rule_words(twin) + ")" if twin else ""
+			describe(twin["kind"], twin["value"], twin.get("currency")) + " (" + rule_words(twin) + ")"
+			if twin
+			else ""
 		),
 		**values,
 	}

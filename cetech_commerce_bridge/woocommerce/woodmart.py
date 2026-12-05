@@ -234,7 +234,7 @@ def product_lines(store, rules, shown=None):
 	items = price_lines.items_by_number(store)
 	store_list = store_values(store, "store_price_list")
 	currency = price_lines.store_currency(store)
-	list_problem = _price_list_problem(store, store_list, currency)
+	list_problem = price_lines.store_list_problem(store, store_list, currency)
 	products = _products(store)
 	shown = set() if shown is None else shown
 	lines, used = [], set()
@@ -294,7 +294,11 @@ def product_lines(store, rules, shown=None):
 			continue
 		erp_shown = sorted((twin for _tier, twin, _found in compared if twin), key=lambda twin: twin["from"])
 		shown.update((item, twin["rule"]) for twin in erp_shown)
-		problem = _currency_problem(currency, erp_shown) if store_tiers and erp_shown else None
+		problem = (
+			price_lines.currency_problem(currency, [price_lines.rule_side(twin) for twin in erp_shown])
+			if store_tiers and erp_shown
+			else None
+		)
 		if problem:
 			agreement, detail = NOT_COMPARED, [problem]
 		else:
@@ -310,9 +314,8 @@ def product_lines(store, rules, shown=None):
 				currency=currency,
 				store_base=store_base,
 				erp_base=erp_base,
-				no_store_base=_("the store product has no price in the list of store products brought in"),
-				no_erp_base=list_problem
-				or _("ERPNext has no price for the item in {0}").format(store_list or ""),
+				no_store_base=price_lines.no_store_price(),
+				no_erp_base=list_problem or price_lines.no_item_price(store_list),
 			)
 			detail = [_tier_words(tier, twin, found, sides) for tier, twin, found in compared]
 		counting = counting_words(rule["counting"]) if rule else None
@@ -334,52 +337,6 @@ def product_lines(store, rules, shown=None):
 			}
 		)
 	return lines + _rules_not_seen(rules, used, items, products, currency)
-
-
-def _price_list_problem(store, store_list, currency):
-	"""Why ERPNext's price of an item cannot be used to work out a price of one, or None.
-
-	It says where the list is chosen: on the store's market when it has one (`markets.store_values`
-	takes the market's), else on the Store Connection.
-	"""
-	market = frappe.db.get_value(CONNECTION, store, "market")
-	if not store_list:
-		if market:
-			return _(
-				"the market {0} has no Price List for the Store's Prices; a System Manager chooses one there"
-			).format(market)
-		return _(
-			"the Store Connection has no Price List for the Store's Prices; a System Manager chooses one there"
-		)
-	list_currency = frappe.db.get_value("Price List", store_list, "currency")
-	if currency and list_currency != currency:
-		where = _("the market {0}").format(market) if market else _("the Store Connection")
-		return _(
-			"the Price List for the Store's Prices, {0}, is in {1}, not in the store's {2}; a System Manager chooses one in {2} on {3}"
-		).format(store_list, list_currency, currency, where)
-	return None
-
-
-def _currency_problem(currency, erp_tiers):
-	"""Why the store's tiers and ERPNext's are not compared, in words, or None when they can be.
-
-	Only figures in one currency are compared, as B2BKing's group price lists are kept to the store's
-	currency (`b2bking._check_group_price_list`): the store app converts nothing.
-	"""
-	if not currency:
-		return _(
-			"Not compared: the store app does not know yet which currency the store's prices are in. A PIM Manager or System Manager presses Test the connection on the Store Connection, then reads the store's price rules again."
-		)
-	others = [twin for twin in erp_tiers if twin.get("currency") != currency]
-	if not others:
-		return None
-	return _(
-		"Not compared: the store's prices are in {0}, ERPNext's in {1} ({2}). The store app converts nothing between currencies, so a Sales Manager compares them by hand."
-	).format(
-		currency,
-		", ".join(sorted({str(twin.get("currency")) for twin in others})),
-		"; ".join(price_lines.rule_words(twin) for twin in others),
-	)
 
 
 def _products(store):
@@ -497,7 +454,7 @@ def _tier_words(tier, twin, found, sides):
 	if not same_kind:
 		if price_differs is None:
 			why = sides.no_store_base if store_price is None else sides.no_erp_base
-			words.append(_("The price of one could not be worked out to compare them: {0}.").format(why))
+			words.append(_("The price of one could not be worked out to compare them. {0}").format(why))
 		else:
 			# What each side that takes something off comes to; a price says it already.
 			worked = []

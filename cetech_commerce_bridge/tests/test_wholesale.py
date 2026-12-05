@@ -35,6 +35,7 @@ MODEL = "PIM Product Model"
 WHOLESALE_LIST = "_Bridge Test Wholesale"
 WHOLESALE_GROUP = "_Bridge Wholesale"
 FIELD = "b2bking_regular_product_price_group_49242"
+TIERS = "b2bking_product_pricetiers_group_49242"
 
 
 def wholesale_setup():
@@ -578,6 +579,11 @@ class TestTheRules(WholesaleCase):
 
 
 class TestWhatTheStoreHolds(WholesaleCase):
+	def setUp(self):
+		super().setUp()
+		# The store's currency, as Test the connection reads it: figures are compared only in it.
+		frappe.db.set_value(CONNECTION, self.connection, "store_currency", erp.currency())
+
 	def hold(self, number, **record):
 		doc = frappe.get_doc(
 			{
@@ -644,12 +650,13 @@ class TestWhatTheStoreHolds(WholesaleCase):
 		)
 		self.assertEqual(found[("B2BKing Group Price", agrees, None)]["agreement"], "Agrees")
 		differ = found[("B2BKing Group Price", differs, None)]
+		home = erp.currency()
 		self.assertEqual(
 			(differ["agreement"], differ["store_value"], differ["erpnext_value"]),
-			("Differs", "11.50", "10.00"),
+			("Differs", f"11.50 {home}", f"10.00 {home}"),
 		)
 		# The store's figure is shown as ERPNext's beside it (the re-run of 4 Dec 2026, W.25: "300").
-		self.assertIn("The store shows 11.50;", differ["detail"])
+		self.assertIn(f"The store shows 11.50 {home};", differ["detail"])
 		self.assertEqual(found[("B2BKing Group Price", only_erp, None)]["agreement"], "Only in ERPNext")
 		self.assertEqual(found[("B2BKing Group Sale Price", differs, None)]["agreement"], "Not Compared")
 		self.assertEqual(found[("B2BKing Tiered Price", differs, 10.0)]["agreement"], "Agrees")
@@ -799,7 +806,9 @@ class TestWhatTheStoreHolds(WholesaleCase):
 		self.assertTrue(
 			said[unknown].startswith(
 				"The price of one could not be compared at these quantities: ERPNext gives 5% off, "
-				"but has no price for the item to take it off."
+				f"which is taken off the item's price. ERPNext has no price for the item in {WHOLESALE_LIST}. "
+				"Someone with ERPNext's Sales Master Manager role adds it there (Selling, Item Price), then "
+				"a PIM Manager or System Manager reads the store's price rules again."
 			),
 			said[unknown],
 		)
@@ -838,8 +847,96 @@ class TestWhatTheStoreHolds(WholesaleCase):
 		)
 		self.assertLessEqual(len(value), 140)
 		# The title is shortened; the rule's code, to find it by, stays whole.
-		self.assertTrue(value.startswith('price 9.00 (Pricing Rule "Wholesale from ten for the'), value)
+		self.assertTrue(
+			value.startswith(f'price 9.00 {erp.currency()} (Pricing Rule "Wholesale from ten for the'), value
+		)
 		self.assertTrue(value.endswith(f'…", {rule})'), value)
+
+	def test_money_names_its_currency_and_a_missing_price_says_who_adds_it(self):
+		"""The WoodMart reading of 5 Dec 2026, F1 on B2BKing's lines: no currency was named."""
+		self.pair()
+		home = erp.currency()
+		same, only_erp, only_store = (
+			self.simple("whl-c1", 1940),
+			self.simple("whl-c2", 1941),
+			self.simple("whl-c3", 1942),
+		)
+		self.price(same, 10)
+		self.price(only_erp, 7)
+		self.hold(1940, meta_data=[{"key": FIELD, "value": "10"}, {"key": TIERS, "value": "10:9;"}])
+		self.group_rule(same, 10, 0)
+		self.hold(1941, meta_data=[])
+		self.hold(1942, meta_data=[{"key": FIELD, "value": "12"}])
+		lines, _note = b2bking.holding_list_lines(self.store.name)
+		found = {(line["source"], line["erpnext_item"]): line for line in lines}
+		price = found[("B2BKing Group Price", same)]
+		self.assertEqual(
+			(price["agreement"], price["store_value"], price["erpnext_value"]),
+			("Agrees", f"10.00 {home}", f"10.00 {home}"),
+		)
+		tier = found[("B2BKing Tiered Price", same)]
+		self.assertEqual(tier["agreement"], "Agrees")
+		self.assertEqual(tier["store_value"], f"price 9.00 {home}")
+		self.assertTrue(tier["erpnext_value"].startswith(f"price 9.00 {home} (Pricing Rule"))
+		self.assertEqual(
+			found[("B2BKing Group Price", only_erp)]["detail"],
+			f"ERPNext has a price for this group; the store has none. Sending group prices would give the store 7.00 {home}.",
+		)
+		self.assertEqual(
+			found[("B2BKing Group Price", only_store)]["detail"],
+			f"The store has a price for this group; ERPNext has no price for the item in {WHOLESALE_LIST}. "
+			"Someone with ERPNext's Sales Master Manager role adds it there (Selling, Item Price), then a "
+			"PIM Manager or System Manager reads the store's price rules again.",
+		)
+
+	def test_figures_in_another_currency_than_the_stores_are_not_compared(self):
+		"""The WoodMart reading of 5 Dec 2026, F1: the same rule for B2BKing's group prices and tiers."""
+		from cetech_commerce_bridge.tests.test_markets import second_currency
+
+		self.pair()
+		home, away = erp.currency(), second_currency()
+		frappe.db.set_value("Currency", away, "enabled", 1)
+		item = self.simple("whl-c4", 1943)
+		self.price(item, 10)
+		self.hold(1943, meta_data=[{"key": FIELD, "value": "10"}, {"key": TIERS, "value": "10:9;"}])
+		rule = self.group_rule(item, 10, 0).name
+		# The store's prices turn out to be in another currency (a later Test the connection read it).
+		frappe.db.set_value(CONNECTION, self.connection, "store_currency", away)
+		lines, note = b2bking.holding_list_lines(self.store.name)
+		found = {line["source"]: line for line in lines}
+		price = found["B2BKing Group Price"]
+		self.assertEqual(price["agreement"], "Not Compared")
+		self.assertEqual((price["store_value"], price["erpnext_value"]), (f"10.00 {away}", f"10.00 {home}"))
+		self.assertEqual(
+			price["detail"],
+			f"Not compared: the store's prices are in {away}, ERPNext's in {home} (price list "
+			f"{WHOLESALE_LIST}). The store app converts nothing between currencies, so a Sales Manager "
+			"compares them by hand.",
+		)
+		tier = found["B2BKing Tiered Price"]
+		self.assertEqual(tier["agreement"], "Not Compared")
+		self.assertEqual(tier["store_value"], f"price 9.00 {away}")
+		self.assertTrue(
+			tier["detail"].startswith(
+				f"Not compared: the store's prices are in {away}, ERPNext's in {home} (Pricing Rule "
+				f'"{item} wholesale from 10", {rule}).'
+			),
+			tier["detail"],
+		)
+		self.assertEqual(note, "Wholesale prices found in the store products already brought in: 2.")
+		# Until the store's currency is known, nothing is compared, and the line says what to do.
+		frappe.db.set_value(CONNECTION, self.connection, "store_currency", None)
+		lines, _note = b2bking.holding_list_lines(self.store.name)
+		self.assertEqual({line["agreement"] for line in lines}, {"Not Compared"})
+		for line in lines:
+			self.assertTrue(
+				line["detail"].startswith(
+					"Not compared: the store app does not know yet which currency the store's prices are "
+					"in. A PIM Manager or System Manager presses Test the connection"
+				),
+				line["detail"],
+			)
+		self.assertEqual({line["store_value"] for line in lines}, {"10.00", "price 9.00"})
 
 	def test_every_box_of_a_line_is_kept_within_its_length(self):
 		self.pair()

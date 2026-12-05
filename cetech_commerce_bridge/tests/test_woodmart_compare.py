@@ -247,7 +247,7 @@ class TestCurrencies(WoodMartCase):
 		line = next(line for line in lines if line.get("erpnext_item") == item)
 		self.assertEqual(line["agreement"], "Differs")
 		self.assertIn(
-			"The price of one could not be worked out to compare them: the Price List for the Store's "
+			"The price of one could not be worked out to compare them. The Price List for the Store's "
 			f"Prices, {away_list.name}, is in {self.away}, not in the store's {self.home}; a System "
 			f"Manager chooses one in {self.home} on the Store Connection.",
 			line["detail"],
@@ -275,7 +275,7 @@ class TestCurrencies(WoodMartCase):
 		line = next(line for line in lines if line.get("erpnext_item") == item)
 		self.assertTrue(
 			line["detail"].endswith(
-				f"the market {market.name} has no Price List for the Store's Prices; a System Manager "
+				f"The market {market.name} has no Price List for the Store's Prices; a System Manager "
 				"chooses one there."
 			)
 		)
@@ -452,22 +452,39 @@ class TestWhatWasCompared(WoodMartCase):
 			f"(50.00 less 2.00) and 49.00 {self.home} each in ERPNext (50.00 less 2%).",
 		)
 
-	def test_without_erpnexts_price_it_says_what_is_missing(self):
+	def test_without_erpnexts_price_it_says_what_is_missing_and_who_adds_it(self):
+		"""What is missing, who puts it right, and what comes next (rule 12; the session, 5 Dec 2026)."""
 		item = self.silver_crest(erp_price=None)
 		self.stand_in(item, kind="Discount Percentage", value=2)
 		line = self.woodmart_line(item=item)
 		self.assertTrue(
 			line["detail"].endswith(
-				"The price of one could not be worked out to compare them: ERPNext has no price for the "
-				f"item in {erp.PRICE_LIST}."
-			)
+				"The price of one could not be worked out to compare them. ERPNext has no price for the "
+				f"item in {erp.PRICE_LIST}. Someone with ERPNext's Sales Master Manager role adds it there "
+				"(Selling, Item Price), then a PIM Manager or System Manager reads the store's price rules again."
+			),
+			line["detail"],
 		)
 		frappe.db.set_value(CONNECTION, self.connection, "store_price_list", None)
 		lines, _note = woodmart.quantity_lines(self.store, client=Helper([STAGING_RULE]))
 		self.assertTrue(
 			lines[0]["detail"].endswith(
-				"the Store Connection has no Price List for the Store's Prices; a System Manager chooses one there."
+				"The Store Connection has no Price List for the Store's Prices; a System Manager chooses one there."
 			)
+		)
+
+	def test_without_the_stores_price_it_says_where_that_price_comes_from(self):
+		item = self.silver_crest(price="")
+		self.stand_in(item, kind="Discount Percentage", value=2)
+		line = self.woodmart_line(item=item)
+		self.assertTrue(
+			line["detail"].endswith(
+				"The price of one could not be worked out to compare them. The store product has no price "
+				"in the list of store products brought in. Its price comes from the store with Bring in "
+				"products: a PIM Manager or System Manager presses it on the Store Connection, then reads "
+				"the store's price rules again."
+			),
+			line["detail"],
 		)
 
 	def test_quantities_that_end_elsewhere_are_said(self):
