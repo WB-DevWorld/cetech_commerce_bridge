@@ -8,6 +8,8 @@
 
 Left out from the start: the customer's IP address and browser, the payment page address, and any field shaped like a key or password.
 
+Not read: a store's orders placed before the day in the connection's Only Orders Placed From, at any reading, also when the store changes them later; and no order at all while that day is not chosen (`docs/ORDERS.md`, part 1).
+
 ## What can be cleared, and when
 
 **Off until someone sets the days.** On a **Store Connection**, under Orders, **Clear Customers' Details After (Days)** is 0, which means never. Set it to a number of days, and once a day the store app clears, for that store:
