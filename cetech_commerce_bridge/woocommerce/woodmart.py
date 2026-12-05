@@ -678,7 +678,7 @@ def _why_not_seen(rule, named, items, products, decided, known):
 		if not reasons:
 			reasons.append(
 				_(
-					"none of the store products brought in comes under this rule, so ERPNext has nothing to set beside it."
+					"none of the store products brought in comes under this rule, so ERPNext has nothing to set beside it. If the store has products under it, a PIM Manager or System Manager presses Bring in products on the Store Connection, then reads the store's price rules again."
 				)
 			)
 		reasons.append(_("At the store this rule is for {0}.").format(_condition_words(rule)))
@@ -728,10 +728,10 @@ def _reasons(numbers, items, products, decided, known):
 		(
 			"no item",
 			_(
-				"store product {0} is matched to a PIM product, but the store app finds no ERPNext Item for it there: its PIM item has none, or the PIM product has more than one item or none switched on. A PIM Manager opens that PIM product and gives its item its ERPNext Item; an Item that ERPNext does not have yet is added by whoever looks after ERPNext Items. Then a PIM Manager reads the store's price rules again."
+				"store product {0} is matched to a PIM product, but no ERPNext Item is found through that PIM product: its item has none, or it has more than one item, or none switched on. A PIM Manager opens that PIM product and gives its item its ERPNext Item; an Item that ERPNext does not have yet is added by whoever looks after ERPNext Items. Then a PIM Manager or System Manager reads the store's price rules again."
 			),
 			_(
-				"store products {0} are matched to PIM products, but the store app finds no ERPNext Item for them there: their PIM items have none, or a PIM product has more than one item or none switched on. A PIM Manager opens those PIM products and gives each item its ERPNext Item; an Item that ERPNext does not have yet is added by whoever looks after ERPNext Items. Then a PIM Manager reads the store's price rules again."
+				"store products {0} are matched to PIM products, but no ERPNext Item is found through those PIM products: an item has none, or a PIM product has more than one item, or none switched on. A PIM Manager opens those PIM products and gives each item its ERPNext Item; an Item that ERPNext does not have yet is added by whoever looks after ERPNext Items. Then a PIM Manager or System Manager reads the store's price rules again."
 			),
 		),
 		(
@@ -842,6 +842,6 @@ def _condition_words(rule):
 	for condition in rule["conditions"]:
 		kind = condition.get("type")
 		query = condition.get("product-type-query") if kind == "product_type" else condition.get("query")
-		said = kinds.get(kind, _("a condition of the kind {0}").format(kind)).format(query or "")
+		said = kinds.get(kind, _("a condition the store app does not know")).format(query or "")
 		words.append(_("not {0}").format(said) if condition.get("comparison") == "exclude" else said)
 	return ", ".join(words) or _("no product")

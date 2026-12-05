@@ -279,11 +279,18 @@ def other_currency_words(tier, others, currency):
 	there = [twin for twin in others if abs(twin["from"] - tier["from"]) < 0.0001]
 	if not there:
 		return None
+	said = (
+		_(
+			"ERPNext's {0} from {1} is in {2}, not in the store's {3}, so it is taken to be for another market and is not set beside the store's."
+		)
+		if len(there) == 1
+		else _(
+			"ERPNext's {0} from {1} are in {2}, not in the store's {3}, so they are taken to be for other markets and are not set beside the store's."
+		)
+	)
 	return " ".join(
 		[
-			_(
-				"ERPNext's {0} from {1} is in {2}, not in the store's {3}, so it is taken to be for another market and is not set beside the store's."
-			).format(
+			said.format(
 				"; ".join(rule_words(twin) for twin in there),
 				number(tier["from"]),
 				", ".join(sorted({str(twin.get("currency")) for twin in there})),

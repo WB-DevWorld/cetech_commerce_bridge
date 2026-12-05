@@ -227,6 +227,20 @@ class TestCurrencies(WoodMartCase):
 		self.assertIn(naira, line["detail"])
 		self.assertNotIn(cedi, line["detail"])
 
+	def test_two_rules_for_other_markets_at_one_quantity_are_named_together(self):
+		others = [
+			{"from": 5, "rule": "PRLE-0001", "rule_title": "Nigeria from 5", "currency": "NGN"},
+			{"from": 5, "rule": "PRLE-0002", "rule_title": "Togo from 5", "currency": "XOF"},
+			{"from": 10, "rule": "PRLE-0003", "rule_title": "Nigeria from 10", "currency": "NGN"},
+		]
+		self.assertEqual(
+			price_lines.other_currency_words({"from": 5}, others, "GHS"),
+			'ERPNext\'s Pricing Rule "Nigeria from 5", PRLE-0001; Pricing Rule "Togo from 5", PRLE-0002 '
+			"from 5 are in NGN, XOF, not in the store's GHS, so they are taken to be for other markets and "
+			"are not set beside the store's. " + WRONG_CURRENCY,
+		)
+		self.assertIsNone(price_lines.other_currency_words({"from": 20}, others, "GHS"))
+
 	def test_a_pricing_rule_for_another_company_is_left_out(self):
 		"""Point 4: only the rules for the store's company (its orders are that company's)."""
 		frappe.db.set_value(CONNECTION, self.connection, "order_company", erp.COMPANY)
@@ -502,8 +516,8 @@ class TestOnePricingRuleJudgedOnce(WoodMartCase):
 
 NOT_READ = (
 	"ERPNext has this quantity price for everyone. B2BKing at the store has none from this quantity; "
-	"WoodMart's quantity discounts were not read (the reading's note says why), so the store may have "
-	"one there."
+	"WoodMart's quantity discounts were not read, so the store may have one there. A PIM Manager or "
+	"System Manager sees why on the Store Connection."
 )
 
 
@@ -582,7 +596,9 @@ class TestARuleNoProductLineShows(WoodMartCase):
 		self.assertEqual(
 			unseen["detail"],
 			"Not compared: none of the store products brought in comes under this rule, so ERPNext has "
-			"nothing to set beside it. At the store this rule is for category 77.",
+			"nothing to set beside it. If the store has products under it, a PIM Manager or System "
+			"Manager presses Bring in products on the Store Connection, then reads the store's price "
+			"rules again. At the store this rule is for category 77.",
 		)
 		# In category 77 and matched, it is on its product's line, not here.
 		self.product("cable-902", number=902, categories=(77,))
@@ -617,11 +633,11 @@ class TestARuleNoProductLineShows(WoodMartCase):
 		lines, _note = self.lines([rule])
 		self.assertEqual(
 			lines[0]["detail"],
-			"Not compared: store product 53533 is matched to a PIM product, but the store app finds no "
-			"ERPNext Item for it there: its PIM item has none, or the PIM product has more than one item "
-			"or none switched on. A PIM Manager opens that PIM product and gives its item its ERPNext "
-			"Item; an Item that ERPNext does not have yet is added by whoever looks after ERPNext Items. "
-			"Then a PIM Manager reads the store's price rules again.",
+			"Not compared: store product 53533 is matched to a PIM product, but no ERPNext Item is found "
+			"through that PIM product: its item has none, or it has more than one item, or none switched "
+			"on. A PIM Manager opens that PIM product and gives its item its ERPNext Item; an Item that "
+			"ERPNext does not have yet is added by whoever looks after ERPNext Items. Then a PIM Manager "
+			"or System Manager reads the store's price rules again.",
 		)
 
 

@@ -1123,7 +1123,7 @@ def _only_in_erpnext(group, woodmart_state):
 		)
 	if woodmart_state == price_lines.WOODMART_NOT_READ:
 		return _(
-			"ERPNext has this quantity price for everyone. B2BKing at the store has none from this quantity; WoodMart's quantity discounts were not read (the reading's note says why), so the store may have one there."
+			"ERPNext has this quantity price for everyone. B2BKing at the store has none from this quantity; WoodMart's quantity discounts were not read, so the store may have one there. A PIM Manager or System Manager sees why on the Store Connection."
 		)
 	return _("ERPNext has this quantity price for everyone; the store has none.")
 
