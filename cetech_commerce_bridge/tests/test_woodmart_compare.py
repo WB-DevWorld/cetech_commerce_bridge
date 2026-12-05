@@ -629,7 +629,15 @@ class TestARuleNoProductLineShows(WoodMartCase):
 			unseen["detail"],
 			"Not compared: the store app cannot tell whether this rule is used for store product 53532: "
 			"rule 54402, which comes before it at the store, has a condition the store app cannot follow "
-			"(by attribute or by a category's sub-categories). Look at both rules at the store.",
+			"(by attribute or by a category's sub-categories). Whoever looks after the shop checks both "
+			"rules there.",
+		)
+		# The product's own line says who checks the rule too (rule 12; test sheet line Q.6).
+		own = next(line for line in lines if line["store_reference"].startswith("53532 (rule 54402"))
+		self.assertEqual(
+			own["detail"],
+			"Rule 54402 at the store has a condition the store app cannot follow (by attribute or by a "
+			"category's sub-categories). Whoever looks after the shop checks the rule there.",
 		)
 		# Two products: their numbers, not how many (found by the wording check of 0.13.3, whose
 		# plural gave "store products 2"; with a rule number as well, it could not be made at all).
@@ -688,7 +696,8 @@ class TestARuleNoProductLineShows(WoodMartCase):
 		)
 
 	def test_a_named_product_the_rule_does_not_cover_says_so_in_words_of_its_own(self):
-		"""The wording check of 0.13.3, F5: "does not take in" read as Take in as new or as imported."""
+		"""The wording check of 0.13.3, F5: "does not take in" read as Take in as new or as imported;
+		and "Look at the rule at the store." did not say who does it (the on-screen check)."""
 		self.silver_crest()
 		# The rule names 53532 and leaves it out again: as WoodMart reads it, it is not for 53532.
 		rule = staging_rule(
@@ -701,8 +710,8 @@ class TestARuleNoProductLineShows(WoodMartCase):
 		unseen = next(line for line in lines if line["title"].startswith("Rule 54395"))
 		self.assertEqual(
 			unseen["detail"],
-			"Not compared: as the store app reads this rule, it does not cover store product 53532. Look "
-			"at the rule at the store.",
+			"Not compared: as the store app reads this rule, it does not cover store product 53532. "
+			"Whoever looks after the shop checks the rule there.",
 		)
 
 	def test_a_rule_names_the_store_category_as_the_map_has_it_and_the_kind_as_shown(self):

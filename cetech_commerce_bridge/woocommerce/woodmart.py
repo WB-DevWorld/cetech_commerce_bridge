@@ -298,7 +298,7 @@ def product_lines(store, rules, seen=None):
 					"store_reference": _reference(number, unknown),
 					"erpnext_value": _summary(left),
 					"detail": _(
-						"Rule {0} at the store has a condition the store app cannot follow (by attribute or by a category's sub-categories). Look at the rule at the store."
+						"Rule {0} at the store has a condition the store app cannot follow (by attribute or by a category's sub-categories). Whoever looks after the shop checks the rule there."
 					).format(unknown["id"]),
 				}
 			)
@@ -788,10 +788,10 @@ def _reasons(numbers, items, products, decided, known):
 		(
 			"not under",
 			_(
-				"as the store app reads this rule, it does not cover store product {0}. Look at the rule at the store."
+				"as the store app reads this rule, it does not cover store product {0}. Whoever looks after the shop checks the rule there."
 			),
 			_(
-				"as the store app reads this rule, it does not cover store products {0}. Look at the rule at the store."
+				"as the store app reads this rule, it does not cover store products {0}. Whoever looks after the shop checks the rule there."
 			),
 		),
 	):
@@ -805,10 +805,10 @@ def _reasons(numbers, items, products, decided, known):
 					_for_numbers(
 						these,
 						_(
-							"the store app cannot tell whether this rule is used for store product {0}: rule {1}, which comes before it at the store, has a condition the store app cannot follow (by attribute or by a category's sub-categories). Look at both rules at the store."
+							"the store app cannot tell whether this rule is used for store product {0}: rule {1}, which comes before it at the store, has a condition the store app cannot follow (by attribute or by a category's sub-categories). Whoever looks after the shop checks both rules there."
 						),
 						_(
-							"the store app cannot tell whether this rule is used for store products {0}: rule {1}, which comes before it at the store, has a condition the store app cannot follow (by attribute or by a category's sub-categories). Look at both rules at the store."
+							"the store app cannot tell whether this rule is used for store products {0}: rule {1}, which comes before it at the store, has a condition the store app cannot follow (by attribute or by a category's sub-categories). Whoever looks after the shop checks both rules there."
 						),
 						earlier,
 					)
