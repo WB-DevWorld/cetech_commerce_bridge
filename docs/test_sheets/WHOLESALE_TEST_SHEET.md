@@ -84,4 +84,4 @@ These lines prove the rest of the brief's "proven when" for wholesale. They need
 
 ## Changed after the reading of staging's WoodMart rule (5 December 2026; store app, not released)
 
-- W.25 and W.26: the note counts the prices the store holds apart from the one only ERPNext has (Sheets Rope's group price), "... already brought in: 7. Wholesale prices only in ERPNext: 1."; before, the 8 counted it as found in the store products (`CHANGELOG.md`, Unreleased, F2).
+- W.25 and W.26: the note counts the prices the store holds apart from the one only ERPNext has (Sheets Rope's group price), "... already brought in: 7. Wholesale prices only in ERPNext: 1."; before, the 8 counted it as found in the store products (`CHANGELOG.md`, Unreleased, F2). Seen on 5 December 2026 in a run of the steps `wholesale-groups-first` and `wholesale-price-rules` on a laptop site, with group 49242 paired by a script (`Claude outputs/cb_lanes_2026-12-04/evidence_wmfix/07_sheet_steps.txt`), not on screen; the nine lines were as in the table above.
