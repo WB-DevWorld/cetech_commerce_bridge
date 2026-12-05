@@ -86,7 +86,7 @@
    "fieldname": "store_reference",
    "fieldtype": "Data",
    "label": "Store's Number",
-   "description": "The store's number for the product, or for the rule.",
+   "description": "The store's number for the product, or for the rule. For a product, the store's rule for it can follow in brackets, with the rule's title as the store keeps it.",
    "read_only": 1
   },
   {
@@ -156,7 +156,7 @@
  "in_create": 1,
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-04 21:00:00.000000",
+ "modified": "2026-12-05 14:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Price Line",
