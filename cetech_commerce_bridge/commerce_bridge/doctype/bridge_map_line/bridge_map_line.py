@@ -348,6 +348,12 @@ class BridgeMapLine(Document):
 		if before and before.pim_category and before.pim_category != self.pim_category:
 			# The store categories still mapped to the PIM category it left say afresh where theirs go.
 			settle_sending(self.external_instance, before.pim_category)
+		# What was just written went to the database only; the saved form is drawn from this
+		# document, so it carries the new values too, and shows them without a reload (review of
+		# 0.13.3, finding 3: the line products now go to still read unticked, with the button).
+		now = frappe.db.get_value(LINE, self.name, SENDING_FIELDS, as_dict=True) or {}
+		for field in SENDING_FIELDS:
+			self.set(field, now.get(field))
 
 	def on_trash(self):
 		frappe.throw(

@@ -220,9 +220,15 @@ class TestCategoryNumbers(IntakeCase):
 		self.map_to(small, category)
 		self.assertEqual(self.number_of(category), "552")
 		self.assertEqual(self.sending(small.name).sent_here, 1)
+		# The saved document is what the form shows next (review of 0.13.3, finding 3).
+		self.assertEqual(small.sent_here, 1)
 		self.map_to(large, category)
 		self.assertEqual(self.number_of(category), "715")
 		kept, other = self.sending(large.name), self.sending(small.name)
+		self.assertEqual(
+			(large.sent_here, large.sending_note, large.sending_chosen_by),
+			(1, kept.sending_note, None),
+		)
 		self.assertEqual((kept.sent_here, other.sent_here), (1, 0))
 		# Said on both, never chosen silently: the other is listed for a person to choose.
 		self.assertEqual(
