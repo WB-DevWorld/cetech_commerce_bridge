@@ -1013,6 +1013,11 @@ class TestUndoingABatch(ImportedCase):
 		page = frappe.get_doc(RUN, again.name)
 		page.run_method("onload")
 		self.assertEqual(page.get_onload().undone, {"batches": 0, "products": 0})
+		# Taken in again, they are in the PIM: the first run's page no longer counts them as out
+		# of it (review of 0.13.3, finding 5).
+		page = frappe.get_doc(RUN, run.name)
+		page.run_method("onload")
+		self.assertEqual(page.get_onload().undone, {"batches": 1, "products": 0})
 
 	def test_undo_gives_the_variations_back_the_match_they_had_before(self):
 		# After an undo the rehearsal of 5 Dec 2026 read every variation as "Not Matched Yet".

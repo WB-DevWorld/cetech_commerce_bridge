@@ -11,11 +11,16 @@ class BridgeTakeInRun(Document):
 
 	def onload(self):
 		# The run's numbers stay as it left them; its page says what undos have taken back since.
+		# Products are counted only while they wait in the holding list now: one a later run took
+		# in again, or a person has matched or left for later since, is not (review of 0.13.3).
 		batches, products = frappe.db.sql(
-			"""select count(distinct batch.name), count(item.name)
+			"""select count(distinct batch.name),
+				count(distinct case when ifnull(product.intake_state, '') in ('', 'Waiting')
+					then item.store_product end)
 			from `tabBridge Intake Batch` batch
 			left join `tabBridge Intake Batch Item` item
 				on item.parent = batch.name and item.parenttype = 'Bridge Intake Batch'
+			left join `tabBridge Store Product` product on product.name = item.store_product
 			where batch.take_in_run = %s and batch.status = 'Undone'""",
 			self.name,
 		)[0]

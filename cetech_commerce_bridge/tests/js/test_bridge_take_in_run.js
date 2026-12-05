@@ -59,4 +59,9 @@ test("the page says what undos took back since the run, its numbers kept as the 
 		"Since this run, 1 of its intake batches was undone. 1 product this run took in is no longer in the PIM: it is back in the holding list, and a later run can take it in again. The numbers below are as the run left them."
 	);
 	assert.equal(run.describe({ status: "Finished" }, true).undone.length, 0);
+	// Every product a later run took in again: the batches are said, no products out of the PIM.
+	assert.equal(
+		said({ batches: 2, products: 0 }),
+		"Since this run, 2 of its intake batches were undone. The numbers below are as the run left them."
+	);
 });
