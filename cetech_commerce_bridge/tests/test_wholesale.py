@@ -632,8 +632,16 @@ class TestWhatTheStoreHolds(WholesaleCase):
 				"currency": erp.currency(),
 			}
 		).insert(ignore_permissions=True)
-		lines, _note = b2bking.holding_list_lines(self.store.name)
+		lines, note = b2bking.holding_list_lines(self.store.name)
 		found = {(line["source"], line["erpnext_item"], line.get("from_quantity")): line for line in lines}
+		# What the store's products hold is counted apart from what only ERPNext has (the WoodMart
+		# reading of 5 Dec 2026, F2: a line only in ERPNext was counted as found at the store).
+		self.assertEqual(len(lines), 6)
+		self.assertEqual(
+			note,
+			"Wholesale prices found in the store products already brought in: 5. "
+			"Wholesale prices only in ERPNext: 1.",
+		)
 		self.assertEqual(found[("B2BKing Group Price", agrees, None)]["agreement"], "Agrees")
 		differ = found[("B2BKing Group Price", differs, None)]
 		self.assertEqual(

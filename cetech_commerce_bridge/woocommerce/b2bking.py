@@ -803,10 +803,17 @@ def _rule_meta(meta, key):
 	return str(value or "").strip()
 
 
-def holding_list_lines(store):
+def holding_list_lines(store, judged_elsewhere=frozenset()):
 	"""Group prices, group sale prices and tiered prices the store's products hold, beside ERPNext's.
 
 	From the holding list of store products, as the last reading of the store left it.
+	`judged_elsewhere` holds (Item, Pricing Rule) pairs that WoodMart's lines already show: such a
+	Pricing Rule is not listed again among the tiers for everyone as only in ERPNext (the WoodMart
+	reading of 5 Dec 2026, F2: one Pricing Rule both "Agrees" with WoodMart's rule and "the store has
+	none" here). One that a tier for everyone starts beside is still judged here.
+
+	The note counts what the store's products hold; prices found only in ERPNext are counted apart
+	(F2: "found in the store products: 4" counted a line that only ERPNext has).
 	"""
 	groups = groups_of(store)
 	items = price_lines.items_by_number(store)
@@ -827,10 +834,22 @@ def holding_list_lines(store):
 		values, row = held.get(number, ({}, None))
 		item, pack = items.get(number, (None, 1))
 		lines += _group_price_lines(number, item, pack, values, groups)
-		lines += _tier_lines(number, item, pack, values, row, groups, store_list)
-	return lines, _("Wholesale prices found in the store products already brought in: {0}.").format(
-		len(lines)
+		lines += _tier_lines(number, item, pack, values, row, groups, store_list, judged_elsewhere)
+	only_in_erpnext = sum(1 for line in lines if line["agreement"] == ONLY_IN_ERPNEXT)
+	note = _("Wholesale prices found in the store products already brought in: {0}.").format(
+		len(lines) - only_in_erpnext
 	)
+	if only_in_erpnext:
+		note += " " + _("Wholesale prices only in ERPNext: {0}.").format(only_in_erpnext)
+	return lines, note
+
+
+def everyone_tiers(record):
+	"""B2BKing's tiered prices for everyone that a store product's record holds, as tiers."""
+	for meta in record.get("meta_data") or []:
+		if isinstance(meta, dict) and meta.get("key") == TIERS_FIELD.format("b2c"):
+			return parse_tiers(meta.get("value"))
+	return []
 
 
 def _group_price_lines(number, item, pack, values, groups):
@@ -910,7 +929,7 @@ def _group_price_agreement(item, row, label, at_store, erp):
 	)
 
 
-def _tier_lines(number, item, pack, values, row, groups, store_list):
+def _tier_lines(number, item, pack, values, row, groups, store_list, judged_elsewhere=frozenset()):
 	lines = []
 	for (what, group), text in sorted(values.items()):
 		tiers = parse_tiers(text) if what == "product_pricetiers" else []
@@ -956,6 +975,8 @@ def _tier_lines(number, item, pack, values, row, groups, store_list):
 		)
 		erp_base = store_price(item, price_list, pack) if price_list else None
 		for tier, twin, agreement in price_lines.compare_tiers(tiers, erp_tiers, store_base, erp_base):
+			if agreement == ONLY_IN_ERPNEXT and group == "b2c" and (item, twin["rule"]) in judged_elsewhere:
+				continue
 			shown = tier or twin
 			title = _("{0} tier {1}: {2}").format(
 				label, price_lines.quantities(shown["from"], shown["to"]), subject
@@ -968,7 +989,11 @@ def _tier_lines(number, item, pack, values, row, groups, store_list):
 				detail = {
 					AGREES: _("The store and ERPNext give the same price of one at these quantities."),
 					ONLY_AT_STORE: _("The store has this quantity price; ERPNext has none for it."),
-					ONLY_IN_ERPNEXT: _("ERPNext has this quantity price for the group; the store has none."),
+					ONLY_IN_ERPNEXT: (
+						_("ERPNext has this quantity price for everyone; the store has none.")
+						if group == "b2c"
+						else _("ERPNext has this quantity price for the group; the store has none.")
+					),
 				}[agreement]
 			if tier:
 				detail += " " + _(
