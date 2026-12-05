@@ -1119,6 +1119,21 @@ class TestUndoChecksFirst(ImportedCase):
 		self.assertEqual(frappe.db.get_value(BATCH, batch, "status"), "Done")
 		return str(caught.exception)
 
+	def test_an_undo_stopped_by_an_error_without_words_says_so_plainly(self):
+		# Seen on the laptop, 5 Dec 2026: with the server's list of waiting background work full,
+		# Frappe's own check stopped a step without a word, and the undo said "in use ()".
+		batch = self.taken_in(1)
+		model = self.model_of(1)
+		with patch.object(frappe, "delete_doc", side_effect=frappe.PermissionError):
+			with self.assertRaises(frappe.ValidationError) as caught:
+				undo_imported_batch(batch)
+		message = str(caught.exception)
+		self.assertIn("could not be undone just now, and nothing was removed", message)
+		self.assertIn("tell the System Manager", message)
+		self.assertNotIn("()", message)
+		self.assertTrue(frappe.db.exists(MODEL, model))
+		self.assertEqual(frappe.db.get_value(BATCH, batch, "status"), "Done")
+
 	def test_the_stores_text_kept_as_evidence_goes_with_the_product(self):
 		if not frappe.db.table_exists(EVIDENCE):
 			self.skipTest("this cetech_pim keeps no evidence for write-ups")

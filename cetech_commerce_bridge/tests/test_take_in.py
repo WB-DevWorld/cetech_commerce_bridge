@@ -6,6 +6,8 @@
 Needs cetech_pim with the PIM making ERPNext Items (its D14, 0.16). No store is reached.
 """
 
+from unittest.mock import patch
+
 import frappe
 from cetech_pim.tests.factories import (
 	default_uom,
@@ -236,6 +238,18 @@ class TestTakingIn(TakeInCase):
 			frappe.db.get_value(BATCH, batch, "undo_note"),
 			"1 product removed, with its items; 2 ERPNext Items the PIM had made removed.",
 		)
+
+	def test_an_undo_stopped_by_an_error_without_words_says_so_plainly(self):
+		# As Take in as imported's undo (laptop, 5 Dec 2026): not "in use or approved ()".
+		self.bits_product()
+		batch = take_in_as_new([f"{self.store}-2"])
+		model = self.value(2, "matched_record")
+		with patch.object(frappe, "delete_doc", side_effect=frappe.PermissionError):
+			with self.assertRaises(frappe.ValidationError) as caught:
+				undo_batch(batch)
+		self.assertIn("could not be undone just now, and nothing was removed", str(caught.exception))
+		self.assertTrue(frappe.db.exists(MODEL, model))
+		self.assertEqual(frappe.db.get_value(BATCH, batch, "status"), "Done")
 
 	def test_undo_keeps_an_item_with_a_price_and_says_why(self):
 		# Deleting the Item would have had ERPNext drop its price without a word.

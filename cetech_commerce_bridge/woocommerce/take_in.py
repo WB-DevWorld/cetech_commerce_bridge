@@ -306,10 +306,13 @@ def undo_take_in(batch):
 		match_variations_again([item.store_product for item in doc.items])
 	except (frappe.LinkExistsError, frappe.ValidationError, frappe.PermissionError) as exc:
 		frappe.db.rollback(save_point="bridge_undo_take_in")
+		why = frappe.utils.escape_html(str(exc))[:300]
+		if not why.strip():
+			frappe.throw(not_undone_just_now(), frappe.ValidationError)
 		frappe.throw(
 			_(
 				"This batch cannot be undone: something it made is now in use or approved ({0}). Nothing was removed."
-			).format(frappe.utils.escape_html(str(exc))[:300]),
+			).format(why),
 			frappe.ValidationError,
 		)
 	frappe.db.set_value(
@@ -323,6 +326,18 @@ def undo_take_in(batch):
 		},
 	)
 	return "Undone"
+
+
+def not_undone_just_now():
+	"""What an undo says when the error that stopped it has no words.
+
+	That is not something in use: the server refused a step of its own. Seen on the laptop on
+	5 Dec 2026, with the server's list of waiting background work full: Frappe's check of it
+	failed without a word for a person who is not a System Manager, and the undo said "in use ()".
+	"""
+	return _(
+		"This batch could not be undone just now, and nothing was removed. Try again in a few minutes; if it is refused again, tell the System Manager."
+	)
 
 
 def _remove_item(code):
