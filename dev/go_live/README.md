@@ -1,6 +1,6 @@
 # The store app's set-up for the Ghana market at go-live
 
-`ghana_setup.py` makes, on the new site, what the store app needs for the Ghana market and for wholesale, from Frank's answers of 5 December 2026: questions 6, 16, 42 and 43 of the store app's questions (`Claude outputs/cb_lanes_2026-11-28/QUESTIONS_FOR_FRANK.md`), and input lines B12 to B14 (`Claude outputs/go_live_72h_2026-11-27/02_INPUTS_FROM_FRANK.md`).
+`ghana_setup.py` makes, on the new site, what the store app needs for the Ghana market and for wholesale, from Frank's answers of 5 December 2026: questions 6, 16, 19, 42 and 43 of the store app's questions (`Claude outputs/cb_lanes_2026-11-28/QUESTIONS_FOR_FRANK.md`), and input lines B12 to B14 (`Claude outputs/go_live_72h_2026-11-27/02_INPUTS_FROM_FRANK.md`).
 
 It is not part of the app: the image leaves out `dev/`. The file is copied into the site's backend container for the run (below).
 
@@ -14,17 +14,20 @@ It is not part of the app: the image leaves out `dev/`. The file is copied into 
 | A Customer Group heading | **Wholesale**, under All Customer Groups | Q6 |
 | Eight Customer Groups, under Wholesale, each with its own list above as its **Default Price List** | **B2B Users, Distributor, Wholesaler, Reseller, Retailer, Contractor, Corporate, VIP** | Q6; the training shop's eight B2BKing groups, read on 5 Dec 2026. Q42 for the Default Price List |
 | The account for delivery charges | **Delivery Income - CETECH**, an income account with the **Account Type Chargeable**, under the group of the company's Default Income Account (Direct Income - CETECH) | B13. Q43 for the Account Type |
-| The store app's market | **Ghana**, see below | Q16, B12 |
+| A Sales Region | **Ghana**: the place the Ghana market's sales are made | Q19 (5 Dec 2026, 15:56 UTC): revenue, cost and profit for each place. The plan of that day, section 1 |
+| The store app's market | **Ghana**, see below, with Sales Region Ghana | Q16, B12, Q19 |
+| The Sales Region tag in ERPNext's accounts | An **accounting dimension** named **Sales Region**, on the record type Sales Region, **required on no entry** and with no default. ERPNext then adds a Sales Region box to its record types (see The Sales Region tag below) | Q19. Required or not is Frank's choice; not required by default |
 
-The lists are made first, so that a group made in the same run can take its list as its default.
+The lists are made first, so that a group made in the same run can take its list as its default. The Sales Region is made before the market, and the tag after it.
 
 ## What it sets on what exists, when empty
 
-Two boxes only, and only when they are empty. A value a person or another script put there is left as it is and listed as **differs** (exit code 2).
+Three boxes only, and only when they are empty. A value a person or another script put there is left as it is and listed as **differs** (exit code 2).
 
 | Box | Set to | Why | From |
 | --- | --- | --- | --- |
 | A wholesale group's **Default Price List** (one of the eight above, wherever it is in the tree) | The group's own list | A Sales Order made by hand for a customer in the group then starts from the same prices the store gives the group. ERPNext takes a customer's own Default Price List first, then its group's; a switched-off list it passes over until Enabled is ticked | Q42, answered yes on 5 Dec 2026 |
+| The market Ghana's **Sales Region**, when the market exists already | Ghana | Its stores' draft Sales Orders then carry it, once the tag is set up. Another region there is left as it is and listed as differs | Q19 |
 | Delivery Income's **Account Type** | Chargeable | ERPNext then offers it in the list when staff add a delivery charge by hand to a Sales Order's taxes and charges. The list holds only accounts of type Tax, Chargeable or Expense Account; an account without a type shows only once staff type part of its name and no account of those types matches it. It changes no figure: no entry is made or moved | Q43, answered as recommended on 5 Dec 2026 |
 
 Checked in ERPNext 16.60.0's own code (`account.py`, `customer_group.py`, `party.py`, `public/js/controllers/accounts.js`): nothing ties an Account Type to the account's root type, so an income account may be Chargeable, and a ledger account's type may be changed (ERPNext stops a change only away from Stock when stock entries exist, and warns on one away from Receivable or Payable when entries exist). Saving the account also changes or makes an account of that name in every company under CETECH Ghana, and ERPNext 16.60 saves no change to a Customer Group while a customer has its name. The script refuses both cases before anything is written.
@@ -42,6 +45,7 @@ The market Ghana:
 | Account for Tax | empty | **To confirm**: the set-up keeps VAT, NHIL and GETFund in three accounts and names none for a store's tax. Empty: an order the store charged tax on waits for a person. The shops work out no tax today (read 4 Dec), so the template does the tax |
 | Price List for the Store's Prices | Standard Selling | B12 |
 | Price List for Sale Prices | empty | **To confirm**: not in the answers; empty keeps the shops' own sale prices |
+| Sales Region | Ghana | Q19. Named with `--sales-region`; `--sales-region ""` leaves the box empty, so no order is tagged |
 
 Also **to confirm**: the name of the general wholesale list, **B2B Users**. Each list carries its group's exact name, so "Wholesale" is only the heading of the customer group tree, with "Wholesaler" a group under it. This is the plan's recommendation of 5 Dec 2026 (section 7, "Names"), made in both set-ups on 6 Dec 2026 before either has run on the new site; Frank has not confirmed the name.
 
@@ -51,12 +55,25 @@ The company, the warehouses, the template and Standard Selling are not made: the
 
 The PIM session's ERPNext set-up (`cetech_pim/dev/erpnext_setup/setup_settings.py`) also makes the general list B2B Users (its step B3) and Delivery Income, with the Account Type Chargeable (step B9), in the same place. Either may run first: each finds the other's as already there and makes nothing twice (tried both ways on the laptop on 6 Dec 2026). The PIM's set-up up to its version of 5 Dec 2026 (PIM 0.20.3) still makes a list called Wholesale and a Delivery Income with no Account Type: run with that one, this script lists the Wholesale list as differs, and sets Chargeable on Delivery Income in one line marked would be set, then set.
 
+### The Sales Region tag
+
+An ERPNext accounting dimension is a tag ERPNext writes on every ledger line beside the cost centre. Read in ERPNext's own code before building (16.51.1 on the laptop, `accounting_dimension.py` and `hooks.py`):
+
+- Saving a new dimension makes ERPNext add a box of its name to each record type in its hook `accounting_dimension_doctypes`, among them Sales Order, Sales Order Item, Sales Taxes and Charges, Delivery Note and its items, Sales Invoice and its items, Purchase Invoice, Journal Entry, Payment Entry, GL Entry, Payment Ledger Entry, Stock Entry, POS Invoice and Budget. Other apps add to the hook: 53 record types with ERPNext 16.51.1 alone; 66 with the apps of the suite's image (read in it on 6 Dec 2026: ERPNext 16.60.0 names 54, HR adds 5 and Lending 8, one of them Sales Invoice again). ERPNext does it **in the background** (its long queue), after the save. Each box is a change to a table.
+- A change to a table saves what came before it in the same database transaction (MariaDB; Frappe's `sql_ddl` saves first), and adding a box saves too, even when its column is already there: Frappe brings the table up to date and then saves (`updatedb`, Frappe 16.52.0; found when a test of this step saved its records on the laptop). So the tag is made with the rest of the run, all or nothing, and the boxes come after the run is saved, by ERPNext's background work.
+- The dry run afterwards lists **the Sales Region box on ERPNext's 66 record types: already there** (66 with the suite's apps, 53 with ERPNext 16.51.1 alone) once ERPNext has added them all. While ERPNext's work is waiting or running for the site, it says so (note) and adds nothing. When some are missing and none of that work is waiting or running (the site's workers were stopped, or the work failed), the next `--apply` adds the missing ones with ERPNext's own function, **after** everything else of that run is saved; a failure there ends with exit code 3, "FAILED after saving", and a dry run shows what is on the site.
+- The dimension is made **not required** (no line for the company under Dimension Defaults) and with **no default**: ERPNext fills a default only on its own screens, so the till, purchases and costs would be tagged Ghana by themselves. Whether it becomes required for profit and loss entries is Frank's choice, once the till and purchase entries have been tried with it. When it is found required, the script says so (note) and leaves it.
+- An existing tag that is switched off is listed as differs and left off: the store app tags nothing while it is off. An accounting dimension named Sales Region for another record type is refused.
+- It is not made when the app is installed or migrated, and the app never makes it: it is the site's set-up, run on purpose.
+
 ### What the site must hold first, or the run refuses
 
 - **No customer with the name of the heading or of one of the eight groups.** ERPNext 16.60 does not allow a Customer Group and a customer of one name, either way round: it refuses a new Customer Group named like a customer, and a customer named like a group, and it saves no change to a group while a customer has its name (so a group that exists with an empty Default Price List cannot be given one). The dry run names both; Frank decides which is renamed. Afterwards, a new store customer called exactly "VIP" or "Retailer" (a shop's company or person name) would be refused by ERPNext too, and that order would wait for a person.
 - **A Default Price List in Selling Settings.** When it is empty, ERPNext makes the first new selling list the default for every new quotation, order and till. The new site's set-up wizard sets Standard Selling.
 - **An income group for the account**, in the company's own chart, and **no companies under CETECH Ghana**: ERPNext would make the account in each of them as well, or, when it exists with no Account Type, change theirs too.
 - An existing Delivery Income must be an income account of the company, not a group, not switched off. With no Account Type it is given Chargeable; with another type it is left and listed as differs.
+- **A store app with Sales Regions** (the version after 0.13.3 that brings them). With an older one the run refuses, saying the store app is upgraded first.
+- **No accounting dimension named Sales Region for another record type.**
 
 Names are found whatever their capitals and runs of spaces ("B2B  Users" is B2B Users, and is used as it is); a hyphen makes another name.
 
@@ -87,7 +104,7 @@ docker exec -u root $B rm -f /tmp/ghana_setup.py
 
 Never run the script itself with `-u root`: it could leave log files the site can no longer write. It cannot run through `bench --site <site> execute`, which runs only functions of an installed app ("App ghana_setup is not installed", Frappe 16.52).
 
-To use other names than those above: `--company`, `--order-warehouse`, `--stock-warehouses "A,B"` (without " - CETECH"; it is added), `--tax-template` (the title), `--tax-account`, `--delivery-account`, `--store-price-list`, `--sale-price-list`.
+To use other names than those above: `--company`, `--order-warehouse`, `--stock-warehouses "A,B"` (without " - CETECH"; it is added), `--tax-template` (the title), `--tax-account`, `--delivery-account`, `--store-price-list`, `--sale-price-list`, `--sales-region`.
 
 Each line says what was looked at and what happens: **would be made** (dry run), **made**, **would be set** (dry run) and **set** (an empty box of a record that exists, filled in: see What it sets on what exists), **already there**, **differs** (a record that exists has other values than these names; reported and left as it is), **note** (for a person to read) or **refused** (with what to do). The last lines count them.
 
@@ -96,13 +113,13 @@ Each line says what was looked at and what happens: **would be made** (dry run),
 | 0 | Finished; nothing differs |
 | 1 | Nothing was written: something was refused, a record could not be made, or the run was stopped before it saved |
 | 2 | Finished, and records that exist differ from these names: the lines marked differs say how, and nothing was changed for them (with `--apply`, what was missing was made) |
-| 3 | Stopped while saving or after saving: a dry run shows what is on the site |
+| 3 | Stopped while saving or after saving, or failed while adding the Sales Region tag's missing boxes after the rest was saved: a dry run shows what is on the site |
 
-- It removes nothing. Of what exists it changes two boxes only, and only when they are empty: a wholesale group's Default Price List and Delivery Income's Account Type. Every other difference is listed as differs and left as it is.
-- With `--apply` it writes everything or nothing: if anything is refused, nothing is written; if a record cannot be made or set, nothing from that run is kept and nothing needs undoing.
+- It removes nothing. Of what exists it changes three boxes only, and only when they are empty: a wholesale group's Default Price List, Delivery Income's Account Type and the market's Sales Region. Every other difference is listed as differs and left as it is.
+- With `--apply` it writes everything or nothing: if anything is refused, nothing is written; if a record cannot be made or set, nothing from that run is kept and nothing needs undoing. The one exception is the Sales Region tag's missing boxes, when a later run adds them: they come last, after the rest is saved (The Sales Region tag, above).
 - Stopped part-way (Ctrl-C, a lost connection, a deadlock), its last line says "Stopped: nothing from this run was kept". Stopped after it saved, the last line says so, and a dry run shows the site as it is.
 - A second `--apply` makes and sets nothing; a dry run afterwards is the check that all is there.
-- It writes no Item, stock, price, ledger entry, order or send-list change, and reaches no shop. It ticks no switch.
+- It writes no Item, stock, price, ledger entry, order or send-list change, and reaches no shop. It ticks no switch. The Sales Region tag changes ERPNext's record types (a box on each), through ERPNext's own code; no entry is tagged by the script.
 
 ## Pairing one store's B2BKing groups
 
@@ -130,7 +147,7 @@ The Store Connection's own checks apply when it is saved. It never ticks or unti
 
 1. The PIM session's ERPNext set-up, if it is to run (it may also come after).
 2. Frank's answers to questions 37 to 42. A backup.
-3. This script: dry run; read every line; `--apply` with the warehouses Frank named; a dry run again (0 would be made, none would be set, exit code 0).
+3. This script: dry run; read every line; `--apply` with the warehouses Frank named; a dry run again (0 would be made, none would be set, exit code 0). If that dry run says ERPNext is still adding the Sales Region box, run it again a few minutes later, until it says **the Sales Region box on ERPNext's 66 record types: already there** (the number is that of the site's apps). This must be done before the first real web order: tagging later means correcting entries already made.
 4. Frank types the shop's key into its Store Connection, in a browser opened for him. A System Manager or PIM Manager presses **Test the connection**: it reads the store's main currency, which has to be GHS.
 5. A System Manager chooses **Market: Ghana** on the connection.
 6. **Read the B2BKing groups** on the connection (Wholesale and quantity prices). Check the ERPNext Customer Group and Price List for This Group boxes are empty (a row read before 0.13.3 may hold Individual: see Rows read before 0.13.3 above).

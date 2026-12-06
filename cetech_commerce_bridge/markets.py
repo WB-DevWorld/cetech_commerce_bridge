@@ -38,18 +38,19 @@ FROM_THE_MARKET = (
 	"sale_price_list",
 )
 # Only a market has these: for a store with no market they are empty.
-MARKET_ONLY = ("country", "currency", "language", "sales_tax_template")
+MARKET_ONLY = ("country", "currency", "language", "sales_tax_template", "sales_region")
 
 
 def store_values(store, fields=None, as_dict=False):
 	"""The settings a store's connection must use, in the shape `frappe.db.get_value` gives them.
 
 	`fields` names fields of the Store Connection, and also `stock_warehouses` (a list of
-	warehouses), `currency`, `country`, `language` and `sales_tax_template`; without it every one of
-	them comes back, as a dict. A store with a market gets the market's company, warehouses,
-	accounts, price lists and tax (the Selling Price List of its orders is the market's price list,
-	and its `store_currency` is the store's main currency); a store with none, its connection's own,
-	as before. For a store with no connection: None, or a None for each field asked for.
+	warehouses), `currency`, `country`, `language`, `sales_tax_template` and `sales_region`; without
+	it every one of them comes back, as a dict. A store with a market gets the market's company,
+	warehouses, accounts, price lists, tax and Sales Region (the Selling Price List of its orders is
+	the market's price list, and its `store_currency` is the store's main currency); a store with
+	none, its connection's own, as before, and no Sales Region. For a store with no connection: None,
+	or a None for each field asked for.
 	"""
 	values = settings_of(store)
 	if fields is None:

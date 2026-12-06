@@ -39,6 +39,7 @@ OWNED = (
 	"Bridge Product Feed Line",
 	"Bridge Take-In Run",
 	"Bridge Intake Exception",
+	"Sales Region",
 )
 
 

@@ -23,6 +23,7 @@ from frappe.model.document import Document
 from cetech_commerce_bridge.tests import erp
 from cetech_commerce_bridge.tests import test_sender as base
 from cetech_commerce_bridge.tests.test_markets import second_currency, tax_template
+from cetech_commerce_bridge.tests.test_sales_region import region, sales_region_tag
 from cetech_commerce_bridge.tests.test_wholesale import Shop
 from cetech_commerce_bridge.woocommerce.b2bking import read_groups
 
@@ -48,6 +49,9 @@ DISPATCH, SHOP_FLOOR = "_GL Dispatch", "_GL Shop Floor"
 DELIVERY = f"_GL Delivery Income - {erp.ABBR}"
 # The general wholesale list's name up to 6 Dec 2026, as the tests' own (the heading keeps the name).
 EARLIER = "_GL Wholesale"
+# Question 19: the tests' own Sales Region. It and the Sales Region tag are made once and kept, as the
+# tests' company is (test_go_live_sales_region.py makes them in a run, and removes them for that).
+REGION = "_GL Ghana Region"
 # What must never change when the script runs: items, stock, prices, the ledger, orders, the send list.
 UNTOUCHED = (
 	"Item",
@@ -96,6 +100,7 @@ def test_names(**changes):
 		"heading": "_GL Wholesale",
 		"groups": GROUPS,
 		"earlier_lists": ((EARLIER, "_GL B2B Users"),),
+		"sales_region": REGION,
 	}
 	names.update(changes)
 	return names
@@ -114,6 +119,8 @@ def prepare():
 	for title, inclusive in ((INCLUSIVE, True), (EXCLUSIVE, False)):
 		if not frappe.db.exists("Sales Taxes and Charges Template", f"{title} - {erp.ABBR}"):
 			tax_template(title, 15, inclusive)
+	sales_region_tag()
+	region(REGION)
 	frappe.db.commit()
 
 
@@ -159,6 +166,7 @@ def market(**boxes):
 				"country": country(),
 				"currency": erp.currency(),
 				"order_company": erp.COMPANY,
+				"sales_region": REGION,
 				**boxes,
 			}
 		)
@@ -217,7 +225,18 @@ class TestTheNames(GoLiveCase):
 		self.assertEqual(ghana["sales_tax_template"], "Inclusive - Ghana Standard Sales 2026")
 		self.assertEqual(ghana["delivery_account"], "Delivery Income")
 		self.assertIsNone(ghana["tax_account"])
-		self.assertEqual(script().MAKES, ("Customer Group", "Price List", "Account", "Bridge Market"))
+		self.assertEqual(ghana["sales_region"], "Ghana")
+		self.assertEqual(
+			script().MAKES,
+			(
+				"Customer Group",
+				"Price List",
+				"Account",
+				"Bridge Market",
+				"Sales Region",
+				"Accounting Dimension",
+			),
+		)
 
 	def test_the_script_makes_only_its_four_kinds_of_record_and_reaches_no_store(self):
 		"""Read in the text; the real run is watched as it writes as well (TestTheSetUp)."""
@@ -225,12 +244,17 @@ class TestTheNames(GoLiveCase):
 		made = set(re.findall(r'"doctype":\s*"([^"]+)"', text))
 		made |= {script().MARKET} if '"doctype": MARKET' in text else set()
 		self.assertLessEqual(made, set(script().MAKES))
-		self.assertEqual(text.count('"doctype":'), 5)
-		# What exists is saved in three places only: the pairing's Store Connection, and the two empty
-		# boxes the set-up fills (questions 42 and 43).
-		self.assertEqual(text.count(".save()"), 3)
+		self.assertEqual(text.count('"doctype":'), 7)
+		# What exists is saved in four places only: the pairing's Store Connection, and the three empty
+		# boxes the set-up fills (questions 42, 43 and 19).
+		self.assertEqual(text.count(".save()"), 4)
 		self.assertEqual(
-			script().FILLS, (("Customer Group", "default_price_list"), ("Account", "account_type"))
+			script().FILLS,
+			(
+				("Customer Group", "default_price_list"),
+				("Account", "account_type"),
+				("Bridge Market", "sales_region"),
+			),
 		)
 		self.assertEqual(script().CHARGEABLE, "Chargeable")
 		for never in (
@@ -333,8 +357,14 @@ class TestTheSetUp(GoLiveCase):
 			run = self.set_up(True)
 		self.assertTrue(run.ok and run.written, run.text())
 		self.assertEqual(run.exit_code, 0)
-		# Watched as it wrote: only its four kinds of record, and nothing else saved on the way.
-		self.assertEqual(sorted(set(written)), sorted(script().MAKES), written)
+		# Watched as it wrote: only its own kinds of record, and nothing else saved on the way. The
+		# Sales Region and the tag are there already (prepare); test_go_live_sales_region.py watches a
+		# run that makes them.
+		self.assertEqual(
+			sorted(set(written)),
+			sorted(set(script().MAKES) - {"Sales Region", "Accounting Dimension"}),
+			written,
+		)
 		self.assertEqual(
 			frappe.db.get_single_value("Selling Settings", "selling_price_list", cache=False), default
 		)
@@ -403,6 +433,7 @@ class TestTheSetUp(GoLiveCase):
 			[row.warehouse for row in made.stock_warehouses],
 			[f"{DISPATCH} - {erp.ABBR}", f"{SHOP_FLOOR} - {erp.ABBR}"],
 		)
+		self.assertEqual(made.sales_region, REGION)
 		self.assertEqual(counts(UNTOUCHED), before)
 
 	def test_a_second_run_changes_nothing(self):
@@ -421,9 +452,10 @@ class TestTheSetUp(GoLiveCase):
 		self.assertEqual(again.exit_code, 0)
 		self.assertEqual((again.counts["would"], again.counts["refused"]), (0, 0), again.text())
 		self.assertFalse(again.written)
-		# The heading, 8 groups, 8 lists, the account, 3 warehouses, the template, the store's list, the market.
+		# The heading, 8 groups, 8 lists, the account, 3 warehouses, the template, the store's list, the
+		# market; the Sales Region, the market's Sales Region, the tag and its boxes.
 		self.assertTrue(
-			again.summary()[0].startswith("Applied: nothing was missing; 24 already there, "), again.summary()
+			again.summary()[0].startswith("Applied: nothing was missing; 28 already there, "), again.summary()
 		)
 		self.assertEqual(again.summary()[1:], ["Nothing needed writing."])
 		for (doctype, name), modified in made.items():

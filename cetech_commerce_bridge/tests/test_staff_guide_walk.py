@@ -93,7 +93,8 @@ class TestSalesStaffHaveAWayIn(PIMTestCase):
 			},
 		)
 		self.assertEqual(
-			menu, ["Overview", "Markets", "Store Orders", "Store Customers", "Store Price Lines"]
+			menu,
+			["Overview", "Markets", "Sales Regions", "Store Orders", "Store Customers", "Store Price Lines"],
 		)
 
 	def test_a_sales_user_has_the_tile_the_overview_and_the_orders(self):

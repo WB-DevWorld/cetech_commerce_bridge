@@ -1,0 +1,114 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "field:region_name",
+ "creation": "2026-12-06 13:00:00",
+ "description": "A place where sales are made, such as Ghana, Nigeria or Togo, so that ERPNext's accounts can show revenue, cost and profit for each place. A market names its Sales Region, and the store app puts it on the draft Sales Orders it makes for that market's stores. Its markets are listed under Connections on its form.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "region_name"
+ ],
+ "fields": [
+  {
+   "fieldname": "region_name",
+   "fieldtype": "Data",
+   "label": "Region Name",
+   "reqd": 1,
+   "unique": 1,
+   "in_list_view": 1,
+   "description": "For example Ghana, Nigeria or Togo: the place where the sale is made, not where the goods are kept. The name cannot be changed once saved, because ERPNext keeps it on every entry that carries it."
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [
+  {
+   "link_doctype": "Bridge Market",
+   "link_fieldname": "sales_region",
+   "group": "Markets"
+  }
+ ],
+ "modified": "2026-12-06 14:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Commerce Bridge",
+ "name": "Sales Region",
+ "naming_rule": "By fieldname",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 0,
+   "email": 0,
+   "print": 0,
+   "permlevel": 0
+  },
+  {
+   "role": "PIM Manager",
+   "read": 1,
+   "report": 1,
+   "export": 0,
+   "email": 0,
+   "print": 0,
+   "permlevel": 0
+  },
+  {
+   "role": "Sales Manager",
+   "read": 1,
+   "report": 1,
+   "export": 0,
+   "email": 0,
+   "print": 0,
+   "permlevel": 0
+  },
+  {
+   "role": "Sales User",
+   "select": 1,
+   "export": 0,
+   "email": 0,
+   "print": 0,
+   "permlevel": 0
+  },
+  {
+   "role": "Accounts Manager",
+   "select": 1,
+   "export": 0,
+   "email": 0,
+   "print": 0,
+   "permlevel": 0
+  },
+  {
+   "role": "Accounts User",
+   "select": 1,
+   "export": 0,
+   "email": 0,
+   "print": 0,
+   "permlevel": 0
+  },
+  {
+   "role": "Purchase User",
+   "select": 1,
+   "export": 0,
+   "email": 0,
+   "print": 0,
+   "permlevel": 0
+  },
+  {
+   "role": "Stock User",
+   "select": 1,
+   "export": 0,
+   "email": 0,
+   "print": 0,
+   "permlevel": 0
+  }
+ ],
+ "sort_field": "region_name",
+ "sort_order": "ASC",
+ "states": [],
+ "title_field": "region_name",
+ "track_changes": 1
+}
