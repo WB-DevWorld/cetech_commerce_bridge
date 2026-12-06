@@ -10,7 +10,7 @@ It is not part of the app: the image leaves out `dev/`. The file is copied into 
 
 | What | Name | From |
 | --- | --- | --- |
-| Eight selling price lists, in GHS, with no prices | **Wholesale** (for B2B Users), **Distributor, Wholesaler, Reseller, Retailer, Contractor, Corporate, VIP** | Q6: one list for each group, named after it; B2B Users takes the general wholesale list |
+| Eight selling price lists, in GHS, with no prices | **B2B Users, Distributor, Wholesaler, Reseller, Retailer, Contractor, Corporate, VIP** | Q6: one list for each group, with the group's exact name. B2B Users' list is the general wholesale list; up to 6 Dec 2026 it was called Wholesale (plan of 5 Dec 2026, section 7, "Names") |
 | A Customer Group heading | **Wholesale**, under All Customer Groups | Q6 |
 | Eight Customer Groups, under Wholesale, each with its own list above as its **Default Price List** | **B2B Users, Distributor, Wholesaler, Reseller, Retailer, Contractor, Corporate, VIP** | Q6; the training shop's eight B2BKing groups, read on 5 Dec 2026. Q42 for the Default Price List |
 | The account for delivery charges | **Delivery Income - CETECH**, an income account with the **Account Type Chargeable**, under the group of the company's Default Income Account (Direct Income - CETECH) | B13. Q43 for the Account Type |
@@ -43,11 +43,13 @@ The market Ghana:
 | Price List for the Store's Prices | Standard Selling | B12 |
 | Price List for Sale Prices | empty | **To confirm**: not in the answers; empty keeps the shops' own sale prices |
 
-Also **to confirm**: the price lists' names (one name for a group and its list, as Q6 proposed; "Wholesaler" and "Wholesale" sit side by side).
+Also **to confirm**: the name of the general wholesale list, **B2B Users**. Each list carries its group's exact name, so "Wholesale" is only the heading of the customer group tree, with "Wholesaler" a group under it. This is the plan's recommendation of 5 Dec 2026 (section 7, "Names"), made in both set-ups on 6 Dec 2026 before either has run on the new site; Frank has not confirmed the name.
+
+**A price list called Wholesale** (the general list's name up to 6 Dec 2026, for instance on a site where an earlier version of either set-up ran) is never renamed or removed, and the script gives it to no group. It is listed as **differs**, with exit code 2, until a person decides with Frank whether its prices move to B2B Users and whether it is then switched off. A B2B Users group that already has it as its Default Price List keeps it and is listed as differs too; a B2BKing group a person paired with it is left as it is.
 
 The company, the warehouses, the template and Standard Selling are not made: they come from the site. A run refuses, saying which, when one is missing or does not fit (another company's, a template that adds tax on top, a list not for selling in GHS).
 
-The PIM session's ERPNext set-up (`cetech_pim/dev/erpnext_setup/setup_settings.py`) also makes the Wholesale list (its step B3) and Delivery Income (step B9), in the same place. Either may run first: tried both ways on the laptop, and each finds the other's as already there. Up to PIM 0.20.3 its Delivery Income has no Account Type (its own half of question 43 is the PIM session's); when it runs first, this script sets Chargeable on it, in one line marked would be set, then set.
+The PIM session's ERPNext set-up (`cetech_pim/dev/erpnext_setup/setup_settings.py`) also makes the general list B2B Users (its step B3) and Delivery Income, with the Account Type Chargeable (step B9), in the same place. Either may run first: each finds the other's as already there and makes nothing twice (tried both ways on the laptop on 6 Dec 2026). The PIM's set-up up to its version of 5 Dec 2026 (PIM 0.20.3) still makes a list called Wholesale and a Delivery Income with no Account Type: run with that one, this script lists the Wholesale list as differs, and sets Chargeable on Delivery Income in one line marked would be set, then set.
 
 ### What the site must hold first, or the run refuses
 
@@ -113,7 +115,7 @@ docker exec $B bash -c "cd $BENCH/sites && ../env/bin/python -W ignore /tmp/ghan
 
 The store's name is as its Store Connection shows it (or the connection's own name); an empty name is refused. It refuses, and pairs nothing, unless the connection is ready: its Market is Ghana, its main currency was read as GHS (Test the connection), and Send Group Prices to This Store is off (pairing with it on would start sending group prices in the next round).
 
-For each B2BKing group in the connection's table, found by its name (spaces and capitals do not count), it fills ERPNext Customer Group and Price List for This Group with the group and list above (B2B Users with Wholesale), only where both are empty or one already holds this script's choice. Otherwise:
+For each B2BKing group in the connection's table, found by its name (spaces and capitals do not count), it fills ERPNext Customer Group and Price List for This Group with the group and list above (each group with the list of its own name), only where both are empty or one already holds this script's choice. Otherwise:
 
 - A row a person paired differently (either box holds something else) is left whole and listed; its empty box stays empty.
 - A group with another name than the eight: when a person has filled either of its boxes, it is left as it is and listed. When both are empty, the script refuses and pairs nothing; it lists them. Ask Frank how each is paired; a System Manager fills at least one box by hand on the Store Connection (with ERPNext's Sales User role as well, or the boxes refuse to offer a list or a group: `docs/WHOLESALE.md`), then the script is run again.
@@ -151,5 +153,13 @@ On 5 December 2026, on laptop sites, each with ERPNext's set-up wizard for CETEC
 - On all: no Item, price, stock, ledger entry, order or send-list change.
 
 Questions 42 and 43 (after 0.13.3) are tried by the tests only, on a laptop site (Frappe 16.52.0, ERPNext 16.51.1, PIM 0.20.2): each group made with its list as its default, one that exists with none given it, one with another left and listed; Delivery Income made Chargeable, one with no type given it, one of another type left and listed; the dry run of each writes nothing. Not yet rehearsed on a site set up as the new one. Outputs: `Claude outputs/cb_lanes_2026-12-04/evidence_setup0134/`.
+
+On 6 December 2026, with the general list called B2B Users in both set-ups (store app branch `cb/wholesale-names`, PIM branch `fix/setup-b2b-users-chargeable`), on fresh laptop sites through ERPNext's set-up wizard for CETECH Ghana and the PIM's `laptop_fixture.py`. Outputs: `Claude outputs/lanes_2026-12-06/evidence_names/`.
+
+- **Production's versions** (Frappe 16.60.2, ERPNext 16.60.0), **this script first**: dry run 19 would be made (B2B Users among the eight lists, Delivery Income with the Account Type Chargeable); `--apply` with the warehouses named, 19 made. Then the PIM's set-up: its list B2B Users and Delivery Income, Chargeable, already right; 62 changes made (its 64 less those two), a second `--apply` 0. This script's dry run afterwards: nothing to make, exit code 0.
+- **The laptop's versions** (Frappe 16.52.0, ERPNext 16.51.1), **the PIM's set-up first**: the PIM's set-up made 64, then 10 held ones with `--include-held`. This script's dry run: 17 would be made, the list B2B Users and Delivery Income among the 6 already there; `--apply` 17 made; a second `--apply` nothing missing, exit code 0. The PIM's dry run afterwards: 0 changes.
+- On the same site, by hand afterwards: Delivery Income given the Account Type Income Account is listed as differs, exit code 2, and left; a price list called Wholesale added beside B2B Users is listed as differs ("Up to 6 Dec 2026 the general wholesale list was called Wholesale ..."), exit code 2, and left as it was. Neither run wrote an Item, price, stock or ledger entry.
+
+The list of output files is `RESULTS.md` in that folder.
 
 Tests: `cetech_commerce_bridge/tests/test_go_live_setup.py`.

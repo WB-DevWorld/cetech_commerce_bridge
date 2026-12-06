@@ -27,15 +27,17 @@ where ERPNext adds it):
 	--store-price-list <name>  --sale-price-list <name>
 
 The set-up makes, when missing: one selling price list in GHS for each of the training shop's eight
-B2BKing groups (B2B Users takes the general wholesale list); a Customer Group heading for wholesale
-with the eight groups under it, each with its own list as its Default Price List (question 42); the
-account for delivery charges under the company's income accounts, with the Account Type Chargeable
-(question 43); the store app's market for Ghana with those links. The pairing fills, on one store's
-Store Connection, each B2BKing group's ERPNext Customer Group and price list, by the group's name.
+B2BKing groups, named as its group (B2B Users' is the general wholesale list); a Customer Group
+heading for wholesale with the eight groups under it, each with its own list as its Default Price
+List (question 42); the account for delivery charges under the company's income accounts, with the
+Account Type Chargeable (question 43); the store app's market for Ghana with those links. The
+pairing fills, on one store's Store Connection, each B2BKing group's ERPNext Customer Group and price
+list, by the group's name.
 
 Of what exists it changes two boxes only, and only when they are empty: a group's Default Price
 List, and the delivery account's Account Type. Any other value there, and every other difference, is
-reported and left for a person.
+reported and left for a person. So is a price list under the general list's earlier name, Wholesale: it
+is never renamed or removed.
 
 What it never does: remove anything; write an Item, stock, a price, a ledger entry or anything at a
 shop; tick a switch on a Store Connection. With --apply it writes everything or nothing: when
@@ -83,10 +85,12 @@ GHANA = {
 	"tax_account": None,
 	# Q6: a heading for wholesale, and one Customer Group and one selling price list for each of the
 	# training shop's eight B2BKing groups (training.cetechbpa.com, read on 5 Dec 2026), named after
-	# them. B2B Users takes the general wholesale list (the PIM session's set-up, step B3, makes it too).
+	# them. B2B Users' list is the general wholesale list (the PIM session's set-up, step B3, makes it
+	# too). Each list carries its group's exact name and "Wholesale" is only the heading (plan of 5 Dec
+	# 2026, section 7, "Names"; the name "B2B Users" for the general list is to confirm with Frank).
 	"heading": "Wholesale",
 	"groups": (
-		("B2B Users", "Wholesale"),
+		("B2B Users", "B2B Users"),
 		("Distributor", "Distributor"),
 		("Wholesaler", "Wholesaler"),
 		("Reseller", "Reseller"),
@@ -95,6 +99,10 @@ GHANA = {
 		("Corporate", "Corporate"),
 		("VIP", "VIP"),
 	),
+	# Lists made under a name used before, with the list that took over: up to 6 Dec 2026 both set-ups
+	# called the general wholesale list "Wholesale". One that is on a site is listed as differs and left
+	# as it is: never renamed, never removed, given to no group.
+	"earlier_lists": (("Wholesale", "B2B Users"),),
 }
 
 # The only record types the set-up makes. Of records that exist it fills two empty boxes only (FILLS).
@@ -598,6 +606,17 @@ def plan_price_lists(run, names, currency):
 				f"price list {price_list} (for {users}), for selling, in {currency}, with no prices",
 				make_list,
 			)
+	for earlier, now in names["earlier_lists"]:
+		existing = same_name("Price List", earlier)
+		if not existing or key(earlier) in {key(price_list) for price_list in seen}:
+			continue
+		run.line(
+			f"price list {existing}",
+			DIFFERS,
+			f"Up to 6 Dec 2026 the general wholesale list was called {earlier}; it is now {now}, named as "
+			"its group. This one is left as it is: not renamed, not removed, and given to no group. Ask "
+			f"Frank whether its prices move to {now} and whether it is then switched off (Enabled unticked)",
+		)
 	# ERPNext makes a new selling list the default of Selling Settings when it has none
 	# (`price_list.py`, set_default_if_missing): this script would then change a setting.
 	if to_make and not frappe.db.get_single_value("Selling Settings", "selling_price_list", cache=False):

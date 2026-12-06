@@ -214,7 +214,7 @@ class TestThePairingAfterAReading(base.SenderCase):
 		self.assertEqual(
 			rows(self.connection),
 			{
-				49179: ("_GL B2B Users", "_GL Wholesale"),
+				49179: ("_GL B2B Users", "_GL B2B Users"),
 				49215: ("_GL Distributor", "_GL Distributor"),
 				49242: ("_GL Wholesaler", "_GL Wholesaler"),
 			},
