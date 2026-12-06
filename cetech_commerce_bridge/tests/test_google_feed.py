@@ -431,7 +431,12 @@ class TestWhatIsLeftOutAndWhy(FeedCase):
 	def test_a_product_with_no_slug_has_no_link_and_is_left_out(self):
 		self.drill(slug=False)
 		feed = self.make(self.feed())
-		self.assertIn("Its product has no Slug", feed.lines[0].details)
+		details = feed.lines[0].details
+		self.assertIn(
+			"Its product has no web path, so its page on the shop is not known. Fill in Web Path on the product's text",
+			details,
+		)
+		self.assertNotRegex(details, r"(?i)slug")
 
 	def test_a_product_the_shop_does_not_have_is_left_out_unless_the_manager_says_every_page_is_there(self):
 		model = self.product("feed_hose", "Gas Hose 8 mm")

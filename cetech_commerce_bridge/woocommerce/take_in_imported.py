@@ -8,7 +8,7 @@ main product of the holding list becomes one draft PIM product, marked by the PI
 not yet refined" (`cetech_pim.services.imported`), with:
 
 - its name, and its text in the PIM's main language (the store's whole name as the title, its
-  short and long descriptions, its address name);
+  short and long descriptions, its web path);
 - its family and category from the store's categories, and its brand, through lines of The Map
   that a person has confirmed (Mapped). A suggestion alone is never used;
 - its pictures, read from the store's own picture addresses through the one store client
@@ -1204,7 +1204,7 @@ def without_block_markers(text):
 
 
 def web_path(written):
-	"""The store's address name for a product as the PIM's web path (Slug): (web path, was it cut).
+	"""The store's web path for a product as the PIM's web path (`slug`): (web path, was it cut).
 
 	"" when the PIM cannot make one of it (no letter or digit it takes).
 	"""
@@ -1224,18 +1224,18 @@ def web_path(written):
 
 def cut_web_path_reason(slug):
 	return _(
-		"The store's web path for it is longer than the PIM's web path (Slug) takes ({0} letters), so it was cut to {1}."
+		"The store's web path for it is longer than the PIM takes in a web path ({0} letters), so it was cut to {1}."
 	).format(NAME_LENGTH, slug)
 
 
 def web_path_reason(taken):
-	"""Why the text has no web path (Slug): another product's text has it, or the PIM cannot use it."""
+	"""Why the text has no web path (`slug`): another product's text has it, or the PIM cannot use it."""
 	if taken:
 		return _(
-			"Another product's text already has the web path (Slug) {0}, and no two products can have the same one. Give this product's text a web path of its own by hand."
+			"Another product's text already has the web path {0}, and no two products can have the same one. Give this product's text a web path of its own by hand."
 		).format(taken)
 	return _(
-		"The store's web path for it has no letter or digit the PIM can use in a web path (Slug), which takes small letters and digits joined by hyphens. Give the text a web path by hand."
+		"The store's web path for it has no letter or digit the PIM can use in a web path, which takes small letters and digits joined by hyphens. Give the text a web path by hand."
 	)
 
 

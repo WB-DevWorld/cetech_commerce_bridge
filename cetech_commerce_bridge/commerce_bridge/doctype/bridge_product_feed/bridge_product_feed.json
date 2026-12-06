@@ -116,7 +116,7 @@
    "label": "Address of a Product's Page",
    "default": "/product/{slug}/",
    "reqd": 1,
-   "description": "Added to the shop address to make each product's link. {slug} stands for the product's Slug in the PIM. A WooCommerce shop uses /product/{slug}/."
+   "description": "Added to the shop address to make each product's link. {slug} stands for the product's web path, the Web Path on its text in the PIM. A WooCommerce shop uses /product/{slug}/."
   },
   {
    "fieldname": "column_break_shop",
@@ -234,7 +234,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-30 12:00:00.000000",
+ "modified": "2026-12-06 17:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Product Feed",

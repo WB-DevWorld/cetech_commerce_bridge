@@ -15,7 +15,7 @@ In the store app's menu, **Channels > Product Feeds > Add** (a PIM Manager or a 
 | Price List | The ERPNext selling price list whose price, valid today and for every customer, goes in. Choose the one the shop's prices come from: when the shop's Store Connection sends prices from another list, the file says so. A price list in another currency than the feed's, or one not for selling, is refused when the feed is saved, and again when a file is made (its currency may have changed since). |
 | Currency | GHS to start with. It comes from the feed and its price list, never from the shop: the staging shop sells in USD with a currency switcher, and that changes nothing here. |
 | Warehouses Whose Stock Counts | An item is in stock when these hold at least one not promised to a Sales Order (a pack: one whole pack). |
-| Shop Address, Address of a Product's Page | Each product links to the shop address plus this, with `{slug}` standing for the product's Slug in the PIM. WooCommerce uses `/product/{slug}/`. |
+| Shop Address, Address of a Product's Page | Each product links to the shop address plus this, with `{slug}` standing for the product's web path, the **Web Path** on its text in the PIM. WooCommerce uses `/product/{slug}/`. |
 | Only Products the Shop Has | Ticked to start with: a product goes in only when the PIM keeps the shop's own number for it (its External Entity Mapping at the sales surface's store), so its page is known to be there. |
 
 **Make the file** on the feed makes it. About the Whole File then says what the check found about the file as a whole: a file with no product (a problem: given to Google, it would remove every product), or a shop sent its prices from another list than the feed (worth knowing). The feed then shows whether the file passes Google's rules, how many items are in it, how many with problems, how many listings were left out and how many were never approved, the two files to download, and one line for each listing: in the file, in it with problems, or left out, and why, and what to do. The same from a terminal on the server: `bench --site <site> make-product-feed "<name of the feed>"` (or without a name, every feed).
@@ -27,7 +27,7 @@ In the store app's menu, **Channels > Product Feeds > Add** (a PIM Manager or a 
 | `id` | The offer's Store SKU (the PIM's plain code) |
 | `title` | The product's title; for an item that differs from the product's others, its label after a comma ("Vinyl Matt Paint, 4 L / Cream"); for a pack, the offer's name |
 | `description` | The long description as plain text (paragraphs and list lines kept), else the short one |
-| `link` | Shop address + the product's page, from its Slug |
+| `link` | Shop address + the product's page, from its web path |
 | `image_link`, `additional_image_link` | The main picture, and up to ten others, when anyone may open them: a public file of this site, or a picture given by its web address. A private picture is not used. |
 | `availability` | `in_stock` or `out_of_stock`, never a number |
 | `price` | The price list's price today, times the pack's quantity for a pack: "55.00 GHS" |
@@ -52,7 +52,7 @@ A listing of the surface and language that is approved, or that was prepared onc
 - is not approved as it is now (the PIM's own reason follows);
 - has no sealed copy, or one that is not the current one: made by an older version of the PIM (after the PIM changes what a sealed copy holds, as from contract 1.3 to 1.4, every copy is), or of what has changed or been approved again since; either way, prepare it again;
 - has no ERPNext Item, or no price in the price list for today;
-- has no title, no description, no Slug;
+- has no title, no description, no web path;
 - has no main picture, or only a private one;
 - is not on the shop as far as the PIM knows (while Only Products the Shop Has is ticked).
 

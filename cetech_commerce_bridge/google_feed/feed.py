@@ -286,13 +286,13 @@ def facts_of(doc, row, payload, context):
 
 
 def link_of(doc, row, payload, context):
-	"""The product's page on the shop, from its Slug; or why there is none."""
+	"""The product's page on the shop, from its web path (`slug`); or why there is none."""
 	slug = ((payload.get("content") or {}).get("slug") or "").strip().strip("/")
 	if not slug:
 		return {
 			"link": None,
 			"link_missing": _(
-				"Its product has no Slug, so its page on the shop is not known. Add the Slug on the product's text, have it approved, then prepare the listing again."
+				"Its product has no web path, so its page on the shop is not known. Fill in Web Path on the product's text, have it approved, then prepare the listing again."
 			),
 		}
 	if int(doc.only_products_the_shop_has or 0) and not on_the_shop(context["instance"], row):

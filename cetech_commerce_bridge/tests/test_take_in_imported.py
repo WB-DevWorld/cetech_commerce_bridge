@@ -300,7 +300,9 @@ class TestTakingInAsImported(ImportedCase):
 			self.assertLessEqual(len(slug), 140)
 			self.assertFalse(slug.endswith("-"))
 			self.assertTrue(slug.startswith("garden-hand-tool-set-short-garden-rake"))
-		self.assertIn("was cut", self.exceptions(14, what_kind="Text Kept as Written")[0].reason)
+		said = self.exceptions(14, what_kind="Text Kept as Written")[0].reason
+		self.assertIn("longer than the PIM takes in a web path (140 letters), so it was cut", said)
+		self.assertNotRegex(said, r"(?i)slug")
 
 	def test_a_grouped_product_is_held_back_and_said_so(self):
 		self.run_with(StandInStore([product(4, "", "grouped", categories=[{"id": 40, "name": "Garden"}])]))
@@ -1542,9 +1544,11 @@ class TestWhatTheListSays(ImportedCase):
 		self.map_garden()
 		self.take_in()
 		said = self.exceptions(18, what_kind="Text Kept as Written")[0].reason
-		self.assertIn("Another product's text already has the web path (Slug) product-17", said)
+		self.assertIn("Another product's text already has the web path product-17, and no two", said)
+		self.assertNotRegex(said, r"(?i)slug")
 		said = self.exceptions(19, what_kind="Text Kept as Written")[0].reason
-		self.assertIn("has no letter or digit the PIM can use in a web path (Slug)", said)
+		self.assertIn("has no letter or digit the PIM can use in a web path, which takes", said)
+		self.assertNotRegex(said, r"(?i)slug")
 
 	def test_a_batch_says_in_words_what_it_made(self):
 		self.run_with(StandInStore([self.rake(1), self.rake(2)]))

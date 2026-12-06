@@ -132,6 +132,14 @@ class TestFormats(UnitTestCase):
 				)
 		self.assertEqual(problems(good(link="http://shop.example.com/product/a%20b/")), [])
 
+	def test_a_wrong_link_points_to_the_web_path_by_its_name_in_the_pim(self):
+		# The PIM's box Slug is called Web Path from cetech_pim 0.20.4; the store app says the same.
+		(found,) = problems(good(link="shop.example.com/product/drill/"))
+		self.assertIn(
+			"Check the Shop Address on this feed and the Web Path on the product's text", found.text
+		)
+		self.assertNotRegex(found.text, r"(?i)slug")
+
 	def test_a_picture_is_a_kind_of_image_google_takes(self):
 		for fine in ("x.jpg", "x.JPEG", "x.webp", "x.png", "x.gif", "x.bmp", "x.tif", "x.tiff", "picture"):
 			self.assertEqual(problems(good(image_link=f"https://pim.example.com/files/{fine}")), [], fine)

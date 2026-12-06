@@ -261,7 +261,7 @@ def _shouts(text):
 def _address(name, address, problem):
 	what = "link to the shop's page" if name == "link" else "picture's address"
 	fix = (
-		"Check the Shop Address on this feed and the product's Slug in the PIM."
+		"Check the Shop Address on this feed and the Web Path on the product's text in the PIM."
 		if name == "link"
 		else "Give the picture a short file name of plain letters, numbers and dashes, and add it again."
 	)
