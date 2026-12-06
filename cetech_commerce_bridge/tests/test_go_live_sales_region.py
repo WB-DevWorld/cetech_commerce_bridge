@@ -258,12 +258,21 @@ class TestTheTagsBoxes(RegionStepCase):
 				order.append(("after", frappe.db.exists(MARKET, "_GL Ghana")))
 				return real(run, commit)
 
-			with mock.patch.object(module, "make_after_saving", watched):
+			def table_change(doctype, meta=None):
+				order.append(("table", doctype))
+
+			# Adding a box brings the record type's table up to date, and Frappe saves after doing so
+			# (`updatedb`, Frappe 16.52.0), whatever came before it: on a real site that is why the
+			# box comes last. Here the column is still there, and the test's writes are not saved.
+			with (
+				mock.patch.object(module, "make_after_saving", watched),
+				mock.patch.object(frappe.db, "updatedb", table_change),
+			):
 				run = self.set_up(True)
 		self.assertTrue(run.ok and run.written, run.text())
 		self.assertEqual(run.exit_code, 0)
 		# Last: the rest of the run (the market among it) was written before the box.
-		self.assertEqual(order, [("after", "_GL Ghana")])
+		self.assertEqual(order, [("after", "_GL Ghana"), ("table", "Sales Order")])
 		self.assertRegex(
 			self.text(run), r"the Sales Region box on 1 of ERPNext's \d+ record types \(Sales Order\): made"
 		)

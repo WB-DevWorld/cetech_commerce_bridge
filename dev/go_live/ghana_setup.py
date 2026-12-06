@@ -376,8 +376,9 @@ def finish(run, commit):
 def make_after_saving(run, commit):
 	"""What changes ERPNext's tables (`Run.after`), once everything else of the run is saved.
 
-	A change to a table saves what came before it (MariaDB; Frappe's `sql_ddl` saves first), so it
-	cannot be undone with the rest: it comes last, and a failure here says that the rest was saved."""
+	A change to a table saves what came before it (MariaDB; Frappe's `sql_ddl` saves first), and a
+	new box saves after it even when its column is there already (Frappe's `updatedb` commits), so
+	it cannot be undone with the rest: it comes last, and a failure here says that the rest was saved."""
 	import frappe
 
 	STAGE["now"] = "saving"
