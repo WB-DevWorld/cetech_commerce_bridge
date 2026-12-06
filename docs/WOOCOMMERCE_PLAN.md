@@ -71,7 +71,7 @@ Official WooCommerce REST API `wc/v3` product and variation fields used here:
 | `attributes` | Variant dimension as a selector. Other attributes as visible specifications. On `pilot/0.9` a measurement keeps its unit, so 18 with unit V reads `18 V`; the unit text is the ERPNext UOM name stored in the snapshot |
 | `default_attributes` | First variation option, on a variable parent |
 
-SEO title and meta description stay in `catalogue_seo` on the plan. They are not written as Rank Math keys. Locale stays on the target. Translation linkage is `unresolved`.
+SEO title and meta description stay in `catalogue_seo` on the plan, read from the snapshot's `content.seo_title` and `content.meta_description`. The plan does not name an SEO plugin's keys. The sender takes `catalogue_seo` out of what it sends and, when the Store Connection names Yoast SEO or Rank Math, writes the two texts into that plugin's fields in `meta_data` (`docs/SENDING_PRODUCTS.md`, "Search title and description"; not released). Locale stays on the target. Translation linkage is `unresolved`.
 
 The official product status default is `publish`. This adapter does not use it. Approved catalogue data is still a draft hidden document until a later explicit operation. Price, sale price, stock quantity, stock status, manage stock, and backorders are omitted. Absence is not zero.
 
@@ -90,4 +90,6 @@ The plan is computed. It is not a DocType. Preparing it writes `Provider Plan Pr
 ## Deferred pending staging source audit
 
 Rank Math, WPML, B2BKing, Woodmart, and CETECH plugin meta are named in `deferred_pending_staging_source_audit`. Their remote keys are not guessed. Audiences and canonical SEO remain on the plan for that later audit.
+
+The list is left as it is although Rank Math's and Yoast SEO's keys were read on the staging shop on 6 December 2026: changing it would change every plan's fingerprint, and a plan captured earlier would read as changed. The keys are the sender's, not the plan's.
 

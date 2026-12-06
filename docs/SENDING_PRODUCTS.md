@@ -38,6 +38,30 @@ Never sent with a product: a price, a stock figure. The plan holds no price or s
 
 The store's number is kept in the PIM against the record that already holds one, so both sides agree: a new simple product and a main product against the PIM product (as Store Products matches them), a new choice against its SKU (as Take in as new records it).
 
+## Search title and description
+
+Not released (branch `cb/seo-fields`, 6 December 2026; step 1 of section 2 of Frank's answers of 5 December). Off until a System Manager chooses otherwise.
+
+A listing's **Search Title** and **Search Description** are the title and the line or two a search engine shows for the product. The PIM keeps them with the product's text in each language, and seals them into the listing's prepared copy with the rest. On a WooCommerce shop they are kept by an SEO plugin, in fields of its own, and not by WooCommerce. The Store Connection's **Send the Search Title and Description To** says which plugin's fields get them:
+
+| Choice | What goes with a product |
+| --- | --- |
+| None (the default) | Neither, as before |
+| Yoast SEO | The search title in `_yoast_wpseo_title`, the search description in `_yoast_wpseo_metadesc` |
+| Rank Math | The search title in `rank_math_title`, the search description in `rank_math_description` |
+
+- **From the sealed copy only.** The text is the one the listing was prepared with (`content.seo_title` and `content.meta_description` in the PIM's publication contract, 1.0 to 1.4), carried by the store plan. A later change in the PIM goes once the listing is approved and prepared again, as for the product's other words.
+- **Only a product.** A simple product, or the main product of one with choices. A choice has no page of its own at the shop, and gets neither.
+- **Never a blank.** Only a text the listing has is sent. An empty one, or one of spaces only, is left out, so it never writes a blank over what the shop holds; the shop keeps its own. The store app never clears either field: to take one away at the shop, a person clears it in the shop's admin. Line breaks and runs of spaces become one space, as both are one-line fields.
+- **Changed, never made twice.** For a product the shop has, WooCommerce changes the field the product already holds, and adds it when there is none. The product's other fields are left as they are.
+- **Read back.** The attempt says which plugin's fields got the text ("Its search title and description went into Yoast SEO's fields."), or how the shop shows it when it differs: Yoast SEO takes out tags, for example. When the choice names a plugin and the listing has neither text, it says so.
+- **Read at the moment of sending.** A change that waits on the send list goes with the choice the connection has when it goes. Choosing None stops them at once.
+- **A product already at the shop.** A new choice makes **Send to the store** list the product again (its change says which plugin, as `search_fields`, which is never sent to the shop). Press it on each product that is to get them. With None chosen, Send to the store lists exactly what it did before.
+
+How it was settled (6 December 2026, read in the staging shop's code, nothing written): WooCommerce 11.3.1's REST API writes each row of a product's `meta_data` with its own `update_meta_data`, refusing only WooCommerce's own internal fields, and its answer shows the rows; neither plugin's fields are among WooCommerce's own. Yoast SEO 29.0 keeps its fields with a cleaning function and builds its page data again when one of them changes; it offers no route of its own to write them. Rank Math 1.0.283 reads its own two fields; its route to write them needs a signed-in WordPress user, which a WooCommerce key is not. Evidence: `Claude outputs/lanes_2026-12-06/evidence_seo/`. Not tried against a shop yet.
+
+Not yet: the search keyword (the PIM has no field for it yet; contract 1.5), text per place and language, and WPML (section 2 of Frank's answers of 5 December).
+
 ## Pictures
 
 From 0.7.0, on Frank's choice of the short-lived link (19 Nov 2026). WooCommerce's key cannot upload a file, but WooCommerce fetches a picture from a web address it is given. So:
@@ -97,4 +121,5 @@ The line is written once, by the send list, after the change has become Sent and
 - `woocommerce/client.py`, `StoreWriter`: `create` (POST) and `change` (PUT), only for a connection that allows sending. `tests/test_bridge_app.py` fails if the client gains another way to write.
 - A change that needs another record at the store first names it in its payload as `waits_for`; the send list holds it until the PIM has that record's number.
 - A product or a choice change names its one PIM listing in its payload as `listing` (never sent to the store); `sending/sync_log_line.py` puts it on the Sync Log line.
+- `woocommerce/search_fields.py`: the search title and description, `for_store(document, plugin)` before sending and `read_back(document, back)` after. A product's change names the chosen plugin in its payload as `search_fields` (never sent to the store) only when one is chosen. Tests: `tests/test_search_fields.py`.
 - Tests: `tests/test_sender.py` and `tests/test_sync_log_line.py`, against a stand-in store.

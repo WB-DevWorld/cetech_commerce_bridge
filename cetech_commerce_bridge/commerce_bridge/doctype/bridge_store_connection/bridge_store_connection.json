@@ -30,6 +30,8 @@
   "compare_daily",
   "column_break_compare",
   "last_compared_on",
+  "seo_section",
+  "seo_fields",
   "stock_section",
   "send_stock",
   "stock_warehouses",
@@ -224,6 +226,19 @@
    "fieldtype": "Datetime",
    "label": "Last Compared On",
    "read_only": 1
+  },
+  {
+   "fieldname": "seo_section",
+   "fieldtype": "Section Break",
+   "label": "Search Title and Description"
+  },
+  {
+   "fieldname": "seo_fields",
+   "fieldtype": "Select",
+   "label": "Send the Search Title and Description To",
+   "options": "None\nYoast SEO\nRank Math",
+   "default": "None",
+   "description": "None: they are not sent, as before. Or choose the plugin the store uses to give search engines a product's title and description: each product sent from then on carries its listing's approved Search Title and Search Description in that plugin's own fields. Only those the listing has go; an empty one is left out, so it never clears what the store holds. A product already at the store gets them when Send to the store is pressed on it again."
   },
   {
    "fieldname": "stock_section",
@@ -500,7 +515,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-05 13:30:00.000000",
+ "modified": "2026-12-06 13:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Connection",

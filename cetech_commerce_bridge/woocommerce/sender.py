@@ -21,6 +21,10 @@ What it does with a change:
   status or the visibility: a product that is live at the store stays live, a draft stays a
   draft. An empty list of pictures, categories or attributes is left out, so that it never
   clears what the store has.
+- **A product's search title and description** go only when the connection's Send the Search
+  Title and Description To names the store's SEO plugin, in that plugin's own fields, and only
+  those the sealed listing has (`woocommerce/search_fields.py`). The choice is read at the
+  moment of sending. The plan's ``catalogue_seo`` itself is never sent.
 - **A category the store does not have** (`catalogue.category.create`). It looks for one of the
   same name under the same parent first; if there is one, it creates nothing and a person maps
   it on The Map. Otherwise it creates it. A category the store has is never changed.
@@ -72,6 +76,8 @@ from cetech_commerce_bridge.woocommerce.client import (
 	StoreWriter,
 )
 from cetech_commerce_bridge.woocommerce.picture_links import make_link
+from cetech_commerce_bridge.woocommerce.search_fields import for_store
+from cetech_commerce_bridge.woocommerce.search_fields import read_back as search_read_back
 
 PRODUCT = "catalogue.product.save"
 VARIATION = "catalogue.variation.save"
@@ -167,11 +173,14 @@ class Sender:
 				)
 			base = f"products/{_number(parent)}/variations"
 
+		# A product's search title and description, in the chosen SEO plugin's fields; a choice gets
+		# none. Never the plan's own catalogue_seo.
+		document, note = for_store(document, connection.seo_fields if operation == PRODUCT else None)
 		known = store.get("known_reference")
 		try:
 			if known:
-				return _change(writer, base, _number(known), document)
-			return _create(writer, base, document, operation)
+				return _change(writer, base, _number(known), document, note)
+			return _create(writer, base, document, operation, note)
 		except ValueError as exc:
 			return SendResult(OUTCOME_REFUSED, error_code="bad_reference", message=str(exc))
 
@@ -450,7 +459,7 @@ def _category(writer, document, store):
 	)
 
 
-def _create(writer, base, document, operation):
+def _create(writer, base, document, operation, note=""):
 	"""Create the record as a hidden draft, unless the store already has it."""
 	try:
 		already = _already_at_store(writer, document, operation)
@@ -477,10 +486,10 @@ def _create(writer, base, document, operation):
 		return _lost(exc)
 	except StoreRefused as exc:
 		return _refused(exc, sent=True)
-	return _sent(writer, base, answer.data, document, created=True, pictures=pictures)
+	return _sent(writer, base, answer.data, document, created=True, pictures=pictures, note=note)
 
 
-def _change(writer, base, number, document):
+def _change(writer, base, number, document, note=""):
 	"""Change the copy of a record the store has. Its status and visibility stay as they are."""
 	document = {
 		key: value
@@ -508,7 +517,7 @@ def _change(writer, base, number, document):
 				),
 			)
 		return _refused(exc, sent=True)
-	return _sent(writer, base, answer.data, document, created=False, pictures=pictures)
+	return _sent(writer, base, answer.data, document, created=False, pictures=pictures, note=note)
 
 
 def _with_picture_links(document):
@@ -586,8 +595,11 @@ def _already_at_store(writer, document, operation):
 	return None
 
 
-def _sent(writer, base, data, document, created, pictures=()):
-	"""The store confirmed. Read the record back and say how it compares with what was sent."""
+def _sent(writer, base, data, document, created, pictures=(), note=""):
+	"""The store confirmed. Read the record back and say how it compares with what was sent.
+
+	``note`` is a sentence about the search title and description, said after the reading back.
+	"""
 	number = data.get("id") if isinstance(data, dict) else None
 	if not number:
 		return SendResult(
@@ -610,13 +622,13 @@ def _sent(writer, base, data, document, created, pictures=()):
 		return SendResult(
 			OUTCOME_SENT,
 			external_reference=str(number),
-			message=f"{done} at the store as number {number}. Reading it back did not answer.{fetched}",
+			message=f"{done} at the store as number {number}. Reading it back did not answer.{fetched}{note}",
 			more_references=numbers,
 		)
 	return SendResult(
 		OUTCOME_SENT,
 		external_reference=str(number),
-		message=_read_back(done, number, back, document) + fetched,
+		message=_read_back(done, number, back, document) + fetched + note,
 		more_references=numbers,
 	)
 
@@ -629,11 +641,13 @@ def _read_back(done, number, back, document):
 		sent, shown = _plain(document.get(field)), _plain(back.get(field))
 		if sent != shown:
 			differ.append(f"{label}: sent {sent or '(none)'}, the store shows {shown or '(none)'}")
+	search_differ, search_sentence = search_read_back(document, back)
+	differ.extend(search_differ)
 	state = ", ".join(str(back.get(key)) for key in ("status", "catalog_visibility") if back.get(key))
 	where = f"{done} at the store as number {number}" + (f" ({state})" if state else "")
 	if differ:
-		return f"{where}. Read back, it differs: " + "; ".join(differ) + "."
-	return f"{where}. Read back: as sent."
+		return f"{where}. Read back, it differs: " + "; ".join(differ) + "." + search_sentence
+	return f"{where}. Read back: as sent." + search_sentence
 
 
 def choices_would_go_out_of_stock(writer, path):
@@ -761,7 +775,7 @@ def _connection_of(external_instance):
 	return frappe.db.get_value(
 		CONNECTION,
 		{"external_instance": external_instance},
-		["name", "key_access", "sending_allowed"],
+		["name", "key_access", "sending_allowed", "seo_fields"],
 		as_dict=True,
 	)
 
