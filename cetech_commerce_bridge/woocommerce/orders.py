@@ -24,6 +24,8 @@ submits; the store's total is kept as the store accepted it.
      only;
    - each line keeps the price the store accepted; delivery and tax go as charges to the accounts
      chosen on the connection; rounding is off;
+   - for a store whose market names a Sales Region, the order, each line and each delivery and
+     tax row carry it, once the Sales Region tag is set up in ERPNext (regions.py);
    - the store's total is never changed: when the Sales Order's total differs, the order says so
      and waits for a person.
 3. An order cancelled or refunded at the store after its Sales Order was made waits for a person.
@@ -62,6 +64,7 @@ from frappe.utils import escape_html, flt, get_datetime, get_system_timezone, ge
 
 from cetech_commerce_bridge.markets import market_tax, order_problem, store_values
 from cetech_commerce_bridge.receiving.inbox import without_secrets
+from cetech_commerce_bridge.regions import tag_draft
 from cetech_commerce_bridge.woocommerce import delivery
 from cetech_commerce_bridge.woocommerce.b2bking import apply_store_group
 from cetech_commerce_bridge.woocommerce.client import (
@@ -522,6 +525,8 @@ def make_sales_order(name):
 			**market_tax(connection, order, taxes),
 		}
 	)
+	# The market's Sales Region on the order, each line and each delivery and tax row (regions.py).
+	tag_draft(sales_order, connection.sales_region)
 	sales_order.flags.ignore_permissions = True
 	sales_order.insert()
 	# The price the store accepted, kept: ERPNext may have filled a rate of its own.

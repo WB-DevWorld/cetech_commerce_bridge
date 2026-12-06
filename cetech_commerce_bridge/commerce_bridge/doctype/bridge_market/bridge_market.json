@@ -9,6 +9,7 @@
  "field_order": [
   "market_name",
   "country",
+  "sales_region",
   "column_break_market",
   "currency",
   "language",
@@ -43,6 +44,13 @@
    "options": "Country",
    "reqd": 1,
    "in_list_view": 1
+  },
+  {
+   "fieldname": "sales_region",
+   "fieldtype": "Link",
+   "label": "Sales Region",
+   "options": "Sales Region",
+   "description": "Where this market's sales are made, so that ERPNext's accounts can show revenue, cost and profit for each place. The store app puts it on every draft Sales Order it makes for the market's stores: on the order, on each line, and on the delivery and tax rows. Leave it empty to put nothing there. Nothing is put there either while the Sales Region tag is not set up in ERPNext."
   },
   {
    "fieldname": "column_break_market",
@@ -157,7 +165,7 @@
    "group": "Stores"
   }
  ],
- "modified": "2026-12-04 13:00:00.000000",
+ "modified": "2026-12-06 13:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Market",
