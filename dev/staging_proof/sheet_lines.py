@@ -69,7 +69,7 @@ TITLES = {
 	13: "A product with choices: the main product, then its choices under it",
 	14: "A change to a product already sent: words changed, status and visibility not sent, picture by its number",
 	15: "The shop already has the SKU: refused, matched, then changed, never made twice",
-	16: "The shop already has the web address: refused, nothing created",
+	16: "The shop already has the web path: refused, nothing created",
 	17: "The shop no longer has the number the PIM holds: refused, nothing changed",
 	18: "A picture by the short-lived link of 0.7.0 (only from a site the shop can reach)",
 	19: "A picture the shop cannot fetch: refused, nothing created; the link's own checks",
@@ -423,7 +423,7 @@ class SheetRun:
 			{key: choice.get(key) for key in ("regular_price", "sale_price", "manage_stock")},
 		)
 		line.check(
-			"E3 is a live simple product with a web address",
+			"E3 is a live simple product with a web path",
 			e3.get("status") == "publish" and bool(e3.get("slug")),
 			[e3.get("status"), e3.get("slug")],
 		)
@@ -906,7 +906,7 @@ class SheetRun:
 
 	def line_16(self, line):
 		slug = self.state["named_before"]["E3"].get("slug")
-		# The PIM gives a web address to one product only. An earlier run's Door on this laptop
+		# The PIM gives a web path to one product only. An earlier run's Door on this laptop
 		# site holds it; that laptop record gives it up first.
 		for earlier in frappe.get_all(
 			"PIM Localized Content", filters={"slug_key": f"en-GH|{slug}"}, pluck="name"
@@ -914,7 +914,7 @@ class SheetRun:
 			content = frappe.get_doc("PIM Localized Content", earlier)
 			content.slug = f"{slug}-earlier-run-{frappe.generate_hash(length=8).lower()}"
 			content.save(ignore_permissions=True)
-			line.note(f"On the laptop, an earlier run's PIM product gave up the web address {slug}.")
+			line.note(f"On the laptop, an earlier run's PIM product gave up the web path {slug}.")
 		frappe.db.commit()
 		door = self.catalogue.product(
 			"door",
@@ -928,9 +928,9 @@ class SheetRun:
 		self.send(line, names)
 		main = self.change(names[0])
 		line.check(
-			"The main product needs attention: the shop already has its web address",
+			"The main product needs attention: the shop already has its web path",
 			(main.status, main.last_error_code) == ("Needs Attention", "already_at_store")
-			and "web address" in (main.last_error or ""),
+			and "web path" in (main.last_error or ""),
 			[main.status, main.last_error_code, main.last_error],
 		)
 		line.check(

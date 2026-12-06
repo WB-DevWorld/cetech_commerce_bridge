@@ -88,7 +88,7 @@ It takes in only products the shop has **published** (Frank, 5 Dec 2026). For ea
 | It is | What happens | Counted as |
 | --- | --- | --- |
 | Already taken in by an earlier run, and unchanged at the store | Nothing | Already Taken In, Unchanged |
-| Already taken in, and changed at the store since in what the take-in reads (name, text, address name, SKU, categories, brands, pictures, choices, the store's own product fields; not a view counter, a price or a theme's setting), or a choice new or gone | Nothing in the PIM; listed once as **Changed at the Store**, saying whether anybody has refined it yet | Changed at the Store Since, Listed |
+| Already taken in, and changed at the store since in what the take-in reads (name, text, web path, SKU, categories, brands, pictures, choices, the store's own product fields; not a view counter, a price or a theme's setting), or a choice new or gone | Nothing in the PIM; listed once as **Changed at the Store**, saying whether anybody has refined it yet | Changed at the Store Since, Listed |
 | Matched to a PIM product by a person, or taken in as new (parts 3 and 4) | Nothing | Already in the PIM Another Way |
 | Left for later by a person | Nothing | Left for Later by a Person |
 | Possibly in the PIM already: its SKU, or a choice's, is on a PIM item or listing (Matched or More Than One Possible in the holding list), or Suggest matches found it the same or possibly the same as a PIM product | Not taken in; listed as **Possibly Already in the PIM**, naming the PIM product, until a person decides | Held Back, Listed |

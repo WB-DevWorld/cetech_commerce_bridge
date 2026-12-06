@@ -1,8 +1,8 @@
 """The PIM records the sending sheet sends, made on a laptop site for one run. Laptop only.
 
 Each run has a tag (the hour and minute it started, UTC), so that a second run never meets the
-first one's products, SKUs, web addresses or categories at the shop. Every name starts
-"CETECH TEST <tag>", every web address "cetech-test-<tag>-", and every SKU is a PIM code from
+first one's products, SKUs, web paths or categories at the shop. Every name starts
+"CETECH TEST <tag>", every web path "cetech-test-<tag>-", and every SKU is a PIM code from
 CT-970001 up: the SKU counter of the laptop site is moved there first, so that no test SKU is a
 code the real PIM will ever give a real product.
 

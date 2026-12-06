@@ -19,7 +19,7 @@ The runner does every line, one after the other, from a laptop site, and keeps t
 
 The runner refuses any shop address but `https://staging.cetechbpa.com`, and any site whose name does not end `.localhost`. Give it a laptop site of its own: every run leaves its PIM records there, and the two apps' test suites need a site without them. It stops after the first line that fails, so that a person can look before anything more is sent (`--keep-going` goes on; a failure at line 3 or 4 always stops it).
 
-**Each run has a tag** (the hour and minute it started, UTC). Every name the run gives starts `CETECH TEST <tag>`, every web address `cetech-test-<tag>-`, and every SKU is a PIM code from `CT-970001` up (the laptop site's SKU counter is moved there first, so a test SKU is never a code the real PIM will give). A second run never meets the first one's products at the shop.
+**Each run has a tag** (the hour and minute it started, UTC). Every name the run gives starts `CETECH TEST <tag>`, every web path `cetech-test-<tag>-`, and every SKU is a PIM code from `CT-970001` up (the laptop site's SKU counter is moved there first, so a test SKU is never a code the real PIM will give). A second run never meets the first one's products at the shop.
 
 **What stays at the shop.** The store app deletes nothing. The test products, their choices and the two test categories stay at the shop as hidden drafts, listed at line 32. Whether a person removes them later is Frank's choice.
 
@@ -33,7 +33,7 @@ The runner refuses any shop address but `https://staging.cetechbpa.com`, and any
 | --- | --- | --- | --- | --- |
 | E1 | 21082 | `wofeng-wood-chisel` | Simple, one picture, one category, no gallery | Line 29 (its words changed and put back). Its picture's address is copied for the test products |
 | E2 | 19980, choice 20581 | `security-door-g896-multiple-sizes-available-for-homes-and-offices`, choice `20581` | With choices (3, each with a normal price, no sale, stock not counted by the shop) | Line 28 (one choice's price changed and put back) |
-| E3 | 23693 | `9-epica-pincers` | Simple, one picture | Line 16 (its web address, read only) |
+| E3 | 23693 | `9-epica-pincers` | Simple, one picture | Line 16 (its web path, read only) |
 
 Each is read at line 4, before anything is written, and the run stops there if one has changed in a way the lines rely on. At line 32 each is read again and compared with line 4.
 
@@ -98,7 +98,7 @@ Each line says what is done; what must be seen at the shop, read back through th
 
 **4. The named products and this run's names, read before anything is written (read only).**
 - Done: the runner reads E1, E2 with its choices, and E3 (edit view), and looks for this run's names.
-- Shop: E1 live, visible, simple, SKU `wofeng-wood-chisel`, one category, one picture, not on sale, its picture on `https://staging.cetechbpa.com/`. E2 live with choices; choice 20581 has a normal price, no sale price, stock not counted. E3 live with a web address. No product or category named `CETECH TEST <tag>`.
+- Shop: E1 live, visible, simple, SKU `wofeng-wood-chisel`, one category, one picture, not on sale, its picture on `https://staging.cetechbpa.com/`. E2 live with choices; choice 20581 has a normal price, no sale price, stock not counted. E3 live with a web path. No product or category named `CETECH TEST <tag>`.
 - Store app: what was read is kept as the "before" of line 32.
 - Email: none.
 
@@ -166,11 +166,11 @@ Each line says what is done; what must be seen at the shop, read back through th
 - Store app: first Needs Attention, `already_at_store`: "The store already has a product with SKU ... Match it to this PIM product in Store Products ...". After Try again now: Sent.
 - Email: none.
 
-**16. The shop already has the web address: refused, nothing created.**
-- Done: a test product with choices (Door) whose web address is E3's; Send to the store. (A product with choices carries no SKU of its own, so the shop is asked for the web address.)
-- Shop: one reading for the web address, which finds E3; nothing created; E3 unchanged.
-- Store app: the main product Needs Attention, `already_at_store`, "...the web address ... Match it ..."; its choices still wait for it. The runner then cancels the three.
-- On a laptop site that ran the sheet before, the earlier run's Door gives up that web address in the PIM first (the PIM gives a web address to one product only). Laptop only.
+**16. The shop already has the web path: refused, nothing created.**
+- Done: a test product with choices (Door) whose web path is E3's; Send to the store. (A product with choices carries no SKU of its own, so the shop is asked for the web path.)
+- Shop: one reading for the web path, which finds E3; nothing created; E3 unchanged.
+- Store app: the main product Needs Attention, `already_at_store`, "...the web path ... Match it ..."; its choices still wait for it. The runner then cancels the three.
+- On a laptop site that ran the sheet before, the earlier run's Door gives up that web path in the PIM first (the PIM gives a web path to one product only). Laptop only.
 - Email: none (reading only).
 
 **17. The shop no longer has the number the PIM holds: refused, nothing changed.**
@@ -273,7 +273,7 @@ These go to the run's own test products (the Hammer, the Pump's two choices, the
 - Evidence: `requests_all.jsonl` and this line's checks.
 
 **32. What the shop holds at the end.**
-- Read back: each product this run made is a hidden draft named `CETECH TEST <tag> ...`. E1, E2 (with its choices) and E3 are as they were at line 4: name, SKU, web address, status, visibility, words, price, sale price, stock, pictures, categories.
+- Read back: each product this run made is a hidden draft named `CETECH TEST <tag> ...`. E1, E2 (with its choices) and E3 are as they were at line 4: name, SKU, web path, status, visibility, words, price, sale price, stock, pictures, categories.
 - Evidence: the list of what this run left at the shop, in `summary.md`.
 
 ## Found while writing this sheet (28 November 2026)

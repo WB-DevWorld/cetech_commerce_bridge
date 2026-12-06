@@ -13,7 +13,7 @@ unless all of these hold, and the send list says which one is missing:
 What it does with a change:
 
 - **A record the store does not have yet** (the PIM holds no store number for it). It first
-  looks at the store for the same SKU, or the same slug when there is no SKU. If the store has
+  looks at the store for the same SKU, or the same web path (`slug`) when there is no SKU. If the store has
   one, it creates nothing and stops for a person: the existing product is matched first, so
   the PIM keeps its number. Otherwise it creates the record as a hidden draft, and reads it
   back.
@@ -689,7 +689,7 @@ def _already_at_store(writer, document, operation):
 		if found:
 			numbers = ", ".join(str(row.get("id")) for row in found if isinstance(row, dict))
 			return (
-				f"The store already has a product with the web address {slug} (number {numbers}). Nothing "
+				f"The store already has a product with the web path {slug} (number {numbers}). Nothing "
 				"was created. Match it to this PIM product in Store Products, then send again."
 			)
 	return None

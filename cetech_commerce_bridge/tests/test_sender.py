@@ -295,7 +295,9 @@ class TestCreating(SenderCase):
 		name = self.product_change(self.model().name, document=document)
 		self.assertEqual(process_change(name, commit=False), "refused")
 		self.assertEqual(self.shop.writes, [])
-		self.assertIn("web address sender-hammer", frappe.db.get_value(CHANGE, name, "last_error"))
+		said = frappe.db.get_value(CHANGE, name, "last_error")
+		self.assertIn("The store already has a product with the web path sender-hammer (number", said)
+		self.assertNotIn("web address", said)
 
 	def test_a_store_that_says_something_else_than_was_sent_is_reported(self):
 		original = self.shop.request

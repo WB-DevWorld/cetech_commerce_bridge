@@ -31,7 +31,7 @@ Pressing again with nothing changed adds nothing. (Right after a product's first
 
 | The store | What happens |
 | --- | --- |
-| Does not have the product yet (the PIM holds no store number for it) | First the store is asked for a product with the same SKU, or, with no SKU, the same web address. If it has one, nothing is created: the change stops for a person, who matches that product in **Store Products** and sends again. Otherwise the product is **created as a hidden draft**. It is then read back, and the attempt says whether the store shows what was sent |
+| Does not have the product yet (the PIM holds no store number for it) | First the store is asked for a product with the same SKU, or, with no SKU, the same web path. If it has one, nothing is created: the change stops for a person, who matches that product in **Store Products** and sends again. Otherwise the product is **created as a hidden draft**. It is then read back, and the attempt says whether the store shows what was sent |
 | Has the product (the PIM holds its number, from an earlier sending or from a match in Store Products) | Its words, pictures, categories and attributes are **changed**. Its status and its visibility are never sent: a product that is live stays live, a draft stays a draft. An empty list of pictures or categories is left out, so it never clears what the store has |
 
 Never sent with a product: a price, a stock figure. The plan holds no price or stock; prices (`docs/PRICES.md`) and stock figures (`docs/STOCK.md`) go as changes of their own. Never sent at all: a deletion. The store app has no way to delete.
@@ -91,7 +91,7 @@ The store has to be able to reach this site: on 19 Nov 2026 the staging server r
 | The store said it was busy (429, 503) | Will Retry |
 | The change went out and no answer came back, or the store broke while handling it (500, 502, 504) | Not Confirmed: a person looks at the store, then says It arrived (with the store's number) or It did not arrive. Never sent again on a guess |
 | The store did not accept the key (401, 403) | Needs Attention: check that the key is made for Read and Write |
-| The store already has the product, by SKU or web address | Needs Attention: match it in Store Products, then Try again now |
+| The store already has the product, by SKU or web path | Needs Attention: match it in Store Products, then Try again now |
 | The store no longer has the number the PIM holds | Needs Attention |
 | The store could not fetch a picture, or would not take it | Needs Attention, picture_not_fetched: check that the store can reach this site, then Try again now |
 

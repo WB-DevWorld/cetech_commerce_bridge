@@ -2,7 +2,7 @@
 
 It answers the WooCommerce REST requests the store app makes, from what it holds, as WooCommerce
 11.3.1 does (read on the staging server on 28 Nov 2026): products and choices, categories, a SKU
-or web address looked up across products and choices, pictures fetched from an address (one on
+or web path looked up across products and choices, pictures fetched from an address (one on
 the laptop is refused, as WordPress refuses it), prices, sale prices and stock. It deletes
 nothing, ever. Nothing in it reaches a network.
 
