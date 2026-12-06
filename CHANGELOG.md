@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.14.0 — 2026-12-06
+
+On the image base `pim-0.20.4-on-043b0e7b` (cetech_pim 0.20.4, Frappe 16.60.2, ERPNext 16.60.0). Needs cetech_pim 0.20.0 or later, as 0.13.3. Released under the standing go-ahead for releases of the 28 November brief, from Frank's answers of 5 December (questions 19, 20, 35, 40 and the plan's names). Every new feature ships switched off: no Store Connection sends a search title or description until a System Manager chooses a plugin, no order is tagged until a market names a Sales Region, and an ended sale is cleared only where a sale list is chosen (no store has one). What changes: the sections below. Upgrading from 0.13.3: `bench migrate` (one new record type, Sales Region; the Store Connection gains one section and one choice and loses two boxes; a market gains one box; a Store Order and an Incoming Message each lose a box, whose columns and values stay in the database; the daily clearing job is removed by the migrate's own job sync). No patch. Deploy and the upgrade go in one block: between them, the new image's sending and hourly rounds would ask for boxes the site does not have yet. Checked before release: the four branches each passed both suites on a laptop site and GitHub's check; merged, both suites again (945 + 657 tests); an independent review read the merged changes, and its three points to fix are fixed below (the start day of an ended sale, the set-up's tag with no region, one help line).
 
 ### A product's search title and description in the shop's SEO plugin, switched off (branch `cb/seo-fields`, 6 December 2026)
 
