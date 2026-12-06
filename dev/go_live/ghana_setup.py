@@ -1,6 +1,6 @@
 """The store app's set-up for the Ghana market at go-live, from Frank's answers of 5 December 2026.
 
-Questions 6, 16, 42 and 43 of the store app's questions, and input lines B12 to B14 (README beside
+Questions 6, 16, 19, 42 and 43 of the store app's questions, and input lines B12 to B14 (README beside
 this file).
 
 Run on the server, inside the site's backend container, as the container's own user (never as
@@ -24,23 +24,33 @@ Options of the set-up, each replacing one name of GHANA below (the company's abb
 where ERPNext adds it):
 	--company <name>  --order-warehouse <name>  --stock-warehouses "<name>,<name>"
 	--tax-template <title>  --tax-account <name>  --delivery-account <name>
-	--store-price-list <name>  --sale-price-list <name>
+	--store-price-list <name>  --sale-price-list <name>  --sales-region <name>
 
 The set-up makes, when missing: one selling price list in GHS for each of the training shop's eight
 B2BKing groups (B2B Users takes the general wholesale list); a Customer Group heading for wholesale
 with the eight groups under it, each with its own list as its Default Price List (question 42); the
 account for delivery charges under the company's income accounts, with the Account Type Chargeable
-(question 43); the store app's market for Ghana with those links. The pairing fills, on one store's
-Store Connection, each B2BKing group's ERPNext Customer Group and price list, by the group's name.
+(question 43); the Sales Region Ghana (question 19); the store app's market for Ghana with those links;
+and the Sales Region tag in ERPNext's accounts (an accounting dimension on Sales Region, required on
+no entry). The pairing fills, on one store's Store Connection, each B2BKing group's ERPNext Customer
+Group and price list, by the group's name.
 
-Of what exists it changes two boxes only, and only when they are empty: a group's Default Price
-List, and the delivery account's Account Type. Any other value there, and every other difference, is
-reported and left for a person.
+Of what exists it changes three boxes only, and only when they are empty: a group's Default Price
+List, the delivery account's Account Type, and the market's Sales Region. Any other value there, and
+every other difference, is reported and left for a person.
+
+ERPNext adds the tag's box to its record types itself, in the background, once the tag is saved. A
+later run that finds the tag without all its boxes, and no such work of ERPNext's waiting or running,
+adds the missing ones with ERPNext's own function, after everything else of that run is saved: a
+change to a table saves what came before it.
 
 What it never does: remove anything; write an Item, stock, a price, a ledger entry or anything at a
-shop; tick a switch on a Store Connection. With --apply it writes everything or nothing: when
-something is refused, or a record cannot be made or set, nothing from that run is kept. A second run
-makes and sets nothing.
+shop; tick a switch on a Store Connection. The Sales Region tag is ERPNext's own: ERPNext's code adds
+its box to ERPNext's record types, and this script tags no entry.
+
+With --apply it writes everything or nothing: when something is refused, or a record cannot be made
+or set, nothing from that run is kept (the tag's missing boxes apart, which come last, after the rest
+is saved). A second run makes and sets nothing.
 
 Exit codes:
 	0  finished; nothing differs
@@ -48,7 +58,7 @@ Exit codes:
 	   before it saved
 	2  finished, and records that exist differ from this script's names: they are listed as "differs"
 	   and nothing was changed for them (with --apply, what was missing was made)
-	3  stopped while saving or after saving: a dry run shows what is on the site
+	3  stopped or failed while saving or after saving: a dry run shows what is on the site
 """
 
 import sys
@@ -95,12 +105,19 @@ GHANA = {
 		("Corporate", "Corporate"),
 		("VIP", "VIP"),
 	),
+	# Q19, answered 5 Dec 2026 15:56 UTC: revenue, cost and profit for each place a sale is made. The
+	# plan of that day, section 1: one Sales Region for each place, Ghana for the Ghana market.
+	"sales_region": "Ghana",
 }
 
 # The only record types the set-up makes. Of records that exist it fills two empty boxes only (FILLS).
 # The pairing changes one thing only: the B2BKing groups table of one Store Connection.
-MAKES = ("Customer Group", "Price List", "Account", "Bridge Market")
-FILLS = (("Customer Group", "default_price_list"), ("Account", "account_type"))
+MAKES = ("Customer Group", "Price List", "Account", "Bridge Market", "Sales Region", "Accounting Dimension")
+FILLS = (
+	("Customer Group", "default_price_list"),
+	("Account", "account_type"),
+	("Bridge Market", "sales_region"),
+)
 PAIRS_ON = "Bridge Store Connection"
 MARKET = "Bridge Market"
 SAVEPOINT = "store_app_ghana_setup"
@@ -129,6 +146,7 @@ MARKET_BOXES = (
 	("sale_price_list", "Price List for Sale Prices"),
 )
 STOCK_BOX = "Warehouses Whose Stock the Stores Show"
+REGION_BOX = "Sales Region"
 # A market keeps Frappe's language codes; people read the names (as the market's form shows them).
 LANGUAGES = {"en": "English", "fr": "French"}
 # Frank's answers that name the warehouses (and the rest of what is "to confirm").
@@ -203,7 +221,10 @@ class Run:
 		self.counts = Counter()
 		self.todo = []
 		self.fills = set()
+		# What changes ERPNext's tables, which saves what came before it: done after the rest is saved.
+		self.after = []
 		self.failed = None
+		self.failed_after = None
 		self.written = False
 
 	def section(self, text):
@@ -223,12 +244,19 @@ class Run:
 		self.todo.append((what, change))
 		self.fills.add(what)
 
+	def after_saving(self, what, make, why=""):
+		"""Something to make once the rest of the run is saved (`after`)."""
+		self.line(what, WOULD, why)
+		self.after.append((what, make))
+
 	@property
 	def ok(self):
 		return not self.counts[REFUSED] and not self.failed
 
 	@property
 	def exit_code(self):
+		if self.failed_after:
+			return CHECK_WITH_A_DRY_RUN
 		if not self.ok:
 			return NOTHING_WRITTEN
 		return DIFFERENCES if self.counts[DIFFERS] else DONE
@@ -247,7 +275,10 @@ class Run:
 				out.append(entry[1])
 				continue
 			_kind, what, status, why = entry
-			out.append(f"  {what}: {self.words(status)}" + (f". {why}" if why else ""))
+			words = self.words(status)
+			if self.failed_after and any(what == step for step, _make in self.after):
+				words = f"not {self.made}: it failed (below)"
+			out.append(f"  {what}: {words}" + (f". {why}" if why else ""))
 		return out
 
 	def summary(self):
@@ -259,6 +290,12 @@ class Run:
 				f"FAILED while {self.failed}",
 				"Nothing from this run was kept, so nothing needs undoing. Put right what it names, then "
 				"run the script again.",
+			]
+		if self.failed_after:
+			return [
+				f"FAILED after saving, while {self.failed_after}",
+				"Everything this run made or set before that was saved. A dry run shows what is on the "
+				"site; put right what it names, then run the script again.",
 			]
 		if not self.apply:
 			tail = "Nothing was written."
@@ -328,10 +365,39 @@ def finish(run, commit):
 				STAGE["now"] = "saving"
 				frappe.db.commit()
 				STAGE["now"] = "saved"
+	if run.apply and run.ok and run.after:
+		make_after_saving(run, commit)
 	if run.echo:
 		for text in run.text() + run.summary():
 			print(text, flush=True)
 	return run
+
+
+def make_after_saving(run, commit):
+	"""What changes ERPNext's tables (`Run.after`), once everything else of the run is saved.
+
+	A change to a table saves what came before it (MariaDB; Frappe's `sql_ddl` saves first), so it
+	cannot be undone with the rest: it comes last, and a failure here says that the rest was saved."""
+	import frappe
+
+	STAGE["now"] = "saving"
+	making = None
+	try:
+		for step, make in run.after:
+			making = step
+			make()
+	except Exception as exc:
+		try:
+			frappe.db.rollback()
+		except Exception:
+			pass  # The connection is gone: the database keeps nothing that was not saved.
+		frappe.clear_messages()
+		run.failed_after = f"making {making}: {frappe.utils.strip_html(str(exc)).strip()}"
+		return
+	run.written = True
+	if commit:
+		frappe.db.commit()
+	STAGE["now"] = "saved"
 
 
 # ---------------------------------------------------------------- the set-up
@@ -386,7 +452,9 @@ def plan_setup(run, names):
 	plan_groups(run, names, lists)
 	delivery = plan_delivery_account(run, names, company, abbr)
 	links = plan_market_links(run, names, company, abbr, currency)
-	plan_market(run, names, company, links | {"delivery_account": delivery})
+	region = plan_sales_region(run, names)
+	plan_market(run, names, company, links | {"delivery_account": delivery, "sales_region": region})
+	plan_region_tag(run, names, region)
 
 
 def customer_clash(group):
@@ -903,6 +971,8 @@ def plan_market(run, names, company, links):
 		"tax_account": links["tax_account"],
 		"store_price_list": links["store_price_list"],
 		"sale_price_list": links["sale_price_list"],
+		# Question 19: compared and filled for a market that exists by plan_region_tag, not here.
+		"sales_region": links.get("sales_region"),
 	}
 	existing = same_name(MARKET, market)
 	others = frappe.get_all(
@@ -956,6 +1026,237 @@ def plan_market(run, names, company, links):
 	for field, label in MARKET_BOXES:
 		run.entries.append(("section", f"    {label}: {in_words(field, wanted[field])}"))
 	run.entries.append(("section", f"    {STOCK_BOX}: {', '.join(links['stock_warehouses']) or '(empty)'}"))
+	run.entries.append(("section", f"    {REGION_BOX}: {shown(wanted['sales_region'])}"))
+
+
+# ---------------------------------------------------------------- the Sales Region (question 19)
+
+REGION = "Sales Region"
+DIMENSION = "Accounting Dimension"
+# ERPNext's own work that adds a dimension's box to its record types. ERPNext starts it in the
+# background when a dimension is saved (`accounting_dimension.py`, on_update; ERPNext 16.51.1 and
+# 16.60.0), and Frappe names the work after the function.
+ADDS_THE_BOXES = (
+	"erpnext.accounts.doctype.accounting_dimension.accounting_dimension.make_dimension_in_accounting_doctypes"
+)
+
+
+def region_missing():
+	"""Why this site's store app cannot hold a Sales Region yet, or None."""
+	import frappe
+
+	if frappe.db.exists("DocType", REGION) and frappe.get_meta(MARKET).has_field("sales_region"):
+		return None
+	return (
+		"The store app on this site has no Sales Region yet: it comes with a later version than the "
+		"one installed. The store app is upgraded first; then the script is run again"
+	)
+
+
+def plan_sales_region(run, names):
+	"""The market's Sales Region (question 19). Returns its name, found or to be made, or None."""
+	import frappe
+
+	region = " ".join((names["sales_region"] or "").split())
+	run.section("The Sales Region of the market: the place its sales are made, for profit per place")
+	if not region:
+		run.line(
+			"sales region",
+			NOTE,
+			"None named; the market's Sales Region is left empty, so the store app tags no order",
+		)
+		return None
+	if problem := region_missing():
+		run.line(f"sales region {region}", REFUSED, problem)
+		return None
+	existing = same_name(REGION, region, field="region_name")
+	if existing:
+		why = spelt(existing, region)
+		run.line(f"sales region {existing}", NOTE if why else THERE, why)
+		return existing
+
+	def make_region(region=region):
+		frappe.get_doc({"doctype": "Sales Region", "region_name": region}).insert()
+
+	run.would(f"sales region {region}", make_region)
+	return region
+
+
+def plan_region_tag(run, names, region):
+	"""The market's Sales Region box when the market exists, and the Sales Region tag in ERPNext's
+	accounts: an accounting dimension on Sales Region, required on no entry, and its box on each of
+	ERPNext's record types. Nothing of ERPNext's that exists is changed."""
+	import frappe
+
+	run.section("The Sales Region tag in ERPNext's accounts")
+	if problem := region_missing():
+		# Said once: with a region named, plan_sales_region has refused already.
+		if not (names["sales_region"] or "").strip():
+			run.line("the Sales Region tag", REFUSED, problem)
+		return
+	market = same_name(MARKET, names["market"])
+	if market and region:
+		plan_market_region(run, market, region)
+	found = frappe.db.get_value(
+		DIMENSION, {"document_type": REGION}, ["name", "fieldname", "disabled"], as_dict=True
+	)
+	what = "the Sales Region tag"
+	if not found:
+		other = frappe.db.get_value(DIMENSION, REGION, "document_type")
+		if other:
+			run.line(
+				what,
+				REFUSED,
+				f"ERPNext already has an accounting dimension named {REGION}, for {other}, so it cannot "
+				"make a second of that name. Ask Frank first: a System Manager renames or removes that "
+				"one in ERPNext. Then the script is run again",
+			)
+			return
+
+		def make_tag():
+			frappe.get_doc(
+				{"doctype": "Accounting Dimension", "document_type": REGION, "label": REGION}
+			).insert()
+
+		run.would(
+			f"{what}, an accounting dimension on Sales Region required on no entry",
+			make_tag,
+			"ERPNext then adds its Sales Region box to its record types by itself, in the background, "
+			"once this run is saved. A dry run afterwards shows whether all of them have it",
+		)
+		return
+	what = f"{what} (accounting dimension {found.name})"
+	if found.disabled:
+		run.line(
+			what,
+			DIFFERS,
+			"It is switched off in ERPNext: its boxes are read-only, and the store app puts no Sales "
+			"Region on its drafts. Left as it is; if Frank wants it on, a System Manager switches it on "
+			"in ERPNext's Accounting Dimension list",
+		)
+		return
+	run.line(what, THERE)
+	required = sorted(
+		{
+			row.company
+			for row in frappe.get_all(
+				"Accounting Dimension Detail",
+				filters={"parent": found.name, "parenttype": DIMENSION},
+				fields=["company", "mandatory_for_pl", "mandatory_for_bs"],
+			)
+			if row.mandatory_for_pl or row.mandatory_for_bs
+		}
+	)
+	if required:
+		run.line(
+			what,
+			NOTE,
+			f"It is required on entries of {', '.join(required)}; left as it is. Whether it is required "
+			"is Frank's choice: this script makes it required on none",
+		)
+	plan_tag_boxes(run, found.name, found.fieldname)
+
+
+def plan_market_region(run, market, region):
+	"""Question 19: a market that exists takes the Sales Region when its box is empty. Another one
+	there is left as it is."""
+	import frappe
+
+	current = frappe.db.get_value(MARKET, market, "sales_region")
+	if current and key(current) == key(region):
+		run.line(f"market {market}, {REGION_BOX} {current}", THERE)
+		return
+	if current:
+		run.line(
+			f"market {market}",
+			DIFFERS,
+			f"Its {REGION_BOX} is {current}, not {region}; left as it is. If Frank says it should change, "
+			"a System Manager changes it on the market's form",
+		)
+		return
+
+	def set_region(market=market, region=region):
+		doc = frappe.get_doc(MARKET, market)
+		doc.sales_region = region
+		doc.save()
+
+	run.fill(
+		f"market {market}, {REGION_BOX} {region}",
+		set_region,
+		"Its stores' draft Sales Orders then carry it, once the tag below is set up",
+	)
+
+
+def plan_tag_boxes(run, dimension, field):
+	"""The tag's box on each of ERPNext's record types for dimensions (its hook
+	`accounting_dimension_doctypes`). ERPNext adds them itself in the background; what is missing
+	while none of that work is waiting or running is added with ERPNext's own function, last."""
+	import frappe
+
+	doctypes = [
+		d for d in frappe.get_hooks("accounting_dimension_doctypes") if frappe.db.exists("DocType", d)
+	]
+	missing = [d for d in doctypes if not frappe.get_meta(d).has_field(field)]
+	where = f"the Sales Region box on ERPNext's {plural(len(doctypes), 'record type')}"
+	if not missing:
+		run.line(where, THERE)
+		return
+	which = ", ".join(missing[:4]) + (f" and {len(missing) - 4} more" if len(missing) > 4 else "")
+	busy = erpnext_still_adding()
+	if busy is None:
+		run.line(
+			where,
+			NOTE,
+			f"Missing on {len(missing)} ({which}). The site's queue of background work could not be "
+			"read, so this run cannot tell whether ERPNext is still adding them, and adds none. Run the "
+			"dry run again in a few minutes; if they are still missing, ask whoever runs the server to "
+			"check the site's background workers",
+		)
+		return
+	if busy:
+		run.line(
+			where,
+			NOTE,
+			f"Missing on {len(missing)} ({which}): ERPNext is still adding them in the background. Run "
+			"the dry run again in a few minutes",
+		)
+		return
+
+	def add_boxes(dimension=dimension, missing=tuple(missing)):
+		from erpnext.accounts.doctype.accounting_dimension.accounting_dimension import (
+			make_dimension_in_accounting_doctypes,
+		)
+
+		make_dimension_in_accounting_doctypes(frappe.get_doc(DIMENSION, dimension), doclist=list(missing))
+
+	run.after_saving(
+		f"the Sales Region box on {len(missing)} of ERPNext's {plural(len(doctypes), 'record type')} "
+		f"({which})",
+		add_boxes,
+		"ERPNext did not add them in the background, and none of that work is waiting or running. They "
+		"are added with ERPNext's own function, after the rest of this run is saved",
+	)
+
+
+def erpnext_still_adding():
+	"""Whether ERPNext's background work that adds a dimension's boxes is waiting or running for this
+	site. None when the site's queue cannot be read."""
+	import frappe
+	from frappe.utils.background_jobs import get_queue, get_queue_list, get_running_jobs_in_queue
+
+	try:
+		queues = [get_queue(name) for name in get_queue_list()]
+		jobs = [job for queue in queues for job in [*queue.jobs, *get_running_jobs_in_queue(queue)]]
+	except Exception:
+		return None
+	for job in jobs:
+		try:
+			kwargs = job.kwargs or {}
+		except Exception:
+			continue  # Work that cannot be read here is not ERPNext's work for this site.
+		if kwargs.get("site") == frappe.local.site and kwargs.get("job_name") == ADDS_THE_BOXES:
+			return True
+	return False
 
 
 # ---------------------------------------------------------------- the pairing of one store
@@ -1197,6 +1498,7 @@ OPTIONS = {
 	"--delivery-account": "delivery_account",
 	"--store-price-list": "store_price_list",
 	"--sale-price-list": "sale_price_list",
+	"--sales-region": "sales_region",
 }
 
 
