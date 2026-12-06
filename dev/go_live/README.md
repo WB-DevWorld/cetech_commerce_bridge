@@ -45,7 +45,7 @@ The market Ghana:
 | Account for Tax | empty | **To confirm**: the set-up keeps VAT, NHIL and GETFund in three accounts and names none for a store's tax. Empty: an order the store charged tax on waits for a person. The shops work out no tax today (read 4 Dec), so the template does the tax |
 | Price List for the Store's Prices | Standard Selling | B12 |
 | Price List for Sale Prices | empty | **To confirm**: not in the answers; empty keeps the shops' own sale prices |
-| Sales Region | Ghana | Q19. Named with `--sales-region`; `--sales-region ""` leaves the box empty, so no order is tagged |
+| Sales Region | Ghana | Q19. Named with `--sales-region`; `--sales-region ""` leaves the box empty and makes no accounting dimension, so no order is tagged and ERPNext's record types are left as they are |
 
 Also **to confirm**: the name of the general wholesale list, **B2B Users**. Each list carries its group's exact name, so "Wholesale" is only the heading of the customer group tree, with "Wholesaler" a group under it. This is the plan's recommendation of 5 Dec 2026 (section 7, "Names"), made in both set-ups on 6 Dec 2026 before either has run on the new site; Frank has not confirmed the name.
 

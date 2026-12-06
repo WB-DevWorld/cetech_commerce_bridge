@@ -143,6 +143,29 @@ class TestOnlyTheSaleTheStoreAppSent(EndedSaleCase):
 		self.assertEqual(self.shop.writes[writes:], [])
 		self.assertEqual(self.shop.products[2006]["sale_price"], "12.00")
 
+	def test_a_started_sale_whose_start_the_store_emptied_is_still_the_store_apps(self):
+		"""Review of 0.14.0, finding 1: WooCommerce before 10.5 empties a sale's start day once the sale
+		starts. The store app's own sale, shown without its start, is still ended."""
+		self.sale_that_ran("end-k", 2011)
+		self.shop.products[2011]["date_on_sale_from"] = None
+		queue_prices(self.store.name, commit=False)
+		end = self.sale_changes()[-1]
+		writes = len(self.shop.writes)
+		self.assertEqual(process_change(end.name, commit=False), "sent")
+		self.assertEqual(self.shop.writes[writes:], [("PUT", "products/2011", CLEARED)])
+		self.assertEqual(self.sale_at_store(2011), CLEARED)
+
+	def test_no_start_shown_before_the_sales_start_day_is_not_the_store_apps_sale(self):
+		"""A sale that has not started yet keeps its start at every WooCommerce; shown without one, it
+		was changed at the store, and is left as it is."""
+		from cetech_commerce_bridge.woocommerce.sender import _same_sale
+
+		later = add_days(nowdate(), 3)
+		sent = {"sale_price": "12.00", "date_on_sale_from": f"{later}T00:00:00", "date_on_sale_to": ""}
+		shown = {"sale_price": "12.00", "date_on_sale_from": None, "date_on_sale_to": None}
+		self.assertFalse(_same_sale(shown, sent))
+		self.assertTrue(_same_sale({**shown, "date_on_sale_from": f"{later}T00:00:00"}, sent))
+
 	def test_a_sale_the_store_already_cleared_is_not_written_again(self):
 		"""Before 10.5, WooCommerce cleared an ended sale itself; a person may have cleared it too."""
 		self.sale_that_ran("end-g", 2007)

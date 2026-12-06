@@ -108,9 +108,10 @@ class TestOnANewSite(RegionStepCase):
 		erpnext_adds.assert_called_once()
 		self.assertFalse(run.after)
 
-	def test_without_a_region_named_the_market_is_left_empty_and_the_tag_still_made(self):
+	def test_without_a_region_named_the_market_is_left_empty_and_no_tag_made(self):
+		# Review of 0.14.0, finding 4: no region, no change to ERPNext's record types.
 		self.without_region_and_tag()
-		with mock.patch(ERPNEXT_ADDS_THE_BOXES):
+		with mock.patch(ERPNEXT_ADDS_THE_BOXES) as erpnext_adds:
 			run = self.set_up(True, sales_region=None)
 		self.assertTrue(run.ok and run.written, run.text())
 		self.assertIn(
@@ -118,9 +119,14 @@ class TestOnANewSite(RegionStepCase):
 			"no order",
 			self.text(run),
 		)
+		self.assertIn(
+			"the Sales Region tag: note. Not made: no Sales Region is named, so no order would be tagged",
+			self.text(run),
+		)
 		self.assertIn("    Sales Region: (empty)", self.text(run))
 		self.assertFalse(frappe.db.get_value(MARKET, "_GL Ghana", "sales_region"))
-		self.assertTrue(the_tag())
+		self.assertFalse(the_tag())
+		erpnext_adds.assert_not_called()
 
 	def test_a_region_written_with_other_spaces_is_found_and_not_made_twice(self):
 		run = self.set_up(False, sales_region="  _GL   ghana region ")

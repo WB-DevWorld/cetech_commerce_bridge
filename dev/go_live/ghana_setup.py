@@ -1104,7 +1104,8 @@ def plan_sales_region(run, names):
 def plan_region_tag(run, names, region):
 	"""The market's Sales Region box when the market exists, and the Sales Region tag in ERPNext's
 	accounts: an accounting dimension on Sales Region, required on no entry, and its box on each of
-	ERPNext's record types. Nothing of ERPNext's that exists is changed."""
+	ERPNext's record types. Made only when a region is named. Nothing of ERPNext's that exists is
+	changed."""
 	import frappe
 
 	run.section("The Sales Region tag in ERPNext's accounts")
@@ -1120,6 +1121,16 @@ def plan_region_tag(run, names, region):
 		DIMENSION, {"document_type": REGION}, ["name", "fieldname", "disabled"], as_dict=True
 	)
 	what = "the Sales Region tag"
+	if not found and not region:
+		# Review of 0.14.0, finding 4: with no region named nothing would be tagged, so ERPNext's
+		# record types are not given the box either.
+		run.line(
+			what,
+			NOTE,
+			"Not made: no Sales Region is named, so no order would be tagged, and ERPNext's record "
+			"types are left as they are. To make it, run the script again with --sales-region",
+		)
+		return
 	if not found:
 		other = frappe.db.get_value(DIMENSION, REGION, "document_type")
 		if other:

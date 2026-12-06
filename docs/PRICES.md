@@ -52,7 +52,7 @@ A sale that has ended is cleared too (from 6 Dec 2026, not released). WooCommerc
 
 **Only the sale the store app sent.** The end carries the sale it ends (`ends` on the change: its price and dates, from the store app's own send list). Before the end goes, the store app reads the product at the store (one request):
 
-- the store still shows that sale (the same sale price, starting and ending on the same days): the sale price and both dates are emptied;
+- the store still shows that sale (the same sale price, ending on the same day and starting on the same day; or showing no start once the start day has come, because WooCommerce before 10.5 empties the start when a sale starts): the sale price and both dates are emptied;
 - the store shows no sale price and no sale dates (WooCommerce before 10.5, or someone emptied them): nothing is changed, and the change says so;
 - the store shows another sale (someone set it at the store since): nothing is changed, and the change says which sale the store shows and which it would have ended ("Nothing was changed: the store shows the sale price 10.00, from ... to ..., but this change ends the sale price 12.00, from ... to .... A sale set at the store is left as it is.").
 

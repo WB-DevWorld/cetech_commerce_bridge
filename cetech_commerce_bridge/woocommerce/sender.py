@@ -448,10 +448,19 @@ def _sale_left_at_store(writer, path, ends):
 
 
 def _same_sale(shown, sent):
-	"""The same sale price, starting and ending on the same days."""
-	return (
+	"""The same sale price, starting and ending on the same days.
+
+	A store that shows no start day for a sale whose start day has come shows that sale too:
+	WooCommerce before 10.5 empties a sale's start once the sale starts (`wc_scheduled_sales`), so
+	the store app's own sale would otherwise be taken for one set at the store and left running
+	(review of 0.14.0, finding 1). WooCommerce 11.3.1 keeps the start (read on the staging shop).
+	"""
+	start = _day(sent.get("date_on_sale_from"))
+	shown_start = _day(shown.get("date_on_sale_from"))
+	same_start = shown_start == start or (not shown_start and start and start <= frappe.utils.nowdate())
+	return bool(
 		_same_price(shown.get("sale_price"), sent.get("sale_price"))
-		and _day(shown.get("date_on_sale_from")) == _day(sent.get("date_on_sale_from"))
+		and same_start
 		and _day(shown.get("date_on_sale_to")) == _day(sent.get("date_on_sale_to"))
 	)
 

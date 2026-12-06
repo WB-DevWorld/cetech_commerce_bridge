@@ -236,7 +236,7 @@
    "label": "Send the Search Title and Description To",
    "options": "None\nYoast SEO\nRank Math",
    "default": "None",
-   "description": "None: they are not sent, as before. Or choose the plugin the store uses to give search engines a product's title and description: each product sent from then on carries its listing's approved Search Title and Search Description in that plugin's own fields. Only those the listing has go; an empty one is left out, so it never clears what the store holds. A product already at the store gets them when Send to the store is pressed on it again."
+   "description": "None: they are not sent. Or choose the plugin the store uses to give search engines a product's title and description: each product sent from then on carries its listing's approved Search Title and Search Description in that plugin's own fields. Only those the listing has go; an empty one is left out, so it never clears what the store holds. A product already at the store gets them when Send to the store is pressed on it again."
   },
   {
    "fieldname": "stock_section",
