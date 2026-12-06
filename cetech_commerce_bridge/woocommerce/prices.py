@@ -16,8 +16,13 @@ Sale prices (Frank's choice of 23 Nov 2026, "a second price list"): when a Price
 Prices is chosen too, the item's price there that runs today, or else the next one to start,
 becomes the store's sale price with its dates (Valid From and Valid Upto), as ``price.sale.save``.
 Only a sale price lower than the normal one goes. When the list no longer holds a sale for a
-product and the last sale the store app sent has not ended, the store is told to end it. A sale
-price someone set at the store, and the store app never sent, is left as it is.
+product (it was taken out, or it ended) and the last sale the store app sent went to the store,
+the store is told to end it: an empty sale price and empty sale dates. An ended sale is cleared
+too, because WooCommerce 10.5 and later puts the normal price back at a sale's end but keeps the
+sale price and its dates on the product (`wc_apply_sale_state_for_product`, read in WooCommerce
+11.3.1 on the staging shop, 6 Dec 2026). The end carries the sale it ends, and the sender clears
+only that sale (`woocommerce/sender.py`). A sale price someone set at the store, and the store app
+never sent, is left as it is.
 
 Taken back (30 Nov 2026, as for group prices): a price or sale price still waiting to go, for which
 the next working-out finds no valid one, is cancelled with a note saying why; so is a waiting end
@@ -241,9 +246,12 @@ def _queue_sale(store, record, price, sale_list, price_list, counts, waiting_sal
 		counts["sales_taken_back"] += take_back(store, SALE, reasons={key: reason}, business_key=key)
 	last = last_sale(store, key)
 	if wanted is None:
-		if not last or not still_running(last):
+		# No sale in the list for it any more: taken out, or ended. Only a sale the store app sent,
+		# and that went to the store, is ended; the end says which sale it ends, so that the sender
+		# clears only that one. Once an end is listed, the last sale has no price: nothing more goes.
+		if not last or not last.get("sale_price") or not _sale_went(store, key):
 			return key
-		wanted = dict(NO_SALE)
+		wanted = {**NO_SALE, "ends": last}
 	if last == wanted:
 		return key
 	enqueue_change(
@@ -316,14 +324,6 @@ def last_sale(store, key):
 		return None
 	payload = frappe.parse_json(payload)
 	return {field: payload.get(field) for field in NO_SALE}
-
-
-def still_running(sale):
-	"""Whether a sale that was sent has a price and has not ended yet."""
-	if not sale.get("sale_price"):
-		return False
-	end = sale.get("date_on_sale_to")
-	return not end or getdate(str(end)[:10]) >= getdate(nowdate())
 
 
 def store_price(item, price_list, pack=1):

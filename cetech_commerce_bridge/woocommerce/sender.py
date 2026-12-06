@@ -31,6 +31,8 @@ What it does with a change:
   one to nought.
 - **A sale price** (`price.sale.save`, from the sale price list chosen on the connection): the sale
   price and its start and end dates, or the end of a sale the store app had sent. Nothing else.
+  Before an end it reads the product, and clears the sale price and dates only when the store
+  still shows the sale the store app sent; a sale set at the store is left as it is.
 - **An order's status** (`order.status.save`, from `woocommerce/order_progress.py`): an order the
   store has becomes completed once ERPNext has delivered it. It reads the order first, and changes
   it only from processing or on hold; any other status stops for a person. Only the status is
@@ -92,6 +94,7 @@ ORDER_PATH = re.compile(r"^orders/\d{1,20}$")
 PRICE_SHAPE = re.compile(r"^\d{1,10}(\.\d{1,2})?$")
 # A sale's start or end, as the store app writes it: a day and a time, no zone.
 DATE_SHAPE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$")
+DAY_SHAPE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 # A choice of a product with choices, as its store address names it.
 CHOICE_PATH = re.compile(r"^products/(\d{1,20})/variations/(\d{1,20})$")
 
@@ -265,7 +268,11 @@ def _sale(writer, payload):
 			error_code="bad_sale",
 			message="The sale price is nought or has more than two figures after the point, or a sale date is not complete, so it was not sent. Check the item's price and its Valid From and Valid Upto in the sale price list.",
 		)
+	# Empty strings, never null: WooCommerce applies a field only when the request holds it with a
+	# value (`isset`), so null would leave an old sale date in place (read in 11.3.1, 6 Dec 2026).
 	body = {"sale_price": sale, "date_on_sale_from": dates[0] or "", "date_on_sale_to": dates[1] or ""}
+	if not sale and (left := _sale_left_at_store(writer, path, payload.get("ends"))):
+		return left
 	if held := choices_would_go_out_of_stock(writer, path):
 		return held
 	try:
@@ -285,13 +292,18 @@ def _sale(writer, payload):
 	shown = (answer.data or {}).get("sale_price") if isinstance(answer.data, dict) else None
 	number = path.rsplit("/", 1)[-1]
 	if not sale:
-		if shown:
+		after = answer.data if isinstance(answer.data, dict) else {}
+		if shown or after.get("date_on_sale_from") or after.get("date_on_sale_to"):
 			return SendResult(
 				OUTCOME_SENT,
 				external_reference=number,
-				message=f"The end of the sale was sent, but the store still shows the sale price {shown}. Look at the product at the store.",
+				message=f"The end of the sale was sent, but the store still shows {_sale_words(after)}. Look at the product at the store.",
 			)
-		return SendResult(OUTCOME_SENT, external_reference=number, message="The sale ended at the store.")
+		return SendResult(
+			OUTCOME_SENT,
+			external_reference=number,
+			message="The sale ended at the store: the product has no sale price and no sale dates now.",
+		)
 	if shown is None or _same_price(shown, sale) is False:
 		return SendResult(
 			OUTCOME_SENT,
@@ -381,6 +393,85 @@ def _same_price(shown, price):
 		return abs(float(shown) - float(price)) < 0.005
 	except (TypeError, ValueError):
 		return False
+
+
+def _sale_left_at_store(writer, path, ends):
+	"""Before the end of a sale goes: the result that stops it, or None when it may go.
+
+	The product's sale is read at the store first (one request). The end goes only when the store
+	still shows the sale this change ends, the one the store app sent: the same sale price and the
+	same days. When the store shows no sale, nothing is left to clear. When it shows another, someone
+	set it at the store, and it is left as it is. Nothing is changed at the store by this.
+	"""
+	number = path.rsplit("/", 1)[-1]
+	try:
+		now = writer.get(path, {"_fields": "id,sale_price,date_on_sale_from,date_on_sale_to"}).data
+	except StoreUnreachable as exc:
+		return SendResult(OUTCOME_FAILED, error_code="unreachable", message=_unreachable(exc))
+	except StoreRefused as exc:
+		if _not_at_store(exc):
+			return SendResult(
+				OUTCOME_REFUSED,
+				error_code="not_at_store",
+				message=f"The store has no product at {path} any more. Check the store number the PIM keeps.",
+			)
+		return _refused(exc, sent=False)
+	now = now if isinstance(now, dict) else {}
+	if not (now.get("sale_price") or now.get("date_on_sale_from") or now.get("date_on_sale_to")):
+		return SendResult(
+			OUTCOME_SENT,
+			external_reference=number,
+			message="The store shows no sale price and no sale dates for this product, so nothing was changed.",
+		)
+	if not isinstance(ends, dict) or not ends.get("sale_price"):
+		return SendResult(
+			OUTCOME_SENT,
+			external_reference=number,
+			message=f"Nothing was changed: the store shows {_sale_words(now)}, and this change does not say which sale the store app sent. A sale set at the store is left as it is.",
+		)
+	if not _same_sale(now, ends):
+		return SendResult(
+			OUTCOME_SENT,
+			external_reference=number,
+			message=f"Nothing was changed: the store shows {_sale_words(now)}, but this change ends {_sale_words(ends)}. A sale set at the store is left as it is.",
+		)
+	return None
+
+
+def _same_sale(shown, sent):
+	"""The same sale price, starting and ending on the same days."""
+	return (
+		_same_price(shown.get("sale_price"), sent.get("sale_price"))
+		and _day(shown.get("date_on_sale_from")) == _day(sent.get("date_on_sale_from"))
+		and _day(shown.get("date_on_sale_to")) == _day(sent.get("date_on_sale_to"))
+	)
+
+
+def _day(value):
+	return str(value or "")[:10]
+
+
+def _sale_words(sale):
+	"""A sale in words: its price and its days, as the desk writes dates."""
+	price = str(sale.get("sale_price") or "")
+	start, end = (_day_words(sale.get(field)) for field in ("date_on_sale_from", "date_on_sale_to"))
+	days = (
+		f"from {start} to {end}"
+		if start and end
+		else f"from {start}"
+		if start
+		else f"until {end}"
+		if end
+		else ""
+	)
+	if price:
+		return f"the sale price {price}, {days}" if days else f"the sale price {price}, with no dates"
+	return f"sale dates {days}, with no sale price" if days else "no sale"
+
+
+def _day_words(value):
+	day = _day(value)
+	return frappe.utils.formatdate(day) if DAY_SHAPE.match(day) else day
 
 
 def _category(writer, document, store):

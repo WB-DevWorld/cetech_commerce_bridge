@@ -228,7 +228,7 @@ These go to the run's own test products (the Hammer, the Pump's two choices, the
 
 **25. The sale ended.**
 - Done: on the laptop the sale's Item Price is deleted (the price list's way of ending a sale early); Send prices now.
-- Shop: one change with an empty `sale_price` and empty dates, nothing else. Read back: no sale price, not on sale, the normal price 25.00 kept.
+- Shop: one change with an empty `sale_price` and empty dates, nothing else. Read back: no sale price, not on sale, the normal price 25.00 kept. From 6 Dec 2026 (not released) the store app first reads the product, and sends the end only because it still shows the sale of line 24 (`docs/PRICES.md`, Ending a sale).
 - Store app: "1 ended". Email: none.
 
 **26. The shop busy (503, answered on the laptop): tried again later.**
