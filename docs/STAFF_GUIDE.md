@@ -41,7 +41,7 @@ The menu on the left uses these words. The heading of a list, and the search bar
 On the apps screen, the tile **CETECH Commerce Bridge** (its name may show cut short, "CETECH Co...") opens the overview, **Store App Overview**. Everyone who may open something of the store app has the tile, and the overview and the menu on the left show each person only what they may open:
 
 - **PIM Manager and System Manager:** every count and every card; the menu lists everything.
-- **Sales Manager:** the counts Store Orders Needing a Person and Payments to Check; the cards **Orders** (Store Orders, Store Customers) and **Stores and prices** (Markets, Store Price Lines); the same in the menu.
+- **Sales Manager:** the counts Store Orders Needing a Person and Payments to Check; the cards **Orders** (Store Orders, Store Customers) and **Stores and prices** (Markets, Store Price Lines); the same in the menu, with Sales Regions after Markets.
 - **Sales User:** the same two counts and the card **Orders** (Store Orders, Store Customers).
 
 A Sales Manager is also told when orders wait: the bell (top right) says "The store app has something for you"; click the message and the list of orders waiting for a person opens. Typing **Store Order** in the search bar at the top, and choosing **Bridge Store Order List**, still works too.
@@ -157,7 +157,7 @@ The column **Store and ERPNext** says Agrees, Differs, Only at the Store, Only i
 
 ### Markets
 
-A Sales Manager may read **Markets** (Store App, in the menu, or the card Stores and prices on the overview), to see which company, warehouse, price lists and tax a store's orders use. Only a System Manager changes one.
+A Sales Manager may read **Markets** (Store App, in the menu, or the card Stores and prices on the overview), to see which company, warehouse, price lists, tax and Sales Region a store's orders use, and **Sales Regions** in the menu. Only a System Manager changes one.
 
 ## PIM Manager
 
@@ -361,7 +361,7 @@ A market is the country and currency stores sell in, with what those stores use 
 1. **Store App > Markets**, Add: Market Name, Country, Sales Region (optional, see below), **Currency** (it starts empty: choose it), Language, then Company for Orders, Warehouse for Order Lines, Sales Tax Template (optional), the two accounts, Warehouses Whose Stock the Stores Show, Price List for the Store's Prices and Price List for Sale Prices. Save. The page refuses, with what to do, a company kept in another currency, a list that is not for selling or is in another currency, and a warehouse, account or template of another company.
 2. On a store's connection, under **Market** near the end, choose the market and Save. From then on the store uses the market's company, warehouses, accounts, price lists and tax, and none of the connection's own (they are kept, not used). Empty the box to go back.
 
-**Sales Regions** (Store App > Sales Regions) are the places sales are made: Ghana, Nigeria, Togo and so on. A System Manager adds one with its name, which cannot be changed afterwards, and chooses it in a market's **Sales Region** box. Every draft Sales Order the store app then makes for that market's stores carries it, on the order, each line, and the delivery and tax rows, so that ERPNext's accounts can show revenue, cost and profit for each place. Leave the box empty to tag nothing. Staff tag their own costs for a place (a courier abroad, customs) in the same Sales Region box on the purchase or journal entry.
+**Sales Regions** (Store App > Sales Regions) are the places sales are made: Ghana, Nigeria, Togo and so on. A System Manager adds one with its name, which cannot be changed afterwards, and chooses it in a market's **Sales Region** box. Every draft Sales Order the store app then makes for that market's stores carries it, on the order, each line, and the delivery and tax rows, so that ERPNext's accounts can show revenue, cost and profit for each place. Leave the box empty to tag nothing. Staff tag their own costs for a place (a courier abroad, customs) in the same Sales Region box on the purchase or journal entry. PIM Managers and Sales Managers may open the list; Sales Users and accounts, purchase and stock staff pick a region in the box without opening the list.
 
 Nothing is converted between currencies. The store's main currency (read by Test the connection), the market's currency, its company's and its price lists' must be one. When they are not, the store's orders wait for a person and no stock or price is worked out, each saying why. An order paid in another currency than the market's waits for a person.
 

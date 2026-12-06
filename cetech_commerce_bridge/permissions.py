@@ -14,6 +14,7 @@ PROFILE = "PIM WooCommerce Publication Profile"
 MENU_RECORD_TYPES = (
 	"Bridge Store Connection",
 	"Bridge Market",
+	"Sales Region",
 	"Bridge Outgoing Change",
 	"Bridge Send Attempt",
 	"Bridge Incoming Message",

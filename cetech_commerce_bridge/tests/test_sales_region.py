@@ -22,6 +22,7 @@ from cetech_pim.tests.factories import make_user
 
 from cetech_commerce_bridge import regions
 from cetech_commerce_bridge.markets import store_values
+from cetech_commerce_bridge.permissions import has_app_permission
 from cetech_commerce_bridge.tests import erp
 from cetech_commerce_bridge.tests.test_markets import (
 	CONNECTION,
@@ -219,22 +220,22 @@ class TestSwitchedOffUntilAMarketNamesARegion(RegionCase):
 
 class TestWhoMayReadAndChangeRegions(RegionCase):
 	def test_only_a_system_manager_changes_a_region_and_those_who_meet_the_box_may_pick_one(self):
-		for role, read, write in (
-			("System Manager", True, True),
-			("PIM Manager", True, False),
-			("Sales Manager", True, False),
-			("Sales User", True, False),
-			("Accounts Manager", True, False),
-			("Accounts User", True, False),
-		):
+		# Read, as for Markets, by those who open the store app's markets; nobody else gains its tile.
+		for role, write in (("System Manager", True), ("PIM Manager", False), ("Sales Manager", False)):
 			user = make_user(f"region.{role.lower().replace(' ', '.')}@example.com", role).name
-			self.assertEqual(bool(frappe.has_permission(REGION, "read", user=user)), read, role)
+			self.assertTrue(frappe.has_permission(REGION, "read", user=user), role)
 			self.assertEqual(bool(frappe.has_permission(REGION, "write", user=user)), write, role)
 			self.assertEqual(bool(frappe.has_permission(REGION, "create", user=user)), write, role)
-		for role in ("Purchase User", "Stock User"):
+		for role in ("Sales User", "Accounts Manager", "Accounts User", "Purchase User", "Stock User"):
 			user = make_user(f"region.{role.lower().replace(' ', '.')}@example.com", role).name
 			self.assertTrue(frappe.has_permission(REGION, "select", user=user), role)
 			self.assertFalse(frappe.has_permission(REGION, "read", user=user), role)
+			if role != "Sales User":  # A Sales User has the tile for Store Orders already.
+				frappe.set_user(user)
+				try:
+					self.assertFalse(has_app_permission(), role)
+				finally:
+					frappe.set_user("Administrator")
 		editor = make_user("region.pim.editor@example.com", "PIM Editor").name
 		self.assertFalse(frappe.has_permission(REGION, "select", user=editor))
 
