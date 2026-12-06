@@ -233,7 +233,7 @@
    "fieldtype": "Check",
    "label": "Send Stock Figures to This Store",
    "default": "0",
-   "description": "Every hour, tell the store how many of each product it has can be sold: stock on hand in the warehouses below, less what is promised to Sales Orders. Only for products the store has, and only while sending to this store is allowed. Nothing is changed in ERPNext."
+   "description": "Every hour, tell the store how many of each product can be sold: the stock on hand in the warehouses below, less what is promised to Sales Orders. Only for products the store has, and only while sending to this store is allowed. Nothing is changed in ERPNext."
   },
   {
    "fieldname": "stock_warehouses",
