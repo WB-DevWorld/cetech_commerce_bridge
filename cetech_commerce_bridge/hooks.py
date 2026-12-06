@@ -94,9 +94,9 @@ has_permission = {
 #
 # Every hour, PIM Managers are told when a count of what needs a person has gone up
 # (cetech_commerce_bridge.monitoring). Every day, each store with Compare Every Day ticked is
-# compared with the holding list and the PIM (cetech_commerce_bridge.woocommerce.comparison), and
-# each store whose connection has Clear Customers' Details After (Days) above 0 has what the store
-# app no longer needs cleared from its old orders and messages (cetech_commerce_bridge.keeping).
+# compared with the holding list and the PIM (cetech_commerce_bridge.woocommerce.comparison).
+# Customers' details are never cleared by a clock (Frank, 5 Dec 2026): erasing them comes later, on
+# a person's request, and nothing here may run it by days (docs/PERSONAL_DATA.md).
 scheduler_events = {
 	"all": [
 		"cetech_commerce_bridge.sending.worker.process_due",
@@ -111,7 +111,6 @@ scheduler_events = {
 	],
 	"daily": [
 		"cetech_commerce_bridge.woocommerce.comparison.compare_due_stores",
-		"cetech_commerce_bridge.keeping.clear_due_stores",
 	],
 }
 

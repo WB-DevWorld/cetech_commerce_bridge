@@ -65,13 +65,6 @@ class BridgeStoreConnection(Document):
 		from cetech_commerce_bridge.woocommerce.b2bking import check_groups
 
 		check_groups(self)
-		if frappe.utils.cint(self.clear_details_after_days) < 0:
-			frappe.throw(
-				_(
-					"Clear Customers' Details After (Days) cannot be below 0. Enter 0 to never clear them, or a number of days."
-				),
-				frappe.ValidationError,
-			)
 		self._check_market()
 
 	def on_update(self):

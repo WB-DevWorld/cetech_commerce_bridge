@@ -100,14 +100,14 @@ Built on branch `cb/orders-and-delivery` (28 Nov 2026, not released), and only w
 | Delivery or Pickup | `fulfilment_choice` of the groups, else of the lines |
 | Delivery Option | `delivery_offer_public_label` of the lines, else the groups' `shipping_method_label` |
 | Delivery Estimate | `estimate_text` of the lines |
-| Delivery Area | `matching_location`: town and region (cleared with the other customer's details) |
+| Delivery Area | `matching_location`: town and region (a customer's detail, `docs/PERSONAL_DATA.md`) |
 | Delivery Engine Zone | `destination_zone_id` |
 | Delivery Charge Quoted | `package_total_delivery_amount` |
 | Cash on Delivery | The order's payment method is WooCommerce's cash on delivery (`cod`) |
 | Pickup Location | `pickup_location_label` and `pickup_address` |
 | Shipment in the Delivery Engine | `_cetech_de_shipment_creation_state`, its error code, and `_cetech_de_cod_awaiting_shipment` |
 
-The whole record also stays in The Store's Record, as before, and is cleared with it after the days set on the connection.
+The whole record also stays in The Store's Record, as before. Nothing clears either by a clock (`docs/PERSONAL_DATA.md`).
 
 ## To check on the staging shop with a real order
 

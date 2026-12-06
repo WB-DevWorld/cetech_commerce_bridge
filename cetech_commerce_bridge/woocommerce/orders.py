@@ -303,8 +303,6 @@ def keep_order(store, record):
 		"customer_note": _customer_note(record),
 		"last_read_on": now_datetime(),
 		"store_record": json.dumps(record, sort_keys=True, default=str),
-		# A new reading fills again what the store app had cleared (cetech_commerce_bridge.keeping).
-		"details_cleared_on": None,
 	}
 	if delivery.keeps_details(store):
 		# The Delivery Engine's record, when the store's connection asks for it (woocommerce/delivery.py).

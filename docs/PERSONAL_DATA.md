@@ -3,36 +3,26 @@
 ## What the store app keeps
 
 - **Store Orders** (`Bridge Store Order`): for each order read from a store, the customer's name, email and phone, the note the customer wrote at checkout, and the store's whole record of the order, which holds names, addresses, emails and phones as well. When a draft Sales Order is made, the customer, a Contact and the addresses also go into ERPNext, and the customer's note goes on the Sales Order as a comment; those are ERPNext's own records.
-- From 28 Nov 2026 (not released), when Keep the Delivery Engine's Details is ticked: the town and region the CETECH Delivery Engine priced the delivery for (Delivery Area). The recipient's name, phone and street the plugin keeps on each line stay only in the store's record.
+- From 28 Nov 2026, when Keep the Delivery Engine's Details is ticked: the town and region the CETECH Delivery Engine priced the delivery for (Delivery Area). The recipient's name, phone and street the plugin keeps on each line stay only in the store's record.
+- **Store Customers** (`Bridge Store Customer`): which ERPNext Customer each store customer number belongs to (`docs/ORDERS.md`).
 - **Incoming Messages** (`Bridge Incoming Message`): the content of each message from a store, which can hold the same kind of details.
 
 Left out from the start: the customer's IP address and browser, the payment page address, and any field shaped like a key or password.
 
 Not read: a store's orders placed before the day in the connection's Only Orders Placed From, at any reading, also when the store changes them later; and no order at all while that day is not chosen (`docs/ORDERS.md`, part 1).
 
-## What can be cleared, and when
+## Nothing is cleared by a clock
 
-**Off until someone sets the days.** On a **Store Connection**, under Orders, **Clear Customers' Details After (Days)** is 0, which means never. Set it to a number of days, and once a day the store app clears, for that store:
+Frank, 5 Dec 2026 (answer 35): customers' details are never cleared after a number of days. They are erased only when a customer asks, or when CETECH chooses to, by a person pressing a button for one customer or for a chosen list, in every system that holds them. That button is not built yet.
 
-| What | Which ones | What is cleared | What stays |
-| --- | --- | --- | --- |
-| Store Orders | A draft Sales Order was made (Made), a person dealt with it by hand, or Not for ERPNext, and not read or changed for that many days | The store's record, the customer's name, email, phone and note, and the Delivery Area (also on the order's title and in its change history) | Order number, state, dates, money, payment method and reference, refunds, the delivery method and the Delivery Engine's other details, the links to the ERPNext Customer, Sales Order and Delivery Note |
-| Incoming Messages | Handled or Set Aside, and nothing happened to them for that many days | The content | What it was about, its kind, when, its history, and its fingerprint, so that a repeat is still dropped |
+So the store app keeps what it reads until then. Up to 0.13.3 a Store Connection had a box **Clear Customers' Details After (Days)**, 0 (never) on every site, and a daily job that cleared old orders and messages once a number was set. Both are taken out, so that no one can switch clearing by days on. A number a site may still hold in that box's column is no longer read: nothing is cleared, and nothing is deleted by the change itself. Frappe keeps the columns of removed boxes in the database; `bench trim-tables` would remove them, and is not needed.
 
-Orders that wait, or wait for a person, and messages that wait or failed, are never cleared: someone still needs them.
+The store app never changes or removes an ERPNext Customer, Contact, Address or Sales Order, nor the comment with the customer's note on a Sales Order.
 
-A cleared order shows **Details Cleared On**; a cleared message shows **Content Cleared On**. The connection's **What Was Last Cleared** says how many, the last day there were any.
+## Erasing on request (planned)
 
-A made order's customer is in ERPNext already. The store app clears its own copy too, so the details live in one place only, ERPNext, where they are kept, corrected or removed under ERPNext's own rules. The store app never changes or removes an ERPNext Customer, Contact, Address or Sales Order, nor the comment with the customer's note on a Sales Order.
-
-If a store changes a cleared order later (it is cancelled, refunded or put back), the next reading brings the store's record and the customer's details in again, and the order goes on as usual.
-
-The counts on the overview and the payment checks do not use what is cleared, so they are the same before and after.
-
-## How many days
-
-The owner decides. Nothing is cleared until someone sets a number.
+The plan is in `Claude outputs/commerce_bridge_plan_2026-12-03/08_FRANK_ANSWERS_5_DEC_PLAN.md`, section 4: one erasure request in ERPNext, which finds every record holding the person in every connected system (the store app, ERPNext, the CRM, Chatwoot, each shop, the Delivery Engine) and erases them when a person presses it. What tax law makes CETECH keep for 6 years (Revenue Administration Act 2016, s.27) is kept locked until then. Where it lives and how it is built are Frank's to decide.
 
 ## For whoever builds on it
 
-`cetech_commerce_bridge/keeping.py` (`clear_due_stores`, daily; `clear_store`). Tests: `tests/test_keeping.py`.
+The clearing by days was `cetech_commerce_bridge/keeping.py` with `tests/test_keeping.py`, removed after 0.13.3; the history keeps them, should the erasure on request reuse a part. `tests/test_no_clearing_by_days.py` holds that nothing clears by days.

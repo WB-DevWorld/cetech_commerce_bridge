@@ -23,7 +23,6 @@ from frappe.desk.utils import is_item_allowed
 from cetech_commerce_bridge import permissions
 from cetech_commerce_bridge.permissions import has_app_permission
 from cetech_commerce_bridge.tests.test_catalogue_import import product
-from cetech_commerce_bridge.tests.test_keeping import KeepingCase
 from cetech_commerce_bridge.tests.test_orders import CONNECTION, OrdersCase, Shop, order
 from cetech_commerce_bridge.tests.test_store_connection import GET, GOOD, ConnectionCase, shop
 from cetech_commerce_bridge.tests.test_watching import ComparisonCase, RecordingStore
@@ -275,15 +274,6 @@ class TestCountsAgreeWithTheirWords(OrdersCase):
 			said,
 			["1 product the store has; 0 figures put on the send list; 0 unchanged; 1 with no ERPNext Item."],
 		)
-
-
-class TestOneDayIsOneDay(KeepingCase):
-	def test_the_clearing_note_says_1_day(self):
-		self.made(4301, days=3)
-		self.keep_for(1)
-		self.clear()
-		note = frappe.db.get_value(CONNECTION, self.connection, "last_cleared_note")
-		self.assertIn("Nothing had happened to them for 1 day or more.", note)
 
 
 class TestOneProductAtTheStoreIsOneProduct(ComparisonCase):
