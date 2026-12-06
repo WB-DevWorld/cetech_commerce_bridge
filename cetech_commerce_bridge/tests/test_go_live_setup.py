@@ -287,7 +287,8 @@ class TestTheSetUp(GoLiveCase):
 		text = self.text(run)
 		self.assertIn("heading _GL Wholesale, under All Customer Groups: would be made", text)
 		self.assertIn("price list _GL B2B Users (for _GL B2B Users)", text)
-		self.assertNotIn("price list _GL Wholesale", text)
+		# No price list under the heading's name (the group _GL Wholesaler's list is another name).
+		self.assertNotRegex(text, r"price list _GL Wholesale\b")
 		# Questions 42 and 43, on what the run makes.
 		self.assertIn(
 			"customer group _GL B2B Users, under _GL Wholesale, with Default Price List _GL B2B Users: "
