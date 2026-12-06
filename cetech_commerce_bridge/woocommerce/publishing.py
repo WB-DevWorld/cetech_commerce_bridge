@@ -19,6 +19,11 @@ a product matched in Store Products is changed, not made twice. A new simple pro
 main product, are recorded against the PIM product; a new variation against its SKU. Those are
 the records Store Products matches to, so both sides agree.
 
+When the store's connection names an SEO plugin for the search title and description, a
+product's change says which (``search_fields``; never sent to the store). The sender reads the
+connection's choice again at the moment of sending; this only makes a new choice list the
+product again, so that a product already at the store gets them too (`woocommerce/search_fields.py`).
+
 Putting a change on the list sends nothing. The send list's worker sends it, when the store
 allows it (see `woocommerce/sender.py`).
 """
@@ -28,8 +33,10 @@ from frappe import _
 
 from cetech_commerce_bridge.sending import store_ids
 from cetech_commerce_bridge.sending.outbox import enqueue_change
+from cetech_commerce_bridge.woocommerce.client import CONNECTION
 from cetech_commerce_bridge.woocommerce.picture_links import linkable_picture
 from cetech_commerce_bridge.woocommerce.plan import preflight_woocommerce_plan
+from cetech_commerce_bridge.woocommerce.search_fields import PLUGINS
 from cetech_commerce_bridge.woocommerce.sender import CATEGORY, PRODUCT, VARIATION
 
 PROFILE = "PIM WooCommerce Publication Profile"
@@ -52,6 +59,10 @@ def send_to_store(profile_name):
 	profile = frappe.get_doc(PROFILE, profile_name)
 	instance = profile.external_instance
 	common = {"profile": profile.name, "plan_hash": plan.get("provider_document_hash")}
+	# Only on a product's change, and only when a plugin is chosen: a store that sends none lists
+	# exactly what it listed before.
+	search = _search_fields_of(instance)
+	product_common = {**common, "search_fields": search} if search else common
 	listed = []
 
 	simple = plan.get("simple_product")
@@ -59,7 +70,13 @@ def send_to_store(profile_name):
 		subject = _product_subject(instance, simple["listing"], profile.product_model)
 		listed.append(
 			_list(
-				instance, PRODUCT, subject, "product", simple["document"], common, listing=simple["listing"]
+				instance,
+				PRODUCT,
+				subject,
+				"product",
+				simple["document"],
+				product_common,
+				listing=simple["listing"],
 			)
 		)
 
@@ -67,7 +84,7 @@ def send_to_store(profile_name):
 	if parent:
 		model = parent.get("product_model_code") or profile.product_model
 		main = (MODEL, model)
-		listed.append(_list(instance, PRODUCT, main, "product", parent["document"], common))
+		listed.append(_list(instance, PRODUCT, main, "product", parent["document"], product_common))
 		for variation in plan.get("variations") or []:
 			subject = _variation_subject(instance, variation["listing"])
 			waits = {"doctype": MODEL, "name": model, "entity_type": "product"}
@@ -192,6 +209,12 @@ def _with_private_pictures(plan):
 
 def _category_number(instance, category):
 	return store_ids.reference_of(instance, PIM_CATEGORY, category, "category")
+
+
+def _search_fields_of(instance):
+	"""The SEO plugin the store's connection sends the search title and description to, or None."""
+	chosen = frappe.db.get_value(CONNECTION, {"external_instance": instance}, "seo_fields")
+	return chosen if chosen in PLUGINS else None
 
 
 def _require_sender():

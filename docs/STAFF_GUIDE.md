@@ -53,6 +53,7 @@ Each switch is off until the person named switches it on, on Frank's word. Untic
 | --- | --- | --- |
 | Sending anything to a store | the store's External Instance in the PIM: Enabled, and Outbound Mode set to Live | PIM Manager |
 | | the store's Store Connection: a key made for Read and Write, What the Key May Do set to Read and Write, and **Sending to This Store Is Allowed** ticked | System Manager |
+| A product's search title and description to the store | Store Connection, Search Title and Description: **Send the Search Title and Description To** (None means not sent) | System Manager |
 | Reading the store's orders every hour | Store Connection, Orders: **Read Orders Every Hour** | System Manager |
 | Clearing customers' details from finished orders | Store Connection, Orders: **Clear Customers' Details After (Days)** (0 means never) | System Manager |
 | Stock figures to the store | Store Connection, Stock: **Send Stock Figures to This Store** | System Manager |
@@ -319,6 +320,8 @@ To stop the store app reaching the store at all, revoke the key in WooCommerce.
 ### Sending
 
 Sending needs a key made for **Read/Write** at the store, **What the Key May Do** set to Read and Write, and **Sending to This Store Is Allowed** ticked, on Frank's word. Untick it to stop sending at once: changes then wait on the send list. A PIM Manager also sets the store's Outbound Mode to Live in the PIM.
+
+**Send the Search Title and Description To**, under Search Title and Description, starts at None: a product's search title and description are not sent. On Frank's word, choose the SEO plugin the store uses, Yoast SEO or Rank Math. Each product sent from then on carries its listing's approved Search Title and Search Description in that plugin's fields; an empty one is left out and never clears what the store holds. For a product already at the store, a PIM Manager presses **Send to the store** on it again. Choose None to stop at once.
 
 ### Orders
 

@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### A product's search title and description in the shop's SEO plugin, switched off (branch `cb/seo-fields`, 6 December 2026)
+
+Step 1 of section 2 of Frank's answers of 5 December (question 20). Nothing changes until a System Manager chooses a plugin. Upgrading: `bench migrate` (the Store Connection gains one section and one choice). No patch.
+
+- **A new choice on the Store Connection**, under Search Title and Description: **Send the Search Title and Description To**, None (the default), Yoast SEO or Rank Math. With a plugin chosen, a product sent to the store (a simple product, or the main product of one with choices) carries its listing's Search Title and Search Description in that plugin's own fields: Yoast SEO's `_yoast_wpseo_title` and `_yoast_wpseo_metadesc`, or Rank Math's `rank_math_title` and `rank_math_description`, in the product's `meta_data`. A choice of a product gets neither.
+- **Only from the sealed copy of the approved listing**, as the store plan already carried them (`catalogue_seo`, from the PIM's publication contract, unchanged at 1.4). Never from the PIM's live records.
+- **Never a blank.** Only a text the listing has is sent; an empty one is left out, so the shop keeps its own, and the store app never clears either field. Line breaks and runs of spaces become one space.
+- **Read at the moment of sending**, as the other locks are; choosing None stops it at once. A new choice makes Send to the store list a product again, so that one already at the shop gets them too; with None, Send to the store lists exactly what it did before.
+- **Read back** after sending: the attempt says which plugin's fields got the text, or how the shop shows it when it differs.
+- **The plan's `catalogue_seo` itself is no longer sent to the shop**, whatever the choice. WooCommerce left it aside; nothing at the shop changes.
+- Settled by reading the staging shop's code on 6 December 2026 (WooCommerce 11.3.1, Yoast SEO 29.0, Rank Math 1.0.283), nothing written: WooCommerce's REST API writes and shows both plugins' fields through `meta_data`; Rank Math's own route needs a signed-in WordPress user. Both plugins were switched on at staging; which one each shop uses is Frank's to say. Not tried against a shop. Tests: `tests/test_search_fields.py`. Docs: `docs/SENDING_PRODUCTS.md`, `docs/STORE_CONNECTION.md`, `docs/WOOCOMMERCE_PLAN.md`, `docs/STAFF_GUIDE.md`.
+
 ### The Ghana set-up script: each group's own price list as its default, and Delivery Income as Chargeable (Frank's answers to questions 42 and 43, 5 December 2026)
 
 Both are changes to `dev/go_live/ghana_setup.py`, which is not in the app's image. Nothing in the app itself changes, and upgrading needs nothing.
