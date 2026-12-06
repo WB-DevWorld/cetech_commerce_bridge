@@ -50,7 +50,7 @@
    "fieldtype": "Link",
    "label": "Sales Region",
    "options": "Sales Region",
-   "description": "Where this market's sales are made, so that ERPNext's accounts can show revenue, cost and profit for each place. The store app puts it on every draft Sales Order it makes for the market's stores: on the order, on each line, and on the delivery and tax rows. Leave it empty to put nothing there. Nothing is put there either while the Sales Region tag is not set up in ERPNext."
+   "description": "Where this market's sales are made, so that ERPNext's accounts can show revenue, cost and profit for each place. The store app puts it on every draft Sales Order it makes for the market's stores: on the order, on each line, and on the delivery and tax rows. Leave it empty to put nothing there. Nothing is put there either while ERPNext has no Sales Region accounting dimension, or has it switched off."
   },
   {
    "fieldname": "column_break_market",
@@ -165,7 +165,7 @@
    "group": "Stores"
   }
  ],
- "modified": "2026-12-06 13:00:00.000000",
+ "modified": "2026-12-06 14:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Market",
