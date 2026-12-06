@@ -1193,8 +1193,11 @@ def plan_tag_boxes(run, dimension, field):
 	while none of that work is waiting or running is added with ERPNext's own function, last."""
 	import frappe
 
+	# Each app adds its own to the hook, and two may name the same one (Lending names Sales Invoice).
 	doctypes = [
-		d for d in frappe.get_hooks("accounting_dimension_doctypes") if frappe.db.exists("DocType", d)
+		d
+		for d in dict.fromkeys(frappe.get_hooks("accounting_dimension_doctypes"))
+		if frappe.db.exists("DocType", d)
 	]
 	missing = [d for d in doctypes if not frappe.get_meta(d).has_field(field)]
 	where = f"the Sales Region box on ERPNext's {plural(len(doctypes), 'record type')}"

@@ -287,6 +287,21 @@ class TestTheTagsBoxes(RegionStepCase):
 			self.assertIn("Missing on 1 (Delivery Note)", self.text(run))
 			self.assertFalse(frappe.get_meta("Delivery Note").has_field("sales_region"))
 
+	def test_a_record_type_two_apps_name_is_counted_once(self):
+		"""Lending names Sales Invoice in the hook as ERPNext does (read in the suite's image, 6 Dec)."""
+		real = frappe.get_hooks
+
+		def hooks(hook=None, *args, **kwargs):
+			found = real(hook, *args, **kwargs)
+			return [*found, "Sales Invoice"] if hook == "accounting_dimension_doctypes" else found
+
+		hooked = {d for d in real("accounting_dimension_doctypes") if frappe.db.exists("DocType", d)}
+		with mock.patch.object(frappe, "get_hooks", hooks):
+			run = self.set_up(False)
+		self.assertIn(
+			f"the Sales Region box on ERPNext's {len(hooked)} record types: already there", self.text(run)
+		)
+
 	def test_a_failure_after_saving_says_the_rest_was_saved(self):
 		module = script()
 		run = module.Run(True, echo=False)
