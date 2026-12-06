@@ -29,3 +29,19 @@ def full_names(doc, fieldnames):
 		if name:
 			names[fieldname] = name
 	return names
+
+
+# The length of a Data field, which a record's kept name is.
+NAME_LENGTH = 140
+
+
+def person_name(login):
+	"""The name of the person behind a login, to keep on a record whose list shows it.
+
+	First and last name, as Frappe gives them (`frappe.utils.get_fullname`); the login itself when
+	the user has no name or is gone. Kept, unlike `full_names`, because a list and its filter read
+	only what the record holds (the runs, from cetech_pim 0.20.4's write-up runs).
+	"""
+	from frappe.utils import get_fullname
+
+	return str(get_fullname(login) or login)[:NAME_LENGTH]

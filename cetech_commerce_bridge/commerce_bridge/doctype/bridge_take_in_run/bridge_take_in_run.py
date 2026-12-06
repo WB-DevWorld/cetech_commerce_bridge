@@ -5,6 +5,8 @@ import frappe
 from frappe import _
 from frappe.model.document import Document
 
+from cetech_commerce_bridge.wording import person_name
+
 
 class BridgeTakeInRun(Document):
 	"""One run of Take in as imported. Only `cetech_commerce_bridge.woocommerce.take_in_imported` writes it."""
@@ -32,6 +34,9 @@ class BridgeTakeInRun(Document):
 				_("A take-in run is written by the take-in and cannot be changed by hand."),
 				frappe.ValidationError,
 			)
+		# The list and the page show the person's name; the login stays behind it, hidden.
+		if self.started_by and not self.started_by_name:
+			self.started_by_name = person_name(self.started_by)
 
 	def on_trash(self):
 		frappe.throw(

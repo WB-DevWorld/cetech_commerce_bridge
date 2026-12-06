@@ -12,6 +12,7 @@
   "with_pictures",
   "column_break_run",
   "started_by",
+  "started_by_name",
   "started_on",
   "finished_on",
   "batch_size",
@@ -82,9 +83,18 @@
   {
    "fieldname": "started_by",
    "fieldtype": "Link",
+   "label": "Started By (Login)",
+   "read_only": 1,
+   "options": "User",
+   "hidden": 1
+  },
+  {
+   "fieldname": "started_by_name",
+   "fieldtype": "Data",
    "label": "Started By",
    "read_only": 1,
-   "options": "User"
+   "in_list_view": 1,
+   "in_standard_filter": 1
   },
   {
    "fieldname": "started_on",
@@ -264,7 +274,7 @@
  "in_create": 1,
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-05 12:00:00.000000",
+ "modified": "2026-12-06 17:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Take-In Run",
