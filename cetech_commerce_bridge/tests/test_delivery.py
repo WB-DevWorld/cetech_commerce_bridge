@@ -23,7 +23,6 @@ from cetech_pim.tests.factories import (
 	make_user,
 )
 
-from cetech_commerce_bridge.keeping import clear_store
 from cetech_commerce_bridge.tests import erp
 from cetech_commerce_bridge.tests.test_orders import CONNECTION, OrdersCase, order
 from cetech_commerce_bridge.woocommerce import delivery
@@ -326,25 +325,6 @@ class TestKeptOnTheStoreOrder(DeliveryCase):
 			("Read, version 2", "Delivery", "Standard Delivery", "Accra, Greater Accra", "3"),
 		)
 		self.assertEqual((kept.de_charge, kept.de_cash_on_delivery, kept.de_shipment), (25, 1, "Made"))
-
-	def test_the_area_is_cleared_with_the_customers_details(self):
-		self.keep_details()
-		frappe.db.set_value(CONNECTION, self.connection, "clear_details_after_days", 30)
-		self.read(engine_order(1103))
-		make_sales_order(f"{self.store}-o-1103")
-		name = f"{self.store}-o-1103"
-		frappe.db.set_value(
-			ORDER,
-			name,
-			{"modified": "2026-01-01 00:00:00", "last_read_on": "2026-01-01 00:00:00"},
-			update_modified=False,
-		)
-		clear_store(self.store, now="2026-11-28 12:00:00", commit=False)
-		kept = self.kept(1103)
-		self.assertIsNone(kept.de_area)
-		self.assertIsNone(kept.store_record)
-		# What is not about the customer stays.
-		self.assertEqual((kept.de_delivery_option, kept.de_zone), ("Standard Delivery", "3"))
 
 
 class TestTheDraftSalesOrder(DeliveryCase):

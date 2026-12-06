@@ -17,8 +17,7 @@ Off until a person ticks Keep the Delivery Engine's Details on the store's conne
    Instructions box, an ERPNext field. The store app never submits it.
 
 The recipient's name, phone and address the plugin keeps on each line are not copied into any field
-of the store app; they stay only in the store's record, which is cleared with the other customer's
-details (cetech_commerce_bridge.keeping).
+of the store app; they stay only in the store's record (docs/PERSONAL_DATA.md).
 """
 
 import json

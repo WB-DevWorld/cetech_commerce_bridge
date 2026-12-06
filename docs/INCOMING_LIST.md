@@ -75,4 +75,4 @@ The round (`receiving/worker.py`, `process_due`) runs from the scheduler with th
 
 - Fetching messages from a store on a timer.
 - A receiver and a handler for any kind of store or message.
-- How long to keep the content of finished messages, which can hold customers' details. Clearing it is built, and off until someone sets the days on the Store Connection (`docs/PERSONAL_DATA.md`); how many days is the owner's decision.
+- Erasing the content of messages that hold a customer's details, when the customer asks. Nothing clears it by a clock (Frank, 5 Dec 2026; `docs/PERSONAL_DATA.md`).

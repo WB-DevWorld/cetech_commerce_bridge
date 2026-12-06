@@ -51,14 +51,12 @@
   "order_price_list",
   "drafts_from",
   "read_orders_hourly",
-  "clear_details_after_days",
   "column_break_orders",
   "delivery_account",
   "tax_account",
   "orders_read_until",
   "hourly_orders_from",
   "last_orders_note",
-  "last_cleared_note",
   "market_section",
   "market",
   "column_break_market",
@@ -250,7 +248,7 @@
    "fieldtype": "Check",
    "label": "Send Stock Figures to This Store",
    "default": "0",
-   "description": "Every hour, tell the store how many of each product it has can be sold: stock on hand in the warehouses below, less what is promised to Sales Orders. Only for products the store has, and only while sending to this store is allowed. Nothing is changed in ERPNext."
+   "description": "Every hour, tell the store how many of each product can be sold: the stock on hand in the warehouses below, less what is promised to Sales Orders. Only for products the store has, and only while sending to this store is allowed. Nothing is changed in ERPNext."
   },
   {
    "fieldname": "stock_warehouses",
@@ -355,13 +353,6 @@
    "description": "Every hour, read the store's new and changed orders, as Bring in orders does, and make draft Sales Orders for those placed from the moment this was ticked. Needs the Company for Orders, the Warehouse for Order Lines and a day in Only Orders Placed From. Only reads from the store; nothing is submitted."
   },
   {
-   "fieldname": "clear_details_after_days",
-   "fieldtype": "Int",
-   "label": "Clear Customers' Details After (Days)",
-   "default": "0",
-   "description": "0 means never. Otherwise, once a day, the store app clears what it no longer needs. From this store's orders that became a draft Sales Order, were dealt with by hand or are Not for ERPNext, and were not read or changed for this many days: the store's record and the customer's name, email, phone and note (an ERPNext Customer and Sales Order keep their own). From this store's messages that were handled or set aside that long ago: their content. Order numbers, states, dates, money, payment references and links stay."
-  },
-  {
    "fieldname": "column_break_orders",
    "fieldtype": "Column Break"
   },
@@ -396,12 +387,6 @@
    "fieldname": "last_orders_note",
    "fieldtype": "Small Text",
    "label": "What the Last Reading Found",
-   "read_only": 1
-  },
-  {
-   "fieldname": "last_cleared_note",
-   "fieldtype": "Small Text",
-   "label": "What Was Last Cleared",
    "read_only": 1
   },
   {
