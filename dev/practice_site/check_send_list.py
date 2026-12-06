@@ -158,6 +158,9 @@ if frappe.db.exists("Workspace", "Store App Overview"):
 	# From 0.12.0: markets.
 	if frappe.db.exists("DocType", "Bridge Market"):
 		connections.append("Markets")
+	# From 0.14.0: the Sales Regions, after the markets that name them.
+	if frappe.db.exists("DocType", "Sales Region"):
+		connections.append("Sales Regions")
 	bringing_in = ["Store Products", "Import Runs"] if importing else []
 	if frappe.db.exists("DocType", "Bridge Map Line"):
 		bringing_in += ["The Map", "Intake Batches"]
