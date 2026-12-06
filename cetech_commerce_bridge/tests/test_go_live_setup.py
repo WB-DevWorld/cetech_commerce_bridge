@@ -32,7 +32,7 @@ SCRIPT = Path(frappe.get_app_path("cetech_commerce_bridge")).parent / "dev" / "g
 GROUPS = tuple(
 	(f"_GL {group}", f"_GL {price_list}")
 	for group, price_list in (
-		("B2B Users", "Wholesale"),
+		("B2B Users", "B2B Users"),
 		("Distributor", "Distributor"),
 		("Wholesaler", "Wholesaler"),
 		("Reseller", "Reseller"),
@@ -46,6 +46,8 @@ INCLUSIVE = "_GL Ghana Inclusive"
 EXCLUSIVE = "_GL Ghana Exclusive"
 DISPATCH, SHOP_FLOOR = "_GL Dispatch", "_GL Shop Floor"
 DELIVERY = f"_GL Delivery Income - {erp.ABBR}"
+# The general wholesale list's name up to 6 Dec 2026, as the tests' own (the heading keeps the name).
+EARLIER = "_GL Wholesale"
 # What must never change when the script runs: items, stock, prices, the ledger, orders, the send list.
 UNTOUCHED = (
 	"Item",
@@ -93,6 +95,7 @@ def test_names(**changes):
 		"tax_account": None,
 		"heading": "_GL Wholesale",
 		"groups": GROUPS,
+		"earlier_lists": ((EARLIER, "_GL B2B Users"),),
 	}
 	names.update(changes)
 	return names
@@ -122,6 +125,24 @@ def group(name, parent="All Customer Groups", is_group=0):
 				"customer_group_name": name,
 				"is_group": is_group,
 				"parent_customer_group": parent,
+			}
+		)
+		.insert()
+		.name
+	)
+
+
+def earlier_list():
+	"""The general wholesale list under its name of before 6 Dec 2026, as an earlier set-up made it."""
+	return (
+		frappe.get_doc(
+			{
+				"doctype": "Price List",
+				"price_list_name": EARLIER,
+				"selling": 1,
+				"buying": 0,
+				"currency": erp.currency(),
+				"enabled": 1,
 			}
 		)
 		.insert()
@@ -178,13 +199,14 @@ class TestTheNames(GoLiveCase):
 				"VIP",
 			],
 		)
+		# Each list carries its group's exact name, the general list B2B Users' too; "Wholesale" is only
+		# the heading (plan of 5 Dec 2026, section 7). The earlier name is listed, never used.
 		lists = dict(ghana["groups"])
-		self.assertEqual(lists["B2B Users"], "Wholesale")
-		self.assertEqual(
-			{group: price_list for group, price_list in lists.items() if group != "B2B Users"},
-			{group: group for group in lists if group != "B2B Users"},
-		)
+		self.assertEqual(lists, {group: group for group in lists})
+		self.assertEqual(lists["B2B Users"], "B2B Users")
 		self.assertEqual(ghana["heading"], "Wholesale")
+		self.assertNotIn("Wholesale", lists.values())
+		self.assertEqual(ghana["earlier_lists"], (("Wholesale", "B2B Users"),))
 		self.assertEqual(
 			(ghana["company"], ghana["currency"], ghana["market"], ghana["country"]),
 			("CETECH Ghana", "GHS", "Ghana", "Ghana"),
@@ -264,10 +286,12 @@ class TestTheSetUp(GoLiveCase):
 		self.assertEqual(counts(script().MAKES), before)
 		text = self.text(run)
 		self.assertIn("heading _GL Wholesale, under All Customer Groups: would be made", text)
-		self.assertIn("price list _GL Wholesale (for _GL B2B Users)", text)
+		self.assertIn("price list _GL B2B Users (for _GL B2B Users)", text)
+		# No price list under the heading's name (the group _GL Wholesaler's list is another name).
+		self.assertNotRegex(text, r"price list _GL Wholesale\b")
 		# Questions 42 and 43, on what the run makes.
 		self.assertIn(
-			"customer group _GL B2B Users, under _GL Wholesale, with Default Price List _GL Wholesale: "
+			"customer group _GL B2B Users, under _GL Wholesale, with Default Price List _GL B2B Users: "
 			"would be made",
 			text,
 		)
@@ -388,7 +412,7 @@ class TestTheSetUp(GoLiveCase):
 			for doctype, name in (
 				(MARKET, "_GL Ghana"),
 				("Customer Group", "_GL VIP"),
-				("Price List", "_GL Wholesale"),
+				("Price List", "_GL B2B Users"),
 				("Account", DELIVERY),
 			)
 		}
@@ -690,12 +714,12 @@ class TestTheSetUp(GoLiveCase):
 		self.assertFalse(run.ok or run.written)
 		self.assertIn(
 			"Selling Settings, Default Price List: refused. It is empty. ERPNext would make the first new "
-			"list, _GL Wholesale, which holds no prices, the default for every new quotation, order and "
+			"list, _GL B2B Users, which holds no prices, the default for every new quotation, order and "
 			"till",
 			self.text(run),
 		)
 		self.assertFalse(frappe.db.get_single_value("Selling Settings", "selling_price_list", cache=False))
-		self.assertFalse(frappe.db.exists("Price List", "_GL Wholesale"))
+		self.assertFalse(frappe.db.exists("Price List", "_GL B2B Users"))
 
 	def test_what_exists_is_left_as_it_is_and_the_run_ends_with_exit_code_2(self):
 		"""A market with other boxes, a group under another heading: reported as differences, never
@@ -821,6 +845,70 @@ class TestTheSetUp(GoLiveCase):
 		self.assertEqual(
 			frappe.db.get_value("Customer Group", "_GL Retailer", "default_price_list"), "_GL Retailer"
 		)
+
+	def test_a_list_under_the_earlier_name_is_left_and_listed(self):
+		"""Up to 6 Dec 2026 both set-ups called the general list Wholesale. One on a site is never renamed
+		or removed and given to no group; the run lists it and ends with exit code 2."""
+		earlier = earlier_list()
+		kept = frappe.db.get_value("Price List", earlier, ["modified", "enabled", "selling", "currency"])
+		line = (
+			"price list _GL Wholesale: differs. Up to 6 Dec 2026 the general wholesale list was called "
+			"_GL Wholesale; it is now _GL B2B Users, named as its group. This one is left as it is: not "
+			"renamed, not removed, and given to no group. Ask Frank whether its prices move to _GL B2B "
+			"Users and whether it is then switched off (Enabled unticked)"
+		)
+		dry = self.set_up(False)
+		self.assertEqual((dry.ok, dry.exit_code, dry.counts["would"]), (True, 2, 19), dry.text())
+		self.assertIn(line, self.text(dry))
+		run = self.set_up(True)
+		self.assertTrue(run.ok and run.written, run.text())
+		self.assertEqual(run.exit_code, 2)
+		self.assertIn(line, self.text(run))
+		self.assertIn("Exit code 2: 1 difference from this script's names", self.text(run))
+		self.assertEqual(
+			frappe.db.get_value("Price List", earlier, ["modified", "enabled", "selling", "currency"]), kept
+		)
+		self.assertEqual(
+			frappe.db.get_value("Customer Group", "_GL B2B Users", "default_price_list"), "_GL B2B Users"
+		)
+		self.assertFalse(frappe.db.exists("Customer Group", {"default_price_list": earlier}))
+		again = self.set_up(True)
+		self.assertEqual(
+			(again.counts["would"], again.counts["set"], again.exit_code), (0, 0, 2), again.text()
+		)
+		self.assertIn(line, self.text(again))
+		self.assertTrue(frappe.db.exists("Price List", earlier))
+
+	def test_a_group_given_the_earlier_list_keeps_it_and_both_are_listed(self):
+		"""What the set-ups of before 6 Dec 2026 made: B2B Users with Wholesale as its Default Price
+		List. The group keeps it; its own list is made beside it."""
+		earlier = earlier_list()
+		group("_GL Wholesale", is_group=1)
+		users = group("_GL B2B Users", parent="_GL Wholesale")
+		doc = frappe.get_doc("Customer Group", users)
+		doc.default_price_list = earlier
+		doc.save()
+		run = self.set_up(True)
+		self.assertTrue(run.ok and run.written, run.text())
+		self.assertEqual(run.exit_code, 2)
+		text = self.text(run)
+		self.assertIn("price list _GL Wholesale: differs. Up to 6 Dec 2026", text)
+		self.assertIn(
+			"customer group _GL B2B Users: differs. Its Default Price List is _GL Wholesale, not _GL B2B "
+			"Users; left as it is.",
+			text,
+		)
+		self.assertIn("Exit code 2: 2 differences from this script's names", text)
+		self.assertEqual(frappe.db.get_value("Customer Group", users, "default_price_list"), earlier)
+		self.assertTrue(frappe.db.exists("Price List", "_GL B2B Users"))
+
+	def test_the_earlier_name_is_not_listed_while_a_group_uses_it(self):
+		"""Should the general list keep its earlier name after all, it is a group's list, not a leftover."""
+		earlier_list()
+		dry = self.set_up(False, groups=((GROUPS[0][0], EARLIER), *GROUPS[1:]))
+		self.assertEqual((dry.ok, dry.exit_code), (True, 0), dry.text())
+		self.assertIn("price list _GL Wholesale (for _GL B2B Users): already there", self.text(dry))
+		self.assertNotIn("Up to 6 Dec 2026", self.text(dry))
 
 	def test_a_group_named_like_a_customer_is_not_given_a_default(self):
 		"""ERPNext (from 16.60) saves no change to a Customer Group while a customer has its name. A
@@ -1174,7 +1262,7 @@ class TestThePairing(base.SenderCase):
 		self.assertEqual(set(self.rows().values()), {(None, None)})
 		text = self.text(run)
 		self.assertIn(
-			"B2BKing group _GL B2B Users (49179): Customer Group _GL B2B Users, Price List _GL Wholesale: would be paired",
+			"B2BKing group _GL B2B Users (49179): Customer Group _GL B2B Users, Price List _GL B2B Users: would be paired",
 			text,
 		)
 		self.assertIn("Dry run: 3 would be paired", text)
@@ -1189,7 +1277,7 @@ class TestThePairing(base.SenderCase):
 		self.assertEqual(
 			self.rows(),
 			{
-				49179: ("_GL B2B Users", "_GL Wholesale"),
+				49179: ("_GL B2B Users", "_GL B2B Users"),
 				49215: ("_GL Distributor", "_GL Distributor"),
 				49242: ("_GL Wholesaler", "_GL Wholesaler"),
 			},
@@ -1202,6 +1290,15 @@ class TestThePairing(base.SenderCase):
 		again = self.pair(True)
 		self.assertEqual((again.counts["would"], again.counts["there"]), (0, 3), again.text())
 		self.assertFalse(again.written)
+
+	def test_b2b_users_is_paired_with_its_own_list_beside_the_earlier_one(self):
+		"""The general list under its earlier name, on the site: B2B Users is paired with its own list."""
+		earlier_list()
+		self.read()
+		self.set_up()
+		run = self.pair(True)
+		self.assertTrue(run.ok and run.written, run.text())
+		self.assertEqual(self.rows()[49179], ("_GL B2B Users", "_GL B2B Users"))
 
 	def test_the_store_is_found_by_its_connection_too(self):
 		self.read()
@@ -1240,7 +1337,7 @@ class TestThePairing(base.SenderCase):
 			self.text(run),
 		)
 		self.assertEqual(self.rows()[49300], ("_GL VIP", None))
-		self.assertEqual(self.rows()[49179], ("_GL B2B Users", "_GL Wholesale"))
+		self.assertEqual(self.rows()[49179], ("_GL B2B Users", "_GL B2B Users"))
 
 	def test_a_row_a_person_paired_differently_is_left_whole(self):
 		self.read()
@@ -1327,7 +1424,7 @@ class TestThePairing(base.SenderCase):
 			self.text(run),
 		)
 		self.assertIn(
-			"The customer group _GL B2B Users and the price list _GL Wholesale are not on this site yet",
+			"The customer group _GL B2B Users and the price list _GL B2B Users are not on this site yet",
 			self.text(run),
 		)
 

@@ -14,6 +14,15 @@ Step 1 of section 2 of Frank's answers of 5 December (question 20). Nothing chan
 - **The plan's `catalogue_seo` itself is no longer sent to the shop**, whatever the choice. WooCommerce left it aside; nothing at the shop changes.
 - Settled by reading the staging shop's code on 6 December 2026 (WooCommerce 11.3.1, Yoast SEO 29.0, Rank Math 1.0.283), nothing written: WooCommerce's REST API writes and shows both plugins' fields through `meta_data`; Rank Math's own route needs a signed-in WordPress user. Both plugins were switched on at staging; which one each shop uses is Frank's to say. Not tried against a shop. Tests: `tests/test_search_fields.py`. Docs: `docs/SENDING_PRODUCTS.md`, `docs/STORE_CONNECTION.md`, `docs/WOOCOMMERCE_PLAN.md`, `docs/STAFF_GUIDE.md`.
 
+### The Ghana set-up script: the general wholesale list is called B2B Users (plan of 5 December 2026, section 7, "Names")
+
+A change to `dev/go_live/ghana_setup.py`, which is not in the app's image, made before either set-up has run on the new site. Nothing in the app itself changes, and upgrading needs nothing.
+
+- **Each wholesale price list carries its group's exact name, the general list too.** The list B2B Users' group takes was called Wholesale; it is now **B2B Users**, so "Wholesale" is only the heading of the customer group tree, with the group Wholesaler under it. The pairing gives B2BKing's B2B Users group the list B2B Users. The name is the plan's recommendation; Frank has not confirmed it.
+- **A list still called Wholesale is left as it is**: never renamed or removed, and given to no group. The run lists it as differs (exit code 2) and says to ask Frank whether its prices move to B2B Users and whether it is then switched off. A B2B Users group that already has it as its Default Price List keeps it, and is listed too.
+- The PIM's ERPNext set-up (`cetech_pim/dev/erpnext_setup/setup_settings.py`, step B3, branch `fix/setup-b2b-users-chargeable`) makes the same list B2B Users, and its step B9 makes Delivery Income as Chargeable, so whichever runs first, the second finds both as already there.
+- No code of the app assumed a list called Wholesale (searched: the B2BKing reading and comparison, the pairing checks, the price sending). Changed with it: the script's README, `docs/WHOLESALE.md`, and the tests (`tests/test_go_live_setup.py`: the names, the earlier list left and listed, a B2B Users group that already has it, the earlier name kept by choice, and the pairing beside it; `tests/test_rows_without_defaults.py`).
+
 ### The Ghana set-up script: each group's own price list as its default, and Delivery Income as Chargeable (Frank's answers to questions 42 and 43, 5 December 2026)
 
 Both are changes to `dev/go_live/ghana_setup.py`, which is not in the app's image. Nothing in the app itself changes, and upgrading needs nothing.
