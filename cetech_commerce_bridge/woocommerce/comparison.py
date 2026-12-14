@@ -34,6 +34,7 @@ from frappe import _
 from frappe.utils import now_datetime
 
 from cetech_commerce_bridge.sending import MANAGER_ROLES
+from cetech_commerce_bridge.store_kinds import stores
 from cetech_commerce_bridge.woocommerce.catalogue_import import PRODUCT, RUN, keep, run_import
 from cetech_commerce_bridge.woocommerce.catalogue_import import _when as when
 from cetech_commerce_bridge.woocommerce.client import (
@@ -63,9 +64,7 @@ DECIDED_INTAKE = ("Matched by a Person", "Taken In as New")
 
 def compare_due_stores():
 	"""Scheduler, daily: start the comparison of every store that asks for it."""
-	for store in frappe.get_all(
-		CONNECTION, filters={"compare_daily": 1, "last_test_result": "Works"}, pluck="external_instance"
-	):
+	for store in stores({"compare_daily": 1, "last_test_result": "Works"}):
 		start_comparison(store)
 
 

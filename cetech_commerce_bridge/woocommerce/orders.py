@@ -65,6 +65,7 @@ from frappe.utils import escape_html, flt, get_datetime, get_system_timezone, ge
 from cetech_commerce_bridge.markets import market_tax, order_problem, store_values
 from cetech_commerce_bridge.receiving.inbox import without_secrets
 from cetech_commerce_bridge.regions import tag_draft
+from cetech_commerce_bridge.store_kinds import MEDUSA, kind_of, stores
 from cetech_commerce_bridge.woocommerce import delivery
 from cetech_commerce_bridge.woocommerce.b2bking import apply_store_group
 from cetech_commerce_bridge.woocommerce.client import (
@@ -111,6 +112,10 @@ def bring_in_orders(store):
 	"""Read the store's orders in the background. Reads only from the store. Refused at once, with
 	nothing started, while the connection has no day in Only Orders Placed From."""
 	_check(READERS)
+	if kind_of(store) == MEDUSA:
+		from cetech_commerce_bridge.medusa.orders import bring_in_orders as bring_in_medusa_orders
+
+		return bring_in_medusa_orders(store)
 	if not frappe.db.get_value(CONNECTION, store, "drafts_from"):
 		frappe.throw(no_day_words(), frappe.ValidationError)
 	frappe.enqueue(
@@ -126,7 +131,7 @@ def bring_in_orders(store):
 
 def read_due_stores():
 	"""Scheduler, hourly: read the orders of every store whose connection asks for it."""
-	for store in frappe.get_all(CONNECTION, filters={"read_orders_hourly": 1}, pluck="external_instance"):
+	for store in stores({"read_orders_hourly": 1}):
 		frappe.enqueue(
 			"cetech_commerce_bridge.woocommerce.orders.read_and_make",
 			queue="long",
@@ -408,6 +413,11 @@ def _drafts_start(store):
 def make_sales_order(name):
 	"""One draft Sales Order for one waiting order. Returns the order's state afterwards."""
 	order = frappe.get_doc(ORDER, name)
+	if kind_of(order.external_instance) == MEDUSA:
+		# A Medusa store's order is one company's part of a Medusa order: its own folder makes it.
+		from cetech_commerce_bridge.medusa.orders import make_sales_order as make_medusa_sales_order
+
+		return make_medusa_sales_order(name)
 	if order.sales_order or order.intake_state not in (WAITING, NEEDS_A_PERSON):
 		return "skipped"
 	if order.store_status in NOT_PAID_YET:

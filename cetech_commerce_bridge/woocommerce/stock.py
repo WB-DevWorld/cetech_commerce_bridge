@@ -16,8 +16,6 @@ the one the PIM keeps (`PIM External Entity Mapping`); a product the store does 
 figure.
 """
 
-import math
-
 import frappe
 from frappe import _
 from frappe.utils import flt, now_datetime
@@ -26,6 +24,10 @@ from cetech_commerce_bridge.markets import market_problem, store_values
 from cetech_commerce_bridge.sending import CHANGE, MANAGER_ROLES, WITHDRAWN_STATUSES
 from cetech_commerce_bridge.sending.outbox import enqueue_change
 from cetech_commerce_bridge.sending.store_ids import reference_of
+
+# The rule for every kind of store; kept importable from here, where it was first written.
+from cetech_commerce_bridge.stock_rule import may_be_sold
+from cetech_commerce_bridge.store_kinds import stores
 from cetech_commerce_bridge.woocommerce.client import CONNECTION
 from cetech_commerce_bridge.wording import in_words
 
@@ -39,7 +41,7 @@ OFFER = "PIM Sellable Offer"
 
 def queue_due_stores():
 	"""Scheduler, hourly: put changed stock figures on the send list for every store that asks."""
-	for store in frappe.get_all(CONNECTION, filters={"send_stock": 1}, pluck="external_instance"):
+	for store in stores({"send_stock": 1}):
 		try:
 			queue_stock(store)
 		except Exception:
@@ -98,18 +100,6 @@ def queue_stock(store, commit=True):
 		commit,
 	)
 	return counts
-
-
-def may_be_sold(item, warehouses, pack=1):
-	"""Stock on hand in these warehouses, less what Sales Orders reserve, in whole packs; at least 0."""
-	rows = frappe.get_all(
-		"Bin",
-		filters={"item_code": item, "warehouse": ("in", warehouses)},
-		fields=["actual_qty", "reserved_qty"],
-	)
-	free = sum(flt(row.actual_qty) - flt(row.reserved_qty) for row in rows)
-	pack = flt(pack) or 1
-	return max(0, math.floor(free / pack + 1e-9))
 
 
 def _next_revision(store, key):

@@ -10,11 +10,13 @@
   "external_instance",
   "store_name",
   "store_address",
+  "store_kind",
   "column_break_store",
   "key_access",
   "sending_allowed",
   "key_section",
   "consumer_key",
+  "medusa_secret_key",
   "column_break_key",
   "consumer_secret",
   "test_section",
@@ -106,6 +108,14 @@
    "in_list_view": 1
   },
   {
+   "fieldname": "store_kind",
+   "fieldtype": "Data",
+   "label": "Kind of Store",
+   "fetch_from": "external_instance.external_system",
+   "read_only": 1,
+   "description": "The kind of store, from the store's External System: woocommerce or medusa. It decides which key the store takes and how the store app talks to it."
+  },
+  {
    "fieldname": "column_break_store",
    "fieldtype": "Column Break"
   },
@@ -129,13 +139,22 @@
    "fieldname": "key_section",
    "fieldtype": "Section Break",
    "label": "The Store's Key",
-   "description": "Made in WooCommerce under Settings, Advanced, REST API. Typed here by the person who made it. It is kept encrypted and never shown again."
+   "description": "Made in the store: for WooCommerce under Settings, Advanced, REST API; for Medusa in the Medusa admin under Settings, Secret API Keys. Typed here by the person who made it. It is kept encrypted and never shown again."
   },
   {
    "fieldname": "consumer_key",
    "fieldtype": "Password",
    "label": "Consumer Key",
-   "length": 140
+   "length": 140,
+   "depends_on": "eval:doc.store_kind!='medusa'"
+  },
+  {
+   "fieldname": "medusa_secret_key",
+   "fieldtype": "Password",
+   "label": "Medusa Secret API Key",
+   "depends_on": "eval:doc.store_kind=='medusa'",
+   "length": 255,
+   "description": "A secret API key made in the Medusa admin under Settings, Secret API Keys. It starts with sk_. It is kept encrypted and never shown again."
   },
   {
    "fieldname": "column_break_key",
@@ -145,7 +164,8 @@
    "fieldname": "consumer_secret",
    "fieldtype": "Password",
    "label": "Consumer Secret",
-   "length": 140
+   "length": 140,
+   "depends_on": "eval:doc.store_kind!='medusa'"
   },
   {
    "fieldname": "test_section",
@@ -500,7 +520,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-06 13:00:00.000000",
+ "modified": "2026-12-14 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Connection",

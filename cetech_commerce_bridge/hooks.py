@@ -38,12 +38,16 @@ doctype_js = {
 # --------------
 # The kinds of store this app works with. The PIM offers them as the System Code of a new
 # PIM External System (its decision D28), so the Manager chooses one and types no code.
-pim_store_systems = {"woocommerce": "WooCommerce"}
+pim_store_systems = {"woocommerce": "WooCommerce", "medusa": "Medusa"}
 
 # The send list hands a change for a store of that kind to its sender. Nothing goes to a store
 # until its External Instance is Live and its Bridge Store Connection allows sending, with a key
-# made for Read and Write (woocommerce/sender.py).
-commerce_bridge_senders = {"woocommerce": "cetech_commerce_bridge.woocommerce.sender.Sender"}
+# made for Read and Write (woocommerce/sender.py). The Medusa sender sends only stock figures, under
+# the same locks (medusa/sender.py); it waits as a draft for the owner's word (rule 2).
+commerce_bridge_senders = {
+	"woocommerce": "cetech_commerce_bridge.woocommerce.sender.Sender",
+	"medusa": "cetech_commerce_bridge.medusa.sender.Sender",
+}
 
 # The short-lived links through which a store fetches a product's pictures (woocommerce/picture_links.py).
 page_renderer = ["cetech_commerce_bridge.woocommerce.picture_links.PictureLink"]
@@ -108,6 +112,9 @@ scheduler_events = {
 		"cetech_commerce_bridge.woocommerce.prices.queue_due_stores",
 		"cetech_commerce_bridge.woocommerce.b2bking.queue_due_stores",
 		"cetech_commerce_bridge.woocommerce.orders.read_due_stores",
+		# A Medusa store's stock figures and orders, under the same ticks (docs/MEDUSA.md).
+		"cetech_commerce_bridge.medusa.stock.queue_due_stores",
+		"cetech_commerce_bridge.medusa.orders.read_due_stores",
 	],
 	"daily": [
 		"cetech_commerce_bridge.woocommerce.comparison.compare_due_stores",

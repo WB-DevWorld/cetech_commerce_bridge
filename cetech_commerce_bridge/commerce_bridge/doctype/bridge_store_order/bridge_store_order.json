@@ -26,6 +26,9 @@
   "column_break_customer",
   "customer",
   "sales_order",
+  "order_company",
+  "order_warehouse",
+  "order_cost_center",
   "money_section",
   "currency",
   "total",
@@ -36,9 +39,9 @@
   "column_break_money",
   "payment_method_title",
   "transaction_id",
+  "erpnext_total",
   "payment_method",
   "refunded_total",
-  "erpnext_total",
   "delivery_engine_section",
   "de_record",
   "de_fulfilment",
@@ -206,6 +209,31 @@
    "description": "Made by the store app as a draft. A person checks it and submits it. Its lines keep the prices the store accepted: Ignore Pricing Rule is ticked on it (section Currency and Price List), so ERPNext's Pricing Rules do not change them.",
    "options": "Sales Order",
    "read_only": 1
+  },
+  {
+   "fieldname": "order_company",
+   "fieldtype": "Link",
+   "label": "Company",
+   "options": "Company",
+   "read_only": 1,
+   "depends_on": "eval:doc.order_company",
+   "description": "For a Medusa store: the company that sells this part of the order, from the Medusa stock location its lines are held at. Each company gets its own draft Sales Order."
+  },
+  {
+   "fieldname": "order_warehouse",
+   "fieldtype": "Link",
+   "label": "Warehouse",
+   "options": "Warehouse",
+   "read_only": 1,
+   "depends_on": "eval:doc.order_company"
+  },
+  {
+   "fieldname": "order_cost_center",
+   "fieldtype": "Link",
+   "label": "Cost Centre",
+   "options": "Cost Center",
+   "read_only": 1,
+   "depends_on": "eval:doc.order_company"
   },
   {
    "fieldname": "money_section",
@@ -483,7 +511,7 @@
    "description": "The order exactly as the store gave it, in the store's own form, kept for checking. Everything above is read from it; nothing here needs reading in the usual run of things."
   }
  ],
- "modified": "2026-12-06 13:00:00.000000",
+ "modified": "2026-12-14 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Order",
