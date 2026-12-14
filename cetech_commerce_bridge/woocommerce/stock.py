@@ -41,6 +41,7 @@ from cetech_commerce_bridge.markets import market_problem, store_values
 from cetech_commerce_bridge.sending import CHANGE, MANAGER_ROLES, WITHDRAWN_STATUSES
 from cetech_commerce_bridge.sending.outbox import enqueue_change
 from cetech_commerce_bridge.sending.store_ids import reference_of
+from cetech_commerce_bridge.store_kinds import stores
 from cetech_commerce_bridge.woocommerce.client import CONNECTION
 from cetech_commerce_bridge.wording import in_words
 
@@ -95,7 +96,8 @@ def queue_changed_items(commit=True):
 
 
 def _stores():
-	return frappe.get_all(CONNECTION, filters={"send_stock": 1}, pluck="external_instance")
+	"""The WooCommerce stores whose connection sends stock figures (a Medusa store has its own)."""
+	return stores({"send_stock": 1})
 
 
 def note_changed_items(items):

@@ -222,12 +222,18 @@ class TestListingAChange(SendListCase):
 
 
 class TestWhatHoldsAChange(SendListCase):
-	def test_only_the_woocommerce_sender_is_installed(self):
-		"""The real registry, not a stand-in: one sender, for WooCommerce stores (0.6.0)."""
+	def test_only_the_woocommerce_and_medusa_senders_are_installed(self):
+		"""The real registry, not a stand-in: one sender for WooCommerce stores (0.6.0), and one for
+		Medusa stores' stock levels (branch `feat/medusa-adapter`, a draft for the owner's word)."""
 		self.assertEqual(
-			registered_senders(), {"woocommerce": "cetech_commerce_bridge.woocommerce.sender.Sender"}
+			registered_senders(),
+			{
+				"woocommerce": "cetech_commerce_bridge.woocommerce.sender.Sender",
+				"medusa": "cetech_commerce_bridge.medusa.sender.Sender",
+			},
 		)
 		self.assertIsNotNone(get_sender("woocommerce"))
+		self.assertIsNotNone(get_sender("medusa"))
 		self.assertIsNone(get_sender(SYSTEM_CODE))
 
 	def test_with_no_sender_the_change_waits_and_says_why(self):

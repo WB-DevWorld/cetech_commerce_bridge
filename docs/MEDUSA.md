@@ -1,0 +1,74 @@
+# A Medusa store
+
+First slice, 14 December 2026, on branch `feat/medusa-adapter`. A draft for Frank's word: rule 2 says a sender needs it. Nothing here is switched on by itself.
+
+A Medusa store is a second kind of store next to WooCommerce, in its own folder, `cetech_commerce_bridge/medusa/`. It does three things:
+
+1. **Test the connection**: reads only.
+2. **Stock figures**: what ERPNext says may be sold goes, through the send list, as the stock at each Medusa stock location.
+3. **Orders**: paid Medusa orders are read into Store Orders and made into **draft** Sales Orders, one for each ERPNext company.
+
+It does not send products, prices or pictures, take products in, or compare the catalogues. Those stay WooCommerce's for now.
+
+## Setting a store up
+
+1. **PIM External System.** Choose the kind **Medusa** (offered through the hook `pim_store_systems`).
+2. **PIM External Instance.** Base URL is the Medusa server's address, such as `https://shop-api.example.com`. The store app takes only an https address, with one exception: `http://localhost`, `http://127.0.0.1` or `http://[::1]`, for a Medusa on the same machine, where the key never leaves it. Outbound Mode stays Disabled until stock may go.
+3. **Bridge Store Connection** for that instance. **Kind of Store** fills itself in (`medusa`). A System Manager pastes a Medusa **secret API key** into **Medusa Secret API Key**: in Medusa's admin, Settings, Secret API Keys. It starts `sk_`. A publishable key (`pk_`) is refused. The WooCommerce key boxes are hidden for a Medusa store.
+4. **Test the connection.** It reads the regions (their currency), the number of products and the stock locations, and says how many locations name an ERPNext company and warehouse that can be used. It changes nothing at the store.
+
+The key is sent as HTTP Basic: the key is the user name, and the password is empty. Medusa 2.24 accepted it like that and also raw. The key is kept in Frappe's encrypted password store and read at the moment of each request. It never goes into a log, an error or a record.
+
+## Which company each stock location is
+
+This is decided by each Medusa stock location's own **metadata**, which the shop's administrator keeps at Medusa:
+
+| Key | What it is |
+|-----|------------|
+| `erpnext_company` | The ERPNext Company that sells from this location |
+| `erpnext_warehouse` | The ERPNext Warehouse whose stock it shows and its order lines come from |
+| `erpnext_cost_center` | The Cost Center put on that company's order lines |
+| `erpnext_tax_account` | Optional: the account for the tax charge on that company's drafts |
+| `erpnext_delivery_account` | Optional: the account for the delivery charge |
+| `company` | A short word (`cetech`, `consolidated`), the same as a product's own `company` metadata |
+
+A location is used only when the company exists, and when its warehouse, its cost centre and its accounts belong to that company. A location that fails this is left aside, and the connection test and the stock note say why.
+
+## Stock
+
+- Every hour, for each Medusa store that has **Send Stock Figures to This Store** ticked, the store app reads Medusa's inventory items with their stock levels. Then, for each level at a usable location, it works out what may be sold: the location's warehouse, on hand less reserved by Sales Orders, never below nought. This is the same rule as for WooCommerce (`stock_rule.may_be_sold`). **Send stock figures now** on the connection does the same at once.
+- An item is the ERPNext Item whose code is the Medusa SKU, or the Item of the PIM SKU whose PIM code it is.
+- Only a figure that differs from the last one goes on the send list (`stock.level.save`, one line for each item and location). A newer figure takes the place of one that has not gone yet.
+- The sender sets the level's `stocked_quantity`. Medusa takes its own online reservations off that figure by itself (`available_quantity`). The answer is read back, and the attempt says what the store now holds.
+- **Locks.** Nothing goes unless three things hold, the same as for WooCommerce: the instance is Live, the key is Read and Write, and a System Manager ticked Sending to This Store Is Allowed. The send list says which one is missing. All three are off by default.
+- The store app never creates a stock level, an item or a product at Medusa, and never deletes anything. A level Medusa does not have is refused, and the attempt says that the shop's administrator adds it.
+
+**Watch:** after a draft Sales Order is submitted, ERPNext reserves the stock too, while Medusa still holds its own reservation until the order is fulfilled. Until fulfilment is handled, the figure sent can be lower than it should be, by that order's quantity.
+
+## Orders
+
+- **Bring in orders (read only)** and the hourly reading (**Read Orders Every Hour**) read the orders placed from the connection's **Only Orders Placed From** day, as for WooCommerce. Without that day, nothing is read.
+- **One Store Order for each company.** Each line belongs to the company of the stock location Medusa reserved it at. A line with no reservation goes to the company its product names in its metadata (`company`), at that company's location. Delivery goes with the company whose location the shipping option sends from. When that cannot be told and the order has one company, it goes to that company. A Store Order is named `<store>-o-<Medusa order id>-<company abbreviation>`. Reading again brings it up to date and never makes a second one.
+- **Make draft Sales Orders** makes one draft for each waiting Store Order:
+  - Only a paid order is made: payment status `authorized` or `captured`. Medusa's manual payment leaves an order authorized.
+  - An unpaid order waits.
+  - A cancelled or refunded order is not for ERPNext.
+  - An order cancelled after its draft was made waits for a person.
+  - Each line keeps the price the store accepted, before tax, with the location's warehouse and cost centre.
+  - Tax and delivery go in as charges, to the location's accounts, or to the connection's when they belong to that company. With neither, the order waits for a person.
+  - The customer is found by email, or a new one is made with a contact.
+  - The reference is "Medusa order N, ABBR". One Medusa order can make two Sales Orders for the same customer, and ERPNext refuses two with the same reference.
+  - If the draft's total differs from the store's, it waits for a person. The store's total is never changed.
+- Nothing is submitted, paid, delivered or posted.
+
+Not in this slice: addresses on the Sales Order, payments, fulfilment back to Medusa, refunds, and price lists from Medusa.
+
+## Guard
+
+`tests/test_bridge_app.py` holds the client to this:
+
+- `medusa/client.py` is the only file in `medusa/` that talks HTTP.
+- It has one `requests.request(` and only the methods GET and POST.
+- Its one POST goes to an address of the shape `inventory-items/iitem_.../location-levels/sloc_...`.
+- `medusa_secret_key` is a Password field, named only in the client and in the connection.
+- The send list has exactly two senders, `woocommerce` and `medusa`.

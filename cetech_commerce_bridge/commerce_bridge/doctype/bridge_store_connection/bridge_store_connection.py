@@ -5,6 +5,8 @@ import frappe
 from frappe import _
 from frappe.model.document import Document
 
+MEDUSA = "medusa"
+
 TEST_FIELDS = (
 	"last_test_result",
 	"last_tested_on",
@@ -26,8 +28,19 @@ class BridgeStoreConnection(Document):
 		self.set_onload("key_held", key_held(self.name))
 
 	def validate(self):
+		if not self.store_kind and self.external_instance:
+			self.store_kind = frappe.db.get_value(
+				"PIM External Instance", self.external_instance, "external_system"
+			)
 		address = (self.store_address or "").strip().lower()
-		if not address.startswith("https://"):
+		if self.store_kind == MEDUSA:
+			# A Medusa on this same machine may be reached by http: the key never leaves it (medusa/client.py).
+			from cetech_commerce_bridge.medusa.client import address_allowed
+
+			allowed = address_allowed(address)
+		else:
+			allowed = address.startswith("https://")
+		if not allowed:
 			frappe.throw(
 				_(
 					"The store's address has to start with https://, so that the key never travels unprotected. "
@@ -42,6 +55,7 @@ class BridgeStoreConnection(Document):
 				before is None
 				or self.has_value_changed("consumer_key")
 				or self.has_value_changed("consumer_secret")
+				or self.has_value_changed("medusa_secret_key")
 			):
 				for field in TEST_FIELDS:
 					self.set(field, None)
@@ -135,7 +149,12 @@ class BridgeStoreConnection(Document):
 			# Every five minutes is a faster hourly reading: off with it.
 			self.read_orders_every_five_minutes = 0
 			return
-		if not self.market and (not self.order_company or not self.order_warehouse):
+		# A Medusa store's orders take their company and warehouse from its stock locations (docs/MEDUSA.md).
+		if (
+			not self.market
+			and self.store_kind != MEDUSA
+			and (not self.order_company or not self.order_warehouse)
+		):
 			frappe.throw(
 				_(
 					"Choose the Company for Orders and the Warehouse for Order Lines first, or untick Read Orders Every Hour."
@@ -174,6 +193,14 @@ class BridgeStoreConnection(Document):
 	def _check_key_shape(self):
 		"""WooCommerce keys start ck_ and cs_. Catch a key pasted into the wrong box, without showing it."""
 		pairs = (("consumer_key", "ck_", _("Consumer Key")), ("consumer_secret", "cs_", _("Consumer Secret")))
+		value = self.get("medusa_secret_key")
+		if value and set(str(value)) != {"*"} and not str(value).startswith("sk_"):
+			frappe.throw(
+				_(
+					"A Medusa secret API key starts with sk_. A key that starts with pk_ is a publishable key, which is for the shop's own pages: make a secret one in the Medusa admin."
+				),
+				frappe.ValidationError,
+			)
 		for field, prefix, label in pairs:
 			value = self.get(field)
 			if not value or set(str(value)) == {"*"}:
@@ -213,9 +240,19 @@ class BridgeStoreConnection(Document):
 
 
 def key_held(name):
-	"""Whether the connection holds both halves of a store's key, in Frappe's password store."""
+	"""Whether the connection holds both halves of a store's key, in Frappe's password store.
+
+	A Medusa store has one key, its secret API key.
+	"""
 	if not name:
 		return False
+	if frappe.db.get_value("Bridge Store Connection", name, "store_kind") == MEDUSA:
+		return bool(
+			frappe.db.sql(
+				"""select 1 from `__Auth` where doctype = %s and name = %s and fieldname = 'medusa_secret_key'""",
+				("Bridge Store Connection", name),
+			)
+		)
 	held = frappe.db.sql(
 		"""select count(distinct fieldname) from `__Auth`
 		where doctype = %s and name = %s and fieldname in ('consumer_key', 'consumer_secret')""",

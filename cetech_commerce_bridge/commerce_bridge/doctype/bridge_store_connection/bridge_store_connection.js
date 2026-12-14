@@ -34,6 +34,30 @@
 	const CHECK_AGAIN = "cetech_commerce_bridge.woocommerce.catalogue_import.check_again";
 	const TAKE_IN = "cetech_commerce_bridge.woocommerce.take_in_imported.start_take_in";
 
+	// A Medusa store (Kind of Store `medusa`) has a folder of its own on the server. Its page offers
+	// the test, the orders and the stock figures; what is WooCommerce's alone (bringing products in,
+	// the map, prices) is not offered for it.
+	const MEDUSA = {
+		test: "cetech_commerce_bridge.medusa.connection.test_connection",
+		bring_in_orders: "cetech_commerce_bridge.medusa.orders.bring_in_orders",
+		make_sales_orders: "cetech_commerce_bridge.medusa.orders.make_sales_orders",
+		send_stock_now: "cetech_commerce_bridge.medusa.stock.send_stock_now",
+	};
+	const WOOCOMMERCE = {
+		test: METHOD,
+		bring_in_orders: "cetech_commerce_bridge.woocommerce.orders.bring_in_orders",
+		make_sales_orders: "cetech_commerce_bridge.woocommerce.orders.make_sales_orders",
+		send_stock_now: "cetech_commerce_bridge.woocommerce.stock.send_stock_now",
+	};
+
+	function is_medusa(doc) {
+		return Boolean(doc && doc.store_kind === "medusa");
+	}
+
+	function methods_for(doc) {
+		return is_medusa(doc) ? MEDUSA : WOOCOMMERCE;
+	}
+
 	const TEXT = {
 		"Not Tested":
 			"This connection has not been tried with the key it holds. Use Test the connection. The test only reads from the store.",
@@ -72,15 +96,17 @@
 		const result = (doc && doc.last_test_result) || "Not Tested";
 		// The page is told by the server whether a key is held; without word of it, nothing changes.
 		const noKey = result === "Not Tested" && doc && doc.__onload && doc.__onload.key_held === false;
+		const may = canTest && doc && !doc.__unsaved;
+		let buttons = [];
+		if (may && is_medusa(doc)) {
+			buttons = ["test", "orders_and_stock"];
+		} else if (may) {
+			buttons = result === "Works" ? ["test", "import", "check_again"] : ["test", "check_again"];
+		}
 		return {
 			text: noKey ? NO_KEY_YET : TEXT[result] || "",
 			colour: noKey ? "orange" : COLOUR[result] || "gray",
-			buttons:
-				canTest && doc && !doc.__unsaved
-					? result === "Works"
-						? ["test", "import", "check_again"]
-						: ["test", "check_again"]
-					: [],
+			buttons: buttons,
 		};
 	}
 
@@ -164,7 +190,7 @@
 		if (view.buttons.includes("test")) {
 			frm.add_custom_button(translate("Test the connection"), function () {
 				frappe.call({
-					method: METHOD,
+					method: methods_for(frm.doc).test,
 					args: { name: frm.doc.name },
 					freeze: true,
 					freeze_message: translate("Asking the store..."),
@@ -176,6 +202,9 @@
 		}
 		add_check_again(frm, view);
 		add_intake(frm, view);
+		if (view.buttons.includes("orders_and_stock")) {
+			add_orders_and_stock(frm, frm.doc.external_instance);
+		}
 		if (view.buttons.includes("import")) {
 			frm.add_custom_button(translate("Bring in products (read only)"), function () {
 				frappe.confirm(
@@ -298,85 +327,7 @@
 			},
 			translate("Bringing in")
 		);
-		// Orders are a Sales Manager's: a PIM Manager is not offered what the server would refuse.
-		if (frappe.user.has_role("System Manager") || frappe.user.has_role("Sales Manager")) {
-			frm.add_custom_button(
-				translate("Bring in orders (read only)"),
-				function () {
-					// With no day saved the server refuses (`orders.no_day_words`): say so at once, ask nothing.
-					if (order_day_missing(frm)) {
-						frappe.msgprint({ message: translate(NO_ORDER_DAY), indicator: "red" });
-						return;
-					}
-					frappe.confirm(
-						translate(
-							"Read this store's orders into Store Orders? It reads only, but it brings in the customers' names, emails, phones and addresses."
-						),
-						function () {
-							frappe.call({
-								method: "cetech_commerce_bridge.woocommerce.orders.bring_in_orders",
-								args: { store: store },
-								callback() {
-									frappe.show_alert({ message: translate("Reading orders in the background."), indicator: "blue" });
-								},
-							});
-						}
-					);
-				},
-				translate("Orders")
-			);
-			frm.add_custom_button(
-				translate("Make draft Sales Orders"),
-				function () {
-					frappe.call({
-						method: "cetech_commerce_bridge.woocommerce.orders.make_sales_orders",
-						args: { store: store },
-						freeze: true,
-						callback(r) {
-							if (r.message) {
-								frappe.msgprint({
-									title: translate("Store orders"),
-									message: translate(
-										"Draft Sales Orders made: {0}. Waiting for a person: {1}. Not paid yet: {2}. Left as Store Orders, placed before {3}: {4}. Nothing was submitted.",
-										[
-											r.message["Made"],
-											r.message["Needs a Person"],
-											r.message["Waiting"],
-											frappe.datetime.str_to_user(frm.doc.drafts_from),
-											r.message["older"] || 0,
-										]
-									),
-									indicator: "blue",
-								});
-							}
-						},
-					});
-				},
-				translate("Orders")
-			);
-		}
-		if (frm.doc.send_stock) {
-			frm.add_custom_button(
-				translate("Send stock figures now"),
-				function () {
-					frappe.call({
-						method: "cetech_commerce_bridge.woocommerce.stock.send_stock_now",
-						args: { store: store },
-						freeze: true,
-						callback(r) {
-							if (r.message) {
-								frm.reload_doc();
-								frappe.show_alert({
-									message: listedWords("stock", r.message.listed),
-									indicator: "blue",
-								});
-							}
-						},
-					});
-				},
-				translate("Sending")
-			);
-		}
+		add_orders_and_stock(frm, store);
 		if (frm.doc.send_prices) {
 			frm.add_custom_button(
 				translate("Send prices now"),
@@ -414,6 +365,91 @@
 		);
 	}
 
+	// Orders and stock figures, for a store of either kind: each kind's own server methods.
+	function add_orders_and_stock(frm, store) {
+		const frappe = globalThis.frappe;
+		const methods = methods_for(frm.doc);
+		// Orders are a Sales Manager's: a PIM Manager is not offered what the server would refuse.
+		if (frappe.user.has_role("System Manager") || frappe.user.has_role("Sales Manager")) {
+			frm.add_custom_button(
+				translate("Bring in orders (read only)"),
+				function () {
+					// With no day saved the server refuses (`orders.no_day_words`): say so at once, ask nothing.
+					if (order_day_missing(frm)) {
+						frappe.msgprint({ message: translate(NO_ORDER_DAY), indicator: "red" });
+						return;
+					}
+					frappe.confirm(
+						translate(
+							"Read this store's orders into Store Orders? It reads only, but it brings in the customers' names, emails, phones and addresses."
+						),
+						function () {
+							frappe.call({
+								method: methods.bring_in_orders,
+								args: { store: store },
+								callback() {
+									frappe.show_alert({ message: translate("Reading orders in the background."), indicator: "blue" });
+								},
+							});
+						}
+					);
+				},
+				translate("Orders")
+			);
+			frm.add_custom_button(
+				translate("Make draft Sales Orders"),
+				function () {
+					frappe.call({
+						method: methods.make_sales_orders,
+						args: { store: store },
+						freeze: true,
+						callback(r) {
+							if (r.message) {
+								frappe.msgprint({
+									title: translate("Store orders"),
+									message: translate(
+										"Draft Sales Orders made: {0}. Waiting for a person: {1}. Not paid yet: {2}. Left as Store Orders, placed before {3}: {4}. Nothing was submitted.",
+										[
+											r.message["Made"],
+											r.message["Needs a Person"],
+											r.message["Waiting"],
+											frappe.datetime.str_to_user(frm.doc.drafts_from),
+											r.message["older"] || 0,
+										]
+									),
+									indicator: "blue",
+								});
+							}
+						},
+					});
+				},
+				translate("Orders")
+			);
+		}
+		if (frm.doc.send_stock) {
+			frm.add_custom_button(
+				translate("Send stock figures now"),
+				function () {
+					frappe.call({
+						method: methods.send_stock_now,
+						args: { store: store },
+						freeze: true,
+						callback(r) {
+							if (r.message) {
+								frm.reload_doc();
+								frappe.show_alert({
+									message: listedWords("stock", r.message.listed),
+									indicator: "blue",
+								});
+							}
+						},
+					});
+				},
+				translate("Sending")
+			);
+		}
+	}
+
 	// What Update the map found, in words: 1 new line, 2 new lines.
 	function mapWords(counts) {
 		const fresh = (counts && counts.new) || 0;
@@ -447,7 +483,7 @@
 
 	// A store's key is not a login password. Frappe's strength meter would send what is typed
 	// to the server to rate it, and call a key "Excellent" or "Weak". Neither is wanted here.
-	const KEY_FIELDS = ["consumer_key", "consumer_secret"];
+	const KEY_FIELDS = ["consumer_key", "consumer_secret", "medusa_secret_key"];
 
 	function quiet_key_fields(frm) {
 		KEY_FIELDS.forEach(function (name) {
@@ -469,6 +505,10 @@
 
 	return {
 		METHOD: METHOD,
+		MEDUSA: MEDUSA,
+		WOOCOMMERCE: WOOCOMMERCE,
+		methods_for: methods_for,
+		is_medusa: is_medusa,
 		IMPORT: IMPORT,
 		CHECK_AGAIN: CHECK_AGAIN,
 		TAKE_IN: TAKE_IN,
