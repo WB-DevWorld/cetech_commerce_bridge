@@ -1,0 +1,27 @@
+# AGENTS.md: CETECH_ERPNext_Commerce_Bridge (Frappe app `cetech_commerce_bridge`)
+
+Read this, then `docs/ARCHITECTURE.md` in CETECH-ERPNext (being added there; until it is merged, the rules below and this repository's CLAUDE.md apply). Owner and only approver: Frank.
+
+## This app owns
+Everything about one kind of store: connections and keys (Password fields, System Manager only), the store's ids (written through the PIM's `record_external_identity`), take-in from a store, the send and incoming lists, store plans, stock, prices, orders, customers, delivery, Google feed, markets, comparisons and alerts. One folder per store kind (`woocommerce/`, later others). Shop-side helper plugins (`shop_helpers/`).
+
+## Never here
+- Rules true of every store: they go into the PIM's contract, by an issue.
+- New imports of PIM internals or new direct writes to PIM tables. The Bridge moves to the PIM's public functions (`cetech_pim/api.py`, planned, ADR-0005); until then, reuse only what it already imports. `cetech_commerce_bridge/tests/test_bridge_app.py` holds the one-way dependency.
+- Dockerfiles, images, Compose, server scripts, ERPNext set-up. They live in CETECH-ERPNext.
+- Credentials of any kind.
+
+## Rules
+1. Nothing is sent to any store unless its instance is Live and its connection allows sending with a read-write key. Frank types keys and flips each switch.
+2. Never touch the live shop (cetechbpa.com) or the Delivery Engine plugin without Frank's word for that step.
+3. Every new connection gets a row in CETECH-ERPNext `docs/CONNECTIONS.md` before it is switched on.
+4. Branch `bridge/<topic>`, draft pull request, CI green. Merged automatically when every check is green and no gated path is touched (ARCHITECTURE.md §12); tags follow the changelog. Production and the gates of §12.3 stay with Frank.
+5. A release is a tag naming the PIM versions it works with. The image is built in CETECH-ERPNext.
+
+## Tests
+Both suites in one bench (this app needs the PIM, pinned by tag in CI), the JS tests, `ruff check`, and a screen look as a PIM Manager.
+
+Reports to Frank in plain English: done, next, left.
+
+## Merging
+Pull requests from `claude/*`, `pim/*`, `bridge/*` or `suite/*` branches are merged by `.github/workflows/auto-merge.yml` once every check on the last commit has passed, unless they are drafts, carry the label `needs-frank`, or change a gated file listed in that workflow. Gated files, production, keys, shop switches and business decisions stay with Frank.
