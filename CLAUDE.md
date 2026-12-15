@@ -1,5 +1,7 @@
 # CETECH Commerce Bridge — working rules and progress log
 
+> **15 Dec 2026, Frank:** "Get it to be able to work, implement and merge on its own as much as possible. Only important things for me to decide or approve." From now on `AGENTS.md` holds the working rules: agent pull requests merge themselves when every check is green (`.github/workflows/auto-merge.yml`); production, keys, shop switches, gated files and business decisions stay with Frank. Only the WB-DevWorld remote is used; the janelove-tech copies are retired. Where this file says otherwise about merging or remotes, `AGENTS.md` wins.
+
 One file for every session. Read it first, update the progress log last.
 Owner and sole approver: Frank. This app is the second of the two CETECH custom apps. The first is `cetech_pim` (the checkout beside this one). **Its `CLAUDE.md` holds the rules, the decision table (D1 and up) and the history; they apply here as written.** This file adds only what is particular to this app.
 
