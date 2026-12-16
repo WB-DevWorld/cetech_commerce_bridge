@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Signed webhooks from a WooCommerce store: orders kept within seconds (branch `bridge/signed-webhooks`, 16 December 2026)
+
+The API rules of 14 December 2026 (REST, events as signed webhooks, a "changed since" read for anything missed), on Frank's "Yes let's get this done" of 16 December. Nothing changes until a System Manager types a webhook's secret on a store's connection and the webhooks are made at the shop: until then every message is turned away and nothing is kept. Upgrading: `bench migrate` (the Store Connection gains a section, Messages from the Store, with a Password field and the address to give the shop). No patch.
+
+- **A receiver for WooCommerce stores** (`woocommerce/receiver.py`), the first: checks `X-WC-Webhook-Signature` (HMAC-SHA256 of the body, base64) against **Secret of the Store's Webhooks**, in constant time; no secret or no match, 401 and nothing kept. WooCommerce's unsigned test call is answered and not kept. Only `order.created`, `order.updated` and `order.restored` are kept; a version of an order is kept once.
+- **A handler for orders** (`woocommerce/order_messages.py`), the first: keeps the order exactly as Bring in orders does (Only Orders Placed From is respected), and with Read Orders Every Hour ticked makes its draft Sales Order at once. Never a second Store Order or Sales Order for one store order.
+- The connection shows the **Delivery URL** to give the shop. The secret box has no strength meter, like the key boxes.
+- `tests/test_bridge_app.py` now holds exactly this receiver and these handlers. `tests/test_incoming_list.py` uses a kind of message no app handles. New: `tests/test_signed_webhooks.py`. Docs: `docs/INCOMING_LIST.md`.
+
 ### Stock to the shop leaves out what is sold but not yet booked, and goes within about a minute (branch `bridge/stock-unbooked-0.14.1`, 16 December 2026)
 
 The fix of the plan of 11 December 2026 (section 4.1 and section 6): before it, the shop could sell twice what a web order or a till had already sold, because a draft Sales Order reserves nothing in ERPNext and a till sale moves stock only at the POS closing. Upgrading: `bench migrate` (the Store Connection's help line changed; the timed jobs change with the migrate's own job sync). No patch, and nothing is switched on: a store sends stock figures only when Send Stock Figures is ticked and sending to it is allowed, as before.

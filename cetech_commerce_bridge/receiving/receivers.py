@@ -8,8 +8,7 @@ app's ``hooks.py``, keyed by the System Code of the store's PIM External System:
 
     commerce_bridge_receivers = {"woocommerce": "cetech_commerce_bridge.woocommerce.receiver.Receiver"}
 
-No receiver is registered in this version: the door turns every message away, and keeps
-nothing of it.
+One receiver is registered since 0.14.1, for WooCommerce stores (woocommerce/receiver.py).
 
 Rules for whoever writes a receiver:
 

@@ -1,0 +1,170 @@
+# Copyright (c) 2026, CETECH Ghana
+# License: MIT. See license.txt
+
+"""Signed webhooks from a WooCommerce store: the receiver, the door and the order handler.
+
+No store is reached: each message is signed here with the secret the test types on the store's
+connection, as WooCommerce would sign it.
+"""
+
+import json
+from unittest.mock import patch
+
+import frappe
+from werkzeug.test import EnvironBuilder
+from werkzeug.wrappers import Request
+
+from cetech_commerce_bridge.receiving import HANDLED, MESSAGE, door
+from cetech_commerce_bridge.receiving.receivers import NotGenuine
+from cetech_commerce_bridge.receiving.worker import process_message
+from cetech_commerce_bridge.tests.test_orders import CONNECTION, OrdersCase, order
+from cetech_commerce_bridge.woocommerce.order_messages import order_changed
+from cetech_commerce_bridge.woocommerce.orders import MADE, ORDER, WAITING
+from cetech_commerce_bridge.woocommerce.receiver import Receiver, signature_of
+
+SECRET = "test-webhook-secret"
+RECEIVERS = "cetech_commerce_bridge.receiving.receivers.registered_receivers"
+RECEIVER = "cetech_commerce_bridge.woocommerce.receiver.Receiver"
+
+
+class WebhookCase(OrdersCase):
+	def setUp(self):
+		super().setUp()
+		frappe.db.sql(
+			f"update `tab{MESSAGE}` set status = 'Set Aside' where status in ('Received', 'Will Retry')"
+		)
+		self.type_secret(SECRET)
+
+	def type_secret(self, secret):
+		doc = frappe.get_doc(CONNECTION, self.connection)
+		doc.webhook_secret = secret
+		doc.save(ignore_permissions=True)
+
+	def signed(self, record, topic="order.created", secret=SECRET, signature=None):
+		body = json.dumps(record).encode()
+		headers = {
+			"x-wc-webhook-topic": topic,
+			"x-wc-webhook-signature": signature or signature_of(body, secret),
+		}
+		return headers, body
+
+	def message(self, record, topic="order.created"):
+		return {"store": self.store, "topic": topic, "payload": record}
+
+
+class TestTheReceiver(WebhookCase):
+	def test_a_signed_order_is_read_without_what_is_never_kept(self):
+		headers, body = self.signed(order(9201, date_modified_gmt="2026-11-20T09:00:00"))
+		[arrival] = Receiver().read(self.store, headers, body)
+		self.assertEqual(arrival.topic, "order.created")
+		self.assertEqual(arrival.business_key, "order:9201")
+		self.assertEqual(arrival.event_id, "order:9201:2026-11-20T09:00:00:processing")
+		self.assertEqual(arrival.occurred_on, "2026-11-20 09:00:00")
+		self.assertNotIn("customer_ip_address", arrival.payload)
+		self.assertNotIn("_links", arrival.payload)
+
+	def test_a_wrong_or_missing_signature_is_not_genuine(self):
+		headers, body = self.signed(order(9202), secret="not-the-secret")
+		with self.assertRaises(NotGenuine):
+			Receiver().read(self.store, headers, body)
+		with self.assertRaises(NotGenuine):
+			Receiver().read(self.store, {"x-wc-webhook-topic": "order.created"}, body)
+		# The body changed after it was signed.
+		headers, body = self.signed(order(9203))
+		with self.assertRaises(NotGenuine):
+			Receiver().read(self.store, headers, body.replace(b"250.00", b"1.00"))
+
+	def test_with_no_secret_typed_nothing_is_genuine(self):
+		self.type_secret("")
+		headers, body = self.signed(order(9204))
+		with self.assertRaises(NotGenuine):
+			Receiver().read(self.store, headers, body)
+
+	def test_the_ping_and_other_kinds_are_answered_and_not_kept(self):
+		self.assertEqual(Receiver().read(self.store, {}, b"webhook_id=17"), [])
+		headers, body = self.signed({"id": 5, "name": "Hammer"}, topic="product.updated")
+		self.assertEqual(Receiver().read(self.store, headers, body), [])
+		headers, body = self.signed({"id": 9205}, topic="order.deleted")
+		self.assertEqual(Receiver().read(self.store, headers, body), [])
+
+	def test_the_secret_is_a_password_field_of_the_connection(self):
+		field = frappe.get_meta(CONNECTION).get_field("webhook_secret")
+		self.assertEqual(field.fieldtype, "Password")
+		self.assertNotIn(
+			SECRET,
+			json.dumps(frappe.db.get_value(CONNECTION, self.connection, "*", as_dict=True), default=str),
+		)
+		address = frappe.get_doc(CONNECTION, self.connection).webhook_address
+		self.assertIn("/api/method/cetech_commerce_bridge.receiving.door.receive?store=", address)
+
+
+class TestTheDoor(WebhookCase):
+	def knock(self, headers, body):
+		builder = EnvironBuilder(
+			method="POST", data=body, headers={**headers, "Content-Type": "application/json"}
+		)
+		frappe.local.request = Request(builder.get_environ())
+		self.addCleanup(setattr, frappe.local, "request", None)
+		frappe.local.response = frappe._dict()
+		frappe.local.request_ip = "192.0.2.11"
+		frappe.local.form_dict = frappe._dict(cmd="cetech_commerce_bridge.receiving.door.receive")
+		with patch(RECEIVERS, return_value={"orders_shop": RECEIVER}):
+			answer = door.receive(store=self.store)
+		return answer["status"]
+
+	def kept(self):
+		return frappe.get_all(MESSAGE, filters={"external_instance": self.store}, pluck="name")
+
+	def test_a_signed_order_is_kept_once_and_handled_into_a_store_order(self):
+		headers, body = self.signed(order(9206))
+		self.assertEqual(self.knock(headers, body), 200)
+		self.assertEqual(self.knock(headers, body), 200)
+		[name] = self.kept()
+		self.assertEqual(process_message(name, commit=False), "handled")
+		self.assertEqual(frappe.db.get_value(MESSAGE, name, "status"), HANDLED)
+		self.assertEqual(frappe.db.get_value(ORDER, f"{self.store}-o-9206", "intake_state"), WAITING)
+
+	def test_an_unsigned_order_is_turned_away_and_nothing_kept(self):
+		headers, body = self.signed(order(9207), signature="AAAA")
+		self.assertEqual(self.knock(headers, body), 401)
+		self.assertEqual(self.kept(), [])
+
+
+class TestTheOrderHandler(WebhookCase):
+	def test_with_no_day_chosen_nothing_is_kept(self):
+		frappe.db.set_value(CONNECTION, self.connection, "drafts_from", None)
+		result = order_changed(self.message(order(9208)))
+		self.assertEqual(result.outcome, "Handled")
+		self.assertIn("Only Orders Placed From", result.message)
+		self.assertFalse(frappe.db.exists(ORDER, f"{self.store}-o-9208"))
+
+	def test_an_order_placed_before_the_day_is_not_kept(self):
+		frappe.db.set_value(CONNECTION, self.connection, "drafts_from", "2026-12-01")
+		order_changed(self.message(order(9209)))
+		self.assertFalse(frappe.db.exists(ORDER, f"{self.store}-o-9209"))
+
+	def test_kept_as_bring_in_orders_keeps_it_and_waits_for_a_person(self):
+		result = order_changed(self.message(order(9210)))
+		self.assertIn("new", result.message)
+		self.assertEqual(self.state(9210).intake_state, WAITING)
+		self.assertFalse(self.state(9210).sales_order)
+		# The same order again, changed at the store: one Store Order.
+		order_changed(self.message(order(9210, status="completed"), topic="order.updated"))
+		self.assertEqual(
+			frappe.db.count(ORDER, {"external_instance": self.store, "store_order_id": "9210"}), 1
+		)
+		self.assertEqual(frappe.db.get_value(ORDER, f"{self.store}-o-9210", "store_status"), "completed")
+
+	def test_with_the_hourly_tick_a_draft_is_made_at_once_and_only_once(self):
+		frappe.db.set_value(
+			CONNECTION,
+			self.connection,
+			{"read_orders_hourly": 1, "hourly_orders_from": "2026-11-19 00:00:00"},
+		)
+		result = order_changed(self.message(order(9211)))
+		self.assertIn(MADE, result.message)
+		sales_order = self.state(9211).sales_order
+		self.assertTrue(sales_order)
+		order_changed(self.message(order(9211), topic="order.updated"))
+		self.assertEqual(self.state(9211).sales_order, sales_order)
+		self.assertEqual(frappe.db.count("Sales Order", {"po_no": ("like", "%9211%")}), 1)

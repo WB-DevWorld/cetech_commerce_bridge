@@ -45,6 +45,16 @@ pim_store_systems = {"woocommerce": "WooCommerce"}
 # made for Read and Write (woocommerce/sender.py).
 commerce_bridge_senders = {"woocommerce": "cetech_commerce_bridge.woocommerce.sender.Sender"}
 
+# Signed webhooks from a store (the API rules of 14 Dec 2026). The door hands a store's message to
+# the receiver of its kind, which checks the signature with the secret typed on the store's
+# connection; with no secret typed, every message is turned away (woocommerce/receiver.py).
+commerce_bridge_receivers = {"woocommerce": "cetech_commerce_bridge.woocommerce.receiver.Receiver"}
+# The incoming list hands each kept message to the handler of its kind (woocommerce/order_messages.py).
+commerce_bridge_handlers = {
+	topic: "cetech_commerce_bridge.woocommerce.order_messages.order_changed"
+	for topic in ("order.created", "order.updated", "order.restored")
+}
+
 # The short-lived links through which a store fetches a product's pictures (woocommerce/picture_links.py).
 page_renderer = ["cetech_commerce_bridge.woocommerce.picture_links.PictureLink"]
 

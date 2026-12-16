@@ -14,7 +14,8 @@ Anyone on the internet can reach this address, so it trusts nothing it is sent:
 - A genuine message is put on the incoming list and answered 200 at once. It is dealt with
   later, by the list's own round, so that the store is never kept waiting.
 
-No receiver exists in this version, so every request is turned away.
+Since 0.14.1 a WooCommerce store's signed webhooks are taken (woocommerce/receiver.py), once a
+System Manager has typed the webhook's secret on the store's connection.
 """
 
 import frappe

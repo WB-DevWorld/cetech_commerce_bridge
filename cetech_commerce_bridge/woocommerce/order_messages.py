@@ -1,0 +1,64 @@
+# Copyright (c) 2026, CETECH Ghana
+# License: MIT. See license.txt
+
+"""The handler for an order a WooCommerce store sent as a signed webhook (woocommerce/receiver.py).
+
+The order is kept exactly as Bring in orders keeps it (`orders.keep_order`), under the same
+rules, so a message and a reading of the same order make one Store Order and never a second
+Sales Order:
+
+- nothing is kept for a store with no day in Only Orders Placed From, nor for an order placed
+  before that day (Frank's B14: such orders are never wanted);
+- when Read Orders Every Hour is ticked, an order placed since it was ticked becomes a draft Sales
+  Order at once, as the hourly reading would make it; otherwise it waits for a person, as before.
+
+The handler is handed the same message only once, and doing it twice changes nothing more.
+"""
+
+import frappe
+from frappe import _
+from frappe.utils import get_datetime
+
+from cetech_commerce_bridge.receiving import OUTCOME_HANDLED
+from cetech_commerce_bridge.receiving.handlers import HandleResult
+from cetech_commerce_bridge.woocommerce.client import CONNECTION
+from cetech_commerce_bridge.woocommerce.orders import (
+	ORDER,
+	WAITING,
+	_when,
+	in_gmt,
+	keep_order,
+	make_sales_order,
+)
+
+
+def order_changed(message):
+	"""order.created, order.updated or order.restored: keep the order, and make its draft when due."""
+	store = message["store"]
+	record = message.get("payload") or {}
+	connection = frappe.db.get_value(
+		CONNECTION, store, ["drafts_from", "read_orders_hourly", "hourly_orders_from"], as_dict=True
+	)
+	if not connection or not connection.drafts_from:
+		return HandleResult(
+			OUTCOME_HANDLED,
+			message=_("Not kept: no day is chosen in Only Orders Placed From on the Store Connection."),
+		)
+	placed = _when(record.get("date_created_gmt") or record.get("date_created"))
+	if not placed or get_datetime(placed) < in_gmt(get_datetime(connection.drafts_from)):
+		return HandleResult(
+			OUTCOME_HANDLED,
+			message=_("Not kept: the order was placed before the day in Only Orders Placed From."),
+		)
+	result = keep_order(store, record)
+	name = f"{store}-o-{record.get('id')}"
+	text = _("Order kept ({0}).").format(result)
+	if (
+		connection.read_orders_hourly
+		and connection.hourly_orders_from
+		and get_datetime(placed) >= in_gmt(get_datetime(connection.hourly_orders_from))
+		and frappe.db.get_value(ORDER, name, "intake_state") == WAITING
+	):
+		state = make_sales_order(name)
+		text += " " + _("Draft Sales Order: {0}.").format(state)
+	return HandleResult(OUTCOME_HANDLED, message=text)
