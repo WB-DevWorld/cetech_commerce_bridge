@@ -15,7 +15,19 @@ from cetech_commerce_bridge.sending import CHANGE, REPLACED, WAITING
 from cetech_commerce_bridge.sending.worker import process_change
 from cetech_commerce_bridge.tests import erp
 from cetech_commerce_bridge.tests import test_sender as base
-from cetech_commerce_bridge.woocommerce.stock import STOCK, may_be_sold, queue_stock, send_stock_now
+from cetech_commerce_bridge.tests.test_orders import OrdersCase, order
+from cetech_commerce_bridge.woocommerce.orders import MADE, NOT_FOR_ERPNEXT, ORDER, make_sales_order
+from cetech_commerce_bridge.woocommerce.stock import (
+	CHANGED_ITEMS,
+	RECORDS_KEY,
+	STOCK,
+	may_be_sold,
+	not_yet_booked,
+	note_changed_items,
+	queue_changed_items,
+	queue_stock,
+	send_stock_now,
+)
 
 CONNECTION = "Bridge Store Connection"
 MODEL = "PIM Product Model"
@@ -172,3 +184,169 @@ class TestSendingStock(StockCase):
 		self.addCleanup(frappe.set_user, "Administrator")
 		with self.assertRaises(frappe.PermissionError):
 			send_stock_now(self.store.name)
+
+
+# Sold but not yet booked in ERPNext (0.14.1): open web orders and till sales.
+# --------------------------------------------------------------------------
+
+
+class NotYetBookedCase(OrdersCase):
+	"""The store of the order tests, which sells the drill as product 901, with stock sending on."""
+
+	def setUp(self):
+		super().setUp()
+		frappe.cache.delete_value(f"{RECORDS_KEY}:{self.store}")
+		self.other = erp.warehouse("Bridge Not For The Shop")
+		doc = frappe.get_doc(CONNECTION, self.connection)
+		doc.send_stock = 1
+		doc.set("stock_warehouses", [{"warehouse": self.warehouse}])
+		doc.save(ignore_permissions=True)
+		erp.stock(self.item, self.warehouse, 10)
+
+	def figure(self):
+		return may_be_sold(self.item, [self.warehouse])
+
+	def till_sale(self, name, quantity, warehouse=None, consolidated=None, docstatus=1):
+		"""A till sale as ERPNext keeps it, written straight to its tables (no POS Profile needed)."""
+		invoice = frappe.new_doc("POS Invoice")
+		invoice.name = name
+		invoice.docstatus = docstatus
+		invoice.consolidated_invoice = consolidated
+		invoice.db_insert()
+		row = invoice.append(
+			"items",
+			{
+				"item_code": self.item,
+				"warehouse": warehouse or self.warehouse,
+				"stock_qty": quantity,
+				"qty": quantity,
+			},
+		)
+		row.docstatus = docstatus
+		row.db_insert()
+
+
+class TestOpenWebOrders(NotYetBookedCase):
+	def test_an_order_with_no_sales_order_yet_is_left_out_of_the_figure(self):
+		self.read(order(9101))
+		self.assertEqual(self.figure(), 8)
+		counts = queue_stock(self.store, commit=False)
+		self.assertEqual(counts["listed"], 1)
+		payload = json.loads(
+			frappe.get_all(
+				CHANGE,
+				filters={"external_instance": self.store, "operation": STOCK},
+				pluck="payload",
+			)[0]
+		)
+		self.assertEqual((payload["stock_quantity"], payload["not_yet_booked"]), (8, 2))
+
+	def test_a_draft_sales_order_holds_its_own_lines_and_a_submitted_one_is_left_to_erpnext(self):
+		self.read(order(9102))
+		self.assertEqual(make_sales_order(f"{self.store}-o-9102"), MADE)
+		sales_order = frappe.db.get_value(ORDER, f"{self.store}-o-9102", "sales_order")
+		self.assertEqual(frappe.db.get_value("Sales Order", sales_order, "docstatus"), 0)
+		self.assertEqual(self.figure(), 8)
+		# A person changed the draft to 3 drills: the draft's lines count, not the store's.
+		frappe.db.set_value("Sales Order Item", {"parent": sales_order}, {"qty": 3, "stock_qty": 3})
+		self.assertEqual(self.figure(), 7)
+		# Submitted, ERPNext reserves it in the Bin; the store app no longer counts it.
+		frappe.db.set_value("Sales Order", sales_order, "docstatus", 1)
+		frappe.db.set_value("Sales Order Item", {"parent": sales_order}, "docstatus", 1)
+		self.assertEqual(self.figure(), 10)
+		frappe.db.set_value("Sales Order", sales_order, "docstatus", 2)
+		self.assertEqual(self.figure(), 10)
+
+	def test_pending_on_hold_and_completed_orders_count_and_withdrawn_ones_do_not(self):
+		self.read(
+			order(9103, status="pending"),
+			order(9104, status="on-hold"),
+			order(9105, status="completed"),
+			order(9106, status="cancelled"),
+			order(9107, status="failed"),
+			order(9108, status="refunded"),
+		)
+		self.assertEqual(self.figure(), 4)
+
+	def test_orders_a_person_settled_do_not_count(self):
+		self.read(order(9109), order(9110))
+		frappe.db.set_value(ORDER, f"{self.store}-o-9109", "intake_state", "Dealt With by Hand")
+		frappe.db.set_value(ORDER, f"{self.store}-o-9110", "intake_state", NOT_FOR_ERPNEXT)
+		self.assertEqual(self.figure(), 10)
+
+	def test_an_order_for_another_warehouse_does_not_count(self):
+		self.read(order(9111))
+		frappe.db.set_value(CONNECTION, self.connection, "order_warehouse", self.other)
+		self.assertEqual(self.figure(), 10)
+
+	def test_a_line_with_no_known_product_is_not_counted_and_nothing_fails(self):
+		self.read(order(9112, lines=[{"name": "Unknown", "product_id": 999, "quantity": 4, "total": "1"}]))
+		self.assertEqual(self.figure(), 10)
+
+	def test_never_below_nought_and_in_whole_packs(self):
+		self.read(order(9113, lines=[{"name": "Drill", "product_id": 901, "quantity": 12, "total": "1"}]))
+		self.assertEqual(self.figure(), 0)
+		erp.stock(self.item, self.warehouse, 120)
+		self.assertEqual(may_be_sold(self.item, [self.warehouse], pack=50), 2)
+
+
+class TestOpenTillSales(NotYetBookedCase):
+	def test_a_till_sale_not_yet_closed_is_left_out_until_the_pos_closing(self):
+		self.till_sale("BRIDGE-POS-1", 3)
+		self.assertEqual(self.figure(), 7)
+		# At the POS closing ERPNext consolidates it and moves the stock itself.
+		frappe.db.set_value("POS Invoice", "BRIDGE-POS-1", "consolidated_invoice", "SINV-CLOSED")
+		self.assertEqual(self.figure(), 10)
+
+	def test_drafts_cancelled_sales_and_other_warehouses_do_not_count(self):
+		self.till_sale("BRIDGE-POS-2", 2, docstatus=0)
+		self.till_sale("BRIDGE-POS-3", 2, docstatus=2)
+		self.till_sale("BRIDGE-POS-4", 2, warehouse=self.other)
+		self.assertEqual(self.figure(), 10)
+
+	def test_web_orders_and_till_sales_add_up(self):
+		self.read(order(9114))
+		self.till_sale("BRIDGE-POS-5", 3)
+		self.assertEqual(self.figure(), 5)
+		self.assertEqual(not_yet_booked([self.warehouse], {self.item})[self.item], 5)
+
+
+class TestWithinAMinute(NotYetBookedCase):
+	def test_a_new_store_order_notes_its_items_and_the_minute_round_sends_only_those(self):
+		frappe.cache.delete_value(CHANGED_ITEMS)
+		self.read(order(9115))
+		self.assertIn(self.item.encode(), frappe.cache.smembers(CHANGED_ITEMS))
+		queue_changed_items(commit=False)
+		changes = frappe.get_all(
+			CHANGE, filters={"external_instance": self.store, "operation": STOCK}, pluck="payload"
+		)
+		self.assertEqual([json.loads(payload)["stock_quantity"] for payload in changes], [8])
+		# The note is used up: the next minute has nothing to do.
+		self.assertFalse(frappe.cache.smembers(CHANGED_ITEMS))
+
+	def test_an_item_the_store_does_not_sell_puts_nothing_on_the_list(self):
+		note_changed_items(["NOT-A-SHOP-ITEM"])
+		queue_changed_items(commit=False)
+		self.assertFalse(
+			frappe.get_all(CHANGE, filters={"external_instance": self.store, "operation": STOCK})
+		)
+
+	def test_the_rounds_are_timed_every_minute_and_every_five_minutes(self):
+		from cetech_commerce_bridge import hooks
+
+		cron = hooks.scheduler_events["cron"]
+		self.assertIn("cetech_commerce_bridge.woocommerce.stock.queue_changed_items", cron["* * * * *"])
+		self.assertIn("cetech_commerce_bridge.woocommerce.stock.queue_due_stores", cron["*/5 * * * *"])
+		self.assertIn(
+			"cetech_commerce_bridge.woocommerce.stock.refresh_due_stores", hooks.scheduler_events["hourly"]
+		)
+		self.assertEqual(
+			hooks.doc_events["Stock Ledger Entry"]["on_submit"],
+			"cetech_commerce_bridge.woocommerce.stock.on_stock_ledger_entry",
+		)
+
+	def test_a_note_never_stops_a_stock_movement(self):
+		from unittest.mock import patch
+
+		with patch.object(frappe.cache, "sadd", side_effect=ConnectionError("no cache")):
+			note_changed_items([self.item])
