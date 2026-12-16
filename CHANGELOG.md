@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.14.1 — 2026-12-16
+
+Needs cetech_pim 0.20.0 or later (tested against cetech_pim `main`, 0.20.4); takes the PIM only through `cetech_pim.api`. The image is built in CETECH-ERPNext from its release manifest. Upgrading: `bench migrate`; no patch, nothing switched on. Signed webhooks (pull request 27) are not in this release: they change a guarded test and wait for Frank.
+
 ### Stock to the shop leaves out what is sold but not yet booked, and goes within about a minute (branch `bridge/stock-unbooked-0.14.1`, 16 December 2026)
 
 The fix of the plan of 11 December 2026 (section 4.1 and section 6): before it, the shop could sell twice what a web order or a till had already sold, because a draft Sales Order reserves nothing in ERPNext and a till sale moves stock only at the POS closing. Upgrading: `bench migrate` (the Store Connection's help line changed; the timed jobs change with the migrate's own job sync). No patch, and nothing is switched on: a store sends stock figures only when Send Stock Figures is ticked and sending to it is allowed, as before.
