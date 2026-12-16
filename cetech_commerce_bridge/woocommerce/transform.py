@@ -8,8 +8,7 @@ and locally known external ids. This module does not read Frappe documents
 and does not open a connection.
 """
 
-from cetech_pim.publication import CONTRACT_VERSION
-from cetech_pim.publication.canonical import canonical_json, payload_hash
+from cetech_pim.api import CONTRACT_VERSION, canonical_json, payload_hash
 
 from cetech_commerce_bridge.woocommerce import (
 	ADAPTER_CONTRACT,

@@ -10,7 +10,7 @@ key, or a store that cannot be reached or says no, nothing that was known is emp
 """
 
 import frappe
-from cetech_pim.publication.sync_log import safe_error_message
+from cetech_pim.api import safe_error_message
 from frappe import _
 from frappe.utils import now_datetime
 

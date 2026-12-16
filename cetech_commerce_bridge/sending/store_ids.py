@@ -18,7 +18,7 @@ for the same record and the same reference for a second record.
 """
 
 import frappe
-from cetech_pim.publication.identity import record_external_identity
+from cetech_pim.api import record_external_identity
 from frappe import _
 from frappe.utils import now_datetime
 
