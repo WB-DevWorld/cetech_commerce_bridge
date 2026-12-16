@@ -94,7 +94,7 @@ def ensure_locale_default(doc=None, method=None):
 
 	Safe to run again. Called at install, at migrate, and when PIM Settings is saved.
 	"""
-	from cetech_pim.services.locales import primary_locale
+	from cetech_pim.api import primary_locale
 
 	if not frappe.db.exists("DocType", "PIM Settings"):
 		return
@@ -129,7 +129,8 @@ def ensure_indexes():
 	A site that had these record types inside CETECH PIM (up to 0.13) already has the indexes
 	under the same names, and nothing is done.
 	"""
-	from cetech_pim.install import _index_exists, _table_exists
+	from cetech_pim.api import index_exists as _index_exists
+	from cetech_pim.api import table_exists as _table_exists
 
 	for spec in BRIDGE_INDEXES:
 		doctype, columns, index_name = spec[0], spec[1], spec[2]

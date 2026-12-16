@@ -15,7 +15,7 @@ class PIMWooCommercePlanSnapshot(Document):
 		seal_plan_snapshot(self)
 
 	def on_trash(self):
-		from cetech_pim.services.examples import REMOVAL_FLAG
+		from cetech_pim.api import REMOVAL_FLAG
 
 		# The PIM's Remove example products takes away a plan built on example products with them.
 		# Nothing else may delete a plan.

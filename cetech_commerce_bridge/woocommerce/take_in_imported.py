@@ -40,7 +40,7 @@ from functools import partial
 from urllib.parse import unquote
 
 import frappe
-from cetech_pim.publication.identity import record_external_identity
+from cetech_pim.api import record_external_identity
 from frappe import _
 from frappe.utils import cint, now_datetime
 
@@ -295,7 +295,7 @@ def go_on(run):
 def _pim_takes_imports():
 	"""True when this site's PIM marks imported products and links their items (cetech_pim, lane 3)."""
 	try:
-		from cetech_pim.services import imported
+		from cetech_pim.api import imported
 	except ImportError:
 		return False
 	return hasattr(imported, "take_in_item") and frappe.get_meta(MODEL).has_field("imported_state")
@@ -929,7 +929,7 @@ def _category_reason(record, lines):
 
 def _plan_items(row, record, family, context):
 	"""One planned item for each item the store sells, with its values and the codes to try."""
-	from cetech_pim.services.variants import family_variant_dimensions
+	from cetech_pim.api import family_variant_dimensions
 
 	dimensions = family_variant_dimensions(family)
 	attributes = {
@@ -995,7 +995,7 @@ def _choices_as_written(item):
 
 def taken_in_fingerprint(record):
 	"""A fingerprint of what the take-in reads from a store's record, and nothing else."""
-	from cetech_pim.publication.canonical import canonical_json
+	from cetech_pim.api import canonical_json
 
 	part = {key: record.get(key) for key in TAKEN_IN_KEYS}
 	part["categories"] = sorted(str(entry.get("id")) for entry in record.get("categories") or [])
@@ -1035,7 +1035,7 @@ def _fingerprints_of_variations(parent):
 
 
 def _make(row, record, plan, context):
-	from cetech_pim.services.imported import mark_imported
+	from cetech_pim.api import mark_imported
 
 	made = []
 	model = frappe.get_doc(
@@ -1093,8 +1093,7 @@ def _make(row, record, plan, context):
 
 
 def _text(model, record, plan, made, notes):
-	from cetech_pim.services.content import plain_text
-	from cetech_pim.services.imported import add_store_text_as_evidence
+	from cetech_pim.api import add_store_text_as_evidence, plain_text
 
 	facts = store_facts(record)
 	if facts:
@@ -1208,7 +1207,7 @@ def web_path(written):
 
 	"" when the PIM cannot make one of it (no letter or digit it takes).
 	"""
-	from cetech_pim.services.content import normalize_slug
+	from cetech_pim.api import normalize_slug
 
 	try:
 		slug = normalize_slug(written)
@@ -1292,12 +1291,7 @@ def _pictures(model, row, record, made, notes, context):
 
 def _fetch_pictures(model, addresses, made, notes, context):
 	"""Read and place each picture. Returns the addresses to try again later, each with why."""
-	from cetech_pim.services.media import (
-		OTHER_PICTURE_ROLE,
-		PRIMARY_IMAGE_ROLE,
-		add_product_picture,
-		has_main_picture,
-	)
+	from cetech_pim.api import OTHER_PICTURE_ROLE, PRIMARY_IMAGE_ROLE, add_product_picture, has_main_picture
 
 	main = has_main_picture(model)
 	later = {}
@@ -1605,7 +1599,7 @@ def _one_item(model, item, notes):
 	stays without the values (no item group, no stock unit, the PIM not making Items) is listed
 	once, as Item Not Taken In (review of 4 Dec 2026, finding 5).
 	"""
-	from cetech_pim.services.imported import ItemNotTakenIn, take_in_item
+	from cetech_pim.api import ItemNotTakenIn, take_in_item
 
 	tries = [(item.typed, item.label)]
 	if item.typed:
@@ -1745,7 +1739,7 @@ def changes_since_taken_in(row):
 
 def changed_reason(changes, model):
 	"""Why a product taken in earlier is listed as changed at the store, and what to do."""
-	from cetech_pim.services.imported import is_not_yet_refined
+	from cetech_pim.api import is_not_yet_refined
 
 	if is_not_yet_refined(model):
 		return _(
@@ -2005,7 +1999,7 @@ def _check_undo(batch):
 	has added to (a picture, an item, evidence for write-ups, a write-up proposal, a file, a store
 	product matched to it), refuses the whole batch here, with the product and what was added.
 	"""
-	from cetech_pim.services.imported import IMPORTED
+	from cetech_pim.api import IMPORTED
 
 	_check_manager()
 	doc = frappe.get_doc(BATCH, batch)
@@ -2343,7 +2337,7 @@ def undo_summary(products, items_removed, items_kept, kept=()):
 
 
 def _plain(exc):
-	from cetech_pim.services.content import plain_text
+	from cetech_pim.api import plain_text
 
 	return plain_text(str(exc))[:500]
 
