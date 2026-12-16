@@ -1,6 +1,6 @@
 # AGENTS.md: CETECH_ERPNext_Commerce_Bridge (Frappe app `cetech_commerce_bridge`)
 
-Read this, then `docs/ARCHITECTURE.md` in CETECH-ERPNext (being added there; until it is merged, the rules below and this repository's CLAUDE.md apply). Owner and only approver: Frank.
+Read this, then `docs/ARCHITECTURE.md` in CETECH-ERPNext (the rules below win over anything older; the old log is in `docs/history/`). Owner and only approver: Frank.
 
 ## This app owns
 Everything about one kind of store: connections and keys (Password fields, System Manager only), the store's ids (written through the PIM's `record_external_identity`), take-in from a store, the send and incoming lists, store plans, stock, prices, orders, customers, delivery, Google feed, markets, comparisons and alerts. One folder per store kind (`woocommerce/`, later others). Shop-side helper plugins (`shop_helpers/`).
