@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Stock to the shop leaves out what is sold but not yet booked, and goes within about a minute (branch `bridge/stock-unbooked-0.14.1`, 16 December 2026)
+
+The fix of the plan of 11 December 2026 (section 4.1 and section 6): before it, the shop could sell twice what a web order or a till had already sold, because a draft Sales Order reserves nothing in ERPNext and a till sale moves stock only at the POS closing. Upgrading: `bench migrate` (the Store Connection's help line changed; the timed jobs change with the migrate's own job sync). No patch, and nothing is switched on: a store sends stock figures only when Send Stock Figures is ticked and sending to it is allowed, as before.
+
+- **The figure** is now on hand, less what submitted Sales Orders reserve, less **open web orders** (store orders the shop holds as pending, on hold, processing or completed, whose Sales Order is a draft or not made yet: a draft's own lines, else the store's lines in the order warehouse; cancelled, failed, refunded, Dealt With by Hand and Not for ERPNext do not count), less **open till sales** (POS Invoices submitted and not yet consolidated, with bundle parts, as ERPNext's own `get_pos_reserved_qty_map` counts them), in whole packs, never below nought. Counted once for all the store's items, not once per product. The Google feed's in-stock test uses the same figure.
+- **Speed**: the full round runs every five minutes (was hourly); the hourly round now also reads each store's products again. A Stock Ledger Entry, a Sales Order or till sale saved, submitted or cancelled, or a store order that comes in or changes notes its Items, and a round every minute works out only those. A note never stops a stock movement or a sale (a lost note is found by the five-minute round).
+- A figure's payload also says `not_yet_booked`; only `stock_quantity` is sent to the shop.
+- Not in this change, left from section 6 of the plan: an optional hold-back per family (default 0), reading orders every five minutes, alerts by email.
+- Tests: `tests/test_stock.py` (open web orders in each state, drafts against submitted and cancelled Sales Orders, another warehouse, unknown lines, till sales open, closed, draft and cancelled, both together, the minute round and its note, the timing). `tests/test_no_clearing_by_days.py` follows the timed jobs. Docs: `docs/STOCK.md`.
+
 ### The PIM only through its public surface (ADR-0005, 16 December 2026)
 
 The app's code takes everything it needs from the PIM from `cetech_pim.api` (cetech_pim's public surface), never from the PIM's inner modules. New test `test_pim_public_surface` fails on any other `cetech_pim` import outside the tests, and on a name the surface does not offer. Behaviour is unchanged. Needs cetech_pim with `cetech_pim/api.py`.

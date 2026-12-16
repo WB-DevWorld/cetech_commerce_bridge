@@ -29,7 +29,7 @@ KEPT_JOBS = {
 	],
 	"hourly": [
 		"cetech_commerce_bridge.monitoring.check",
-		"cetech_commerce_bridge.woocommerce.stock.queue_due_stores",
+		"cetech_commerce_bridge.woocommerce.stock.refresh_due_stores",
 		"cetech_commerce_bridge.woocommerce.prices.queue_due_stores",
 		"cetech_commerce_bridge.woocommerce.b2bking.queue_due_stores",
 		"cetech_commerce_bridge.woocommerce.orders.read_due_stores",
@@ -39,7 +39,13 @@ KEPT_JOBS = {
 
 
 def every_job():
-	return [job for jobs in hooks.scheduler_events.values() for job in jobs]
+	jobs = []
+	for frequency, names in hooks.scheduler_events.items():
+		if frequency == "cron":
+			jobs.extend(job for cron_jobs in names.values() for job in cron_jobs)
+		else:
+			jobs.extend(names)
+	return jobs
 
 
 class TestNoJobClearsByDays(OrdersCase):

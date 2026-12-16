@@ -65,6 +65,19 @@ doc_events = {
 		"on_cancel": "cetech_commerce_bridge.woocommerce.order_progress.on_delivery_note_cancel",
 		"on_trash": "cetech_commerce_bridge.woocommerce.delivery.forget_delivery_note",
 	},
+	# Stock to the store (0.14.1): what moves stock, or sells it before ERPNext books it, notes its
+	# Items, and the round of every minute works out their figures. Only a note: nothing here can
+	# stop a stock movement, a sale or an order.
+	"Stock Ledger Entry": {"on_submit": "cetech_commerce_bridge.woocommerce.stock.on_stock_ledger_entry"},
+	"Sales Order": {
+		event: "cetech_commerce_bridge.woocommerce.stock.on_selling_document"
+		for event in ("on_update", "on_submit", "on_cancel", "on_trash")
+	},
+	"POS Invoice": {
+		event: "cetech_commerce_bridge.woocommerce.stock.on_selling_document"
+		for event in ("on_submit", "on_cancel")
+	},
+	"Bridge Store Order": {"on_update": "cetech_commerce_bridge.woocommerce.stock.on_store_order"},
 }
 
 after_install = "cetech_commerce_bridge.install.after_install"
@@ -102,9 +115,14 @@ scheduler_events = {
 		"cetech_commerce_bridge.sending.worker.process_due",
 		"cetech_commerce_bridge.receiving.worker.process_due",
 	],
+	"cron": {
+		# Stock to the store (0.14.1): the items noted since the last minute, then every figure.
+		"* * * * *": ["cetech_commerce_bridge.woocommerce.stock.queue_changed_items"],
+		"*/5 * * * *": ["cetech_commerce_bridge.woocommerce.stock.queue_due_stores"],
+	},
 	"hourly": [
 		"cetech_commerce_bridge.monitoring.check",
-		"cetech_commerce_bridge.woocommerce.stock.queue_due_stores",
+		"cetech_commerce_bridge.woocommerce.stock.refresh_due_stores",
 		"cetech_commerce_bridge.woocommerce.prices.queue_due_stores",
 		"cetech_commerce_bridge.woocommerce.b2bking.queue_due_stores",
 		"cetech_commerce_bridge.woocommerce.orders.read_due_stores",

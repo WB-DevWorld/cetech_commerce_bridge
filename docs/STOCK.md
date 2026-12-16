@@ -8,6 +8,9 @@ For each product the store has (the PIM keeps the store's number for it):
 
 - the stock on hand in the warehouses chosen on the store's connection,
 - less what Sales Orders have reserved (ERPNext's Bin: actual less reserved),
+- less what is sold but **not yet booked in ERPNext** (from 0.14.1, so that the shop never sells it a second time):
+  - **open web orders**: store orders the shop holds as pending, on hold, processing or completed, whose Sales Order is still a draft or not made yet. ERPNext reserves stock only when a Sales Order is submitted, and web orders stay drafts for a trust period. A draft's own lines count (a person may have changed them); an order with no Sales Order yet counts its store lines, when the warehouse its orders go to is one of the store's warehouses (or none is chosen yet). Cancelled, failed and refunded orders do not count, nor do orders a person marked Dealt With by Hand or Not for ERPNext. Web orders of every store count, since they all draw on the same ERPNext stock;
+  - **open till sales**: POS Invoices submitted and not yet consolidated at the POS closing. ERPNext moves their stock only at the closing. A product bundle counts its parts, as ERPNext does;
 - in whole packs for a pack offer (a box of 50 with 120 on hand is 2),
 - never below nought.
 
@@ -29,7 +32,9 @@ On the store's **Store Connection**, section Stock (a System Manager):
 1. choose the **Warehouses Whose Stock the Store Shows**;
 2. tick **Send Stock Figures to This Store**.
 
-Every hour the figures are worked out; one that differs from the last one listed goes on the send list (`stock.level.save`). A newer figure takes the place of one that has not gone yet. **Send stock figures now**, under Sending on the connection, works them out at once. The connection shows when they were last worked out, and what was found.
+Every five minutes the figures are worked out; one that differs from the last one listed goes on the send list (`stock.level.save`). A newer figure takes the place of one that has not gone yet. **Send stock figures now**, under Sending on the connection, works them out at once. The connection shows when they were last worked out, and what was found.
+
+**Within about a minute.** When stock moves in ERPNext (a Stock Ledger Entry), a Sales Order or a till sale is saved, submitted or cancelled, or a store order comes in or changes, its Items are noted. A round that runs every minute works out the figures of those Items only, for every store that sends stock. The list of each store's products and their Items is kept for half an hour (the hourly round reads it again), so that this round stays light. Should a note be lost, the five-minute round finds the change anyway. No call is made to ERPNext during a customer's checkout: the shop keeps counting its own sales, and its Hold stock setting (WooCommerce, Products > Inventory) covers unpaid orders.
 
 The figures go only while sending to the store is allowed, like a product: the store Live, a key made for Read and Write, and Sending to This Store Is Allowed (`docs/SENDING_PRODUCTS.md`). Until then they wait on the send list, and only the newest for each product will go.
 
@@ -39,4 +44,4 @@ The figures go only while sending to the store is allowed, like a product: the s
 
 ## For whoever builds on it
 
-`woocommerce/stock.py`: `queue_due_stores` (hourly), `send_stock_now`, `queue_stock`, `may_be_sold`, `store_records`, `item_of`. Tests: `tests/test_stock.py`; the tests make their own company (`tests/erp.py`).
+`woocommerce/stock.py`: `queue_due_stores` (every five minutes), `refresh_due_stores` (hourly), `queue_changed_items` (every minute) with `note_changed_items` and the hooks `on_stock_ledger_entry`, `on_selling_document`, `on_store_order`; `send_stock_now`, `queue_stock`, `may_be_sold`, `not_yet_booked`, `open_web_orders`, `open_till_sales`, `store_records`, `item_of`. The payload of a figure also says how many units were left out as not yet booked (`not_yet_booked`); only `stock_quantity` is sent. Tests: `tests/test_stock.py`; the tests make their own company (`tests/erp.py`).
