@@ -23,7 +23,7 @@ import json
 import re
 
 import frappe
-from cetech_pim.publication.identity import record_external_identity
+from cetech_pim.api import record_external_identity
 from frappe import _
 from frappe.utils import flt, now_datetime
 
@@ -124,7 +124,7 @@ def take_in_as_new(names):
 def pim_makes_items():
 	"""True when this site's PIM makes ERPNext Items (its decision D14, from cetech_pim 0.16)."""
 	try:
-		from cetech_pim.services.items import settings
+		from cetech_pim.api import item_settings as settings
 	except ImportError:
 		return False
 	return bool(settings().enabled)
@@ -132,7 +132,7 @@ def pim_makes_items():
 
 def plan(row):
 	"""Everything needed to take one store product in, worked out without writing. Raises CannotTakeIn."""
-	from cetech_pim.services.variants import family_variant_dimensions
+	from cetech_pim.api import family_variant_dimensions
 
 	record = json.loads(frappe.db.get_value(PRODUCT, row.name, "store_record") or "{}")
 	store = row.external_instance
@@ -384,7 +384,7 @@ def jobs_queue_full():
 
 def _remove_item(code):
 	"""Have the PIM remove an ERPNext Item it made. None when removed; otherwise why it was kept."""
-	from cetech_pim.services.items import remove_item_made_by_pim
+	from cetech_pim.api import remove_item_made_by_pim
 
 	savepoint = "bridge_undo_item_" + re.sub(r"[^A-Za-z0-9_]", "_", code)[:40]
 	frappe.db.savepoint(savepoint)
@@ -393,7 +393,7 @@ def _remove_item(code):
 	except frappe.ValidationError as exc:  # in use in ERPNext (a price, stock, variants, a link)
 		frappe.db.rollback(save_point=savepoint)
 		frappe.clear_last_message()
-		from cetech_pim.services.content import plain_text
+		from cetech_pim.api import plain_text
 
 		return plain_text(str(exc))[:500]
 	return None
@@ -423,7 +423,7 @@ def _undo_said(products, removed, kept):
 
 
 def _make(row, made, batch):
-	from cetech_pim.services.items import create_sku_with_item
+	from cetech_pim.api import create_sku_with_item
 
 	records = []
 	model = frappe.get_doc(

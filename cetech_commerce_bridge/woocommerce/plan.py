@@ -8,10 +8,13 @@ is not a remote publication. A separate plan snapshot can seal one capture.
 """
 
 import frappe
-from cetech_pim.publication import CONTRACT_VERSION
-from cetech_pim.publication.access import snapshot_metadata_readable, snapshot_permission_row
-from cetech_pim.publication.snapshots import snapshot_is_current
-from cetech_pim.publication.sync_log import append_sync_log
+from cetech_pim.api import (
+	CONTRACT_VERSION,
+	append_sync_log,
+	snapshot_is_current,
+	snapshot_metadata_readable,
+	snapshot_permission_row,
+)
 from frappe import _
 
 from cetech_commerce_bridge.woocommerce import CAPTURE_CONTRACT

@@ -59,7 +59,7 @@ def profile_title(product_model, sales_surface, locale):
 	record's code. Written when the profile is saved; a product renamed later shows its new
 	name here the next time its profile is saved.
 	"""
-	from cetech_pim.services.locales import primary_locale
+	from cetech_pim.api import primary_locale
 
 	product = frappe.db.get_value("PIM Product Model", product_model, "product_name") or product_model
 	surface = frappe.db.get_value("PIM Sales Surface", sales_surface, "surface_name") or sales_surface

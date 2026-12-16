@@ -12,6 +12,10 @@ The fix of the plan of 11 December 2026 (section 4.1 and section 6): before it, 
 - Not in this change, left from section 6 of the plan: an optional hold-back per family (default 0), reading orders every five minutes, alerts by email.
 - Tests: `tests/test_stock.py` (open web orders in each state, drafts against submitted and cancelled Sales Orders, another warehouse, unknown lines, till sales open, closed, draft and cancelled, both together, the minute round and its note, the timing). `tests/test_no_clearing_by_days.py` follows the timed jobs. Docs: `docs/STOCK.md`.
 
+### The PIM only through its public surface (ADR-0005, 16 December 2026)
+
+The app's code takes everything it needs from the PIM from `cetech_pim.api` (cetech_pim's public surface), never from the PIM's inner modules. New test `test_pim_public_surface` fails on any other `cetech_pim` import outside the tests, and on a name the surface does not offer. Behaviour is unchanged. Needs cetech_pim with `cetech_pim/api.py`.
+
 ### Older wording: the store app says web path, and a run names the person who started it (branch `cb/staff-words-after-0.14`, 6 December 2026)
 
 What cetech_pim 0.20.4 changed on its own screens, said the same way here. Only words and one display field change: no field is renamed, and what goes to and comes from WooCommerce is the same.

@@ -22,7 +22,7 @@ import uuid
 from datetime import timedelta
 
 import frappe
-from cetech_pim.publication.sync_log import safe_error_message
+from cetech_pim.api import safe_error_message
 from frappe.utils import cint, get_datetime, now_datetime
 
 from cetech_commerce_bridge.sending import (

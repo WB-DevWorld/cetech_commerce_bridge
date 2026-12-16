@@ -10,9 +10,13 @@ only reads. It does not insert a capture, a sync log, or a catalogue update.
 from urllib.parse import urlsplit
 
 import frappe
-from cetech_pim.publication.access import snapshot_metadata_readable, snapshot_permission_row
-from cetech_pim.publication.canonical import canonical_json, payload_hash
-from cetech_pim.publication.contract import assert_no_secrets
+from cetech_pim.api import (
+	assert_no_secrets,
+	canonical_json,
+	payload_hash,
+	snapshot_metadata_readable,
+	snapshot_permission_row,
+)
 from frappe import _
 from frappe.utils import now
 

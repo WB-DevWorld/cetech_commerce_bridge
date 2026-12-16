@@ -25,7 +25,7 @@ from datetime import UTC, timedelta
 from zoneinfo import ZoneInfo
 
 import frappe
-from cetech_pim.publication.canonical import canonical_json
+from cetech_pim.api import canonical_json
 from frappe import _
 from frappe.utils import cint, get_datetime, get_system_timezone, now_datetime
 
