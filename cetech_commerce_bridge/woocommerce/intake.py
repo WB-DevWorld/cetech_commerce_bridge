@@ -23,7 +23,7 @@ import json
 import re
 
 import frappe
-from cetech_pim.publication.identity import record_external_identity
+from cetech_pim.api import record_external_identity
 from frappe import _
 from frappe.utils import cint, now_datetime
 

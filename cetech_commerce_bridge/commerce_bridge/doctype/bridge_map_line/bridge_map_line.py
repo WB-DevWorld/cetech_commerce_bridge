@@ -2,7 +2,7 @@
 # License: MIT. See license.txt
 
 import frappe
-from cetech_pim.publication.identity import record_external_identity
+from cetech_pim.api import record_external_identity
 from frappe import _
 from frappe.model.document import Document
 from frappe.utils import cint, escape_html, get_fullname, now_datetime

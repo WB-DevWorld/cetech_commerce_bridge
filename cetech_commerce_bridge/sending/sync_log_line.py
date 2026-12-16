@@ -22,7 +22,7 @@ line leads back to the change on the send list.
 """
 
 import frappe
-from cetech_pim.publication import sync_log as pim_sync_log
+from cetech_pim.api import sync_log as pim_sync_log
 
 from cetech_commerce_bridge.sending import CHANGE, SENT
 

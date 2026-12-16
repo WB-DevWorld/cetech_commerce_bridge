@@ -12,8 +12,7 @@ import re
 import uuid
 
 import frappe
-from cetech_pim.publication.canonical import canonical_json, payload_hash
-from cetech_pim.publication.contract import FORBIDDEN_SECRET_KEYS
+from cetech_pim.api import FORBIDDEN_SECRET_KEYS, canonical_json, payload_hash
 from frappe import _
 from frappe.utils import cint, get_datetime, now_datetime
 
