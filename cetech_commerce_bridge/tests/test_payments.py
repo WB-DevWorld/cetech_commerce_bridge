@@ -38,7 +38,7 @@ class PaymentsCase(OrdersCase):
 		return connection
 
 	def submitted(self, number, **extra):
-		self.read(order(number, payment_method="paystack", **extra))
+		self.read(order(number, **{"payment_method": "paystack", **extra}))
 		name = f"{self.store}-o-{number}"
 		self.assertEqual(make_sales_order(name), MADE)
 		sales_order = frappe.get_doc("Sales Order", frappe.db.get_value(ORDER, name, "sales_order"))
