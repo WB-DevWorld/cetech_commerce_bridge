@@ -435,6 +435,26 @@ class TestDraftSalesOrders(OrdersCase):
 		with self.assertRaises(frappe.PermissionError):
 			make_sales_orders(store=self.store)
 
+	def test_a_sales_manager_who_may_not_read_items_is_told_what_to_ask_for(self):
+		self.read(order(2009))
+		user = make_user("orders.salesmanager@example.com", "Sales Manager")
+		frappe.set_user(user.name)
+		self.addCleanup(frappe.set_user, "Administrator")
+		with self.assertRaisesRegex(frappe.PermissionError, "Sales User role"):
+			make_sales_orders(store=self.store)
+		frappe.set_user("Administrator")
+		self.assertFalse(self.state(2009).sales_order)
+
+	def test_a_sales_manager_who_is_also_a_sales_user_makes_them(self):
+		self.read(order(2010))
+		user = make_user("orders.salesboth@example.com", "Sales Manager")
+		user.add_roles("Sales User")
+		frappe.set_user(user.name)
+		self.addCleanup(frappe.set_user, "Administrator")
+		make_sales_orders(store=self.store)
+		frappe.set_user("Administrator")
+		self.assertTrue(self.state(2010).sales_order)
+
 
 class TestPayments(OrdersCase):
 	def test_a_payment_reference_on_two_orders_waits_for_a_person_until_checked(self):

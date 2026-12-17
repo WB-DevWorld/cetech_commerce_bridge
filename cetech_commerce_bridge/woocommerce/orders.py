@@ -388,6 +388,7 @@ def keep_order(store, record):
 def make_sales_orders(names=None, store=None):
 	"""Make draft Sales Orders for these waiting orders, or for all of one store's. Returns counts."""
 	_check(READERS)
+	_erpnext_reads_items()
 	if isinstance(names, str):
 		names = frappe.parse_json(names) if names.strip().startswith("[") else [names]
 	older = 0
@@ -960,3 +961,20 @@ def _check(roles):
 	user = frappe.session.user
 	if user != "Administrator" and not (roles & set(frappe.get_roles(user))):
 		frappe.throw(_("Your login may not do this. Ask a Sales Manager."), frappe.PermissionError)
+
+
+def _erpnext_reads_items():
+	"""Stop with plain words, before anything is made, when ERPNext would refuse this login halfway.
+
+	The store app lets a Sales Manager press Make its draft Sales Order. Filling in the order's lines
+	goes through ERPNext's own item details, which only a login that may read Items gets. ERPNext
+	gives that to Sales User, not to Sales Manager, so a login with Sales Manager alone saw ERPNext's
+	"No permission for Item" with no word on what to do.
+	"""
+	if not frappe.has_permission("Item", "read"):
+		frappe.throw(
+			_(
+				"ERPNext does not let your login read Items, so no draft Sales Order was made. Ask whoever looks after ERPNext logins to give yours the Sales User role as well, then press the button again."
+			),
+			frappe.PermissionError,
+		)
