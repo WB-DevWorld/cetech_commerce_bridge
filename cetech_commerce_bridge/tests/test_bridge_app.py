@@ -97,6 +97,7 @@ class TestBridgeApp(PIMTestCase):
 		from cetech_pim.services.external import read_store_system_choices, store_system_choices
 
 		self.assertEqual(store_system_choices().get("woocommerce"), "WooCommerce")
+		self.assertEqual(store_system_choices().get("medusa"), "Medusa")
 		self.assertIn({"value": "woocommerce", "label": "WooCommerce"}, read_store_system_choices())
 
 	def test_only_the_store_client_reaches_a_store(self):
@@ -108,6 +109,10 @@ class TestBridgeApp(PIMTestCase):
 		"""
 		root = Path(__file__).resolve().parents[1]
 		client = root / "woocommerce" / "client.py"
+		# A Medusa store has a client of its own, in its own folder (14 Dec 2026, a draft for the
+		# owner's word): it reads, and its one write sets a stock level at a location.
+		medusa_client = root / "medusa" / "client.py"
+		clients = (client, medusa_client)
 		connection = (
 			root / "commerce_bridge" / "doctype" / "bridge_store_connection" / "bridge_store_connection.py"
 		)
@@ -115,8 +120,9 @@ class TestBridgeApp(PIMTestCase):
 			if "tests" in path.parts:
 				continue
 			text = path.read_text(encoding="utf-8").lower()
-			if path != client:
+			if path not in clients:
 				self.assertNotRegex(text, r"(?m)^\s*(import requests|from requests)\b", path.name)
+			if path != client:
 				self.assertNotIn("wp-json", text, path.name)
 			self.assertNotRegex(text, r"(?m)^\s*(import httpx|from httpx)\b", path.name)
 			self.assertNotRegex(text, r"(?m)^\s*(import urllib\.request|from urllib\.request)\b", path.name)
@@ -124,6 +130,8 @@ class TestBridgeApp(PIMTestCase):
 			if path not in (client, connection):
 				self.assertNotIn("consumer_key", text, path.name)
 				self.assertNotIn("consumer_secret", text, path.name)
+			if path not in (medusa_client, connection):
+				self.assertNotIn("medusa_secret_key", text, path.name)
 		text = client.read_text(encoding="utf-8")
 		for writing in (
 			"requests.post",
@@ -145,15 +153,41 @@ class TestBridgeApp(PIMTestCase):
 				if doctype == "Bridge Store Connection" and field.fieldname in (
 					"consumer_key",
 					"consumer_secret",
+					"medusa_secret_key",
 					"webhook_secret",
 				):
 					self.assertEqual(field.fieldtype, "Password")
 					continue
 				self.assertNotEqual(field.fieldtype, "Password", f"{doctype}.{field.fieldname}")
-		# The send list has one sender, for WooCommerce stores, on the owner's word (19 Nov 2026).
-		# It sends only where a store's connection allows it (tests/test_sender.py).
+		# The Medusa client: one way to call, GET and POST only, never a delete; its one write is
+		# a stock level, checked against one address shape before it leaves.
+		text = medusa_client.read_text(encoding="utf-8")
+		for writing in (
+			"requests.get(",
+			"requests.post",
+			"requests.put",
+			"requests.patch",
+			"requests.delete",
+			'"DELETE"',
+			'"PATCH"',
+			'"PUT"',
+		):
+			self.assertNotIn(writing, text)
+		self.assertEqual(text.count("requests.request("), 1)
+		from cetech_commerce_bridge.medusa import client as medusa
+
+		self.assertEqual(medusa.METHODS, ("GET", "POST"))
+		self.assertRegex("inventory-items/iitem_A1/location-levels/sloc_B2", medusa.STOCK_LEVEL_PATH)
+		self.assertNotRegex("products/prod_A1", medusa.STOCK_LEVEL_PATH)
+		# The send list has one sender for each kind of store: WooCommerce on the owner's word
+		# (19 Nov 2026), Medusa's stock levels on this branch, a draft for his word. Each sends
+		# only where a store's connection allows it (tests/test_sender.py, tests/test_medusa.py).
 		self.assertEqual(
-			hooks.commerce_bridge_senders, {"woocommerce": "cetech_commerce_bridge.woocommerce.sender.Sender"}
+			hooks.commerce_bridge_senders,
+			{
+				"woocommerce": "cetech_commerce_bridge.woocommerce.sender.Sender",
+				"medusa": "cetech_commerce_bridge.medusa.sender.Sender",
+			},
 		)
 		# Signed webhooks (the API rules of 14 Dec 2026, Frank's "Yes let's get this done" of 16 Dec):
 		# one receiver, for WooCommerce stores, which turns every message away until a secret is

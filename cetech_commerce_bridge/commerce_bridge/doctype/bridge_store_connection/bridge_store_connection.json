@@ -10,11 +10,13 @@
   "external_instance",
   "store_name",
   "store_address",
+  "store_kind",
   "column_break_store",
   "key_access",
   "sending_allowed",
   "key_section",
   "consumer_key",
+  "medusa_secret_key",
   "column_break_key",
   "consumer_secret",
   "test_section",
@@ -35,6 +37,7 @@
   "stock_section",
   "send_stock",
   "stock_warehouses",
+  "stock_hold_back",
   "column_break_stock",
   "last_stock_on",
   "last_stock_note",
@@ -48,9 +51,11 @@
   "orders_section",
   "order_company",
   "order_warehouse",
+  "order_cost_center",
   "order_price_list",
   "drafts_from",
   "read_orders_hourly",
+  "read_orders_every_five_minutes",
   "column_break_orders",
   "delivery_account",
   "tax_account",
@@ -69,6 +74,9 @@
   "keep_delivery_details",
   "column_break_delivery",
   "tell_store_completed",
+  "payments_section",
+  "make_payment_entries",
+  "payment_accounts",
   "wholesale_section",
   "b2bking_groups",
   "send_group_prices",
@@ -110,6 +118,14 @@
    "in_list_view": 1
   },
   {
+   "fieldname": "store_kind",
+   "fieldtype": "Data",
+   "label": "Kind of Store",
+   "fetch_from": "external_instance.external_system",
+   "read_only": 1,
+   "description": "The kind of store, from the store's External System: woocommerce or medusa. It decides which key the store takes and how the store app talks to it."
+  },
+  {
    "fieldname": "column_break_store",
    "fieldtype": "Column Break"
   },
@@ -133,13 +149,22 @@
    "fieldname": "key_section",
    "fieldtype": "Section Break",
    "label": "The Store's Key",
-   "description": "Made in WooCommerce under Settings, Advanced, REST API. Typed here by the person who made it. It is kept encrypted and never shown again."
+   "description": "Made in the store: for WooCommerce under Settings, Advanced, REST API; for Medusa in the Medusa admin under Settings, Secret API Keys. Typed here by the person who made it. It is kept encrypted and never shown again."
   },
   {
    "fieldname": "consumer_key",
    "fieldtype": "Password",
    "label": "Consumer Key",
-   "length": 140
+   "length": 140,
+   "depends_on": "eval:doc.store_kind!='medusa'"
+  },
+  {
+   "fieldname": "medusa_secret_key",
+   "fieldtype": "Password",
+   "label": "Medusa Secret API Key",
+   "depends_on": "eval:doc.store_kind=='medusa'",
+   "length": 255,
+   "description": "A secret API key made in the Medusa admin under Settings, Secret API Keys. It starts with sk_. It is kept encrypted and never shown again."
   },
   {
    "fieldname": "column_break_key",
@@ -149,7 +174,8 @@
    "fieldname": "consumer_secret",
    "fieldtype": "Password",
    "label": "Consumer Secret",
-   "length": 140
+   "length": 140,
+   "depends_on": "eval:doc.store_kind!='medusa'"
   },
   {
    "fieldname": "test_section",
@@ -261,6 +287,13 @@
    "options": "Bridge Stock Warehouse"
   },
   {
+   "fieldname": "stock_hold_back",
+   "fieldtype": "Table",
+   "label": "Units Kept Back by Family",
+   "options": "Bridge Stock Hold Back",
+   "description": "Optional. For each item of a family named here, this many units are left out of what the store may sell, as a margin for stock counted wrong or sold at the till. None by default."
+  },
+  {
    "fieldname": "column_break_stock",
    "fieldtype": "Column Break"
   },
@@ -337,6 +370,13 @@
    "options": "Warehouse"
   },
   {
+   "fieldname": "order_cost_center",
+   "fieldtype": "Link",
+   "label": "Cost Center for Orders",
+   "options": "Cost Center",
+   "description": "Optional. A cost centre of the Company for Orders, put on each draft Sales Order, its lines and its delivery and tax rows. Without one, ERPNext's own default is used."
+  },
+  {
    "fieldname": "order_price_list",
    "fieldtype": "Link",
    "label": "Selling Price List",
@@ -355,6 +395,14 @@
    "label": "Read Orders Every Hour",
    "default": "0",
    "description": "Every hour, read the store's new and changed orders, as Bring in orders does, and make draft Sales Orders for those placed from the moment this was ticked. Needs the Company for Orders, the Warehouse for Order Lines and a day in Only Orders Placed From. Only reads from the store; nothing is submitted."
+  },
+  {
+   "fieldname": "read_orders_every_five_minutes",
+   "fieldtype": "Check",
+   "label": "Read Orders Every Five Minutes",
+   "default": "0",
+   "depends_on": "read_orders_hourly",
+   "description": "With Read Orders Every Hour ticked: read the store's orders every five minutes instead of every hour, so that web orders reach ERPNext sooner. Only reads from the store, as the hourly reading does."
   },
   {
    "fieldname": "column_break_orders",
@@ -439,6 +487,27 @@
    "label": "Tell the Store When an Order Is Delivered",
    "default": "0",
    "description": "Off until ticked. Then, once the submitted Delivery Notes of a store order's Sales Order deliver all of it, the order's status at the store is changed to Completed, and nothing else about the order. WooCommerce then emails the customer its Completed order email. It goes on the send list, so it needs Sending to This Store Is Allowed and the store set to Live."
+  },
+  {
+   "fieldname": "payments_section",
+   "fieldtype": "Section Break",
+   "label": "Payments",
+   "collapsible": 1
+  },
+  {
+   "fieldname": "make_payment_entries",
+   "fieldtype": "Check",
+   "label": "Make Draft Payment Entries for Paid Orders",
+   "default": "0",
+   "description": "Off by default. When a Sales Order made from a paid store order is submitted, a draft Payment Entry for what the store was paid is made against it, into the account chosen below for the order's payment method. A person checks it and submits it: nothing is submitted by the store app. Cash on delivery orders, refunded orders and orders whose payment needs checking get none."
+  },
+  {
+   "fieldname": "payment_accounts",
+   "fieldtype": "Table",
+   "label": "Accounts for Payment Methods",
+   "options": "Bridge Payment Account",
+   "depends_on": "make_payment_entries",
+   "description": "One row for each payment method the store takes online. An order paid with a method not listed here gets no Payment Entry, and a note on its Sales Order says why."
   },
   {
    "fieldname": "wholesale_section",
@@ -529,7 +598,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-16 16:30:00.000000",
+ "modified": "2026-12-17 12:30:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Connection",

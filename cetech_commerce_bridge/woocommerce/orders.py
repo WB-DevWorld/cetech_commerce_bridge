@@ -65,6 +65,7 @@ from frappe.utils import escape_html, flt, get_datetime, get_system_timezone, ge
 from cetech_commerce_bridge.markets import market_tax, order_problem, store_values
 from cetech_commerce_bridge.receiving.inbox import without_secrets
 from cetech_commerce_bridge.regions import tag_draft
+from cetech_commerce_bridge.store_kinds import MEDUSA, kind_of, stores
 from cetech_commerce_bridge.woocommerce import delivery
 from cetech_commerce_bridge.woocommerce.b2bking import apply_store_group
 from cetech_commerce_bridge.woocommerce.client import (
@@ -111,6 +112,10 @@ def bring_in_orders(store):
 	"""Read the store's orders in the background. Reads only from the store. Refused at once, with
 	nothing started, while the connection has no day in Only Orders Placed From."""
 	_check(READERS)
+	if kind_of(store) == MEDUSA:
+		from cetech_commerce_bridge.medusa.orders import bring_in_orders as bring_in_medusa_orders
+
+		return bring_in_medusa_orders(store)
 	if not frappe.db.get_value(CONNECTION, store, "drafts_from"):
 		frappe.throw(no_day_words(), frappe.ValidationError)
 	frappe.enqueue(
@@ -125,8 +130,21 @@ def bring_in_orders(store):
 
 
 def read_due_stores():
-	"""Scheduler, hourly: read the orders of every store whose connection asks for it."""
-	for store in frappe.get_all(CONNECTION, filters={"read_orders_hourly": 1}, pluck="external_instance"):
+	"""Scheduler, hourly: read the orders of every store whose connection asks for it.
+
+	A store read every five minutes is left to `read_frequent_stores`."""
+	_enqueue_reading(stores({"read_orders_hourly": 1, "read_orders_every_five_minutes": 0}))
+
+
+def read_frequent_stores():
+	"""Scheduler, every five minutes: the stores whose connection asks for orders every five
+	minutes (plan of 11 Dec 2026, section 4.5). One reading at a time for a store: a reading
+	still running is not started again."""
+	_enqueue_reading(stores({"read_orders_hourly": 1, "read_orders_every_five_minutes": 1}))
+
+
+def _enqueue_reading(found):
+	for store in found:
 		frappe.enqueue(
 			"cetech_commerce_bridge.woocommerce.orders.read_and_make",
 			queue="long",
@@ -408,6 +426,11 @@ def _drafts_start(store):
 def make_sales_order(name):
 	"""One draft Sales Order for one waiting order. Returns the order's state afterwards."""
 	order = frappe.get_doc(ORDER, name)
+	if kind_of(order.external_instance) == MEDUSA:
+		# A Medusa store's order is one company's part of a Medusa order: its own folder makes it.
+		from cetech_commerce_bridge.medusa.orders import make_sales_order as make_medusa_sales_order
+
+		return make_medusa_sales_order(name)
 	if order.sales_order or order.intake_state not in (WAITING, NEEDS_A_PERSON):
 		return "skipped"
 	if order.store_status in NOT_PAID_YET:
@@ -525,6 +548,7 @@ def make_sales_order(name):
 	)
 	# The market's Sales Region on the order, each line and each delivery and tax row (regions.py).
 	tag_draft(sales_order, connection.sales_region)
+	_cost_center(sales_order, connection.order_cost_center)
 	sales_order.flags.ignore_permissions = True
 	sales_order.insert()
 	# The price the store accepted, kept: ERPNext may have filled a rate of its own.
@@ -532,6 +556,7 @@ def make_sales_order(name):
 		row.rate = line["rate"]
 		row.price_list_rate = line["rate"]
 		row.discount_percentage = 0
+	_cost_center(sales_order, connection.order_cost_center)
 	sales_order.save()
 	_tell_sales_order(sales_order, order, record)
 	differs = abs(flt(sales_order.grand_total) - flt(order.total)) > 0.005
@@ -547,6 +572,16 @@ def make_sales_order(name):
 			).format(money(sales_order.grand_total, order.currency), money(order.total, order.currency)),
 		)
 	return _set(order, MADE, None)
+
+
+def _cost_center(sales_order, cost_center):
+	"""The store's cost centre for orders on the order, each line and each delivery and tax row."""
+	if not cost_center:
+		return
+	sales_order.cost_center = cost_center
+	for table in ("items", "taxes"):
+		for row in sales_order.get(table) or []:
+			row.cost_center = cost_center
 
 
 def _delivery_method(record):

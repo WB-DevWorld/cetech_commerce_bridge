@@ -5,7 +5,7 @@ import frappe
 from frappe import _
 from frappe.model.document import Document
 
-from cetech_commerce_bridge.markets import CONNECTION, currency_problem, store_name
+from cetech_commerce_bridge.markets import CONNECTION, cost_center_problem, currency_problem, store_name
 
 OF_THE_COMPANY = (
 	("order_warehouse", "Warehouse", "Warehouse for Order Lines"),
@@ -30,6 +30,8 @@ class BridgeMarket(Document):
 		self._check_the_stores()
 
 	def _check_the_company(self):
+		if problem := cost_center_problem(self.order_cost_center, self.order_company):
+			frappe.throw(problem, frappe.ValidationError)
 		for field, doctype, label in OF_THE_COMPANY:
 			value = self.get(field)
 			if value and frappe.db.get_value(doctype, value, "company") != self.order_company:

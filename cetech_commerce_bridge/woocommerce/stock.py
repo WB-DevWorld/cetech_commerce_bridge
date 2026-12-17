@@ -41,6 +41,7 @@ from cetech_commerce_bridge.markets import market_problem, store_values
 from cetech_commerce_bridge.sending import CHANGE, MANAGER_ROLES, WITHDRAWN_STATUSES
 from cetech_commerce_bridge.sending.outbox import enqueue_change
 from cetech_commerce_bridge.sending.store_ids import reference_of
+from cetech_commerce_bridge.store_kinds import stores
 from cetech_commerce_bridge.woocommerce.client import CONNECTION
 from cetech_commerce_bridge.wording import in_words
 
@@ -95,7 +96,8 @@ def queue_changed_items(commit=True):
 
 
 def _stores():
-	return frappe.get_all(CONNECTION, filters={"send_stock": 1}, pluck="external_instance")
+	"""The WooCommerce stores whose connection sends stock figures (a Medusa store has its own)."""
+	return stores({"send_stock": 1})
 
 
 def note_changed_items(items):
@@ -174,12 +176,19 @@ def queue_stock(store, commit=True, only_items=None):
 		if not records:
 			return counts
 	held = not_yet_booked(warehouses, {record["item"] for record in records if record["item"]})
+	kept_back = units_kept_back(store)
 	for record in records:
 		counts["products"] += 1
 		if not record["item"]:
 			counts["no_item"] += 1
 			continue
-		quantity = may_be_sold(record["item"], warehouses, record["pack"], held.get(record["item"], 0))
+		quantity = may_be_sold(
+			record["item"],
+			warehouses,
+			record["pack"],
+			held.get(record["item"], 0),
+			kept_back=kept_back_for(kept_back, record.get("model")),
+		)
 		if last_figure(store, record["key"]) == quantity:
 			counts["unchanged"] += 1
 			continue
@@ -216,11 +225,13 @@ def queue_stock(store, commit=True, only_items=None):
 	return counts
 
 
-def may_be_sold(item, warehouses, pack=1, not_booked=None):
+def may_be_sold(item, warehouses, pack=1, not_booked=None, kept_back=0, added_back=0):
 	"""Stock on hand in these warehouses, less what Sales Orders reserve, less what is sold but not
-	yet booked in ERPNext (open web orders and till sales), in whole packs; at least 0.
+	yet booked in ERPNext (open web orders and till sales), less the units kept back for the item's
+	family on the store's connection, in whole packs; at least 0.
 
 	`not_booked`: those units, when the caller has counted them already for many items at once.
+	`added_back`: units the store takes off the figure by itself (a Medusa store's own reservations).
 	"""
 	rows = frappe.get_all(
 		"Bin",
@@ -229,9 +240,32 @@ def may_be_sold(item, warehouses, pack=1, not_booked=None):
 	)
 	if not_booked is None:
 		not_booked = not_yet_booked(warehouses, {item}).get(item, 0)
-	free = sum(flt(row.actual_qty) - flt(row.reserved_qty) for row in rows) - flt(not_booked)
+	free = (
+		sum(flt(row.actual_qty) - flt(row.reserved_qty) for row in rows)
+		- flt(not_booked)
+		- flt(kept_back)
+		+ flt(added_back)
+	)
 	pack = flt(pack) or 1
 	return max(0, math.floor(free / pack + 1e-9))
+
+
+def units_kept_back(store):
+	"""{PIM family: units} from Units Kept Back by Family on the store's connection (plan of 11 Dec
+	2026, section 6: an optional hold-back for each family, none by default)."""
+	rows = frappe.get_all(
+		"Bridge Stock Hold Back",
+		filters={"parent": store, "parenttype": CONNECTION, "parentfield": "stock_hold_back"},
+		fields=["product_family", "units"],
+	)
+	return {row.product_family: flt(row.units) for row in rows if row.product_family and flt(row.units) > 0}
+
+
+def kept_back_for(kept_back, model):
+	"""The units kept back for the family of this PIM product, or 0."""
+	if not kept_back or not model:
+		return 0
+	return kept_back.get(frappe.db.get_value(MODEL, model, "product_family"), 0)
 
 
 def not_yet_booked(warehouses, items):
@@ -286,6 +320,11 @@ def open_web_orders(warehouses, items):
 			{"drafts": tuple(set(drafts)), "items": tuple(items), "warehouses": tuple(warehouses)},
 		):
 			held[row[0]] += flt(row[1])
+	# A Medusa store's open orders, which are not in WooCommerce's states (medusa/orders.py).
+	from cetech_commerce_bridge.medusa.orders import open_orders
+
+	for item, units in open_orders(warehouses, items).items():
+		held[item] += units
 	return held
 
 
@@ -395,6 +434,7 @@ def store_records(store):
 				"path": path,
 				"item": item,
 				"pack": pack,
+				"model": model,
 			}
 		)
 	return records

@@ -1,0 +1,741 @@
+# Copyright (c) 2026, CETECH Ghana
+# License: MIT. See license.txt
+
+"""Orders from a Medusa store: read into Store Orders, one for each company, then made into draft Sales Orders.
+
+Two ERPNext companies sell through the same Medusa (the owner's decision of 14 Dec 2026). A
+Medusa order may hold lines of both. Each line belongs to the company of the stock location
+Medusa holds it at (its reservation); a line with no reservation belongs to the company its
+product names in its metadata (``company``), at that company's location. Each company's part of
+the order is kept as one Store Order, and becomes one draft Sales Order of that company, with
+that location's warehouse and cost centre on its lines (``medusa/locations.py``).
+
+1. **Bring in orders (read only)** reads the orders placed from the day in the connection's Only
+   Orders Placed From, as for a WooCommerce store; without that day nothing is read. Reading an
+   order is idempotent: its Store Orders are named by the store, the Medusa order number and the
+   company, and read again they are brought up to date.
+2. **Make draft Sales Orders** turns each waiting part into a draft Sales Order:
+   - only an order the store holds a payment for: Medusa's payment status ``authorized`` or
+     ``captured``. Medusa's manual payment (``pp_system_default``) leaves an order authorized;
+   - each line's ERPNext Item is the Item whose code is the line's SKU, or the Item of the PIM
+     SKU whose PIM code it is; a line with no Item stops the part for a person;
+   - each line keeps the price the store accepted, before tax; the tax and the delivery go as
+     charges, to the accounts the location names, or else the Store Connection's when they are
+     that company's; rounding is off;
+   - the customer is found by email (an ERPNext Contact linked to a Customer), else made, with
+     a Contact;
+   - the store's total is never changed: when the Sales Order's total differs, the part waits
+     for a person.
+3. An order cancelled or refunded at the store after its Sales Order was made waits for a person.
+
+Nothing is submitted, paid, delivered or posted: drafts only. Nothing is written to the store.
+"""
+
+import json
+from datetime import UTC
+from zoneinfo import ZoneInfo
+
+import frappe
+from frappe import _
+from frappe.utils import flt, get_datetime, get_system_timezone, getdate, now_datetime
+
+from cetech_commerce_bridge.medusa.client import (
+	CONNECTION,
+	MedusaClient,
+	NoKey,
+	StoreRefused,
+	StoreUnreachable,
+	no_key_words,
+	why_unreachable,
+)
+from cetech_commerce_bridge.medusa.locations import location_map
+from cetech_commerce_bridge.medusa.stock import erpnext_item
+from cetech_commerce_bridge.receiving.inbox import without_secrets
+from cetech_commerce_bridge.store_kinds import MEDUSA, stores
+from cetech_commerce_bridge.wording import in_words
+
+ORDER = "Bridge Store Order"
+READERS = frozenset({"System Manager", "Sales Manager"})
+
+WAITING = "Waiting"
+MADE = "Made"
+NEEDS_A_PERSON = "Needs a Person"
+NOT_FOR_ERPNEXT = "Not for ERPNext"
+DEALT_WITH = "Dealt With by Hand"
+
+# Medusa's payment statuses under which the store holds the money, or a promise of it.
+PAID = ("authorized", "captured")
+# An order Medusa no longer means to fill.
+WITHDRAWN_ORDER = ("canceled", "archived")
+WITHDRAWN_PAYMENT = ("canceled", "refunded")
+# Personal details Medusa sends that the store app does not keep.
+DROPPED = ("customer_ip_address", "metadata_ip")
+
+
+# Reading
+# -------
+
+
+@frappe.whitelist(methods=["POST"])
+def bring_in_orders(store):
+	"""Read the store's orders in the background. Reads only from the store."""
+	_check(READERS)
+	if not frappe.db.get_value(CONNECTION, store, "drafts_from"):
+		frappe.throw(no_day_words(), frappe.ValidationError)
+	frappe.enqueue(
+		"cetech_commerce_bridge.medusa.orders.read_orders",
+		queue="long",
+		timeout=2 * 3600,
+		job_id=f"bridge_orders::{store}",
+		enqueue_after_commit=True,
+		store=store,
+	)
+	return "Started"
+
+
+def read_due_stores():
+	"""Scheduler, hourly: read the orders of every Medusa store whose connection asks for it."""
+	for store in stores({"read_orders_hourly": 1}, kind=MEDUSA):
+		frappe.enqueue(
+			"cetech_commerce_bridge.medusa.orders.read_and_make",
+			queue="long",
+			timeout=2 * 3600,
+			job_id=f"bridge_orders::{store}",
+			deduplicate=True,
+			store=store,
+		)
+
+
+def read_and_make(store, client=None, commit=True):
+	"""Read the store's orders, then make draft Sales Orders of the waiting parts placed since Read
+	Orders Every Hour was ticked. Older orders, and parts waiting for a person, are left to a person."""
+	connection = frappe.db.get_value(
+		CONNECTION, store, ["read_orders_hourly", "hourly_orders_from", "drafts_from"], as_dict=True
+	)
+	if not connection or not connection.read_orders_hourly or not connection.hourly_orders_from:
+		return {}
+	counts = read_orders(store, client=client, commit=commit)
+	if not connection.drafts_from:
+		return {**counts, "made": 0, "needs_a_person": 0}
+	# A Store Order's date is Medusa's, in UTC; the two moments on the connection are this site's.
+	since = max(day_start_utc(connection.hourly_orders_from), day_start_utc(connection.drafts_from)).replace(
+		tzinfo=None
+	)
+	made = {MADE: 0, NEEDS_A_PERSON: 0}
+	for name in frappe.get_all(
+		ORDER,
+		filters={"external_instance": store, "intake_state": WAITING, "date_created": (">=", since)},
+		pluck="name",
+		order_by="date_created asc",
+	):
+		state = make_sales_order(name)
+		if state in made:
+			made[state] += 1
+		if commit:
+			frappe.db.commit()
+	return {**counts, "made": made[MADE], "needs_a_person": made[NEEDS_A_PERSON]}
+
+
+def no_day_words():
+	return _(
+		"No orders were read: no day is chosen in Only Orders Placed From on the Store Connection. The store app reads only the orders placed from that day. A System Manager chooses the day under Orders on the Store Connection and saves, then presses Bring in orders (read only)."
+	)
+
+
+def read_orders(store, client=None, commit=True):
+	"""Read the store's orders placed from the connection's day into Store Orders. Returns counts."""
+	counts = {"read": 0, "new": 0, "changed": 0, "unchanged": 0, "parts": 0}
+	day = frappe.db.get_value(CONNECTION, store, "drafts_from")
+	if not day:
+		_note(store, no_day_words(), commit)
+		return counts
+	started = now_datetime()
+	try:
+		client = client or MedusaClient(store)
+		locations = location_map(client)
+		placed = day_start_utc(day).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+		records = client.orders(placed)
+		for record in records:
+			counts["read"] += 1
+			parts = split_by_company(client, record, locations)
+			counts["parts"] += len(parts)
+			for part in parts:
+				counts[keep_part(store, record, part)] += 1
+			if commit:
+				frappe.db.commit()
+	except NoKey:
+		_note(store, no_key_words(), commit)
+		return counts
+	except StoreUnreachable as exc:
+		_note(
+			store,
+			_("The reading stopped. The store could not be reached: {0}. What was read is kept.").format(
+				why_unreachable(exc)
+			),
+			commit,
+		)
+		return counts
+	except StoreRefused as exc:
+		_note(
+			store,
+			_("The reading stopped. The store refused it ({0}). What was read is kept.").format(exc),
+			commit,
+		)
+		return counts
+	_note(
+		store,
+		_("{0}, in {1}: {2} new, {3} changed.").format(
+			in_words(counts["read"], _("1 order read"), _("{0} orders read")),
+			in_words(counts["parts"], _("1 Store Order"), _("{0} Store Orders")),
+			counts["new"],
+			counts["changed"],
+		),
+		commit,
+		until=started,
+	)
+	return counts
+
+
+def day_start_utc(day):
+	"""A day (its first moment) or a moment of this site's calendar, in UTC, as Medusa keeps its times."""
+	local = get_datetime(day).replace(tzinfo=ZoneInfo(get_system_timezone()))
+	return local.astimezone(UTC)
+
+
+def split_by_company(client, record, locations):
+	"""The order's parts, one for each company: ``[{company, location, lines, shipping, problem}]``.
+
+	A line goes to the company of the location Medusa holds it at; without a reservation, to the
+	location of the company its product names. Delivery goes with the company whose location
+	sends it; when that cannot be told and the order has one company, to that company.
+	"""
+	items = record.get("items") or []
+	held_at = {
+		row.get("line_item_id"): row.get("location_id")
+		for row in client.reservations([item.get("id") for item in items])
+	}
+	by_company_key = {}
+	for location in locations.values():
+		key = None
+		if location.id:
+			key = _location_company_key(location)
+		if key and key not in by_company_key and not location.problem:
+			by_company_key[key] = location
+	parts, problems = {}, []
+	for item in items:
+		location = locations.get(held_at.get(item.get("id")))
+		if not location:
+			key = _product_company_key(client, item.get("product_id"))
+			location = by_company_key.get(key) if key else None
+		if not location:
+			problems.append(
+				_(
+					"The line {0} (SKU {1}) is held at no stock location, and its product names no company with one."
+				).format(item.get("title") or item.get("id"), item.get("variant_sku") or "-")
+			)
+			continue
+		if location.problem:
+			problems.append(location.problem)
+			continue
+		part = parts.setdefault(
+			location.company, {"company": location.company, "location": location, "lines": [], "shipping": []}
+		)
+		part["lines"].append(item)
+	for method in record.get("shipping_methods") or []:
+		where = (
+			client.shipping_option_location(method["shipping_option_id"])
+			if method.get("shipping_option_id")
+			else None
+		)
+		location = locations.get(where)
+		company = location.company if location and not location.problem else None
+		if company not in parts:
+			company = next(iter(parts)) if len(parts) == 1 else None
+		if company:
+			parts[company]["shipping"].append(method)
+		elif flt(method.get("total")):
+			problems.append(
+				_("The delivery {0} cannot be told to belong to one company.").format(
+					method.get("name") or method.get("id")
+				)
+			)
+	result = list(parts.values())
+	if problems:
+		if not result:
+			result = [
+				{
+					"company": None,
+					"location": None,
+					"lines": items,
+					"shipping": record.get("shipping_methods") or [],
+				}
+			]
+		for part in result:
+			part["problem"] = " ".join(dict.fromkeys(problems))
+	return result
+
+
+def keep_part(store, record, part):
+	"""Keep one company's part of one order as the store has it. Returns new, changed or unchanged."""
+	record = without_secrets({key: value for key, value in record.items() if key not in DROPPED})
+	number = str(record.get("id") or "")
+	location = part.get("location")
+	company = part.get("company")
+	abbr = (company and frappe.db.get_value("Company", company, "abbr")) or "unsorted"
+	name = f"{store}-o-{number}-{abbr}"[:140]
+	lines, shipping = part["lines"], part["shipping"]
+	tax = sum(flt(line.get("tax_total")) for line in lines) + sum(
+		flt(row.get("tax_total")) for row in shipping
+	)
+	delivery = sum(flt(row.get("total")) - flt(row.get("tax_total")) for row in shipping)
+	total = sum(flt(line.get("total")) for line in lines) + sum(flt(row.get("total")) for row in shipping)
+	status = store_status(record)
+	address = record.get("shipping_address") or record.get("billing_address") or {}
+	values = {
+		"title": _("Order {0}: {1}").format(record.get("display_id") or number, _person(record, address))[
+			:140
+		],
+		"external_instance": store,
+		"store_order_id": number,
+		"order_number": str(record.get("display_id") or number),
+		"store_status": status,
+		"date_created": _when(record.get("created_at")),
+		"customer_name": _person(record, address),
+		"customer_email": (record.get("email") or "").strip().lower() or None,
+		"customer_phone": address.get("phone") or None,
+		"store_customer_id": record.get("customer_id") or None,
+		"currency": str(record.get("currency_code") or "").upper() or None,
+		"total": total,
+		"shipping_total": delivery,
+		"total_tax": tax,
+		"discount_total": sum(flt(line.get("discount_total")) for line in lines),
+		"delivery_method": ", ".join(
+			dict.fromkeys(str(row.get("name") or "") for row in shipping if row.get("name"))
+		)[:140]
+		or None,
+		"order_company": company,
+		"order_warehouse": location.warehouse if location else None,
+		"order_cost_center": location.cost_center if location else None,
+		"last_read_on": now_datetime(),
+		"store_record": json.dumps(
+			{
+				**{key: value for key, value in record.items() if key not in ("items", "shipping_methods")},
+				"items": lines,
+				"shipping_methods": shipping,
+				"cetech_part": {
+					"company": company,
+					"location": dict(location) if location else None,
+					"problem": part.get("problem"),
+				},
+			},
+			sort_keys=True,
+			default=str,
+		),
+	}
+	withdrawn = _withdrawn(record)
+	existing = frappe.db.get_value(
+		ORDER, name, ["intake_state", "sales_order", "store_status", "store_record"], as_dict=True
+	)
+	if not existing:
+		doc = frappe.get_doc(
+			{
+				"doctype": ORDER,
+				**values,
+				"first_seen_on": now_datetime(),
+				"intake_state": NOT_FOR_ERPNEXT if withdrawn else WAITING,
+			}
+		)
+		doc.flags.from_orders = True
+		doc.insert(ignore_permissions=True, set_name=name)
+		return "new"
+	if existing.sales_order and withdrawn and existing.store_status != status:
+		values.update(
+			intake_state=NEEDS_A_PERSON,
+			problem=_(
+				"The store says this order is now {0}, after its Sales Order {1} was made. Cancel or change the Sales Order."
+			).format(status, existing.sales_order),
+		)
+	elif not existing.sales_order:
+		if withdrawn:
+			values["intake_state"] = NOT_FOR_ERPNEXT
+		elif existing.intake_state == NOT_FOR_ERPNEXT:
+			values["intake_state"] = WAITING
+	if existing.store_status == status and existing.store_record == values["store_record"]:
+		return "unchanged"
+	doc = frappe.get_doc(ORDER, name)
+	doc.update(values)
+	doc.flags.from_orders = True
+	doc.save(ignore_permissions=True)
+	return "changed"
+
+
+def store_status(record):
+	"""The order's state as Medusa gives it: the order's status and its payment status."""
+	return f"{record.get('status') or '-'} / {record.get('payment_status') or '-'}"
+
+
+# Making draft Sales Orders
+# -------------------------
+
+
+@frappe.whitelist(methods=["POST"])
+def make_sales_orders(names=None, store=None):
+	"""Make draft Sales Orders for these waiting parts, or for all of one store's. Returns counts."""
+	_check(READERS)
+	if isinstance(names, str):
+		names = frappe.parse_json(names) if names.strip().startswith("[") else [names]
+	if not names:
+		names = frappe.get_all(
+			ORDER,
+			filters={"external_instance": store, "intake_state": WAITING},
+			pluck="name",
+			order_by="date_created asc",
+		)
+	counts = {MADE: 0, NEEDS_A_PERSON: 0, WAITING: 0, "skipped": 0}
+	for name in names:
+		state = make_sales_order(name)
+		counts[state if state in counts else "skipped"] += 1
+	return counts
+
+
+def make_sales_order(name):
+	"""One draft Sales Order for one company's part of one order. Returns the part's state afterwards."""
+	order = frappe.get_doc(ORDER, name)
+	if order.sales_order or order.intake_state not in (WAITING, NEEDS_A_PERSON):
+		return "skipped"
+	record = json.loads(order.store_record or "{}")
+	if _withdrawn(record):
+		return _set(order, NOT_FOR_ERPNEXT, None)
+	payment = record.get("payment_status")
+	if payment not in PAID:
+		if payment in ("not_paid", "awaiting", None):
+			return _set(
+				order,
+				WAITING,
+				_("The store holds no payment for this order yet ({0}).").format(payment or "-"),
+			)
+		return _set(
+			order,
+			NEEDS_A_PERSON,
+			_(
+				'The store gives this order the payment status "{0}", which the store app does not make drafts from. Check it in Medusa, make a Sales Order by hand if it is a sale for ERPNext, then press Dealt With by Hand.'
+			).format(payment),
+		)
+	part = record.get("cetech_part") or {}
+	if part.get("problem") or not order.order_company:
+		return _set(order, NEEDS_A_PERSON, part.get("problem") or _("The order's company is not known."))
+	company = order.order_company
+	location = frappe._dict(part.get("location") or {})
+	books = frappe.db.get_value("Company", company, "default_currency")
+	if books and order.currency and order.currency != books:
+		return _set(
+			order,
+			NEEDS_A_PERSON,
+			_(
+				"This order was paid in {0}, but the accounts of {1} are kept in {2}. The store app converts nothing. Make its Sales Order by hand if it is a sale for ERPNext, then press Dealt With by Hand."
+			).format(order.currency, company, books),
+		)
+	connection = (
+		frappe.db.get_value(
+			CONNECTION,
+			order.external_instance,
+			["order_price_list", "tax_account", "delivery_account"],
+			as_dict=True,
+		)
+		or frappe._dict()
+	)
+	problems, lines = [], []
+	for line in record.get("items") or []:
+		sku = str(line.get("variant_sku") or "").strip()
+		item = erpnext_item(sku)
+		quantity = flt(line.get("quantity"))
+		if not item or quantity <= 0:
+			problems.append(
+				_("No ERPNext Item for the line {0} (SKU {1}).").format(line.get("title"), sku or "-")
+			)
+			continue
+		rate = (flt(line.get("total")) - flt(line.get("tax_total"))) / quantity
+		lines.append(
+			{
+				"item_code": item,
+				"qty": quantity,
+				"rate": rate,
+				"price_list_rate": rate,
+				"discount_percentage": 0,
+				"warehouse": order.order_warehouse,
+				"cost_center": order.order_cost_center,
+			}
+		)
+	taxes = []
+	for amount, account, label in (
+		(
+			order.shipping_total,
+			_account(location, connection, "delivery_account", company),
+			_("Delivery, as charged by the store"),
+		),
+		(
+			order.total_tax,
+			_account(location, connection, "tax_account", company),
+			_("Tax, as charged by the store"),
+		),
+	):
+		if flt(amount) == 0:
+			continue
+		if not account:
+			problems.append(
+				_(
+					"{0} of {1} has no account of {2}: the Medusa stock location names none, and the Store Connection's is not one of {2}. The shop's administrator adds it to the location's metadata at Medusa, or a System Manager chooses one on the Store Connection."
+				).format(label, money(amount, order.currency), company)
+			)
+			continue
+		taxes.append(
+			{
+				"charge_type": "Actual",
+				"account_head": account,
+				"description": label,
+				"tax_amount": flt(amount),
+				"cost_center": order.order_cost_center,
+			}
+		)
+	if problems or not lines:
+		return _set(order, NEEDS_A_PERSON, " ".join(problems) or _("This part of the order has no lines."))
+
+	customer = _customer(order)
+	day = getdate(order.date_created or now_datetime())
+	price_list = connection.order_price_list or frappe.db.get_single_value(
+		"Selling Settings", "selling_price_list"
+	)
+	sales_order = frappe.get_doc(
+		{
+			"doctype": "Sales Order",
+			"company": company,
+			"customer": customer,
+			"transaction_date": day,
+			"delivery_date": day,
+			"currency": order.currency,
+			"selling_price_list": price_list,
+			"ignore_pricing_rule": 1,
+			"disable_rounded_total": 1,
+			"set_warehouse": order.order_warehouse,
+			"cost_center": order.order_cost_center,
+			# One Medusa order may be two Sales Orders, one for each company, for the same customer:
+			# ERPNext refuses a second Sales Order of a customer with the same order reference.
+			"po_no": _("Medusa order {0}, {1}").format(
+				order.order_number, frappe.db.get_value("Company", company, "abbr") or company
+			)[:140],
+			"po_date": day,
+			"items": [{**line, "delivery_date": day} for line in lines],
+			"taxes": taxes,
+		}
+	)
+	sales_order.flags.ignore_permissions = True
+	sales_order.insert()
+	# The price the store accepted, kept: ERPNext may have filled a rate of its own.
+	for row, line in zip(sales_order.items, lines, strict=True):
+		row.rate = line["rate"]
+		row.price_list_rate = line["rate"]
+		row.discount_percentage = 0
+	sales_order.save()
+	if order.delivery_method:
+		sales_order.add_comment(
+			"Comment",
+			_("From the store: delivery method {0}.").format(frappe.utils.escape_html(order.delivery_method)),
+		)
+	order.sales_order = sales_order.name
+	order.customer = customer
+	order.erpnext_total = sales_order.grand_total
+	if abs(flt(sales_order.grand_total) - flt(order.total)) > 0.005:
+		return _set(
+			order,
+			NEEDS_A_PERSON,
+			_(
+				"The Sales Order's total is {0}; the store accepted {1} for this part. The store's total is not changed: check the Sales Order before submitting it."
+			).format(money(sales_order.grand_total, order.currency), money(order.total, order.currency)),
+		)
+	return _set(order, MADE, None)
+
+
+def _account(location, connection, field, company):
+	"""The account for a charge of this company: the location's, else the connection's when it is the company's."""
+	if location.get(field):
+		return location.get(field)
+	account = connection.get(field)
+	if account and frappe.db.get_value("Account", account, "company") == company:
+		return account
+	return None
+
+
+def _customer(order):
+	"""The ERPNext Customer for this order: by email, else a new one with a Contact."""
+	email = order.customer_email
+	if email:
+		found = frappe.db.sql(
+			"""select link.link_name from `tabContact Email` email
+			join `tabDynamic Link` link on link.parent = email.parent and link.parenttype = 'Contact'
+			where email.email_id = %s and link.link_doctype = 'Customer' limit 1""",
+			email,
+		)
+		if found:
+			return found[0][0]
+	customer = frappe.get_doc(
+		{
+			"doctype": "Customer",
+			"customer_name": (order.customer_name or email or _("Store customer"))[:140],
+			"customer_type": "Individual",
+			"customer_group": _default("customer_group", "Customer Group"),
+			"territory": _default("territory", "Territory"),
+		}
+	)
+	customer.flags.ignore_permissions = True
+	customer.insert()
+	contact = {
+		"doctype": "Contact",
+		"first_name": (order.customer_name or email or _("Store customer"))[:140],
+		"links": [{"link_doctype": "Customer", "link_name": customer.name}],
+	}
+	if email:
+		contact["email_ids"] = [{"email_id": email, "is_primary": 1}]
+	if order.customer_phone:
+		contact["phone_nos"] = [{"phone": order.customer_phone, "is_primary_phone": 1}]
+	frappe.get_doc(contact).insert(ignore_permissions=True)
+	return customer.name
+
+
+def _default(field, doctype):
+	chosen = frappe.db.get_single_value("Selling Settings", field)
+	if chosen:
+		return chosen
+	return frappe.db.get_value(doctype, {"is_group": 0}, "name", order_by="creation asc")
+
+
+# Inside
+# ------
+
+
+# Medusa's fulfilment states in which it still holds stock for the order.
+NOT_SENT_YET = ("not_fulfilled", "partially_fulfilled")
+SETTLED = (DEALT_WITH, NOT_FOR_ERPNEXT)
+
+
+def open_orders(warehouses, items):
+	"""{Item: units} on a Medusa store's open orders whose Sales Order is not submitted yet.
+
+	For the stock figures of every store (``woocommerce/stock.py``, ``not_yet_booked``): a Medusa
+	order is sold, and ERPNext's Bin does not know it until its Sales Order is submitted. An order
+	counts while Medusa means to fill it and has not sent it all: not cancelled, archived or
+	refunded, not Dealt With by Hand. Each part counts in its own warehouse; a draft Sales Order
+	counts its own lines, as for WooCommerce.
+	"""
+	held = {}
+	items = {item for item in items or () if item}
+	if not items or not warehouses:
+		return held
+	medusa_stores = stores({}, kind=MEDUSA)
+	if not medusa_stores:
+		return held
+	parts = frappe.db.sql(
+		f"""select store_order.sales_order, store_order.order_warehouse, store_order.store_record
+		from `tab{ORDER}` store_order
+		left join `tabSales Order` sales_order on sales_order.name = store_order.sales_order
+		where store_order.external_instance in %(stores)s and store_order.intake_state not in %(settled)s
+			and (ifnull(store_order.sales_order, '') = '' or sales_order.docstatus = 0)""",
+		{"stores": tuple(medusa_stores), "settled": SETTLED},
+		as_dict=True,
+	)
+	for part in parts:
+		record = json.loads(part.store_record or "{}")
+		if _withdrawn(record) or (record.get("fulfillment_status") or "not_fulfilled") not in NOT_SENT_YET:
+			continue
+		if part.sales_order:
+			lines = frappe.get_all(
+				"Sales Order Item",
+				filters={
+					"parent": part.sales_order,
+					"item_code": ("in", tuple(items)),
+					"warehouse": ("in", tuple(warehouses)),
+				},
+				fields=["item_code", "stock_qty"],
+			)
+			for line in lines:
+				held[line.item_code] = held.get(line.item_code, 0) + flt(line.stock_qty)
+			continue
+		if part.order_warehouse not in warehouses:
+			continue
+		for line in record.get("items") or []:
+			item = erpnext_item(str(line.get("variant_sku") or "").strip())
+			units = flt(line.get("quantity")) - flt((line.get("detail") or {}).get("fulfilled_quantity"))
+			if item in items and units > 0:
+				held[item] = held.get(item, 0) + units
+	return held
+
+
+def _withdrawn(record):
+	return record.get("status") in WITHDRAWN_ORDER or record.get("payment_status") in WITHDRAWN_PAYMENT
+
+
+def _location_company_key(location):
+	"""The short company word a location's metadata gives (``company``), as products name it."""
+	return (location.get("company_key") or "").strip().lower() or None
+
+
+_product_companies = {}
+
+
+def _product_company_key(client, product_id):
+	"""The company a product names in its metadata (``company``: cetech, consolidated), or None."""
+	if not product_id:
+		return None
+	if product_id not in _product_companies:
+		try:
+			answer = client.get(f"products/{product_id}", {"fields": "id,metadata"})
+			metadata = ((answer.data or {}).get("product") or {}).get("metadata") or {}
+			_product_companies[product_id] = str(metadata.get("company") or "").strip().lower() or None
+		except (StoreRefused, ValueError):
+			_product_companies[product_id] = None
+	return _product_companies[product_id]
+
+
+def money(amount, currency=None):
+	"""An amount as people read money: two figures after the point, and its currency when known."""
+	return " ".join(part for part in (f"{flt(amount):.2f}", currency or "") if part)
+
+
+def _set(order, state, problem):
+	order.intake_state = state
+	order.problem = problem
+	order.flags.from_orders = True
+	order.save(ignore_permissions=True)
+	return state
+
+
+def _person(record, address):
+	name = " ".join(part for part in (address.get("first_name"), address.get("last_name")) if part).strip()
+	customer = record.get("customer") or {}
+	return (
+		name or address.get("company") or customer.get("company_name") or record.get("email") or ""
+	).strip()[:140]
+
+
+def _when(value):
+	"""A Medusa time (ISO, UTC) as this site keeps a Store Order's dates: UTC, without a zone."""
+	if not value:
+		return None
+	try:
+		return get_datetime(str(value).replace("T", " ").replace("Z", "")[:19])
+	except Exception:
+		return None
+
+
+def _note(store, text, commit, until=None):
+	values = {"last_orders_note": text}
+	if until:
+		values["orders_read_until"] = until
+	frappe.db.set_value(CONNECTION, store, values, update_modified=False)
+	if commit:
+		frappe.db.commit()
+
+
+def _check(roles):
+	user = frappe.session.user
+	if user != "Administrator" and not (roles & set(frappe.get_roles(user))):
+		frappe.throw(_("Your login may not do this. Ask a Sales Manager."), frappe.PermissionError)

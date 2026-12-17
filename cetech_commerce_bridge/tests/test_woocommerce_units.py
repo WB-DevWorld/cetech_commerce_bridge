@@ -88,6 +88,21 @@ class TestWooCommerceUnits(unittest.TestCase):
 		choice["option_label"] = "Cream"
 		self.assertEqual(_entry_text(choice), "Cream")
 
+	def test_the_customers_word_for_a_unit_is_used_where_the_snapshot_has_one(self):
+		volts = dict(_attribute("voltage", "Voltage", "Measurement", 18.0, "Volt"), unit_name="Volts")
+		pieces = dict(_attribute("count", "Count", "Measurement", 4.0, "Nos"), unit_name="Piece")
+		same = dict(
+			_attribute("torque", "Torque", "Measurement", 66.0, "Newton Meter"), unit_name="Newton Meter"
+		)
+		blank = dict(_attribute("length", "Length", "Measurement", 2.0, "Meter"), unit_name="  ")
+		payload = _payload("PIM-LIST-W", "DRILL-W", "1 unit", [volts, pieces, same, blank])
+		plan = build_woocommerce_plan(_spec("Simple", [payload]))
+		options = _options(plan["simple_product"]["document"])
+		self.assertEqual(options["Voltage"], ["18 Volts"])
+		self.assertEqual(options["Count"], ["4 Piece"])
+		self.assertEqual(options["Torque"], ["66 Newton Meter"])
+		self.assertEqual(options["Length"], ["2 Meter"])
+
 	def test_option_text_drops_trailing_zeros(self):
 		self.assertEqual(_option_text(4.5), "4.5")
 		self.assertEqual(_option_text(1.25, "Kg"), "1.25 Kg")

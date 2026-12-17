@@ -46,6 +46,7 @@ from cetech_commerce_bridge.sending import (
 	WITHDRAWN_STATUSES,
 )
 from cetech_commerce_bridge.sending.outbox import enqueue_change
+from cetech_commerce_bridge.store_kinds import stores
 from cetech_commerce_bridge.woocommerce.client import CONNECTION
 from cetech_commerce_bridge.woocommerce.stock import store_records
 
@@ -60,7 +61,7 @@ GONE = (SENDING, SENT, NOT_CONFIRMED)
 
 def queue_due_stores():
 	"""Scheduler, hourly: put changed prices on the send list for every store that asks."""
-	for store in frappe.get_all(CONNECTION, filters={"send_prices": 1}, pluck="external_instance"):
+	for store in stores({"send_prices": 1}):
 		try:
 			queue_prices(store)
 		except Exception:

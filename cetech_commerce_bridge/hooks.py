@@ -38,12 +38,16 @@ doctype_js = {
 # --------------
 # The kinds of store this app works with. The PIM offers them as the System Code of a new
 # PIM External System (its decision D28), so the Manager chooses one and types no code.
-pim_store_systems = {"woocommerce": "WooCommerce"}
+pim_store_systems = {"woocommerce": "WooCommerce", "medusa": "Medusa"}
 
 # The send list hands a change for a store of that kind to its sender. Nothing goes to a store
 # until its External Instance is Live and its Bridge Store Connection allows sending, with a key
-# made for Read and Write (woocommerce/sender.py).
-commerce_bridge_senders = {"woocommerce": "cetech_commerce_bridge.woocommerce.sender.Sender"}
+# made for Read and Write (woocommerce/sender.py). The Medusa sender sends only stock figures, under
+# the same locks (medusa/sender.py); it waits as a draft for the owner's word (rule 2).
+commerce_bridge_senders = {
+	"woocommerce": "cetech_commerce_bridge.woocommerce.sender.Sender",
+	"medusa": "cetech_commerce_bridge.medusa.sender.Sender",
+}
 
 # Signed webhooks from a store (the API rules of 14 Dec 2026). The door hands a store's message to
 # the receiver of its kind, which checks the signature with the secret typed on the store's
@@ -80,9 +84,19 @@ doc_events = {
 	# stop a stock movement, a sale or an order.
 	"Stock Ledger Entry": {"on_submit": "cetech_commerce_bridge.woocommerce.stock.on_stock_ledger_entry"},
 	"Sales Order": {
-		event: "cetech_commerce_bridge.woocommerce.stock.on_selling_document"
-		for event in ("on_update", "on_submit", "on_cancel", "on_trash")
+		**{
+			event: "cetech_commerce_bridge.woocommerce.stock.on_selling_document"
+			for event in ("on_update", "on_cancel", "on_trash")
+		},
+		# A paid store order's draft Payment Entry, when its store asks for one (payments.py). Nothing
+		# here can stop a Sales Order being submitted.
+		"on_submit": [
+			"cetech_commerce_bridge.woocommerce.stock.on_selling_document",
+			"cetech_commerce_bridge.payments.on_sales_order_submit",
+		],
 	},
+	# A draft Payment Entry the store app made can be deleted as usual: its store order forgets it.
+	"Payment Entry": {"on_trash": "cetech_commerce_bridge.payments.forget_payment_entry"},
 	"POS Invoice": {
 		event: "cetech_commerce_bridge.woocommerce.stock.on_selling_document"
 		for event in ("on_submit", "on_cancel")
@@ -128,7 +142,11 @@ scheduler_events = {
 	"cron": {
 		# Stock to the store (0.14.1): the items noted since the last minute, then every figure.
 		"* * * * *": ["cetech_commerce_bridge.woocommerce.stock.queue_changed_items"],
-		"*/5 * * * *": ["cetech_commerce_bridge.woocommerce.stock.queue_due_stores"],
+		"*/5 * * * *": [
+			"cetech_commerce_bridge.woocommerce.stock.queue_due_stores",
+			# Orders every five minutes, for a store whose connection asks for it (plan of 11 Dec, 4.5).
+			"cetech_commerce_bridge.woocommerce.orders.read_frequent_stores",
+		],
 	},
 	"hourly": [
 		"cetech_commerce_bridge.monitoring.check",
@@ -136,6 +154,9 @@ scheduler_events = {
 		"cetech_commerce_bridge.woocommerce.prices.queue_due_stores",
 		"cetech_commerce_bridge.woocommerce.b2bking.queue_due_stores",
 		"cetech_commerce_bridge.woocommerce.orders.read_due_stores",
+		# A Medusa store's stock figures and orders, under the same ticks (docs/MEDUSA.md).
+		"cetech_commerce_bridge.medusa.stock.queue_due_stores",
+		"cetech_commerce_bridge.medusa.orders.read_due_stores",
 	],
 	"daily": [
 		"cetech_commerce_bridge.woocommerce.comparison.compare_due_stores",

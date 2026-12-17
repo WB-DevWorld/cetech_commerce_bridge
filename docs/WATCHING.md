@@ -56,7 +56,7 @@ Code: `cetech_commerce_bridge/monitoring.py`. Settings: **Alerts** (Store App, W
 - store orders needing a person;
 - payments to check (store orders waiting for a person because of their payment).
 
-**Who is told:** when any count has gone up since the last hour, every PIM Manager gets **one** notification in the bell (top right). It says which counts went up, from what to what, and opens the overview. Sales Managers are told about the two order counts only (Frank's choice of 23 Nov 2026); their notification opens the list of store orders waiting for a person. A count that stays the same or goes down tells nobody. No email is sent.
+**Who is told:** when any count has gone up since the last hour, every PIM Manager gets **one** notification in the bell (top right). It says which counts went up, from what to what, and opens the overview. Sales Managers are told about the two order counts only (Frank's choice of 23 Nov 2026); their notification opens the list of store orders waiting for a person. A count that stays the same or goes down tells nobody. By email as well only when **Also by Email** is ticked on the Alerts page (from 17 Dec 2026), and only while the site has an outgoing email account; without one the bell alone tells them.
 
 Alerts start switched on: each upgrade switches them on if nobody has ever set the switch.
 

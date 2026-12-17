@@ -385,6 +385,50 @@ class TestAlerts(ComparisonCase):
 		counts = json.loads(frappe.db.get_single_value(monitoring.SETTINGS, "last_counts"))
 		self.assertGreaterEqual(counts["Open differences"], 1)
 
+	def test_by_email_only_when_ticked_and_only_with_an_outgoing_account(self):
+		self.first_reading([product(1, "A-1")])
+		find_differences(self.store, self.changes_run(), RecordingStore([], total=5))
+		with patch.object(monitoring, "send_email") as send:
+			monitoring.check()
+		send.assert_not_called()
+		self.assertEqual(len(self.notes()), 1)
+
+		frappe.db.set_single_value(monitoring.SETTINGS, {"email_alerts": 1, "last_counts": "{}"})
+		with patch.object(monitoring, "send_email") as send:
+			monitoring.check()
+		send.assert_called_once()
+		people, subject, lines, link = send.call_args.args
+		self.assertIn(self.manager.email, people)
+		self.assertIn("open differences", subject)
+		self.assertIn("Open differences", lines)
+		self.assertEqual(link, monitoring.OVERVIEW)
+
+	def test_no_email_without_an_outgoing_account(self):
+		from frappe.email.doctype.email_account.email_account import EmailAccount
+
+		with (
+			patch.object(EmailAccount, "find_outgoing", return_value=None),
+			patch.object(monitoring.frappe, "sendmail") as sendmail,
+		):
+			self.assertFalse(monitoring.send_email([self.manager.email], "Subject", "<li>x</li>", "/desk"))
+		sendmail.assert_not_called()
+
+	def test_one_email_to_each_person_with_an_outgoing_account(self):
+		from frappe.email.doctype.email_account.email_account import EmailAccount
+
+		other = make_user("watch.manager.mail@example.com", "PIM Manager")
+		with (
+			patch.object(EmailAccount, "find_outgoing", return_value=object()),
+			patch.object(monitoring.frappe, "sendmail") as sendmail,
+		):
+			self.assertTrue(
+				monitoring.send_email(
+					[self.manager.email, other.email], "Subject", "<li>x</li>", monitoring.OVERVIEW
+				)
+			)
+		self.assertEqual(sendmail.call_count, 2)
+		self.assertIn("store-app-overview", sendmail.call_args.kwargs["message"])
+
 	def test_only_pim_managers_are_told(self):
 		editor = make_user("watch.editor2@example.com", "PIM Editor")
 		self.assertIn(self.manager.email, monitoring.managers_to_tell())
