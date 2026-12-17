@@ -1,6 +1,6 @@
 # Jobs of the store app
 
-What the source documents ask of this app, and where each part stands. Moved from CLAUDE.md on 16 Dec 2026; keep the State column current.
+What the source documents ask of this app, and where each part stands. Moved from CLAUDE.md on 16 Dec 2026; keep the State column current. The first table below is the early history (to 18 Nov); the second is the state of each job today.
 
 ## State of the slices
 
@@ -26,23 +26,34 @@ Open with Frank: whether the "Pack size" choice stays on a store plan (D22). The
 
 Frank, 14 Nov: "my concern is the commerce bridge... there is more work to be done on it to be complete as per all the discussions in the source docs". Read for this: the reading notes of 10 Nov (`../CETECH_reading_notes_2026-11-10.zip`, all 24 files searched for the bridge) and the original wording of the main discussion (`01_LATEST_CHATS_AND_ASSESSMENTS/ERPNext Chats CETECHGH account pt7(2).txt`, about lines 8960 to 10610). The eleven chat files were not re-read in full.
 
-| # | Job | What the documents ask for | State |
+| # | Job | What the documents ask for | State (16 Dec 2026, release 0.14.1) |
 |---|-----|----------------------------|-------|
-| 1 | Store connections | Address, keys held safely, a connection test, what may be done; several stores from the start | **Started on `feat/0.4-incoming` (18 Nov)**: one connection per store, the key in Password fields, a test that reads. Not tried against staging: no key exists there yet |
-| 2 | The store's ids | Which store product, variation, order and customer belongs to which PIM or ERPNext record, per store | **For PIM records: released in 0.2.0 (14 Nov).** The send list reads the PIM's table before a change goes and fills it when one arrives (`sending/store_ids.py`). Nothing sends yet, so nothing fills it on a real site. For orders, customers, payments and deliveries: not built; they come with those steps |
-| 3 | Bring in existing products | The store's products copied in as they are, matched to PIM products, SEO text and translations kept | **First half built on `feat/0.4-incoming` (18 Nov)**: every product and variation read into a holding list (`Bridge Store Product`), matched to the PIM, with what to tidy. Read only; creates nothing. Not yet: taking a product into the PIM, Yoast SEO text, categories and attributes matched |
-| 4 | Send approved products | Hidden drafts to staging, read back, result told to the PIM, pictures and categories | Plan only (0.1.0) |
-| 5 | Stock | ERPNext to the store, one way; what may be sold, not the raw count | Not built |
-| 6 | Prices and terms | Price lists, wholesale group prices, quantity discounts, B2BKing's behaviour kept | Not built |
-| 7 | Orders | Store order to ERPNext Sales Order; every state handled; the accepted total never recalculated | Not built |
-| 8 | Customers | Store customers and companies matched to ERPNext, with wholesale groups | Not built |
-| 9 | Payments | Paystack references checked, nothing recorded twice, refunds | Not built |
-| 10 | Delivery | Requests to the Delivery Engine; dispatch, tracking, proof of delivery back | Not built. Rule 2 says not to touch that plugin |
-| 11 | Messages from the store | Received, checked as genuine, repeats dropped | **Started on `feat/0.4-incoming` (18 Nov)**: the door, the check as a receiver's job, repeats dropped. No receiver. Staging sends no webhooks (its safety plugin), so the first messages will be fetched |
-| 12 | The engine underneath | A lasting list of what goes out and what came in, every attempt logged, retries, a stop for a person, order kept | **Outgoing half released in 0.2.0 (14 Nov).** Incoming half built on `feat/0.4-incoming` (18 Nov), not released |
-| 13 | Reconciliation | Regular comparison of both sides, a list of differences with an owner | **Built on `feat/0.5-watching` (19 Nov)**: daily Changes Only reading, Differences with Seen/Resolved and Assign To. Not yet: deleted products and variation-only changes (a full reading catches them) |
-| 14 | Monitoring | One screen of history, errors and alerts | **Overview released in 0.3.0 (17 Nov).** Alerts built on `feat/0.5-watching` (19 Nov): hourly, every PIM Manager told in the bell when a count goes up |
-| 15 | Markets | Ghana, Nigeria, Togo, Benin, Côte d'Ivoire; a market is not a store or a currency | Not built. Recommended in the documents, not adopted by Frank |
+| 1 | Store connections | Address, keys held safely, a connection test, what may be done; several stores from the start | **Done.** One Store Connection per store, keys in Password fields, a connection test, three locks before anything is sent (0.4.0 to 0.6.0). Several WooCommerce stores; other kinds of shop: see "Still to build" |
+| 2 | The store's ids | Which store product, variation, order and customer belongs to which PIM or ERPNext record, per store | **Done** for products, choices, categories and pictures (written through the PIM's `record_external_identity`), orders (Store Order) and customers (Store Customer, 0.11.0) |
+| 3 | Bring in existing products | The store's products copied in as they are, matched to PIM products, SEO text and translations kept | **Done.** Holding list, matching, Take in as imported with undo (0.13.0 to 0.13.3), rehearsed on the staging shop's whole catalogue. Translations: see "Still to build" |
+| 4 | Send approved products | Hidden drafts to staging, read back, result told to the PIM, pictures and categories | **Done.** Sender (0.6.0), pictures and categories (0.7.0), the PIM's Sync Log told (0.13.1), SEO plugin fields (0.14.0, off). Test sheet run on the staging shop 30 Nov |
+| 5 | Stock | ERPNext to the store, one way; what may be sold, not the raw count | **Done.** 0.8.0; open web orders and open till sales left out, sent within about a minute (0.14.1). Hold-back per family: see "Still to build" |
+| 6 | Prices and terms | Price lists, wholesale group prices, quantity discounts, B2BKing's behaviour kept | **Done** for normal and sale prices (0.9.0, 0.10.0) and B2BKing group prices (0.12.0). Quantity discounts are read and compared, not written |
+| 7 | Orders | Store order to ERPNext Sales Order; every state handled; the accepted total never recalculated | **Done.** Draft Sales Orders at the store's accepted total (0.8.0), hourly reading (0.10.0), unknown states wait for a person (0.11.0), Completed told to the store (0.12.0). Webhooks: Bridge PR 27, waiting for Frank |
+| 8 | Customers | Store customers and companies matched to ERPNext, with wholesale groups | **Done.** Customer by store number or email, addresses (0.9.0), Store Customers (0.11.0), wholesale groups (0.12.0) |
+| 9 | Payments | Paystack references checked, nothing recorded twice, refunds | **References checked by a person** (0.9.0, Frank's choice). Nothing goes into ERPNext's books; draft payment entries, a Paystack check and refund credit notes are not built |
+| 10 | Delivery | Requests to the Delivery Engine; dispatch, tracking, proof of delivery back | **Partly done** (0.12.0): the engine's details kept, a draft Delivery Note, Completed told to the store. B1 to B9 of the integration plan: see "Still to build" |
+| 11 | Messages from the store | Received, checked as genuine, repeats dropped | **Done** as fetching (incoming list, 0.4.0). Signed webhooks: Bridge PR 27, waiting for Frank |
+| 12 | The engine underneath | A lasting list of what goes out and what came in, every attempt logged, retries, a stop for a person, order kept | **Done** (0.2.0, 0.4.0) |
+| 13 | Reconciliation | Regular comparison of both sides, a list of differences with an owner | **Done** (0.5.0, 0.7.0, 0.9.0): daily reading, deleted products and choices found |
+| 14 | Monitoring | One screen of history, errors and alerts | **Done** (0.3.0, 0.5.0, 0.10.0): overview and bell alerts. Email alerts: see "Still to build" |
+| 15 | Markets | Ghana, Nigeria, Togo, Benin, Côte d'Ivoire; a market is not a store or a currency | **Started**: markets and Sales Region (0.14.0). Markets in other currencies: see "Still to build" |
+
+## Still to build (map of 17 December 2026)
+
+From the remaining-work map of 17 Dec 2026, which read the plans of 3, 4 and 5 December. In rough order.
+
+- **Delivery Engine, B1 to B4 (at go-live):** read the engine's delivery block, one delivery line and one draft Delivery Note per delivery group. B5 to B7 wait until the engine accepts status updates and sends events. Rule 2 holds: the plugin itself is never changed.
+- **Order statuses** other than Completed told to the store.
+- **From section 6 of the plan of 11 Dec:** an optional stock hold-back per family (default 0), reading orders every five minutes, alerts by email.
+- **After go-live (plan of 5 Dec):** erasing a customer's details on request in every system (`PERSONAL_DATA.md`); wholesale at a glance and wholesale approval; markets in other currencies; ERPNext taking over the shop's sale prices; French through WPML (after the PIM's text per language); a clean boundary for other kinds of shop, then Shopify; quantity discounts written to WoodMart.
+- **From the plan of 3 Dec:** draft payment entries, a Paystack check, refund credit notes, wholesale and retail stock kept apart, feed audiences, renaming the old `PIM WooCommerce` record types.
+- **Waiting for Frank:** signed webhooks (PR 27), the Medusa store kind (draft PR 22).
 
 Settled by Frank in the documents: two apps; this app does the sending, order import, availability, id records and reconciliation; three flows (catalogue out, stock and prices out, orders and payments in); several stores from the beginning; ERPNext is the authority for stock. Recommended only: the market model, Medusa and Shopify, the detailed lists of record types.
 
