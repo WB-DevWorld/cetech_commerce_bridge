@@ -612,6 +612,63 @@ def _default(field, doctype):
 # ------
 
 
+# Medusa's fulfilment states in which it still holds stock for the order.
+NOT_SENT_YET = ("not_fulfilled", "partially_fulfilled")
+SETTLED = (DEALT_WITH, NOT_FOR_ERPNEXT)
+
+
+def open_orders(warehouses, items):
+	"""{Item: units} on a Medusa store's open orders whose Sales Order is not submitted yet.
+
+	For the stock figures of every store (``woocommerce/stock.py``, ``not_yet_booked``): a Medusa
+	order is sold, and ERPNext's Bin does not know it until its Sales Order is submitted. An order
+	counts while Medusa means to fill it and has not sent it all: not cancelled, archived or
+	refunded, not Dealt With by Hand. Each part counts in its own warehouse; a draft Sales Order
+	counts its own lines, as for WooCommerce.
+	"""
+	held = {}
+	items = {item for item in items or () if item}
+	if not items or not warehouses:
+		return held
+	medusa_stores = stores({}, kind=MEDUSA)
+	if not medusa_stores:
+		return held
+	parts = frappe.db.sql(
+		f"""select store_order.sales_order, store_order.order_warehouse, store_order.store_record
+		from `tab{ORDER}` store_order
+		left join `tabSales Order` sales_order on sales_order.name = store_order.sales_order
+		where store_order.external_instance in %(stores)s and store_order.intake_state not in %(settled)s
+			and (ifnull(store_order.sales_order, '') = '' or sales_order.docstatus = 0)""",
+		{"stores": tuple(medusa_stores), "settled": SETTLED},
+		as_dict=True,
+	)
+	for part in parts:
+		record = json.loads(part.store_record or "{}")
+		if _withdrawn(record) or (record.get("fulfillment_status") or "not_fulfilled") not in NOT_SENT_YET:
+			continue
+		if part.sales_order:
+			lines = frappe.get_all(
+				"Sales Order Item",
+				filters={
+					"parent": part.sales_order,
+					"item_code": ("in", tuple(items)),
+					"warehouse": ("in", tuple(warehouses)),
+				},
+				fields=["item_code", "stock_qty"],
+			)
+			for line in lines:
+				held[line.item_code] = held.get(line.item_code, 0) + flt(line.stock_qty)
+			continue
+		if part.order_warehouse not in warehouses:
+			continue
+		for line in record.get("items") or []:
+			item = erpnext_item(str(line.get("variant_sku") or "").strip())
+			units = flt(line.get("quantity")) - flt((line.get("detail") or {}).get("fulfilled_quantity"))
+			if item in items and units > 0:
+				held[item] = held.get(item, 0) + units
+	return held
+
+
 def _withdrawn(record):
 	return record.get("status") in WITHDRAWN_ORDER or record.get("payment_status") in WITHDRAWN_PAYMENT
 

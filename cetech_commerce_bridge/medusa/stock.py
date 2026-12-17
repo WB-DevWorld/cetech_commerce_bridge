@@ -3,14 +3,22 @@
 
 """Stock to a Medusa store: how many of each item may be sold, at each of its stock locations.
 
-The same rule as for a WooCommerce store (``stock_rule.may_be_sold``, Frank's choice of 20 Nov
-2026): the stock on hand in the ERPNext warehouse less what Sales Orders reserve, never below
-nought. For Medusa the warehouse is the one the stock location names in its metadata
-(``medusa/locations.py``), so each company's locations show that company's stock.
+Frank's rule for Medusa (17 Dec 2026): the figure a WooCommerce store would get, with the Medusa
+store's own orders added back, less a buffer of 2 for each item, never below nought. In full, for
+the warehouse the stock location names in its metadata (``medusa/locations.py``):
 
-The figure is sent as the location's ``stocked_quantity``. Medusa takes its own reservations for
-orders not yet fulfilled off that figure by itself (its ``available_quantity``): ERPNext keeps the
-physical stock, Medusa the online reservations.
+    on hand
+    - what submitted Sales Orders reserve
+    - what is sold but not yet booked in ERPNext (open web orders of every store, this one's
+      included, and open till sales: ``woocommerce/stock.py``, ``not_yet_booked``)
+    + what Medusa itself holds for its own orders at that location (the level's
+      ``reserved_quantity``), because Medusa takes that off the figure by itself
+    - 2 for each item, or the family's units in Units Kept Back by Family when the connection
+      names it
+    = the location's ``stocked_quantity``, never below nought.
+
+So what a customer can buy at Medusa (its ``available_quantity``: stocked less its reservations)
+is what ERPNext has free, less the buffer, and no order is counted twice.
 
 Which items: every Medusa inventory item whose SKU is the code of an ERPNext Item, or the PIM
 code of a PIM SKU that has an ERPNext Item. An item Medusa has no stock level for at a location is
@@ -24,7 +32,7 @@ place of one that has not gone yet. Reading the store's items and locations only
 
 import frappe
 from frappe import _
-from frappe.utils import now_datetime
+from frappe.utils import flt, now_datetime
 
 from cetech_commerce_bridge.markets import market_problem
 from cetech_commerce_bridge.medusa.client import (
@@ -39,12 +47,14 @@ from cetech_commerce_bridge.medusa.client import (
 from cetech_commerce_bridge.medusa.locations import location_map
 from cetech_commerce_bridge.sending import CHANGE, MANAGER_ROLES, WITHDRAWN_STATUSES
 from cetech_commerce_bridge.sending.outbox import enqueue_change
-from cetech_commerce_bridge.stock_rule import may_be_sold
 from cetech_commerce_bridge.store_kinds import MEDUSA, stores
+from cetech_commerce_bridge.woocommerce.stock import may_be_sold, not_yet_booked, units_kept_back
 from cetech_commerce_bridge.wording import in_words
 
 STOCK = "stock.level.save"
 PIM_SKU = "PIM SKU"
+# Frank, 17 Dec 2026: Medusa keeps 2 of each item back, unless the family's own number is given.
+BUFFER = 2
 
 
 def queue_due_stores():
@@ -91,6 +101,13 @@ def queue_stock(store, client=None, commit=True):
 	except StoreRefused as exc:
 		_note(store, _("The store refused the reading ({0}). No figure was worked out.").format(exc), commit)
 		return counts
+	kept_back = units_kept_back(store)
+	known = {row.get("id"): erpnext_item(str(row.get("sku") or "").strip()) for row in items}
+	warehouses = sorted({location.warehouse for location in locations.values() if not location.problem})
+	booked = {
+		warehouse: not_yet_booked([warehouse], {item for item in known.values() if item})
+		for warehouse in warehouses
+	}
 	for row in items:
 		sku = str(row.get("sku") or "").strip()
 		for level in row.get("location_levels") or []:
@@ -99,11 +116,17 @@ def queue_stock(store, client=None, commit=True):
 			if not location or location.problem:
 				counts["no_location"] += 1
 				continue
-			item = erpnext_item(sku)
+			item = known.get(row.get("id"))
 			if not item:
 				counts["no_item"] += 1
 				continue
-			quantity = may_be_sold(item, [location.warehouse])
+			quantity = may_be_sold(
+				item,
+				[location.warehouse],
+				not_booked=booked[location.warehouse].get(item, 0),
+				kept_back=buffer_for(item, kept_back),
+				added_back=flt(level.get("reserved_quantity")),
+			)
 			key = f"stock:{row.get('id')}:{location.id}"
 			if last_figure(store, key) == quantity:
 				counts["unchanged"] += 1
@@ -138,6 +161,16 @@ def queue_stock(store, client=None, commit=True):
 		commit,
 	)
 	return counts
+
+
+def buffer_for(item, kept_back):
+	"""Units kept back of this item: its family's on the connection, else 2."""
+	if kept_back:
+		model = frappe.db.get_value(PIM_SKU, {"erp_item": item}, "product_model")
+		family = model and frappe.db.get_value("PIM Product Model", model, "product_family")
+		if family in kept_back:
+			return kept_back[family]
+	return BUFFER
 
 
 def erpnext_item(sku):

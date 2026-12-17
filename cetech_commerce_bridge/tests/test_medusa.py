@@ -387,13 +387,33 @@ class TestStockFigures(StockCase):
 		self.assertEqual(change.business_key, f"stock:iitem_DRILL:{FRONT}")
 		self.assertEqual(
 			(payload["inventory_item_id"], payload["location_id"], payload["stocked_quantity"]),
-			("iitem_DRILL", FRONT, 33),
+			# 40 on hand, 7 reserved by Sales Orders, Medusa's own 4 added back, 2 kept back.
+			("iitem_DRILL", FRONT, 35),
 		)
 		self.assertEqual(payload["warehouse"], self.front)
 		self.assertEqual(queue_stock(self.store.name, commit=False)["unchanged"], 1)
 		erp.stock(self.item, self.front, 40, reserved=0)
 		self.assertEqual(queue_stock(self.store.name, commit=False)["listed"], 1)
 		self.assertEqual(self.medusa.writes(), [])
+
+	def test_a_family_s_units_kept_back_take_the_place_of_the_two(self):
+		family = make_family("medusa_buffer_family", "Medusa Buffer Family", []).name
+		model = make_model("medusa_buffer_model", "Medusa buffer model", family, no_manufacturer_model=1)
+		make_sku(model.name, self.item)
+		connection = frappe.get_doc(CONNECTION, self.connect(send_stock=1))
+		connection.append("stock_hold_back", {"product_family": family, "units": 10})
+		connection.save(ignore_permissions=True)
+		queue_stock(self.store.name, commit=False)
+		[change] = self.changes()
+		self.assertEqual(json.loads(change.payload)["stocked_quantity"], 40 - 7 + 4 - 10)
+
+	def test_never_below_nought(self):
+		self.connect(send_stock=1)
+		erp.stock(self.item, self.front, 1, reserved=0)
+		self.medusa.items[0]["location_levels"][0]["reserved_quantity"] = 0
+		queue_stock(self.store.name, commit=False)
+		[change] = self.changes()
+		self.assertEqual(json.loads(change.payload)["stocked_quantity"], 0)
 
 	def test_a_pim_code_at_the_store_finds_its_erpnext_item(self):
 		family = make_family("medusa_stock_family", "Medusa Stock Family", []).name
@@ -416,18 +436,18 @@ class TestStockFigures(StockCase):
 			(
 				"POST",
 				f"inventory-items/iitem_DRILL/location-levels/{FRONT}",
-				{"stocked_quantity": 33},
+				{"stocked_quantity": 35},
 				(KEY, ""),
 			),
 		)
-		self.assertEqual(self.medusa.items[0]["location_levels"][0]["stocked_quantity"], 33)
+		self.assertEqual(self.medusa.items[0]["location_levels"][0]["stocked_quantity"], 35)
 		attempt = frappe.get_all(
 			"Bridge Send Attempt",
 			filters={"outgoing_change": change.name},
 			fields=["outcome", "external_reference", "error_message"],
 		)[0]
 		self.assertEqual(attempt.external_reference, f"iitem_DRILL@{FRONT}")
-		self.assertIn("29 can be bought online", attempt.error_message or "")
+		self.assertIn("31 can be bought online", attempt.error_message or "")
 
 	def test_nothing_goes_unless_the_store_is_live_and_sending_is_allowed(self):
 		connection = self.connect(allowed=0, send_stock=1)
@@ -592,6 +612,31 @@ class TestReadingOrders(OrderCase):
 			)
 		name = self.parts()[0].name
 		self.assertEqual(medusa_orders.make_sales_order(name), medusa_orders.NEEDS_A_PERSON)
+
+
+class TestOpenMedusaOrders(OrderCase):
+	"""A Medusa order is sold before ERPNext's Bin knows it: every store's figure counts it."""
+
+	def test_an_open_order_counts_in_its_part_s_warehouse_until_its_sales_order_is_submitted(self):
+		from cetech_commerce_bridge.woocommerce.stock import not_yet_booked
+
+		self.order(paint=False)
+		medusa_orders.read_orders(self.store.name, commit=False)
+		self.assertEqual(medusa_orders.open_orders([self.front], {self.drill}), {self.drill: 2})
+		self.assertEqual(not_yet_booked([self.front], {self.drill}).get(self.drill), 2)
+		self.assertEqual(medusa_orders.open_orders([f"Medusa Other - {SECOND_ABBR}"], {self.drill}), {})
+		[part] = self.parts()
+		medusa_orders.make_sales_order(part.name)
+		self.assertEqual(medusa_orders.open_orders([self.front], {self.drill}), {self.drill: 2})
+		frappe.get_doc("Sales Order", frappe.db.get_value(ORDER, part.name, "sales_order")).submit()
+		self.assertEqual(medusa_orders.open_orders([self.front], {self.drill}), {})
+
+	def test_a_cancelled_or_sent_order_does_not_count(self):
+		self.order("order_TWO", paint=False, status="canceled")
+		record = self.order("order_THREE", paint=False)
+		record["fulfillment_status"] = "fulfilled"
+		medusa_orders.read_orders(self.store.name, commit=False)
+		self.assertEqual(medusa_orders.open_orders([self.front], {self.drill}), {})
 
 
 class TestDraftSalesOrders(OrderCase):

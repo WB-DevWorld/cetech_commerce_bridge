@@ -225,12 +225,13 @@ def queue_stock(store, commit=True, only_items=None):
 	return counts
 
 
-def may_be_sold(item, warehouses, pack=1, not_booked=None, kept_back=0):
+def may_be_sold(item, warehouses, pack=1, not_booked=None, kept_back=0, added_back=0):
 	"""Stock on hand in these warehouses, less what Sales Orders reserve, less what is sold but not
 	yet booked in ERPNext (open web orders and till sales), less the units kept back for the item's
 	family on the store's connection, in whole packs; at least 0.
 
 	`not_booked`: those units, when the caller has counted them already for many items at once.
+	`added_back`: units the store takes off the figure by itself (a Medusa store's own reservations).
 	"""
 	rows = frappe.get_all(
 		"Bin",
@@ -239,7 +240,12 @@ def may_be_sold(item, warehouses, pack=1, not_booked=None, kept_back=0):
 	)
 	if not_booked is None:
 		not_booked = not_yet_booked(warehouses, {item}).get(item, 0)
-	free = sum(flt(row.actual_qty) - flt(row.reserved_qty) for row in rows) - flt(not_booked) - flt(kept_back)
+	free = (
+		sum(flt(row.actual_qty) - flt(row.reserved_qty) for row in rows)
+		- flt(not_booked)
+		- flt(kept_back)
+		+ flt(added_back)
+	)
 	pack = flt(pack) or 1
 	return max(0, math.floor(free / pack + 1e-9))
 
@@ -314,6 +320,11 @@ def open_web_orders(warehouses, items):
 			{"drafts": tuple(set(drafts)), "items": tuple(items), "warehouses": tuple(warehouses)},
 		):
 			held[row[0]] += flt(row[1])
+	# A Medusa store's open orders, which are not in WooCommerce's states (medusa/orders.py).
+	from cetech_commerce_bridge.medusa.orders import open_orders
+
+	for item, units in open_orders(warehouses, items).items():
+		held[item] += units
 	return held
 
 

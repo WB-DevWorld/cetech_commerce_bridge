@@ -9,7 +9,7 @@ nothing at the store. A test that could not read leaves what was known before.
 """
 
 import frappe
-from cetech_pim.publication.sync_log import safe_error_message
+from cetech_pim.api import safe_error_message
 from frappe import _
 from frappe.utils import now_datetime
 

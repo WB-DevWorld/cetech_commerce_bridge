@@ -36,14 +36,18 @@ A location is used only when the company exists, and when its warehouse, its cos
 
 ## Stock
 
-- Every hour, for each Medusa store that has **Send Stock Figures to This Store** ticked, the store app reads Medusa's inventory items with their stock levels. Then, for each level at a usable location, it works out what may be sold: the location's warehouse, on hand less reserved by Sales Orders, never below nought. This is the same rule as for WooCommerce (`stock_rule.may_be_sold`). **Send stock figures now** on the connection does the same at once.
+- Every hour, for each Medusa store that has **Send Stock Figures to This Store** ticked, the store app reads Medusa's inventory items with their stock levels. **Send stock figures now** on the connection does the same at once.
+- **The figure** (Frank, 17 December 2026: "the figure with its own orders added back, buffer 2 per item"), for each level at a usable location, in the location's warehouse:
+  on hand, less what submitted Sales Orders reserve, less what is sold but not yet booked in ERPNext (open web orders of every store, this Medusa store's included, and open till sales, as for WooCommerce), plus what Medusa itself holds for its own orders at that location (the level's `reserved_quantity`), less 2, never below nought. A family named in **Units Kept Back by Family** on the connection keeps that many back instead of 2.
+  Medusa takes its own reservations off the figure by itself, so a customer can buy what ERPNext has free, less the 2, and no order is counted twice.
+- **Medusa's orders count for every store.** A Medusa order whose Sales Order is not submitted yet (none, or a draft) holds its units in its part's warehouse, while Medusa has not cancelled, archived, refunded or sent it all (`medusa/orders.py`, `open_orders`). A WooCommerce store selling from the same warehouse sees less by that much.
 - An item is the ERPNext Item whose code is the Medusa SKU, or the Item of the PIM SKU whose PIM code it is.
 - Only a figure that differs from the last one goes on the send list (`stock.level.save`, one line for each item and location). A newer figure takes the place of one that has not gone yet.
 - The sender sets the level's `stocked_quantity`. Medusa takes its own online reservations off that figure by itself (`available_quantity`). The answer is read back, and the attempt says what the store now holds.
 - **Locks.** Nothing goes unless three things hold, the same as for WooCommerce: the instance is Live, the key is Read and Write, and a System Manager ticked Sending to This Store Is Allowed. The send list says which one is missing. All three are off by default.
 - The store app never creates a stock level, an item or a product at Medusa, and never deletes anything. A level Medusa does not have is refused, and the attempt says that the shop's administrator adds it.
 
-**Watch:** after a draft Sales Order is submitted, ERPNext reserves the stock too, while Medusa still holds its own reservation until the order is fulfilled. Until fulfilment is handled, the figure sent can be lower than it should be, by that order's quantity.
+**Watch:** Medusa lets go of its reservation only when the order is fulfilled at Medusa. Fulfilment is not sent back to Medusa yet, so an order delivered in ERPNext but not marked fulfilled at Medusa is added back while ERPNext no longer holds it: mark it fulfilled at Medusa too, until fulfilment goes back by itself.
 
 ## Orders
 
@@ -61,7 +65,7 @@ A location is used only when the company exists, and when its warehouse, its cos
   - If the draft's total differs from the store's, it waits for a person. The store's total is never changed.
 - Nothing is submitted, paid, delivered or posted.
 
-Not in this slice: addresses on the Sales Order, payments, fulfilment back to Medusa, refunds, and price lists from Medusa.
+Not in this slice: addresses on the Sales Order, payments (a Medusa order has no date paid, so the draft Payment Entries of `docs/ORDERS.md` leave it to a person), signed webhooks, fulfilment back to Medusa, refunds, and price lists from Medusa. The Medusa store itself is built elsewhere: this app only reads it and sets stock levels. Sending stays off until Frank allows it on the connection.
 
 ## Guard
 
