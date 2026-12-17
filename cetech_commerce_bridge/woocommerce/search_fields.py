@@ -46,11 +46,25 @@ PLUGINS = (YOAST, RANK_MATH)
 CHOICES = (NONE, *PLUGINS)
 
 # The PIM's name for each text, the plugin's field for it, and the words for a person.
+# The search keyword (cetech_pim 1.5) goes into each plugin's focus keyword: Yoast SEO's
+# ``_yoast_wpseo_focuskw`` and Rank Math's ``rank_math_focus_keyword``.
 FIELDS = {
-	YOAST: (("seo_title", "_yoast_wpseo_title"), ("meta_description", "_yoast_wpseo_metadesc")),
-	RANK_MATH: (("seo_title", "rank_math_title"), ("meta_description", "rank_math_description")),
+	YOAST: (
+		("seo_title", "_yoast_wpseo_title"),
+		("meta_description", "_yoast_wpseo_metadesc"),
+		("search_keyword", "_yoast_wpseo_focuskw"),
+	),
+	RANK_MATH: (
+		("seo_title", "rank_math_title"),
+		("meta_description", "rank_math_description"),
+		("search_keyword", "rank_math_focus_keyword"),
+	),
 }
-WORDS = {"seo_title": "search title", "meta_description": "search description"}
+WORDS = {
+	"seo_title": "search title",
+	"meta_description": "search description",
+	"search_keyword": "search keyword",
+}
 # Every field above, to the plugin and the PIM's name for it.
 KEYS = {key: (plugin, text) for plugin, pairs in FIELDS.items() for text, key in pairs}
 PLAN_KEY = "catalogue_seo"
@@ -128,9 +142,19 @@ def read_back(document, back):
 			differ.append(f"{words}: sent {row.get('value')}, the store shows {_plain(shown) or '(none)'}")
 	plugin = KEYS[sent[0]["key"]][0]
 	names = {KEYS[row["key"]][1] for row in sent}
-	what = "search title and description" if len(names) == 2 else WORDS[names.pop()]
+	what = _what(names)
 	sentence = "" if differ else f" Its {what} went into {plugin}'s fields."
 	return differ, sentence
+
+
+def _what(names):
+	"""The words for the texts sent: "search title and description", "search keyword", ..."""
+	if names == {"seo_title", "meta_description"}:
+		return "search title and description"
+	if names == {"seo_title", "meta_description", "search_keyword"}:
+		return "search title, description and keyword"
+	words = [WORDS[name] for name in ("seo_title", "meta_description", "search_keyword") if name in names]
+	return " and ".join(words)
 
 
 def field_shown(record, key):

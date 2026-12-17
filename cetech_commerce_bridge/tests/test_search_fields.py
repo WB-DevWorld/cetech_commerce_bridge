@@ -118,6 +118,31 @@ class TestTheFields(PIMTestCase):
 			self.assertNotIn("catalogue_seo", document)
 			self.assertEqual(note, "")
 
+	def test_the_search_keyword_goes_into_each_plugins_focus_keyword(self):
+		seo = {"seo_title": TITLE, "meta_description": DESCRIPTION, "search_keyword": " cordless  drill "}
+		expected = {YOAST: "_yoast_wpseo_focuskw", RANK_MATH: "rank_math_focus_keyword"}
+		for plugin, key in expected.items():
+			document, _note = search_fields.for_store(_document(**seo), plugin)
+			self.assertIn({"key": key, "value": "cordless drill"}, document["meta_data"])
+			self.assertEqual(len(document["meta_data"]), 3)
+			self.assertEqual(
+				search_fields.read_back(document, {"meta_data": document["meta_data"]}),
+				([], f" Its search title, description and keyword went into {plugin}'s fields."),
+			)
+		only, _note = search_fields.for_store(_document(search_keyword="drill"), YOAST)
+		self.assertEqual(
+			search_fields.read_back(only, {"meta_data": only["meta_data"]})[1],
+			" Its search keyword went into Yoast SEO's fields.",
+		)
+
+	def test_a_plan_without_a_keyword_is_as_before(self):
+		from cetech_commerce_bridge.woocommerce.transform import _copy_fields
+
+		seo = _copy_fields({"content": {"seo_title": "T", "meta_description": "D"}})["catalogue_seo"]
+		self.assertEqual(seo, {"meta_description": "D", "seo_title": "T"})
+		seo = _copy_fields({"content": {"seo_title": "T", "search_keyword": "drill"}})["catalogue_seo"]
+		self.assertEqual(seo["search_keyword"], "drill")
+
 	def test_an_empty_value_is_left_out_never_sent_blank(self):
 		for empty in (None, "", "   ", "\n\t"):
 			document, _note = search_fields.for_store(
