@@ -365,11 +365,16 @@ def _store_sku(payload):
 
 def _copy_fields(payload):
 	content = payload.get("content") or {}
+	seo = {
+		"meta_description": content.get("meta_description"),
+		"seo_title": content.get("seo_title"),
+	}
+	# The search keyword (cetech_pim contract 1.5) only when the text has one, so that a plan made
+	# before it, or for a text without one, stays exactly as it was.
+	if content.get("search_keyword"):
+		seo["search_keyword"] = content.get("search_keyword")
 	return {
-		"catalogue_seo": {
-			"meta_description": content.get("meta_description"),
-			"seo_title": content.get("seo_title"),
-		},
+		"catalogue_seo": seo,
 		"description": content.get("long_description"),
 		"name": content.get("title"),
 		"short_description": content.get("short_description"),

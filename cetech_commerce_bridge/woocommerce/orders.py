@@ -125,8 +125,33 @@ def bring_in_orders(store):
 
 
 def read_due_stores():
-	"""Scheduler, hourly: read the orders of every store whose connection asks for it."""
-	for store in frappe.get_all(CONNECTION, filters={"read_orders_hourly": 1}, pluck="external_instance"):
+	"""Scheduler, hourly: read the orders of every store whose connection asks for it.
+
+	A store read every five minutes is left to `read_frequent_stores`."""
+	_enqueue_reading(
+		frappe.get_all(
+			CONNECTION,
+			filters={"read_orders_hourly": 1, "read_orders_every_five_minutes": 0},
+			pluck="external_instance",
+		)
+	)
+
+
+def read_frequent_stores():
+	"""Scheduler, every five minutes: the stores whose connection asks for orders every five
+	minutes (plan of 11 Dec 2026, section 4.5). One reading at a time for a store: a reading
+	still running is not started again."""
+	_enqueue_reading(
+		frappe.get_all(
+			CONNECTION,
+			filters={"read_orders_hourly": 1, "read_orders_every_five_minutes": 1},
+			pluck="external_instance",
+		)
+	)
+
+
+def _enqueue_reading(stores):
+	for store in stores:
 		frappe.enqueue(
 			"cetech_commerce_bridge.woocommerce.orders.read_and_make",
 			queue="long",

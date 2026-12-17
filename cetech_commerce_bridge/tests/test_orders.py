@@ -721,6 +721,38 @@ class TestReadingEveryHour(OrdersCase):
 			"1 draft Sales Order made", frappe.db.get_value(CONNECTION, self.connection, "last_orders_note")
 		)
 
+	def test_every_five_minutes_when_ticked_and_then_not_hourly_as_well(self):
+		from cetech_commerce_bridge import hooks
+		from cetech_commerce_bridge.woocommerce.orders import read_due_stores, read_frequent_stores
+
+		self.assertIn(
+			"cetech_commerce_bridge.woocommerce.orders.read_frequent_stores",
+			hooks.scheduler_events["cron"]["*/5 * * * *"],
+		)
+		self.tick()
+		queued = []
+		self.patch_enqueue(queued)
+		read_frequent_stores()
+		self.assertEqual([q for q in queued if q.get("store") == self.store], [])
+		doc = frappe.get_doc(CONNECTION, self.connection)
+		doc.read_orders_every_five_minutes = 1
+		doc.save(ignore_permissions=True)
+		read_frequent_stores()
+		self.assertEqual(len([q for q in queued if q.get("store") == self.store]), 1)
+		read_due_stores()
+		self.assertEqual(len([q for q in queued if q.get("store") == self.store]), 1)
+
+	def test_five_minutes_goes_off_with_the_hourly_reading(self):
+		self.tick()
+		doc = frappe.get_doc(CONNECTION, self.connection)
+		doc.read_orders_every_five_minutes = 1
+		doc.save(ignore_permissions=True)
+		doc.read_orders_hourly = 0
+		doc.save(ignore_permissions=True)
+		self.assertEqual(
+			frappe.db.get_value(CONNECTION, self.connection, "read_orders_every_five_minutes"), 0
+		)
+
 	def test_orders_placed_before_the_tick_are_kept_and_left_to_a_person(self):
 		self.tick(when="2026-11-21 12:00:00")
 		counts = self.run_hour(order(1503))
