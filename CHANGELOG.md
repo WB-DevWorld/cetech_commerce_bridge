@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **What ERPNext delivered goes back to Medusa** (fulfilment back, left open in 0.14.2). Off by default: **Tell the Store When an Order Is Delivered** on a Medusa store's connection now means each submitted Delivery Note becomes one fulfilment of the order's lines it sent, at the stock location they were sold from (`medusa/fulfilment.py`, send-list change `order.fulfillment.create`). Medusa then lets go of its reservation, which the stock figure adds back. The Delivery Note's name is kept in the fulfilment's metadata and the order is read first, so a second try sends nothing twice. A cancelled Delivery Note takes back a change that has not gone; after that, a comment asks a person. The Medusa client gains its second write, `POST orders/<id>/fulfillments`, checked against one address shape (`FULFILMENT_PATH`); `tests/test_bridge_app.py` guards it, so this waits for Frank. Tests: `test_medusa`, `TestFulfilmentBack` (6). Docs: `docs/MEDUSA.md`, `docs/JOBS.md`.
+
 ## 0.14.2 — 2026-12-17
 
 Needs cetech_pim 0.20.0 or later (tested against cetech_pim `main`); takes the PIM only through `cetech_pim.api`. The image is built in CETECH-ERPNext from its release manifest. Upgrading: `bench migrate`; no patch. Everything new is off until a person turns it on: signed webhooks turn every message away until a secret is typed on the store's connection, and a Medusa store sends nothing.

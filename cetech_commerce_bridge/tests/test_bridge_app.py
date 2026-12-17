@@ -159,8 +159,9 @@ class TestBridgeApp(PIMTestCase):
 					self.assertEqual(field.fieldtype, "Password")
 					continue
 				self.assertNotEqual(field.fieldtype, "Password", f"{doctype}.{field.fieldname}")
-		# The Medusa client: one way to call, GET and POST only, never a delete; its one write is
-		# a stock level, checked against one address shape before it leaves.
+		# The Medusa client: one way to call, GET and POST only, never a delete; its two writes are
+		# a stock level and an order's fulfilment (17 Dec 2026), each checked against one address
+		# shape before it leaves.
 		text = medusa_client.read_text(encoding="utf-8")
 		for writing in (
 			"requests.get(",
@@ -179,6 +180,15 @@ class TestBridgeApp(PIMTestCase):
 		self.assertEqual(medusa.METHODS, ("GET", "POST"))
 		self.assertRegex("inventory-items/iitem_A1/location-levels/sloc_B2", medusa.STOCK_LEVEL_PATH)
 		self.assertNotRegex("products/prod_A1", medusa.STOCK_LEVEL_PATH)
+		self.assertEqual(medusa.WRITE_PATHS, (medusa.STOCK_LEVEL_PATH, medusa.FULFILMENT_PATH))
+		self.assertRegex("orders/order_A1/fulfillments", medusa.FULFILMENT_PATH)
+		for elsewhere in (
+			"orders/order_A1",
+			"orders/order_A1/fulfillments/ful_B2/cancel",
+			"orders/order_A1/cancel",
+			"orders/order_A1/refunds",
+		):
+			self.assertNotRegex(elsewhere, medusa.FULFILMENT_PATH)
 		# The send list has one sender for each kind of store: WooCommerce on the owner's word
 		# (19 Nov 2026), Medusa's stock levels on this branch, a draft for his word. Each sends
 		# only where a store's connection allows it (tests/test_sender.py, tests/test_medusa.py).
