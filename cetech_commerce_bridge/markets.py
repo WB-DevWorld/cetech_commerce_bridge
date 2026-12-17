@@ -32,6 +32,7 @@ WAREHOUSE_ROW = "Bridge Stock Warehouse"
 FROM_THE_MARKET = (
 	"order_company",
 	"order_warehouse",
+	"order_cost_center",
 	"delivery_account",
 	"tax_account",
 	"store_price_list",
@@ -61,6 +62,22 @@ def store_values(store, fields=None, as_dict=False):
 		return None if as_dict else tuple(None for _field in fields)
 	picked = frappe._dict({field: values.get(field) for field in fields})
 	return picked if as_dict else tuple(picked.values())
+
+
+def cost_center_problem(cost_center, company):
+	"""Why this cost centre cannot go on a company's orders, in plain words; None when it can."""
+	if not cost_center:
+		return None
+	found = frappe.db.get_value("Cost Center", cost_center, ["company", "is_group"], as_dict=True)
+	if not found:
+		return _("The cost centre {0} does not exist.").format(cost_center)
+	if found.is_group:
+		return _("{0} is a group of cost centres. Choose one of the cost centres in it.").format(cost_center)
+	if company and found.company != company:
+		return _("The cost centre {0} belongs to another company than {1}. Choose one of {1}'s.").format(
+			cost_center, company
+		)
+	return None
 
 
 def settings_of(store):

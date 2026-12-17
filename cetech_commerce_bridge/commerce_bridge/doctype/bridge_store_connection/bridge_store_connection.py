@@ -61,6 +61,7 @@ class BridgeStoreConnection(Document):
 		if self.sale_price_list:
 			self._check_sale_price_list()
 		self._check_hourly_orders()
+		self._check_orders_money()
 		# Wholesale groups (B2BKing): their checks live with the rest of that work.
 		from cetech_commerce_bridge.woocommerce.b2bking import check_groups
 
@@ -118,6 +119,15 @@ class BridgeStoreConnection(Document):
 					_("Units Kept Back for {0} cannot be below nought.").format(row.product_family),
 					frappe.ValidationError,
 				)
+
+	def _check_orders_money(self):
+		"""The cost centre for orders and the accounts payments are paid into (payments.py)."""
+		from cetech_commerce_bridge.markets import cost_center_problem
+		from cetech_commerce_bridge.payments import check_payment_accounts
+
+		if problem := cost_center_problem(self.order_cost_center, self.order_company):
+			frappe.throw(problem, frappe.ValidationError)
+		check_payment_accounts(self)
 
 	def _check_hourly_orders(self):
 		self._check_hold_back()

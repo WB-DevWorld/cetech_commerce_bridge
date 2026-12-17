@@ -70,9 +70,19 @@ doc_events = {
 	# stop a stock movement, a sale or an order.
 	"Stock Ledger Entry": {"on_submit": "cetech_commerce_bridge.woocommerce.stock.on_stock_ledger_entry"},
 	"Sales Order": {
-		event: "cetech_commerce_bridge.woocommerce.stock.on_selling_document"
-		for event in ("on_update", "on_submit", "on_cancel", "on_trash")
+		**{
+			event: "cetech_commerce_bridge.woocommerce.stock.on_selling_document"
+			for event in ("on_update", "on_cancel", "on_trash")
+		},
+		# A paid store order's draft Payment Entry, when its store asks for one (payments.py). Nothing
+		# here can stop a Sales Order being submitted.
+		"on_submit": [
+			"cetech_commerce_bridge.woocommerce.stock.on_selling_document",
+			"cetech_commerce_bridge.payments.on_sales_order_submit",
+		],
 	},
+	# A draft Payment Entry the store app made can be deleted as usual: its store order forgets it.
+	"Payment Entry": {"on_trash": "cetech_commerce_bridge.payments.forget_payment_entry"},
 	"POS Invoice": {
 		event: "cetech_commerce_bridge.woocommerce.stock.on_selling_document"
 		for event in ("on_submit", "on_cancel")

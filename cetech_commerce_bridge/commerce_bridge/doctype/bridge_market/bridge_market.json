@@ -16,6 +16,7 @@
   "orders_section",
   "order_company",
   "order_warehouse",
+  "order_cost_center",
   "sales_tax_template",
   "column_break_orders",
   "delivery_account",
@@ -97,6 +98,13 @@
    "description": "A warehouse of that company."
   },
   {
+   "fieldname": "order_cost_center",
+   "fieldtype": "Link",
+   "label": "Cost Center for Orders",
+   "options": "Cost Center",
+   "description": "Optional. A cost centre of that company, put on each draft Sales Order, its lines and its delivery and tax rows."
+  },
+  {
    "fieldname": "sales_tax_template",
    "fieldtype": "Link",
    "label": "Sales Tax Template",
@@ -165,7 +173,7 @@
    "group": "Stores"
   }
  ],
- "modified": "2026-12-06 14:00:00.000000",
+ "modified": "2026-12-17 03:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Market",

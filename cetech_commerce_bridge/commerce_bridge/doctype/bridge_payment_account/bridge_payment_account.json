@@ -1,0 +1,49 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-12-17 03:00:00",
+ "description": "The account a store's payment method is paid into, for draft Payment Entries.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "payment_method",
+  "mode_of_payment",
+  "account"
+ ],
+ "fields": [
+  {
+   "fieldname": "payment_method",
+   "fieldtype": "Data",
+   "label": "Payment Method at the Store",
+   "in_list_view": 1,
+   "reqd": 1,
+   "description": "As the store names it, for example paystack or Paystack. Capitals do not matter."
+  },
+  {
+   "fieldname": "mode_of_payment",
+   "fieldtype": "Link",
+   "label": "Mode of Payment",
+   "options": "Mode of Payment",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "account",
+   "fieldtype": "Link",
+   "label": "Paid Into Account",
+   "options": "Account",
+   "in_list_view": 1,
+   "reqd": 1,
+   "description": "A bank or cash account of the Company for Orders."
+  }
+ ],
+ "istable": 1,
+ "modified": "2026-12-17 03:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Commerce Bridge",
+ "name": "Bridge Payment Account",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "creation",
+ "sort_order": "ASC",
+ "states": []
+}
