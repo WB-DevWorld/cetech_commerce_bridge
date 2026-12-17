@@ -45,3 +45,7 @@ The figures go only while sending to the store is allowed, like a product: the s
 ## For whoever builds on it
 
 `woocommerce/stock.py`: `queue_due_stores` (every five minutes), `refresh_due_stores` (hourly), `queue_changed_items` (every minute) with `note_changed_items` and the hooks `on_stock_ledger_entry`, `on_selling_document`, `on_store_order`; `send_stock_now`, `queue_stock`, `may_be_sold`, `not_yet_booked`, `open_web_orders`, `open_till_sales`, `store_records`, `item_of`. The payload of a figure also says how many units were left out as not yet booked (`not_yet_booked`); only `stock_quantity` is sent. Tests: `tests/test_stock.py`; the tests make their own company (`tests/erp.py`).
+
+## Units kept back by family (from 17 Dec 2026)
+
+Section 6 of the plan of 11 Dec 2026: an optional hold-back for each family, none by default. Under Stock on the Store Connection, **Units Kept Back by Family** names a PIM family and a number of units. For every item of that family, those units are left out of the figure, after what is reserved and not yet booked and before whole packs are counted, and never below nought. A family may be named once. A family not named keeps nothing back. `woocommerce/stock.py`: `units_kept_back`, `kept_back_for`, `may_be_sold(..., kept_back=)`. Tests: `tests/test_stock.py`, `TestUnitsKeptBack`.

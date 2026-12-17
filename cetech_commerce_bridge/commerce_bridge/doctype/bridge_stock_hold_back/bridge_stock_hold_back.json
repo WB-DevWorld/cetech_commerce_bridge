@@ -1,0 +1,41 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-12-17 01:00:00",
+ "description": "Units of each item of one PIM family kept back from what a store may sell.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "product_family",
+  "units"
+ ],
+ "fields": [
+  {
+   "fieldname": "product_family",
+   "fieldtype": "Link",
+   "label": "Product Family",
+   "options": "PIM Product Family",
+   "in_list_view": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "units",
+   "fieldtype": "Float",
+   "label": "Units Kept Back",
+   "in_list_view": 1,
+   "non_negative": 1,
+   "default": "0",
+   "description": "In the item's stock unit, for each item of the family, before whole packs are counted."
+  }
+ ],
+ "istable": 1,
+ "modified": "2026-12-17 01:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Commerce Bridge",
+ "name": "Bridge Stock Hold Back",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "creation",
+ "sort_order": "ASC",
+ "states": []
+}

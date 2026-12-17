@@ -32,6 +32,8 @@ On Frank's choice of 23 November 2026. Under Orders on the connection, **Read Or
 
 An order that waits for a person is not tried again by the hour: a person settles it. An order the store has not been paid for yet is looked at again each hour, and becomes a draft once it is paid. The connection's note says what the last hour read and made.
 
+**Read Orders Every Five Minutes** (from 17 Dec 2026, plan of 11 Dec, 4.5), below it and off by default: with both ticked the same reading runs every five minutes instead of every hour, so web orders reach ERPNext sooner; one reading at a time for a store. Unticking Read Orders Every Hour unticks it too.
+
 Ticking it means reading the store's real orders every hour: for the staging shop, as for the button, that waits for Frank's word.
 
 ## 2. Make draft Sales Orders
@@ -135,7 +137,7 @@ Then, when a person submits a Delivery Note and the Sales Order of a store order
 - Checking a payment with Paystack itself: the store app holds no Paystack key.
 - Telling the store any other status than completed, or anything else about an order.
 - Reading the Delivery Engine's shipments (dispatched, in transit, delivered, tracking): they are in its own tables, which the store can not be asked for (`docs/DELIVERY_ENGINE_FIELDS.md`).
-- Webhooks: orders are read when a person asks, or every hour when ticked. The staging shop sends no webhooks.
+- Webhooks: orders are read when a person asks, or every hour (or five minutes) when ticked. The staging shop sends no webhooks.
 
 ## For whoever builds on it
 

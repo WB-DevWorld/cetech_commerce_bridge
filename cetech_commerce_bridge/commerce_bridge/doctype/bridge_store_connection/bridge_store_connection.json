@@ -35,6 +35,7 @@
   "stock_section",
   "send_stock",
   "stock_warehouses",
+  "stock_hold_back",
   "column_break_stock",
   "last_stock_on",
   "last_stock_note",
@@ -51,6 +52,7 @@
   "order_price_list",
   "drafts_from",
   "read_orders_hourly",
+  "read_orders_every_five_minutes",
   "column_break_orders",
   "delivery_account",
   "tax_account",
@@ -257,6 +259,13 @@
    "options": "Bridge Stock Warehouse"
   },
   {
+   "fieldname": "stock_hold_back",
+   "fieldtype": "Table",
+   "label": "Units Kept Back by Family",
+   "options": "Bridge Stock Hold Back",
+   "description": "Optional. For each item of a family named here, this many units are left out of what the store may sell, as a margin for stock counted wrong or sold at the till. None by default."
+  },
+  {
    "fieldname": "column_break_stock",
    "fieldtype": "Column Break"
   },
@@ -351,6 +360,14 @@
    "label": "Read Orders Every Hour",
    "default": "0",
    "description": "Every hour, read the store's new and changed orders, as Bring in orders does, and make draft Sales Orders for those placed from the moment this was ticked. Needs the Company for Orders, the Warehouse for Order Lines and a day in Only Orders Placed From. Only reads from the store; nothing is submitted."
+  },
+  {
+   "fieldname": "read_orders_every_five_minutes",
+   "fieldtype": "Check",
+   "label": "Read Orders Every Five Minutes",
+   "default": "0",
+   "depends_on": "read_orders_hourly",
+   "description": "With Read Orders Every Hour ticked: read the store's orders every five minutes instead of every hour, so that web orders reach ERPNext sooner. Only reads from the store, as the hourly reading does."
   },
   {
    "fieldname": "column_break_orders",
@@ -500,7 +517,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-16 16:00:00.000000",
+ "modified": "2026-12-17 01:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Connection",

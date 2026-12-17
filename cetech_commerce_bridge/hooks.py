@@ -118,7 +118,11 @@ scheduler_events = {
 	"cron": {
 		# Stock to the store (0.14.1): the items noted since the last minute, then every figure.
 		"* * * * *": ["cetech_commerce_bridge.woocommerce.stock.queue_changed_items"],
-		"*/5 * * * *": ["cetech_commerce_bridge.woocommerce.stock.queue_due_stores"],
+		"*/5 * * * *": [
+			"cetech_commerce_bridge.woocommerce.stock.queue_due_stores",
+			# Orders every five minutes, for a store whose connection asks for it (plan of 11 Dec, 4.5).
+			"cetech_commerce_bridge.woocommerce.orders.read_frequent_stores",
+		],
 	},
 	"hourly": [
 		"cetech_commerce_bridge.monitoring.check",

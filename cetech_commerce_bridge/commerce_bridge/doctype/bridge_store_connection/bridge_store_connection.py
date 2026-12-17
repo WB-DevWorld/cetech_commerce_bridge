@@ -102,8 +102,28 @@ class BridgeStoreConnection(Document):
 				frappe.ValidationError,
 			)
 
+	def _check_hold_back(self):
+		seen = set()
+		for row in self.get("stock_hold_back") or []:
+			if row.product_family in seen:
+				frappe.throw(
+					_("{0} is in Units Kept Back by Family twice. Remove one of the two rows.").format(
+						row.product_family
+					),
+					frappe.ValidationError,
+				)
+			seen.add(row.product_family)
+			if (row.units or 0) < 0:
+				frappe.throw(
+					_("Units Kept Back for {0} cannot be below nought.").format(row.product_family),
+					frappe.ValidationError,
+				)
+
 	def _check_hourly_orders(self):
+		self._check_hold_back()
 		if not self.read_orders_hourly:
+			# Every five minutes is a faster hourly reading: off with it.
+			self.read_orders_every_five_minutes = 0
 			return
 		if not self.market and (not self.order_company or not self.order_warehouse):
 			frappe.throw(

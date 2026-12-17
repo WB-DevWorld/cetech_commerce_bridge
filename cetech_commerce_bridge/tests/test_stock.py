@@ -9,7 +9,16 @@ No store is reached: the stand-in store of the sender tests answers.
 import json
 
 import frappe
-from cetech_pim.tests.factories import make_item, make_mapping, make_offer, make_sku, make_user
+from cetech_pim.tests.factories import (
+	make_attribute,
+	make_family,
+	make_group,
+	make_item,
+	make_mapping,
+	make_offer,
+	make_sku,
+	make_user,
+)
 
 from cetech_commerce_bridge.sending import CHANGE, REPLACED, WAITING
 from cetech_commerce_bridge.sending.worker import process_change
@@ -79,6 +88,41 @@ class TestWhatMayBeSold(StockCase):
 		self.assertEqual(may_be_sold(item, [self.main, self.shop_floor], pack=50), 2)
 		erp.stock(item, self.main, 10, reserved=80)
 		self.assertEqual(may_be_sold(item, [self.main]), 0)
+
+
+class TestUnitsKeptBack(StockCase):
+	def keep_back(self, rows):
+		doc = frappe.get_doc(CONNECTION, self.connection)
+		doc.set("stock_hold_back", rows)
+		doc.save(ignore_permissions=True)
+
+	def test_none_by_default_and_a_familys_units_are_left_out_before_whole_packs(self):
+		model, item = self.simple("stk-hold", 711)
+		erp.stock(item, self.main, 10)
+		queue_stock(self.store.name, commit=False)
+		self.assertEqual(json.loads(self.stock_changes()[-1].payload)["stock_quantity"], 10)
+		family = frappe.db.get_value(MODEL, model, "product_family")
+		self.keep_back([{"product_family": family, "units": 3}])
+		queue_stock(self.store.name, commit=False)
+		self.assertEqual(json.loads(self.stock_changes()[-1].payload)["stock_quantity"], 7)
+		self.assertEqual(may_be_sold(item, [self.main], pack=4, kept_back=3), 1)
+		self.assertEqual(may_be_sold(item, [self.main], kept_back=50), 0)
+
+	def test_another_familys_units_change_nothing(self):
+		_model, item = self.simple("stk-hold-b", 712)
+		erp.stock(item, self.main, 10)
+		group = make_group("stk_hold_other_group", "Stock hold other")
+		note = make_attribute("stk_hold_other_note", "Note", group.name, "Text")
+		other = make_family("stk_hold_other", "Stock Hold Other", [{"attribute": note.name}]).name
+		self.keep_back([{"product_family": other, "units": 5}])
+		queue_stock(self.store.name, commit=False)
+		self.assertEqual(json.loads(self.stock_changes()[-1].payload)["stock_quantity"], 10)
+
+	def test_a_family_twice_is_refused(self):
+		model, _item = self.simple("stk-hold-d", 714)
+		family = frappe.db.get_value(MODEL, model, "product_family")
+		with self.assertRaises(frappe.ValidationError):
+			self.keep_back([{"product_family": family, "units": 1}, {"product_family": family, "units": 2}])
 
 
 class TestStockFigures(StockCase):
