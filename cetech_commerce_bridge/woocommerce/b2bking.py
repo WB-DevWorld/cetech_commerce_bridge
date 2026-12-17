@@ -62,6 +62,7 @@ from cetech_commerce_bridge.sending import (
 )
 from cetech_commerce_bridge.sending.outbox import enqueue_change
 from cetech_commerce_bridge.sending.senders import SendResult
+from cetech_commerce_bridge.store_kinds import stores
 from cetech_commerce_bridge.woocommerce import price_lines
 from cetech_commerce_bridge.woocommerce.client import (
 	CONNECTION,
@@ -314,7 +315,7 @@ def group_label(row, number, name=None):
 
 def queue_due_stores():
 	"""Scheduler, hourly: put changed group prices on the send list for every store that asks."""
-	for store in frappe.get_all(CONNECTION, filters={"send_group_prices": 1}, pluck="name"):
+	for store in stores({"send_group_prices": 1}):
 		try:
 			queue_group_prices(store)
 		except Exception:
