@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **A Sales Manager who may not read Items is told what to ask for** (found on 17 Dec 2026 by opening every store app page and pressing every button as each role on a test site). Make its draft Sales Order, and Make draft Sales Orders, stopped halfway for a login with Sales Manager but not Sales User, with ERPNext's own "No permission for Item". ERPNext lets Sales User read Items, not Sales Manager. The store app now checks first and says, in plain words, that nothing was made and that the login also needs the Sales User role. A login that has both makes drafts as before. No upgrade step. Tests: `test_orders` (2). Docs: `docs/ORDERS.md`.
+
 ## 0.14.2 — 2026-12-17
 
 Needs cetech_pim 0.20.0 or later (tested against cetech_pim `main`); takes the PIM only through `cetech_pim.api`. The image is built in CETECH-ERPNext from its release manifest. Upgrading: `bench migrate`; no patch. Everything new is off until a person turns it on: signed webhooks turn every message away until a secret is typed on the store's connection, and a Medusa store sends nothing.
