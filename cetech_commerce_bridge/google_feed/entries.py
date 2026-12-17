@@ -274,7 +274,7 @@ def value_text(row):
 	if row.get("option_code"):
 		return clean_text(row.get("option_label") or value)
 	if row.get("data_type") == "Measurement" or row.get("unit"):
-		unit = clean_text(row.get("unit"))
+		unit = clean_text(row.get("unit_name") or row.get("unit"))
 		return f"{number_text(value)} {unit}".strip()
 	if isinstance(value, (int, float)):
 		return number_text(value)
