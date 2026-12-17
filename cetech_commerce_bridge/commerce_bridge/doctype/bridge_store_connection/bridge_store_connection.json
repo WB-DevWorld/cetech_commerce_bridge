@@ -49,6 +49,7 @@
   "orders_section",
   "order_company",
   "order_warehouse",
+  "order_cost_center",
   "order_price_list",
   "drafts_from",
   "read_orders_hourly",
@@ -67,6 +68,9 @@
   "keep_delivery_details",
   "column_break_delivery",
   "tell_store_completed",
+  "payments_section",
+  "make_payment_entries",
+  "payment_accounts",
   "wholesale_section",
   "b2bking_groups",
   "send_group_prices",
@@ -342,6 +346,13 @@
    "options": "Warehouse"
   },
   {
+   "fieldname": "order_cost_center",
+   "fieldtype": "Link",
+   "label": "Cost Center for Orders",
+   "options": "Cost Center",
+   "description": "Optional. A cost centre of the Company for Orders, put on each draft Sales Order, its lines and its delivery and tax rows. Without one, ERPNext's own default is used."
+  },
+  {
    "fieldname": "order_price_list",
    "fieldtype": "Link",
    "label": "Selling Price List",
@@ -454,6 +465,27 @@
    "description": "Off until ticked. Then, once the submitted Delivery Notes of a store order's Sales Order deliver all of it, the order's status at the store is changed to Completed, and nothing else about the order. WooCommerce then emails the customer its Completed order email. It goes on the send list, so it needs Sending to This Store Is Allowed and the store set to Live."
   },
   {
+   "fieldname": "payments_section",
+   "fieldtype": "Section Break",
+   "label": "Payments",
+   "collapsible": 1
+  },
+  {
+   "fieldname": "make_payment_entries",
+   "fieldtype": "Check",
+   "label": "Make Draft Payment Entries for Paid Orders",
+   "default": "0",
+   "description": "Off by default. When a Sales Order made from a paid store order is submitted, a draft Payment Entry for what the store was paid is made against it, into the account chosen below for the order's payment method. A person checks it and submits it: nothing is submitted by the store app. Cash on delivery orders, refunded orders and orders whose payment needs checking get none."
+  },
+  {
+   "fieldname": "payment_accounts",
+   "fieldtype": "Table",
+   "label": "Accounts for Payment Methods",
+   "options": "Bridge Payment Account",
+   "depends_on": "make_payment_entries",
+   "description": "One row for each payment method the store takes online. An order paid with a method not listed here gets no Payment Entry, and a note on its Sales Order says why."
+  },
+  {
    "fieldname": "wholesale_section",
    "fieldtype": "Section Break",
    "label": "Wholesale and Quantity Prices",
@@ -517,7 +549,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-17 01:00:00.000000",
+ "modified": "2026-12-17 03:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Connection",

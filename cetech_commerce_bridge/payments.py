@@ -1,0 +1,227 @@
+# Copyright (c) 2026, CETECH Ghana
+# License: MIT. See license.txt
+
+"""Draft Payment Entries for store orders paid online (ADR-0010 in CETECH-ERPNext).
+
+Off by default, per Store Connection (Make Draft Payment Entries for Paid Orders). When a person
+submits a Sales Order the store app made from a paid store order, a draft Payment Entry for what the
+store was paid is made against it, into the account chosen for the order's payment method. A person
+checks the draft and submits it: the store app never submits a Payment Entry, and nothing here can
+stop a Sales Order being submitted. ERPNext takes a payment against a Sales Order only once the order
+is submitted, which is why the draft is made then and not with the draft Sales Order.
+
+No Payment Entry is made, and a note on the Sales Order says why, when the store has no date paid
+(cash on delivery), when the store refunded part of the order, when the order's payment still needs
+checking, when no account is chosen for its payment method, when the account's currency or the
+customer's account currency is not the order's, or when a Payment Entry against the Sales Order is
+already there. Nothing is converted. `docs/ORDERS.md`.
+"""
+
+import frappe
+from frappe import _
+from frappe.utils import flt, getdate
+
+from cetech_commerce_bridge.markets import CONNECTION, store_values
+
+ORDER = "Bridge Store Order"
+CASH_OR_BANK = ("Bank", "Cash")
+
+
+def on_sales_order_submit(doc, method=None):
+	"""Sales Order, on submit: a draft Payment Entry for a paid store order, when its store asks for one.
+
+	Never stops the submit: whatever goes wrong is noted on the Sales Order for a person.
+	"""
+	order = _store_order(doc)
+	if not order or not frappe.db.get_value(CONNECTION, order.external_instance, "make_payment_entries"):
+		return None
+	frappe.db.savepoint("bridge_payment_entry")
+	try:
+		made, why = make_draft_payment_entry(doc, order)
+	except Exception as error:
+		frappe.db.rollback(save_point="bridge_payment_entry")
+		frappe.clear_last_message()
+		frappe.log_error(title=_("Store app: draft Payment Entry not made"), message=frappe.get_traceback())
+		made, why = None, _("ERPNext refused it: {0}").format(_plain(error))
+	if made:
+		frappe.db.set_value(ORDER, order.name, "payment_entry", made, update_modified=False)
+		_note(
+			doc,
+			_(
+				"The store app made the draft Payment Entry {0} for what the store was paid. Check it and submit it."
+			).format(made),
+		)
+	elif why:
+		_note(doc, _("No draft Payment Entry was made for this order: {0}").format(why))
+	return made
+
+
+def make_draft_payment_entry(sales_order, order):
+	"""(name of the draft Payment Entry, None), or (None, why not, in plain words)."""
+	if not order.date_paid:
+		return None, _("the store has no date it was paid (cash on delivery, or not paid online).")
+	if flt(order.refunded_total) > 0:
+		return None, _("the store refunded part of it. Make the Payment Entry by hand.")
+	if order.payment_problem:
+		return None, _("its payment still needs checking on the store order {0}.").format(order.name)
+	if _payment_already_there(sales_order.name):
+		return None, None
+	account = account_for(order)
+	if not account:
+		return None, _(
+			'no account is chosen for the payment method "{0}" on the Store Connection. Make the Payment Entry by hand, or ask a System Manager to add the method there.'
+		).format(order.payment_method_title or order.payment_method or "-")
+	if frappe.db.get_value("Account", account.account, "company") != sales_order.company:
+		return None, _("the account {0} belongs to another company than {1}.").format(
+			account.account, sales_order.company
+		)
+	from erpnext.accounts.party import get_party_account
+
+	party_account = get_party_account("Customer", sales_order.customer, sales_order.company)
+	currencies = {
+		sales_order.currency,
+		frappe.db.get_value("Account", account.account, "account_currency"),
+		frappe.db.get_value("Account", party_account, "account_currency"),
+		frappe.db.get_value("Company", sales_order.company, "default_currency"),
+	}
+	if len(currencies) != 1:
+		return None, _(
+			"the order, the accounts and the company are not all in {0}. Nothing is converted."
+		).format(sales_order.currency)
+	outstanding = flt(sales_order.grand_total) - flt(sales_order.advance_paid)
+	amount = min(flt(order.total), outstanding)
+	if amount <= 0:
+		return None, _("nothing is left to pay on it.")
+	paid_on = getdate(order.date_paid)
+	entry = frappe.get_doc(
+		{
+			"doctype": "Payment Entry",
+			"payment_type": "Receive",
+			"company": sales_order.company,
+			"posting_date": paid_on,
+			"mode_of_payment": account.mode_of_payment,
+			"party_type": "Customer",
+			"party": sales_order.customer,
+			"paid_from": party_account,
+			"paid_to": account.account,
+			"paid_amount": amount,
+			"received_amount": amount,
+			"source_exchange_rate": 1,
+			"target_exchange_rate": 1,
+			"reference_no": (order.transaction_id or _("Store order {0}").format(order.order_number))[:140],
+			"reference_date": paid_on,
+			"cost_center": sales_order.get("cost_center"),
+			"remarks": _("Paid at the store for store order {0} ({1}).").format(
+				order.order_number, order.payment_method_title or order.payment_method or "-"
+			),
+			"references": [
+				{
+					"reference_doctype": "Sales Order",
+					"reference_name": sales_order.name,
+					"allocated_amount": amount,
+				}
+			],
+		}
+	)
+	entry.flags.ignore_permissions = True
+	entry.insert()
+	return entry.name, None
+
+
+def account_for(order):
+	"""The Store Connection's row for this order's payment method, or None.
+
+	The store's method code (paystack) or its title (Paystack), capitals not counted.
+	"""
+	names = {
+		" ".join(str(value).split()).lower()
+		for value in (order.payment_method, order.payment_method_title)
+		if value
+	}
+	if not names:
+		return None
+	rows = frappe.get_all(
+		"Bridge Payment Account",
+		filters={"parenttype": CONNECTION, "parent": order.external_instance},
+		fields=["payment_method", "mode_of_payment", "account"],
+		order_by="idx",
+	)
+	for row in rows:
+		if " ".join(row.payment_method.split()).lower() in names:
+			return row
+	return None
+
+
+def check_payment_accounts(connection):
+	"""Store Connection, on save: each method once, into a bank or cash account of the order company."""
+	rows = connection.get("payment_accounts") or []
+	if connection.make_payment_entries and not rows:
+		frappe.throw(
+			_(
+				"Add at least one payment method and the account it is paid into, or untick Make Draft Payment Entries for Paid Orders."
+			),
+			frappe.ValidationError,
+		)
+	company = (
+		store_values(connection.name, "order_company") if connection.market else connection.order_company
+	)
+	seen = set()
+	for row in rows:
+		method = " ".join((row.payment_method or "").split()).lower()
+		if method in seen:
+			frappe.throw(
+				_("The payment method {0} is listed twice. Remove one of the two rows.").format(
+					row.payment_method
+				),
+				frappe.ValidationError,
+			)
+		seen.add(method)
+		account = frappe.db.get_value(
+			"Account", row.account, ["company", "account_type", "is_group"], as_dict=True
+		)
+		if not account or account.is_group or account.account_type not in CASH_OR_BANK:
+			frappe.throw(
+				_("{0} is not a bank or cash account. Choose one that payments are paid into.").format(
+					row.account
+				),
+				frappe.ValidationError,
+			)
+		if company and account.company != company:
+			frappe.throw(
+				_("The account {0} belongs to another company than {1}. Choose one of {1}'s.").format(
+					row.account, company
+				),
+				frappe.ValidationError,
+			)
+
+
+def forget_payment_entry(doc, method=None):
+	"""Payment Entry, on delete: a store order forgets the draft it made, so that it never stands in the way."""
+	for name in frappe.get_all(ORDER, filters={"payment_entry": doc.name}, pluck="name"):
+		frappe.db.set_value(ORDER, name, "payment_entry", None, update_modified=False)
+
+
+def _store_order(sales_order):
+	names = [name for name in (sales_order.name, sales_order.get("amended_from")) if name]
+	found = frappe.get_all(ORDER, filters={"sales_order": ("in", names)}, pluck="name", limit=1)
+	return frappe.get_doc(ORDER, found[0]) if found else None
+
+
+def _payment_already_there(sales_order):
+	return bool(
+		frappe.db.sql(
+			"""select entry.name from `tabPayment Entry` entry
+			join `tabPayment Entry Reference` row on row.parent = entry.name
+			where row.reference_doctype = 'Sales Order' and row.reference_name = %s
+			and entry.docstatus < 2 limit 1""",
+			sales_order,
+		)
+	)
+
+
+def _note(sales_order, text):
+	sales_order.add_comment("Comment", text)
+
+
+def _plain(error):
+	return " ".join(frappe.utils.strip_html(str(error)).split())[:300] or error.__class__.__name__

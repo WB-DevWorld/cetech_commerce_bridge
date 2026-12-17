@@ -550,6 +550,7 @@ def make_sales_order(name):
 	)
 	# The market's Sales Region on the order, each line and each delivery and tax row (regions.py).
 	tag_draft(sales_order, connection.sales_region)
+	_cost_center(sales_order, connection.order_cost_center)
 	sales_order.flags.ignore_permissions = True
 	sales_order.insert()
 	# The price the store accepted, kept: ERPNext may have filled a rate of its own.
@@ -557,6 +558,7 @@ def make_sales_order(name):
 		row.rate = line["rate"]
 		row.price_list_rate = line["rate"]
 		row.discount_percentage = 0
+	_cost_center(sales_order, connection.order_cost_center)
 	sales_order.save()
 	_tell_sales_order(sales_order, order, record)
 	differs = abs(flt(sales_order.grand_total) - flt(order.total)) > 0.005
@@ -572,6 +574,16 @@ def make_sales_order(name):
 			).format(money(sales_order.grand_total, order.currency), money(order.total, order.currency)),
 		)
 	return _set(order, MADE, None)
+
+
+def _cost_center(sales_order, cost_center):
+	"""The store's cost centre for orders on the order, each line and each delivery and tax row."""
+	if not cost_center:
+		return
+	sales_order.cost_center = cost_center
+	for table in ("items", "taxes"):
+		for row in sales_order.get(table) or []:
+			row.cost_center = cost_center
 
 
 def _delivery_method(record):

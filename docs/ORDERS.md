@@ -52,6 +52,7 @@ Under Orders, **Make draft Sales Orders** sorts the orders like this:
 For each draft Sales Order:
 
 - **The company and warehouse** come from the Store Connection: Company for Orders, Warehouse for Order Lines (and Selling Price List, used only to fill the form).
+  **The cost centre** (17 Dec 2026, optional): with a **Cost Center for Orders** chosen on the connection (or on its market), the draft carries it on the order, on each line and on each delivery and tax row. It has to be a cost centre of the company for orders, not a group. Without one, ERPNext's own default is used, as before. The real names are Frank's to give; until then a placeholder of the staging company does.
   From the markets slice (28 Nov 2026, off until a market is chosen): for a store whose connection names a **Market**, they come from the market, with its delivery and tax accounts and its tax template, and the order waits for a person when its currency is not the market's (`docs/MARKETS.md`).
 - **The Sales Region** (6 Dec 2026, off until a market names one): for a store whose market names a **Sales Region**, the draft carries it on the order, on each line, and on each delivery and tax row, once the Sales Region tag is set up in ERPNext. Without a market, without a region on the market, or without the tag, nothing is put there and the draft is made as before. ERPNext copies it from the draft to a Delivery Note or Sales Invoice made from it (`docs/MARKETS.md`, Sales Region).
 - **Each line's product** is found through the store number the PIM keeps, or an ERPNext Item whose code is the line's SKU. A pack offer counts in units (2 boxes of 50 is 100). A line with no product: the order waits for a person.
@@ -71,7 +72,13 @@ For each draft Sales Order:
 
 ## Payments
 
-On Frank's choice of 20 November 2026, "check references only": each order keeps how it was paid (the method and its name at the store), the payment reference, and what the store refunded. **Nothing is recorded as paid in ERPNext**: no Payment Entry, nothing in its books.
+Each order keeps how it was paid (the method and its name at the store), the payment reference, and what the store refunded.
+
+**Draft Payment Entries** (Frank, 17 December 2026, replacing "check references only" of 20 November; ADR-0010 in CETECH-ERPNext). Off by default, per Store Connection: under Payments, tick **Make Draft Payment Entries for Paid Orders** and list, in **Accounts for Payment Methods**, each payment method the store takes online (as the store names it, `paystack` or `Paystack`; capitals do not matter), the bank or cash account of the company for orders it is paid into, and optionally its Mode of Payment. Each method once.
+
+When a person **submits** a Sales Order the store app made from a paid store order, the store app makes a **draft** Payment Entry against it: received from the customer, into the method's account, for what the store was paid (never more than is left to pay on the Sales Order), dated the day the store was paid, with the payment reference as its Reference No and the Sales Order's cost centre. The Store Order shows it under Draft Payment Entry, and a note on the Sales Order says it was made. **A person checks it and submits it**: the store app never submits a Payment Entry. ERPNext takes a payment against a Sales Order only once the order is submitted, which is why the draft comes then.
+
+No draft is made, and a note on the Sales Order says why, when: the store has no date paid (cash on delivery); the store refunded part of the order; its payment still needs checking; no account is listed for its method; the account belongs to another company; the order, the accounts and the company are not all in one currency (nothing is converted); or nothing is left to pay. A Payment Entry already against the Sales Order (draft or submitted) means no second one. Whatever goes wrong goes to the Error Log and a note: it never stops the Sales Order being submitted. A draft can be deleted as usual; its Store Order forgets it.
 
 Before a draft Sales Order is made, the order waits for a person, with Payment Needs Checking ticked, when:
 
@@ -133,7 +140,7 @@ Then, when a person submits a Delivery Note and the Sales Order of a store order
 
 ## Not yet
 
-- Payments recorded in ERPNext: Frank chose to check references only.
+- Payment Entries submitted by the store app, refunds as credit notes, and Payment Entries for amended Sales Orders whose first one was already paid: a person does these.
 - Checking a payment with Paystack itself: the store app holds no Paystack key.
 - Telling the store any other status than completed, or anything else about an order.
 - Reading the Delivery Engine's shipments (dispatched, in transit, delivered, tracking): they are in its own tables, which the store can not be asked for (`docs/DELIVERY_ENGINE_FIELDS.md`).
@@ -142,6 +149,8 @@ Then, when a person submits a Delivery Note and the Sales Order of a store order
 ## For whoever builds on it
 
 `woocommerce/orders.py`: `bring_in_orders`, `read_due_stores` (hourly), `read_and_make`, `read_orders` (every reading with WooCommerce's `after`, those after the first also with `modified_after`, none without the day: `no_day_words`), `keep_order`, `make_sales_orders`, `make_sales_order`, `payment_problem`, `accept_payment`. Tests: `tests/test_orders.py`, with made-up orders and the tests' own company (`tests/erp.py`).
+
+`payments.py`: `on_sales_order_submit` (a Sales Order's `on_submit`), `make_draft_payment_entry`, `account_for`, `check_payment_accounts` (the Store Connection's save), `forget_payment_entry` (a Payment Entry's `on_trash`). Tests: `tests/test_payments.py`, also for the cost centre.
 
 `woocommerce/delivery.py`: `details` (one order's REST answer to the Store Order's delivery fields), `tell_sales_order`, `make_delivery_note`, `forget_delivery_note` (a Delivery Note's `on_trash`). Tests: `tests/test_delivery.py`, with made-up orders in the shapes the plugin's code writes.
 
