@@ -76,3 +76,13 @@ The round (`receiving/worker.py`, `process_due`) runs from the scheduler with th
 - Fetching messages from a store on a timer.
 - A receiver and a handler for any kind of store or message.
 - Erasing the content of messages that hold a customer's details, when the customer asks. Nothing clears it by a clock (Frank, 5 Dec 2026; `docs/PERSONAL_DATA.md`).
+
+## Signed webhooks from a WooCommerce store (0.14.1)
+
+The API rules of 14 December 2026: REST between systems, events as **signed webhooks**, and a "changed since" read for anything missed (Bring in orders and the hourly reading stay as that read).
+
+- **Receiver** (`woocommerce/receiver.py`): WooCommerce signs each webhook's body with the webhook's secret (`X-WC-Webhook-Signature`, HMAC-SHA256 in base64). The receiver checks it against **Secret of the Store's Webhooks** on the store's connection (a Password field, typed by a System Manager). No secret typed, or a signature that does not match: 401, nothing kept. WooCommerce's unsigned test call when a webhook is saved is answered 200 and nothing is kept.
+- **Only orders**: `order.created`, `order.updated`, `order.restored` are kept; any other kind is answered and not kept. A deleted order is left to the next reading. What Bring in orders never keeps (the customer's IP address and browser, payment links, links) is not kept from a message either.
+- **Repeats**: one message per version of an order (its number, when it was last changed, its status), so a webhook sent twice is kept once.
+- **Handler** (`woocommerce/order_messages.py`): keeps the order with `orders.keep_order`, under the same rules: nothing without a day in Only Orders Placed From, nothing placed before it. With Read Orders Every Hour ticked, an order placed since the tick becomes a draft Sales Order at once; otherwise it waits for a person, as before. A message and a reading of the same order make one Store Order and one Sales Order.
+- **Turning it on** is Frank's: at the shop (WooCommerce, Settings, Advanced, Webhooks), a webhook for each of Order created, Order updated and Order restored, with the **Delivery URL** shown on the store's connection and a secret; the same secret typed on the connection. Before that, a row for the connection in CETECH-ERPNext `docs/CONNECTIONS.md` (AGENTS.md rule 3). Until then nothing changes: every message is turned away.

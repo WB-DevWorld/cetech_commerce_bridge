@@ -483,7 +483,7 @@
 
 	// A store's key is not a login password. Frappe's strength meter would send what is typed
 	// to the server to rate it, and call a key "Excellent" or "Weak". Neither is wanted here.
-	const KEY_FIELDS = ["consumer_key", "consumer_secret", "medusa_secret_key"];
+	const KEY_FIELDS = ["consumer_key", "consumer_secret", "medusa_secret_key", "webhook_secret"];
 
 	function quiet_key_fields(frm) {
 		KEY_FIELDS.forEach(function (name) {

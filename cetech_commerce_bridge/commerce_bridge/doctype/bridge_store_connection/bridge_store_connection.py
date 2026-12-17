@@ -22,6 +22,18 @@ TEST_FIELDS = (
 class BridgeStoreConnection(Document):
 	"""How the store app reaches one store. The key is kept in Frappe's encrypted password store."""
 
+	@property
+	def webhook_address(self):
+		"""The address the store's webhooks deliver to (receiving/door.py)."""
+		from urllib.parse import quote
+
+		if not self.external_instance:
+			return None
+		return (
+			f"{frappe.utils.get_url()}/api/method/cetech_commerce_bridge.receiving.door.receive"
+			f"?store={quote(self.external_instance)}"
+		)
+
 	def onload(self):
 		# Whether a key is held, so that the page does not speak of "the key it holds" when there is
 		# none (the re-run of 4 Dec 2026). Both halves, as the client needs them; nothing is decrypted.

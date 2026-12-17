@@ -14,8 +14,10 @@ The list keeps a message before anything acts on it, drops a repeat, and hands e
 the *handler* for its kind, one at a time and in order. A handler failure is tried again, then
 stops for a person.
 
-No receiver and no handler exist yet. The door turns everything away, and a message put on the
-list waits and says why. Tests in ``tests/test_bridge_app.py`` fail if either appears.
+Since 0.14.1 (the API rules of 14 Dec 2026) one receiver exists, for WooCommerce stores
+(``woocommerce/receiver.py``: it checks the webhook's signature with the secret typed on the
+store's connection, and turns every message away while none is typed), and one handler, for
+orders (``woocommerce/order_messages.py``). ``tests/test_bridge_app.py`` fails if another appears.
 
 - ``inbox``: put a message on the list, and what a PIM Manager may do with one.
 - ``worker``: hand each message that is due to its handler.

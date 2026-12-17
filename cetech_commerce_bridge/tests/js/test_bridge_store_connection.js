@@ -47,10 +47,10 @@ test("the key boxes have no strength meter, so nothing typed is sent to be rated
 		},
 		indicator: { addClass: (cls) => hidden.push(`${name}:${cls}`) },
 	});
-	page.quiet_key_fields({ fields_dict: { consumer_key: control("consumer_key"), consumer_secret: control("consumer_secret") } });
-	assert.deepEqual(calls, ["consumer_key", "consumer_secret"]);
-	assert.deepEqual(hidden, ["consumer_key:hidden", "consumer_secret:hidden"]);
-	assert.deepEqual(page.KEY_FIELDS, ["consumer_key", "consumer_secret", "medusa_secret_key"]);
+	page.quiet_key_fields({ fields_dict: { consumer_key: control("consumer_key"), consumer_secret: control("consumer_secret"), webhook_secret: control("webhook_secret") } });
+	assert.deepEqual(calls, ["consumer_key", "consumer_secret", "webhook_secret"]);
+	assert.deepEqual(hidden, ["consumer_key:hidden", "consumer_secret:hidden", "webhook_secret:hidden"]);
+	assert.deepEqual(page.KEY_FIELDS, ["consumer_key", "consumer_secret", "medusa_secret_key", "webhook_secret"]);
 });
 
 test("the Delivery Engine tick's help says which ERPNext role makes the Delivery Note", () => {

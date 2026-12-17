@@ -45,7 +45,8 @@ from cetech_commerce_bridge.receiving.worker import process_due, process_message
 SYSTEM_CODE = "inbox_shop"
 HANDLERS = "cetech_commerce_bridge.receiving.handlers.registered_handlers"
 RECEIVERS = "cetech_commerce_bridge.receiving.receivers.registered_receivers"
-TOPIC = "order.created"
+# A kind no app handles, so that the list behaves as with no handler (orders have one since 0.14.1).
+TOPIC = "inbox_test.created"
 
 
 class StandInHandler:
@@ -143,7 +144,7 @@ class TestKeepingAMessage(IncomingListCase):
 		self.assertEqual(self.value(name, "status"), RECEIVED)
 		self.assertEqual(self.value(name, "held_for"), HELD_NO_HANDLER)
 		self.assertEqual(self.value(name, "times_received"), 1)
-		self.assertEqual(self.value(name, "title"), "order.created order:1001")
+		self.assertEqual(self.value(name, "title"), "inbox_test.created order:1001")
 		self.assertEqual(json.loads(self.value(name, "payload"))["total"], "250.00")
 
 	def test_the_same_message_twice_is_kept_once_and_counted(self):
@@ -201,8 +202,8 @@ class TestKeepingAMessage(IncomingListCase):
 
 
 class TestDealingWithAMessage(IncomingListCase):
-	def test_no_handler_or_receiver_is_installed_in_this_version(self):
-		self.assertEqual(registered_handlers(), {})
+	def test_only_orders_have_a_handler_and_only_woocommerce_a_receiver(self):
+		self.assertEqual(set(registered_handlers()), {"order.created", "order.updated", "order.restored"})
 		self.assertIsNone(get_handler(TOPIC))
 		self.assertIsNone(get_receiver(SYSTEM_CODE))
 

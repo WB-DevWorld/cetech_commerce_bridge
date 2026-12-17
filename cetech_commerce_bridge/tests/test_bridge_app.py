@@ -154,6 +154,7 @@ class TestBridgeApp(PIMTestCase):
 					"consumer_key",
 					"consumer_secret",
 					"medusa_secret_key",
+					"webhook_secret",
 				):
 					self.assertEqual(field.fieldtype, "Password")
 					continue
@@ -188,11 +189,24 @@ class TestBridgeApp(PIMTestCase):
 				"medusa": "cetech_commerce_bridge.medusa.sender.Sender",
 			},
 		)
-		# The incoming list exists, and nothing may check a store's message or act on one yet.
-		self.assertFalse(getattr(hooks, "commerce_bridge_receivers", None))
-		self.assertEqual(frappe.get_hooks("commerce_bridge_receivers") or {}, {})
-		self.assertFalse(getattr(hooks, "commerce_bridge_handlers", None))
-		self.assertEqual(frappe.get_hooks("commerce_bridge_handlers") or {}, {})
+		# Signed webhooks (the API rules of 14 Dec 2026, Frank's "Yes let's get this done" of 16 Dec):
+		# one receiver, for WooCommerce stores, which turns every message away until a secret is
+		# typed on the store's connection; one handler, for orders, which keeps them as Bring in
+		# orders does. Nothing else may check a store's message or act on one.
+		self.assertEqual(
+			hooks.commerce_bridge_receivers,
+			{"woocommerce": "cetech_commerce_bridge.woocommerce.receiver.Receiver"},
+		)
+		self.assertEqual(
+			hooks.commerce_bridge_handlers,
+			{
+				topic: "cetech_commerce_bridge.woocommerce.order_messages.order_changed"
+				for topic in ("order.created", "order.updated", "order.restored")
+			},
+		)
+		receiver = (root / "woocommerce" / "receiver.py").read_text(encoding="utf-8")
+		self.assertNotIn("requests", receiver)
+		self.assertIn("hmac.compare_digest", receiver)
 
 	def test_the_tile_is_shown_to_people_who_may_read_store_plans(self):
 		from cetech_pim.tests.factories import make_user

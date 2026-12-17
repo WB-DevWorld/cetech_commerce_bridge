@@ -62,6 +62,10 @@
   "orders_read_until",
   "hourly_orders_from",
   "last_orders_note",
+  "webhooks_section",
+  "webhook_secret",
+  "column_break_webhooks",
+  "webhook_address",
   "market_section",
   "market",
   "column_break_market",
@@ -565,11 +569,36 @@
    "fieldtype": "Small Text",
    "label": "What the Last Reading of Price Rules Found",
    "read_only": 1
+  },
+  {
+   "fieldname": "webhooks_section",
+   "fieldtype": "Section Break",
+   "label": "Messages from the Store",
+   "collapsible": 1
+  },
+  {
+   "fieldname": "webhook_secret",
+   "fieldtype": "Password",
+   "label": "Secret of the Store's Webhooks",
+   "length": 140,
+   "description": "The secret of the store's webhooks, as typed at the store (WooCommerce: Settings, Advanced, Webhooks). Each message the store sends is checked against it; a message that does not match is turned away and not kept. Left empty, every message from the store is turned away. Typed by a System Manager only, never sent anywhere."
+  },
+  {
+   "fieldname": "column_break_webhooks",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "webhook_address",
+   "fieldtype": "Data",
+   "label": "Delivery URL for the Store's Webhooks",
+   "read_only": 1,
+   "is_virtual": 1,
+   "description": "Give this address at the store as the Delivery URL of a webhook for Order created, Order updated and Order restored. Orders sent this way are kept as Bring in orders keeps them, only from the day in Only Orders Placed From."
   }
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-17 03:00:00.000000",
+ "modified": "2026-12-17 12:30:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Connection",

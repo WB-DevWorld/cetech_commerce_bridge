@@ -8,8 +8,8 @@ It registers in this app's ``hooks.py`` under the kind of message:
 
     commerce_bridge_handlers = {"order.created": "cetech_commerce_bridge.orders.handlers.order_created"}
 
-No handler is registered in this version. A message on the list waits and says
-"Nothing Handles This Kind Yet".
+Since 0.14.1 orders have a handler (woocommerce/order_messages.py). A message of another kind
+waits on the list and says "Nothing Handles This Kind Yet".
 
 Rules for whoever writes a handler:
 
