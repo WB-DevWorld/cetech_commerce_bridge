@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **The customer's word for a unit** (D23, with cetech_pim's unit word). A value with a unit, in a product's specifications and choices at the store and in the Google feed, now reads with the snapshot's `unit_name` where it has one ("4 Piece" where ERPNext's unit is `Nos`), else the ERPNext unit as before. The PIM fills `unit_name` with the unit's own name until a PIM Manager writes a word, so nothing changes at a store until then. Once a word is written, the next sending of a product changes its choice and specification text at the store; a product with choices changes the names of its choices too, so write words before products go live, or send the products again. Sorting by size still reads the ERPNext unit. Tests: `test_woocommerce_units` (one new).
+- Docs: `docs/JOBS.md` gives each job's state at 0.14.1 and lists what is still to build.
+
 ## 0.14.1 — 2026-12-16
 
 Needs cetech_pim 0.20.0 or later (tested against cetech_pim `main`, 0.20.4); takes the PIM only through `cetech_pim.api`. The image is built in CETECH-ERPNext from its release manifest. Upgrading: `bench migrate`; no patch, nothing switched on. Signed webhooks (pull request 27) are not in this release: they change a guarded test and wait for Frank.

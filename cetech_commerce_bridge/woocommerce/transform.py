@@ -519,13 +519,25 @@ def _entry_text(entry):
 	chooses from and what the specifications say, and not everyone knows the short forms.
 	The short form stays in titles and labels inside the PIM. A snapshot that carries only
 	a short form is read with that.
+
+	The unit is the snapshot's ``unit_name`` where it has one: the customer's word for the unit
+	that the PIM keeps (D23, "Piece" for ERPNext's "Nos"), or the unit's name in the listing's
+	language. Without it, the ERPNext unit, as before.
 	"""
 	if not entry:
 		return None
 	label = entry.get("option_label")
 	if isinstance(label, str) and label.strip():
 		return label.strip()
-	return _option_text(entry.get("value"), entry.get("unit") or entry.get("unit_symbol"))
+	return _option_text(entry.get("value"), _unit_text(entry))
+
+
+def _unit_text(entry):
+	for key in ("unit_name", "unit", "unit_symbol"):
+		text = entry.get(key)
+		if isinstance(text, str) and text.strip():
+			return text
+	return None
 
 
 def _option_text(value, unit=None):
