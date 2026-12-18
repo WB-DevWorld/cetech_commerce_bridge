@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Cashiers sell at the till only (Frank, 18 Dec 2026): a desk Sales Invoice (not a till sale) from someone whose only selling role is CETECH POS Cashier is refused with a plain message. Till sales and returns, and anyone who also holds an accounts, sales or system role, are untouched (`tills.py`, `doc_events."Sales Invoice".validate`).
 - **A store's draft Sales Order takes only the store's own charges.** ERPNext adds the company's default Sales Taxes and Charges Template (or a Tax Rule's) to a new order that has no tax rows. A store order with no tax and no delivery would have had tax added on top of a price that already holds it, once staging gave each company a default template (18 Dec 2026). The draft now asks ERPNext not to add any (`flags.dont_auto_add_taxes`), for Medusa and WooCommerce alike. Tests: `test_medusa` (one new).
 
 ## 0.15.1 — 2026-12-18
