@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **A store's draft Sales Order takes only the store's own charges.** ERPNext adds the company's default Sales Taxes and Charges Template (or a Tax Rule's) to a new order that has no tax rows. A store order with no tax and no delivery would have had tax added on top of a price that already holds it, once staging gave each company a default template (18 Dec 2026). The draft now asks ERPNext not to add any (`flags.dont_auto_add_taxes`), for Medusa and WooCommerce alike. Tests: `test_medusa` (one new).
+
 ## 0.15.1 — 2026-12-18
 
 A fix found on staging, the first time a product was sent to a Medusa store that already held other products. Needs cetech_pim 0.21.0 or later. Upgrading: `bench migrate`; no patch, no new fields.
