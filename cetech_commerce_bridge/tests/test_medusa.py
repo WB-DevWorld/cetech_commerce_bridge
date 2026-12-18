@@ -800,6 +800,36 @@ class TestDraftSalesOrders(OrderCase):
 		self.assertEqual(medusa_orders.make_sales_order(part.name), "skipped")
 		self.assertEqual(self.medusa.writes(), [])
 
+	def test_an_order_with_no_tax_is_not_given_the_company_s_default_tax_template(self):
+		# 18 Dec 2026: staging gives each company a default (tax added on top) template. The store's
+		# price already holds its tax, so a draft takes only the store's own charges.
+		template = frappe.get_doc(
+			{
+				"doctype": "Sales Taxes and Charges Template",
+				"title": "Medusa Test Default",
+				"company": erp.COMPANY,
+				"is_default": 1,
+				"taxes": [
+					{
+						"charge_type": "On Net Total",
+						"account_head": self.tax,
+						"description": "VAT",
+						"rate": 15,
+					}
+				],
+			}
+		).insert(ignore_permissions=True)
+		record = self.order(paint=False)
+		record["items"][0]["tax_total"] = 0
+		record["shipping_methods"] = []
+		medusa_orders.read_orders(self.store.name, commit=False)
+		[part] = self.parts()
+		self.assertEqual(medusa_orders.make_sales_order(part.name), medusa_orders.MADE)
+		sales_order = frappe.get_doc("Sales Order", frappe.db.get_value(ORDER, part.name, "sales_order"))
+		self.assertEqual(list(sales_order.taxes), [])
+		self.assertEqual(sales_order.grand_total, 900)
+		frappe.delete_doc("Sales Taxes and Charges Template", template.name, force=True)
+
 	def test_both_companies_parts_of_one_order_become_drafts_for_the_same_customer(self):
 		self.order()
 		medusa_orders.read_orders(self.store.name, commit=False)
