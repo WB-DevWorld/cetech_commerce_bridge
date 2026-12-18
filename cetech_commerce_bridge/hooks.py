@@ -105,6 +105,11 @@ doc_events = {
 	# Cashiers sell at the till only (tills.py, Frank 18 Dec 2026): a desk invoice from someone whose
 	# only selling role is the cashier's is refused. Till sales and returns are untouched.
 	"Sales Invoice": {"validate": "cetech_commerce_bridge.tills.refuse_desk_invoice_for_cashier"},
+	# A sales template saved (a rate changed, VAT switched off or on): a Medusa store that asks for
+	# tax lines is told again soon (medusa/tax_lines.py). Only a note: it stops no save.
+	"Sales Taxes and Charges Template": {
+		"on_update": "cetech_commerce_bridge.medusa.tax_lines.on_template_change"
+	},
 }
 
 after_install = "cetech_commerce_bridge.install.after_install"
@@ -162,6 +167,8 @@ scheduler_events = {
 		"cetech_commerce_bridge.medusa.orders.read_due_stores",
 		# Products from the PIM's approved listings, under Send Products to This Store (18 Dec 2026).
 		"cetech_commerce_bridge.medusa.products.queue_due_stores",
+		# Each company's tax lines from its ERPNext template, under Send Tax Lines to This Store.
+		"cetech_commerce_bridge.medusa.tax_lines.queue_due_stores",
 	],
 	"daily": [
 		"cetech_commerce_bridge.woocommerce.comparison.compare_due_stores",

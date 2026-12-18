@@ -64,6 +64,8 @@ Until that tick is on, mark orders fulfilled in Medusa by hand once they are del
   - An order cancelled after its draft was made waits for a person.
   - Each line keeps the price the store accepted, before tax, with the location's warehouse and cost centre.
   - Tax and delivery go in as charges, to the location's accounts, or to the connection's when they belong to that company. With neither, the order waits for a person.
+  - Each tax is its own charge when the order carries Medusa's tax lines (see Tax lines below): VAT, NHIL and GETFund, each from the lines and delivery of that company's part by its `code`, summed and rounded once to the pesewa, half up, as Medusa shows the customer. Each goes to the account of the same row of the company's tax-inside-the-price template; a code the template does not have goes to the tax account above. An order read before it carried tax lines keeps one tax charge.
+  - ERPNext rounds each line's net on its own. The pesewa or so between those nets and Medusa's rounded taxes goes on the company's Round Off account ("Rounding, to the total the customer paid"), so the draft's total is what the customer paid and each tax is what Medusa showed. More than five pesewas waits for a person.
   - The customer is found by email, or a new one is made with a contact.
   - The order's billing and delivery addresses (Medusa's `billing_address` and `shipping_address`: first line, town and country needed) become the customer's Addresses and go on the draft. An address the customer already has, of the same kind, first line, town and postcode, is used again. With a delivery address only (Matlao's checkout sends no billing address), it serves for both.
   - A payment that needs checking waits for a person, who presses **The payment is right**, as for WooCommerce: less captured than the order's total, Paystack with no reference, a reference already on another order, or one payment paying the parts of two companies.
@@ -116,13 +118,24 @@ Frank's "yes" of 18 December 2026. Off until a System Manager ticks **Send Produ
 
 **Not yet:** categories, packs, pictures kept in private files (Medusa needs a lasting address; uploading them to Medusa's file storage is the next step), prices per customer group, text in a second language.
 
+## Tax lines
+
+ERPNext is the one source of tax (Frank, 18 Dec 2026). Medusa shows each company's tax lines inside the price and keeps no switch of its own (CETECH_Medusa `docs/handover/GHANA-TAX.md`, PR 11). Off by default: **Send Tax Lines to This Store**, under Products on a Medusa store's connection.
+
+- **Which template.** For each company of the store's stock locations (their `company` word, such as `cetech` and `cb`): its Sales Taxes and Charges Template whose every row is "On Net Total" with the tax included in the rate. On CETECH's set-up that is "Inclusive - Ghana Standard Sales 2026", the tills' template (CETECH-ERPNext `erpnext/tax/company_tax.py`).
+  - One enabled: its rows go, one line each with a rate above nought. The name is the row's account without "Output" and "Payable" (`Output VAT Payable` gives "VAT"); the code is that name in capitals (`VAT`, `NHIL`, `GETFUND`); the rate is a percentage of the net, not compounded.
+  - None enabled, but one switched off (VAT off disables it): `enabled: false`, so Medusa charges no tax for that company.
+  - None, or two enabled: nothing goes for that company, and **Tax Lines Found** says why. Until the Bridge sends a company's lines, Medusa uses VAT 15, NHIL 2.5 and GETFund 2.5.
+- **When.** Every hour, with **Send tax lines now**, and soon after any sales template is saved. Every hour and after a template is saved, a company's lines go on the send list (`tax.lines.save`) when they differ from the last. **Send tax lines now** sends every company's again: press it after the shop's administrator adds delivery options at Medusa, which take up the lines only when they are sent again. The sender posts them to `POST /admin/bridge/tax-lines`; sending the same lines again changes nothing at Medusa, so a lost answer is simply tried again.
+- Only while the store is Live, its key is Read and Write and sending is allowed, as for everything sent.
+
 ## Guard
 
 `tests/test_bridge_app.py` holds the client to this:
 
 - `medusa/client.py` is the only file in `medusa/` that talks HTTP.
 - It has one `requests.request(` and only the methods GET and POST.
-- Its POSTs go only to these address shapes: a stock level (`inventory-items/iitem_.../location-levels/sloc_...`), an order's fulfilments (`orders/order_.../fulfillments`), a product (`products`, `products/prod_...`), its variants (`products/prod_.../variants`, `.../variants/variant_...`), one of its choices (`products/prod_.../options/opt_...`) and a new stock level (`inventory-items/iitem_.../location-levels`). Deletes, batches, cancels and refunds are refused.
+- Its POSTs go only to these address shapes: a stock level (`inventory-items/iitem_.../location-levels/sloc_...`), an order's fulfilments (`orders/order_.../fulfillments`), a product (`products`, `products/prod_...`), its variants (`products/prod_.../variants`, `.../variants/variant_...`), one of its choices (`products/prod_.../options/opt_...`), a new stock level (`inventory-items/iitem_.../location-levels`) and a company's tax lines (`bridge/tax-lines`). Deletes, batches, cancels and refunds are refused, and so are Medusa's own tax regions and rates.
 - A product's change never carries its variants (Medusa would delete those left out) or a status.
 - `medusa_secret_key` is a Password field, named only in the client and in the connection.
 - The send list has exactly two senders, `woocommerce` and `medusa`.

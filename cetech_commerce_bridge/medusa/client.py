@@ -63,6 +63,11 @@ PRODUCT_PATH = re.compile(r"^products(/prod_[A-Za-z0-9]{1,60})?$")
 VARIANT_PATH = re.compile(r"^products/prod_[A-Za-z0-9]{1,60}/variants(/variant_[A-Za-z0-9]{1,60})?$")
 OPTION_PATH = re.compile(r"^products/prod_[A-Za-z0-9]{1,60}/options/opt_[A-Za-z0-9]{1,60}$")
 NEW_LEVEL_PATH = re.compile(r"^inventory-items/iitem_[A-Za-z0-9]{1,60}/location-levels$")
+# From 18 Dec 2026 (Frank's "yes": ERPNext is the one source of tax, off until the connection asks
+# for it): one company's tax lines, as its ERPNext template has them, and whether it charges tax.
+# CETECH_Medusa's own address for the Bridge (docs/handover/GHANA-TAX.md); Medusa's tax regions and
+# rates stay closed to the Bridge's key.
+TAX_LINES_PATH = re.compile(r"^bridge/tax-lines$")
 WRITE_PATHS = (
 	STOCK_LEVEL_PATH,
 	FULFILMENT_PATH,
@@ -70,7 +75,13 @@ WRITE_PATHS = (
 	VARIANT_PATH,
 	OPTION_PATH,
 	NEW_LEVEL_PATH,
+	TAX_LINES_PATH,
 )
+TAX_LINES_FIELDS = frozenset({"company", "enabled", "included_in_price", "lines", "source"})
+TAX_LINE_FIELDS = frozenset({"code", "name", "rate"})
+TAX_CODE = re.compile(r"^[A-Z0-9_-]{1,32}$")
+COMPANY_WORD = re.compile(r"^[a-z0-9_-]{1,40}$")
+MOST_TAX_LINES = 10
 # What a product's change may carry. `variants` is left out on purpose: Medusa replaces a
 # product's whole list of variants with it, and deletes the ones left out. `status` goes only
 # when a product is made.
@@ -254,6 +265,17 @@ class MedusaClient:
 	def shipping_profiles(self):
 		return self.all_pages("shipping-profiles", "shipping_profiles", {"fields": "id,name,type"})
 
+	def tax_lines(self, company=None):
+		"""Each company's tax lines as Medusa holds them: ``[{company, set_by_bridge, enabled, lines, ...}]``."""
+		params = None
+		if company is not None:
+			if not COMPANY_WORD.match(str(company)):
+				raise ValueError("a company's short word at Medusa is expected")
+			params = {"company": company}
+		answer = self.get("bridge/tax-lines", params)
+		data = answer.data if isinstance(answer.data, dict) else {}
+		return data.get("tax_lines") or []
+
 	def products_by(self, external_id=None, sku=None):
 		"""Products with this ``external_id``, or holding one of these SKUs, with their variants.
 
@@ -309,7 +331,7 @@ class MedusaClient:
 			method == "POST" and not any(shape.match(str(path)) for shape in WRITE_PATHS)
 		):
 			raise ValueError(
-				"the store app only reads, sets stock levels, fulfils orders and sends products to a Medusa store"
+				"the store app only reads, sets stock levels, fulfils orders, sends products and sends tax lines to a Medusa store"
 			)
 		url = self._url(path)
 		auth = self._auth()
@@ -466,6 +488,12 @@ class MedusaWriter(MedusaClient):
 		)
 		return (answer.data or {}).get("product") or {}
 
+	def set_tax_lines(self, body):
+		"""Give one company these tax lines, or none (``enabled`` false). Returns them as Medusa shows them."""
+		_check_tax_lines(body)
+		answer = self._call("POST", "bridge/tax-lines", body=body)
+		return (answer.data or {}).get("tax_lines") or {}, bool((answer.data or {}).get("changed"))
+
 	def create_stock_level(self, item_id, location_id):
 		"""Give an inventory item a stock level of nought at a location. Returns the item's levels."""
 		_check_id(item_id)
@@ -481,6 +509,38 @@ class MedusaWriter(MedusaClient):
 		)
 		item = (answer.data or {}).get("inventory_item") or {}
 		return item.get("location_levels") or []
+
+
+def _check_tax_lines(body):
+	"""Medusa's own rules for a company's tax lines (CETECH_Medusa docs/handover/GHANA-TAX.md)."""
+	_check_body(body, TAX_LINES_FIELDS, "a company's tax lines")
+	if not COMPANY_WORD.match(str(body.get("company") or "")):
+		raise ValueError("a company's short word at Medusa is expected")
+	if body.get("enabled") not in (True, False) or body.get("included_in_price") is not True:
+		raise ValueError("tax lines say whether the company charges tax, and are always inside the price")
+	lines = body.get("lines")
+	if not isinstance(lines, list) or len(lines) > MOST_TAX_LINES or (body["enabled"] and not lines):
+		raise ValueError(f"a company that charges tax has 1 to {MOST_TAX_LINES} tax lines")
+	codes = set()
+	for line in lines:
+		_check_body(line, TAX_LINE_FIELDS, "a tax line")
+		code, name, rate = line.get("code"), str(line.get("name") or "").strip(), line.get("rate")
+		if not TAX_CODE.match(str(code or "")) or code in codes:
+			raise ValueError("each tax line has its own code: 1 to 32 capitals, digits, - or _")
+		if not name or len(name) > 60:
+			raise ValueError("a tax line's name is 1 to 60 characters")
+		if isinstance(rate, bool) or not isinstance(rate, int | float) or not 0 < rate <= 100:
+			raise ValueError("a tax line's rate is a percentage above 0, at most 100")
+		codes.add(code)
+	source = body.get("source")
+	if source is not None and not (
+		isinstance(source, dict)
+		and all(
+			isinstance(key, str) and len(key) <= 40 and isinstance(value, str) and len(value) <= 140
+			for key, value in source.items()
+		)
+	):
+		raise ValueError("a tax lines' source is short texts")
 
 
 def _check_body(body, allowed, what):
@@ -531,7 +591,10 @@ ORDER_FIELDS = ",".join(
 		"shipping_total",
 		"discount_total",
 		"*items",
+		# Each tax of each line and delivery, by its code (VAT, NHIL, GETFUND): booked one by one.
+		"*items.tax_lines",
 		"*shipping_methods",
+		"*shipping_methods.tax_lines",
 		"*shipping_address",
 		"*billing_address",
 		"*customer",
