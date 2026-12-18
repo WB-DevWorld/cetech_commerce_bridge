@@ -23,10 +23,19 @@ that location's warehouse and cost centre on its lines (``medusa/locations.py``)
      charges, to the accounts the location names, or else the Store Connection's when they are
      that company's; rounding is off;
    - the customer is found by email (an ERPNext Contact linked to a Customer), else made, with
-     a Contact;
+     a Contact; the order's billing and delivery addresses become the customer's Addresses (one
+     already there of the same kind, first line, town and postcode is used again) and go on the
+     Sales Order; an order with a delivery address only uses it for both;
+   - a payment that needs checking (less captured than the order's total, a Paystack payment
+     with no reference, a reference already on another order, one payment for two companies)
+     waits for a person, who presses The payment is right, as for WooCommerce;
    - the store's total is never changed: when the Sales Order's total differs, the part waits
      for a person.
 3. An order cancelled or refunded at the store after its Sales Order was made waits for a person.
+4. Paid On is when Medusa captured the payment (``captured_at``), once what was captured covers
+   the order; an order only authorized (Medusa's manual payment) has none. With it, and the
+   payment method's account on the Store Connection, the draft Payment Entry of ``payments.py``
+   is made when a person submits the Sales Order (ADR-0010), exactly as for WooCommerce.
 
 Nothing is submitted, paid, delivered or posted: drafts only. Nothing is written to the store.
 """
@@ -70,6 +79,9 @@ WITHDRAWN_ORDER = ("canceled", "archived")
 WITHDRAWN_PAYMENT = ("canceled", "refunded")
 # Personal details Medusa sends that the store app does not keep.
 DROPPED = ("customer_ip_address", "metadata_ip")
+# Of a payment, only these are kept: its provider's data (Paystack's card and IP details) is not.
+PAYMENT_KEPT = ("id", "amount", "currency_code", "provider_id", "captured_at", "canceled_at", "created_at")
+MANUAL_PAYMENT = "pp_system_default"
 
 
 # Reading
@@ -260,6 +272,8 @@ def split_by_company(client, record, locations):
 				)
 			)
 	result = list(parts.values())
+	for part in result:
+		part["of_parts"] = len(result)
 	if problems:
 		if not result:
 			result = [
@@ -278,6 +292,8 @@ def split_by_company(client, record, locations):
 def keep_part(store, record, part):
 	"""Keep one company's part of one order as the store has it. Returns new, changed or unchanged."""
 	record = without_secrets({key: value for key, value in record.items() if key not in DROPPED})
+	if "payment_collections" in record:
+		record["payment_collections"] = _collections_kept(record)
 	number = str(record.get("id") or "")
 	location = part.get("location")
 	company = part.get("company")
@@ -291,6 +307,12 @@ def keep_part(store, record, part):
 	total = sum(flt(line.get("total")) for line in lines) + sum(flt(row.get("total")) for row in shipping)
 	status = store_status(record)
 	address = record.get("shipping_address") or record.get("billing_address") or {}
+	payment, payment_problem = payment_values(
+		record,
+		number,
+		several_companies=part.get("of_parts", 1) > 1,
+		kept_since=frappe.db.get_value(ORDER, name, "creation"),
+	)
 	values = {
 		"title": _("Order {0}: {1}").format(record.get("display_id") or number, _person(record, address))[
 			:140
@@ -316,6 +338,7 @@ def keep_part(store, record, part):
 		"order_company": company,
 		"order_warehouse": location.warehouse if location else None,
 		"order_cost_center": location.cost_center if location else None,
+		**payment,
 		"last_read_on": now_datetime(),
 		"store_record": json.dumps(
 			{
@@ -326,6 +349,7 @@ def keep_part(store, record, part):
 					"company": company,
 					"location": dict(location) if location else None,
 					"problem": part.get("problem"),
+					"payment_problem": payment_problem,
 				},
 			},
 			sort_keys=True,
@@ -334,8 +358,14 @@ def keep_part(store, record, part):
 	}
 	withdrawn = _withdrawn(record)
 	existing = frappe.db.get_value(
-		ORDER, name, ["intake_state", "sales_order", "store_status", "store_record"], as_dict=True
+		ORDER,
+		name,
+		["intake_state", "sales_order", "store_status", "store_record", "payment_checked_on"],
+		as_dict=True,
 	)
+	if existing and existing.payment_checked_on:
+		# A Sales Manager said the payment is right: reading the order again does not undo that.
+		values["payment_problem"] = 0
 	if not existing:
 		doc = frappe.get_doc(
 			{
@@ -372,6 +402,118 @@ def keep_part(store, record, part):
 def store_status(record):
 	"""The order's state as Medusa gives it: the order's status and its payment status."""
 	return f"{record.get('status') or '-'} / {record.get('payment_status') or '-'}"
+
+
+# Payments
+# --------
+
+
+def payment_values(record, number, several_companies=False, kept_since=None):
+	"""(Paid On, Paid By, Payment Reference and Refunded at the Store of one order, why its payment
+	needs checking or None).
+
+	Medusa's order has no date paid: it is when Medusa captured the payment, once what was captured
+	covers the order's total. A payment only authorized (Medusa's manual payment) gives none, and so
+	no draft Payment Entry.
+	"""
+	payments = [
+		payment
+		for collection in record.get("payment_collections") or []
+		for payment in collection.get("payments") or []
+		if not payment.get("canceled_at")
+	]
+	if not payments:
+		return {"date_paid": None, "payment_problem": 0}, None
+	captured = [payment for payment in payments if payment.get("captured_at")]
+	first = (captured or payments)[0]
+	provider = str(first.get("provider_id") or "").strip() or None
+	reference = _reference(first)
+	paid = sum(flt(payment.get("amount")) for payment in captured)
+	owed = flt(record.get("total")) or sum(
+		flt(row.get("total")) for row in (record.get("items") or []) + (record.get("shipping_methods") or [])
+	)
+	covered = bool(captured) and paid >= owed - 0.005
+	refunds = [refund for payment in payments for refund in payment.get("refunds") or []]
+	values = {
+		"date_paid": min(_when(payment.get("captured_at")) for payment in captured) if covered else None,
+		"payment_method": provider,
+		"payment_method_title": provider_title(provider),
+		"transaction_id": (reference or first.get("id") or "")[:140] or None,
+		"refunded_total": round(sum(abs(flt(refund.get("amount"))) for refund in refunds), 2),
+	}
+	problem = None
+	if captured and not covered:
+		problem = _(
+			"Medusa captured {0} of this order's {1}. Check the payment in Medusa and Paystack, then press The payment is right."
+		).format(money(paid), money(owed))
+	elif provider and "paystack" in provider.lower() and not reference:
+		problem = _(
+			"Medusa says this order was paid with Paystack, but it holds no Paystack reference. Check the payment in Paystack, then press The payment is right."
+		)
+	elif values["transaction_id"] and (
+		other := frappe.db.get_value(
+			ORDER,
+			{
+				"transaction_id": values["transaction_id"],
+				"store_order_id": ("!=", number),
+				# Only an order kept before this one: the second to carry a reference is the one to check.
+				**({"creation": ("<", kept_since)} if kept_since else {}),
+			},
+			"order_number",
+		)
+	):
+		problem = _(
+			"The payment reference {0} is also on store order {1}. One payment never counts for two orders: check it in Paystack, then press The payment is right."
+		).format(values["transaction_id"], other)
+	elif several_companies and captured:
+		problem = _(
+			"One payment paid for the parts of two companies, into one account. The store app does not split a payment: check which company was paid, then press The payment is right."
+		)
+	values["payment_problem"] = 1 if problem else 0
+	return values, problem
+
+
+def provider_title(provider):
+	"""The payment method as people name it: Paystack for ``pp_matlao-paystack_paystack``."""
+	if not provider:
+		return None
+	if provider == MANUAL_PAYMENT:
+		return _("Manual payment")
+	word = provider.removeprefix("pp_").rsplit("_", 1)[-1].replace("-", " ").strip()
+	return (word.title() or provider)[:140]
+
+
+def _reference(payment):
+	"""The payment provider's own reference (Paystack's), or None."""
+	data = payment.get("data") or {}
+	tx = data.get("paystackTxData") if isinstance(data.get("paystackTxData"), dict) else {}
+	for value in (
+		payment.get("reference"),
+		data.get("paystackTxRef"),
+		data.get("reference"),
+		tx.get("reference"),
+	):
+		if value and str(value).strip():
+			return str(value).strip()
+	return None
+
+
+def _collections_kept(record):
+	"""The order's payments as the store app keeps them: amounts, times, method and reference only."""
+	kept = []
+	for collection in record.get("payment_collections") or []:
+		payments = []
+		for payment in collection.get("payments") or []:
+			row = {key: payment.get(key) for key in PAYMENT_KEPT if payment.get(key) is not None}
+			if reference := _reference(payment):
+				row["reference"] = reference
+			row["refunds"] = [
+				{key: refund.get(key) for key in ("id", "amount", "created_at")}
+				for refund in payment.get("refunds") or []
+			]
+			payments.append(row)
+		kept.append({"id": collection.get("id"), "status": collection.get("status"), "payments": payments})
+	return kept
 
 
 # Making draft Sales Orders
@@ -424,6 +566,12 @@ def make_sales_order(name):
 	part = record.get("cetech_part") or {}
 	if part.get("problem") or not order.order_company:
 		return _set(order, NEEDS_A_PERSON, part.get("problem") or _("The order's company is not known."))
+	if order.payment_problem and not order.payment_checked_on:
+		return _set(
+			order,
+			NEEDS_A_PERSON,
+			part.get("payment_problem") or _("Its payment needs checking. Check it in Medusa and Paystack."),
+		)
 	company = order.order_company
 	location = frappe._dict(part.get("location") or {})
 	books = frappe.db.get_value("Company", company, "default_currency")
@@ -501,6 +649,8 @@ def make_sales_order(name):
 		return _set(order, NEEDS_A_PERSON, " ".join(problems) or _("This part of the order has no lines."))
 
 	customer = _customer(order)
+	shipping = _address(customer, record.get("shipping_address"), "Shipping", order)
+	billing = _address(customer, record.get("billing_address"), "Billing", order) or shipping
 	day = getdate(order.date_created or now_datetime())
 	price_list = connection.order_price_list or frappe.db.get_single_value(
 		"Selling Settings", "selling_price_list"
@@ -518,6 +668,8 @@ def make_sales_order(name):
 			"disable_rounded_total": 1,
 			"set_warehouse": order.order_warehouse,
 			"cost_center": order.order_cost_center,
+			"customer_address": billing,
+			"shipping_address_name": shipping or billing,
 			# One Medusa order may be two Sales Orders, one for each company, for the same customer:
 			# ERPNext refuses a second Sales Order of a customer with the same order reference.
 			"po_no": _("Medusa order {0}, {1}").format(
@@ -599,6 +751,52 @@ def _customer(order):
 		contact["phone_nos"] = [{"phone": order.customer_phone, "is_primary_phone": 1}]
 	frappe.get_doc(contact).insert(ignore_permissions=True)
 	return customer.name
+
+
+def _address(customer, block, kind, order):
+	"""An ERPNext Address of the customer for one of the order's Medusa addresses, or None without one.
+
+	An address the customer already has, of the same kind, first line, town and postcode, is used again.
+	"""
+	block = block or {}
+	line1 = str(block.get("address_1") or "").strip()[:240]
+	city = str(block.get("city") or "").strip()[:140]
+	code = str(block.get("country_code") or "").strip().lower()
+	country = frappe.db.get_value("Country", {"code": code}, "name") if code else None
+	if not line1 or not city or not country:
+		return None
+	postcode = str(block.get("postal_code") or "").strip()[:140]
+	found = frappe.db.sql(
+		"""select address.name from `tabAddress` address
+		join `tabDynamic Link` link on link.parent = address.name and link.parenttype = 'Address'
+		where link.link_doctype = 'Customer' and link.link_name = %s
+			and address.address_type = %s and address.address_line1 = %s and address.city = %s
+			and ifnull(address.pincode, '') = %s and address.disabled = 0
+		limit 1""",
+		(customer, kind, line1, city, postcode),
+	)
+	if found:
+		return found[0][0]
+	phone = str(block.get("phone") or "").strip() or order.customer_phone
+	address = frappe.get_doc(
+		{
+			"doctype": "Address",
+			"address_title": (_person({}, block) or order.customer_name or customer)[:140],
+			"address_type": kind,
+			"address_line1": line1,
+			"address_line2": str(block.get("address_2") or "").strip()[:240] or None,
+			"city": city,
+			"state": str(block.get("province") or "").strip()[:140] or None,
+			"pincode": postcode or None,
+			"country": country,
+			"email_id": order.customer_email if kind == "Billing" else None,
+			"phone": (phone or "")[:140] or None,
+			"links": [{"link_doctype": "Customer", "link_name": customer}],
+		}
+	)
+	address.flags.ignore_permissions = True
+	address.insert()
+	return address.name
 
 
 def _default(field, doctype):

@@ -25,10 +25,19 @@ from cetech_pim.tests.factories import (
 
 from cetech_commerce_bridge.medusa import client as medusa_client
 from cetech_commerce_bridge.medusa import orders as medusa_orders
+from cetech_commerce_bridge.medusa import sender as medusa_sender
 from cetech_commerce_bridge.medusa.client import MedusaClient, MedusaWriter, SendingNotAllowed, StoreRefused
 from cetech_commerce_bridge.medusa.connection import test_connection
+from cetech_commerce_bridge.medusa.fulfilment import lines_sent
+from cetech_commerce_bridge.medusa.sender import FULFIL
 from cetech_commerce_bridge.medusa.stock import STOCK, erpnext_item, queue_stock
-from cetech_commerce_bridge.sending import CHANGE, HELD_SENDING_NOT_ALLOWED, HELD_STORE_NOT_LIVE, SENT
+from cetech_commerce_bridge.sending import (
+	CANCELLED,
+	CHANGE,
+	HELD_SENDING_NOT_ALLOWED,
+	HELD_STORE_NOT_LIVE,
+	SENT,
+)
 from cetech_commerce_bridge.sending.outbox import held_reason
 from cetech_commerce_bridge.sending.worker import process_change
 from cetech_commerce_bridge.store_kinds import MEDUSA, kind_of, stores
@@ -77,8 +86,13 @@ class StandInMedusa:
 			if isinstance(trouble, Exception):
 				raise trouble
 			return Answer(trouble, {"type": "trouble", "message": "secret details " + KEY})
+		if method == "POST" and path.endswith("/fulfillments"):
+			return self._fulfil(path, json)
 		if method == "POST":
 			return self._set_level(path, json)
+		if path.startswith("orders/") and path.count("/") == 1:
+			found = [row for row in self.orders if row["id"] == path.split("/", 1)[1]]
+			return Answer(200, {"order": found[0]}) if found else Answer(404, {"type": "not_found"})
 		lists = {
 			"stock-locations": ("stock_locations", self.locations),
 			"inventory-items": ("inventory_items", self.items),
@@ -116,6 +130,32 @@ class StandInMedusa:
 		offset = int((params or {}).get("offset") or 0)
 		limit = int((params or {}).get("limit") or 50)
 		return Answer(200, {key: rows[offset : offset + limit], "count": len(rows), "offset": offset})
+
+	def _fulfil(self, path, body):
+		order_id = path.split("/")[1]
+		for order in self.orders:
+			if order["id"] != order_id:
+				continue
+			fulfilments = order.setdefault("fulfillments", [])
+			fulfilments.append(
+				{
+					"id": f"ful_{len(fulfilments) + 1}",
+					"location_id": body["location_id"],
+					"metadata": body.get("metadata") or {},
+				}
+			)
+			for row in body["items"]:
+				for line in order["items"]:
+					if line["id"] == row["id"]:
+						detail = line.setdefault("detail", {})
+						detail["fulfilled_quantity"] = detail.get("fulfilled_quantity", 0) + row["quantity"]
+			done = all(
+				line.get("detail", {}).get("fulfilled_quantity", 0) >= line["quantity"]
+				for line in order["items"]
+			)
+			order["fulfillment_status"] = "fulfilled" if done else "partially_fulfilled"
+			return Answer(200, {"order": order})
+		return Answer(404, {"type": "not_found"})
 
 	def _set_level(self, path, body):
 		_items, item_id, _levels, location_id = path.split("/")
@@ -637,6 +677,102 @@ class TestOpenMedusaOrders(OrderCase):
 		record["fulfillment_status"] = "fulfilled"
 		medusa_orders.read_orders(self.store.name, commit=False)
 		self.assertEqual(medusa_orders.open_orders([self.front], {self.drill}), {})
+
+
+class TestFulfilmentBack(OrderCase):
+	"""What ERPNext delivered goes back to Medusa as a fulfilment, so that it lets go of its reservation."""
+
+	def setUp(self):
+		super().setUp()
+		frappe.db.set_value("Item", self.drill, "is_stock_item", 0)
+		frappe.db.set_value(
+			CONNECTION,
+			self.connection,
+			{"key_access": "Read and Write", "sending_allowed": 1, "tell_store_completed": 1},
+		)
+
+	def delivered(self, quantity=None):
+		from erpnext.selling.doctype.sales_order.sales_order import make_delivery_note
+
+		self.order(paint=False)
+		medusa_orders.read_orders(self.store.name, commit=False)
+		[part] = self.parts()
+		medusa_orders.make_sales_order(part.name)
+		sales_order = frappe.get_doc("Sales Order", frappe.db.get_value(ORDER, part.name, "sales_order"))
+		sales_order.submit()
+		note = make_delivery_note(sales_order.name)
+		if quantity is not None:
+			note.items[0].qty = quantity
+		note.insert()
+		note.submit()
+		return note
+
+	def fulfilments(self):
+		return frappe.get_all(
+			CHANGE,
+			filters={"external_instance": self.store.name, "operation": FULFIL},
+			fields=["name", "status", "payload"],
+			order_by="creation asc",
+		)
+
+	def test_a_delivery_note_becomes_one_fulfilment_at_the_location_sold_from(self):
+		note = self.delivered()
+		[change] = self.fulfilments()
+		payload = json.loads(change.payload)
+		self.assertEqual(
+			(payload["order_id"], payload["location_id"], payload["lines"], payload["delivery_note"]),
+			("order_ONE", FRONT, {"ordli_ONED": 2}, note.name),
+		)
+		self.assertEqual(process_change(change.name, commit=False), "sent")
+		[(method, path, _params, body, _auth)] = self.medusa.writes()
+		self.assertEqual((method, path), ("POST", "orders/order_ONE/fulfillments"))
+		self.assertEqual(body["items"], [{"id": "ordli_ONED", "quantity": 2}])
+		self.assertEqual(body["metadata"], {"erpnext_delivery_note": note.name})
+		self.assertEqual(self.medusa.orders[0]["fulfillment_status"], "fulfilled")
+
+	def test_a_second_try_sees_the_fulfilment_and_sends_nothing_again(self):
+		self.delivered()
+		[change] = self.fulfilments()
+		process_change(change.name, commit=False)
+		writer = MedusaWriter(self.connection)
+		result = medusa_sender._fulfil(writer, json.loads(change.payload))
+		self.assertIn("already holds", result.message)
+		self.assertEqual(len(self.medusa.writes()), 1)
+
+	def test_off_until_the_connection_asks(self):
+		frappe.db.set_value(CONNECTION, self.connection, "tell_store_completed", 0)
+		self.delivered()
+		self.assertEqual(self.fulfilments(), [])
+
+	def test_a_part_delivery_tells_only_what_was_sent(self):
+		self.delivered(quantity=1)
+		[change] = self.fulfilments()
+		self.assertEqual(json.loads(change.payload)["lines"], {"ordli_ONED": 1})
+
+	def test_a_cancelled_delivery_note_takes_back_what_has_not_gone(self):
+		note = self.delivered()
+		note.reload()
+		note.cancel()
+		[change] = self.fulfilments()
+		self.assertEqual(change.status, CANCELLED)
+		self.assertEqual(self.medusa.writes(), [])
+
+	def test_lines_are_filled_in_turn_and_what_is_left_over_is_said(self):
+		record = {
+			"items": [
+				{
+					"id": "ordli_A",
+					"variant_sku": self.drill,
+					"quantity": 2,
+					"detail": {"fulfilled_quantity": 1},
+				},
+				{"id": "ordli_B", "variant_sku": self.drill, "quantity": 3},
+				{"id": "ordli_C", "variant_sku": self.paint, "quantity": 1},
+			]
+		}
+		lines, left = lines_sent(record, {self.drill: 5, "OTHER-ITEM": 1})
+		self.assertEqual(lines, {"ordli_A": 1, "ordli_B": 3})
+		self.assertEqual(left, {self.drill: 1, "OTHER-ITEM": 1})
 
 
 class TestDraftSalesOrders(OrderCase):

@@ -486,7 +486,7 @@
    "fieldtype": "Check",
    "label": "Tell the Store When an Order Is Delivered",
    "default": "0",
-   "description": "Off until ticked. Then, once the submitted Delivery Notes of a store order's Sales Order deliver all of it, the order's status at the store is changed to Completed, and nothing else about the order. WooCommerce then emails the customer its Completed order email. It goes on the send list, so it needs Sending to This Store Is Allowed and the store set to Live."
+   "description": "Off until ticked. Then, once the submitted Delivery Notes of a store order's Sales Order deliver all of it, the order's status at the store is changed to Completed, and nothing else about the order. WooCommerce then emails the customer its Completed order email. It goes on the send list, so it needs Sending to This Store Is Allowed and the store set to Live. For a Medusa store, each submitted Delivery Note is told instead, as a fulfilment of the order's lines it sent, at the stock location they were sold from, so that Medusa lets go of its reservation."
   },
   {
    "fieldname": "payments_section",
@@ -598,7 +598,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-17 12:30:00.000000",
+ "modified": "2026-12-17 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Connection",
