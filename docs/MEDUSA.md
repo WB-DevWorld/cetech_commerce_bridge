@@ -47,7 +47,9 @@ A location is used only when the company exists, and when its warehouse, its cos
 - **Locks.** Nothing goes unless three things hold, the same as for WooCommerce: the instance is Live, the key is Read and Write, and a System Manager ticked Sending to This Store Is Allowed. The send list says which one is missing. All three are off by default.
 - The store app never creates a stock level, an item or a product at Medusa, and never deletes anything. A level Medusa does not have is refused, and the attempt says that the shop's administrator adds it.
 
-**Watch:** Medusa lets go of its reservation only when the order is fulfilled at Medusa. Fulfilment is not sent back to Medusa yet, so an order delivered in ERPNext but not marked fulfilled at Medusa is added back while ERPNext no longer holds it: mark it fulfilled at Medusa too, until fulfilment goes back by itself.
+**Delivered goes back as a fulfilment** (17 December 2026, off by default). With **Tell the Store When an Order Is Delivered** ticked on the Medusa store's connection, each Delivery Note a person submits against a Sales Order made from a Medusa store order puts one change on the send list (`order.fulfillment.create`): the Delivery Note's items, as the order's lines (in turn, up to what each still has to send), fulfilled at the stock location the part was sold from. Medusa then lets go of its reservation, so the figure above no longer adds it back. The Delivery Note's name goes in the fulfilment's metadata, and the sender reads the order first: a second try never fulfils twice. Items the order's lines do not account for are left out, with a comment on the store order. A Delivery Note cancelled before its change has gone takes it back; after, a comment asks a person to cancel the fulfilment in Medusa. Nothing is ever cancelled or deleted at Medusa by the store app. Medusa may email the customer about the fulfilment, as its own settings say.
+
+Until that tick is on, mark orders fulfilled in Medusa by hand once they are delivered: an order delivered in ERPNext but not fulfilled at Medusa is added back while ERPNext no longer holds it.
 
 ## Orders
 
@@ -75,7 +77,7 @@ A location is used only when the company exists, and when its warehouse, its cos
 - With **Make Draft Payment Entries for Paid Orders** ticked on the connection, submitting the Sales Order makes a draft Payment Entry for that company's part, dated Paid On, exactly as in `docs/ORDERS.md` (ADR-0010 in CETECH-ERPNext). A person submits it. List the method under **Accounts for Payment Methods** as "Paystack" once for each company, with that company's bank account: the row whose account is of the Sales Order's company is taken. A method listed twice for the same company is refused.
 - No Payment Entry, and a note on the Sales Order says why, when the order has no Paid On, was refunded in part, still has a payment to check, or has no account for its method and company.
 
-Not in this slice: signed webhooks, fulfilment back to Medusa, refunds, and price lists from Medusa. The Medusa store itself is built elsewhere: this app only reads it and sets stock levels. Sending stays off until Frank allows it on the connection.
+Not in this slice: signed webhooks, refunds, and price lists from Medusa. The Medusa store itself is built elsewhere: this app only reads it and sets stock levels. Sending stays off until Frank allows it on the connection.
 
 ## Guard
 

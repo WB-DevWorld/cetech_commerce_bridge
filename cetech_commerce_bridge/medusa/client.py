@@ -39,12 +39,16 @@ TIMEOUT = (5, 60)  # seconds to connect, seconds to wait for an answer
 USER_AGENT = "CETECH-Store-App"
 READ_AND_WRITE = "Read and Write"
 PAGE_SIZE = 50
-# The only ways the store app talks to a Medusa store: read (GET) and set a stock level (POST).
+# The only ways the store app talks to a Medusa store: read (GET), and two writes (POST).
 METHODS = ("GET", "POST")
-# The only address the store app ever writes to at a Medusa store.
+# The addresses the store app ever writes to at a Medusa store: a stock level, and (from 17 Dec
+# 2026, off until the connection asks for it) what ERPNext delivered of an order, as a fulfilment.
 STOCK_LEVEL_PATH = re.compile(
 	r"^inventory-items/iitem_[A-Za-z0-9]{1,60}/location-levels/sloc_[A-Za-z0-9]{1,60}$"
 )
+FULFILMENT_PATH = re.compile(r"^orders/order_[A-Za-z0-9]{1,60}/fulfillments$")
+WRITE_PATHS = (STOCK_LEVEL_PATH, FULFILMENT_PATH)
+LINE_ID = re.compile(r"^ordli_[A-Za-z0-9]{1,60}$")
 # Medusa's own record numbers, as the store app passes them back into an address.
 MEDUSA_ID = re.compile(r"^[a-z]{2,10}_[A-Za-z0-9]{1,60}$")
 LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
@@ -173,6 +177,13 @@ class MedusaClient:
 			},
 		)
 
+	def order(self, order_id):
+		"""One order, with its lines and its fulfilments."""
+		_check_id(order_id)
+		answer = self.get(f"orders/{order_id}", {"fields": FULFILMENT_FIELDS})
+		data = answer.data if isinstance(answer.data, dict) else {}
+		return data.get("order") or {}
+
 	def reservations(self, line_item_ids):
 		"""Where Medusa holds each order line: its reservations, with their stock locations."""
 		ids = [line for line in line_item_ids if line]
@@ -204,8 +215,12 @@ class MedusaClient:
 	# ------
 
 	def _call(self, method, path, params=None, body=None):
-		if method not in METHODS or (method == "POST" and not STOCK_LEVEL_PATH.match(str(path))):
-			raise ValueError("the store app only reads and sets stock levels at a Medusa store")
+		if method not in METHODS or (
+			method == "POST" and not any(shape.match(str(path)) for shape in WRITE_PATHS)
+		):
+			raise ValueError(
+				"the store app only reads, sets stock levels and fulfils orders at a Medusa store"
+			)
 		url = self._url(path)
 		auth = self._auth()
 		try:
@@ -249,7 +264,7 @@ class MedusaClient:
 
 
 class MedusaWriter(MedusaClient):
-	"""Sets stock levels at one Medusa store, and reads as the client does. Nothing else.
+	"""Sets stock levels and fulfils orders at one Medusa store, and reads as the client does. Nothing else.
 
 	Refuses to be made for a store whose connection does not allow sending.
 	"""
@@ -284,6 +299,38 @@ class MedusaWriter(MedusaClient):
 				return level
 		return {}
 
+	def create_fulfilment(self, order_id, location_id, lines, delivery_note):
+		"""Mark these lines of an order as sent from a location. Returns the order as Medusa shows it.
+
+		`lines`: {Medusa line id: whole quantity}. The Delivery Note's name goes in the fulfilment's
+		metadata, so that a second try can see it is already there.
+		"""
+		_check_id(order_id)
+		_check_id(location_id)
+		path = f"orders/{order_id}/fulfillments"
+		if not FULFILMENT_PATH.match(path):
+			raise ValueError("an order of Medusa is expected")
+		items = []
+		for line, quantity in (lines or {}).items():
+			if not LINE_ID.match(str(line)) or not isinstance(quantity, int) or quantity <= 0:
+				raise ValueError("order lines of Medusa with whole quantities above nought are expected")
+			items.append({"id": line, "quantity": quantity})
+		if not items or not str(delivery_note or "").strip():
+			raise ValueError("lines and a Delivery Note are expected")
+		answer = self._call(
+			"POST",
+			path,
+			params={"fields": FULFILMENT_FIELDS},
+			body={
+				"items": items,
+				"location_id": location_id,
+				"metadata": {"erpnext_delivery_note": str(delivery_note)},
+			},
+		)
+		return (answer.data or {}).get("order") or {}
+
+
+FULFILMENT_FIELDS = "id,display_id,status,fulfillment_status,*items,*items.detail,*fulfillments"
 
 ORDER_FIELDS = ",".join(
 	(
