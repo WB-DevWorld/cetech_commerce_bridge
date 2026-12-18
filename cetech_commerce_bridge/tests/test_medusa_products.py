@@ -88,12 +88,14 @@ class StandInWithProducts(StandInMedusa):
 		if method == "GET" and path == "shipping-profiles":
 			return self._page("shipping_profiles", [{"id": "sp_DEFAULT", "type": "default"}], params)
 		if method == "GET" and path == "products":
+			# As Medusa 2.24 does: a bare `sku` filter is ignored (every product comes back);
+			# `variants[sku]` filters.
 			rows = self.catalogue
 			if params.get("external_id"):
 				rows = [row for row in rows if row.get("external_id") == params["external_id"]]
-			skus = params.get("sku[]")
-			if skus:
-				rows = [row for row in rows if any(v["sku"] in skus for v in row["variants"])]
+			sku = params.get("variants[sku]")
+			if sku:
+				rows = [row for row in rows if any(v["sku"] == sku for v in row["variants"])]
 			return self._page("products", rows, params)
 		if method == "GET" and parts[0] == "products" and len(parts) == 2:
 			found = self._product(parts[1])
@@ -444,6 +446,26 @@ class TestProductsToMedusa(ProductCase):
 		self.assertEqual(change.status, NEEDS_ATTENTION)
 		self.assertEqual(len(self.medusa.catalogue), 1)
 		self.assertFalse([call for call in self.medusa.writes() if call[1] == "products"])
+
+	def test_other_products_at_the_store_do_not_stop_a_new_one(self):
+		# Found on staging, 18 Dec 2026: the store held two sample products, and the SKU check
+		# took them for a clash because Medusa ignored the filter it was sent.
+		self.product("mp_glove", "Work Glove")
+		for number in (1, 2):
+			self.medusa.catalogue.append(
+				{
+					"id": f"prod_SAMPLE{number}",
+					"title": f"Sample {number}",
+					"external_id": None,
+					"variants": [{"id": f"variant_S{number}", "sku": f"SAMPLE-{number}"}],
+				}
+			)
+		queue_products(self.connect_products(), commit=False)
+		self.send_all()
+		self.assertEqual(self.changes()[0].status, SENT, self.said())
+		self.assertEqual(len(self.medusa.catalogue), 3)
+		lookups = [call[2] for call in self.medusa.calls if call[0] == "GET" and call[1] == "products"]
+		self.assertFalse([params for params in lookups if "sku" in params or "sku[]" in params])
 
 	def test_an_answer_lost_on_making_is_found_again_by_its_pim_code(self):
 		model, _listings = self.product("mp_chisel", "Chisel")
