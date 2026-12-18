@@ -59,14 +59,16 @@ def on_sales_order_submit(doc, method=None):
 def make_draft_payment_entry(sales_order, order):
 	"""(name of the draft Payment Entry, None), or (None, why not, in plain words)."""
 	if not order.date_paid:
-		return None, _("the store has no date it was paid (cash on delivery, or not paid online).")
+		return None, _(
+			"the store has no date it was paid (cash on delivery, a payment not taken yet, or not paid online)."
+		)
 	if flt(order.refunded_total) > 0:
 		return None, _("the store refunded part of it. Make the Payment Entry by hand.")
 	if order.payment_problem:
 		return None, _("its payment still needs checking on the store order {0}.").format(order.name)
 	if _payment_already_there(sales_order.name):
 		return None, None
-	account = account_for(order)
+	account = account_for(order, sales_order.company)
 	if not account:
 		return None, _(
 			'no account is chosen for the payment method "{0}" on the Store Connection. Make the Payment Entry by hand, or ask a System Manager to add the method there.'
@@ -128,10 +130,12 @@ def make_draft_payment_entry(sales_order, order):
 	return entry.name, None
 
 
-def account_for(order):
+def account_for(order, company=None):
 	"""The Store Connection's row for this order's payment method, or None.
 
-	The store's method code (paystack) or its title (Paystack), capitals not counted.
+	The store's method code (paystack) or its title (Paystack), capitals not counted. A store that
+	sells for two companies (Medusa) lists a method once for each: the row whose account is of the
+	Sales Order's company is taken.
 	"""
 	names = {
 		" ".join(str(value).split()).lower()
@@ -146,14 +150,17 @@ def account_for(order):
 		fields=["payment_method", "mode_of_payment", "account"],
 		order_by="idx",
 	)
-	for row in rows:
-		if " ".join(row.payment_method.split()).lower() in names:
-			return row
-	return None
+	matching = [row for row in rows if " ".join(row.payment_method.split()).lower() in names]
+	if company:
+		for row in matching:
+			if frappe.db.get_value("Account", row.account, "company") == company:
+				return row
+	return matching[0] if matching else None
 
 
 def check_payment_accounts(connection):
-	"""Store Connection, on save: each method once, into a bank or cash account of the order company."""
+	"""Store Connection, on save: each method once for each company, into a bank or cash account of the
+	order company (a Medusa store, selling for two companies, has none: it may list a method for each)."""
 	rows = connection.get("payment_accounts") or []
 	if connection.make_payment_entries and not rows:
 		frappe.throw(
@@ -168,17 +175,17 @@ def check_payment_accounts(connection):
 	seen = set()
 	for row in rows:
 		method = " ".join((row.payment_method or "").split()).lower()
-		if method in seen:
+		account = frappe.db.get_value(
+			"Account", row.account, ["company", "account_type", "is_group"], as_dict=True
+		)
+		if (method, account and account.company) in seen:
 			frappe.throw(
 				_("The payment method {0} is listed twice. Remove one of the two rows.").format(
 					row.payment_method
 				),
 				frappe.ValidationError,
 			)
-		seen.add(method)
-		account = frappe.db.get_value(
-			"Account", row.account, ["company", "account_type", "is_group"], as_dict=True
-		)
+		seen.add((method, account and account.company))
 		if not account or account.is_group or account.account_type not in CASH_OR_BANK:
 			frappe.throw(
 				_("{0} is not a bank or cash account. Choose one that payments are paid into.").format(

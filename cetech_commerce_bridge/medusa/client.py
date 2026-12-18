@@ -356,6 +356,10 @@ ORDER_FIELDS = ",".join(
 		"*shipping_address",
 		"*billing_address",
 		"*customer",
+		# What was paid, and when: Medusa's order has no date paid of its own (docs/MEDUSA.md, Payments).
+		"*payment_collections",
+		"*payment_collections.payments",
+		"*payment_collections.payments.refunds",
 	)
 )
 
