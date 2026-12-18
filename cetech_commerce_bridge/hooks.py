@@ -102,6 +102,9 @@ doc_events = {
 		for event in ("on_submit", "on_cancel")
 	},
 	"Bridge Store Order": {"on_update": "cetech_commerce_bridge.woocommerce.stock.on_store_order"},
+	# Cashiers sell at the till only (tills.py, Frank 18 Dec 2026): a desk invoice from someone whose
+	# only selling role is the cashier's is refused. Till sales and returns are untouched.
+	"Sales Invoice": {"validate": "cetech_commerce_bridge.tills.refuse_desk_invoice_for_cashier"},
 }
 
 after_install = "cetech_commerce_bridge.install.after_install"

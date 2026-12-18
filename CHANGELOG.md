@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Cashiers sell at the till only (Frank, 18 Dec 2026): a desk Sales Invoice (not a till sale) from someone whose only selling role is CETECH POS Cashier is refused with a plain message. Till sales and returns, and anyone who also holds an accounts, sales or system role, are untouched (`tills.py`, `doc_events."Sales Invoice".validate`).
+
 ## 0.15.1 — 2026-12-18
 
 A fix found on staging, the first time a product was sent to a Medusa store that already held other products. Needs cetech_pim 0.21.0 or later. Upgrading: `bench migrate`; no patch, no new fields.
