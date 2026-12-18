@@ -193,20 +193,40 @@ class TestBridgeApp(PIMTestCase):
 		# one receiver, for WooCommerce stores, which turns every message away until a secret is
 		# typed on the store's connection; one handler, for orders, which keeps them as Bring in
 		# orders does. Nothing else may check a store's message or act on one.
+		# Since 18 Dec 2026 (Frank's "Complete the rest of the steps"), a second receiver, for Medusa
+		# stores, which also turns every message away until a secret is typed, and one handler for
+		# Medusa's order events, which reads the order afresh from the store and keeps it as Bring in
+		# orders does.
 		self.assertEqual(
 			hooks.commerce_bridge_receivers,
-			{"woocommerce": "cetech_commerce_bridge.woocommerce.receiver.Receiver"},
+			{
+				"woocommerce": "cetech_commerce_bridge.woocommerce.receiver.Receiver",
+				"medusa": "cetech_commerce_bridge.medusa.receiver.Receiver",
+			},
 		)
 		self.assertEqual(
 			hooks.commerce_bridge_handlers,
 			{
-				topic: "cetech_commerce_bridge.woocommerce.order_messages.order_changed"
-				for topic in ("order.created", "order.updated", "order.restored")
+				**{
+					topic: "cetech_commerce_bridge.woocommerce.order_messages.order_changed"
+					for topic in ("order.created", "order.updated", "order.restored")
+				},
+				**{
+					f"medusa.{event}": "cetech_commerce_bridge.medusa.order_messages.order_changed"
+					for event in (
+						"order.placed",
+						"order.updated",
+						"order.canceled",
+						"order.completed",
+						"order.archived",
+					)
+				},
 			},
 		)
-		receiver = (root / "woocommerce" / "receiver.py").read_text(encoding="utf-8")
-		self.assertNotIn("requests", receiver)
-		self.assertIn("hmac.compare_digest", receiver)
+		for kind in ("woocommerce", "medusa"):
+			receiver = (root / kind / "receiver.py").read_text(encoding="utf-8")
+			self.assertNotIn("requests", receiver)
+			self.assertIn("hmac.compare_digest", receiver)
 
 	def test_the_tile_is_shown_to_people_who_may_read_store_plans(self):
 		from cetech_pim.tests.factories import make_user

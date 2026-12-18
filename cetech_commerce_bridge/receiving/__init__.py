@@ -14,10 +14,13 @@ The list keeps a message before anything acts on it, drops a repeat, and hands e
 the *handler* for its kind, one at a time and in order. A handler failure is tried again, then
 stops for a person.
 
-Since 0.14.1 (the API rules of 14 Dec 2026) one receiver exists, for WooCommerce stores
+Since 0.14.1 (the API rules of 14 Dec 2026) a receiver exists for WooCommerce stores
 (``woocommerce/receiver.py``: it checks the webhook's signature with the secret typed on the
 store's connection, and turns every message away while none is typed), and one handler, for
-orders (``woocommerce/order_messages.py``). ``tests/test_bridge_app.py`` fails if another appears.
+orders (``woocommerce/order_messages.py``). Since 18 Dec 2026 a second receiver takes a Medusa
+store's signed order events (``medusa/receiver.py``, contract in docs/MEDUSA_WEBHOOKS.md), kept
+under ``medusa.order.*`` for their own handler (``medusa/order_messages.py``).
+``tests/test_bridge_app.py`` fails if another appears.
 
 - ``inbox``: put a message on the list, and what a PIM Manager may do with one.
 - ``worker``: hand each message that is due to its handler.

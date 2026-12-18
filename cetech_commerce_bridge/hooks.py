@@ -52,11 +52,22 @@ commerce_bridge_senders = {
 # Signed webhooks from a store (the API rules of 14 Dec 2026). The door hands a store's message to
 # the receiver of its kind, which checks the signature with the secret typed on the store's
 # connection; with no secret typed, every message is turned away (woocommerce/receiver.py).
-commerce_bridge_receivers = {"woocommerce": "cetech_commerce_bridge.woocommerce.receiver.Receiver"}
+# A Medusa store's signed order webhooks (18 Dec 2026) are kept under medusa.order.*; their handler
+# reads the order afresh from the store (medusa/receiver.py, medusa/order_messages.py).
+commerce_bridge_receivers = {
+	"woocommerce": "cetech_commerce_bridge.woocommerce.receiver.Receiver",
+	"medusa": "cetech_commerce_bridge.medusa.receiver.Receiver",
+}
 # The incoming list hands each kept message to the handler of its kind (woocommerce/order_messages.py).
 commerce_bridge_handlers = {
-	topic: "cetech_commerce_bridge.woocommerce.order_messages.order_changed"
-	for topic in ("order.created", "order.updated", "order.restored")
+	**{
+		topic: "cetech_commerce_bridge.woocommerce.order_messages.order_changed"
+		for topic in ("order.created", "order.updated", "order.restored")
+	},
+	**{
+		f"medusa.{event}": "cetech_commerce_bridge.medusa.order_messages.order_changed"
+		for event in ("order.placed", "order.updated", "order.canceled", "order.completed", "order.archived")
+	},
 }
 
 # The short-lived links through which a store fetches a product's pictures (woocommerce/picture_links.py).
