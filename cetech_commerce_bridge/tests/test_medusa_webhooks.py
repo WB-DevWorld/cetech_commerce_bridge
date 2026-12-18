@@ -44,7 +44,7 @@ class WebhookCase(OrderCase):
 
 	def request(self, method, url, params=None, json=None, auth=None, **kwargs):
 		path = url.split("/admin/", 1)[1]
-		if method == "GET" and path.startswith("orders/") and auth == (KEY, ""):
+		if method == "GET" and path.startswith("orders/") and auth == (KEY, "") and not self.medusa.trouble:
 			self.medusa.calls.append((method, path, dict(params or {}), json, auth))
 			wanted = path.split("/", 1)[1]
 			for record in self.medusa.orders:
@@ -95,8 +95,8 @@ class TestTheReceiver(WebhookCase):
 		)
 
 	def test_a_signed_order_event_names_the_order_and_nothing_else(self):
-		headers, body = self.signed(stamp=1797670800)
-		[arrival] = Receiver().read(self.store.name, headers, body, now=1797670800 + 60)
+		headers, body = self.signed(stamp=1797584400)
+		[arrival] = Receiver().read(self.store.name, headers, body, now=1797584400 + 60)
 		self.assertEqual(arrival.topic, "medusa.order.placed")
 		self.assertEqual(arrival.payload, {"order_id": "order_ONE", "event": "order.placed"})
 		self.assertEqual(arrival.event_id, "medusa:" + EVENT)

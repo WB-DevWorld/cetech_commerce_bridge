@@ -19,6 +19,7 @@ from frappe.utils import add_to_date, get_datetime, now_datetime
 from werkzeug.test import EnvironBuilder
 from werkzeug.wrappers import Request
 
+from cetech_commerce_bridge.medusa.receiver import TOPICS as MEDUSA_TOPICS
 from cetech_commerce_bridge.receiving import (
 	HANDLED,
 	HANDLING,
@@ -203,7 +204,11 @@ class TestKeepingAMessage(IncomingListCase):
 
 class TestDealingWithAMessage(IncomingListCase):
 	def test_only_orders_have_a_handler_and_only_woocommerce_a_receiver(self):
-		self.assertEqual(set(registered_handlers()), {"order.created", "order.updated", "order.restored"})
+		# WooCommerce's order topics, and Medusa's, kept apart under medusa.* (18 Dec 2026).
+		self.assertEqual(
+			set(registered_handlers()),
+			{"order.created", "order.updated", "order.restored"} | set(MEDUSA_TOPICS),
+		)
 		self.assertIsNone(get_handler(TOPIC))
 		self.assertIsNone(get_receiver(SYSTEM_CODE))
 
