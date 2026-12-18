@@ -2,13 +2,15 @@
 
 First slice, 14 December 2026, on branch `feat/medusa-adapter`. A draft for Frank's word: rule 2 says a sender needs it. Nothing here is switched on by itself.
 
-A Medusa store is a second kind of store next to WooCommerce, in its own folder, `cetech_commerce_bridge/medusa/`. It does three things:
+A Medusa store is a second kind of store next to WooCommerce, in its own folder, `cetech_commerce_bridge/medusa/`. It does four things:
 
 1. **Test the connection**: reads only.
 2. **Stock figures**: what ERPNext says may be sold goes, through the send list, as the stock at each Medusa stock location.
 3. **Orders**: paid Medusa orders are read into Store Orders and made into **draft** Sales Orders, one for each ERPNext company.
 
-It does not send products, prices or pictures, take products in, or compare the catalogues. Those stay WooCommerce's for now.
+4. **Products** (18 December 2026, off by default): what the PIM approved for the store's sales surfaces, with ERPNext's prices, in the right company and sales channels. See "Products" below.
+
+It does not take products in or compare the catalogues. Those stay WooCommerce's for now.
 
 ## Setting a store up
 
@@ -77,7 +79,42 @@ Until that tick is on, mark orders fulfilled in Medusa by hand once they are del
 - With **Make Draft Payment Entries for Paid Orders** ticked on the connection, submitting the Sales Order makes a draft Payment Entry for that company's part, dated Paid On, exactly as in `docs/ORDERS.md` (ADR-0010 in CETECH-ERPNext). A person submits it. List the method under **Accounts for Payment Methods** as "Paystack" once for each company, with that company's bank account: the row whose account is of the Sales Order's company is taken. A method listed twice for the same company is refused.
 - No Payment Entry, and a note on the Sales Order says why, when the order has no Paid On, was refunded in part, still has a payment to check, or has no account for its method and company.
 
-Not in this slice: signed webhooks, refunds, and price lists from Medusa. The Medusa store itself is built elsewhere: this app only reads it and sets stock levels. Sending stays off until Frank allows it on the connection.
+Not in this slice: signed webhooks, refunds, and price lists from Medusa. The Medusa store itself is built elsewhere: this app reads it, sets stock levels, and sends products (below). Sending stays off until Frank allows it on the connection.
+
+## Products
+
+Frank's "yes" of 18 December 2026. Off until a System Manager ticks **Send Products to This Store** under Products on the connection; then, as for stock, nothing leaves until the store is Live, its key is Read and Write and Sending to This Store Is Allowed is ticked. Built to the contract in CETECH_Medusa `docs/handover/` (the Medusa team's handover): ERPNext and the PIM are where products, prices and stock are entered; Medusa only gets copies.
+
+**Setting it up**
+
+1. In the PIM, make one **Sales Surface** of the Medusa store for each company that sells there (for example "Medusa, CETECH" and "Medusa, Consolidated Businesses"), and list each product's items on the surface of the company that sells them. Listings are approved and prepared as for any store.
+2. On the Store Connection, under Products, add a line to **Which Company Each Sales Surface Sells For** for each surface, with its ERPNext Company. A surface of another store, or one named twice, is refused.
+3. Choose the store's price list (on its market, or under Prices on the connection). Prices go in the store's currency, as the price list holds them: Medusa's Ghana region shows prices with tax included, so the price list should hold what the customer pays.
+4. Leave **New Products Are Published at Once** off to have new products made as drafts at Medusa, for the shop's administrator to publish there; tick it to have them made published.
+5. Tick **Send Products to This Store**. Every hour, or with **Send products now** (under Sending), the products are worked out. What Was Found says how many, and what was left out and why.
+
+**What a product carries**
+
+| At Medusa | From |
+|---|---|
+| Title, description, handle | The listing's prepared copy: title, long description (else the short one), web path |
+| Pictures and thumbnail | The product's pictures in the PIM's order: an https address the PIM holds, or a public file of this site. A private file is left out and counted |
+| `external_id` | The PIM product's code, so the store app finds its own product again after a lost answer |
+| `metadata.company`, `metadata.company_name` | The short word of the company's stock location at Medusa (its `company` metadata), and the ERPNext Company's name |
+| Sales channels | Each channel whose line in the store's `metadata.channel_companies` lists that word. The product is taken out of the others |
+| Shipping profile | The store's default one |
+| Variants | One for each enabled single-unit listing: its SKU (the PIM's store SKU), its choices (the family's variant dimensions; Medusa's own "Default option" when it has none) and its price |
+| Stock level | Nought at the company's location, for each variant, when it has none; the stock figures then go as before |
+
+**At the store**
+
+- A product the PIM holds no store number for is looked for by its PIM code (`external_id`). If the store has none, but has a product holding one of its SKUs, that product was not made by the store app: nothing is made, and the change stops for a person.
+- A new product is made with its choices and variants, as a draft or published. A product the store has gets its words, pictures, channels and metadata changed; its status is never sent. A value missing from one of its choices is added; a variant it lacks is made; a variant it has is changed (title, choices, price). A variant at the store that the PIM no longer lists is left as it is and counted: the store app never deletes.
+- The store's numbers for the product and its variants are kept in the PIM, against the PIM product and each PIM SKU.
+
+**Left out, and said:** a listing with no current prepared copy, an item with no price (or a price of nought), a pack of several units, a product listed on surfaces of two companies (one Medusa product sells for one company), a surface whose company has no usable stock location or no sales channel. A new kind of choice on a product the store already has stops for a person.
+
+**Not yet:** categories, packs, pictures kept in private files (Medusa needs a lasting address; uploading them to Medusa's file storage is the next step), prices per customer group, text in a second language.
 
 ## Guard
 
@@ -85,6 +122,7 @@ Not in this slice: signed webhooks, refunds, and price lists from Medusa. The Me
 
 - `medusa/client.py` is the only file in `medusa/` that talks HTTP.
 - It has one `requests.request(` and only the methods GET and POST.
-- Its one POST goes to an address of the shape `inventory-items/iitem_.../location-levels/sloc_...`.
+- Its POSTs go only to these address shapes: a stock level (`inventory-items/iitem_.../location-levels/sloc_...`), an order's fulfilments (`orders/order_.../fulfillments`), a product (`products`, `products/prod_...`), its variants (`products/prod_.../variants`, `.../variants/variant_...`), one of its choices (`products/prod_.../options/opt_...`) and a new stock level (`inventory-items/iitem_.../location-levels`). Deletes, batches, cancels and refunds are refused.
+- A product's change never carries its variants (Medusa would delete those left out) or a status.
 - `medusa_secret_key` is a Password field, named only in the client and in the connection.
 - The send list has exactly two senders, `woocommerce` and `medusa`.

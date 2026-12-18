@@ -1,0 +1,42 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-12-18 14:00:00",
+ "description": "A PIM Sales Surface of a Medusa store, and the ERPNext Company that sells what is listed on it.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "sales_surface",
+  "company"
+ ],
+ "fields": [
+  {
+   "fieldname": "sales_surface",
+   "fieldtype": "Link",
+   "label": "Sales Surface",
+   "options": "PIM Sales Surface",
+   "in_list_view": 1,
+   "reqd": 1,
+   "description": "A sales surface of this store in the PIM. Every enabled listing on it whose prepared copy is current goes to the store."
+  },
+  {
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "label": "Company",
+   "options": "Company",
+   "in_list_view": 1,
+   "reqd": 1,
+   "description": "The ERPNext Company that sells these products. Its stock location at Medusa (by its metadata erpnext_company) gives the products' company word, their sales channels and where their stock is."
+  }
+ ],
+ "istable": 1,
+ "modified": "2026-12-18 14:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Commerce Bridge",
+ "name": "Bridge Medusa Surface",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "creation",
+ "sort_order": "ASC",
+ "states": []
+}

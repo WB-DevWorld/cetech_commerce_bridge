@@ -48,7 +48,7 @@ ERPNext stays the authority for Items, stock, prices and accounts. Neither app w
 
 The record types keep the names they had inside the PIM, so a site that used them there keeps its records. Renaming them is a later, separate step.
 
-Other kinds of store (Shopify, Medusa) and other plugins of a WooCommerce store (WPML, a currency plugin, B2BKing) get their own folders here when they are built. None exists yet.
+A Medusa store has its own folder, `medusa/` (since 0.14.2: stock, orders; then fulfilment back and products from the PIM, each off by default; `docs/MEDUSA.md`). Other kinds of store (Shopify) and other plugins of a WooCommerce store (WPML, a currency plugin) get their own folders here when they are built.
 
 ## Requirements
 

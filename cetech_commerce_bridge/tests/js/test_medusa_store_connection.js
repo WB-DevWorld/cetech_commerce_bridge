@@ -46,3 +46,15 @@ test("the Medusa key is a password box, shown only for a Medusa store, and kept 
 		assert.match(meta.fields.find((row) => row.fieldname === name).depends_on, /!=\s*'medusa'/);
 	}
 });
+
+test("a Medusa store sends its products through its own folder, and its Products section is its alone", () => {
+	const doc = { store_kind: "medusa", last_test_result: "Works" };
+	assert.equal(page.methods_for(doc).send_products_now, "cetech_commerce_bridge.medusa.products.send_products_now");
+	assert.equal(page.methods_for({ store_kind: "woocommerce" }).send_products_now, undefined);
+	const field = (name) => meta.fields.find((row) => row.fieldname === name);
+	assert.equal(field("products_section").depends_on, "eval:doc.store_kind=='medusa'");
+	assert.equal(field("send_products").default, "0");
+	assert.equal(field("publish_new_products").default, "0");
+	assert.equal(field("medusa_surfaces").options, "Bridge Medusa Surface");
+	assert.ok(field("last_products_note").read_only);
+});
