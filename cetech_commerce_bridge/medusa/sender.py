@@ -10,10 +10,18 @@ unless all of these hold, and the send list says which one is missing:
 - the store has a Bridge Store Connection whose What the Key May Do is Read and Write;
 - a System Manager ticked Sending to This Store Is Allowed on that connection.
 
-It knows one kind of change: **a stock figure** (``stock.level.save``, from ``medusa/stock.py``),
-set as the ``stocked_quantity`` of one inventory item at one stock location. It reads the level
-back from Medusa's answer. It never creates a product, an item or a level, and never deletes
-anything. It writes nothing to the database: the send list records what came of each attempt.
+It knows two kinds of change:
+
+- **a stock figure** (``stock.level.save``, from ``medusa/stock.py``), set as the
+  ``stocked_quantity`` of one inventory item at one stock location, read back from Medusa's answer;
+- **what a Delivery Note sent** (``order.fulfillment.create``, from ``medusa/fulfilment.py``, off
+  until the connection asks for it), made a fulfilment of the order's lines at the stock location
+  they were sold from. The Delivery Note's name goes in the fulfilment's metadata: before writing,
+  the order is read, and a fulfilment already carrying that name is taken as sent, so a second try
+  never fulfils twice.
+
+It never creates a product, an item or a level, and never deletes or cancels anything. It writes
+nothing to the database: the send list records what came of each attempt.
 """
 
 import frappe
@@ -38,7 +46,8 @@ from cetech_commerce_bridge.sending import (
 from cetech_commerce_bridge.sending.senders import SendResult
 
 STOCK = "stock.level.save"
-OPERATIONS = (STOCK,)
+FULFIL = "order.fulfillment.create"
+OPERATIONS = (STOCK, FULFIL)
 # A store that says it is busy or down for a moment: nothing was done, try later.
 BUSY = (429, 503)
 # A store that broke while it may have been acting on the request.
@@ -74,7 +83,76 @@ class Sender:
 			return SendResult(OUTCOME_FAILED, error_code="sending_not_allowed", message=str(exc))
 		except StoreRefused as exc:
 			return SendResult(OUTCOME_REFUSED, error_code="store_address", message=str(exc))
+		if operation == FULFIL:
+			return _fulfil(writer, change.get("payload") or {})
 		return _stock(writer, change.get("payload") or {})
+
+
+def _fulfil(writer, payload):
+	"""Make one fulfilment of an order for what one Delivery Note sent, unless it is there already."""
+	order_id = payload.get("order_id")
+	note = payload.get("delivery_note")
+	lines = {line: int(quantity) for line, quantity in (payload.get("lines") or {}).items()}
+	reference = f"{order_id}@{note}"
+	try:
+		before = writer.order(order_id)
+		if _fulfilment_of(before, note):
+			return SendResult(
+				OUTCOME_SENT,
+				external_reference=reference,
+				message=f"The store already holds a fulfilment for the Delivery Note {note}; nothing was sent again.",
+			)
+		after = writer.create_fulfilment(order_id, payload.get("location_id"), lines, note)
+	except ValueError:
+		return SendResult(
+			OUTCOME_REFUSED, error_code="bad_fulfilment", message="The delivery change is not complete."
+		)
+	except StoreUnreachable as exc:
+		return SendResult(
+			OUTCOME_FAILED,
+			error_code="unreachable",
+			message=f"The store could not be reached ({exc}). Nothing was sent.",
+		)
+	except AnswerLost as exc:
+		return SendResult(
+			OUTCOME_NOT_CONFIRMED,
+			error_code="answer_lost",
+			message=(
+				f"The fulfilment went out and no answer came back ({exc}). Try again now: the store app reads the "
+				"order first and sends nothing twice."
+			),
+		)
+	except StoreRefused as exc:
+		status = exc.status or 0
+		if status in BUSY or status in (401, 403):
+			return _refused(exc, None, None)
+		if status in UNSURE:
+			return SendResult(
+				OUTCOME_NOT_CONFIRMED,
+				error_code=f"http_{status}",
+				message=f"The store broke while handling the fulfilment ({exc}). Try again now: the order is read first and nothing is sent twice.",
+			)
+		return SendResult(
+			OUTCOME_REFUSED,
+			error_code=f"http_{status}",
+			message=(
+				f"The store did not take the fulfilment ({exc}). Look at the order in Medusa: a line may already be "
+				"fulfilled, or not held at that location. Fulfil it there by hand, then say It arrived."
+			),
+		)
+	shown = _fulfilment_of(after, note)
+	return SendResult(
+		OUTCOME_SENT,
+		external_reference=(shown or {}).get("id") or reference,
+		message=f"The store marks the order {after.get('fulfillment_status') or '-'}.",
+	)
+
+
+def _fulfilment_of(order, note):
+	for fulfilment in (order or {}).get("fulfillments") or []:
+		if ((fulfilment or {}).get("metadata") or {}).get("erpnext_delivery_note") == note:
+			return fulfilment
+	return None
 
 
 def _stock(writer, payload):

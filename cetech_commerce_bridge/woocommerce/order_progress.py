@@ -35,6 +35,7 @@ from cetech_commerce_bridge.sending import (
 	WILL_RETRY,
 )
 from cetech_commerce_bridge.sending.outbox import enqueue_change
+from cetech_commerce_bridge.store_kinds import MEDUSA, kind_of
 from cetech_commerce_bridge.woocommerce.client import CONNECTION
 from cetech_commerce_bridge.woocommerce.sender import ORDER_STATUS
 
@@ -58,6 +59,11 @@ def on_delivery_note_cancel(doc, method=None):
 def tell_store_delivered(sales_order, delivery_note):
 	"""Put the order's Completed on the send list, when its store asks for it. Returns the change, or None."""
 	order = _store_order(sales_order)
+	if order and kind_of(order.external_instance) == MEDUSA:
+		# A Medusa store is told what each Delivery Note sent, as a fulfilment (medusa/fulfilment.py).
+		from cetech_commerce_bridge.medusa import fulfilment
+
+		return fulfilment.tell_medusa_sent(frappe.get_doc(ORDER, order.name), delivery_note)
 	if not order or not cint(
 		frappe.db.get_value(CONNECTION, order.external_instance, "tell_store_completed")
 	):
@@ -88,6 +94,10 @@ def tell_store_delivered(sales_order, delivery_note):
 def take_back(sales_order, delivery_note):
 	"""After a Delivery Note was cancelled: take back the change if it has not gone. Returns what was done."""
 	order = _store_order(sales_order)
+	if order and kind_of(order.external_instance) == MEDUSA:
+		from cetech_commerce_bridge.medusa import fulfilment
+
+		return fulfilment.take_back(order, delivery_note)
 	if not order or not order.store_told_change or _delivered_in_full(sales_order):
 		return None
 	status = frappe.db.get_value(CHANGE, order.store_told_change, "status", for_update=True)
