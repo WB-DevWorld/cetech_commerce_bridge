@@ -8,7 +8,6 @@ the secret the test types on the store's connection; the order is read from the 
 of tests/test_medusa.py.
 """
 
-import base64
 import json
 import time
 from unittest.mock import patch
@@ -20,14 +19,15 @@ from werkzeug.wrappers import Request
 
 from cetech_commerce_bridge.medusa import orders as medusa_orders
 from cetech_commerce_bridge.medusa.order_messages import order_changed
-from cetech_commerce_bridge.medusa.receiver import Receiver, secret_bytes, signature_of
+from cetech_commerce_bridge.medusa.receiver import TOPICS, Receiver, signature_of
 from cetech_commerce_bridge.receiving import HANDLED, MESSAGE, door
 from cetech_commerce_bridge.receiving.handlers import get_handler
 from cetech_commerce_bridge.receiving.receivers import NotGenuine, get_receiver
 from cetech_commerce_bridge.receiving.worker import process_message
 from cetech_commerce_bridge.tests.test_medusa import CONNECTION, KEY, ORDER, REQUEST, Answer, OrderCase
 
-SECRET = "whsec_" + base64.b64encode(b"medusa-test-webhook-secret-01").decode()
+SECRET = "medusa-test-webhook-secret-of-64-characters-" + "0" * 19
+EVENT = "6f1c2a8e-7b3d-4e1f-9a0b-2c3d4e5f6a7b"
 
 
 class WebhookCase(OrderCase):
@@ -58,16 +58,22 @@ class WebhookCase(OrderCase):
 		doc.webhook_secret = secret
 		doc.save(ignore_permissions=True)
 
-	def signed(
-		self, order_id="order_ONE", kind="order.placed", secret=SECRET, message_id="msg_1", stamp=None
-	):
-		body = json.dumps({"type": kind, "data": {"id": order_id}}).encode()
+	def signed(self, order_id="order_ONE", topic="order.placed", secret=SECRET, stamp=None, **extra):
+		"""A message as CETECH_Medusa's src/lib/bridge-webhook.ts builds and signs it."""
+		event = {
+			"id": EVENT,
+			"topic": topic,
+			"occurred_at": "2026-12-18T09:00:00.000Z",
+			"order": {"id": order_id, "display_id": 7, "status": "pending", "payment_status": "authorized"},
+			**extra,
+		}
+		body = json.dumps(event).encode()
 		stamp = str(int(stamp if stamp is not None else time.time()))
-		key = secret_bytes(secret)
 		headers = {
-			"webhook-id": message_id,
-			"webhook-timestamp": stamp,
-			"webhook-signature": "v1," + signature_of(message_id, stamp, body, key),
+			"x-medusa-topic": topic,
+			"x-medusa-event-id": EVENT,
+			"x-medusa-timestamp": stamp,
+			"x-medusa-signature": signature_of(secret, stamp, body),
 		}
 		return headers, body
 
@@ -78,36 +84,47 @@ class WebhookCase(OrderCase):
 class TestTheReceiver(WebhookCase):
 	def test_it_is_the_receiver_of_a_medusa_store_and_its_events_have_their_own_handler(self):
 		self.assertIsInstance(get_receiver("medusa"), Receiver)
-		self.assertIs(get_handler("medusa.order.placed"), order_changed)
+		for topic in TOPICS:
+			self.assertIs(get_handler(topic), order_changed)
 		self.assertIsNot(get_handler("order.updated"), order_changed)
+
+	def test_it_signs_as_medusa_does(self):
+		# The test vector of CETECH_Medusa docs/handover/MEDUSA-FOR-THE-BRIDGE.md, section 2.
+		self.assertEqual(
+			signature_of("secret", "1700000000", b'{"a":1}'), "SfJOU3QHdD+koCQrtjuUuaR+6Zy74HHM2KIlUK5BFoY="
+		)
 
 	def test_a_signed_order_event_names_the_order_and_nothing_else(self):
 		headers, body = self.signed(stamp=1797670800)
 		[arrival] = Receiver().read(self.store.name, headers, body, now=1797670800 + 60)
 		self.assertEqual(arrival.topic, "medusa.order.placed")
 		self.assertEqual(arrival.payload, {"order_id": "order_ONE", "event": "order.placed"})
-		self.assertEqual(arrival.event_id, "medusa:msg_1")
+		self.assertEqual(arrival.event_id, "medusa:" + EVENT)
 		self.assertEqual(arrival.business_key, "order:order_ONE")
 		self.assertEqual(arrival.occurred_on, "2026-12-18 09:00:00")
 
+	def test_a_payment_event_names_its_order(self):
+		headers, body = self.signed(topic="payment.captured", payment_id="pay_ONE")
+		[arrival] = Receiver().read(self.store.name, headers, body)
+		self.assertEqual(
+			(arrival.topic, arrival.payload["order_id"]), ("medusa.payment.captured", "order_ONE")
+		)
+
 	def test_a_wrong_or_missing_signature_is_not_genuine(self):
-		headers, body = self.signed(secret="whsec_" + base64.b64encode(b"another").decode())
+		headers, body = self.signed(secret="another-secret-of-thirty-two-characters")
 		with self.assertRaises(NotGenuine):
 			Receiver().read(self.store.name, headers, body)
 		headers, body = self.signed()
-		for missing in ("webhook-id", "webhook-timestamp", "webhook-signature"):
+		for missing in ("x-medusa-timestamp", "x-medusa-signature"):
 			with self.assertRaises(NotGenuine):
 				Receiver().read(self.store.name, {k: v for k, v in headers.items() if k != missing}, body)
-		# The body, or the message's number, changed after it was signed.
+		# The body, or the time, changed after it was signed.
 		with self.assertRaises(NotGenuine):
 			Receiver().read(self.store.name, headers, body.replace(b"order_ONE", b"order_TWO"))
 		with self.assertRaises(NotGenuine):
-			Receiver().read(self.store.name, {**headers, "webhook-id": "msg_2"}, body)
-
-	def test_one_good_signature_among_several_is_enough(self):
-		headers, body = self.signed()
-		headers["webhook-signature"] = "v1,AAAA " + headers["webhook-signature"]
-		self.assertEqual(len(Receiver().read(self.store.name, headers, body)), 1)
+			Receiver().read(
+				self.store.name, {**headers, "x-medusa-timestamp": str(int(time.time()) - 1)}, body
+			)
 
 	def test_a_message_signed_long_ago_or_ahead_is_not_genuine(self):
 		now = time.time()
@@ -122,13 +139,14 @@ class TestTheReceiver(WebhookCase):
 		with self.assertRaises(NotGenuine):
 			Receiver().read(self.store.name, headers, body)
 
-	def test_a_secret_typed_without_whsec_is_used_as_typed(self):
-		self.type_secret("plain-secret")
-		headers, body = self.signed(secret="plain-secret")
-		self.assertEqual(len(Receiver().read(self.store.name, headers, body)), 1)
+	def test_the_topic_and_number_are_read_from_the_signed_body_not_the_headers(self):
+		headers, body = self.signed()
+		headers.update({"x-medusa-topic": "order.canceled", "x-medusa-event-id": "something-else"})
+		[arrival] = Receiver().read(self.store.name, headers, body)
+		self.assertEqual((arrival.topic, arrival.event_id), ("medusa.order.placed", "medusa:" + EVENT))
 
 	def test_other_events_and_other_records_are_answered_and_not_kept(self):
-		headers, body = self.signed(kind="product.updated")
+		headers, body = self.signed(topic="product.updated")
 		self.assertEqual(Receiver().read(self.store.name, headers, body), [])
 		headers, body = self.signed(order_id="prod_ONE")
 		self.assertEqual(Receiver().read(self.store.name, headers, body), [])
@@ -162,7 +180,7 @@ class TestTheDoor(WebhookCase):
 
 	def test_an_unsigned_event_is_turned_away_and_nothing_kept(self):
 		headers, body = self.signed()
-		headers["webhook-signature"] = "v1,AAAA"
+		headers["x-medusa-signature"] = "AAAA"
 		self.assertEqual(self.knock(headers, body), 401)
 		self.assertEqual(self.kept(), [])
 
@@ -210,7 +228,7 @@ class TestTheOrderHandler(WebhookCase):
 		self.assertIn("2 made of 2", result.message)
 		made = {part.name: part.sales_order for part in self.parts()}
 		self.assertTrue(all(made.values()))
-		order_changed(self.message(kind="order.updated"))
+		order_changed(self.message(kind="payment.captured"))
 		medusa_orders.read_and_make(self.store.name, commit=False)
 		self.assertEqual({part.name: part.sales_order for part in self.parts()}, made)
 		self.assertEqual(frappe.db.count("Sales Order", {"name": ("in", list(made.values()))}), 2)

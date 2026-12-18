@@ -18,8 +18,8 @@ Since 0.14.1 (the API rules of 14 Dec 2026) a receiver exists for WooCommerce st
 (``woocommerce/receiver.py``: it checks the webhook's signature with the secret typed on the
 store's connection, and turns every message away while none is typed), and one handler, for
 orders (``woocommerce/order_messages.py``). Since 18 Dec 2026 a second receiver takes a Medusa
-store's signed order events (``medusa/receiver.py``, contract in docs/MEDUSA_WEBHOOKS.md), kept
-under ``medusa.order.*`` for their own handler (``medusa/order_messages.py``).
+store's signed order events (``medusa/receiver.py``, docs/MEDUSA_WEBHOOKS.md), kept
+under ``medusa.*`` for their own handler (``medusa/order_messages.py``).
 ``tests/test_bridge_app.py`` fails if another appears.
 
 - ``inbox``: put a message on the list, and what a PIM Manager may do with one.

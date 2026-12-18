@@ -4,19 +4,19 @@
 """Signed order webhooks from a Medusa store (item 2 of 18 Dec 2026: orders within seconds, not
 once an hour).
 
-Medusa has no webhooks of its own; the Medusa team sends them from a subscriber, in the
-Standard Webhooks form (https://www.standardwebhooks.com, the ``standardwebhooks`` package
-signs them). The contract is in docs/MEDUSA_WEBHOOKS.md. Each request carries:
+Medusa has no webhooks of its own. The CETECH Medusa team sends them from a subscriber
+(CETECH_Medusa PR 4: ``src/lib/bridge-webhook.ts``, docs/handover/MEDUSA-FOR-THE-BRIDGE.md
+section 2), and this receiver takes exactly what it sends. Each request carries:
 
-- ``webhook-id``: the message's own number, the same when Medusa sends it again;
-- ``webhook-timestamp``: when it was signed, in seconds since 1970 (UTC);
-- ``webhook-signature``: ``v1,<base64 HMAC-SHA256 of "<id>.<timestamp>.<body>">``, one or more,
-  separated by spaces;
-- a body ``{"type": "order.placed", "data": {"id": "order_..."}}``.
+- ``X-Medusa-Timestamp``: when it was signed, in whole seconds since 1970 (UTC);
+- ``X-Medusa-Signature``: base64 of HMAC-SHA256(secret, ``"<timestamp>.<raw body>"``);
+- ``X-Medusa-Topic`` and ``X-Medusa-Event-Id``, which repeat the body's ``topic`` and ``id``;
+- a body ``{"id": "<uuid>", "topic": "order.placed", "occurred_at": "...", "order": {"id":
+  "order_...", ...}}``, with no names, emails or addresses.
 
-The secret is typed by a System Manager in the store's connection, under **Secret of the Store's
-Webhooks**, the same Password field a WooCommerce store uses. A secret written ``whsec_<base64>``
-(Standard Webhooks) is used as the bytes it stands for; any other is used as typed.
+The secret (32 characters or more at Medusa, ``BRIDGE_WEBHOOK_SECRET``) is typed by a System
+Manager in the store's connection, under **Secret of the Store's Webhooks**, the same Password
+field a WooCommerce store uses.
 
 What this receiver does:
 
@@ -24,16 +24,17 @@ What this receiver does:
   and nothing is kept. So nothing changes until Frank types the secret.
 - A message whose signature does not match, or signed more than five minutes from now, is
   turned away the same way, before its body is read.
-- Only orders are kept (``ORDER_EVENTS``), and only the order's number: the handler reads the
-  order itself from the store (``medusa/order_messages.py``), so a message says only *which*
-  order to look at, never what it holds.
-- The same message sent twice is one message: its number on the list is the ``webhook-id``.
+- Only the order events Medusa sends (``TOPICS``) are kept, and only the order's id: the handler
+  reads the order itself from the store (``medusa/order_messages.py``), so a message says only
+  *which* order to look at, never what it holds. The topic and the event id are taken from the
+  signed body, not from the headers.
+- The same message sent again (Medusa tries up to three times, with the same event id) is one
+  message: its number on the list is the event id.
 
 It reads only the connection and writes nothing; the door puts what it returns on the list.
 """
 
 import base64
-import binascii
 import hashlib
 import hmac
 import json
@@ -48,16 +49,24 @@ from cetech_commerce_bridge.medusa.client import CONNECTION
 from cetech_commerce_bridge.receiving.receivers import Arrival, NotGenuine
 
 SECRET_FIELD = "webhook_secret"
-
-# Medusa's own names for what became of an order. Each is kept under ``medusa.<event>``, so that
-# a WooCommerce order handler is never handed a Medusa order.
-ORDER_EVENTS = ("order.placed", "order.updated", "order.canceled", "order.completed", "order.archived")
+# What Medusa sends (BRIDGE_TOPICS in CETECH_Medusa src/lib/bridge-webhook.ts). Each is kept under
+# ``medusa.<topic>``, so that a WooCommerce order handler is never handed a Medusa order.
+EVENTS = (
+	"order.placed",
+	"order.canceled",
+	"order.completed",
+	"order.archived",
+	"order.fulfillment_created",
+	"order.fulfillment_canceled",
+	"payment.captured",
+	"payment.refunded",
+)
 TOPIC_PREFIX = "medusa."
-TOPICS = tuple(TOPIC_PREFIX + event for event in ORDER_EVENTS)
+TOPICS = tuple(TOPIC_PREFIX + event for event in EVENTS)
 # How far a message's signing time may be from this site's clock.
 TOLERANCE_SECONDS = 5 * 60
 ORDER_ID = re.compile(r"^order_[A-Za-z0-9]{1,60}$")
-MESSAGE_ID = re.compile(r"^[A-Za-z0-9_.:-]{1,120}$")
+EVENT_ID = re.compile(r"^[A-Za-z0-9_.:-]{1,120}$")
 
 
 class Receiver:
@@ -65,19 +74,14 @@ class Receiver:
 
 	def read(self, store, headers, body, now=None):
 		body = body or b""
-		message_id = (headers.get("webhook-id") or "").strip()
-		stamp = (headers.get("webhook-timestamp") or "").strip()
-		signatures = (headers.get("webhook-signature") or "").strip()
-		secret = secret_bytes(webhook_secret(store))
-		if not secret or not message_id or not stamp or not signatures:
-			raise NotGenuine
-		if not MESSAGE_ID.match(message_id) or not stamp.isdigit():
+		stamp = (headers.get("x-medusa-timestamp") or "").strip()
+		signature = (headers.get("x-medusa-signature") or "").strip()
+		secret = webhook_secret(store)
+		if not secret or not stamp or not signature or not re.match(r"^\d{1,12}$", stamp):
 			raise NotGenuine
 		if abs((now if now is not None else time.time()) - int(stamp)) > TOLERANCE_SECONDS:
 			raise NotGenuine
-		expected = signature_of(message_id, stamp, body, secret)
-		given = [part.split(",", 1)[1] for part in signatures.split() if part.startswith("v1,")]
-		if not any(hmac.compare_digest(expected, one) for one in given):
+		if not hmac.compare_digest(signature_of(secret, stamp, body), signature):
 			raise NotGenuine
 		try:
 			event = json.loads(body)
@@ -85,16 +89,17 @@ class Receiver:
 			raise NotGenuine from error
 		if not isinstance(event, dict):
 			return []
-		kind = str(event.get("type") or "").strip().lower()
-		data = event.get("data") if isinstance(event.get("data"), dict) else {}
-		order_id = str(data.get("id") or "").strip()
-		if kind not in ORDER_EVENTS or not ORDER_ID.match(order_id):
+		topic = str(event.get("topic") or "").strip().lower()
+		event_id = str(event.get("id") or "").strip()
+		order = event.get("order") if isinstance(event.get("order"), dict) else {}
+		order_id = str(order.get("id") or "").strip()
+		if topic not in EVENTS or not ORDER_ID.match(order_id) or not EVENT_ID.match(event_id):
 			return []
 		return [
 			Arrival(
-				topic=TOPIC_PREFIX + kind,
-				payload={"order_id": order_id, "event": kind},
-				event_id=f"medusa:{message_id}"[:140],
+				topic=TOPIC_PREFIX + topic,
+				payload={"order_id": order_id, "event": topic},
+				event_id=f"medusa:{event_id}"[:140],
 				business_key=f"order:{order_id}",
 				occurred_on=datetime.fromtimestamp(int(stamp), UTC).strftime("%Y-%m-%d %H:%M:%S"),
 			)
@@ -108,19 +113,7 @@ def webhook_secret(store):
 	return get_decrypted_password(CONNECTION, store, SECRET_FIELD, raise_exception=False) or None
 
 
-def secret_bytes(secret):
-	"""The key the signature is made with: a ``whsec_`` secret's bytes, or the secret as typed."""
-	if not secret:
-		return None
-	if secret.startswith("whsec_"):
-		try:
-			return base64.b64decode(secret[len("whsec_") :], validate=True) or None
-		except (binascii.Error, ValueError):
-			return None
-	return secret.encode("utf-8")
-
-
-def signature_of(message_id, stamp, body, secret):
-	"""What Medusa puts after ``v1,`` in webhook-signature for this message."""
-	signed = f"{message_id}.{stamp}.".encode() + (body or b"")
-	return base64.b64encode(hmac.new(secret, signed, hashlib.sha256).digest()).decode("ascii")
+def signature_of(secret, stamp, body):
+	"""What Medusa puts in X-Medusa-Signature for this body, signed at this time."""
+	signed = f"{stamp}.".encode() + (body or b"")
+	return base64.b64encode(hmac.new(secret.encode("utf-8"), signed, hashlib.sha256).digest()).decode("ascii")

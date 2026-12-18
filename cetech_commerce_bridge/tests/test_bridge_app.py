@@ -225,10 +225,13 @@ class TestBridgeApp(PIMTestCase):
 					f"medusa.{event}": "cetech_commerce_bridge.medusa.order_messages.order_changed"
 					for event in (
 						"order.placed",
-						"order.updated",
 						"order.canceled",
 						"order.completed",
 						"order.archived",
+						"order.fulfillment_created",
+						"order.fulfillment_canceled",
+						"payment.captured",
+						"payment.refunded",
 					)
 				},
 			},
