@@ -65,11 +65,21 @@ Until that tick is on, mark orders fulfilled in Medusa by hand once they are del
   - Each line keeps the price the store accepted, before tax, with the location's warehouse and cost centre.
   - Tax and delivery go in as charges, to the location's accounts, or to the connection's when they belong to that company. With neither, the order waits for a person.
   - The customer is found by email, or a new one is made with a contact.
+  - The order's billing and delivery addresses (Medusa's `billing_address` and `shipping_address`: first line, town and country needed) become the customer's Addresses and go on the draft. An address the customer already has, of the same kind, first line, town and postcode, is used again. With a delivery address only (Matlao's checkout sends no billing address), it serves for both.
+  - A payment that needs checking waits for a person, who presses **The payment is right**, as for WooCommerce: less captured than the order's total, Paystack with no reference, a reference already on another order, or one payment paying the parts of two companies.
   - The reference is "Medusa order N, ABBR". One Medusa order can make two Sales Orders for the same customer, and ERPNext refuses two with the same reference.
   - If the draft's total differs from the store's, it waits for a person. The store's total is never changed.
 - Nothing is submitted, paid, delivered or posted.
 
-Not in this slice: addresses on the Sales Order, payments (a Medusa order has no date paid, so the draft Payment Entries of `docs/ORDERS.md` leave it to a person), signed webhooks, refunds, and price lists from Medusa. The Medusa store itself is built elsewhere (CETECH_Medusa): this app reads it, sets stock levels, sends products and fulfils orders. Sending stays off until Frank allows it on the connection.
+## Payments
+
+- A Medusa order has no date paid of its own. The store app reads the order's payments (`payment_collections.payments`, with their refunds) and keeps, on the Store Order: **Paid On**, when Medusa captured the payment (`captured_at`), once what was captured covers the order's total; **Paid By**, the provider as people name it (`pp_matlao-paystack_paystack` is "Paystack", `pp_system_default` is "Manual payment"), with the provider's id under Payment Method at the Store; **Payment Reference**, Paystack's reference; and **Refunded at the Store**.
+- Only the amount, times, provider, reference and refunds of a payment are kept. Paystack's own data (card, IP address) is not.
+- An order only authorized (Medusa's manual payment, staging only) has no Paid On.
+- With **Make Draft Payment Entries for Paid Orders** ticked on the connection, submitting the Sales Order makes a draft Payment Entry for that company's part, dated Paid On, exactly as in `docs/ORDERS.md` (ADR-0010 in CETECH-ERPNext). A person submits it. List the method under **Accounts for Payment Methods** as "Paystack" once for each company, with that company's bank account: the row whose account is of the Sales Order's company is taken. A method listed twice for the same company is refused.
+- No Payment Entry, and a note on the Sales Order says why, when the order has no Paid On, was refunded in part, still has a payment to check, or has no account for its method and company.
+
+Not in this slice: signed webhooks, refunds, and price lists from Medusa. The Medusa store itself is built elsewhere: this app reads it, sets stock levels, and sends products (below). Sending stays off until Frank allows it on the connection.
 
 ## Products
 
