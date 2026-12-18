@@ -681,6 +681,10 @@ def make_sales_order(name):
 		}
 	)
 	sales_order.flags.ignore_permissions = True
+	# The store's own tax and delivery are the only charges. Without this, an order with none
+	# (no tax, no delivery) would be given the company's default template, or a Tax Rule's, by
+	# ERPNext, adding tax on top of a price that already holds it.
+	sales_order.flags.dont_auto_add_taxes = True
 	sales_order.insert()
 	# The price the store accepted, kept: ERPNext may have filled a rate of its own.
 	for row, line in zip(sales_order.items, lines, strict=True):

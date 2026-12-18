@@ -34,6 +34,13 @@
   "last_compared_on",
   "seo_section",
   "seo_fields",
+  "products_section",
+  "send_products",
+  "publish_new_products",
+  "medusa_surfaces",
+  "column_break_products",
+  "last_products_on",
+  "last_products_note",
   "stock_section",
   "send_stock",
   "stock_warehouses",
@@ -267,6 +274,49 @@
    "options": "None\nYoast SEO\nRank Math",
    "default": "None",
    "description": "None: they are not sent. Or choose the plugin the store uses to give search engines a product's title and description: each product sent from then on carries its listing's approved Search Title and Search Description in that plugin's own fields. Only those the listing has go; an empty one is left out, so it never clears what the store holds. A product already at the store gets them when Send to the store is pressed on it again."
+  },
+  {
+   "fieldname": "products_section",
+   "fieldtype": "Section Break",
+   "label": "Products",
+   "depends_on": "eval:doc.store_kind=='medusa'"
+  },
+  {
+   "fieldname": "send_products",
+   "fieldtype": "Check",
+   "label": "Send Products to This Store",
+   "default": "0",
+   "description": "Every hour, and with Send products now, put on the send list each product the PIM approved for the sales surfaces below that changed since its last sending: its words, pictures and variants, each variant's price from the store's price list, its company and its sales channels. A new product is made at the store; one the store has is changed, never deleted. Only while sending to this store is allowed. Nothing is changed in the PIM or ERPNext."
+  },
+  {
+   "fieldname": "publish_new_products",
+   "fieldtype": "Check",
+   "label": "New Products Are Published at Once",
+   "default": "0",
+   "description": "Off: a product the store app makes at Medusa is a draft, and the shop's administrator publishes it there. On: it is made published. A product the store has keeps its status either way."
+  },
+  {
+   "fieldname": "medusa_surfaces",
+   "fieldtype": "Table",
+   "label": "Which Company Each Sales Surface Sells For",
+   "options": "Bridge Medusa Surface",
+   "description": "One line for each PIM Sales Surface of this store, with the ERPNext Company that sells its products. A product listed on surfaces of two companies is left out."
+  },
+  {
+   "fieldname": "column_break_products",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "last_products_on",
+   "fieldtype": "Datetime",
+   "label": "Products Last Worked Out On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_products_note",
+   "fieldtype": "Small Text",
+   "label": "What Was Found",
+   "read_only": 1
   },
   {
    "fieldname": "stock_section",
@@ -598,7 +648,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-17 18:00:00.000000",
+ "modified": "2026-12-18 14:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Connection",

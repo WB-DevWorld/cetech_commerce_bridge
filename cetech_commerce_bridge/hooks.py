@@ -42,8 +42,8 @@ pim_store_systems = {"woocommerce": "WooCommerce", "medusa": "Medusa"}
 
 # The send list hands a change for a store of that kind to its sender. Nothing goes to a store
 # until its External Instance is Live and its Bridge Store Connection allows sending, with a key
-# made for Read and Write (woocommerce/sender.py). The Medusa sender sends only stock figures, under
-# the same locks (medusa/sender.py); it waits as a draft for the owner's word (rule 2).
+# made for Read and Write (woocommerce/sender.py). The Medusa sender sends stock figures, fulfilments
+# and products, under the same locks (medusa/sender.py), each off until the connection asks for it.
 commerce_bridge_senders = {
 	"woocommerce": "cetech_commerce_bridge.woocommerce.sender.Sender",
 	"medusa": "cetech_commerce_bridge.medusa.sender.Sender",
@@ -122,6 +122,9 @@ doc_events = {
 		for event in ("on_submit", "on_cancel")
 	},
 	"Bridge Store Order": {"on_update": "cetech_commerce_bridge.woocommerce.stock.on_store_order"},
+	# Cashiers sell at the till only (tills.py, Frank 18 Dec 2026): a desk invoice from someone whose
+	# only selling role is the cashier's is refused. Till sales and returns are untouched.
+	"Sales Invoice": {"validate": "cetech_commerce_bridge.tills.refuse_desk_invoice_for_cashier"},
 }
 
 after_install = "cetech_commerce_bridge.install.after_install"
@@ -177,6 +180,8 @@ scheduler_events = {
 		# A Medusa store's stock figures and orders, under the same ticks (docs/MEDUSA.md).
 		"cetech_commerce_bridge.medusa.stock.queue_due_stores",
 		"cetech_commerce_bridge.medusa.orders.read_due_stores",
+		# Products from the PIM's approved listings, under Send Products to This Store (18 Dec 2026).
+		"cetech_commerce_bridge.medusa.products.queue_due_stores",
 	],
 	"daily": [
 		"cetech_commerce_bridge.woocommerce.comparison.compare_due_stores",

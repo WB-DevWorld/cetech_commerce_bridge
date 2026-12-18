@@ -1,0 +1,545 @@
+# Copyright (c) 2026, CETECH Ghana
+# License: MIT. See license.txt
+
+"""Products to a Medusa store, from the PIM's approved listings, with ERPNext's prices (18 Dec 2026).
+
+The listings are approved and prepared the PIM's own way (three roles; a Manager prepares). No
+store is reached: a stand-in answers as Medusa 2.24's admin API does, and never deletes.
+"""
+
+import itertools
+from unittest.mock import patch
+
+import frappe
+from cetech_pim.publication.snapshots import prepare_publication_snapshot
+from cetech_pim.tests.factories import (
+	make_attribute,
+	make_catalogue_complete,
+	make_category,
+	make_family,
+	make_group,
+	make_item,
+	make_listing,
+	make_localized_content,
+	make_media_asset,
+	make_model,
+	make_offer,
+	make_option,
+	make_private_file,
+	make_product_media,
+	make_sku,
+	make_surface,
+	make_user,
+)
+from frappe.model.workflow import apply_workflow
+
+from cetech_commerce_bridge.medusa import client as medusa_client
+from cetech_commerce_bridge.medusa.products import PRODUCT, queue_products
+from cetech_commerce_bridge.sending import CANCELLED, CHANGE, HELD_SENDING_NOT_ALLOWED, NEEDS_ATTENTION, SENT
+from cetech_commerce_bridge.sending.outbox import held_reason
+from cetech_commerce_bridge.sending.store_ids import reference_of
+from cetech_commerce_bridge.sending.worker import process_change
+from cetech_commerce_bridge.tests import erp
+from cetech_commerce_bridge.tests.test_medusa import (
+	CONNECTION,
+	FRONT,
+	OTHER,
+	SECOND,
+	Answer,
+	MedusaCase,
+	StandInMedusa,
+)
+
+MATLAO = "sc_MATLAO1"
+NEXTJS = "sc_NEXTJS2"
+
+
+class StandInWithProducts(StandInMedusa):
+	"""The stand-in Medusa, with a store, sales channels, shipping profiles and products it keeps."""
+
+	def __init__(self):
+		super().__init__()
+		self.catalogue = []
+		self.channel_companies = {MATLAO: ["first", "second"], NEXTJS: ["first"]}
+		self.numbers = itertools.count(1)
+
+	def number(self, prefix):
+		return f"{prefix}{next(self.numbers)}"
+
+	def request(self, method, url, params=None, json=None, auth=None, **kwargs):
+		path = url.split("/admin/", 1)[1]
+		if auth == (medusa_client_key(), "") and not self.trouble:
+			answer = self._products(method, path, params or {}, json)
+			if answer is not None:
+				self.calls.append((method, path, dict(params or {}), json, auth))
+				return answer
+		return super().request(method, url, params=params, json=json, auth=auth, **kwargs)
+
+	def _products(self, method, path, params, body):
+		parts = path.split("/")
+		if method == "GET" and path == "stores":
+			return self._page(
+				"stores",
+				[{"id": "store_1", "metadata": {"channel_companies": self.channel_companies}}],
+				params,
+			)
+		if method == "GET" and path == "sales-channels":
+			return self._page("sales_channels", [{"id": MATLAO}, {"id": NEXTJS}], params)
+		if method == "GET" and path == "shipping-profiles":
+			return self._page("shipping_profiles", [{"id": "sp_DEFAULT", "type": "default"}], params)
+		if method == "GET" and path == "products":
+			# As Medusa 2.24 does: a bare `sku` filter is ignored (every product comes back);
+			# `variants[sku]` filters.
+			rows = self.catalogue
+			if params.get("external_id"):
+				rows = [row for row in rows if row.get("external_id") == params["external_id"]]
+			sku = params.get("variants[sku]")
+			if sku:
+				rows = [row for row in rows if any(v["sku"] == sku for v in row["variants"])]
+			return self._page("products", rows, params)
+		if method == "GET" and parts[0] == "products" and len(parts) == 2:
+			found = self._product(parts[1])
+			return Answer(200, {"product": found}) if found else Answer(404, {"type": "not_found"})
+		if method == "GET" and parts[0] == "inventory-items" and len(parts) == 2:
+			for item in self.items:
+				if item["id"] == parts[1]:
+					return Answer(200, {"inventory_item": item})
+			return Answer(404, {"type": "not_found"})
+		if method != "POST":
+			return None
+		if path == "products":
+			if any(
+				v["sku"] == variant["sku"]
+				for row in self.catalogue
+				for v in row["variants"]
+				for variant in body["variants"]
+			):
+				return Answer(400, {"type": "invalid_data"})
+			product = {
+				"id": self.number("prod_A"),
+				"status": body["status"],
+				"options": [
+					{
+						"id": self.number("opt_A"),
+						"title": o["title"],
+						"values": [{"value": v} for v in o["values"]],
+					}
+					for o in body["options"]
+				],
+				"variants": [],
+				**{k: v for k, v in body.items() if k not in ("options", "variants", "status")},
+			}
+			self.catalogue.append(product)
+			for variant in body["variants"]:
+				self._add_variant(product, variant)
+			return Answer(200, {"product": product})
+		if parts[0] == "products" and len(parts) == 2:
+			product = self._product(parts[1])
+			product.update(body)
+			return Answer(200, {"product": product})
+		if parts[0] == "products" and parts[2] == "variants":
+			product = self._product(parts[1])
+			if len(parts) == 3:
+				self._add_variant(product, body)
+			else:
+				variant = next(v for v in product["variants"] if v["id"] == parts[3])
+				variant.update({k: v for k, v in body.items()})
+			return Answer(200, {"product": product})
+		if parts[0] == "products" and parts[2] == "options":
+			product = self._product(parts[1])
+			option = next(o for o in product["options"] if o["id"] == parts[3])
+			option["values"] = [{"value": v} for v in body["values"]]
+			return Answer(200, {"product": product})
+		if parts[0] == "inventory-items" and parts[-1] == "location-levels":
+			item = next(row for row in self.items if row["id"] == parts[1])
+			item["location_levels"].append(
+				{"location_id": body["location_id"], "stocked_quantity": 0, "reserved_quantity": 0}
+			)
+			return Answer(200, {"inventory_item": item})
+		return None
+
+	def _product(self, product_id):
+		for product in self.catalogue:
+			if product["id"] == product_id:
+				return product
+		return None
+
+	def _add_variant(self, product, body):
+		for option, value in (body.get("options") or {}).items():
+			held = [o for o in product["options"] if o["title"] == option]
+			if not held or value not in [v["value"] for v in held[0]["values"]]:
+				raise AssertionError(f"Medusa would refuse the value {value} of {option}")
+		item = {"id": self.number("iitem_A"), "sku": body["sku"], "location_levels": []}
+		self.items.append(item)
+		product["variants"].append(
+			{"id": self.number("variant_A"), **body, "inventory_items": [{"inventory_item_id": item["id"]}]}
+		)
+
+	def product_writes(self):
+		return [
+			call
+			for call in self.writes()
+			if not call[1].startswith("inventory-items/iitem_") or call[1].endswith("location-levels")
+		]
+
+
+def medusa_client_key():
+	from cetech_commerce_bridge.tests.test_medusa import KEY
+
+	return KEY
+
+
+class ProductCase(MedusaCase):
+	def setUp(self):
+		super().setUp()
+		# The stand-in of MedusaCase, with products: it keeps the locations made there.
+		locations = self.medusa.locations
+		self.medusa = StandInWithProducts()
+		self.medusa.locations = locations
+		patcher = patch(
+			"cetech_commerce_bridge.medusa.client.requests.request", side_effect=self.medusa.request
+		)
+		patcher.start()
+		self.addCleanup(patcher.stop)
+		# The site of the tests answers on http; a picture's address must be https for Matlao.
+		address = patch(
+			"cetech_commerce_bridge.medusa.products.get_url",
+			side_effect=lambda path: "https://erp.example.com" + path,
+		)
+		address.start()
+		self.addCleanup(address.stop)
+		self.editor = make_user("medusaprod.editor@example.com", "PIM Editor")
+		self.reviewer = make_user("medusaprod.reviewer@example.com", "PIM Reviewer")
+		self.manager = make_user("medusaprod.manager@example.com", "PIM Manager")
+		self.group = make_group("medusaprod_group", "Medusa products")
+		self.material = make_attribute("medusaprod_material", "Material", self.group.name, "Text")
+		self.colour = make_attribute("medusaprod_colour", "Colour", self.group.name, "Select")
+		self.red = make_option(self.colour.name, "red", "Red")
+		self.blue = make_option(self.colour.name, "blue", "Blue")
+		self.first_surface = make_surface(
+			"medusaprod_first", "First on Medusa", self.store.name, audiences=["retail"]
+		)
+		self.second_surface = make_surface(
+			"medusaprod_second", "Second on Medusa", self.store.name, audiences=["retail"]
+		)
+		self.counter = 0
+
+	def approve(self, doc):
+		for action, user in (
+			("Begin Enrichment", self.editor),
+			("Submit for Review", self.editor),
+			("Mark Reviewed", self.reviewer),
+			("Approve", self.manager),
+		):
+			current = frappe.get_doc(doc.doctype, doc.name)
+			if (action, current.editorial_state) not in (
+				("Begin Enrichment", "Draft"),
+				("Submit for Review", "Enrichment"),
+				("Mark Reviewed", "Ready for Review"),
+				("Approve", "Reviewed"),
+			):
+				continue
+			frappe.set_user(user.name)
+			try:
+				apply_workflow(current, action)
+			finally:
+				frappe.set_user("Administrator")
+
+	def connect_products(self, rows=None, **values):
+		rows = (
+			rows if rows is not None else [{"sales_surface": self.first_surface.name, "company": erp.COMPANY}]
+		)
+		return self.connect(
+			send_products=1,
+			store_price_list=erp.PRICE_LIST,
+			store_currency=erp.currency(),
+			medusa_surfaces=rows,
+			**values,
+		)
+
+	def price(self, item, rate):
+		frappe.get_doc(
+			{
+				"doctype": "Item Price",
+				"item_code": item,
+				"price_list": erp.PRICE_LIST,
+				"price_list_rate": rate,
+			}
+		).insert(ignore_permissions=True)
+
+	def product(self, code, title, surface=None, colours=None, public=True, rate=25, prepare=None):
+		"""An approved product with one listing (or one for each colour), each prepared, and its prices."""
+		surface = surface or self.first_surface
+		rows = [{"attribute": self.material.name, "required": 1, "sort_order": 10}]
+		if colours:
+			rows.append(
+				{"attribute": self.colour.name, "required": 1, "variant_dimension": 1, "sort_order": 20}
+			)
+		family = make_family(f"{code}_family", code, rows)
+		model = make_model(
+			code,
+			title,
+			family.name,
+			[{"attribute": self.material.name, "value_text": "Steel"}],
+			manufacturer_model=code.upper(),
+		)
+		model.primary_category = make_category(f"{code}_cat", "Tools").name
+		model.save()
+		picture = make_private_file(
+			f"{code}.png", content=f"png {code}".encode(), is_private=0 if public else 1
+		)
+		asset = make_media_asset(f"{code}_main", f"{code}_main", file=picture.name)
+		make_product_media(model.name, asset.name, "primary_image")
+		make_localized_content(
+			model.name,
+			locale="en-GH",
+			title=title,
+			short_description="Short words",
+			long_description="<p>Long words</p>",
+			seo_title=title,
+			meta_description="Meta",
+			slug=f"{code}-page",
+		)
+		make_catalogue_complete(model)
+		listings = []
+		for colour in colours or [None]:
+			item = f"{code.upper()}-{colour.option_code.upper()}" if colour else code.upper()
+			values = [{"attribute": self.colour.name, "value_option": colour.name}] if colour else []
+			sku = make_sku(model.name, make_item(item).name, variant_values=values)
+			self.counter += 1
+			offer = make_offer(f"{item.lower()}-{self.counter}", sku.name, "1 piece", quantity=1)
+			listings.append(make_listing(offer.name, surface.name, locale="en-GH", audiences=["retail"]))
+			if rate:
+				self.price(item, rate)
+		self.approve(frappe.get_doc("PIM Product Model", model.name))
+		for number, listing in enumerate(listings):
+			if prepare is None or number in prepare:
+				self.approve(listing)
+				prepare_publication_snapshot(listing.name)
+		return frappe.get_doc("PIM Product Model", model.name), listings
+
+	def changes(self, store=None):
+		return frappe.get_all(
+			CHANGE,
+			filters={"external_instance": store or self.store.name, "operation": PRODUCT},
+			fields=["name", "status", "payload", "business_key", "held_for", "decision_note"],
+			order_by="creation",
+		)
+
+	def said(self):
+		"""What each attempt said, for a failing check to show."""
+		return frappe.get_all("Bridge Send Attempt", fields=["outcome", "error_code", "error_message"])
+
+	def send_all(self):
+		for change in self.changes():
+			if change.status not in (SENT, CANCELLED, "Replaced"):
+				process_change(change.name, commit=False)
+
+
+class TestProductsToMedusa(ProductCase):
+	def test_nothing_is_worked_out_until_the_tick_and_nothing_goes_until_sending_is_allowed(self):
+		_model, _listings = self.product("mp_hammer", "Claw Hammer")
+		connection = self.connect_products(allowed=0)
+		counts = queue_products(connection, commit=False)
+		self.assertEqual(counts.listed, 1)
+		change = self.changes()[0]
+		self.assertEqual(held_reason(change.name), HELD_SENDING_NOT_ALLOWED)
+		self.assertEqual(self.medusa.product_writes(), [])
+
+	def test_a_new_product_is_made_as_a_draft_in_its_company_s_channels_with_its_price_and_a_stock_level(
+		self,
+	):
+		model, _listings = self.product("mp_saw", "Hand Saw", rate=40)
+		connection = self.connect_products()
+		queue_products(connection, commit=False)
+		payload = frappe.parse_json(self.changes()[0].payload)
+		self.assertEqual(payload["product"]["metadata"]["company"], "first")
+		self.assertEqual(payload["product"]["metadata"]["company_name"], erp.COMPANY)
+		self.assertEqual(payload["product"]["external_id"], model.product_model_code)
+		self.assertEqual(sorted(c["id"] for c in payload["product"]["sales_channels"]), [MATLAO, NEXTJS])
+		self.assertTrue(payload["product"]["images"][0]["url"].startswith("https://erp.example.com/files/"))
+		self.send_all()
+		self.assertEqual(self.changes()[0].status, SENT, self.said())
+		[made] = self.medusa.catalogue
+		self.assertEqual(made["status"], "draft")
+		self.assertEqual(made["title"], "Hand Saw")
+		self.assertTrue(made["handle"].startswith("mp"))
+		self.assertEqual(made["shipping_profile_id"], "sp_DEFAULT")
+		[variant] = made["variants"]
+		self.assertEqual(variant["prices"], [{"currency_code": erp.currency().lower(), "amount": 40.0}])
+		self.assertTrue(variant["manage_inventory"])
+		self.assertEqual(variant["options"], {"Default option": "Default option value"})
+		item = next(row for row in self.medusa.items if row["sku"] == variant["sku"])
+		self.assertEqual(
+			item["location_levels"], [{"location_id": FRONT, "stocked_quantity": 0, "reserved_quantity": 0}]
+		)
+		self.assertEqual(
+			reference_of(self.store.name, "PIM Product Model", model.name, "product"), made["id"]
+		)
+		sku = frappe.db.get_value("PIM SKU", {"product_model": model.name}, "name")
+		self.assertEqual(reference_of(self.store.name, "PIM SKU", sku, "variation"), variant["id"])
+		self.assertFalse([call for call in self.medusa.calls if call[0] not in ("GET", "POST")])
+
+	def test_published_at_once_when_the_connection_says_so(self):
+		self.product("mp_file", "Flat File")
+		queue_products(self.connect_products(publish_new_products=1), commit=False)
+		self.send_all()
+		self.assertEqual(self.medusa.catalogue[0]["status"], "published")
+
+	def test_the_second_company_goes_only_to_the_channels_that_sell_it(self):
+		self.product("mp_drill", "Drill", surface=self.second_surface)
+		connection = self.connect_products([{"sales_surface": self.second_surface.name, "company": SECOND}])
+		queue_products(connection, commit=False)
+		self.send_all()
+		[made] = self.medusa.catalogue
+		self.assertEqual(made["metadata"]["company"], "second")
+		self.assertEqual(made["sales_channels"], [{"id": MATLAO}])
+		item = self.medusa.items[-1]
+		self.assertEqual(item["location_levels"][0]["location_id"], OTHER)
+
+	def test_variants_carry_their_choices_and_a_new_colour_is_added_to_the_product_the_store_has(self):
+		_model, [_red, blue] = self.product("mp_paint", "Paint", colours=[self.red, self.blue], prepare=[0])
+		connection = self.connect_products()
+		first = queue_products(connection, commit=False)
+		# The blue listing is not approved and prepared yet: only red goes.
+		self.assertEqual(first.not_current, 1)
+		self.send_all()
+		[made] = self.medusa.catalogue
+		self.assertEqual([o["title"] for o in made["options"]], ["Colour"])
+		self.assertEqual([v["options"] for v in made["variants"]], [{"Colour": "Red"}])
+		# Blue, approved later: the product the store has gets the value and the variant.
+		self.approve(blue)
+		prepare_publication_snapshot(blue.name)
+		queue_products(connection, commit=False)
+		self.send_all()
+		self.assertEqual(len(self.medusa.catalogue), 1)
+		self.assertEqual(sorted(v["value"] for v in made["options"][0]["values"]), ["Blue", "Red"])
+		self.assertEqual(sorted(v["options"]["Colour"] for v in made["variants"]), ["Blue", "Red"])
+		self.assertEqual(made["status"], "draft")
+		self.assertTrue(all(change.status == SENT for change in self.changes()), self.said())
+
+	def test_nothing_changed_puts_nothing_new_on_the_list_and_a_price_change_does(self):
+		self.product("mp_tape", "Tape Measure", rate=10)
+		connection = self.connect_products()
+		queue_products(connection, commit=False)
+		again = queue_products(connection, commit=False)
+		self.assertEqual((again.listed, again.unchanged), (0, 1))
+		frappe.db.set_value("Item Price", {"item_code": "MP_TAPE"}, "price_list_rate", 12)
+		third = queue_products(connection, commit=False)
+		self.assertEqual(third.listed, 1)
+
+	def test_a_product_the_store_already_has_by_sku_is_not_made_twice(self):
+		self.product("mp_level", "Spirit Level")
+		self.medusa.catalogue.append(
+			{
+				"id": "prod_THEIRS",
+				"title": "Theirs",
+				"external_id": None,
+				"variants": [{"id": "variant_X", "sku": "MP_LEVEL"}],
+			}
+		)
+		sku_code = frappe.db.get_value("PIM SKU", {"erp_item": "MP_LEVEL"}, "sku_code")
+		self.medusa.catalogue[0]["variants"][0]["sku"] = sku_code
+		queue_products(self.connect_products(), commit=False)
+		self.send_all()
+		change = self.changes()[0]
+		self.assertEqual(change.status, NEEDS_ATTENTION)
+		self.assertEqual(len(self.medusa.catalogue), 1)
+		self.assertFalse([call for call in self.medusa.writes() if call[1] == "products"])
+
+	def test_other_products_at_the_store_do_not_stop_a_new_one(self):
+		# Found on staging, 18 Dec 2026: the store held two sample products, and the SKU check
+		# took them for a clash because Medusa ignored the filter it was sent.
+		self.product("mp_glove", "Work Glove")
+		for number in (1, 2):
+			self.medusa.catalogue.append(
+				{
+					"id": f"prod_SAMPLE{number}",
+					"title": f"Sample {number}",
+					"external_id": None,
+					"variants": [{"id": f"variant_S{number}", "sku": f"SAMPLE-{number}"}],
+				}
+			)
+		queue_products(self.connect_products(), commit=False)
+		self.send_all()
+		self.assertEqual(self.changes()[0].status, SENT, self.said())
+		self.assertEqual(len(self.medusa.catalogue), 3)
+		lookups = [call[2] for call in self.medusa.calls if call[0] == "GET" and call[1] == "products"]
+		self.assertFalse([params for params in lookups if "sku" in params or "sku[]" in params])
+
+	def test_an_answer_lost_on_making_is_found_again_by_its_pim_code(self):
+		model, _listings = self.product("mp_chisel", "Chisel")
+		queue_products(self.connect_products(), commit=False)
+		# The store made the product, but its answer never came back.
+		self.medusa.catalogue.append(
+			{
+				"id": "prod_LOST",
+				"title": "Chisel",
+				"status": "draft",
+				"external_id": model.product_model_code,
+				"options": [
+					{"id": "opt_L", "title": "Default option", "values": [{"value": "Default option value"}]}
+				],
+				"variants": [],
+			}
+		)
+		self.send_all()
+		self.assertEqual(len(self.medusa.catalogue), 1)
+		self.assertEqual(len(self.medusa.catalogue[0]["variants"]), 1)
+		self.assertEqual(
+			reference_of(self.store.name, "PIM Product Model", model.name, "product"), "prod_LOST"
+		)
+
+	def test_no_price_and_two_companies_are_left_out_and_said(self):
+		self.product("mp_nails", "Nails", rate=0)
+		_model, [listing] = self.product("mp_glue", "Glue", surface=self.second_surface)
+		# The same item listed for the first company too: one Medusa product sells for one company.
+		twice = make_listing(
+			listing.sellable_offer, self.first_surface.name, locale="en-GH", audiences=["retail"]
+		)
+		self.approve(twice)
+		prepare_publication_snapshot(twice.name)
+		self.product("mp_awl", "Awl")
+		connection = self.connect_products(
+			[
+				{"sales_surface": self.first_surface.name, "company": erp.COMPANY},
+				{"sales_surface": self.second_surface.name, "company": SECOND},
+			]
+		)
+		counts = queue_products(connection, commit=False)
+		self.assertEqual((counts.no_price, counts.two_companies, counts.listed), (1, 1, 1))
+		note = frappe.db.get_value(CONNECTION, connection, "last_products_note")
+		self.assertIn("1 with no price", note)
+		self.assertIn("two companies", note)
+
+	def test_a_surface_of_another_store_or_named_twice_is_refused_on_save(self):
+		with self.assertRaises(frappe.ValidationError):
+			self.connect_products(
+				[
+					{"sales_surface": self.first_surface.name, "company": erp.COMPANY},
+					{"sales_surface": self.first_surface.name, "company": SECOND},
+				]
+			)
+		with self.assertRaises(frappe.ValidationError):
+			self.connect_products([])
+
+	def test_unticking_takes_back_what_waits(self):
+		self.product("mp_rasp", "Rasp")
+		connection = self.connect_products(allowed=0)
+		queue_products(connection, commit=False)
+		doc = frappe.get_doc(CONNECTION, connection)
+		doc.send_products = 0
+		doc.save(ignore_permissions=True)
+		self.assertEqual(self.changes()[0].status, CANCELLED)
+
+	def test_the_writer_never_replaces_variants_or_sends_a_status_to_a_product_the_store_has(self):
+		writer = medusa_client.MedusaWriter(self.connect_products())
+		with self.assertRaises(ValueError):
+			writer.update_product("prod_1", {"title": "x", "variants": []})
+		with self.assertRaises(ValueError):
+			writer.update_product("prod_1", {"status": "draft"})
+		with self.assertRaises(ValueError):
+			writer._call("POST", "products/prod_1/delete", body={})
+		with self.assertRaises(ValueError):
+			writer._call("POST", "products/prod_1/variants/variant_1/delete", body={})
+		self.assertEqual(self.medusa.writes(), [])

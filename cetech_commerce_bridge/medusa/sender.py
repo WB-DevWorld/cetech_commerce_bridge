@@ -10,7 +10,7 @@ unless all of these hold, and the send list says which one is missing:
 - the store has a Bridge Store Connection whose What the Key May Do is Read and Write;
 - a System Manager ticked Sending to This Store Is Allowed on that connection.
 
-It knows two kinds of change:
+It knows three kinds of change:
 
 - **a stock figure** (``stock.level.save``, from ``medusa/stock.py``), set as the
   ``stocked_quantity`` of one inventory item at one stock location, read back from Medusa's answer;
@@ -18,9 +18,14 @@ It knows two kinds of change:
   until the connection asks for it), made a fulfilment of the order's lines at the stock location
   they were sold from. The Delivery Note's name goes in the fulfilment's metadata: before writing,
   the order is read, and a fulfilment already carrying that name is taken as sent, so a second try
-  never fulfils twice.
+  never fulfils twice;
+- **a product** (``catalogue.product.save``, from ``medusa/products.py``, off until the connection
+  asks for it), made or changed with its variants and prices, in its company's sales channels,
+  with a stock level of nought at its company's location for each variant it made
+  (``medusa/product_sender.py``).
 
-It never creates a product, an item or a level, and never deletes or cancels anything. It writes
+It never deletes, cancels or refunds anything, and never makes a stock level for a product it did
+not make. It writes
 nothing to the database: the send list records what came of each attempt.
 """
 
@@ -47,7 +52,8 @@ from cetech_commerce_bridge.sending.senders import SendResult
 
 STOCK = "stock.level.save"
 FULFIL = "order.fulfillment.create"
-OPERATIONS = (STOCK, FULFIL)
+PRODUCT = "catalogue.product.save"
+OPERATIONS = (STOCK, FULFIL, PRODUCT)
 # A store that says it is busy or down for a moment: nothing was done, try later.
 BUSY = (429, 503)
 # A store that broke while it may have been acting on the request.
@@ -85,6 +91,10 @@ class Sender:
 			return SendResult(OUTCOME_REFUSED, error_code="store_address", message=str(exc))
 		if operation == FULFIL:
 			return _fulfil(writer, change.get("payload") or {})
+		if operation == PRODUCT:
+			from cetech_commerce_bridge.medusa.product_sender import send_product
+
+			return send_product(writer, change)
 		return _stock(writer, change.get("payload") or {})
 
 

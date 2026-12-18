@@ -180,7 +180,47 @@ class TestBridgeApp(PIMTestCase):
 		self.assertEqual(medusa.METHODS, ("GET", "POST"))
 		self.assertRegex("inventory-items/iitem_A1/location-levels/sloc_B2", medusa.STOCK_LEVEL_PATH)
 		self.assertNotRegex("products/prod_A1", medusa.STOCK_LEVEL_PATH)
-		self.assertEqual(medusa.WRITE_PATHS, (medusa.STOCK_LEVEL_PATH, medusa.FULFILMENT_PATH))
+		# From 18 Dec 2026: products from the PIM's approved listings, their variants, a new value of
+		# one of their choices and a variant's first stock level. Never a delete, never a cancel.
+		self.assertEqual(
+			medusa.WRITE_PATHS,
+			(
+				medusa.STOCK_LEVEL_PATH,
+				medusa.FULFILMENT_PATH,
+				medusa.PRODUCT_PATH,
+				medusa.VARIANT_PATH,
+				medusa.OPTION_PATH,
+				medusa.NEW_LEVEL_PATH,
+			),
+		)
+		for allowed in (
+			"products",
+			"products/prod_A1",
+			"products/prod_A1/variants",
+			"products/prod_A1/variants/variant_B2",
+			"products/prod_A1/options/opt_C3",
+			"inventory-items/iitem_A1/location-levels",
+		):
+			self.assertTrue(any(shape.match(allowed) for shape in medusa.WRITE_PATHS), allowed)
+		for refused in (
+			"products/prod_A1/delete",
+			"products/prod_A1/variants/batch",
+			"products/prod_A1/variants/variant_B2/delete",
+			"products/prod_A1/options",
+			"products/batch",
+			"products/import",
+			"inventory-items/iitem_A1/location-levels/batch",
+			"inventory-items/location-levels/batch",
+			"stores/store_A1",
+			"sales-channels/sc_A1/products",
+			"orders/order_A1/cancel",
+			"orders/order_A1/refunds",
+			"payments/pay_A1/refund",
+		):
+			self.assertFalse(any(shape.match(refused) for shape in medusa.WRITE_PATHS), refused)
+		# A product's change never carries its variants (Medusa would delete those left out) or a status.
+		self.assertNotIn("variants", medusa.PRODUCT_FIELDS)
+		self.assertNotIn("status", medusa.PRODUCT_FIELDS)
 		self.assertRegex("orders/order_A1/fulfillments", medusa.FULFILMENT_PATH)
 		for elsewhere in (
 			"orders/order_A1",
@@ -190,7 +230,7 @@ class TestBridgeApp(PIMTestCase):
 		):
 			self.assertNotRegex(elsewhere, medusa.FULFILMENT_PATH)
 		# The send list has one sender for each kind of store: WooCommerce on the owner's word
-		# (19 Nov 2026), Medusa's stock levels on this branch, a draft for his word. Each sends
+		# (19 Nov 2026), Medusa's (stock, fulfilments, products) on his word of 17 and 18 Dec. Each sends
 		# only where a store's connection allows it (tests/test_sender.py, tests/test_medusa.py).
 		self.assertEqual(
 			hooks.commerce_bridge_senders,
