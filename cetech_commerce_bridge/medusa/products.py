@@ -1,0 +1,488 @@
+# Copyright (c) 2026, CETECH Ghana
+# License: MIT. See license.txt
+
+"""Products to a Medusa store: what the PIM approved, with ERPNext's prices, in the right company and channels.
+
+Frank's "yes" of 18 Dec 2026 (item 1 of the Medusa readiness answer): products, prices and sales
+channels go to Medusa from the PIM's approved listings, the way the WooCommerce store plan does,
+with one PIM Sales Surface for each company. Off until a System Manager ticks Send Products to This
+Store on the connection; and, as for everything sent, nothing leaves until the store is Live, its
+key is Read and Write and Sending to This Store Is Allowed is ticked.
+
+Where each part comes from (the contract of CETECH_Medusa, ``docs/handover/``):
+
+- **Which products.** Each row of the connection's **Which Company Each Sales Surface Sells For**
+  names a PIM Sales Surface of this store and the ERPNext Company that sells what is listed on it.
+  Every enabled listing on that surface whose latest prepared copy (its snapshot) is current is
+  taken: the PIM's own approval decides, as for WooCommerce. One Medusa product for each PIM
+  product; one variant for each of its listings (one item, sold one stock unit at a time).
+- **Company.** The product's ``metadata.company`` is the short word of the company's stock
+  location at Medusa (the location's ``company`` metadata), ``metadata.company_name`` the ERPNext
+  Company's name. Its variants' stock levels are made at that location.
+- **Sales channels.** The channels whose line in the store's ``metadata.channel_companies`` lists
+  that word; the product is taken out of the others when its next change goes.
+- **Words and pictures.** From the listing's sealed copy: the title, short and long description and
+  web path in the listing's language, and its pictures with a web address that stays (an https
+  address the PIM holds, or a public file of this site). A private file is left out, and the note
+  says how many.
+- **Prices.** The variant's price in cedis (the store's currency) from the store's price list (its
+  market's, or its own), for the item's own unit, as for WooCommerce. A variant with no price is
+  left out: Matlao hides one anyway.
+- **What is never sent:** a deletion, a status after the product is made, a category, a price of
+  nought, a pack of several units (its stock is the item's, counted differently: left out, and
+  said), stock (``medusa/stock.py`` sends that).
+
+A product's change goes on the send list (``catalogue.product.save``) only when what it would send
+differs from the last change put there; a newer change takes the place of one that has not gone
+yet. The sender (``medusa/sender.py``) makes or changes it.
+"""
+
+import frappe
+from cetech_pim.api import canonical_json, latest_snapshot, normalize_slug, payload_hash, snapshot_is_current
+from frappe import _
+from frappe.utils import cint, get_url, now_datetime
+
+from cetech_commerce_bridge.markets import market_problem, store_values
+from cetech_commerce_bridge.medusa.client import (
+	CONNECTION,
+	MedusaClient,
+	NoKey,
+	StoreRefused,
+	StoreUnreachable,
+	no_key_words,
+	why_unreachable,
+)
+from cetech_commerce_bridge.medusa.locations import location_map
+from cetech_commerce_bridge.sending import CHANGE, MANAGER_ROLES, WITHDRAWN_STATUSES
+from cetech_commerce_bridge.sending.outbox import enqueue_change
+from cetech_commerce_bridge.store_kinds import MEDUSA, stores
+from cetech_commerce_bridge.woocommerce.prices import store_price
+from cetech_commerce_bridge.wording import in_words
+
+PRODUCT = "catalogue.product.save"
+SURFACE_ROW = "Bridge Medusa Surface"
+LISTING = "PIM Listing"
+MODEL = "PIM Product Model"
+PIM_SKU = "PIM SKU"
+# Medusa's own name for the one choice of a product that has none (its admin does the same).
+ONE_CHOICE = ("Default option", "Default option value")
+# Matlao shows up to 8 kinds of choice, with 40 values each (CETECH_Medusa's storefront contract).
+MOST_CHOICES = 8
+MOST_VALUES = 40
+
+
+def queue_due_stores():
+	"""Scheduler, hourly: put changed products on the send list for every Medusa store that asks."""
+	for store in stores({"send_products": 1}, kind=MEDUSA):
+		try:
+			queue_products(store)
+		except Exception:
+			frappe.db.rollback()
+			frappe.log_error(title=f"Bridge: Medusa products for {store}")
+
+
+@frappe.whitelist(methods=["POST"])
+def send_products_now(store):
+	"""Work out the products of one Medusa store now. Returns what was found."""
+	_check_manager()
+	if not frappe.db.get_value(CONNECTION, store, "send_products"):
+		frappe.throw(_("Tick Send Products to This Store on the connection first."), frappe.ValidationError)
+	return queue_products(store)
+
+
+def queue_products(store, client=None, commit=True):
+	"""Put each product whose change differs from the last one on the send list. Returns counts."""
+	counts = frappe._dict(
+		products=0,
+		listed=0,
+		unchanged=0,
+		no_price=0,
+		packs=0,
+		not_current=0,
+		private_pictures=0,
+		two_companies=0,
+		surfaces_set_aside=0,
+	)
+	problems = []
+	if problem := market_problem(store):
+		_note(store, problem, commit)
+		return counts
+	price_list = store_values(store, "store_price_list")
+	if not price_list:
+		_note(
+			store,
+			_(
+				"No price list is chosen for this store (on its market, or under Prices on the connection), so no product was worked out: a product without a price is not shown at Medusa. A System Manager chooses one."
+			),
+			commit,
+		)
+		return counts
+	# Prices go in the price list's own currency; a market checks it against the store's (markets.py).
+	currency = frappe.db.get_value("Price List", price_list, "currency")
+	rows = frappe.get_all(
+		SURFACE_ROW,
+		filters={"parent": store, "parenttype": CONNECTION},
+		fields=["sales_surface", "company"],
+		order_by="idx",
+	)
+	if not rows:
+		_note(
+			store,
+			_(
+				"No sales surface is named under Which Company Each Sales Surface Sells For, so no product was worked out."
+			),
+			commit,
+		)
+		return counts
+	try:
+		client = client or MedusaClient(store)
+		locations = location_map(client)
+		setting = (client.store().get("metadata") or {}).get("channel_companies") or {}
+		profile = _default_profile(client.shipping_profiles())
+	except NoKey:
+		_note(store, no_key_words(), commit)
+		return counts
+	except StoreUnreachable as exc:
+		_note(
+			store,
+			_("The store could not be reached: {0}. No product was worked out.").format(why_unreachable(exc)),
+			commit,
+		)
+		return counts
+	except StoreRefused as exc:
+		_note(store, _("The store refused the reading ({0}). No product was worked out.").format(exc), commit)
+		return counts
+	publish = cint(frappe.db.get_value(CONNECTION, store, "publish_new_products"))
+	products = {}
+	for row in rows:
+		place, why = _place(store, row, locations, setting)
+		if why:
+			counts.surfaces_set_aside += 1
+			problems.append(why)
+			continue
+		for listing in frappe.get_all(
+			LISTING, filters={"sales_surface": row.sales_surface, "enabled": 1}, pluck="name", order_by="name"
+		):
+			payload = _sealed(listing)
+			if not payload:
+				counts.not_current += 1
+				continue
+			code = (payload.get("product") or {}).get("product_model_code")
+			if not code:
+				counts.not_current += 1
+				continue
+			found = products.setdefault(code, {"place": place, "listings": []})
+			if found["place"].company != place.company:
+				found["two_companies"] = True
+			found["listings"].append((listing, payload))
+	for code in sorted(products):
+		found = products[code]
+		if found.get("two_companies"):
+			counts.two_companies += 1
+			problems.append(
+				_(
+					"The product {0} is listed on sales surfaces of two companies; one Medusa product sells for one company. It was left out: take it off one surface."
+				).format(code)
+			)
+			continue
+		body = product_change(
+			code, found["place"], found["listings"], price_list, currency, profile, publish, counts
+		)
+		if not body:
+			continue
+		counts.products += 1
+		model = frappe.db.get_value(MODEL, {"product_model_code": code}, "name")
+		if not model:
+			continue
+		key = f"product:{code}"
+		digest = payload_hash(canonical_json(body))
+		if _last_digest(store, key) == digest:
+			counts.unchanged += 1
+			continue
+		enqueue_change(
+			external_instance=store,
+			operation=PRODUCT,
+			business_key=key,
+			payload=body,
+			title=_("Product {0} for {1}").format(body["product"]["title"], found["place"].company)[:140],
+			revision=_next_revision(store, key),
+			subject_doctype=MODEL,
+			subject_name=model,
+			store_entity_type="product",
+		)
+		counts.listed += 1
+	_note(store, _words(counts, problems), commit)
+	return counts
+
+
+def product_change(code, place, listings, price_list, currency, profile, publish, counts):
+	"""What one product's change carries: the product, and each variant it may have. None when none may go."""
+	listings = sorted(
+		listings, key=lambda pair: ((pair[1].get("identity") or {}).get("store_sku") or "", pair[0])
+	)
+	first = listings[0][1]
+	content = first.get("content") or {}
+	product = first.get("product") or {}
+	title = content.get("title") or product.get("product_name") or code
+	pictures, private = _pictures(first.get("media") or [])
+	counts.private_pictures += private
+	choices = {}
+	variants = []
+	for listing, payload in listings:
+		identity = payload.get("identity") or {}
+		if not identity.get("single_unit"):
+			counts.packs += 1
+			continue
+		item = (payload.get("erp_reference") or {}).get("item_code")
+		sku = identity.get("store_sku") or identity.get("sku_code")
+		price = store_price(item, price_list) if item else None
+		if not sku or not price:
+			counts.no_price += 1
+			continue
+		options = _variant_choices(payload, choices)
+		variants.append(
+			{
+				"sku": sku,
+				"title": _variant_title(payload, title),
+				"options": options,
+				"prices": [{"currency_code": currency.lower(), "amount": float(price)}],
+				"item": item,
+				"listing": listing,
+				"pim_sku": frappe.db.get_value(PIM_SKU, {"sku_code": identity.get("sku_code")}, "name")
+				if identity.get("sku_code")
+				else None,
+			}
+		)
+	if not variants:
+		return None
+	if not choices:
+		choices = {ONE_CHOICE[0]: [ONE_CHOICE[1]]}
+		for variant in variants:
+			variant["options"] = {ONE_CHOICE[0]: ONE_CHOICE[1]}
+	return {
+		"product": {
+			"title": title,
+			"subtitle": None,
+			"description": content.get("long_description") or content.get("short_description") or None,
+			"handle": normalize_slug(content.get("slug") or title) or code.lower(),
+			"external_id": code,
+			"images": [{"url": url} for url in pictures],
+			"thumbnail": pictures[0] if pictures else None,
+			"metadata": {
+				"company": place.company_key,
+				"company_name": place.company,
+				"cetech_product": code,
+				"cetech_family": product.get("family_code"),
+				"cetech_brand": product.get("brand"),
+			},
+			"sales_channels": [{"id": channel} for channel in place.channels],
+			"shipping_profile_id": profile,
+		},
+		"options": [{"title": name, "values": values} for name, values in choices.items()],
+		"variants": variants,
+		"location_id": place.location,
+		"status_if_new": "published" if publish else "draft",
+	}
+
+
+def _place(store, row, locations, setting):
+	"""Where one surface's products go at Medusa: the company's location and channels, or why not."""
+	surface = frappe.db.get_value(
+		"PIM Sales Surface", row.sales_surface, ["name", "external_instance", "enabled"], as_dict=True
+	)
+	if not surface or surface.external_instance != store:
+		return None, _("The sales surface {0} is not one of this store's, so it was left aside.").format(
+			row.sales_surface
+		)
+	if not cint(surface.enabled):
+		return None, _("The sales surface {0} is switched off, so it was left aside.").format(surface.name)
+	usable = [
+		location
+		for location in locations.values()
+		if not location.problem and location.company == row.company
+	]
+	if not usable:
+		return None, _(
+			"No stock location at Medusa names the company {0} with a usable warehouse and cost centre, so the products of {1} were left aside. The shop's administrator sets the location's metadata at Medusa."
+		).format(row.company, surface.name)
+	location = sorted(usable, key=lambda found: found.id)[0]
+	if not location.company_key:
+		return None, _(
+			"The stock location {0} at Medusa has no short word for its company (its metadata `company`), so the products of {1} were left aside."
+		).format(location.name, surface.name)
+	channels = sorted(
+		channel
+		for channel, words in (setting or {}).items()
+		if isinstance(words, list) and location.company_key in [str(word).lower() for word in words]
+	)
+	if not channels:
+		return None, _(
+			"No sales channel at Medusa sells the company {0} (the store's `channel_companies` metadata), so the products of {1} were left aside."
+		).format(location.company_key, surface.name)
+	return (
+		frappe._dict(
+			company=row.company,
+			company_key=location.company_key,
+			location=location.id,
+			channels=channels,
+			surface=surface.name,
+		),
+		None,
+	)
+
+
+def _sealed(listing):
+	"""The listing's prepared copy, when it is current. None when it has none or it is out of date."""
+	latest = latest_snapshot(listing)
+	if not latest or not latest.canonical_payload:
+		return None
+	try:
+		if not snapshot_is_current(latest):
+			return None
+	except frappe.PermissionError:
+		return None
+	return frappe.parse_json(latest.canonical_payload)
+
+
+def _variant_choices(payload, choices):
+	"""The variant's choices as Medusa takes them ({name: value}), noting each value on the product."""
+	found = {}
+	for value in ((payload.get("variant") or {}).get("values") or [])[:MOST_CHOICES]:
+		name = str(value.get("attribute_name") or value.get("attribute_code") or "").strip()
+		shown = value.get("option_label") or _number(value.get("value"))
+		if value.get("unit_symbol") and shown is not None and not value.get("option_label"):
+			shown = f"{shown} {value['unit_symbol']}"
+		shown = str(shown if shown is not None else "").strip()
+		if not name or not shown:
+			continue
+		values = choices.setdefault(name, [])
+		if shown not in values and len(values) < MOST_VALUES:
+			values.append(shown)
+		found[name] = shown
+	return found
+
+
+def _number(value):
+	"""4.0 as 4, 2.50 as 2.5; anything else as it is."""
+	if isinstance(value, float | int) and not isinstance(value, bool):
+		return f"{value:g}"
+	try:
+		number = float(value)
+	except TypeError, ValueError:
+		return value
+	return f"{number:g}" if str(value).replace(".", "", 1).isdigit() else value
+
+
+def _variant_title(payload, title):
+	variant = payload.get("variant") or {}
+	if variant.get("label"):
+		return variant["label"]
+	values = [
+		str(value.get("option_label") or value.get("value") or "") for value in variant.get("values") or []
+	]
+	values = [value for value in values if value.strip()]
+	return " / ".join(values) or title
+
+
+def _pictures(media):
+	"""Web addresses of the product's pictures that stay, in the PIM's order; and how many were private."""
+	urls, private = [], 0
+	for row in media:
+		if row.get("asset_kind") != "Image":
+			continue
+		url = None
+		if row.get("external_url"):
+			url = str(row["external_url"]).strip()
+		elif row.get("file"):
+			found = frappe.db.get_value("File", row["file"], ["file_url", "is_private"], as_dict=True)
+			if not found or cint(found.is_private) or not str(found.file_url or "").startswith("/files/"):
+				private += 1
+				continue
+			url = get_url(found.file_url)
+		if url and url.startswith("https://") and url not in urls:
+			urls.append(url)
+		elif url:
+			private += 1
+	return urls, private
+
+
+def _default_profile(profiles):
+	for profile in profiles or []:
+		if profile.get("type") == "default":
+			return profile.get("id")
+	return (profiles or [{}])[0].get("id") if profiles else None
+
+
+def _last_digest(store, key):
+	return frappe.db.get_value(
+		CHANGE,
+		{
+			"external_instance": store,
+			"operation": PRODUCT,
+			"business_key": key,
+			"status": ("not in", WITHDRAWN_STATUSES),
+		},
+		"payload_hash",
+		order_by="revision desc, creation desc",
+	)
+
+
+def _next_revision(store, key):
+	newest = frappe.db.sql(
+		f"""select max(revision) from `tab{CHANGE}`
+		where external_instance = %s and operation = %s and business_key = %s""",
+		(store, PRODUCT, key),
+	)[0][0]
+	return int(newest or 0) + 1
+
+
+def _words(counts, problems):
+	text = _(
+		"{0}; {1} put on the send list; {2} unchanged. Left out: {3} not prepared or out of date in the PIM, {4} with no price, {5} packs of several units, {6} private pictures."
+	).format(
+		in_words(counts.products, _("1 product"), _("{0} products")),
+		in_words(counts.listed, _("1 change"), _("{0} changes")),
+		counts.unchanged,
+		counts.not_current,
+		counts.no_price,
+		counts.packs,
+		counts.private_pictures,
+	)
+	if problems:
+		text += " " + " ".join(problems)
+	return text[:2000]
+
+
+def take_back_when_unticked(connection):
+	"""Store Connection, on save: unticking Send Products takes back every product change still waiting."""
+	if connection.get("send_products") or not connection.has_value_changed("send_products"):
+		return 0
+	if connection.get_doc_before_save() is None:
+		return 0
+	from cetech_commerce_bridge.woocommerce.prices import take_back
+
+	return take_back(
+		connection.external_instance,
+		PRODUCT,
+		note=_(
+			"Taken back: Send Products to This Store was unticked on the Store Connection before this change went to the store."
+		),
+		ends_too=True,
+	)
+
+
+def _note(store, text, commit):
+	frappe.db.set_value(
+		CONNECTION,
+		store,
+		{"last_products_on": now_datetime(), "last_products_note": text},
+		update_modified=False,
+	)
+	if commit:
+		frappe.db.commit()
+
+
+def _check_manager():
+	user = frappe.session.user
+	if user != "Administrator" and not (MANAGER_ROLES & set(frappe.get_roles(user))):
+		frappe.throw(_("Your login may not do this. Ask a PIM Manager."), frappe.PermissionError)

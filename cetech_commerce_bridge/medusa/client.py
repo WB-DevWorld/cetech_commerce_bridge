@@ -8,11 +8,19 @@ name and an empty password (Medusa's own documentation, read 14 Dec 2026, and tr
 Medusa 2.24 the same day: the key raw and the key as Basic user name both answered 200). Sent as a
 Bearer token it is refused.
 
-Reading goes through ``MedusaClient.get``. The only writing is ``MedusaWriter.set_stocked_quantity``:
-the stock at one location of one inventory item (`POST /admin/inventory-items/<item>/location-levels/
-<location>`, body ``{"stocked_quantity": n}``). A writer is refused for a store whose connection
-does not allow sending. Nothing here can create a product, change an order or delete anything at
-the store: the guard in ``tests/test_bridge_app.py`` fails if a way appears.
+Reading goes through ``MedusaClient.get``. Writing goes through ``MedusaWriter``, each way checked
+against one address shape before it leaves (``WRITE_PATHS``):
+
+- the stock at one location of one inventory item (`POST /admin/inventory-items/<item>/location-levels/
+  <location>`, body ``{"stocked_quantity": n}``);
+- what ERPNext delivered of an order, as a fulfilment (17 Dec 2026);
+- a product from the PIM's approved listings: made, or its words, pictures, channels and company
+  changed; its variants made or changed one at a time, with their prices; a new value of one of
+  its choices; and the stock level of a variant it made, at its company's location (18 Dec 2026).
+
+A writer is refused for a store whose connection does not allow sending. Nothing here can delete
+anything, cancel or refund an order, change a product's status after it is made, or replace a
+product's variants all at once: the guard in ``tests/test_bridge_app.py`` fails if a way appears.
 
 The key is read from the store's ``Bridge Store Connection``, from Frappe's encrypted password
 store, at the moment of the request. It is never written to a log, an error or a record.
@@ -47,7 +55,45 @@ STOCK_LEVEL_PATH = re.compile(
 	r"^inventory-items/iitem_[A-Za-z0-9]{1,60}/location-levels/sloc_[A-Za-z0-9]{1,60}$"
 )
 FULFILMENT_PATH = re.compile(r"^orders/order_[A-Za-z0-9]{1,60}/fulfillments$")
-WRITE_PATHS = (STOCK_LEVEL_PATH, FULFILMENT_PATH)
+# From 18 Dec 2026 (Frank's "yes" to products, prices and channels, off until the connection asks
+# for it): a product the store app makes or changes, its variants, a new value of one of its
+# choices, and the stock level of a variant it made, at its company's location. Never a delete,
+# never a product's variants all at once (Medusa deletes those left out), never a status change.
+PRODUCT_PATH = re.compile(r"^products(/prod_[A-Za-z0-9]{1,60})?$")
+VARIANT_PATH = re.compile(r"^products/prod_[A-Za-z0-9]{1,60}/variants(/variant_[A-Za-z0-9]{1,60})?$")
+OPTION_PATH = re.compile(r"^products/prod_[A-Za-z0-9]{1,60}/options/opt_[A-Za-z0-9]{1,60}$")
+NEW_LEVEL_PATH = re.compile(r"^inventory-items/iitem_[A-Za-z0-9]{1,60}/location-levels$")
+WRITE_PATHS = (
+	STOCK_LEVEL_PATH,
+	FULFILMENT_PATH,
+	PRODUCT_PATH,
+	VARIANT_PATH,
+	OPTION_PATH,
+	NEW_LEVEL_PATH,
+)
+# What a product's change may carry. `variants` is left out on purpose: Medusa replaces a
+# product's whole list of variants with it, and deletes the ones left out. `status` goes only
+# when a product is made.
+PRODUCT_FIELDS = frozenset(
+	{
+		"title",
+		"subtitle",
+		"description",
+		"handle",
+		"thumbnail",
+		"images",
+		"metadata",
+		"external_id",
+		"sales_channels",
+		"shipping_profile_id",
+		"discountable",
+	}
+)
+NEW_PRODUCT_FIELDS = PRODUCT_FIELDS | {"status", "options", "variants"}
+VARIANT_FIELDS = frozenset(
+	{"title", "sku", "options", "prices", "manage_inventory", "allow_backorder", "metadata"}
+)
+NEW_STATUSES = ("draft", "published")
 LINE_ID = re.compile(r"^ordli_[A-Za-z0-9]{1,60}$")
 # Medusa's own record numbers, as the store app passes them back into an address.
 MEDUSA_ID = re.compile(r"^[a-z]{2,10}_[A-Za-z0-9]{1,60}$")
@@ -197,6 +243,33 @@ class MedusaClient:
 			{"line_item_id[]": ids, "fields": "id,line_item_id,location_id,quantity"},
 		)
 
+	def store(self):
+		"""The store's own record: its name and its metadata (``channel_companies``)."""
+		stores = self.all_pages("stores", "stores", {"fields": "id,name,metadata"})
+		return stores[0] if stores else {}
+
+	def sales_channels(self):
+		return self.all_pages("sales-channels", "sales_channels", {"fields": "id,name,is_disabled"})
+
+	def shipping_profiles(self):
+		return self.all_pages("shipping-profiles", "shipping_profiles", {"fields": "id,name,type"})
+
+	def products_by(self, **filters):
+		"""Products that match these filters (``external_id``, ``sku``), with their variants."""
+		params = {"fields": PRODUCT_READ_FIELDS}
+		for key, value in filters.items():
+			if key not in ("external_id", "sku"):
+				raise ValueError("products are looked up by external_id or sku only")
+			params[key if isinstance(value, str) else f"{key}[]"] = value
+		return self.all_pages("products", "products", params)
+
+	def product(self, product_id):
+		"""One product, with its choices, its variants and their inventory items."""
+		_check_id(product_id)
+		answer = self.get(f"products/{product_id}", {"fields": PRODUCT_READ_FIELDS})
+		data = answer.data if isinstance(answer.data, dict) else {}
+		return data.get("product") or {}
+
 	def shipping_option_location(self, option_id):
 		"""The stock location a shipping option sends from, or None."""
 		_check_id(option_id)
@@ -219,7 +292,7 @@ class MedusaClient:
 			method == "POST" and not any(shape.match(str(path)) for shape in WRITE_PATHS)
 		):
 			raise ValueError(
-				"the store app only reads, sets stock levels and fulfils orders at a Medusa store"
+				"the store app only reads, sets stock levels, fulfils orders and sends products to a Medusa store"
 			)
 		url = self._url(path)
 		auth = self._auth()
@@ -264,7 +337,7 @@ class MedusaClient:
 
 
 class MedusaWriter(MedusaClient):
-	"""Sets stock levels and fulfils orders at one Medusa store, and reads as the client does. Nothing else.
+	"""Sets stock levels, fulfils orders and sends products to one Medusa store, and reads as the client does.
 
 	Refuses to be made for a store whose connection does not allow sending.
 	"""
@@ -329,6 +402,95 @@ class MedusaWriter(MedusaClient):
 		)
 		return (answer.data or {}).get("order") or {}
 
+	def create_product(self, body):
+		"""Make one product, with its choices and variants. Returns the product as Medusa shows it."""
+		_check_body(body, NEW_PRODUCT_FIELDS, "a new product")
+		if body.get("status") not in NEW_STATUSES:
+			raise ValueError("a new product is made as a draft or published")
+		for variant in body.get("variants") or []:
+			_check_body(variant, VARIANT_FIELDS, "a variant")
+		answer = self._call("POST", "products", params={"fields": PRODUCT_READ_FIELDS}, body=body)
+		return (answer.data or {}).get("product") or {}
+
+	def update_product(self, product_id, body):
+		"""Change a product's words, pictures, channels and metadata. Never its variants or status."""
+		_check_id(product_id)
+		_check_body(body, PRODUCT_FIELDS, "a product's change")
+		path = f"products/{product_id}"
+		if not PRODUCT_PATH.match(path):
+			raise ValueError("a product of Medusa is expected")
+		answer = self._call("POST", path, params={"fields": PRODUCT_READ_FIELDS}, body=body)
+		return (answer.data or {}).get("product") or {}
+
+	def save_variant(self, product_id, variant_id, body):
+		"""Make a variant of a product (no ``variant_id``), or change one. Returns the product."""
+		_check_id(product_id)
+		if variant_id:
+			_check_id(variant_id)
+		_check_body(body, VARIANT_FIELDS, "a variant")
+		path = f"products/{product_id}/variants" + (f"/{variant_id}" if variant_id else "")
+		if not VARIANT_PATH.match(path):
+			raise ValueError("a variant of a Medusa product is expected")
+		answer = self._call("POST", path, params={"fields": PRODUCT_READ_FIELDS}, body=body)
+		return (answer.data or {}).get("product") or {}
+
+	def save_option_values(self, product_id, option_id, title, values):
+		"""Give one choice of a product these values (its own and new ones). Returns the product."""
+		_check_id(product_id)
+		_check_id(option_id)
+		path = f"products/{product_id}/options/{option_id}"
+		if not OPTION_PATH.match(path):
+			raise ValueError("a choice of a Medusa product is expected")
+		values = [str(value) for value in values or [] if str(value or "").strip()]
+		if not values or not str(title or "").strip():
+			raise ValueError("a choice's name and values are expected")
+		answer = self._call(
+			"POST", path, params={"fields": PRODUCT_READ_FIELDS}, body={"title": title, "values": values}
+		)
+		return (answer.data or {}).get("product") or {}
+
+	def create_stock_level(self, item_id, location_id):
+		"""Give an inventory item a stock level of nought at a location. Returns the item's levels."""
+		_check_id(item_id)
+		_check_id(location_id)
+		path = f"inventory-items/{item_id}/location-levels"
+		if not NEW_LEVEL_PATH.match(path):
+			raise ValueError("an inventory item of Medusa is expected")
+		answer = self._call(
+			"POST",
+			path,
+			params={"fields": "id,sku,*location_levels"},
+			body={"location_id": location_id, "stocked_quantity": 0},
+		)
+		item = (answer.data or {}).get("inventory_item") or {}
+		return item.get("location_levels") or []
+
+
+def _check_body(body, allowed, what):
+	if not isinstance(body, dict) or not body:
+		raise ValueError(f"{what} is expected")
+	extra = sorted(set(body) - allowed)
+	if extra:
+		raise ValueError(f"{what} may not carry {', '.join(extra)}")
+
+
+PRODUCT_READ_FIELDS = ",".join(
+	(
+		"id",
+		"title",
+		"handle",
+		"status",
+		"external_id",
+		"metadata",
+		"*options",
+		"*options.values",
+		"*variants",
+		"*variants.options",
+		"*variants.prices",
+		"*variants.inventory_items",
+		"*sales_channels",
+	)
+)
 
 FULFILMENT_FIELDS = "id,display_id,status,fulfillment_status,*items,*items.detail,*fulfillments"
 

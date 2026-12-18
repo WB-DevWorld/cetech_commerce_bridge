@@ -42,6 +42,7 @@
 		bring_in_orders: "cetech_commerce_bridge.medusa.orders.bring_in_orders",
 		make_sales_orders: "cetech_commerce_bridge.medusa.orders.make_sales_orders",
 		send_stock_now: "cetech_commerce_bridge.medusa.stock.send_stock_now",
+		send_products_now: "cetech_commerce_bridge.medusa.products.send_products_now",
 	};
 	const WOOCOMMERCE = {
 		test: METHOD,
@@ -448,6 +449,29 @@
 				translate("Sending")
 			);
 		}
+		// A Medusa store's products, from the PIM's approved listings (18 Dec 2026).
+		if (is_medusa(frm.doc) && frm.doc.send_products) {
+			frm.add_custom_button(
+				translate("Send products now"),
+				function () {
+					frappe.call({
+						method: methods.send_products_now,
+						args: { store: store },
+						freeze: true,
+						callback(r) {
+							if (r.message) {
+								frm.reload_doc();
+								frappe.show_alert({
+									message: listedWords("products", r.message.listed),
+									indicator: "blue",
+								});
+							}
+						},
+					});
+				},
+				translate("Sending")
+			);
+		}
 	}
 
 	// What Update the map found, in words: 1 new line, 2 new lines.
@@ -463,6 +487,7 @@
 	const LISTED = {
 		stock: ["1 stock figure put on the send list.", "{0} stock figures put on the send list."],
 		prices: ["1 price put on the send list.", "{0} prices put on the send list."],
+		products: ["1 product put on the send list.", "{0} products put on the send list."],
 	};
 
 	// How many waiting prices and sale prices were taken back, said with the count put on the list.

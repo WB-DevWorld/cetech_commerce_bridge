@@ -93,6 +93,7 @@ class BridgeStoreConnection(Document):
 
 		check_groups(self)
 		self._check_market()
+		self._check_medusa_surfaces()
 
 	def on_update(self):
 		# Group prices still waiting to go are taken back when Send Group Prices is unticked,
@@ -101,6 +102,10 @@ class BridgeStoreConnection(Document):
 
 		b2bking.take_back_when_unticked(self)
 		prices.take_back_when_unticked(self)
+		if self.store_kind == MEDUSA:
+			from cetech_commerce_bridge.medusa import products
+
+			products.take_back_when_unticked(self)
 
 	def _check_sale_price_list(self):
 		if not frappe.db.get_value("Price List", self.sale_price_list, "selling"):
@@ -247,6 +252,40 @@ class BridgeStoreConnection(Document):
 				_(
 					"Choose the Price List for the Store's Prices on the market {0}, or untick Send Prices to This Store."
 				).format(self.market),
+				frappe.ValidationError,
+			)
+
+	def _check_medusa_surfaces(self):
+		"""Each sales surface named for a Medusa store is one of this store's, and named once."""
+		rows = self.get("medusa_surfaces") or []
+		if rows and self.store_kind != MEDUSA:
+			frappe.throw(
+				_("Which Company Each Sales Surface Sells For is for a Medusa store only. Empty it."),
+				frappe.ValidationError,
+			)
+		seen = set()
+		for row in rows:
+			if row.sales_surface in seen:
+				frappe.throw(
+					_("The sales surface {0} is named twice. Keep one line for it.").format(
+						row.sales_surface
+					),
+					frappe.ValidationError,
+				)
+			seen.add(row.sales_surface)
+			store = frappe.db.get_value("PIM Sales Surface", row.sales_surface, "external_instance")
+			if store != self.external_instance:
+				frappe.throw(
+					_(
+						"The sales surface {0} belongs to another store ({1}). Name only this store's sales surfaces, or make one for it in the PIM."
+					).format(row.sales_surface, store or "-"),
+					frappe.ValidationError,
+				)
+		if self.send_products and not rows:
+			frappe.throw(
+				_(
+					"Name at least one sales surface under Which Company Each Sales Surface Sells For, or untick Send Products to This Store."
+				),
 				frappe.ValidationError,
 			)
 

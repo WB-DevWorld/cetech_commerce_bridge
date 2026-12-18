@@ -317,7 +317,7 @@ class TestTheClient(MedusaCase):
 		frappe.db.set_value(CONNECTION, connection, "sending_allowed", 1)
 		writer = MedusaWriter(connection)
 		with self.assertRaises(ValueError):
-			writer._call("POST", "products/prod_1", body={"title": "x"})
+			writer._call("POST", "products/prod_1/delete", body={"title": "x"})
 		with self.assertRaises(ValueError):
 			writer._call("DELETE", "inventory-items/iitem_1/location-levels/sloc_1")
 		with self.assertRaises(ValueError):
