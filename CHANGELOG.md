@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.15.1 — 2026-12-18
+
+A fix found on staging, the first time a product was sent to a Medusa store that already held other products. Needs cetech_pim 0.21.0 or later. Upgrading: `bench migrate`; no patch, no new fields.
+
+- **A new product is no longer stopped by the store's other products.** Before making a product, the store app looks for one that already holds its SKUs. It asked Medusa with `sku`, which Medusa 2.24 ignores, so every product came back and was taken for a clash ("The store already has … holding one of the SKUs"): no new product could be made once a store held any. It now asks with `variants[sku]`, one SKU at a time, and keeps only products that really hold the SKU or the PIM code. Tests: `test_medusa_products` (one new, with a stand-in that ignores `sku` as Medusa does).
+
 ## 0.15.0 — 2026-12-18
 
 Needs cetech_pim 0.21.0 or later (its `cetech_pim.api` is unchanged since 0.21.0); takes the PIM only through `cetech_pim.api`. The image is built in CETECH-ERPNext from its release manifest. Upgrading: `bench migrate` (one new child record type, Bridge Medusa Surface, and new fields on the Store Connection); no patch. Everything new is off until a person turns it on, and a Medusa store still sends nothing until it is Live, its key is Read and Write and sending is allowed.

@@ -254,14 +254,31 @@ class MedusaClient:
 	def shipping_profiles(self):
 		return self.all_pages("shipping-profiles", "shipping_profiles", {"fields": "id,name,type"})
 
-	def products_by(self, **filters):
-		"""Products that match these filters (``external_id``, ``sku``), with their variants."""
-		params = {"fields": PRODUCT_READ_FIELDS}
-		for key, value in filters.items():
-			if key not in ("external_id", "sku"):
-				raise ValueError("products are looked up by external_id or sku only")
-			params[key if isinstance(value, str) else f"{key}[]"] = value
-		return self.all_pages("products", "products", params)
+	def products_by(self, external_id=None, sku=None):
+		"""Products with this ``external_id``, or holding one of these SKUs, with their variants.
+
+		Medusa 2 takes a product's SKU filter as ``variants[sku]`` and ignores a bare ``sku``
+		(it then answers with every product: found on staging, 18 Dec 2026). So each SKU is asked
+		for on its own, and every answer is checked here as well: only products that really
+		have the external_id or one of the SKUs are returned.
+		"""
+		if (external_id is None) == (sku is None):
+			raise ValueError("products are looked up by external_id or sku, one at a time")
+		if external_id is not None:
+			rows = self.all_pages(
+				"products", "products", {"fields": PRODUCT_READ_FIELDS, "external_id": external_id}
+			)
+			return [row for row in rows if row.get("external_id") == external_id]
+		wanted = [sku] if isinstance(sku, str) else list(sku)
+		found = {}
+		for one in wanted:
+			rows = self.all_pages(
+				"products", "products", {"fields": PRODUCT_READ_FIELDS, "variants[sku]": one}
+			)
+			for row in rows:
+				if any(variant.get("sku") == one for variant in row.get("variants") or []):
+					found.setdefault(row.get("id"), row)
+		return list(found.values())
 
 	def product(self, product_id):
 		"""One product, with its choices, its variants and their inventory items."""
