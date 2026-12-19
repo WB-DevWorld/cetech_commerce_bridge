@@ -1,0 +1,41 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-12-19 15:00:00",
+ "description": "A sales channel of a Medusa store, and the Sales Channel its orders are tagged with in ERPNext.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "medusa_sales_channel",
+  "sales_channel"
+ ],
+ "fields": [
+  {
+   "fieldname": "medusa_sales_channel",
+   "fieldtype": "Data",
+   "label": "Medusa Sales Channel",
+   "in_list_view": 1,
+   "reqd": 1,
+   "description": "The sales channel's id at Medusa (sc_...), as Medusa's admin shows it under Settings, Sales Channels."
+  },
+  {
+   "fieldname": "sales_channel",
+   "fieldtype": "Link",
+   "label": "Sales Channel",
+   "options": "Sales Channel",
+   "in_list_view": 1,
+   "reqd": 1,
+   "description": "The Sales Channel the orders placed in that Medusa sales channel get in ERPNext."
+  }
+ ],
+ "istable": 1,
+ "modified": "2026-12-19 15:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Commerce Bridge",
+ "name": "Bridge Medusa Channel",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "creation",
+ "sort_order": "ASC",
+ "states": []
+}

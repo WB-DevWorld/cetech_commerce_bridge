@@ -54,6 +54,7 @@ import frappe
 from frappe import _
 from frappe.utils import flt, get_datetime, get_system_timezone, getdate, now_datetime
 
+from cetech_commerce_bridge.channels import item_cost_centres, medusa_channel, tag_draft
 from cetech_commerce_bridge.medusa.client import (
 	CONNECTION,
 	MedusaClient,
@@ -597,12 +598,17 @@ def make_sales_order(name):
 		frappe.db.get_value(
 			CONNECTION,
 			order.external_instance,
-			["order_price_list", "tax_account", "delivery_account"],
+			["order_price_list", "tax_account", "delivery_account", "sales_channel"],
 			as_dict=True,
 		)
 		or frappe._dict()
 	)
 	problems, lines = [], []
+	# Each line's cost centre is its Item's shop or business; the location's only when it names none.
+	centres = item_cost_centres(
+		company,
+		[erpnext_item(str(line.get("variant_sku") or "").strip()) for line in record.get("items") or []],
+	)
 	for line in record.get("items") or []:
 		sku = str(line.get("variant_sku") or "").strip()
 		item = erpnext_item(sku)
@@ -621,7 +627,7 @@ def make_sales_order(name):
 				"price_list_rate": rate,
 				"discount_percentage": 0,
 				"warehouse": order.order_warehouse,
-				"cost_center": order.order_cost_center,
+				"cost_center": centres.get(item) or order.order_cost_center,
 			}
 		)
 	taxes = []
@@ -706,6 +712,11 @@ def make_sales_order(name):
 			"taxes": taxes,
 		}
 	)
+	# Where the customer placed the order: the Medusa sales channel's Sales Channel (channels.py).
+	channel = medusa_channel(
+		order.external_instance, record.get("sales_channel_id"), connection.sales_channel
+	)
+	tag_draft(sales_order, channel)
 	sales_order.flags.ignore_permissions = True
 	# The store's own tax and delivery are the only charges. Without this, an order with none
 	# (no tax, no delivery) would be given the company's default template, or a Tax Rule's, by
@@ -717,6 +728,7 @@ def make_sales_order(name):
 		row.rate = line["rate"]
 		row.price_list_rate = line["rate"]
 		row.discount_percentage = 0
+		row.cost_center = line["cost_center"] or row.cost_center
 	sales_order.save()
 	_round_to_the_total(sales_order, order)
 	if order.delivery_method:
@@ -972,7 +984,7 @@ def _product_company_key(client, product_id):
 			answer = client.get(f"products/{product_id}", {"fields": "id,metadata"})
 			metadata = ((answer.data or {}).get("product") or {}).get("metadata") or {}
 			_product_companies[product_id] = str(metadata.get("company") or "").strip().lower() or None
-		except (StoreRefused, ValueError):
+		except StoreRefused, ValueError:
 			_product_companies[product_id] = None
 	return _product_companies[product_id]
 

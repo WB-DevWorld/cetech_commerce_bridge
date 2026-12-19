@@ -1,0 +1,121 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "field:channel_name",
+ "creation": "2026-12-19 15:00:00",
+ "description": "Where a customer placed the order: the shop till, the desk, the CETECH web store, the Matlao app. Not the shop or business that earns the sale (that is the cost centre, from the Item) and not where the goods are kept (that is the warehouse). ERPNext's accounting dimension on Sales Channel puts it on every ledger line beside the cost centre, so profit and loss can be read by channel and by shop. Its store connections are listed under Connections on its form.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "channel_name",
+  "description"
+ ],
+ "fields": [
+  {
+   "fieldname": "channel_name",
+   "fieldtype": "Data",
+   "label": "Channel Name",
+   "reqd": 1,
+   "unique": 1,
+   "in_list_view": 1,
+   "description": "For example Shop till, Desk, CETECH web store or Matlao app. The name cannot be changed once saved, because ERPNext keeps it on every entry that carries it."
+  },
+  {
+   "fieldname": "description",
+   "fieldtype": "Small Text",
+   "label": "Description",
+   "description": "Optional: what counts as this channel."
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [
+  {
+   "link_doctype": "Bridge Store Connection",
+   "link_fieldname": "sales_channel",
+   "group": "Store Connections"
+  }
+ ],
+ "modified": "2026-12-19 15:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Commerce Bridge",
+ "name": "Sales Channel",
+ "naming_rule": "By fieldname",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 0,
+   "email": 0,
+   "print": 0,
+   "permlevel": 0
+  },
+  {
+   "role": "PIM Manager",
+   "read": 1,
+   "report": 1,
+   "export": 0,
+   "email": 0,
+   "print": 0,
+   "permlevel": 0
+  },
+  {
+   "role": "Sales Manager",
+   "read": 1,
+   "report": 1,
+   "export": 0,
+   "email": 0,
+   "print": 0,
+   "permlevel": 0
+  },
+  {
+   "role": "Sales User",
+   "select": 1,
+   "export": 0,
+   "email": 0,
+   "print": 0,
+   "permlevel": 0
+  },
+  {
+   "role": "Accounts Manager",
+   "select": 1,
+   "export": 0,
+   "email": 0,
+   "print": 0,
+   "permlevel": 0
+  },
+  {
+   "role": "Accounts User",
+   "select": 1,
+   "export": 0,
+   "email": 0,
+   "print": 0,
+   "permlevel": 0
+  },
+  {
+   "role": "Purchase User",
+   "select": 1,
+   "export": 0,
+   "email": 0,
+   "print": 0,
+   "permlevel": 0
+  },
+  {
+   "role": "Stock User",
+   "select": 1,
+   "export": 0,
+   "email": 0,
+   "print": 0,
+   "permlevel": 0
+  }
+ ],
+ "sort_field": "channel_name",
+ "sort_order": "ASC",
+ "states": [],
+ "title_field": "channel_name",
+ "track_changes": 1
+}
