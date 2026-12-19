@@ -25,10 +25,9 @@ Note, Sales Invoice and ledger lines.
 
 import frappe
 
-from cetech_commerce_bridge.regions import TABLES, has_tag
+from cetech_commerce_bridge.regions import DIMENSION, TABLES, has_tag
 
 CHANNEL = "Sales Channel"
-DIMENSION = "Accounting Dimension"
 
 
 def tag_field():

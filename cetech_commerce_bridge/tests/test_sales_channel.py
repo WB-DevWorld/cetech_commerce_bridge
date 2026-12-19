@@ -80,6 +80,12 @@ def belongs_to(item, centre, company=None):
 
 
 class TestWooCommerceOrders(PaymentsCase):
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		# Making the tag changes ERPNext's tables, which saves: made once, before any test's transaction.
+		cls.field = sales_channel_tag()
+
 	def make(self, number, **extra):
 		self.read(order(number, **extra))
 		name = f"{self.store}-o-{number}"
@@ -122,7 +128,7 @@ class TestWooCommerceOrders(PaymentsCase):
 		self.assertEqual(channels.item_cost_centres(erp.test_company(), [self.item]), {})
 
 	def test_the_connection_s_sales_channel_goes_on_the_order_its_lines_and_rows(self):
-		field = sales_channel_tag()
+		field = self.field
 		web = sales_channel(WEB)
 		connection = frappe.get_doc(CONNECTION, self.connection)
 		connection.sales_channel = web
@@ -136,7 +142,7 @@ class TestWooCommerceOrders(PaymentsCase):
 		self.assertEqual(set(rows), {web})
 
 	def test_without_a_sales_channel_or_the_tag_nothing_is_written(self):
-		field = sales_channel_tag()
+		field = self.field
 		sales_order = self.make(5304)
 		self.assertEqual(tags(field, sales_order.name)[1], [None])
 		name = frappe.db.get_value(DIMENSION, {"document_type": CHANNEL}, "name")
@@ -146,6 +152,11 @@ class TestWooCommerceOrders(PaymentsCase):
 
 
 class TestMedusaOrders(OrderCase):
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		cls.field = sales_channel_tag()
+
 	def made(self, record):
 		medusa_orders.read_orders(self.store.name, commit=False)
 		[part] = [part for part in self.parts(record["id"]) if part.order_company == erp.COMPANY]
@@ -166,7 +177,7 @@ class TestMedusaOrders(OrderCase):
 		self.assertEqual([row.cost_center for row in sales_order.items], [f"Main - {erp.ABBR}"])
 
 	def test_the_medusa_sales_channel_gives_the_order_its_sales_channel(self):
-		field = sales_channel_tag()
+		field = self.field
 		web, app = sales_channel(WEB), sales_channel(APP)
 		connection = frappe.get_doc(CONNECTION, self.connection)
 		connection.sales_channel = web
@@ -179,7 +190,7 @@ class TestMedusaOrders(OrderCase):
 		self.assertEqual((top, set(lines), set(rows)), (app, {app}, {app}))
 
 	def test_a_medusa_sales_channel_not_listed_gets_the_connection_s(self):
-		field = sales_channel_tag()
+		field = self.field
 		web = sales_channel(WEB)
 		connection = frappe.get_doc(CONNECTION, self.connection)
 		connection.sales_channel = web
