@@ -123,7 +123,9 @@ class TestTheReceiver(WebhookCase):
 			Receiver().read(self.store.name, headers, body.replace(b"order_ONE", b"order_TWO"))
 		with self.assertRaises(NotGenuine):
 			Receiver().read(
-				self.store.name, {**headers, "x-medusa-timestamp": str(int(time.time()) - 1)}, body
+				self.store.name,
+				{**headers, "x-medusa-timestamp": str(int(headers["x-medusa-timestamp"]) - 1)},
+				body,
 			)
 
 	def test_a_message_signed_long_ago_or_ahead_is_not_genuine(self):
