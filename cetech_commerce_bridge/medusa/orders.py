@@ -22,6 +22,11 @@ that location's warehouse and cost centre on its lines (``medusa/locations.py``)
    - each line keeps the price the store accepted, before tax; the tax and the delivery go as
      charges, to the accounts the location names, or else the Store Connection's when they are
      that company's; rounding is off;
+   - each tax (VAT, NHIL, GETFund) is its own charge, from the order's tax lines by code, rounded
+     once over the part as Medusa shows it, to the account of the same row of the company's
+     tax-inside-the-price template (``medusa/tax_lines.py``); a code the template does not have
+     goes to the tax account above. A pesewa between ERPNext's rounded nets and those taxes goes
+     on the company's Round Off account, so the total is what the customer paid;
    - the customer is found by email (an ERPNext Contact linked to a Customer), else made, with
      a Contact; the order's billing and delivery addresses become the customer's Addresses (one
      already there of the same kind, first line, town and postcode is used again) and go on the
@@ -42,6 +47,7 @@ Nothing is submitted, paid, delivered or posted: drafts only. Nothing is written
 
 import json
 from datetime import UTC
+from decimal import ROUND_HALF_UP, Decimal
 from zoneinfo import ZoneInfo
 
 import frappe
@@ -59,6 +65,7 @@ from cetech_commerce_bridge.medusa.client import (
 )
 from cetech_commerce_bridge.medusa.locations import location_map
 from cetech_commerce_bridge.medusa.stock import erpnext_item
+from cetech_commerce_bridge.medusa.tax_lines import tax_accounts
 from cetech_commerce_bridge.receiving.inbox import without_secrets
 from cetech_commerce_bridge.store_kinds import MEDUSA, stores
 from cetech_commerce_bridge.wording import in_words
@@ -78,6 +85,9 @@ PAID = ("authorized", "captured")
 WITHDRAWN_ORDER = ("canceled", "archived")
 WITHDRAWN_PAYMENT = ("canceled", "refunded")
 # Personal details Medusa sends that the store app does not keep.
+PESEWA = Decimal("0.01")
+# How a tax row of a draft Sales Order is named, by Medusa's code; any other code is named by itself.
+TAX_NAMES = {"VAT": "VAT", "NHIL": "NHIL", "GETFUND": "GETFund"}
 DROPPED = ("customer_ip_address", "metadata_ip")
 # Of a payment, only these are kept: its provider's data (Paystack's card and IP details) is not.
 PAYMENT_KEPT = ("id", "amount", "currency_code", "provider_id", "captured_at", "canceled_at", "created_at")
@@ -615,18 +625,34 @@ def make_sales_order(name):
 			}
 		)
 	taxes = []
-	for amount, account, label in (
+	charges = [
 		(
 			order.shipping_total,
 			_account(location, connection, "delivery_account", company),
 			_("Delivery, as charged by the store"),
-		),
-		(
-			order.total_tax,
-			_account(location, connection, "tax_account", company),
-			_("Tax, as charged by the store"),
-		),
-	):
+		)
+	]
+	by_code = taxes_by_code(record)
+	if by_code is None:
+		# An order read before its tax lines were (or a store that sends none): one tax row.
+		charges.append(
+			(
+				order.total_tax,
+				_account(location, connection, "tax_account", company),
+				_("Tax, as charged by the store"),
+			)
+		)
+	else:
+		accounts = tax_accounts(company)
+		for code, amount in by_code.items():
+			charges.append(
+				(
+					amount,
+					accounts.get(code) or _account(location, connection, "tax_account", company),
+					_("{0}, as charged by the store").format(TAX_NAMES.get(code) or code),
+				)
+			)
+	for amount, account, label in charges:
 		if flt(amount) == 0:
 			continue
 		if not account:
@@ -692,6 +718,7 @@ def make_sales_order(name):
 		row.price_list_rate = line["rate"]
 		row.discount_percentage = 0
 	sales_order.save()
+	_round_to_the_total(sales_order, order)
 	if order.delivery_method:
 		sales_order.add_comment(
 			"Comment",
@@ -709,6 +736,59 @@ def make_sales_order(name):
 			).format(money(sales_order.grand_total, order.currency), money(order.total, order.currency)),
 		)
 	return _set(order, MADE, None)
+
+
+def taxes_by_code(record):
+	"""``{tax code: amount}`` of the whole part, each tax rounded once, half up, as Medusa shows it.
+
+	Medusa keeps each line's and each delivery's tax lines unrounded, with their code (VAT, NHIL,
+	GETFUND). Each code is summed over the part and rounded once to the pesewa, half up: the
+	figures Medusa shows the customer (CETECH_Medusa docs/handover/GHANA-TAX.md). None when a line
+	with tax carries no tax lines (an order read before they were): its tax then goes as one row.
+	"""
+	found = {}
+	for row in (record.get("items") or []) + (record.get("shipping_methods") or []):
+		lines = row.get("tax_lines")
+		if not lines:
+			if flt(row.get("tax_total")):
+				return None
+			continue
+		for line in lines:
+			code = str(line.get("code") or "").strip().upper()
+			if not code:
+				return None
+			found[code] = found.get(code, Decimal(0)) + Decimal(str(line.get("total") or 0))
+	return {code: float(amount.quantize(PESEWA, rounding=ROUND_HALF_UP)) for code, amount in found.items()}
+
+
+def _round_to_the_total(sales_order, order):
+	"""The pesewa between ERPNext's rounded nets and the taxes as Medusa rounds them, on Round Off.
+
+	ERPNext rounds each line's net on its own; Medusa rounds each tax once over the order and
+	takes the net as total minus tax. The two can differ by a pesewa or so. That goes on the
+	company's Round Off account, as ERPNext does with its own tax-inclusive prices, so the Sales
+	Order's total is what the customer paid and each tax is what Medusa showed. Never more than
+	five pesewas: anything more waits for a person, as before.
+	"""
+	gap = flt(flt(order.total) - flt(sales_order.grand_total), 2)
+	if not gap or abs(gap) > 0.05:
+		return
+	account, cost_center = frappe.get_cached_value(
+		"Company", sales_order.company, ["round_off_account", "round_off_cost_center"]
+	)
+	if not account:
+		return
+	sales_order.append(
+		"taxes",
+		{
+			"charge_type": "Actual",
+			"account_head": account,
+			"description": _("Rounding, to the total the customer paid"),
+			"tax_amount": gap,
+			"cost_center": cost_center or order.order_cost_center,
+		},
+	)
+	sales_order.save()
 
 
 def _account(location, connection, field, company):

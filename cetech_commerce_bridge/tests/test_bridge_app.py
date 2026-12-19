@@ -191,6 +191,7 @@ class TestBridgeApp(PIMTestCase):
 				medusa.VARIANT_PATH,
 				medusa.OPTION_PATH,
 				medusa.NEW_LEVEL_PATH,
+				medusa.TAX_LINES_PATH,
 			),
 		)
 		for allowed in (
@@ -200,6 +201,8 @@ class TestBridgeApp(PIMTestCase):
 			"products/prod_A1/variants/variant_B2",
 			"products/prod_A1/options/opt_C3",
 			"inventory-items/iitem_A1/location-levels",
+			# From 18 Dec 2026: a company's tax lines, at CETECH_Medusa's own address for the Bridge.
+			"bridge/tax-lines",
 		):
 			self.assertTrue(any(shape.match(allowed) for shape in medusa.WRITE_PATHS), allowed)
 		for refused in (
@@ -216,6 +219,11 @@ class TestBridgeApp(PIMTestCase):
 			"orders/order_A1/cancel",
 			"orders/order_A1/refunds",
 			"payments/pay_A1/refund",
+			# Medusa's own tax regions and rates stay closed: only the Bridge's tax-line address.
+			"tax-regions",
+			"tax-rates",
+			"tax-rates/txr_A1",
+			"bridge/tax-lines/delete",
 		):
 			self.assertFalse(any(shape.match(refused) for shape in medusa.WRITE_PATHS), refused)
 		# A product's change never carries its variants (Medusa would delete those left out) or a status.

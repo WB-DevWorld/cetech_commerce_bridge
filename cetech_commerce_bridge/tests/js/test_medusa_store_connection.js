@@ -58,3 +58,13 @@ test("a Medusa store sends its products through its own folder, and its Products
 	assert.equal(field("medusa_surfaces").options, "Bridge Medusa Surface");
 	assert.ok(field("last_products_note").read_only);
 });
+
+test("a Medusa store sends each company's tax lines through its own folder, off until ticked", () => {
+	const doc = { store_kind: "medusa", last_test_result: "Works" };
+	assert.equal(page.methods_for(doc).send_tax_lines_now, "cetech_commerce_bridge.medusa.tax_lines.send_tax_lines_now");
+	assert.equal(page.methods_for({ store_kind: "woocommerce" }).send_tax_lines_now, undefined);
+	const field = (name) => meta.fields.find((row) => row.fieldname === name);
+	assert.equal(field("send_tax_lines").default, "0");
+	assert.ok(field("last_tax_lines_on").read_only);
+	assert.ok(field("last_tax_lines_note").read_only);
+});

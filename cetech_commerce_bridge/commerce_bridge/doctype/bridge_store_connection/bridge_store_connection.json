@@ -38,9 +38,12 @@
   "send_products",
   "publish_new_products",
   "medusa_surfaces",
+  "send_tax_lines",
   "column_break_products",
   "last_products_on",
   "last_products_note",
+  "last_tax_lines_on",
+  "last_tax_lines_note",
   "stock_section",
   "send_stock",
   "stock_warehouses",
@@ -303,6 +306,13 @@
    "description": "One line for each PIM Sales Surface of this store, with the ERPNext Company that sells its products. A product listed on surfaces of two companies is left out."
   },
   {
+   "fieldname": "send_tax_lines",
+   "fieldtype": "Check",
+   "label": "Send Tax Lines to This Store",
+   "default": "0",
+   "description": "Every hour, with Send tax lines now, and soon after a sales template is saved: tell the store, for each company of its stock locations, the tax lines of that company's sales template with the tax inside the price (VAT, NHIL, GETFund and their rates), or that it charges no tax when that template is switched off. The store shows them inside the price and keeps no rates of its own. Only while sending to this store is allowed. Nothing is changed in ERPNext."
+  },
+  {
    "fieldname": "column_break_products",
    "fieldtype": "Column Break"
   },
@@ -316,6 +326,18 @@
    "fieldname": "last_products_note",
    "fieldtype": "Small Text",
    "label": "What Was Found",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_tax_lines_on",
+   "fieldtype": "Datetime",
+   "label": "Tax Lines Last Worked Out On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_tax_lines_note",
+   "fieldtype": "Small Text",
+   "label": "Tax Lines Found",
    "read_only": 1
   },
   {
@@ -648,7 +670,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-18 14:00:00.000000",
+ "modified": "2026-12-18 23:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Connection",

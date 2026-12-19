@@ -22,7 +22,10 @@ It knows three kinds of change:
 - **a product** (``catalogue.product.save``, from ``medusa/products.py``, off until the connection
   asks for it), made or changed with its variants and prices, in its company's sales channels,
   with a stock level of nought at its company's location for each variant it made
-  (``medusa/product_sender.py``).
+  (``medusa/product_sender.py``);
+- **a company's tax lines** (``tax.lines.save``, from ``medusa/tax_lines.py``, off until the
+  connection asks for it): the lines of its ERPNext template, or none when it charges no tax.
+  Sending the same lines twice changes nothing at Medusa, so a lost answer is simply tried again.
 
 It never deletes, cancels or refunds anything, and never makes a stock level for a product it did
 not make. It writes
@@ -53,7 +56,8 @@ from cetech_commerce_bridge.sending.senders import SendResult
 STOCK = "stock.level.save"
 FULFIL = "order.fulfillment.create"
 PRODUCT = "catalogue.product.save"
-OPERATIONS = (STOCK, FULFIL, PRODUCT)
+TAX_LINES = "tax.lines.save"
+OPERATIONS = (STOCK, FULFIL, PRODUCT, TAX_LINES)
 # A store that says it is busy or down for a moment: nothing was done, try later.
 BUSY = (429, 503)
 # A store that broke while it may have been acting on the request.
@@ -95,6 +99,8 @@ class Sender:
 			from cetech_commerce_bridge.medusa.product_sender import send_product
 
 			return send_product(writer, change)
+		if operation == TAX_LINES:
+			return _tax_lines(writer, change.get("payload") or {})
 		return _stock(writer, change.get("payload") or {})
 
 
@@ -206,6 +212,59 @@ def _stock(writer, payload):
 		OUTCOME_SENT,
 		external_reference=reference,
 		message=f"The store holds {quantity} at this location; {available} can be bought online after its own reservations.",
+	)
+
+
+def _tax_lines(writer, payload):
+	"""Give one company at Medusa its tax lines. Read back from Medusa's answer."""
+	try:
+		held, changed = writer.set_tax_lines(payload)
+	except ValueError as exc:
+		return SendResult(
+			OUTCOME_REFUSED, error_code="bad_tax_lines", message=f"The tax lines are not right: {exc}."
+		)
+	except (StoreUnreachable, AnswerLost) as exc:
+		# The same lines sent again change nothing at Medusa: trying again is safe.
+		return SendResult(
+			OUTCOME_FAILED,
+			error_code="unreachable",
+			message=f"The store could not be reached, or its answer was lost ({exc}). Tried again later.",
+			retry_after_seconds=120,
+		)
+	except StoreRefused as exc:
+		status = exc.status or 0
+		if status in BUSY or status in UNSURE:
+			return SendResult(
+				OUTCOME_FAILED,
+				error_code=f"http_{status}",
+				message=f"The store was busy or broke: {exc}. Tried again later.",
+				retry_after_seconds=120,
+			)
+		if status in (401, 403):
+			return SendResult(
+				OUTCOME_REFUSED,
+				error_code=f"http_{status}",
+				message=f"The store did not accept the key for tax lines ({exc}). A System Manager checks the secret API key on the Store Connection, and the shop's administrator that the key may use /admin/bridge/tax-lines.",
+			)
+		return SendResult(OUTCOME_REFUSED, error_code=f"http_{status}", message=f"The store said no: {exc}.")
+	company = payload.get("company")
+	if not isinstance(held, dict) or held.get("company") != company:
+		return SendResult(
+			OUTCOME_NOT_CONFIRMED,
+			error_code="not_shown",
+			message="The tax lines went out, and the store's answer does not show them. Look at the company's tax lines in Medusa before going on.",
+		)
+	if not held.get("enabled"):
+		shown = "no tax"
+	else:
+		shown = ", ".join(f"{line.get('name')} {line.get('rate')}%" for line in held.get("lines") or [])
+	return SendResult(
+		OUTCOME_SENT,
+		external_reference=f"tax-lines:{company}",
+		message=(
+			f"Medusa holds {shown} for {company}" + ("" if changed else " (it already did)") + f", on "
+			f"{held.get('products', 0)} products and {held.get('delivery_options', 0)} delivery options."
+		),
 	)
 
 
