@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **The shop's cost centre on each store order line, and the Sales Channel** (Frank, 19 Dec 2026: the cost centre is the shop or business that earns the sale; where the order was placed is a separate Sales Channel tag). Each line of a draft Sales Order, WooCommerce or Medusa, now takes its Item's Selling Cost Center for the order's company; the connection's Cost Center for Orders, or the Medusa location's, is only the fallback and the cost centre of the delivery and tax rows. Before, one cost centre went on every line, taking web sales away from the shops. New record type **Sales Channel**; on the Store Connection, **Sales Channel** and, for Medusa, **Sales Channel for Each Medusa Sales Channel** (new child record type Bridge Medusa Channel). The draft, its lines and rows carry the channel once ERPNext's Sales Channel dimension is made by the site's set-up; until then nothing is written. Upgrading: `bench migrate` (two new record types, two new fields); no patch. Tests: `test_sales_channel` (new). Docs: `docs/SALES_CHANNELS.md`, `docs/ORDERS.md`, `docs/MEDUSA.md`.
+
 ## 0.15.2 — 2026-12-19
 
 Needs cetech_pim 0.21.0 or later (its `cetech_pim.api` is unchanged). Upgrading: `bench migrate` (new fields on the Store Connection); no patch. Everything new is off until a person turns it on.

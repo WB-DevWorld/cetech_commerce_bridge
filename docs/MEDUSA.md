@@ -29,7 +29,7 @@ This is decided by each Medusa stock location's own **metadata**, which the shop
 |-----|------------|
 | `erpnext_company` | The ERPNext Company that sells from this location |
 | `erpnext_warehouse` | The ERPNext Warehouse whose stock it shows and its order lines come from |
-| `erpnext_cost_center` | The Cost Center put on that company's order lines |
+| `erpnext_cost_center` | The fallback Cost Center: on a line whose Item has no Selling Cost Center for that company, and on the delivery and tax rows. Each other line takes its Item's shop or business (`docs/SALES_CHANNELS.md`) |
 | `erpnext_tax_account` | Optional: the account for the tax charge on that company's drafts |
 | `erpnext_delivery_account` | Optional: the account for the delivery charge |
 | `company` | A short word (`cetech`, `consolidated`), the same as a product's own `company` metadata |
@@ -62,7 +62,7 @@ Until that tick is on, mark orders fulfilled in Medusa by hand once they are del
   - An unpaid order waits.
   - A cancelled or refunded order is not for ERPNext.
   - An order cancelled after its draft was made waits for a person.
-  - Each line keeps the price the store accepted, before tax, with the location's warehouse and cost centre.
+  - Each line keeps the price the store accepted, before tax, with the location's warehouse and its Item's shop or business cost centre (the location's only when the Item names none). The order, each line and each row get the Sales Channel of the order's Medusa sales channel (`docs/SALES_CHANNELS.md`).
   - Tax and delivery go in as charges, to the location's accounts, or to the connection's when they belong to that company. With neither, the order waits for a person.
   - Each tax is its own charge when the order carries Medusa's tax lines (see Tax lines below): VAT, NHIL and GETFund, each from the lines and delivery of that company's part by its `code`, summed and rounded once to the pesewa, half up, as Medusa shows the customer. Each goes to the account of the same row of the company's tax-inside-the-price template; a code the template does not have goes to the tax account above. An order read before it carried tax lines keeps one tax charge.
   - ERPNext rounds each line's net on its own. The pesewa or so between those nets and Medusa's rounded taxes goes on the company's Round Off account ("Rounding, to the total the customer paid"), so the draft's total is what the customer paid and each tax is what Medusa showed. More than five pesewas waits for a person.

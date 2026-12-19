@@ -62,6 +62,8 @@ import frappe
 from frappe import _
 from frappe.utils import escape_html, flt, get_datetime, get_system_timezone, getdate, now_datetime
 
+from cetech_commerce_bridge.channels import line_cost_centres
+from cetech_commerce_bridge.channels import tag_draft as tag_channel
 from cetech_commerce_bridge.markets import market_tax, order_problem, store_values
 from cetech_commerce_bridge.receiving.inbox import without_secrets
 from cetech_commerce_bridge.regions import tag_draft
@@ -549,6 +551,8 @@ def make_sales_order(name):
 	)
 	# The market's Sales Region on the order, each line and each delivery and tax row (regions.py).
 	tag_draft(sales_order, connection.sales_region)
+	# Where the customer placed the order: the connection's Sales Channel (channels.py).
+	tag_channel(sales_order, connection.get("sales_channel"))
 	_cost_center(sales_order, connection.order_cost_center)
 	sales_order.flags.ignore_permissions = True
 	# The store's own tax and delivery are the only charges. Without this, an order with none
@@ -580,13 +584,9 @@ def make_sales_order(name):
 
 
 def _cost_center(sales_order, cost_center):
-	"""The store's cost centre for orders on the order, each line and each delivery and tax row."""
-	if not cost_center:
-		return
-	sales_order.cost_center = cost_center
-	for table in ("items", "taxes"):
-		for row in sales_order.get(table) or []:
-			row.cost_center = cost_center
+	"""Each line's Item's shop or business cost centre; the store's cost centre for orders on a line
+	whose Item names none, and on the order and its delivery and tax rows (channels.py)."""
+	line_cost_centres(sales_order, cost_center)
 
 
 def _delivery_method(record):
