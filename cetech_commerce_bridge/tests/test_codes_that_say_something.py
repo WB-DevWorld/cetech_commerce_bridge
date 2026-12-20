@@ -17,7 +17,7 @@ from cetech_commerce_bridge.tests.test_catalogue_import import ImportCase, Stand
 
 class TestCodesThatSaySomething(ImportCase):
 	def test_a_plain_code_says_nothing(self):
-		for code in ("4711", "CT-000123", "  98765 "):
+		for code in ("4711", "PIM-000123", "CT-000123", "  98765 "):
 			self.assertEqual(what_a_code_says(code), "", code)
 
 	def test_what_a_code_seems_to_say_is_named(self):

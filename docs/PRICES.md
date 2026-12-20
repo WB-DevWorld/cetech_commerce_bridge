@@ -46,7 +46,7 @@ For each product that has a normal price, the item's price in the sale list, for
 
 The store is told `sale_price` with `date_on_sale_from` (Valid From, from the start of the day) and `date_on_sale_to` (Valid Upto, to the end of the day), as `price.sale.save`. The store itself shows the sale only between those dates. ERPNext gives an Item Price today as its Valid From when none is entered.
 
-**Ending a sale.** When the list holds no running or coming sale for a product any more, because it was taken out of the list or because it has ended, and the last sale the store app sent for it went to the store, the store is told to end it: an empty sale price and empty sale dates (`Sale ended: CT-000123` on the send list). To end a sale early, set its Valid Upto to today, or delete the Item Price. Once the end has gone, nothing more is sent for that product until the list holds a new sale.
+**Ending a sale.** When the list holds no running or coming sale for a product any more, because it was taken out of the list or because it has ended, and the last sale the store app sent for it went to the store, the store is told to end it: an empty sale price and empty sale dates (`Sale ended: PIM-000123` on the send list). To end a sale early, set its Valid Upto to today, or delete the Item Price. Once the end has gone, nothing more is sent for that product until the list holds a new sale.
 
 A sale that has ended is cleared too (from 6 Dec 2026, not released). WooCommerce 10.5 and later puts the normal price back when a sale's end date passes, but keeps the sale price and its two dates on the product. Read in WooCommerce 11.3.1 on the staging shop, 6 Dec 2026: at a sale's end, both the per-product timed event (`wc_product_end_scheduled_sale`, from 10.5.0) and the daily round (`wc_scheduled_sales`) call `wc_apply_sale_state_for_product`, which only sets the price back. (Earlier versions emptied them in the daily round, as the plan of 5 Dec says; their code was not read.) Before 6 Dec, the store app ended a sale only while it was still running, so an ended sale stayed stored at the store.
 
@@ -66,7 +66,7 @@ From 30 November 2026, as for group prices (`docs/WHOLESALE.md`). A price or a s
 
 A waiting **price** is taken back when:
 
-- the item has no price above nought in the list any more (removed, or set to nought): "Taken back: CT-000123 has no price above nought in Standard Selling any more, so this price is not sent. If it should have one, enter it there: it goes on the send list within the hour.";
+- the item has no price above nought in the list any more (removed, or set to nought): "Taken back: PIM-000123 has no price above nought in Standard Selling any more, so this price is not sent. If it should have one, enter it there: it goes on the send list within the hour.";
 - the store no longer has the product (as far as the PIM's store numbers go), its choices carry the prices now, or it has no ERPNext Item.
 
 A waiting **sale price** is taken back when:

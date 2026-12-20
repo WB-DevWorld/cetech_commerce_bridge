@@ -1559,13 +1559,14 @@ class TestWhatTheListSays(ImportedCase):
 		words = {row.store_product: row.made_in_words for row in batch.items}
 		first, second = words[f"{self.store}-1"], words[f"{self.store}-2"]
 		self.assertIn("Product: Garden Rake 1", first)
-		self.assertRegex(first, r"Item CT-\d+, linked to ERPNext Item RAKE-1, which was there before")
+		self.assertRegex(first, r"Item (PIM|CT)-\d+, linked to ERPNext Item RAKE-1, which was there before")
 		self.assertIn("1 picture", first)
 		self.assertIn("The store's number for the product, kept in the PIM", first)
-		self.assertRegex(second, r"Item CT-\d+, with the ERPNext Item the PIM made for it")
+		self.assertRegex(second, r"Item (PIM|CT)-\d+, with the ERPNext Item the PIM made for it")
 		for said in (first, second):
 			self.assertNotIn("PIM Product Model", said)
-			self.assertNotIn("PIM-", said)
+			# No record name (PIM-PM-00001, PIM-SKU-00001); the item code PIM-000069 is what staff use.
+			self.assertNotRegex(said, r"PIM-[A-Z]")
 
 
 # What the take-in of 28 Nov 2026 wrote, for the patch's test.
