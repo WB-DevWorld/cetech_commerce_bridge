@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.16.0 — 2026-12-20
+
+Needs cetech_pim 0.21.0 or later; made beside cetech_pim 0.22.0. 0.15.3 was never tagged, so 0.16.0 follows 0.15.2 on a site and holds 0.15.3 too. Upgrading: `bench migrate` (one new report, Shop Sales of Our Goods); no patch. The order tag fields and the Company box are made by the site's set-up (CETECH-ERPNext `erpnext/bridge/order_tags.py`); until then nothing is written.
+
 - **PIM codes now begin with PIM-** (PIM decision D32; Frank, 20 Dec 2026: "keep the prefix constant for all company and product but change it from CT to PIM"). The report **Codes That Say Something** takes `PIM-` and six digits as a plain code, as it does `CT-` codes given before. Tests that read a code the PIM gave take either prefix. Docs give `PIM-000123` as the example. Nothing changes on a site.
 
 - **Storefront, commerce platform and store order number on every order, and each business seeing its own online orders** (Frank, 20 Dec 2026: "its vital that you mark or tag them well"; "yes go ahead"). Store drafts now carry **Commerce platform** (Medusa or WooCommerce) and **Store order number**; anything typed in ERPNext gets ERPNext till or ERPNext desk, and a Payment Entry takes both from what it pays (`order_tags.py`, validate on Sales Order, Delivery Note, Sales Invoice, POS Invoice, Payment Entry, Purchase Order, Purchase Receipt, Purchase Invoice). The storefront stays the Sales Channel. When the shop submits an online order with goods of a business whose Company box **Supplies the shop per online order** is ticked, the shop's Purchase Order to it (transfer prices, input VAT) and the business's draft Sales Order are made (`supply_orders.py`); not ticked, a note says the goods come from the shop's shelf. New report **Shop Sales of Our Goods**. The fields and the box are made by the site's set-up (CETECH-ERPNext `erpnext/bridge/order_tags.py`); until then nothing is written. Upgrading: `bench migrate` (one new report); no patch. Tests: `test_order_tags` (new); `test_tills` reads the Sales Invoice hooks as a list. Docs: `docs/ORDER_TAGS.md`, `docs/STAFF_GUIDE.md`, `docs/SALES_CHANNELS.md`.
