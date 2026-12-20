@@ -36,7 +36,7 @@ class TestCashiersSellAtTheTillOnly(PIMTestCase):
 		return frappe._dict(doctype="Sales Invoice", is_pos=is_pos)
 
 	def test_the_hook_is_registered(self):
-		self.assertEqual(hooks.doc_events["Sales Invoice"]["validate"], HOOK)
+		self.assertIn(HOOK, hooks.doc_events["Sales Invoice"]["validate"])
 
 	def test_a_cashier_may_make_a_till_invoice(self):
 		self._user("till.cashier@cetech-test.test", [CASHIER_ROLE])

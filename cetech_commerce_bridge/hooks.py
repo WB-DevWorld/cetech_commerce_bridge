@@ -95,6 +95,8 @@ doc_events = {
 	# for it (woocommerce/order_progress.py). Nothing here can stop a Delivery Note.
 	# A draft Delivery Note the store app made can be deleted as usual: its store order forgets it.
 	"Delivery Note": {
+		# Commerce platform on every order and what follows from it (order_tags.py, Frank 20 Dec 2026).
+		"validate": "cetech_commerce_bridge.order_tags.fill_platform",
 		"on_submit": "cetech_commerce_bridge.woocommerce.order_progress.on_delivery_note_submit",
 		"on_cancel": "cetech_commerce_bridge.woocommerce.order_progress.on_delivery_note_cancel",
 		"on_trash": "cetech_commerce_bridge.woocommerce.delivery.forget_delivery_note",
@@ -113,18 +115,37 @@ doc_events = {
 		"on_submit": [
 			"cetech_commerce_bridge.woocommerce.stock.on_selling_document",
 			"cetech_commerce_bridge.payments.on_sales_order_submit",
+			# An online order's goods of a business that supplies the shop per order: a Purchase Order
+			# to it and its draft Sales Order (supply_orders.py, Frank 20 Dec 2026). Never stops a submit.
+			"cetech_commerce_bridge.supply_orders.on_sales_order_submit",
 		],
+		"validate": "cetech_commerce_bridge.order_tags.fill_platform",
 	},
 	# A draft Payment Entry the store app made can be deleted as usual: its store order forgets it.
-	"Payment Entry": {"on_trash": "cetech_commerce_bridge.payments.forget_payment_entry"},
+	"Payment Entry": {
+		"on_trash": "cetech_commerce_bridge.payments.forget_payment_entry",
+		"validate": "cetech_commerce_bridge.order_tags.fill_platform",
+	},
 	"POS Invoice": {
-		event: "cetech_commerce_bridge.woocommerce.stock.on_selling_document"
-		for event in ("on_submit", "on_cancel")
+		**{
+			event: "cetech_commerce_bridge.woocommerce.stock.on_selling_document"
+			for event in ("on_submit", "on_cancel")
+		},
+		"validate": "cetech_commerce_bridge.order_tags.fill_platform",
+	},
+	**{
+		doctype: {"validate": "cetech_commerce_bridge.order_tags.fill_platform"}
+		for doctype in ("Purchase Order", "Purchase Receipt", "Purchase Invoice")
 	},
 	"Bridge Store Order": {"on_update": "cetech_commerce_bridge.woocommerce.stock.on_store_order"},
 	# Cashiers sell at the till only (tills.py, Frank 18 Dec 2026): a desk invoice from someone whose
 	# only selling role is the cashier's is refused. Till sales and returns are untouched.
-	"Sales Invoice": {"validate": "cetech_commerce_bridge.tills.refuse_desk_invoice_for_cashier"},
+	"Sales Invoice": {
+		"validate": [
+			"cetech_commerce_bridge.tills.refuse_desk_invoice_for_cashier",
+			"cetech_commerce_bridge.order_tags.fill_platform",
+		]
+	},
 	# A sales template saved (a rate changed, VAT switched off or on): a Medusa store that asks for
 	# tax lines is told again soon (medusa/tax_lines.py). Only a note: it stops no save.
 	"Sales Taxes and Charges Template": {

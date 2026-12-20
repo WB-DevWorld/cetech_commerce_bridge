@@ -67,6 +67,8 @@ from cetech_commerce_bridge.medusa.client import (
 from cetech_commerce_bridge.medusa.locations import location_map
 from cetech_commerce_bridge.medusa.stock import erpnext_item
 from cetech_commerce_bridge.medusa.tax_lines import tax_accounts
+from cetech_commerce_bridge.order_tags import MEDUSA as MEDUSA_PLATFORM
+from cetech_commerce_bridge.order_tags import tag_order
 from cetech_commerce_bridge.receiving.inbox import without_secrets
 from cetech_commerce_bridge.store_kinds import MEDUSA, stores
 from cetech_commerce_bridge.wording import in_words
@@ -717,6 +719,8 @@ def make_sales_order(name):
 		order.external_instance, record.get("sales_channel_id"), connection.sales_channel
 	)
 	tag_draft(sales_order, channel)
+	# The platform and its own order number (order_tags.py, Frank 20 Dec 2026).
+	tag_order(sales_order, MEDUSA_PLATFORM, order.order_number)
 	sales_order.flags.ignore_permissions = True
 	# The store's own tax and delivery are the only charges. Without this, an order with none
 	# (no tax, no delivery) would be given the company's default template, or a Tax Rule's, by
