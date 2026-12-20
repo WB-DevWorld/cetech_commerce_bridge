@@ -95,6 +95,20 @@ To narrow the list, use the State box, type an order number in the Order Number 
 3. Open the Sales Order from that box. Check the customer, the lines and the total. **Customer's Purchase Order** says "Store order" and the store's order number. When the store said how the customer chose to receive the order, or the customer wrote a note, the Sales Order's activity, at the foot of the form, says so: "From the store: delivery method ..." and, where the Delivery Engine's details are kept, "From the Delivery Engine: ...". These notes change nothing in the lines or the total.
 4. Submit it as usual. The store app never submits it for you.
 
+Every store order says where it came from, on the Sales Order and on everything made from it: **Sales Channel** (the storefront, for example CETECH web store, Matlao app or CETECH Woo), **Commerce platform** (Medusa or WooCommerce; ERPNext till or ERPNext desk for sales typed in ERPNext) and **Store order number** (the platform's own number; type it in the list's filter to find every document of that order).
+
+When you submit the shop's Sales Order of an online order, its activity says, for each business whose goods are on it, how they reach the customer:
+- "... supplies this order": that business has **Supplies the shop per online order** ticked on its Company form. The shop's Purchase Order to it is made, and the business has a draft Sales Order to check, submit, deliver to the shop and invoice. Wait for its delivery before delivering to the customer.
+- "... come from the shop's own shelf": the box is not ticked. Deliver from the shop's shelf as usual; nothing is sent to the business.
+
+### A business's own view: Shop Sales of Our Goods
+
+Staff of a supplying business open the report **Shop Sales of Our Goods** and choose their company and the days. It lists what the shop sold of their goods, at the till and online, with storefront, platform and store order number, and what is due to them before VAT at today's transfer price. The line at the top says whether their company's box is ticked and what that means. It is for reading: the invoices to the shop are what is owed.
+
+### Supplies the shop per online order (System Manager or Accounts Manager)
+
+On a supplying business's **Company** form. Tick it only if that business keeps the stock for its online sales and delivers them to the shop itself. Leave it unticked if the shop sells its goods from the shop's own shelf. The help text under the box says the same. Either way a sale is invoiced to the shop only once.
+
 The store's total is never changed. Each line keeps the price the store accepted, after the store's discounts, so a web order at a quantity price arrives at that price. If ERPNext's total would not match, the draft is kept and the order waits for a person, naming both totals.
 
 The line at the top of an order names only the buttons you have. A Sales User, or a PIM Manager, has none of them, and reads who does it instead, for example "a Sales Manager makes its draft Sales Order". A System Manager is also told about **Make draft Sales Orders** on the Store Connection, which makes the drafts of all of a store's waiting orders at once; only a System Manager can reach it.

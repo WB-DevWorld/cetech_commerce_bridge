@@ -13,7 +13,7 @@ Every sale line answers four questions, each in its own ERPNext field:
 
 A paint tin is Paint Shop income on every channel. The channel is never a cost centre. "Matlao app" the channel and Matlao the business (a cost centre of Consolidated Businesses) are different: a paint tin bought in the Matlao app is Paint Shop income tagged "Matlao app". Fees Matlao charges CETECH are a CETECH cost tagged "Matlao app".
 
-The channels: **Shop till, Desk, CETECH web store, Matlao app, WooCommerce**. A name cannot be changed once used.
+The channels: **Shop till, Desk, CETECH web store, Matlao app, CETECH Woo**. A channel is a storefront, never a platform (Frank, 20 Dec 2026): the first WooCommerce shop is CETECH Woo, and each WooCommerce or Medusa storefront added later gets a channel of its own. The site's set-up renames a "WooCommerce" channel of the first run to CETECH Woo. A name cannot otherwise be changed once used. The platform and the platform's order number are separate fields: `docs/ORDER_TAGS.md`.
 
 ## What the store app does
 

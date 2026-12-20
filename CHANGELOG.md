@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Storefront, commerce platform and store order number on every order, and each business seeing its own online orders** (Frank, 20 Dec 2026: "its vital that you mark or tag them well"; "yes go ahead"). Store drafts now carry **Commerce platform** (Medusa or WooCommerce) and **Store order number**; anything typed in ERPNext gets ERPNext till or ERPNext desk, and a Payment Entry takes both from what it pays (`order_tags.py`, validate on Sales Order, Delivery Note, Sales Invoice, POS Invoice, Payment Entry, Purchase Order, Purchase Receipt, Purchase Invoice). The storefront stays the Sales Channel. When the shop submits an online order with goods of a business whose Company box **Supplies the shop per online order** is ticked, the shop's Purchase Order to it (transfer prices, input VAT) and the business's draft Sales Order are made (`supply_orders.py`); not ticked, a note says the goods come from the shop's shelf. New report **Shop Sales of Our Goods**. The fields and the box are made by the site's set-up (CETECH-ERPNext `erpnext/bridge/order_tags.py`); until then nothing is written. Upgrading: `bench migrate` (one new report); no patch. Tests: `test_order_tags` (new); `test_tills` reads the Sales Invoice hooks as a list. Docs: `docs/ORDER_TAGS.md`, `docs/STAFF_GUIDE.md`, `docs/SALES_CHANNELS.md`.
+
 ## 0.15.3 — 2026-12-19
 
 Needs cetech_pim 0.21.0 or later (its `cetech_pim.api` is unchanged). Upgrading: `bench migrate` (two new record types, Sales Channel and Bridge Medusa Channel, and two fields on the Store Connection); no patch. Nothing is tagged until the site's set-up makes the Sales Channel dimension (CETECH-ERPNext `erpnext/bridge/sales_channels.py`).

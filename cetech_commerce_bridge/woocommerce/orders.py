@@ -65,6 +65,7 @@ from frappe.utils import escape_html, flt, get_datetime, get_system_timezone, ge
 from cetech_commerce_bridge.channels import line_cost_centres
 from cetech_commerce_bridge.channels import tag_draft as tag_channel
 from cetech_commerce_bridge.markets import market_tax, order_problem, store_values
+from cetech_commerce_bridge.order_tags import platform_for_kind, tag_order
 from cetech_commerce_bridge.receiving.inbox import without_secrets
 from cetech_commerce_bridge.regions import tag_draft
 from cetech_commerce_bridge.store_kinds import MEDUSA, kind_of, stores
@@ -553,6 +554,8 @@ def make_sales_order(name):
 	tag_draft(sales_order, connection.sales_region)
 	# Where the customer placed the order: the connection's Sales Channel (channels.py).
 	tag_channel(sales_order, connection.get("sales_channel"))
+	# The platform and its own order number (order_tags.py, Frank 20 Dec 2026).
+	tag_order(sales_order, platform_for_kind(kind_of(order.external_instance)), order.order_number)
 	_cost_center(sales_order, connection.order_cost_center)
 	sales_order.flags.ignore_permissions = True
 	# The store's own tax and delivery are the only charges. Without this, an order with none
