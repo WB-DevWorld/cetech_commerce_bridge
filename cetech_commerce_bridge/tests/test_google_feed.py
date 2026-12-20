@@ -228,7 +228,7 @@ class TestWhatGoesIntoTheFile(FeedCase):
 		self.assertEqual((feed.items_in, feed.items_left_out, feed.items_with_problems), (1, 0, 0))
 		[product] = products_in(read_file(feed.xml_file))
 		store_sku = frappe.db.get_value("PIM Listing", listing.name, "store_sku")
-		self.assertTrue(store_sku.startswith("CT-"))
+		self.assertRegex(store_sku, r"^(PIM|CT)-")
 		self.assertEqual(product["id"], store_sku)
 		self.assertEqual(product["title"], "Cordless Drill 18 V")
 		self.assertEqual(product["description"], "A strong tool & more.\n- Fast\n- Light")

@@ -27,8 +27,8 @@ PRODUCT = "Bridge Store Product"
 CODE_SAYS_MORE = "The code says more than which item it is"
 PACK_AS_A_CHOICE = "A pack or quantity sold as a choice"
 
-# A plain code: a number, or the PIM's own CT-000123.
-PLAIN = re.compile(r"^(\d+|CT-\d{6})$")
+# A plain code: a number, or the PIM's own PIM-000123 (CT-000123 for codes given before D32).
+PLAIN = re.compile(r"^(\d+|(?:PIM|CT)-\d{6})$")
 COLOURS = frozenset(
 	"red blue green black white yellow cream grey gray brown orange pink purple violet silver gold "
 	"golden beige ivory maroon navy transparent clear chrome bronze copper teal cyan magenta".split()

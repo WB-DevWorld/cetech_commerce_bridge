@@ -115,7 +115,7 @@ class TestWooCommerceProvider(PIMTestCase):
 		self.assertEqual(document["name"], "SD-50 Hand Test Pump")
 		self.assertNotEqual(document["name"], "Pompe")
 		sku_code = frappe.db.get_value("PIM SKU", built["sku"].name, "sku_code")
-		self.assertRegex(sku_code, r"^CT-\d{6}$")
+		self.assertRegex(sku_code, r"^(PIM|CT)-\d{6}$")
 		self.assertEqual(document["sku"], sku_code)
 		self.assertNotEqual(document["sku"], built["item"].item_code)
 		self.assertFalse(contains_price_or_stock(first))
@@ -299,7 +299,7 @@ class TestWooCommerceProvider(PIMTestCase):
 		self.assertEqual(by_pack, {"Single screw": code, **stored})
 		self.assertEqual(len(set(by_pack.values())), 3)
 		for value in by_pack.values():
-			self.assertRegex(value, r"^CT-\d{6}$")
+			self.assertRegex(value, r"^(PIM|CT)-\d{6}$")
 		self.assertFalse(contains_price_or_stock(plan))
 		for offer in (built["offer"], box, carton):
 			self.assertEqual(frappe.db.get_value("PIM Sellable Offer", offer.name, "store_sku_locked"), 1)
