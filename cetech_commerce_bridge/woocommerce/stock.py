@@ -83,7 +83,10 @@ def refresh_due_stores():
 
 
 def queue_changed_items(commit=True):
-	"""Scheduler, every minute: the figures of the items noted since the last round, and only those."""
+	"""Scheduler, every minute: the figures of the items noted since the last round, and only those.
+
+	For WooCommerce stores here, and for Medusa stores in ``medusa/stock.py``.
+	"""
 	items = _take_changed_items()
 	if not items:
 		return
@@ -93,6 +96,10 @@ def queue_changed_items(commit=True):
 		except Exception:
 			frappe.db.rollback()
 			frappe.log_error(title=f"Bridge: stock figures for {store}")
+	# The same items for every Medusa store (medusa/stock.py); imported here, as it imports this module.
+	from cetech_commerce_bridge.medusa import stock as medusa_stock
+
+	medusa_stock.queue_changed_items(items, commit=commit)
 
 
 def _stores():

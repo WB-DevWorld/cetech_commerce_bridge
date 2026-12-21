@@ -26,11 +26,12 @@ from cetech_pim.tests.factories import (
 from cetech_commerce_bridge.medusa import client as medusa_client
 from cetech_commerce_bridge.medusa import orders as medusa_orders
 from cetech_commerce_bridge.medusa import sender as medusa_sender
+from cetech_commerce_bridge.medusa import stock as medusa_stock
 from cetech_commerce_bridge.medusa.client import MedusaClient, MedusaWriter, SendingNotAllowed, StoreRefused
 from cetech_commerce_bridge.medusa.connection import test_connection
 from cetech_commerce_bridge.medusa.fulfilment import lines_sent
 from cetech_commerce_bridge.medusa.sender import FULFIL
-from cetech_commerce_bridge.medusa.stock import STOCK, erpnext_item, queue_stock
+from cetech_commerce_bridge.medusa.stock import ITEMS_KEY, STOCK, erpnext_item, queue_stock
 from cetech_commerce_bridge.sending import (
 	CANCELLED,
 	CHANGE,
@@ -42,6 +43,7 @@ from cetech_commerce_bridge.sending.outbox import held_reason
 from cetech_commerce_bridge.sending.worker import process_change
 from cetech_commerce_bridge.store_kinds import MEDUSA, kind_of, stores
 from cetech_commerce_bridge.tests import erp
+from cetech_commerce_bridge.woocommerce.stock import CHANGED_ITEMS, note_changed_items, queue_changed_items
 
 CONNECTION = "Bridge Store Connection"
 ORDER = "Bridge Store Order"
@@ -90,6 +92,9 @@ class StandInMedusa:
 			return self._fulfil(path, json)
 		if method == "POST":
 			return self._set_level(path, json)
+		if path.startswith("inventory-items/") and path.count("/") == 1:
+			found = [row for row in self.items if row["id"] == path.split("/", 1)[1]]
+			return Answer(200, {"inventory_item": found[0]}) if found else Answer(404, {"type": "not_found"})
 		if path.startswith("orders/") and path.count("/") == 1:
 			found = [row for row in self.orders if row["id"] == path.split("/", 1)[1]]
 			return Answer(200, {"order": found[0]}) if found else Answer(404, {"type": "not_found"})
@@ -519,6 +524,68 @@ class TestStockFigures(StockCase):
 		self.connect(send_stock=1)
 		self.assertIn(self.store.name, stores({"send_stock": 1}, kind=MEDUSA))
 		self.assertNotIn(self.store.name, stores({"send_stock": 1}))
+
+
+class TestWithinAMinute(StockCase):
+	def setUp(self):
+		super().setUp()
+		frappe.cache.delete_value(f"{ITEMS_KEY}:{self.store.name}")
+		frappe.cache.delete_value(CHANGED_ITEMS)
+
+	def item_reads(self):
+		return [
+			call for call in self.medusa.calls if call[0] == "GET" and call[1].startswith("inventory-items")
+		]
+
+	def test_the_minute_round_reads_only_the_changed_item_and_lists_its_new_figure(self):
+		self.connect(send_stock=1)
+		queue_stock(self.store.name, commit=False)
+		self.assertEqual(len(self.changes()), 1)
+		erp.stock(self.item, self.front, 40, reserved=0)
+		self.medusa.calls.clear()
+		note_changed_items([self.item])
+		queue_changed_items(commit=False)
+		self.assertEqual([call[1] for call in self.item_reads()], ["inventory-items/iitem_DRILL"])
+		newest = json.loads(self.changes()[-1].payload)
+		# 40 on hand, nothing reserved now, Medusa's own 4 added back, 2 kept back.
+		self.assertEqual(newest["stocked_quantity"], 42)
+		self.assertFalse(frappe.cache.smembers(CHANGED_ITEMS))
+
+	def test_without_a_kept_read_the_minute_round_reads_the_whole_store_once(self):
+		self.connect(send_stock=1)
+		note_changed_items([self.item])
+		queue_changed_items(commit=False)
+		self.assertEqual([call[1] for call in self.item_reads()], ["inventory-items"])
+		self.assertEqual(len(self.changes()), 1)
+		self.assertEqual(
+			frappe.cache.get_value(f"{ITEMS_KEY}:{self.store.name}"),
+			{"iitem_DRILL": self.item, "iitem_NOITEM": None},
+		)
+
+	def test_an_item_the_store_does_not_have_reads_nothing(self):
+		self.connect(send_stock=1)
+		queue_stock(self.store.name, commit=False)
+		self.medusa.calls.clear()
+		note_changed_items(["NOT-A-MEDUSA-ITEM"])
+		queue_changed_items(commit=False)
+		self.assertEqual(self.medusa.calls, [])
+
+	def test_past_the_minute_s_limit_the_rest_wait_for_the_next_minute(self):
+		self.connect(send_stock=1)
+		queue_stock(self.store.name, commit=False)
+		frappe.cache.set_value(
+			f"{ITEMS_KEY}:{self.store.name}", {"iitem_DRILL": self.item, "iitem_ZLATER": "MEDUSA-LATER"}
+		)
+		with patch.object(medusa_stock, "MINUTE_LIMIT", 1):
+			queue_stock(self.store.name, commit=False, only_items={self.item, "MEDUSA-LATER"})
+		self.assertIn(b"MEDUSA-LATER", frappe.cache.smembers(CHANGED_ITEMS))
+
+	def test_a_store_that_is_not_sending_stock_is_left_alone(self):
+		self.connect(send_stock=0)
+		self.medusa.calls.clear()
+		note_changed_items([self.item])
+		queue_changed_items(commit=False)
+		self.assertEqual(self.medusa.calls, [])
 
 
 class OrderCase(MedusaCase):
