@@ -24,4 +24,6 @@ Both suites in one bench (this app needs the PIM, pinned by tag in CI), the JS t
 Reports to Frank in plain English: done, next, left.
 
 ## Merging
+Release tags are made by `.github/workflows/release-tag.yml` (Frank, 21 Dec 2026): when CI passes on `main` and `__version__` names a version that has a `## x.y.z` heading in CHANGELOG.md and no tag yet, it tags that commit `vx.y.z`. So a release is a release pull request that bumps `__version__` and the changelog; nobody makes the tag by hand.
+
 Pull requests from `claude/*`, `pim/*`, `bridge/*` or `suite/*` branches are merged by `.github/workflows/auto-merge.yml` once every check on the last commit has passed, unless they are drafts, carry the label `needs-frank`, or change a gated file listed in that workflow. Gated files, production, keys, shop switches and business decisions stay with Frank.

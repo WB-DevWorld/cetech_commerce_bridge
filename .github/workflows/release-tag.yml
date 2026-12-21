@@ -1,0 +1,59 @@
+name: Release tag
+
+# Makes the release tag by itself (Frank, 21 Dec 2026: "yes" to a workflow making the version
+# tag when a release pull request merges green). After CI passes on main, it reads __version__
+# from cetech_commerce_bridge/__init__.py at that commit. If tag v<version> does not exist yet, and CHANGELOG.md has
+# a "## <version>" heading, it makes the tag on that commit. Otherwise it does nothing, so a
+# commit that is not a release never makes a tag, and a tag is never moved or remade.
+# CETECH-ERPNext still decides which tag runs where (release manifest).
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-tag
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.event != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7
+        env:
+          VERSION_FILE: cetech_commerce_bridge/__init__.py
+        with:
+          script: |
+            const repo = context.repo;
+            const sha = context.payload.workflow_run.head_sha;
+            const read = async (path) => {
+              const { data } = await github.rest.repos.getContent({ ...repo, path, ref: sha });
+              return Buffer.from(data.content, data.encoding).toString('utf8');
+            };
+            const init = await read(process.env.VERSION_FILE);
+            const found = init.match(/^__version__\s*=\s*["']([0-9]+\.[0-9]+\.[0-9]+)["']/m);
+            if (!found) { core.warning('No __version__ in ' + process.env.VERSION_FILE + '; no tag made.'); return; }
+            const version = found[1];
+            const tag = 'v' + version;
+            try {
+              await github.rest.git.getRef({ ...repo, ref: 'tags/' + tag });
+              core.info(tag + ' already exists; nothing to do.');
+              return;
+            } catch (e) {
+              if (e.status !== 404) throw e;
+            }
+            const changelog = await read('CHANGELOG.md');
+            const heading = new RegExp('^## ' + version.replace(/\./g, '\\.') + '(\\s|$)', 'm');
+            if (!heading.test(changelog)) {
+              core.warning('CHANGELOG.md has no "## ' + version + '" heading; no tag made.');
+              return;
+            }
+            await github.rest.git.createRef({ ...repo, ref: 'refs/tags/' + tag, sha });
+            core.info('Made ' + tag + ' on ' + sha);
+            await core.summary.addRaw('Made tag ' + tag + ' on ' + sha + '.').write();
