@@ -462,7 +462,7 @@
    "fieldtype": "Table",
    "label": "Sales Channel for Each Medusa Sales Channel",
    "options": "Bridge Medusa Channel",
-   "description": "Medusa stores only. One line for each sales channel at Medusa (its id, sc_...), with the Sales Channel its orders get, so orders from the CETECH web store and from the Matlao app are told apart. An order from a Medusa sales channel not listed gets the Sales Channel above."
+   "description": "Medusa stores only. One line for each sales channel at Medusa (its id, sc_...), with the Sales Channel its orders get, so orders from the CETECH web store and from the Matlao app are told apart. An order from a Medusa sales channel not listed gets the Sales Channel above. A line may also name a PIM sales surface, so the channel gets only what the PIM lets be sold there."
   },
   {
    "fieldname": "order_price_list",
@@ -686,7 +686,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-19 15:00:00.000000",
+ "modified": "2026-12-21 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Connection",

@@ -25,6 +25,14 @@ Where each part comes from (the contract of CETECH_Medusa, ``docs/handover/``):
   one checkout (Frank, 21 Dec 2026; ``medusa/owners.py``).
 - **Sales channels.** The channels whose line in the store's ``metadata.channel_companies`` lists
   that word; the product is taken out of the others when its next change goes.
+- **Where the PIM says no** (PIM D33, Frank 21 Dec 2026: "upstream can say no, Matlao can say no,
+  and only upstream can say yes"). A line of **Sales Channel for Each Medusa Sales Channel** on the
+  connection may name a PIM Sales Surface: that channel then gets only products the PIM does not
+  keep off that surface (Not Sold Online, Not Sold On, or an owning business kept off it, asked of
+  ``cetech_pim.api.sale_bar`` with the product's Items' owners). A surface switched off, or one of
+  another store, lets nothing into its channel. A product the PIM keeps out of every channel is
+  taken out of them all at Medusa, and one the store does not have yet is not made. Medusa holds
+  the rule at checkout: a product not in the channel cannot be put in that channel's cart.
 - **Words and pictures.** From the listing's sealed copy: the title, short and long description and
   web path in the listing's language, and its pictures with a web address that stays (an https
   address the PIM holds, or a public file of this site). A private file is left out, and the note
@@ -42,7 +50,15 @@ yet. The sender (``medusa/sender.py``) makes or changes it.
 """
 
 import frappe
-from cetech_pim.api import canonical_json, latest_snapshot, normalize_slug, payload_hash, snapshot_is_current
+from cetech_pim.api import (
+	canonical_json,
+	item_owner,
+	latest_snapshot,
+	normalize_slug,
+	payload_hash,
+	sale_bar,
+	snapshot_is_current,
+)
 from frappe import _
 from frappe.utils import cint, get_url, now_datetime
 
@@ -60,12 +76,14 @@ from cetech_commerce_bridge.medusa.locations import location_map
 from cetech_commerce_bridge.medusa.owners import item_owners, owner_values
 from cetech_commerce_bridge.sending import CHANGE, MANAGER_ROLES, WITHDRAWN_STATUSES
 from cetech_commerce_bridge.sending.outbox import enqueue_change
+from cetech_commerce_bridge.sending.store_ids import reference_of
 from cetech_commerce_bridge.store_kinds import MEDUSA, stores
 from cetech_commerce_bridge.woocommerce.prices import store_price
 from cetech_commerce_bridge.wording import in_words
 
 PRODUCT = "catalogue.product.save"
 SURFACE_ROW = "Bridge Medusa Surface"
+CHANNEL_ROW = "Bridge Medusa Channel"
 LISTING = "PIM Listing"
 MODEL = "PIM Product Model"
 PIM_SKU = "PIM SKU"
@@ -108,6 +126,8 @@ def queue_products(store, client=None, commit=True):
 		two_companies=0,
 		two_owners=0,
 		surfaces_set_aside=0,
+		kept_out=0,
+		kept_out_of_all=0,
 	)
 	problems = []
 	if problem := market_problem(store):
@@ -159,6 +179,7 @@ def queue_products(store, client=None, commit=True):
 		_note(store, _("The store refused the reading ({0}). No product was worked out.").format(exc), commit)
 		return counts
 	publish = cint(frappe.db.get_value(CONNECTION, store, "publish_new_products"))
+	gates = channel_gates(store)
 	products = {}
 	for row in rows:
 		place, why = _place(store, row, locations, setting)
@@ -170,6 +191,10 @@ def queue_products(store, client=None, commit=True):
 			LISTING, filters={"sales_surface": row.sales_surface, "enabled": 1}, pluck="name", order_by="name"
 		):
 			payload = _sealed(listing)
+			barred = False
+			if not payload:
+				payload = _barred_copy(listing, row.sales_surface)
+				barred = bool(payload)
 			if not payload:
 				counts.not_current += 1
 				continue
@@ -180,6 +205,8 @@ def queue_products(store, client=None, commit=True):
 			found = products.setdefault(code, {"place": place, "listings": []})
 			if found["place"].company != place.company:
 				found["two_companies"] = True
+			if barred:
+				found["barred"] = True
 			found["listings"].append((listing, payload))
 	for code in sorted(products):
 		found = products[code]
@@ -191,13 +218,30 @@ def queue_products(store, client=None, commit=True):
 				).format(code)
 			)
 			continue
+		model = frappe.db.get_value(MODEL, {"product_model_code": code}, "name")
 		body = product_change(
-			code, found["place"], found["listings"], price_list, currency, profile, publish, counts
+			code,
+			found["place"],
+			found["listings"],
+			price_list,
+			currency,
+			profile,
+			publish,
+			counts,
+			gates=gates,
+			model=model,
+			barred=found.get("barred"),
 		)
 		if not body:
 			continue
+		if (
+			model
+			and not body["product"]["sales_channels"]
+			and not reference_of(store, MODEL, model, "product")
+		):
+			# Kept out of every channel, and the store does not have it: nothing to make.
+			continue
 		counts.products += 1
-		model = frappe.db.get_value(MODEL, {"product_model_code": code}, "name")
 		if not model:
 			continue
 		key = f"product:{code}"
@@ -221,8 +265,24 @@ def queue_products(store, client=None, commit=True):
 	return counts
 
 
-def product_change(code, place, listings, price_list, currency, profile, publish, counts):
-	"""What one product's change carries: the product, and each variant it may have. None when none may go."""
+def product_change(
+	code,
+	place,
+	listings,
+	price_list,
+	currency,
+	profile,
+	publish,
+	counts,
+	gates=None,
+	model=None,
+	barred=False,
+):
+	"""What one product's change carries: the product, and each variant it may have. None when none may go.
+
+	``gates`` (from ``channel_gates``) keeps the product out of each channel whose PIM Sales Surface
+	the PIM keeps it off; ``model`` is the PIM product's name, for asking the PIM. ``barred``: the
+	PIM keeps the product off the company's own surface, so it goes in no channel at all."""
 	listings = sorted(
 		listings, key=lambda pair: ((pair[1].get("identity") or {}).get("store_sku") or "", pair[0])
 	)
@@ -267,6 +327,15 @@ def product_change(code, place, listings, price_list, currency, profile, publish
 		variant.update(owner_values(owners.get(variant["item"]), place.company, place.company_key))
 	if len({variant["owner"] for variant in variants}) > 1:
 		counts.two_owners += 1
+	channels = (
+		[]
+		if barred
+		else allowed_channels(model, place.channels, gates, [variant["item"] for variant in variants])
+	)
+	if len(channels) < len(place.channels):
+		counts.kept_out += 1
+		if not channels:
+			counts.kept_out_of_all += 1
 	if not choices:
 		choices = {ONE_CHOICE[0]: [ONE_CHOICE[1]]}
 		for variant in variants:
@@ -289,7 +358,7 @@ def product_change(code, place, listings, price_list, currency, profile, publish
 				"cetech_family": product.get("family_code"),
 				"cetech_brand": product.get("brand"),
 			},
-			"sales_channels": [{"id": channel} for channel in place.channels],
+			"sales_channels": [{"id": channel} for channel in channels],
 			"shipping_profile_id": profile,
 		},
 		"options": [{"title": name, "values": values} for name, values in choices.items()],
@@ -343,6 +412,56 @@ def _place(store, row, locations, setting):
 		),
 		None,
 	)
+
+
+def channel_gates(store):
+	"""``{Medusa sales channel id: (PIM Sales Surface, or None when it lets nothing in)}`` for each
+	line of the connection that names a surface. A channel with no such line is not asked about."""
+	gates = {}
+	for row in frappe.get_all(
+		CHANNEL_ROW,
+		filters={"parent": store, "parenttype": CONNECTION},
+		fields=["medusa_sales_channel", "sales_surface"],
+		order_by="idx asc",
+	):
+		channel = (row.medusa_sales_channel or "").strip()
+		if not channel or not row.sales_surface or channel in gates:
+			continue
+		surface = frappe.db.get_value(
+			"PIM Sales Surface", row.sales_surface, ["name", "external_instance", "enabled"], as_dict=True
+		)
+		usable = surface and surface.external_instance == store and cint(surface.enabled)
+		gates[channel] = surface.name if usable else None
+	return gates
+
+
+def allowed_channels(model, channels, gates, items=()):
+	"""The channels of ``channels`` the PIM lets this product into, in their order."""
+	if not gates:
+		return list(channels)
+	owners = tuple(sorted({owner for owner in (item_owner(item) for item in items if item) if owner}))
+	kept = []
+	for channel in channels:
+		if channel not in gates:
+			kept.append(channel)
+		elif gates[channel] and model and sale_bar(model, gates[channel], owners=owners) is None:
+			kept.append(channel)
+	return kept
+
+
+def _barred_copy(listing, surface):
+	"""The listing's last prepared copy, when it is out of date only because the PIM now keeps its
+	product off this surface (so the store's product can be taken out of every channel); else None."""
+	row = frappe.db.get_value(LISTING, listing, ["product_model", "item_code"], as_dict=True)
+	if not row or not row.product_model:
+		return None
+	owner = item_owner(row.item_code)
+	if sale_bar(row.product_model, surface, owners=(owner,) if owner else ()) is None:
+		return None
+	latest = latest_snapshot(listing)
+	if not latest or not latest.canonical_payload:
+		return None
+	return frappe.parse_json(latest.canonical_payload)
 
 
 def _sealed(listing):
@@ -471,6 +590,13 @@ def _words(counts, problems):
 			_(
 				"{0} products hold the goods of more than one business: each variant names its own owner, and the product names the first variant's."
 			),
+		)
+	if counts.kept_out:
+		text += " " + _(
+			"The PIM kept {0} out of one or more sales channels ({1} out of every one): see Where It Is Sold on the product, or the sales surface's list of businesses."
+		).format(
+			in_words(counts.kept_out, _("1 product"), _("{0} products")),
+			counts.kept_out_of_all,
 		)
 	if problems:
 		text += " " + " ".join(problems)
