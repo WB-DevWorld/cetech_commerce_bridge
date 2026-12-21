@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.16.1 — 2026-12-21
+
+Needs cetech_pim 0.21.0 or later; made beside cetech_pim 0.22.0. Upgrading: nothing beyond the release (no field, no patch).
+
 - **Exact to the pesewa between own companies** (Frank, 21 Dec 2026: "Exact to the pesewa"). A Sales Invoice or Sales Order to an internal Customer, and a Purchase Invoice or Purchase Order from an internal Supplier, get Disable Rounded Total ticked before ERPNext works out the totals (`internal_rounding.py`, a `before_validate` hook). Till and customer documents keep rounding to whole cedis. Before, the staging rehearsal of 20 Dec 2026 showed each inter-company invoice rounded (116.39 invoiced, 116.00 owed, 0.39 to Round Off on both sides). Upgrading: nothing beyond the release; no field, no patch. Tests: `test_internal_rounding` (new).
 
 ## 0.16.0 — 2026-12-20
