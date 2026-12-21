@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Product experience and quality standard** (Chameleon; Frank, 21 Dec 2026: "go"). New `docs/quality/`: `STANDARD.md` (the CETECH standard, the same as in cetech_pim), `QUALITY-GATE.md` (ten questions, each verified, failed, unverified or n/a), `EXPERIENCE-AUDIT.md` (living record, first findings EA-001 to EA-010 and reference journeys J1 to J6). Pull requests get a template with a Quality gate section; the new `Quality gate` workflow reports the answers and never fails. No app code changes.
+
 ## 0.17.0 — 2026-12-21
 
 Needs cetech_pim 0.23.0 (`sale_bar` and `item_owner` in `cetech_pim.api`). Also carries 0.16.1 (exact to the pesewa between own companies), which was never tagged: one release instead of two. Upgrading: `bench migrate` (one new field); nothing changes in the channels until a line names a surface. Every Medusa product goes on the send list once more, as its metadata gains the owner.
