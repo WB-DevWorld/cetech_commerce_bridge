@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Release tags also after an automatic merge.** A merge made by the Auto-merge workflow starts CI on main with the workflow's own token, and GitHub then starts no follow-on workflow, so `release-tag.yml` never ran (0.18.0 was left untagged). It now also runs when Auto-merge finishes and tags main's newest commit if that commit is a merged pull request, and it can be run by hand. The rules are unchanged: the version must have a CHANGELOG heading, and a tag is never moved.
+
 ## 0.18.0 — 2026-12-21
 
 Needs cetech_pim 0.23.0 or later (`cetech_pim.api` use unchanged). Upgrading: nothing beyond the release (no field, no patch). Medusa stores with Send Stock Figures ticked start getting figures within about a minute of a stock change.

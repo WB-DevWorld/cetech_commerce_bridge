@@ -6,12 +6,17 @@ name: Release tag
 # a "## <version>" heading, it makes the tag on that commit. Otherwise it does nothing, so a
 # commit that is not a release never makes a tag, and a tag is never moved or remade.
 # CETECH-ERPNext still decides which tag runs where (release manifest).
+#
+# A merge made by the Auto-merge workflow starts CI on main with the workflow's own token, and
+# GitHub starts no workflow_run from such a run. So this also runs when Auto-merge finishes: it
+# then tags main's newest commit only if that commit is the merge of a pull request (Auto-merge
+# merges only a pull request whose checks all passed). It can also be run by hand on main.
 
 on:
   workflow_run:
-    workflows: ["CI"]
+    workflows: ["CI", "Auto-merge"]
     types: [completed]
-    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -22,7 +27,11 @@ concurrency:
 
 jobs:
   tag:
-    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.event != 'pull_request'
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       (github.event.workflow_run.name == 'Auto-merge' ||
+        (github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.event != 'pull_request')))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/github-script@v7
@@ -31,7 +40,20 @@ jobs:
         with:
           script: |
             const repo = context.repo;
-            const sha = context.payload.workflow_run.head_sha;
+            let sha;
+            if (context.eventName === 'workflow_run' && context.payload.workflow_run.name === 'CI') {
+              sha = context.payload.workflow_run.head_sha;
+            } else {
+              const { data: main } = await github.rest.repos.getBranch({ ...repo, branch: 'main' });
+              sha = main.commit.sha;
+              if (context.eventName === 'workflow_run') {
+                const { data: pulls } = await github.rest.repos.listPullRequestsAssociatedWithCommit({ ...repo, commit_sha: sha });
+                if (!pulls.some(pr => pr.merged_at && pr.merge_commit_sha === sha)) {
+                  core.info(sha + ' is not the merge of a pull request; nothing to do.');
+                  return;
+                }
+              }
+            }
             const read = async (path) => {
               const { data } = await github.rest.repos.getContent({ ...repo, path, ref: sha });
               return Buffer.from(data.content, data.encoding).toString('utf8');
