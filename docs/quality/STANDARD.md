@@ -31,7 +31,7 @@ What that means here:
 | --- | --- |
 | Design and wording reference | The wording rules (`docs/WORDING.md` in cetech_pim) and the staff guides of each app. The look is ERPNext Desk's, so no separate design system is kept. |
 | Living experience audit | `docs/quality/EXPERIENCE-AUDIT.md`: findings EA-xxx, severity S1 (stops the job or misleads about money or stock) to S4 (polish), with evidence and status. |
-| Quality gate | `docs/quality/QUALITY-GATE.md` and the "Quality gate" section of the pull request template. The `Quality gate` workflow reads it and reports. Today it does not block a merge. Whether it should ever block is Frank's decision. |
+| Quality gate | `docs/quality/QUALITY-GATE.md` and the "Quality gate" section of the pull request template. The `Quality gate` workflow reads it and reports. It does not block a merge. Frank, 21 Dec 2026: keep it report-only for a month, then decide (about 21 Jan 2027) whether it may block. |
 
 ## Four kinds of evidence, never merged
 

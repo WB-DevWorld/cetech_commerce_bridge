@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Release tags made automatically** (Frank, 21 Dec 2026: "yes"). New workflow `release-tag.yml`: after CI passes on main, it tags the commit `v<__version__>` when that version has a CHANGELOG heading and no tag yet. It never moves or remakes a tag. The quality check stays report-only for a month (Frank, 21 Dec), as `docs/quality/STANDARD.md` now says.
+
 - **Product experience and quality standard** (Chameleon; Frank, 21 Dec 2026: "go"). New `docs/quality/`: `STANDARD.md` (the CETECH standard, the same as in cetech_pim), `QUALITY-GATE.md` (ten questions, each verified, failed, unverified or n/a), `EXPERIENCE-AUDIT.md` (living record, first findings EA-001 to EA-010 and reference journeys J1 to J6). Pull requests get a template with a Quality gate section; the new `Quality gate` workflow reports the answers and never fails. No app code changes.
 
 ## 0.17.0 — 2026-12-21
