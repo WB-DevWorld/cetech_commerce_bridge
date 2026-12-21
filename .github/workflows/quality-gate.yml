@@ -1,0 +1,54 @@
+name: Quality gate
+
+# Reads the "Quality gate" section of a pull request (docs/quality/QUALITY-GATE.md) and writes
+# a summary of the answers. It reports only: it always passes, so auto-merge is never held up
+# by it. Whether it may block a merge is Frank's decision (docs/quality/STANDARD.md).
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  report:
+    name: Quality gate (report only)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const body = context.payload.pull_request.body || "";
+            const start = body.search(/^##\s+Quality gate\s*$/m);
+            const states = ["verified", "failed", "unverified", "n/a"];
+            const counts = { verified: 0, failed: 0, unverified: 0, "n/a": 0 };
+            let answered = 0;
+            if (start >= 0) {
+              const rest = body.slice(start).split(/\r?\n/).slice(1);
+              const end = rest.findIndex((line) => /^##\s/.test(line));
+              const section = end >= 0 ? rest.slice(0, end) : rest;
+              for (const line of section) {
+                if (!/^\s*(10|[1-9])\.\s/.test(line)) continue;
+                const found = (line.toLowerCase().match(/\[(verified|failed|unverified|n\/a)\]/g) || [])
+                  .map((s) => s.slice(1, -1));
+                // A line with more than one state, or none, counts as unverified.
+                const state = found.length === 1 ? found[0] : "unverified";
+                counts[state] += 1;
+                answered += 1;
+              }
+            }
+            const missing = Math.max(0, 10 - answered);
+            const summary = core.summary.addHeading("Quality gate (report only)", 3);
+            if (start < 0) {
+              summary.addRaw("This pull request has no \"Quality gate\" section. See docs/quality/QUALITY-GATE.md.");
+            } else {
+              summary.addTable([
+                [{ data: "State", header: true }, { data: "Questions", header: true }],
+                ...states.map((s) => [s, String(counts[s])]),
+                ["missing", String(missing)],
+              ]);
+              if (counts.failed) summary.addRaw("A failed answer should come with an EA finding in docs/quality/EXPERIENCE-AUDIT.md.");
+            }
+            await summary.write();
+            core.info(JSON.stringify({ ...counts, missing, section: start >= 0 }));
