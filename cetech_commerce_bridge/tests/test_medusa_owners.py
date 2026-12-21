@@ -19,8 +19,10 @@ from cetech_commerce_bridge.tests.test_order_tags import tag_fields
 
 
 class TestProductOwners(ProductCase):
-	def setUp(self):
-		super().setUp()
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		# Made once and committed before any test makes its own records (a commit in setUp would keep them).
 		tag_fields()
 
 	def test_a_product_names_the_business_that_owns_its_goods_beside_the_seller(self):
@@ -47,8 +49,10 @@ class TestProductOwners(ProductCase):
 
 
 class TestOrderLineOwners(OrderCase):
-	def setUp(self):
-		super().setUp()
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		# Made once and committed before any test makes its own records (a commit in setUp would keep them).
 		tag_fields()
 
 	def made(self, owner):
