@@ -71,6 +71,7 @@ Until that tick is on, mark orders fulfilled in Medusa by hand once they are del
   - A payment that needs checking waits for a person, who presses **The payment is right**, as for WooCommerce: less captured than the order's total, Paystack with no reference, a reference already on another order, or one payment paying the parts of two companies.
   - The reference is "Medusa order N, ABBR". One Medusa order can make two Sales Orders for the same customer, and ERPNext refuses two with the same reference.
   - If the draft's total differs from the store's, it waits for a person. The store's total is never changed.
+  - **Whose goods each line is.** One Matlao basket is one Medusa order and one draft for the shop, whoever owns its goods (Frank, 21 Dec 2026). Matlao copies each product's owner onto the cart line (`metadata.owner`). The Item's **Owning business** stays the record: the orders to supplying businesses, the weekly settlement and the report Shop Sales of Our Goods follow it. A line that names another owner than its Item is noted on the draft (a comment), for a person to check the Item or the product at Medusa; the draft is still made.
 - Nothing is submitted, paid, delivered or posted.
 
 ## Payments
@@ -103,6 +104,7 @@ Frank's "yes" of 18 December 2026. Off until a System Manager ticks **Send Produ
 | Pictures and thumbnail | The product's pictures in the PIM's order: an https address the PIM holds, or a public file of this site. A private file is left out and counted |
 | `external_id` | The PIM product's code, so the store app finds its own product again after a lost answer |
 | `metadata.company`, `metadata.company_name` | The short word of the company's stock location at Medusa (its `company` metadata), and the ERPNext Company's name |
+| `metadata.owner`, `metadata.owner_name` | The business that owns the goods (the Item's **Owning business**), beside the company that sells them: its ERPNext abbreviation in small letters (`kingsales`) and its Company name. Goods whose Item names no owner, or names the seller, are the seller's own (the location's short word, `cb`). Each variant's metadata names its own Item's owner too; a product holding the goods of two businesses names the first variant's, and What Was Found says so (Frank, 21 Dec 2026: Matlao is one marketplace, `medusa/owners.py`) |
 | Sales channels | Each channel whose line in the store's `metadata.channel_companies` lists that word. The product is taken out of the others |
 | Shipping profile | The store's default one |
 | Variants | One for each enabled single-unit listing: its SKU (the PIM's store SKU), its choices (the family's variant dimensions; Medusa's own "Default option" when it has none) and its price |

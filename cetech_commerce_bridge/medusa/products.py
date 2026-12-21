@@ -19,6 +19,10 @@ Where each part comes from (the contract of CETECH_Medusa, ``docs/handover/``):
 - **Company.** The product's ``metadata.company`` is the short word of the company's stock
   location at Medusa (the location's ``company`` metadata), ``metadata.company_name`` the ERPNext
   Company's name. Its variants' stock levels are made at that location.
+- **Owner.** ``metadata.owner`` and ``metadata.owner_name`` name the business that owns the goods
+  (the Item's Owning business), beside the selling company; each variant names its own Item's
+  owner too. Matlao keeps them on every cart line, so one basket of many businesses' goods is still
+  one checkout (Frank, 21 Dec 2026; ``medusa/owners.py``).
 - **Sales channels.** The channels whose line in the store's ``metadata.channel_companies`` lists
   that word; the product is taken out of the others when its next change goes.
 - **Words and pictures.** From the listing's sealed copy: the title, short and long description and
@@ -53,6 +57,7 @@ from cetech_commerce_bridge.medusa.client import (
 	why_unreachable,
 )
 from cetech_commerce_bridge.medusa.locations import location_map
+from cetech_commerce_bridge.medusa.owners import item_owners, owner_values
 from cetech_commerce_bridge.sending import CHANGE, MANAGER_ROLES, WITHDRAWN_STATUSES
 from cetech_commerce_bridge.sending.outbox import enqueue_change
 from cetech_commerce_bridge.store_kinds import MEDUSA, stores
@@ -101,6 +106,7 @@ def queue_products(store, client=None, commit=True):
 		not_current=0,
 		private_pictures=0,
 		two_companies=0,
+		two_owners=0,
 		surfaces_set_aside=0,
 	)
 	problems = []
@@ -255,6 +261,12 @@ def product_change(code, place, listings, price_list, currency, profile, publish
 		)
 	if not variants:
 		return None
+	# Whose goods each variant is, beside the company that sells it (medusa/owners.py).
+	owners = item_owners([variant["item"] for variant in variants])
+	for variant in variants:
+		variant.update(owner_values(owners.get(variant["item"]), place.company, place.company_key))
+	if len({variant["owner"] for variant in variants}) > 1:
+		counts.two_owners += 1
 	if not choices:
 		choices = {ONE_CHOICE[0]: [ONE_CHOICE[1]]}
 		for variant in variants:
@@ -271,6 +283,8 @@ def product_change(code, place, listings, price_list, currency, profile, publish
 			"metadata": {
 				"company": place.company_key,
 				"company_name": place.company,
+				"owner": variants[0]["owner"],
+				"owner_name": variants[0]["owner_name"],
 				"cetech_product": code,
 				"cetech_family": product.get("family_code"),
 				"cetech_brand": product.get("brand"),
@@ -448,6 +462,16 @@ def _words(counts, problems):
 		counts.packs,
 		counts.private_pictures,
 	)
+	if counts.two_owners:
+		text += " " + in_words(
+			counts.two_owners,
+			_(
+				"1 product holds the goods of more than one business: each variant names its own owner, and the product names the first variant's."
+			),
+			_(
+				"{0} products hold the goods of more than one business: each variant names its own owner, and the product names the first variant's."
+			),
+		)
 	if problems:
 		text += " " + " ".join(problems)
 	return text[:2000]

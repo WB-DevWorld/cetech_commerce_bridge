@@ -162,7 +162,12 @@ def _variant_body(variant, new):
 		"title": variant.get("title"),
 		"options": variant.get("options") or {},
 		"prices": variant.get("prices") or [],
-		"metadata": {"cetech_listing": variant.get("listing"), "erpnext_item": variant.get("item")},
+		"metadata": {
+			"cetech_listing": variant.get("listing"),
+			"erpnext_item": variant.get("item"),
+			# Whose goods it is (medusa/owners.py); a change put on the list before 21 Dec 2026 has none.
+			**{key: variant[key] for key in ("owner", "owner_name") if variant.get(key)},
+		},
 	}
 	if new:
 		body.update({"sku": variant.get("sku"), "manage_inventory": True, "allow_backorder": False})

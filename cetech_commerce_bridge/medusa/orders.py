@@ -42,6 +42,11 @@ that location's warehouse and cost centre on its lines (``medusa/locations.py``)
    payment method's account on the Store Connection, the draft Payment Entry of ``payments.py``
    is made when a person submits the Sales Order (ADR-0010), exactly as for WooCommerce.
 
+Each line may name the business that owns its goods (``metadata.owner``, copied by Matlao from the
+product, ``medusa/owners.py``). One Matlao basket is one order whoever owns its goods (Frank, 21 Dec
+2026); the Item's Owning business stays the record, and a line naming another owner is noted on the
+draft for a person.
+
 Nothing is submitted, paid, delivered or posted: drafts only. Nothing is written to the store.
 """
 
@@ -65,6 +70,7 @@ from cetech_commerce_bridge.medusa.client import (
 	why_unreachable,
 )
 from cetech_commerce_bridge.medusa.locations import location_map
+from cetech_commerce_bridge.medusa.owners import owner_differences
 from cetech_commerce_bridge.medusa.stock import erpnext_item
 from cetech_commerce_bridge.medusa.tax_lines import tax_accounts
 from cetech_commerce_bridge.order_tags import MEDUSA as MEDUSA_PLATFORM
@@ -605,7 +611,7 @@ def make_sales_order(name):
 		)
 		or frappe._dict()
 	)
-	problems, lines = [], []
+	problems, lines, owned = [], [], []
 	# Each line's cost centre is its Item's shop or business; the location's only when it names none.
 	centres = item_cost_centres(
 		company,
@@ -620,6 +626,7 @@ def make_sales_order(name):
 				_("No ERPNext Item for the line {0} (SKU {1}).").format(line.get("title"), sku or "-")
 			)
 			continue
+		owned.append((line, item))
 		rate = (flt(line.get("total")) - flt(line.get("tax_total"))) / quantity
 		lines.append(
 			{
@@ -739,6 +746,20 @@ def make_sales_order(name):
 		sales_order.add_comment(
 			"Comment",
 			_("From the store: delivery method {0}.").format(frappe.utils.escape_html(order.delivery_method)),
+		)
+	# Whose goods each line is, as the store says (Matlao copies the product's owner onto the line):
+	# ERPNext's Item stays the record, so a line that names another owner is said, not followed.
+	differences = owner_differences(owned, company, location.company_key)
+	if differences:
+		sales_order.add_comment(
+			"Comment",
+			frappe.utils.escape_html(
+				" ".join(differences)
+				+ " "
+				+ _(
+					"Settlement and the orders to supplying businesses follow the Item. Check the Item's Owning business, or the product's owner at the store."
+				)
+			),
 		)
 	order.sales_order = sales_order.name
 	order.customer = customer

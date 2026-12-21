@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Every Medusa product and order line names whose goods it is** (Frank, 21 Dec 2026: Matlao is a unified marketplace; Consolidated Businesses sells today, any business may sell at any time, and one basket is one checkout whoever owns its goods). Products sent to Medusa now carry `metadata.owner` (the owning business's abbreviation in small letters, e.g. `kingsales`) and `metadata.owner_name` beside `metadata.company` (the seller, `cb`), from the Item's Owning business; each variant names its own Item's owner. A draft Sales Order from a Medusa order notes any line whose `metadata.owner` is not its Item's owner; the Item stays the record (`medusa/owners.py`). Every product is put on the send list once more, as its metadata changed. Upgrading: nothing beyond the release (no field, no patch). Tests: `test_medusa_owners` (new). Docs: `docs/MEDUSA.md`.
+
 ## 0.16.1 — 2026-12-21
 
 Needs cetech_pim 0.21.0 or later; made beside cetech_pim 0.22.0. Upgrading: nothing beyond the release (no field, no patch).
