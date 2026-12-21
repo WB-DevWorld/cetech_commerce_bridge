@@ -120,6 +120,7 @@ doc_events = {
 			"cetech_commerce_bridge.supply_orders.on_sales_order_submit",
 		],
 		"validate": "cetech_commerce_bridge.order_tags.fill_platform",
+		"before_validate": "cetech_commerce_bridge.internal_rounding.exact_between_own_companies",
 	},
 	# A draft Payment Entry the store app made can be deleted as usual: its store order forgets it.
 	"Payment Entry": {
@@ -133,18 +134,25 @@ doc_events = {
 		},
 		"validate": "cetech_commerce_bridge.order_tags.fill_platform",
 	},
+	"Purchase Receipt": {"validate": "cetech_commerce_bridge.order_tags.fill_platform"},
+	# Exact to the pesewa between own companies (internal_rounding.py, Frank 21 Dec 2026): set before
+	# ERPNext works out the totals; till and customer documents keep rounding.
 	**{
-		doctype: {"validate": "cetech_commerce_bridge.order_tags.fill_platform"}
-		for doctype in ("Purchase Order", "Purchase Receipt", "Purchase Invoice")
+		doctype: {
+			"before_validate": "cetech_commerce_bridge.internal_rounding.exact_between_own_companies",
+			"validate": "cetech_commerce_bridge.order_tags.fill_platform",
+		}
+		for doctype in ("Purchase Order", "Purchase Invoice")
 	},
 	"Bridge Store Order": {"on_update": "cetech_commerce_bridge.woocommerce.stock.on_store_order"},
 	# Cashiers sell at the till only (tills.py, Frank 18 Dec 2026): a desk invoice from someone whose
 	# only selling role is the cashier's is refused. Till sales and returns are untouched.
 	"Sales Invoice": {
+		"before_validate": "cetech_commerce_bridge.internal_rounding.exact_between_own_companies",
 		"validate": [
 			"cetech_commerce_bridge.tills.refuse_desk_invoice_for_cashier",
 			"cetech_commerce_bridge.order_tags.fill_platform",
-		]
+		],
 	},
 	# A sales template saved (a rate changed, VAT switched off or on): a Medusa store that asks for
 	# tax lines is told again soon (medusa/tax_lines.py). Only a note: it stops no save.
