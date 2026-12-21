@@ -105,6 +105,10 @@ When you submit the shop's Sales Order of an online order, its activity says, fo
 
 Staff of a supplying business open the report **Shop Sales of Our Goods** and choose their company and the days. It lists what the shop sold of their goods, at the till and online, with storefront, platform and store order number, and what is due to them before VAT at today's transfer price. The line at the top says whether their company's box is ticked and what that means. It is for reading: the invoices to the shop are what is owed.
 
+### Invoices between a business and the shop are exact to the pesewa
+
+An invoice or order between a business and the shop (the customer or supplier is one of our own companies) is not rounded to whole cedis: 116.39 stays 116.39, so the weekly statement and both companies' books agree line by line. The box Disable Rounded Total is ticked by itself; leave it ticked. Till sales and invoices to customers still round to whole cedis as before.
+
 ### Supplies the shop per online order (System Manager or Accounts Manager)
 
 On a supplying business's **Company** form. Tick it only if that business keeps the stock for its online sales and delivers them to the shop itself. Leave it unticked if the shop sells its goods from the shop's own shelf. The help text under the box says the same. Either way a sale is invoiced to the shop only once.
