@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+Needs cetech_pim with `sale_bar` and `item_owner` in `cetech_pim.api` (the PIM's D33 change, next PIM release). Upgrading: `bench migrate` (one new field); nothing changes until a line names a surface.
+
+- **What may be sold in each Medusa sales channel comes from the PIM** (PIM D33; Frank, 21 Dec 2026, with the Matlao team: "upstream can say no, Matlao can say no, and only upstream can say yes"). A line of **Sales Channel for Each Medusa Sales Channel** on the Store Connection gains **What May Be Sold Here (PIM Sales Surface)**. When it names a surface, such as Matlao app, that Medusa sales channel gets only the products the PIM does not keep off that surface: Not Sold Online, Not Sold On, or an owning business on the surface's list (the product's, or its Items' Owning business). A surface switched off lets nothing in. A product the PIM keeps off its company's own surface, or out of every channel, is taken out of every channel at Medusa with its next change (the store app still never deletes); one the store does not have yet is not made. Medusa holds the rule at checkout, since a product not in a channel cannot go into that channel's cart. The products note says how many products were kept out. Lines that name no surface work as before. Tests: `test_medusa_products`, `TestWhereThePimSaysNo` (6).
+
 ## 0.16.1 — 2026-12-21
 
 Needs cetech_pim 0.21.0 or later; made beside cetech_pim 0.22.0. Upgrading: nothing beyond the release (no field, no patch).

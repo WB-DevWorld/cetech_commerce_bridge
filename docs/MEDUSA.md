@@ -103,7 +103,7 @@ Frank's "yes" of 18 December 2026. Off until a System Manager ticks **Send Produ
 | Pictures and thumbnail | The product's pictures in the PIM's order: an https address the PIM holds, or a public file of this site. A private file is left out and counted |
 | `external_id` | The PIM product's code, so the store app finds its own product again after a lost answer |
 | `metadata.company`, `metadata.company_name` | The short word of the company's stock location at Medusa (its `company` metadata), and the ERPNext Company's name |
-| Sales channels | Each channel whose line in the store's `metadata.channel_companies` lists that word. The product is taken out of the others |
+| Sales channels | Each channel whose line in the store's `metadata.channel_companies` lists that word. The product is taken out of the others. A channel whose line under **Sales Channel for Each Medusa Sales Channel** names a PIM sales surface (What May Be Sold Here) gets only the products the PIM does not keep off that surface (PIM D33: Not Sold Online, Not Sold On, or an owning business kept off it); a surface switched off lets nothing in. A product the PIM keeps out of every channel, or off its company's own surface, is taken out of them all; one the store does not have yet is not made |
 | Shipping profile | The store's default one |
 | Variants | One for each enabled single-unit listing: its SKU (the PIM's store SKU), its choices (the family's variant dimensions; Medusa's own "Default option" when it has none) and its price |
 | Stock level | Nought at the company's location, for each variant, when it has none; the stock figures then go as before |

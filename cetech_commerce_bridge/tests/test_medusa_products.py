@@ -543,3 +543,94 @@ class TestProductsToMedusa(ProductCase):
 		with self.assertRaises(ValueError):
 			writer._call("POST", "products/prod_1/variants/variant_1/delete", body={})
 		self.assertEqual(self.medusa.writes(), [])
+
+
+class TestWhereThePimSaysNo(ProductCase):
+	"""PIM D33 (Frank, 21 Dec 2026): upstream can say no, Matlao can say no, only upstream can say yes.
+	A Medusa sales channel whose line names a PIM Sales Surface gets only what the PIM lets be sold there."""
+
+	def setUp(self):
+		super().setUp()
+		from cetech_commerce_bridge.tests.test_sales_channel import APP, WEB, sales_channel
+
+		self.app_surface = make_surface(
+			"medusaprod_app", "Matlao app", self.store.name, audiences=["retail"], surface_kind="Marketplace"
+		)
+		self.lines = [
+			{
+				"medusa_sales_channel": MATLAO,
+				"sales_channel": sales_channel(APP),
+				"sales_surface": self.app_surface.name,
+			},
+			{"medusa_sales_channel": NEXTJS, "sales_channel": sales_channel(WEB)},
+		]
+
+	def channels(self, number=-1):
+		payload = frappe.parse_json(self.changes()[number].payload)
+		return sorted(c["id"] for c in payload["product"]["sales_channels"])
+
+	def keep_off(self, model, surface, reason="Brand rule"):
+		doc = frappe.get_doc("PIM Product Model", model.name)
+		doc.append("not_sold_on", {"sales_surface": surface.name, "reason": reason})
+		doc.save()
+
+	def test_a_line_without_a_surface_changes_nothing(self):
+		self.product("mp_plain", "Plain")
+		lines = [{**line, "sales_surface": None} for line in self.lines]
+		queue_products(self.connect_products(medusa_channels=lines), commit=False)
+		self.assertEqual(self.channels(), [MATLAO, NEXTJS])
+
+	def test_a_product_the_pim_keeps_off_the_app_goes_only_to_the_other_channel(self):
+		model, _listings = self.product("mp_nomatlao", "Not on Matlao")
+		self.assertEqual(sorted(self.medusa.channel_companies), [MATLAO, NEXTJS])
+		connection = self.connect_products(medusa_channels=self.lines)
+		queue_products(connection, commit=False)
+		self.assertEqual(self.channels(), [MATLAO, NEXTJS])
+		self.keep_off(model, self.app_surface)
+		queue_products(connection, commit=False)
+		self.assertEqual(self.channels(), [NEXTJS])
+		note = frappe.db.get_value(CONNECTION, connection, "last_products_note")
+		self.assertIn("kept 1 product out of one or more sales channels", note)
+		self.send_all()
+		self.assertEqual(self.medusa.catalogue[0]["sales_channels"], [{"id": NEXTJS}])
+
+	def test_a_business_kept_off_the_app_surface(self):
+		model, _listings = self.product("mp_owner", "Owner's goods")
+		frappe.db.set_value("PIM Product Model", model.name, "owning_business", erp.COMPANY)
+		surface = frappe.get_doc("PIM Sales Surface", self.app_surface.name)
+		surface.append(
+			"businesses_not_sold_here", {"owning_business": erp.COMPANY, "reason": "Own shop only"}
+		)
+		surface.save()
+		queue_products(self.connect_products(medusa_channels=self.lines), commit=False)
+		self.assertEqual(self.channels(), [NEXTJS])
+
+	def test_a_switched_off_surface_lets_nothing_into_its_channel(self):
+		self.product("mp_off", "Off")
+		frappe.db.set_value("PIM Sales Surface", self.app_surface.name, "enabled", 0)
+		queue_products(self.connect_products(medusa_channels=self.lines), commit=False)
+		self.assertEqual(self.channels(), [NEXTJS])
+
+	def test_not_sold_online_takes_a_product_the_store_has_out_of_every_channel(self):
+		model, _listings = self.product("mp_inperson", "In person only")
+		connection = self.connect_products(medusa_channels=self.lines)
+		queue_products(connection, commit=False)
+		self.send_all()
+		self.assertEqual(len(self.medusa.catalogue), 1)
+		doc = frappe.get_doc("PIM Product Model", model.name)
+		doc.not_sold_online = 1
+		doc.save()
+		queue_products(connection, commit=False)
+		self.assertEqual(self.channels(), [])
+		self.send_all()
+		self.assertEqual(self.medusa.catalogue[0]["sales_channels"], [])
+		self.assertTrue(all(change.status == SENT for change in self.changes()), self.said())
+
+	def test_a_new_product_kept_out_of_every_channel_is_not_made(self):
+		model, _listings = self.product("mp_never", "Never online")
+		frappe.db.set_value("PIM Product Model", model.name, "not_sold_online", 1)
+		for listing in _listings:
+			frappe.get_doc("PIM Listing", listing.name).save()
+		queue_products(self.connect_products(medusa_channels=self.lines), commit=False)
+		self.assertEqual(self.changes(), [])
+		self.assertEqual(self.medusa.catalogue, [])
