@@ -25,7 +25,12 @@ code of a PIM SKU that has an ERPNext Item. An item Medusa has no stock level fo
 left alone there: nothing is created at Medusa.
 
 Every hour, for each Medusa store with Send Stock Figures ticked, a figure that differs from the
-last one put on the send list goes on it (``stock.level.save``). The send list sends it only while
+last one put on the send list goes on it (``stock.level.save``). Every minute, the items whose
+stock moved or were sold since the last minute (the same note the WooCommerce round reads,
+``note_changed_items``) are worked out again for each such store: only their inventory items are
+read from Medusa, one by one, at most ``MINUTE_LIMIT`` a minute; the rest wait for the next minute.
+Which inventory item stands for which ERPNext Item is kept for half an hour from the last full
+read. Should a minute's note be lost, the hourly round finds the change anyway. The send list sends it only while
 the store is Live and its connection allows sending, as for every store; a newer figure takes the
 place of one that has not gone yet. Reading the store's items and locations only reads.
 """
@@ -48,13 +53,23 @@ from cetech_commerce_bridge.medusa.locations import location_map
 from cetech_commerce_bridge.sending import CHANGE, MANAGER_ROLES, WITHDRAWN_STATUSES
 from cetech_commerce_bridge.sending.outbox import enqueue_change
 from cetech_commerce_bridge.store_kinds import MEDUSA, stores
-from cetech_commerce_bridge.woocommerce.stock import may_be_sold, not_yet_booked, units_kept_back
+from cetech_commerce_bridge.woocommerce.stock import (
+	may_be_sold,
+	not_yet_booked,
+	note_changed_items,
+	units_kept_back,
+)
 from cetech_commerce_bridge.wording import in_words
 
 STOCK = "stock.level.save"
 PIM_SKU = "PIM SKU"
 # Frank, 17 Dec 2026: Medusa keeps 2 of each item back, unless the family's own number is given.
 BUFFER = 2
+# Which inventory item is which ERPNext Item, per store, from the last full read.
+ITEMS_KEY = "bridge_medusa_stock_items"
+ITEMS_SECONDS = 30 * 60
+# At most this many inventory items are read from Medusa in one minute, per store.
+MINUTE_LIMIT = 100
 
 
 def queue_due_stores():
@@ -62,6 +77,19 @@ def queue_due_stores():
 	for store in stores({"send_stock": 1}, kind=MEDUSA):
 		try:
 			queue_stock(store)
+		except Exception:
+			frappe.db.rollback()
+			frappe.log_error(title=f"Bridge: Medusa stock figures for {store}")
+
+
+def queue_changed_items(items, commit=True):
+	"""Every minute, from the WooCommerce round: the figures of the items noted since the last round."""
+	items = set(items or ())
+	if not items:
+		return
+	for store in stores({"send_stock": 1}, kind=MEDUSA):
+		try:
+			queue_stock(store, commit=commit, only_items=items)
 		except Exception:
 			frappe.db.rollback()
 			frappe.log_error(title=f"Bridge: Medusa stock figures for {store}")
@@ -78,16 +106,30 @@ def send_stock_now(store):
 	return queue_stock(store)
 
 
-def queue_stock(store, client=None, commit=True):
-	"""Put each figure that changed on the send list. Returns counts of what was found."""
+def queue_stock(store, client=None, commit=True, only_items=None):
+	"""Put each figure that changed on the send list. Returns counts of what was found.
+
+	With ``only_items``, only the inventory items of those ERPNext Items, and no note on the
+	connection unless the store could not be read.
+	"""
 	counts = {"levels": 0, "listed": 0, "unchanged": 0, "no_item": 0, "no_location": 0}
 	if problem := market_problem(store):
 		_note(store, problem, commit)
 		return counts
+	known_ids = None
+	if only_items is not None:
+		only_items = set(only_items)
+		known_ids = _known_ids(store, only_items)
+		if known_ids == []:
+			return counts
 	try:
 		client = client or MedusaClient(store)
 		locations = location_map(client)
-		items = client.inventory_items()
+		if known_ids is None:
+			items = client.inventory_items()
+			_keep_known(store, items)
+		else:
+			items = _read_some(store, client, known_ids)
 	except NoKey:
 		_note(store, no_key_words(), commit)
 		return counts
@@ -103,6 +145,10 @@ def queue_stock(store, client=None, commit=True):
 		return counts
 	kept_back = units_kept_back(store)
 	known = {row.get("id"): erpnext_item(str(row.get("sku") or "").strip()) for row in items}
+	if only_items is not None:
+		items = [row for row in items if known.get(row.get("id")) in only_items]
+		if not items:
+			return counts
 	warehouses = sorted({location.warehouse for location in locations.values() if not location.problem})
 	booked = {
 		warehouse: not_yet_booked([warehouse], {item for item in known.values() if item})
@@ -147,6 +193,10 @@ def queue_stock(store, client=None, commit=True):
 				revision=_next_revision(store, key),
 			)
 			counts["listed"] += 1
+	if only_items is not None:
+		if commit:
+			frappe.db.commit()
+		return counts
 	_note(
 		store,
 		_(
@@ -161,6 +211,40 @@ def queue_stock(store, client=None, commit=True):
 		commit,
 	)
 	return counts
+
+
+def _known_ids(store, only_items):
+	"""Inventory item ids of these Items, from the last full read; None when it is not kept."""
+	kept = frappe.cache.get_value(f"{ITEMS_KEY}:{store}")
+	if kept is None:
+		return None
+	return sorted(item_id for item_id, item in kept.items() if item in only_items)
+
+
+def _keep_known(store, rows):
+	kept = {row.get("id"): erpnext_item(str(row.get("sku") or "").strip()) for row in rows if row.get("id")}
+	frappe.cache.set_value(f"{ITEMS_KEY}:{store}", kept, expires_in_sec=ITEMS_SECONDS)
+
+
+def _read_some(store, client, item_ids):
+	"""Read these inventory items, at most MINUTE_LIMIT; note the Items of the rest for next minute."""
+	now, later = item_ids[:MINUTE_LIMIT], item_ids[MINUTE_LIMIT:]
+	if later:
+		kept = frappe.cache.get_value(f"{ITEMS_KEY}:{store}") or {}
+		note_changed_items([kept.get(item_id) for item_id in later])
+	rows = []
+	for item_id in now:
+		try:
+			row = client.inventory_item(item_id)
+		except NoKey:
+			raise
+		except StoreRefused:
+			# Gone at the store, most likely: read everything again next minute.
+			frappe.cache.delete_value(f"{ITEMS_KEY}:{store}")
+			continue
+		if row:
+			rows.append(row)
+	return rows
 
 
 def buffer_for(item, kept_back):
