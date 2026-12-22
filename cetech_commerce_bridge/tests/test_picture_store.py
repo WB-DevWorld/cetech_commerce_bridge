@@ -106,13 +106,15 @@ class WithStore:
 
 class TestTheSignature(PIMTestCase):
 	def test_it_is_the_one_amazon_publishes_for_its_example(self):
-		"""AWS, "Signature Calculations for the Authorization Header", the GET Object example."""
+		"""AWS, "Signature Calculations for the Authorization Header", the GET Object example.
+
+		The key's id is no part of the signature, so it stands as a placeholder here."""
 		headers = signed_headers(
 			"GET",
 			"/test.txt",
 			{"host": "examplebucket.s3.amazonaws.com", "range": "bytes=0-9"},
 			b"",
-			"AKIAIOSFODNN7EXAMPLE",
+			"KEYID",
 			"wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
 			"us-east-1",
 			"20130524T000000Z",
