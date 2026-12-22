@@ -103,7 +103,8 @@ Frank's "yes" of 18 December 2026. Off until a System Manager ticks **Send Produ
 | At Medusa | From |
 |---|---|
 | Title, description, handle | The listing's prepared copy: title, long description (else the short one), web path |
-| Pictures and thumbnail | The product's pictures in the PIM's order: an https address the PIM holds, or a public file of this site. A private file is left out and counted |
+| Pictures and thumbnail | The product's pictures in the PIM's order: the copy in the public picture store when that is on (`docs/PICTURE_STORE.md`), an https address the PIM holds, or a public file of this site. A private file with no copy is left out and counted |
+| `metadata.cetech_pictures` | With the picture store on: for each copied picture its `url`, its `jpeg`, and its `sizes` (`url`, `width`, `height`, smallest first) |
 | `external_id` | The PIM product's code, so the store app finds its own product again after a lost answer |
 | `metadata.company`, `metadata.company_name` | The short word of the company's stock location at Medusa (its `company` metadata), and the ERPNext Company's name |
 | `metadata.owner`, `metadata.owner_name` | The business that owns the goods (the Item's **Owning business**), beside the company that sells them: its ERPNext abbreviation in small letters (`kingsales`) and its Company name. Goods whose Item names no owner, or names the seller, are the seller's own (the location's short word, `cb`). Each variant's metadata names its own Item's owner too; a product holding the goods of two businesses names the first variant's, and What Was Found says so (Frank, 21 Dec 2026: Matlao is one marketplace, `medusa/owners.py`) |
@@ -120,7 +121,7 @@ Frank's "yes" of 18 December 2026. Off until a System Manager ticks **Send Produ
 
 **Left out, and said:** a listing with no current prepared copy, an item with no price (or a price of nought), a pack of several units, a product listed on surfaces of two companies (one Medusa product sells for one company), a surface whose company has no usable stock location or no sales channel. A new kind of choice on a product the store already has stops for a person.
 
-**Not yet:** categories, packs, pictures kept in private files (Medusa needs a lasting address; uploading them to Medusa's file storage is the next step), prices per customer group, text in a second language.
+**Not yet:** categories, packs, prices per customer group, text in a second language.
 
 ## Tax lines
 

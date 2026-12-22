@@ -39,6 +39,8 @@ OWNED = (
 	"Bridge Product Feed Line",
 	"Bridge Take-In Run",
 	"Bridge Intake Exception",
+	"Bridge Picture Store",
+	"Bridge Picture Copy",
 	"Sales Region",
 )
 
@@ -112,7 +114,10 @@ class TestBridgeApp(PIMTestCase):
 		# A Medusa store has a client of its own, in its own folder (14 Dec 2026, a draft for the
 		# owner's word): it reads, and its one write sets a stock level at a location.
 		medusa_client = root / "medusa" / "client.py"
-		clients = (client, medusa_client)
+		# The public picture store (Frank, 22 Dec 2026: "Cloudflare R2, start building") is no shop: its
+		# client puts copies of approved pictures there, and reads one test file back.
+		picture_client = root / "picture_store" / "client.py"
+		clients = (client, medusa_client, picture_client)
 		connection = (
 			root / "commerce_bridge" / "doctype" / "bridge_store_connection" / "bridge_store_connection.py"
 		)
@@ -158,7 +163,17 @@ class TestBridgeApp(PIMTestCase):
 				):
 					self.assertEqual(field.fieldtype, "Password")
 					continue
+				if doctype == "Bridge Picture Store" and field.fieldname == "secret_access_key":
+					self.assertEqual(field.fieldtype, "Password")
+					continue
 				self.assertNotEqual(field.fieldtype, "Password", f"{doctype}.{field.fieldname}")
+		# The picture store's client puts a file and reads one; it never deletes, lists or redirects.
+		text = picture_client.read_text(encoding="utf-8")
+		self.assertEqual(text.count("requests.put("), 1)
+		self.assertEqual(text.count("requests.get("), 1)
+		self.assertEqual(text.count("allow_redirects=False"), 2)
+		for writing in ("requests.post", "requests.patch", "requests.delete", "requests.request", '"DELETE"'):
+			self.assertNotIn(writing, text)
 		# The Medusa client: one way to call, GET and POST only, never a delete; its two writes are
 		# a stock level and an order's fulfilment (17 Dec 2026), each checked against one address
 		# shape before it leaves.

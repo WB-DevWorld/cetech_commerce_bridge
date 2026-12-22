@@ -34,9 +34,10 @@ Where each part comes from (the contract of CETECH_Medusa, ``docs/handover/``):
   taken out of them all at Medusa, and one the store does not have yet is not made. Medusa holds
   the rule at checkout: a product not in the channel cannot be put in that channel's cart.
 - **Words and pictures.** From the listing's sealed copy: the title, short and long description and
-  web path in the listing's language, and its pictures with a web address that stays (an https
-  address the PIM holds, or a public file of this site). A private file is left out, and the note
-  says how many.
+  web path in the listing's language, and its pictures with a web address that stays: the copy in
+  the public picture store when that is on (``picture_store/``), an https address the PIM holds, or
+  a public file of this site. A private file with no copy is left out, and the note says how many.
+  A product whose pictures are still being copied waits for them, for an hour at most.
 - **Prices.** The variant's price in cedis (the store's currency) from the store's price list (its
   market's, or its own), for the item's own unit, as for WooCommerce. A variant with no price is
   left out: Matlao hides one anyway.
@@ -74,6 +75,7 @@ from cetech_commerce_bridge.medusa.client import (
 )
 from cetech_commerce_bridge.medusa.locations import location_map
 from cetech_commerce_bridge.medusa.owners import item_owners, owner_values
+from cetech_commerce_bridge.picture_store import copies
 from cetech_commerce_bridge.sending import CHANGE, MANAGER_ROLES, WITHDRAWN_STATUSES
 from cetech_commerce_bridge.sending.outbox import enqueue_change
 from cetech_commerce_bridge.sending.store_ids import reference_of
@@ -123,6 +125,7 @@ def queue_products(store, client=None, commit=True):
 		packs=0,
 		not_current=0,
 		private_pictures=0,
+		waiting_pictures=0,
 		two_companies=0,
 		two_owners=0,
 		surfaces_set_aside=0,
@@ -290,8 +293,8 @@ def product_change(
 	content = first.get("content") or {}
 	product = first.get("product") or {}
 	title = content.get("title") or product.get("product_name") or code
-	pictures, private = _pictures(first.get("media") or [])
-	counts.private_pictures += private
+	pictures = _pictures(first.get("media") or [])
+	counts.private_pictures += pictures.private
 	choices = {}
 	variants = []
 	for listing, payload in listings:
@@ -336,19 +339,24 @@ def product_change(
 		counts.kept_out += 1
 		if not channels:
 			counts.kept_out_of_all += 1
+	elif pictures.waiting and pictures.patient:
+		# Its pictures are being copied; the change goes when they are there. A product the PIM keeps
+		# out of a channel never waits: it has to leave that channel.
+		counts.waiting_pictures += 1
+		return None
 	if not choices:
 		choices = {ONE_CHOICE[0]: [ONE_CHOICE[1]]}
 		for variant in variants:
 			variant["options"] = {ONE_CHOICE[0]: ONE_CHOICE[1]}
-	return {
+	body = {
 		"product": {
 			"title": title,
 			"subtitle": None,
 			"description": content.get("long_description") or content.get("short_description") or None,
 			"handle": normalize_slug(content.get("slug") or title) or code.lower(),
 			"external_id": code,
-			"images": [{"url": url} for url in pictures],
-			"thumbnail": pictures[0] if pictures else None,
+			"images": [{"url": url} for url in pictures.urls],
+			"thumbnail": pictures.urls[0] if pictures.urls else None,
 			"metadata": {
 				"company": place.company_key,
 				"company_name": place.company,
@@ -366,6 +374,12 @@ def product_change(
 		"location_id": place.location,
 		"status_if_new": "published" if publish else "draft",
 	}
+	if pictures.sizes:
+		body["product"]["metadata"]["cetech_pictures"] = pictures.sizes
+	if pictures.waiting or (copies.is_on() and pictures.private and not pictures.urls):
+		# An empty list would take away the pictures the shop has: say nothing about them instead.
+		del body["product"]["images"], body["product"]["thumbnail"]
+	return body
 
 
 def _place(store, row, locations, setting):
@@ -518,12 +532,25 @@ def _variant_title(payload, title):
 
 
 def _pictures(media):
-	"""Web addresses of the product's pictures that stay, in the PIM's order; and how many were private."""
-	urls, private = [], 0
+	"""The product's pictures in the PIM's order: ``urls`` that stay; ``sizes``, what the public picture
+	store holds of each; how many were ``private``; and whether one is ``waiting`` for its copy, and
+	is new enough to wait for (``patient``)."""
+	urls, sizes, private, waiting, patient = [], [], 0, False, False
 	for row in media:
 		if row.get("asset_kind") != "Image":
 			continue
 		url = None
+		copy = copies.copy_of(row)
+		if copy and copy.state == copies.READY:
+			url = copy.sizes[-1]["url"]
+			if url not in urls:
+				urls.append(url)
+				sizes.append({"url": url, "jpeg": copy.jpeg, "sizes": copy.sizes})
+			continue
+		if copy and copy.state == copies.WAITING:
+			waiting = True
+			patient = patient or copy.patient
+			continue
 		if row.get("external_url"):
 			url = str(row["external_url"]).strip()
 		elif row.get("file"):
@@ -536,7 +563,7 @@ def _pictures(media):
 			urls.append(url)
 		elif url:
 			private += 1
-	return urls, private
+	return frappe._dict(urls=urls, sizes=sizes, private=private, waiting=waiting, patient=patient)
 
 
 def _default_profile(profiles):
@@ -581,6 +608,12 @@ def _words(counts, problems):
 		counts.packs,
 		counts.private_pictures,
 	)
+	if counts.waiting_pictures:
+		text += " " + in_words(
+			counts.waiting_pictures,
+			_("1 product waits for its pictures to be copied to the picture store, and goes after that."),
+			_("{0} products wait for their pictures to be copied to the picture store, and go after that."),
+		)
 	if counts.two_owners:
 		text += " " + in_words(
 			counts.two_owners,

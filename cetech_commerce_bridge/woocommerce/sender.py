@@ -59,6 +59,7 @@ import re
 
 import frappe
 
+from cetech_commerce_bridge.picture_store.copies import ready_jpeg
 from cetech_commerce_bridge.sending import (
 	HELD_NO_CONNECTION,
 	HELD_SENDING_NOT_ALLOWED,
@@ -400,7 +401,7 @@ def _order_status(writer, payload):
 def _same_price(shown, price):
 	try:
 		return abs(float(shown) - float(price)) < 0.005
-	except (TypeError, ValueError):
+	except TypeError, ValueError:
 		return False
 
 
@@ -621,7 +622,10 @@ def _change(writer, base, number, document, note=""):
 
 
 def _with_picture_links(document):
-	"""Give each picture the store does not have yet as a fresh 30-minute link.
+	"""Give each picture the store does not have yet as an address it can fetch.
+
+	That is its copy in the public picture store when there is one (picture_store/), and otherwise a
+	fresh 30-minute link to the original.
 
 	A picture the PIM holds as a web address of its own keeps that address; it is marked
 	``keep_number_of``, so that the number the store gives it is kept as well and it is not
@@ -642,7 +646,7 @@ def _with_picture_links(document):
 		asset = image.pop("pim_media_asset", None)
 		by_address = image.pop("keep_number_of", None)
 		if asset:
-			image["src"] = make_link(asset)
+			image["src"] = ready_jpeg(asset) or make_link(asset)
 			pictures.append((index, asset))
 		elif by_address and image.get("src") and not image.get("id"):
 			pictures.append((index, by_address))
@@ -718,7 +722,7 @@ def _sent(writer, base, data, document, created, pictures=(), note=""):
 	)
 	try:
 		back = writer.get(f"{base}/{number}").data or {}
-	except (StoreUnreachable, StoreRefused):
+	except StoreUnreachable, StoreRefused:
 		return SendResult(
 			OUTCOME_SENT,
 			external_reference=str(number),
@@ -801,7 +805,7 @@ def choices_would_go_out_of_stock(writer, path):
 def _whole(value):
 	try:
 		return int(float(value))
-	except (TypeError, ValueError):
+	except TypeError, ValueError:
 		return 0
 
 

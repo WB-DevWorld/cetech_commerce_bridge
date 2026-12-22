@@ -1,0 +1,136 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-12-22 22:00:00",
+ "description": "One approved product picture and the addresses of its public copies. Made by the store app.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "media_asset",
+  "state",
+  "copied_on",
+  "column_break_file",
+  "file",
+  "content_hash",
+  "tries",
+  "addresses_section",
+  "jpeg_url",
+  "sizes",
+  "problem"
+ ],
+ "fields": [
+  {
+   "fieldname": "media_asset",
+   "fieldtype": "Link",
+   "label": "Picture",
+   "options": "PIM Media Asset",
+   "read_only": 1,
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "state",
+   "fieldtype": "Select",
+   "label": "State",
+   "options": "Waiting\nReady\nFailed",
+   "default": "Waiting",
+   "read_only": 1,
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "copied_on",
+   "fieldtype": "Datetime",
+   "label": "Copied On",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "column_break_file",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "file",
+   "fieldtype": "Data",
+   "label": "File",
+   "read_only": 1,
+   "description": "The file as it was when the product was approved."
+  },
+  {
+   "fieldname": "content_hash",
+   "fieldtype": "Data",
+   "label": "File's Digest",
+   "read_only": 1
+  },
+  {
+   "fieldname": "tries",
+   "fieldtype": "Int",
+   "label": "Tries",
+   "read_only": 1,
+   "non_negative": 1
+  },
+  {
+   "fieldname": "addresses_section",
+   "fieldtype": "Section Break",
+   "label": "Public Addresses"
+  },
+  {
+   "fieldname": "jpeg_url",
+   "fieldtype": "Small Text",
+   "label": "Large Picture",
+   "read_only": 1
+  },
+  {
+   "fieldname": "sizes",
+   "fieldtype": "Code",
+   "label": "Sizes for Web Pages",
+   "options": "JSON",
+   "read_only": 1
+  },
+  {
+   "fieldname": "problem",
+   "fieldtype": "Small Text",
+   "label": "Why It Failed",
+   "read_only": 1,
+   "depends_on": "problem"
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-22 22:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Commerce Bridge",
+ "name": "Bridge Picture Copy",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "permlevel": 0,
+   "read": 1,
+   "report": 1,
+   "email": 0,
+   "export": 0,
+   "print": 0
+  },
+  {
+   "role": "PIM Manager",
+   "permlevel": 0,
+   "read": 1,
+   "report": 1,
+   "email": 0,
+   "export": 0,
+   "print": 0
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1,
+ "autoname": "hash",
+ "title_field": "media_asset",
+ "in_create": 1
+}

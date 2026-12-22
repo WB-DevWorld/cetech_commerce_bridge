@@ -40,6 +40,7 @@ WATCHES = (
 	("Messages needing attention", "Bridge Incoming Message", {"status": "Needs Attention"}, MANAGERS),
 	("Open differences", "Bridge Difference", {"state": "Open"}, MANAGERS),
 	("Failed readings of a store", "Bridge Import Run", {"status": "Failed"}, MANAGERS),
+	("Pictures that could not be copied", "Bridge Picture Copy", {"state": "Failed"}, MANAGERS),
 	(
 		"Store orders needing a person",
 		"Bridge Store Order",

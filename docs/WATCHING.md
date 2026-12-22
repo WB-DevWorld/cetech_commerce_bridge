@@ -53,6 +53,7 @@ Code: `cetech_commerce_bridge/monitoring.py`. Settings: **Alerts** (Store App, W
 - messages needing attention;
 - open differences;
 - failed readings of a store;
+- pictures that could not be copied to the public picture store;
 - store orders needing a person;
 - payments to check (store orders waiting for a person because of their payment).
 

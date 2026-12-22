@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Public picture store** (Frank, 22 Dec 2026: "Cloudflare R2, start building"). Off until a System Manager fills in **Channels > Picture Store** and ticks **Copy Approved Pictures to This Store**. Each picture of a product prepared for a shop is then copied once, in the background, to an S3 store such as Cloudflare R2: a JPEG of at most 2048 pixels and WebP files of 400, 800 and 1600 pixels, never enlarged, at addresses that never change and can be kept for a year. The originals stay private on this site, and nothing is deleted from the store. Medusa gets the WebP copy as picture and thumbnail and every size in `metadata.cetech_pictures`; the Google file and WooCommerce get the JPEG. Until now a private picture, which is what the PIM makes by default, never reached Medusa or Google. A Medusa product waits up to an hour for its pictures. A picture that could not be copied is on **Picture Copies** with the reason, and is counted by the hourly alerts. While it is off, nothing changes. Upgrading: `bench migrate` (two new record types, no patch). Tests: `test_picture_store` (new, 21). Docs: `docs/PICTURE_STORE.md`.
+
 - **Release tags also after an automatic merge.** A merge made by the Auto-merge workflow starts CI on main with the workflow's own token, and GitHub then starts no follow-on workflow, so `release-tag.yml` never ran (0.18.0 was left untagged). It now also runs when Auto-merge finishes and tags main's newest commit if that commit is a merged pull request, and it can be run by hand. The rules are unchanged: the version must have a CHANGELOG heading, and a tag is never moved.
 
 ## 0.18.0 — 2026-12-21

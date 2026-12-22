@@ -203,6 +203,8 @@ scheduler_events = {
 			"cetech_commerce_bridge.woocommerce.stock.queue_due_stores",
 			# Orders every five minutes, for a store whose connection asks for it (plan of 11 Dec, 4.5).
 			"cetech_commerce_bridge.woocommerce.orders.read_frequent_stores",
+			# Approved pictures that wait for their public copies, when the picture store is on.
+			"cetech_commerce_bridge.picture_store.copies.queue_waiting",
 		],
 	},
 	"hourly": [

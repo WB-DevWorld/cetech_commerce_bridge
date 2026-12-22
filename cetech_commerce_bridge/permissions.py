@@ -33,6 +33,8 @@ MENU_RECORD_TYPES = (
 	PROFILE,
 	"PIM WooCommerce Plan Snapshot",
 	"Bridge Product Feed",
+	"Bridge Picture Copy",
+	"Bridge Picture Store",
 )
 
 

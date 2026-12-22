@@ -1,0 +1,144 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-12-22 22:00:00",
+ "description": "Where approved product pictures are copied, so that shops load them from fast public storage and not from this site.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "enabled",
+  "where_section",
+  "endpoint",
+  "bucket",
+  "region",
+  "column_break_where",
+  "public_address",
+  "key_section",
+  "access_key_id",
+  "column_break_key",
+  "secret_access_key",
+  "state_section",
+  "last_round_on",
+  "last_problem"
+ ],
+ "fields": [
+  {
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "label": "Copy Approved Pictures to This Store",
+   "default": "0",
+   "description": "When ticked, each picture of a product prepared for a shop is copied here in several sizes, and shops are given that address. Anyone may open a copied picture. The originals stay private on this site."
+  },
+  {
+   "fieldname": "where_section",
+   "fieldtype": "Section Break",
+   "label": "Where"
+  },
+  {
+   "fieldname": "endpoint",
+   "fieldtype": "Data",
+   "label": "Storage Address",
+   "length": 255,
+   "description": "For Cloudflare R2: the S3 API address on the bucket's settings page, without the bucket's name, such as https://1a2b3c.r2.cloudflarestorage.com."
+  },
+  {
+   "fieldname": "bucket",
+   "fieldtype": "Data",
+   "label": "Bucket",
+   "length": 63
+  },
+  {
+   "fieldname": "region",
+   "fieldtype": "Data",
+   "label": "Region",
+   "default": "auto",
+   "length": 40,
+   "description": "auto for Cloudflare R2."
+  },
+  {
+   "fieldname": "column_break_where",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "public_address",
+   "fieldtype": "Data",
+   "label": "Public Address",
+   "length": 255,
+   "description": "The web address connected to the bucket, such as https://media.example.com. Not the r2.dev address, which Cloudflare gives for trying out only."
+  },
+  {
+   "fieldname": "key_section",
+   "fieldtype": "Section Break",
+   "label": "The Store's Key"
+  },
+  {
+   "fieldname": "access_key_id",
+   "fieldtype": "Data",
+   "label": "Access Key ID",
+   "length": 140
+  },
+  {
+   "fieldname": "column_break_key",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "secret_access_key",
+   "fieldtype": "Password",
+   "label": "Secret Access Key",
+   "length": 255,
+   "description": "Kept encrypted and never shown again."
+  },
+  {
+   "fieldname": "state_section",
+   "fieldtype": "Section Break",
+   "label": "Last Round"
+  },
+  {
+   "fieldname": "last_round_on",
+   "fieldtype": "Datetime",
+   "label": "Last Round On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_problem",
+   "fieldtype": "Small Text",
+   "label": "Problem With the Store",
+   "read_only": 1,
+   "description": "Empty when the last round went well."
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-22 22:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Commerce Bridge",
+ "name": "Bridge Picture Store",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "permlevel": 0,
+   "read": 1,
+   "report": 1,
+   "email": 0,
+   "export": 0,
+   "print": 0,
+   "write": 1,
+   "create": 1
+  },
+  {
+   "role": "PIM Manager",
+   "permlevel": 0,
+   "read": 1,
+   "report": 0,
+   "email": 0,
+   "export": 0,
+   "print": 0
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1,
+ "issingle": 1
+}
