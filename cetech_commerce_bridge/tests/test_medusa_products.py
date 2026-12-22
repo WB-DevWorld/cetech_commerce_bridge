@@ -8,6 +8,7 @@ store is reached: a stand-in answers as Medusa 2.24's admin API does, and never 
 """
 
 import itertools
+import json
 from unittest.mock import patch
 
 import frappe
@@ -427,6 +428,47 @@ class TestProductsToMedusa(ProductCase):
 		frappe.db.set_value("Item Price", {"item_code": "MP_TAPE"}, "price_list_rate", 12)
 		third = queue_products(connection, commit=False)
 		self.assertEqual(third.listed, 1)
+
+	def test_words_for_a_place_go_with_the_product_and_are_taken_back(self):
+		model, _listings = self.product("mp_hammer", "Claw Hammer", rate=10)
+		connection = self.connect_products()
+		queue_products(connection, commit=False)
+		self.assertNotIn("cetech_local_texts", self.last_metadata())
+
+		row = {
+			"place": "togo-lome",
+			"place_name": "Lomé",
+			"kind": "city",
+			"inside": "togo",
+			"country": "TG",
+			"only_here": False,
+			"locale": "fr",
+			"text": {"title": "Marteau"},
+			"approved_on": "2026-12-22 10:00:00",
+		}
+		with patch("cetech_pim.api.approved_local_texts", return_value=[row], create=True) as asked:
+			self.assertEqual(queue_products(connection, commit=False).listed, 1)
+			self.assertEqual(queue_products(connection, commit=False).unchanged, 1)
+		self.assertEqual(asked.call_args.args, (model.name, self.first_surface.name))
+		sent = self.last_metadata()["cetech_local_texts"]
+		self.assertEqual((sent[0]["place"], sent[0]["text"]), ("togo-lome", {"title": "Marteau"}))
+		self.assertNotIn("approved_on", sent[0])
+
+		# Taken out in the PIM: an empty list goes once, so the store drops its words too.
+		with patch("cetech_pim.api.approved_local_texts", return_value=[], create=True):
+			self.assertEqual(queue_products(connection, commit=False).listed, 1)
+			self.assertEqual(self.last_metadata()["cetech_local_texts"], [])
+			self.assertEqual(queue_products(connection, commit=False).unchanged, 1)
+
+	def last_metadata(self):
+		payload = frappe.get_all(
+			CHANGE,
+			filters={"operation": "catalogue.product.save"},
+			pluck="payload",
+			order_by="revision desc",
+			limit=1,
+		)[0]
+		return json.loads(payload)["product"]["metadata"]
 
 	def test_a_product_the_store_already_has_by_sku_is_not_made_twice(self):
 		self.product("mp_level", "Spirit Level")
