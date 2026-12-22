@@ -37,6 +37,11 @@ Where each part comes from (the contract of CETECH_Medusa, ``docs/handover/``):
   web path in the listing's language, and its pictures with a web address that stays (an https
   address the PIM holds, or a public file of this site). A private file is left out, and the note
   says how many.
+- **Words for a place or for this shop alone** (PIM D37, from cetech_pim 0.27). Where the PIM holds
+  an approved text for a country, region or city, or for this surface only, the product's
+  ``metadata.cetech_local_texts`` carries it: only the boxes that differ there. The storefront
+  chooses by the customer's place (docs/MEDUSA.md); one that does not know the field shows the
+  main words as before.
 - **Prices.** The variant's price in cedis (the store's currency) from the store's price list (its
   market's, or its own), for the item's own unit, as for WooCommerce. A variant with no price is
   left out: Matlao hides one anyway.
@@ -87,6 +92,8 @@ CHANNEL_ROW = "Bridge Medusa Channel"
 LISTING = "PIM Listing"
 MODEL = "PIM Product Model"
 PIM_SKU = "PIM SKU"
+# The product's metadata field with the words for a place or for this shop alone (PIM D37).
+LOCAL_TEXTS = "cetech_local_texts"
 # Medusa's own name for the one choice of a product that has none (its admin does the same).
 ONE_CHOICE = ("Default option", "Default option value")
 # Matlao shows up to 8 kinds of choice, with 40 values each (CETECH_Medusa's storefront contract).
@@ -245,6 +252,11 @@ def queue_products(store, client=None, commit=True):
 		if not model:
 			continue
 		key = f"product:{code}"
+		words = _local_texts(model, found["place"].surface)
+		# An empty list takes the words back at a store that has them; a product that never had any
+		# keeps the change it had before this field came.
+		if words or _sent_local_texts(store, key):
+			body["product"]["metadata"][LOCAL_TEXTS] = words
 		digest = payload_hash(canonical_json(body))
 		if _last_digest(store, key) == digest:
 			counts.unchanged += 1
@@ -546,7 +558,27 @@ def _default_profile(profiles):
 	return (profiles or [{}])[0].get("id") if profiles else None
 
 
+def _local_texts(model, surface):
+	"""The PIM's approved words of a product for places, and for this surface alone."""
+	try:
+		from cetech_pim.api import approved_local_texts
+	except ImportError:
+		return []
+	fields = ("place", "place_name", "kind", "inside", "country", "only_here", "locale", "text")
+	return [{field: row[field] for field in fields} for row in approved_local_texts(model, surface)]
+
+
+def _sent_local_texts(store, key):
+	"""True when the last change put on the send list for this product carried the field."""
+	payload = _last_change(store, key, "payload")
+	return bool(payload) and f'"{LOCAL_TEXTS}"' in payload
+
+
 def _last_digest(store, key):
+	return _last_change(store, key, "payload_hash")
+
+
+def _last_change(store, key, field):
 	return frappe.db.get_value(
 		CHANGE,
 		{
@@ -555,7 +587,7 @@ def _last_digest(store, key):
 			"business_key": key,
 			"status": ("not in", WITHDRAWN_STATUSES),
 		},
-		"payload_hash",
+		field,
 		order_by="revision desc, creation desc",
 	)
 

@@ -107,10 +107,24 @@ Frank's "yes" of 18 December 2026. Off until a System Manager ticks **Send Produ
 | `external_id` | The PIM product's code, so the store app finds its own product again after a lost answer |
 | `metadata.company`, `metadata.company_name` | The short word of the company's stock location at Medusa (its `company` metadata), and the ERPNext Company's name |
 | `metadata.owner`, `metadata.owner_name` | The business that owns the goods (the Item's **Owning business**), beside the company that sells them: its ERPNext abbreviation in small letters (`kingsales`) and its Company name. Goods whose Item names no owner, or names the seller, are the seller's own (the location's short word, `cb`). Each variant's metadata names its own Item's owner too; a product holding the goods of two businesses names the first variant's, and What Was Found says so (Frank, 21 Dec 2026: Matlao is one marketplace, `medusa/owners.py`) |
+| `metadata.cetech_local_texts` | The PIM's approved words for a country, region or city, or for this sales surface alone (PIM D37). Only there when the product has any, or had some before (then an empty list). See below |
 | Sales channels | Each channel whose line in the store's `metadata.channel_companies` lists that word. The product is taken out of the others. A channel whose line under **Sales Channel for Each Medusa Sales Channel** names a PIM sales surface (What May Be Sold Here) gets only the products the PIM does not keep off that surface (PIM D33: Not Sold Online, Not Sold On, or an owning business kept off it); a surface switched off lets nothing in. A product the PIM keeps out of every channel, or off its company's own surface, is taken out of them all; one the store does not have yet is not made |
 | Shipping profile | The store's default one |
 | Variants | One for each enabled single-unit listing: its SKU (the PIM's store SKU), its choices (the family's variant dimensions; Medusa's own "Default option" when it has none) and its price |
 | Stock level | Nought at the company's location, for each variant, when it has none; the stock figures then go as before |
+
+**Words for the customer's place**
+
+`metadata.cetech_local_texts` is a list. Each row holds only the words that differ:
+
+```json
+{"place": "togo-lome", "place_name": "Lomé", "kind": "city", "inside": "togo", "country": "TG",
+ "only_here": false, "locale": "fr", "text": {"title": "...", "short_description": "..."}}
+```
+
+`kind` is `country`, `region`, `city`, or `everywhere` (no place: words for this shop alone). `text` may hold `title`, `short_description`, `long_description`, `seo_title`, `meta_description` and `search_words`; the last is for staff and is not shown.
+
+The storefront fills each box on its own, in the customer's language only: the row of the customer's place (`only_here` first), then the place named by `inside`, and so on up, then the `everywhere` row, then the product's own words. A place with no row shows the product's own words, so nothing is needed for the rest of the world. A storefront that does not read the field goes on as before. Do not make a web page for each city: Google counts near-identical city pages as spam, and its language tags know only languages and countries.
 
 **At the store**
 
