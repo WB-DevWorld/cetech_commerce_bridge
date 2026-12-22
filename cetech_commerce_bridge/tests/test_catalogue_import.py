@@ -225,7 +225,7 @@ class TestWhatIsKept(ImportCase):
 					{"key": "_alg_wc_cog_profit", "value": "28"},
 					{"key": "_alg_wc_cog_profit_percent", "value": "0"},
 					{"key": "_vt_stocks", "value": {"1": 56}},
-					{"key": "woodmart_history_of_visits", "value": {"51.81.103.245": 1793549495}},
+					{"key": "woodmart_history_of_visits", "value": {"203.0.113.45": 1793549495}},
 					{"key": "_vt_barcode", "value": "10013"},
 					{"key": "key_benefits", "value": "Strong"},
 				],
