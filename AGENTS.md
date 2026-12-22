@@ -12,6 +12,7 @@ Everything about one kind of store: connections and keys (Password fields, Syste
 - Credentials of any kind.
 
 ## Rules
+- This repository is public. No server addresses, keys, private emails, staff names or business figures in files, commit messages or pull requests; `scripts/check_public_safe.py` catches the first three in CI.
 1. Nothing is sent to any store unless its instance is Live and its connection allows sending with a read-write key. Frank types keys and flips each switch.
 2. Never touch the live shop (cetechbpa.com) or the Delivery Engine plugin without Frank's word for that step.
 3. Every new connection gets a row in CETECH-ERPNext `docs/CONNECTIONS.md` before it is switched on.
