@@ -241,7 +241,7 @@ class TestTheChangeIsTakenBack(ProgressCase):
 		# where a PIM Manager cancelled order 8102's change with a note of their own.
 		persons_notes = [
 			"taken back, not wanted now",
-			"Taken back by Jeremy: the customer rang",
+			"Taken back by Sam: the customer rang",
 			"Taken back by hand: the customer collected order 8102 on the phone's word.",
 			"Taken back: not wanted any more",
 			"Taken back: the Delivery Note was lost, so this is not sent.",

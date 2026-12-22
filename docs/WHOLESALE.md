@@ -113,7 +113,7 @@ The shapes the store app relies on were the same at all three readings: group pr
 ## Questions for Frank
 
 1. Which ERPNext Customer Group and price list for each B2BKing group (proposed: one Customer Group and one selling price list for each of the training shop's eight groups, named after them, under a "Wholesale" heading; B2B Users paired with the general wholesale list). Answered on 5 December 2026: the recommendation stands. Since 6 Dec 2026 the general list is called **B2B Users**, as its group (the plan's recommendation; the name is still to confirm with Frank).
-2. The shops show B2BKing's group names and published rules to any visitor without signing in. Leave it (the store app's list of rules uses it), or close it at the shops (the list of rules would then need a WordPress application password, a second key)?
+2. How the store app should read B2BKing's list of groups and rules: as now, or with a WordPress application password (a second key)?
 3. When a shop customer leaves wholesale (a retail order after wholesale ones), should their ERPNext Customer go back to the retail group? Today it is left where it is.
 4. Should tiered prices be sent (see above), and should group sale prices come from a second list per group?
 
