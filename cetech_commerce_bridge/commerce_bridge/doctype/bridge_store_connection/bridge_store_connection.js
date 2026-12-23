@@ -478,20 +478,35 @@
 			frm.add_custom_button(
 				translate("Send products now"),
 				function () {
-					frappe.call({
-						method: methods.send_products_now,
-						args: { store: store },
-						freeze: true,
-						callback(r) {
-							if (r.message) {
-								frm.reload_doc();
-								frappe.show_alert({
-									message: listedWords("products", r.message.listed),
-									indicator: "blue",
-								});
-							}
+					frappe.prompt(
+						[
+							{
+								fieldname: "product",
+								fieldtype: "Link",
+								options: "PIM Product Model",
+								label: translate("Only This Product"),
+								description: translate("Leave this empty to work out every product listed for this store."),
+							},
+						],
+						function (values) {
+							frappe.call({
+								method: methods.send_products_now,
+								args: { store: store, product: values.product || null },
+								freeze: true,
+								callback(r) {
+									if (r.message) {
+										frm.reload_doc();
+										frappe.show_alert({
+											message: listedWords("products", r.message.listed),
+											indicator: "blue",
+										});
+									}
+								},
+							});
 						},
-					});
+						translate("Send products"),
+						translate("Put on the send list")
+					);
 				},
 				translate("Sending")
 			);
