@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **CETECH Store Connector**, one WordPress plugin with both shop helpers, for any WooCommerce shop connected to the store app (Frank, 23 Dec 2026). Built by `shop_helpers/build_connector.py`; how to put it on a shop is in `shop_helpers/README.md`.
+- **Fixed: a WooCommerce product changed and then changed back was not sent again.** The send list took the content for the change it had sent before. Content that differs from the newest change is now always a new one; pressing twice still lists nothing twice. Medusa was not affected. Test in `test_search_fields`.
+
 ## 0.22.0 — 2026-12-23
 
 Needs cetech_pim 0.29.0 or later. Upgrading: `bench migrate` (new record types and fields, no patch). The picture store stays off until a System Manager switches it on.
