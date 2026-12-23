@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.22.0 — 2026-12-23
+
+Needs cetech_pim 0.29.0 or later. Upgrading: `bench migrate` (new record types and fields, no patch). The picture store stays off until a System Manager switches it on.
+
 - **One shared store for pictures and documents** (Frank, 22 Dec 2026: "Cloudflare R2, start building"; 23 Dec: one media asset for every shop, without copying it again, and a clean-up). Off until a System Manager fills in **Channels > Picture Store** and ticks **Copy Approved Pictures to This Store**. While it is off, only this changes: a Medusa product with videos, or with manuals at a public address, now names them. Docs: `docs/PICTURE_STORE.md`, with what the Medusa, Matlao and WooCommerce sides do.
   - Each picture of a product prepared for a shop is copied once, in the background, to an S3 store such as Cloudflare R2: a JPEG of at most 2048 pixels and WebP files of 400, 800 and 1600 pixels, never enlarged, at addresses that never change. The originals stay private on this site. Until now a private picture, which is what the PIM makes by default, never reached Medusa or Google.
   - Manuals and other PDFs are copied too. Medusa gets every size in `metadata.cetech_pictures` and the documents and videos in `metadata.cetech_documents` and `metadata.cetech_videos`. The same file on two products is stored once.
