@@ -22,7 +22,7 @@ The first entries (21 Dec 2026) come from the Chameleon review records on Frank'
 | ID | Sev | Journey | Finding | Evidence | Status |
 | --- | --- | --- | --- | --- | --- |
 | EA-001 | S2 | J2 | "No mapping", "store switched off" and "store refused" must read as different states with different next steps on the send list. | Chameleon audit row APP11 (B39); `sending/outbox.py` | recheck |
-| EA-002 | S2 | J2 | Sending again is one change at a time (`try_again`). After an outage a person needs "send again: only the failed ones, for this store". | `sending/outbox.py`; audit row APP11 | open |
+| EA-002 | S2 | J2 | Sending again is one change at a time (`try_again`). After an outage a person needs "send again: only the failed ones, for this store". Now: filter the send list by Store and Status, tick, Actions, Try again now. | `sending/outbox.py` (`try_again_many`), `test_send_list`; audit row APP11 | fixed (tested) |
 | EA-003 | S1 | J1 | The store accepting a change is not the same as the shopper seeing the right price and stock. WooCommerce has a daily comparison (`woocommerce/comparison.py`). Medusa has no comparison or read-back yet. | Code reading; audit row APP11 | open |
 | EA-004 | S2 | J1 | Time from approval to visible in the store has never been measured. Medusa products, prices and stock go hourly; WooCommerce stock goes every minute. | `hooks.py` scheduler | open |
 | EA-005 | S1 | J4 | No defined remedy when a paid online line cannot be filled: who decides, what the customer is told, and how the refund is recorded. Returns and refunds of online orders are not built. | Audit row APP12; 19 Dec ecosystem audit | open |
