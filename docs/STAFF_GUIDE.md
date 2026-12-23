@@ -34,11 +34,24 @@ Everything that reads from a store or sends to one starts switched off. "What is
 | Store Price Lines | What the store holds about wholesale and quantity prices, each line beside what ERPNext holds | Wholesaler price: Agrees |
 | B2BKing, WoodMart | The store's add-ons for wholesale groups (B2BKing) and quantity discounts (WoodMart) | |
 
-The menu on the left uses these words. The heading of a list, and the search bar, use the record's own name, which starts with "Bridge": the menu's **Store Orders** opens a list headed **Bridge Store Order**. They are the same thing.
+The menu on the left and the heading of a list use these words. The search bar uses the record's own name, which starts with "Bridge": **Store Orders** is **Bridge Store Order** there. They are the same thing.
+
+Long pages have tabs under their heading. A Store Connection has **Connection** (the key and the last test), **Orders** (with the market), **Delivery and Payments**, **Products** (with search text and the comparison), **Stock and Prices** (with wholesale) and **Messages** (webhooks). Where this guide names a part, such as Store Connection, Stock, it is on the tab of that kind. Where help ends in **More**, press it for the rest. On a phone, a page's buttons are under the line at its top.
 
 ## Where to find it
 
-On the apps screen, the tile **CETECH Commerce Bridge** (its name may show cut short, "CETECH Co...") opens the overview, **Store App Overview**. Everyone who may open something of the store app has the tile, and the overview and the menu on the left show each person only what they may open:
+On the apps screen, the tile **CETECH Commerce Bridge** (its name may show cut short, "CETECH Co...") opens **Orders and Shops**, the page of what needs you. Everyone who may open something of the store app has the tile, and the page and the menu on the left show each person only what they may open.
+
+### The short way: one page for what needs you
+
+- **The first page** lists what waits for you, most urgent first: payments to check, orders that need help, paid orders to start, Sales Orders to check, orders to deliver. A PIM Manager also sees what waits at the shops. What somebody else does is one line with its count. When nothing waits, the page says so.
+- **Find an order** by typing its number, the customer's name or their phone in the box at the top.
+- **An order's page** says at the top where the order stands, why, and what to do, with the buttons there. They are the same buttons as on the Store Order, with the same names. Below are what was bought, the customer and the delivery, and buttons that open its Sales Order and other records. **Every detail** opens the full Store Order.
+- **Is a product in the shops?** says for each shop whether it has the product: The shop has it, On its way, Not sent yet, The shop did not take it, Not sure it arrived, Taken off this shop's list, Not for this shop. "The shop has it" means the shop accepted it; look at the shop to see what customers see.
+
+### The full lists and counts
+
+In the menu, **Daily > My Work** is that page. Everything else is under a closed heading: press the heading to open it. **Watching > All Counts** opens **Store App Overview**, with every count:
 
 - **PIM Manager and System Manager:** every count and every card; the menu lists everything.
 - **Sales Manager:** the counts Store Orders Needing a Person and Payments to Check; the cards **Orders** (Store Orders, Store Customers) and **Stores and prices** (Markets, Store Price Lines); the same in the menu, with Sales Regions after Markets.
@@ -194,13 +207,13 @@ The column **Store and ERPNext** says Agrees, Differs, Only at the Store, Only i
 
 ### Markets
 
-A Sales Manager may read **Markets** (Store App, in the menu, or the card Stores and prices on the overview), to see which company, warehouse, price lists, tax and Sales Region a store's orders use, and **Sales Regions** in the menu. Only a System Manager changes one.
+A Sales Manager may read **Markets** (Shops, in the menu, or the card Stores and prices on the overview), to see which company, warehouse, price lists, tax and Sales Region a store's orders use, and **Sales Regions** in the menu. Only a System Manager changes one.
 
 ## PIM Manager
 
 ### The overview and the alerts
 
-The tile opens **Store App Overview**. Each count is something waiting for a person. Click the **number** (not its title) to open exactly those records. Below the counts, cards lead to the lists: Sending, Receiving, Bringing in, Watching, Store plans, Orders, and Stores and prices (Store Connections, Markets, Store Price Lines). Sales staff see the same page with only their own counts and cards.
+**Watching > All Counts** opens **Store App Overview**. Each count is something waiting for a person. Click the **number** (not its title) to open exactly those records. Below the counts, cards lead to the lists: Sending, Receiving, Bringing in, Watching, Store plans, Orders, and Stores and prices (Store Connections, Markets, Store Price Lines). Sales staff see the same page with only their own counts and cards.
 
 | Count | What it counts |
 | --- | --- |
@@ -215,7 +228,7 @@ The tile opens **Store App Overview**. Each count is something waiting for a per
 | Open Differences | What the regular comparison found |
 | Store Profiles | Store plans |
 
-**Alerts.** Every hour the store app counts these. When a count has gone up, every PIM Manager gets one notification in the bell, naming the counts that went up; it opens the overview. Sales Managers are told only about store orders waiting for a person and payments to check. No email is sent. The Alerts page shows **Counts Last Time** in words, one count to a line. To stop the notifications: **Watching > Alerts**, untick **Tell People When Something Needs Them**, Save. The counting goes on, so switching it on again does not repeat old news.
+**Alerts.** Every hour the store app counts these. When a count has gone up, every PIM Manager gets one notification in the bell, naming the counts that went up; it opens the page of what needs you. Sales Managers are told only about store orders waiting for a person and payments to check. No email is sent. The Alerts page shows **Counts Last Time** in words, one count to a line. To stop the notifications: **Watching > Alerts**, untick **Tell People When Something Needs Them**, Save. The counting goes on, so switching it on again does not repeat old news.
 
 ### The send list
 
@@ -259,7 +272,7 @@ Once a product and its listings are approved and prepared, and its store plan is
 
 ### A store's connection: what a PIM Manager may do
 
-**Store App > Store Connections**, then the store. You can read it, not change it: the key and the switches are a System Manager's. The line at the top says how the last test went. The buttons, top right:
+**Shops > Store Connections**, then the store. You can read it, not change it: the key and the switches are a System Manager's. The line at the top says how the last test went. The buttons, top right:
 
 - **Test the connection** (it only reads). Works: the store answered and took the key. No Key: no key has been entered yet, so nothing was asked of the store; a System Manager enters it. Refused: **What the Store Said** gives the reason. Could Not Reach: the address is wrong or the store is down. A test that could not read the store empties nothing that was known before (its currency and main currency stay).
 - **Bringing in**: Check the products again, Update the map, Take in as imported, Compare with the store now, Suggest matches, and, once the test says Works, Bring in products (read only). See the next parts.
@@ -350,7 +363,7 @@ A System Manager alone cannot pick a price list, a Customer Group, a warehouse, 
 
 1. In the store's WordPress, as an administrator: WooCommerce, Settings, Advanced, REST API, **Add key**. A plain description ("CETECH store app, read only"), a user who manages the store, and **Read** permission. WooCommerce shows the Consumer Key and Consumer Secret once.
 2. In the PIM, the store's **External Instance** has its address, starting https.
-3. **Store App > Store Connections**, Add. Choose the Store. Under **The Store's Key**, paste the Consumer Key and the Consumer Secret, and Save. The person who made the key types it here; it is never sent by chat or kept in a file. It is kept encrypted and never shown again; to change it, paste a new one.
+3. **Shops > Store Connections**, Add. Choose the Store. Under **The Store's Key**, paste the Consumer Key and the Consumer Secret, and Save. The person who made the key types it here; it is never sent by chat or kept in a file. It is kept encrypted and never shown again; to change it, paste a new one.
 4. Press **Test the connection**. Works shows the store's WooCommerce version, its currency, its main currency and how many products it has. No Key means the key was not saved: paste it again and Save.
 
 To stop the store app reaching the store at all, revoke the key in WooCommerce.
@@ -363,7 +376,7 @@ Sending needs a key made for **Read/Write** at the store, **What the Key May Do*
 
 ### The public picture store
 
-1. **Store App > Channels > Picture Store.** Fill in Storage Address, Bucket, Public Address, Access Key ID and Secret Access Key, and Save. Leave **Copy Approved Pictures to This Store** unticked. Whoever made the key types it here; it is kept encrypted and never shown again. `docs/PICTURE_STORE.md` says where each comes from at Cloudflare.
+1. **Channels > Picture Store.** Fill in Storage Address, Bucket, Public Address, Access Key ID and Secret Access Key, and Save. Leave **Copy Approved Pictures to This Store** unticked. Whoever made the key types it here; it is kept encrypted and never shown again. `docs/PICTURE_STORE.md` says where each comes from at Cloudflare.
 2. Press **Test the store**. It stores a small text file and reads it back from the public address.
 3. When it works, on Frank's word, tick **Copy Approved Pictures to This Store** and Save. Pictures are copied as each product prepared for a shop is worked out. Anyone may open a copied picture.
 
@@ -410,10 +423,10 @@ Tiered prices and group sale prices are listed only, never sent.
 
 A market is the country and currency stores sell in, with what those stores use in ERPNext.
 
-1. **Store App > Markets**, Add: Market Name, Country, Sales Region (optional, see below), **Currency** (it starts empty: choose it), Language, then Company for Orders, Warehouse for Order Lines, Sales Tax Template (optional), the two accounts, Warehouses Whose Stock the Stores Show, Price List for the Store's Prices and Price List for Sale Prices. Save. The page refuses, with what to do, a company kept in another currency, a list that is not for selling or is in another currency, and a warehouse, account or template of another company.
+1. **Shops > Markets**, Add: Market Name, Country, Sales Region (optional, see below), **Currency** (it starts empty: choose it), Language, then Company for Orders, Warehouse for Order Lines, Sales Tax Template (optional), the two accounts, Warehouses Whose Stock the Stores Show, Price List for the Store's Prices and Price List for Sale Prices. Save. The page refuses, with what to do, a company kept in another currency, a list that is not for selling or is in another currency, and a warehouse, account or template of another company.
 2. On a store's connection, under **Market** near the end, choose the market and Save. From then on the store uses the market's company, warehouses, accounts, price lists and tax, and none of the connection's own (they are kept, not used). Empty the box to go back.
 
-**Sales Regions** (Store App > Sales Regions) are the places sales are made: Ghana, Nigeria, Togo and so on. A System Manager adds one with its name, which cannot be changed afterwards, and chooses it in a market's **Sales Region** box. Every draft Sales Order the store app then makes for that market's stores carries it, on the order, each line, and the delivery and tax rows, so that ERPNext's accounts can show revenue, cost and profit for each place. Leave the box empty to tag nothing. Staff tag their own costs for a place (a courier abroad, customs) in the same Sales Region box on the purchase or journal entry. PIM Managers and Sales Managers may open the list; Sales Users and accounts, purchase and stock staff pick a region in the box without opening the list.
+**Sales Regions** (Shops > Sales Regions) are the places sales are made: Ghana, Nigeria, Togo and so on. A System Manager adds one with its name, which cannot be changed afterwards, and chooses it in a market's **Sales Region** box. Every draft Sales Order the store app then makes for that market's stores carries it, on the order, each line, and the delivery and tax rows, so that ERPNext's accounts can show revenue, cost and profit for each place. Leave the box empty to tag nothing. Staff tag their own costs for a place (a courier abroad, customs) in the same Sales Region box on the purchase or journal entry. PIM Managers and Sales Managers may open the list; Sales Users and accounts, purchase and stock staff pick a region in the box without opening the list.
 
 Nothing is converted between currencies. The store's main currency (read by Test the connection), the market's currency, its company's and its price lists' must be one. When they are not, the store's orders wait for a person and no stock or price is worked out, each saying why. An order paid in another currency than the market's waits for a person.
 

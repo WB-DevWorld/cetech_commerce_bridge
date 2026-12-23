@@ -6,6 +6,7 @@
  "doctype": "DocType",
  "engine": "InnoDB",
  "field_order": [
+  "where_tab",
   "enabled",
   "where_section",
   "endpoint",
@@ -13,6 +14,11 @@
   "region",
   "column_break_where",
   "public_address",
+  "key_section",
+  "access_key_id",
+  "column_break_key",
+  "secret_access_key",
+  "choices_tab",
   "linked_section",
   "copy_from_sites",
   "items_section",
@@ -23,15 +29,17 @@
   "column_break_clean_up",
   "last_clean_up_on",
   "last_clean_up",
-  "key_section",
-  "access_key_id",
-  "column_break_key",
-  "secret_access_key",
+  "state_tab",
   "state_section",
   "last_round_on",
   "last_problem"
  ],
  "fields": [
+  {
+   "fieldname": "where_tab",
+   "fieldtype": "Tab Break",
+   "label": "Where"
+  },
   {
    "fieldname": "enabled",
    "fieldtype": "Check",
@@ -75,6 +83,33 @@
    "label": "Public Address",
    "length": 255,
    "description": "The web address connected to the bucket, such as https://media.example.com. Not the r2.dev address, which Cloudflare gives for trying out only."
+  },
+  {
+   "fieldname": "key_section",
+   "fieldtype": "Section Break",
+   "label": "The Store's Key"
+  },
+  {
+   "fieldname": "access_key_id",
+   "fieldtype": "Data",
+   "label": "Access Key ID",
+   "length": 140
+  },
+  {
+   "fieldname": "column_break_key",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "secret_access_key",
+   "fieldtype": "Password",
+   "label": "Secret Access Key",
+   "length": 255,
+   "description": "Kept encrypted and never shown again."
+  },
+  {
+   "fieldname": "choices_tab",
+   "fieldtype": "Tab Break",
+   "label": "Choices"
   },
   {
    "fieldname": "linked_section",
@@ -137,26 +172,9 @@
    "read_only": 1
   },
   {
-   "fieldname": "key_section",
-   "fieldtype": "Section Break",
-   "label": "The Store's Key"
-  },
-  {
-   "fieldname": "access_key_id",
-   "fieldtype": "Data",
-   "label": "Access Key ID",
-   "length": 140
-  },
-  {
-   "fieldname": "column_break_key",
-   "fieldtype": "Column Break"
-  },
-  {
-   "fieldname": "secret_access_key",
-   "fieldtype": "Password",
-   "label": "Secret Access Key",
-   "length": 255,
-   "description": "Kept encrypted and never shown again."
+   "fieldname": "state_tab",
+   "fieldtype": "Tab Break",
+   "label": "Last Round"
   },
   {
    "fieldname": "state_section",
@@ -179,7 +197,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-23 16:00:00.000000",
+ "modified": "2026-12-23 23:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Picture Store",

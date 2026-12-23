@@ -6,6 +6,7 @@
  "doctype": "DocType",
  "engine": "InnoDB",
  "field_order": [
+  "order_tab",
   "title",
   "intake_state",
   "problem",
@@ -42,6 +43,7 @@
   "erpnext_total",
   "payment_method",
   "refunded_total",
+  "delivery_tab",
   "delivery_engine_section",
   "de_record",
   "de_fulfilment",
@@ -58,6 +60,7 @@
   "delivery_note",
   "column_break_delivery_note",
   "store_told_change",
+  "checks_tab",
   "payment_section",
   "payment_problem",
   "column_break_payment",
@@ -70,12 +73,18 @@
   "dealt_with_on",
   "column_break_dealt_with",
   "dealt_with_note",
+  "record_tab",
   "record_section",
   "first_seen_on",
   "last_read_on",
   "store_record"
  ],
  "fields": [
+  {
+   "fieldname": "order_tab",
+   "fieldtype": "Tab Break",
+   "label": "Order"
+  },
   {
    "fieldname": "title",
    "fieldtype": "Data",
@@ -322,6 +331,11 @@
    "options": "currency"
   },
   {
+   "fieldname": "delivery_tab",
+   "fieldtype": "Tab Break",
+   "label": "Delivery"
+  },
+  {
    "fieldname": "delivery_engine_section",
    "fieldtype": "Section Break",
    "label": "Delivery, as the Delivery Engine Recorded It",
@@ -423,6 +437,11 @@
    "description": "The change on the send list that tells the store this order is completed. Only a PIM Manager or a System Manager can open it: ask one of them whether it has gone."
   },
   {
+   "fieldname": "checks_tab",
+   "fieldtype": "Tab Break",
+   "label": "Checks by a Person"
+  },
+  {
    "fieldname": "payment_section",
    "fieldtype": "Section Break",
    "label": "Payment Check"
@@ -494,10 +513,14 @@
    "read_only": 1
   },
   {
+   "fieldname": "record_tab",
+   "fieldtype": "Tab Break",
+   "label": "As the Store Sent It"
+  },
+  {
    "fieldname": "record_section",
    "fieldtype": "Section Break",
-   "label": "What the Store Holds",
-   "collapsible": 1
+   "label": "What the Store Holds"
   },
   {
    "fieldname": "first_seen_on",
@@ -520,7 +543,7 @@
    "description": "The order exactly as the store gave it, in the store's own form, kept for checking. Everything above is read from it; nothing here needs reading in the usual run of things."
   }
  ],
- "modified": "2026-12-17 03:00:00.000000",
+ "modified": "2026-12-23 23:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Order",

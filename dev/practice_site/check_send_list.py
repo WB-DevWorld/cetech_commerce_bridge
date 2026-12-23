@@ -126,7 +126,7 @@ if frappe.db.exists("Workspace", "Store App Overview"):
 	cards = frappe.get_all("Number Card", filters={"module": "Commerce Bridge"}, pluck="name")
 	check(
 		"the store app's tile opens the overview",
-		hooks.app_home == "/desk/store-app-overview",
+		hooks.app_home == "/desk/store-home",
 		hooks.app_home,
 	)
 	incoming = bool(frappe.db.exists("DocType", "Bridge Incoming Message"))

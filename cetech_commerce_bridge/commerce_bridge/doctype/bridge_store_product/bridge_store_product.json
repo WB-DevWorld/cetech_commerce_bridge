@@ -6,6 +6,7 @@
  "doctype": "DocType",
  "engine": "InnoDB",
  "field_order": [
+  "product_tab",
   "title",
   "match_status",
   "problem_count",
@@ -35,6 +36,7 @@
   "tidy_section",
   "problems",
   "cost_at_store",
+  "store_tab",
   "store_section",
   "slug",
   "permalink",
@@ -46,6 +48,7 @@
   "attributes_text",
   "image_count",
   "modified_at_store",
+  "technical_tab",
   "technical_section",
   "content_hash",
   "first_seen_on",
@@ -57,6 +60,11 @@
   "store_record"
  ],
  "fields": [
+  {
+   "fieldname": "product_tab",
+   "fieldtype": "Tab Break",
+   "label": "Product"
+  },
   {
    "fieldname": "title",
    "fieldtype": "Data",
@@ -273,10 +281,14 @@
    "description": "Ticked when the store holds a cost figure for it. The figure itself is never brought in."
   },
   {
+   "fieldname": "store_tab",
+   "fieldtype": "Tab Break",
+   "label": "At the Store"
+  },
+  {
    "fieldname": "store_section",
    "fieldtype": "Section Break",
-   "label": "At the Store",
-   "collapsible": 1
+   "label": "At the Store"
   },
   {
    "fieldname": "slug",
@@ -344,10 +356,14 @@
    "read_only": 1
   },
   {
+   "fieldname": "technical_tab",
+   "fieldtype": "Tab Break",
+   "label": "Technical"
+  },
+  {
    "fieldname": "technical_section",
    "fieldtype": "Section Break",
-   "label": "Technical",
-   "collapsible": 1
+   "label": "Technical"
   },
   {
    "fieldname": "content_hash",
@@ -407,7 +423,7 @@
  "in_create": 1,
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-06 17:00:00.000000",
+ "modified": "2026-12-23 23:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Product",

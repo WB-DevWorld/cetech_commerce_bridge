@@ -1,0 +1,781 @@
+# Copyright (c) 2026, CETECH Ghana
+# License: MIT. See license.txt
+
+"""The simple pages of the store app (`store-home`): what needs this person, one order on one page,
+and whether a product has reached each shop.
+
+It holds no rule of its own. It reads the ordinary records with the person's own rights, and the
+buttons of its pages call the same functions the full pages call (woocommerce/orders.py,
+woocommerce/delivery.py, sending/outbox.py), which check again who may do what.
+"""
+
+import json
+
+import frappe
+from frappe import _
+from frappe.utils import cint, flt, get_datetime
+
+from cetech_commerce_bridge.medusa.stock import erpnext_item
+from cetech_commerce_bridge.permissions import has_app_permission
+from cetech_commerce_bridge.sending import (
+	CHANGE,
+	HELD_EARLIER_CHANGE,
+	HELD_NO_CONNECTION,
+	HELD_NO_SENDER,
+	HELD_SENDING_NOT_ALLOWED,
+	HELD_STORE_NOT_LIVE,
+	HELD_STORE_OFF,
+	HELD_WAITS_FOR,
+	NEEDS_ATTENTION,
+	NOT_CONFIRMED,
+	SENT,
+	WITHDRAWN_STATUSES,
+)
+from cetech_commerce_bridge.sending.outbox import store_held_reason
+from cetech_commerce_bridge.store_kinds import CONNECTION, MEDUSA, kind_of
+from cetech_commerce_bridge.woocommerce import delivery
+from cetech_commerce_bridge.woocommerce.orders import (
+	DEALT_WITH,
+	MADE,
+	NEEDS_A_PERSON,
+	NOT_FOR_ERPNEXT,
+	ORDER,
+	READERS,
+	TO_MAKE,
+	WAITING,
+	_line_item,
+)
+
+INSTANCE = "PIM External Instance"
+MODEL = "PIM Product Model"
+LISTING = "PIM Listing"
+SKU = "PIM SKU"
+OFFER = "PIM Sellable Offer"
+SURFACE = "PIM Sales Surface"
+SURFACE_ROW = "Bridge Medusa Surface"
+MAPPING = "PIM External Entity Mapping"
+MESSAGE = "Bridge Incoming Message"
+DIFFERENCE = "Bridge Difference"
+STORE_PRODUCT = "Bridge Store Product"
+
+ROWS_ON_HOME = 5
+ROWS_ON_LIST = 20
+# The most orders looked through to find the ones whose Sales Order is at a stage.
+MOST_LOOKED_AT = 500
+
+ROW_FIELDS = (
+	"name",
+	"order_number",
+	"customer_name",
+	"store_name",
+	"external_instance",
+	"intake_state",
+	"store_status",
+	"problem",
+	"payment_problem",
+	"sales_order",
+	"total",
+	"currency",
+	"date_created",
+)
+
+
+# The first page
+# --------------
+
+
+@frappe.whitelist()
+def home():
+	"""What needs this person, most urgent first. A group with nothing in it is left out."""
+	_require_user()
+	groups = [group for group in [*_order_groups(), *_shop_groups()] if group["count"]]
+	return {
+		"first_name": frappe.db.get_value("User", frappe.session.user, "first_name") or "",
+		"groups": groups,
+		"shops": _shops(),
+		"sees_orders": _may(ORDER),
+		"sees_products": _may(MODEL),
+	}
+
+
+def _order_groups():
+	if not _may(ORDER):
+		return []
+	decides = _decides()
+	groups = [
+		_orders_group(
+			"payments",
+			_("Check these payments"),
+			{"intake_state": NEEDS_A_PERSON, "payment_problem": 1},
+			mine=decides,
+		),
+		_orders_group(
+			"stopped",
+			_("Orders that need help"),
+			{"intake_state": NEEDS_A_PERSON, "payment_problem": 0},
+			mine=decides,
+		),
+		_orders_group("paid", _("Paid orders to start"), _paid_filters(), mine=decides),
+	]
+	if frappe.has_permission("Sales Order", "submit"):
+		groups.append(_orders_group("submit", _("Sales Orders to check"), _names(_at_stage("submit"))))
+	if frappe.has_permission("Delivery Note", "create"):
+		groups.append(_orders_group("deliver", _("Orders to deliver"), _names(_at_stage("deliver"))))
+	# What a Sales Manager has to do comes after what this person can do.
+	return [group for group in groups if group["mine"]] + [group for group in groups if not group["mine"]]
+
+
+def _orders_group(key, title, filters, mine=True):
+	count = frappe.db.count(ORDER, filters)
+	rows = _order_rows(filters, ROWS_ON_HOME) if count else []
+	return {
+		"key": key,
+		"title": title,
+		"count": count,
+		"rows": rows,
+		"mine": bool(mine),
+		"note": None,
+		"kind": "orders",
+	}
+
+
+def _shop_groups():
+	"""What waits at the shops, for a PIM Manager or System Manager: one line for each kind."""
+	groups = []
+	for key, doctype, title, note, filters in (
+		(
+			"refused",
+			CHANGE,
+			_("Updates a shop did not take"),
+			_("Read why, put it right, then send them again."),
+			{"status": NEEDS_ATTENTION},
+		),
+		(
+			"unsure",
+			CHANGE,
+			_("Updates that may not have arrived"),
+			_("Look at the shop, then say whether each one is there."),
+			{"status": NOT_CONFIRMED},
+		),
+		(
+			"numbers",
+			CHANGE,
+			_("Products whose number at the shop does not agree"),
+			_("The shop has them. Each one says what to check."),
+			{"status": SENT, "id_problem": ("is", "set")},
+		),
+		(
+			"messages",
+			MESSAGE,
+			_("Messages from a shop that could not be used"),
+			_("Each one says why, and what to do."),
+			{"status": NEEDS_ATTENTION},
+		),
+		(
+			"differences",
+			DIFFERENCE,
+			_("Things a shop shows differently"),
+			_("Another price, title or stock than was sent."),
+			{"state": "Open"},
+		),
+		(
+			"match",
+			STORE_PRODUCT,
+			_("Shop products to match"),
+			_("Say which of our products each one is."),
+			{"match_status": ("in", ["No Match", "More Than One Possible"])},
+		),
+	):
+		if not _may(doctype):
+			continue
+		groups.append(
+			{
+				"key": key,
+				"title": title,
+				"note": note,
+				"count": frappe.db.count(doctype, filters),
+				"rows": [],
+				"mine": True,
+				"kind": "list",
+				"list": doctype,
+				"filters": {
+					field: list(value) if isinstance(value, tuple) else value
+					for field, value in filters.items()
+				},
+			}
+		)
+	return groups
+
+
+def _shops():
+	"""Each shop in one line: whether it answers and whether anything goes to it."""
+	if not _may(CONNECTION):
+		return []
+	rows = []
+	for row in frappe.get_all(
+		CONNECTION,
+		fields=["name", "external_instance", "store_name", "last_test_result"],
+		order_by="store_name asc",
+	):
+		held = store_held_reason(row.external_instance)
+		if row.last_test_result == "Refused":
+			line, tone = _("The shop refused our key at the last test"), "orange"
+		elif row.last_test_result == "Could Not Reach":
+			line, tone = _("The shop did not answer at the last test"), "orange"
+		elif held:
+			line, tone = held_words(held), "gray"
+		else:
+			line, tone = _("Switched on: updates go to this shop"), "green"
+		rows.append(
+			{"name": row.name, "title": row.store_name or row.external_instance, "line": line, "tone": tone}
+		)
+	return rows
+
+
+def held_words(reason):
+	"""Why an update waits, for somebody who has never seen the send list."""
+	return {
+		HELD_STORE_OFF: _("Switched off: nothing goes to this shop"),
+		HELD_STORE_NOT_LIVE: _("Not switched on yet: updates wait"),
+		HELD_NO_CONNECTION: _("Not connected yet: updates wait"),
+		HELD_SENDING_NOT_ALLOWED: _("Sending is not allowed yet: updates wait"),
+		HELD_NO_SENDER: _("This kind of shop cannot be sent to yet"),
+		HELD_EARLIER_CHANGE: _("Waits for an earlier update to finish"),
+		HELD_WAITS_FOR: _("Waits until its main product is at the shop"),
+	}.get(reason, reason)
+
+
+# Orders
+# ------
+
+
+@frappe.whitelist()
+def orders(group=None, search=None, start=0):
+	"""Orders, newest first: one group of the first page, or the ones whose number, customer or
+	phone holds the words searched for."""
+	_require(ORDER)
+	filters, or_filters = {}, None
+	if group == "payments":
+		filters = {"intake_state": NEEDS_A_PERSON, "payment_problem": 1}
+	elif group == "stopped":
+		filters = {"intake_state": NEEDS_A_PERSON, "payment_problem": 0}
+	elif group == "paid":
+		filters = _paid_filters()
+	elif group in ("submit", "deliver"):
+		filters = _names(_at_stage(group))
+	search = " ".join(str(search or "").split())[:80]
+	if search:
+		like = ("like", f"%{search}%")
+		or_filters = {"order_number": like, "customer_name": like, "customer_phone": like}
+	start = max(cint(start), 0)
+	rows = _order_rows(filters, ROWS_ON_LIST + 1, or_filters=or_filters, start=start)
+	return {"rows": rows[:ROWS_ON_LIST], "more": len(rows) > ROWS_ON_LIST}
+
+
+def _paid_filters():
+	"""Orders the shop has been paid for, or is handling, that have no Sales Order yet. A payment that
+	is only promised (Medusa's "authorized") is not counted: nobody has seen that money."""
+	names = frappe.get_all(
+		ORDER,
+		filters={"intake_state": WAITING},
+		or_filters=[["store_status", "in", TO_MAKE], ["store_status", "like", "% / captured"]],
+		pluck="name",
+		limit=MOST_LOOKED_AT,
+	)
+	return _names(names)
+
+
+def _names(names):
+	return {"name": ("in", names or [""])}
+
+
+def _at_stage(stage):
+	"""The orders whose Sales Order waits to be submitted, or to be delivered."""
+	made = frappe.get_all(
+		ORDER,
+		filters={"intake_state": ("in", [MADE, DEALT_WITH]), "sales_order": ("is", "set")},
+		fields=["name", "sales_order"],
+		order_by="date_created desc",
+		limit=MOST_LOOKED_AT,
+	)
+	if not made:
+		return []
+	wanted = {"name": ("in", [row.sales_order for row in made])}
+	if stage == "submit":
+		wanted["docstatus"] = 0
+	else:
+		wanted.update(
+			docstatus=1,
+			per_delivered=("<", 100),
+			status=("not in", ["On Hold", "Closed", "Completed"]),
+			skip_delivery_note=0,
+		)
+	found = set(frappe.get_all("Sales Order", filters=wanted, pluck="name"))
+	return [row.name for row in made if row.sales_order in found]
+
+
+def _order_rows(filters, limit, or_filters=None, start=0):
+	rows = frappe.get_list(
+		ORDER,
+		filters=filters,
+		or_filters=or_filters,
+		fields=list(ROW_FIELDS),
+		order_by="date_created desc, name desc",
+		limit_start=start,
+		limit_page_length=limit,
+	)
+	return [
+		{
+			"name": row.name,
+			"number": row.order_number,
+			"customer": row.customer_name or _("No name given"),
+			"shop": row.store_name or row.external_instance,
+			"total": _money(row.total, row.currency),
+			"placed": _day(row.date_created),
+			"why": row.problem if row.intake_state == NEEDS_A_PERSON else None,
+			"state": _short_state(row),
+		}
+		for row in rows
+	]
+
+
+def _short_state(row):
+	if row.intake_state == NEEDS_A_PERSON:
+		if row.payment_problem:
+			return {"label": _("Check payment"), "tone": "orange"}
+		return {"label": _("Needs help"), "tone": "orange"}
+	if row.intake_state == WAITING:
+		if _is_paid(row.store_status):
+			return {"label": _("Ready to start"), "tone": "blue"}
+		return {"label": _("Not paid yet"), "tone": "gray"}
+	if row.intake_state == MADE:
+		return {"label": _("Sales Order made"), "tone": "green"}
+	if row.intake_state == NOT_FOR_ERPNEXT:
+		return {"label": _("Cancelled"), "tone": "gray"}
+	return {"label": _("Dealt with"), "tone": "gray"}
+
+
+def _is_paid(status):
+	return status in TO_MAKE or str(status or "").endswith("/ captured")
+
+
+@frappe.whitelist()
+def order(name):
+	"""One order on one page: where it stands, what to do now, who bought what."""
+	doc = frappe.get_doc(ORDER, name)
+	doc.check_permission("read")
+	record = _record(doc)
+	lines = _lines(doc, record)
+	return {
+		"name": doc.name,
+		"number": doc.order_number,
+		"shop": doc.store_name or doc.external_instance,
+		"placed": _day(doc.date_created),
+		"next": next_step(doc, lines),
+		"lines": lines,
+		"money": _money_lines(doc),
+		"total": _money(doc.total, doc.currency),
+		"paid_by": doc.payment_method_title or doc.payment_method,
+		"payment_reference": doc.transaction_id,
+		"customer": {
+			"name": doc.customer_name,
+			"phone": doc.customer_phone,
+			"email": doc.customer_email,
+			"note": doc.customer_note,
+		},
+		"delivery": _delivery(doc, record),
+		"papers": _papers(doc),
+	}
+
+
+def next_step(doc, lines=()):
+	"""Where the order stands, in one line, why, and the buttons for it. The first button is the usual
+	one. The buttons carry the names the full page and the staff guide use."""
+	state = doc.intake_state
+	decides = _decides()
+	step = {"tone": "blue", "title": "", "why": None, "tip": None, "buttons": [], "who": None}
+	standing = _sales_order(doc)
+
+	if doc.payment_problem:
+		step.update(tone="orange", title=_("Check the payment"), why=doc.problem)
+		if decides:
+			step["buttons"].append(
+				_button("accept_payment", _("The payment is right"), ask=_("What did you check?"))
+			)
+			if state == NEEDS_A_PERSON:
+				step["buttons"].append(_dealt_button())
+	elif state == NEEDS_A_PERSON:
+		step.update(tone="orange", title=_("This order needs help"), why=doc.problem)
+		unknown = [line["name"] for line in lines if not line["known"]]
+		if unknown and not doc.sales_order:
+			step["tip"] = _(
+				"Ask a PIM Manager to match the shop's product to ours. Then press Make its draft Sales Order."
+			)
+		if decides:
+			if not doc.sales_order:
+				step["buttons"].append(_button("make", _("Make its draft Sales Order")))
+			elif standing and standing.docstatus == 0:
+				step["buttons"].append(_open("Sales Order", doc.sales_order, _("Open the Sales Order")))
+			step["buttons"].append(_dealt_button())
+	elif state == WAITING:
+		if _is_paid(doc.store_status):
+			step.update(
+				title=_("Ready to start"),
+				why=_("Make its draft Sales Order, then check it and submit it."),
+			)
+			if decides:
+				step["buttons"].append(_button("make", _("Make its draft Sales Order")))
+		else:
+			step.update(
+				tone="gray",
+				title=_("Not paid yet"),
+				why=doc.problem or _("Nothing to do until the shop says the money is there."),
+			)
+			return step
+	elif state == NOT_FOR_ERPNEXT:
+		step.update(tone="gray", title=_("Cancelled at the shop"), why=_("Nothing needs doing."))
+		return step
+	else:
+		return _after_sales_order(doc, standing, step)
+
+	if not decides:
+		step["who"] = _("A Sales Manager does this.")
+	return step
+
+
+def _after_sales_order(doc, standing, step):
+	"""The same for an order whose Sales Order is made, or that a person dealt with by hand."""
+	dealt = doc.intake_state == DEALT_WITH
+	if not standing or standing.docstatus == 2:
+		if dealt:
+			step.update(
+				tone="gray",
+				title=_("Dealt with by hand"),
+				why=doc.dealt_with_note or _("Nothing needs doing."),
+			)
+		else:
+			step.update(
+				tone="orange",
+				title=_("Its Sales Order was cancelled"),
+				why=_("If this is still a sale, make its Sales Order by hand."),
+			)
+		return step
+	if standing.docstatus == 0:
+		step.update(
+			title=_("Check the Sales Order"),
+			why=_("It is made as a draft. Check it against this page, then submit it."),
+		)
+		if frappe.has_permission("Sales Order", "submit", doc=doc.sales_order):
+			step["buttons"].append(_open("Sales Order", doc.sales_order, _("Open the Sales Order")))
+		else:
+			step["who"] = _("Someone with the Sales User role does this.")
+		return step
+	if flt(standing.per_delivered) >= 100:
+		step.update(tone="green", title=_("Delivered"), why=_("Nothing more needs doing."))
+		return step
+	if cint(standing.skip_delivery_note):
+		step.update(
+			tone="green", title=_("Sales Order submitted"), why=_("There is nothing to deliver on it.")
+		)
+		return step
+	if standing.status in ("On Hold", "Closed"):
+		step.update(
+			tone="orange",
+			title=_("On hold") if standing.status == "On Hold" else _("Closed"),
+			why=_("Open the Sales Order. Under Status, choose Resume or Re-open when it may go on."),
+		)
+		if frappe.has_permission("Sales Order", "read", doc=doc.sales_order):
+			step["buttons"].append(_open("Sales Order", doc.sales_order, _("Open the Sales Order")))
+		return step
+	step.update(
+		title=_("Deliver the rest") if flt(standing.per_delivered) else _("Deliver it"),
+		why=_("Make its Delivery Note, check it, and submit it when the goods leave."),
+	)
+	if doc.delivery_note and frappe.db.get_value("Delivery Note", doc.delivery_note, "docstatus") == 0:
+		step["why"] = _("Its Delivery Note is made as a draft. Submit it when the goods leave.")
+		if frappe.has_permission("Delivery Note", "submit"):
+			step["buttons"].append(_open("Delivery Note", doc.delivery_note, _("Open the Delivery Note")))
+	elif _decides() and doc.de_record and delivery.may_make_delivery_note():
+		step["buttons"].append(_button("delivery_note", _("Make its draft Delivery Note")))
+	elif frappe.has_permission("Delivery Note", "create"):
+		step["why"] = _("On the Sales Order, choose Create, then Delivery Note.")
+		step["buttons"].append(_open("Sales Order", doc.sales_order, _("Open the Sales Order")))
+	if not step["buttons"]:
+		step["who"] = _("Someone with the Sales User or Stock User role does this.")
+	return step
+
+
+def _button(action, label, ask=None):
+	return {"action": action, "label": label, "ask": ask}
+
+
+def _dealt_button():
+	return _button("deal_with", _("Dealt With by Hand"), ask=_("What did you do?"))
+
+
+def _open(doctype, name, label):
+	return {"action": "open", "label": label, "doctype": doctype, "name": name}
+
+
+def _sales_order(doc):
+	if not doc.sales_order:
+		return None
+	return frappe.db.get_value(
+		"Sales Order",
+		doc.sales_order,
+		["docstatus", "status", "per_delivered", "skip_delivery_note"],
+		as_dict=True,
+	)
+
+
+def _record(doc):
+	try:
+		record = json.loads(doc.store_record or "{}")
+	except ValueError:
+		return {}
+	return record if isinstance(record, dict) else {}
+
+
+def _lines(doc, record):
+	"""What was bought. `known` is False for a product ERPNext has no Item for."""
+	rows = []
+	if kind_of(doc.external_instance) == MEDUSA:
+		for line in record.get("items") or []:
+			sku = str(line.get("variant_sku") or "").strip()
+			rows.append(
+				{
+					"name": " ".join(filter(None, (line.get("title"), _other_words(line)))),
+					"code": sku,
+					"quantity": flt(line.get("quantity")),
+					"total": _money(line.get("total"), doc.currency),
+					"known": bool(erpnext_item(sku)),
+				}
+			)
+		return rows
+	for line in record.get("line_items") or []:
+		item, _pack = _line_item(doc.external_instance, line)
+		rows.append(
+			{
+				"name": line.get("name"),
+				"code": line.get("sku"),
+				"quantity": flt(line.get("quantity")),
+				"total": _money(flt(line.get("total")) + flt(line.get("total_tax")), doc.currency),
+				"known": bool(item),
+			}
+		)
+	return rows
+
+
+def _other_words(line):
+	"""The chosen version of a Medusa line ("Red / XL"), where the title does not say it already."""
+	version = str(line.get("variant_title") or "").strip()
+	if not version or version in str(line.get("title") or "") or version.lower().startswith("default"):
+		return None
+	return f"({version})"
+
+
+def _money_lines(doc):
+	"""The parts of the total that are not nothing."""
+	return [
+		{"label": label, "amount": _money(amount, doc.currency)}
+		for label, amount in (
+			(_("Delivery"), doc.shipping_total),
+			(_("Tax"), doc.total_tax),
+			(_("Discount"), doc.discount_total),
+			(_("Refunded at the shop"), doc.refunded_total),
+		)
+		if flt(amount)
+	]
+
+
+def _delivery(doc, record):
+	address = record.get("shipping_address") or record.get("shipping") or {}
+	if not any(address.get(key) for key in ("address_1", "city")):
+		address = record.get("billing_address") or record.get("billing") or {}
+	parts = [address.get(key) for key in ("address_1", "address_2", "city", "province", "state")]
+	return {
+		"how": doc.de_delivery_option or doc.delivery_method,
+		"when": doc.de_estimate,
+		"where": doc.de_pickup_location or ", ".join(str(part) for part in parts if part),
+		"collect": _money(doc.total, doc.currency) if cint(doc.de_cash_on_delivery) else None,
+	}
+
+
+def _papers(doc):
+	"""The ERPNext records made from the order that this person may open."""
+	return [
+		{"doctype": doctype, "name": name, "label": label}
+		for doctype, name, label in (
+			("Sales Order", doc.sales_order, _("Sales Order")),
+			("Delivery Note", doc.delivery_note, _("Delivery Note")),
+			("Payment Entry", doc.payment_entry, _("Payment Entry")),
+			("Customer", doc.customer, _("Customer")),
+		)
+		if name and frappe.db.exists(doctype, name) and frappe.has_permission(doctype, "read", doc=name)
+	]
+
+
+# Is it in the shop?
+# ------------------
+
+
+@frappe.whitelist()
+def products(search=None):
+	"""Products by name or code, each with where it stands at every shop."""
+	_require(MODEL)
+	search = " ".join(str(search or "").split())[:80]
+	or_filters = None
+	if search:
+		like = ("like", f"%{search}%")
+		or_filters = {"product_name": like, "name": like}
+	found = frappe.get_list(
+		MODEL,
+		or_filters=or_filters,
+		fields=["name", "product_name", "editorial_state"],
+		order_by="modified desc",
+		limit_page_length=ROWS_ON_LIST,
+	)
+	return {
+		"rows": [
+			{
+				"name": row.name,
+				"title": row.product_name or row.name,
+				"approved": row.editorial_state == "Approved",
+				"shops": product_in_shops(row.name),
+			}
+			for row in found
+		]
+	}
+
+
+def product_in_shops(product):
+	"""Where a product stands at each shop: [{shop, title, key, label, tone, note}].
+
+	Says only what is known here. "Sent" is the shop's own answer that it took the product; what a
+	customer sees there is another matter, so nothing here claims that it is on sale. The PIM shows
+	the same lines on the product's own page (its hook `pim_product_in_shops`), to a person who may
+	read the product. Only records of this site are read: no shop is asked.
+	"""
+	if not frappe.has_permission(MODEL, "read", doc=product):
+		return []
+	records = _records_of(product)
+	rows = []
+	for shop in frappe.get_all(
+		CONNECTION, fields=["external_instance", "store_name"], order_by="store_name asc"
+	):
+		store = shop.external_instance
+		rows.append({"shop": store, "title": shop.store_name or store, **_at_shop(product, store, records)})
+	return rows
+
+
+def _records_of(product):
+	"""The PIM records of a product that an update can be about."""
+	listings = frappe.get_all(LISTING, filters={"product_model": product}, pluck="name")
+	skus = frappe.get_all(SKU, filters={"product_model": product}, pluck="name")
+	offers = frappe.get_all(OFFER, filters={"sku": ("in", skus)}, pluck="name") if skus else []
+	return {MODEL: [product], LISTING: listings, SKU: skus, OFFER: offers}
+
+
+def _at_shop(product, store, records):
+	changes = []
+	for doctype, names in records.items():
+		if names:
+			changes += frappe.get_all(
+				CHANGE,
+				filters={
+					"external_instance": store,
+					"subject_doctype": doctype,
+					"subject_name": ("in", names),
+					"status": ("not in", WITHDRAWN_STATUSES),
+				},
+				fields=["status", "sent_on", "business_key", "creation"],
+				order_by="creation desc",
+				limit=200,
+			)
+	latest = {}
+	for change in sorted(changes, key=lambda row: row.creation, reverse=True):
+		latest.setdefault(change.business_key, change)
+	states = {change.status for change in latest.values()}
+	listed = _listed_at(product, store)
+	if NEEDS_ATTENTION in states:
+		return _standing(
+			"stopped", _("The shop did not take it"), "orange", _("A PIM Manager puts it right.")
+		)
+	if NOT_CONFIRMED in states:
+		return _standing("unsure", _("Not sure it arrived"), "orange", _("A PIM Manager looks at the shop."))
+	if not listed and SENT in states:
+		return _standing("off", _("Taken off this shop's list"), "gray")
+	if states - {SENT}:
+		held = store_held_reason(store)
+		return _standing("waiting", _("On its way"), "blue", held_words(held) if held else None)
+	if states:
+		when = max((change.sent_on for change in latest.values() if change.sent_on), default=None)
+		return _standing(
+			"sent", _("The shop has it"), "green", _("Last update: {0}").format(_day(when)) if when else None
+		)
+	if _has_number(store, records):
+		return _standing("there", _("The shop has it"), "green")
+	if listed:
+		return _standing("not_sent", _("Not sent yet"), "gray")
+	return _standing("not_listed", _("Not for this shop"), "gray")
+
+
+def _standing(key, label, tone, note=None):
+	return {"key": key, "label": label, "tone": tone, "note": note}
+
+
+def _listed_at(product, store):
+	surfaces = set(frappe.get_all(SURFACE, filters={"external_instance": store}, pluck="name"))
+	surfaces.update(
+		frappe.get_all(
+			SURFACE_ROW, filters={"parent": store, "parenttype": CONNECTION}, pluck="sales_surface"
+		)
+	)
+	surfaces.discard(None)
+	return bool(
+		surfaces
+		and frappe.db.exists(
+			LISTING, {"product_model": product, "enabled": 1, "sales_surface": ("in", sorted(surfaces))}
+		)
+	)
+
+
+def _has_number(store, records):
+	return any(
+		names
+		and frappe.db.exists(
+			MAPPING,
+			{"external_instance": store, "internal_doctype": doctype, "internal_name": ("in", names)},
+		)
+		for doctype, names in records.items()
+	)
+
+
+# Small things
+# ------------
+
+
+def _money(amount, currency):
+	return f"{currency or ''} {flt(amount):,.2f}".strip()
+
+
+def _day(value):
+	return frappe.utils.format_datetime(get_datetime(value), "d MMM, HH:mm") if value else None
+
+
+def _decides():
+	"""Whether this person has the buttons of a store order."""
+	return frappe.session.user == "Administrator" or bool(READERS & set(frappe.get_roles()))
+
+
+def _may(doctype):
+	return bool(frappe.has_permission(doctype, "read"))
+
+
+def _require(doctype):
+	frappe.has_permission(doctype, "read", throw=True)
+
+
+def _require_user():
+	if not has_app_permission():
+		frappe.throw(_("Your login may not open the store app."), frappe.PermissionError)
