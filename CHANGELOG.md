@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **VAT on wholesale group prices** (off by default; Frank, 18 Dec 2026: wholesale lists are written before VAT). A new box on a WooCommerce Store Connection, **Add VAT to Group Prices**: ticked, each B2BKing group price goes to the store with the company's VAT, NHIL and GETFund added (the rows on the net total of its default sales template, 20% in Ghana), because the store shows prices with tax included. A company whose VAT is switched off has no enabled default template, so nothing is added. Unticked, nothing changes. No ERPNext price is written; Medusa is not touched. Upgrading: `bench migrate` (one new field, no patch). Tests: `test_wholesale` (four new).
+
 ## 0.22.0 — 2026-12-23
 
 Needs cetech_pim 0.29.0 or later. Upgrading: `bench migrate` (new record types and fields, no patch). The picture store stays off until a System Manager switches it on.
