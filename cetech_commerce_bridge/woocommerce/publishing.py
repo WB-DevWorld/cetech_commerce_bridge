@@ -33,6 +33,7 @@ from cetech_pim.api import latest_snapshot
 from frappe import _
 
 from cetech_commerce_bridge.picture_store import copies
+from cetech_commerce_bridge.picture_store.shop_choice import keeps_documents
 from cetech_commerce_bridge.picture_store.words import picture_words
 from cetech_commerce_bridge.sending import store_ids
 from cetech_commerce_bridge.sending.outbox import enqueue_change
@@ -190,9 +191,13 @@ def _with_shared_files(plan):
 	"""
 	simple, parent = plan.get("simple_product"), plan.get("variable_parent")
 	listing = simple["listing"] if simple else plan["variations"][0]["listing"]
-	media = frappe.parse_json(latest_snapshot(listing).canonical_payload).get("media") or []
+	payload = frappe.parse_json(latest_snapshot(listing).canonical_payload)
+	media = payload.get("media") or []
 	for row in media:
 		copies.copy_of(row)
+	if keeps_documents(payload):
+		# The shop keeps its own: nothing is said about them, so nothing there changes.
+		return
 	part = simple or parent
 	part["document"] = {
 		**part["document"],
@@ -232,7 +237,8 @@ def _with_private_pictures(plan, words=None):
 		images.append(image)
 	for key in ("simple_product", "variable_parent"):
 		part = plan.get(key)
-		if part and part.get("document") is not None:
+		# A plan without pictures is one whose shop keeps its own (picture_store/shop_choice.py).
+		if part and "images" in (part.get("document") or {}):
 			part["document"] = {**part["document"], "images": images}
 	return plan
 

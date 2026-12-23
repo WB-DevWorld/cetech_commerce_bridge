@@ -28,6 +28,19 @@ The PIM keeps each original picture, private, on the ERPNext site. When a produc
 - **WooCommerce, without the helper:** the shop fetches the JPEG once and keeps a copy of its own.
 - **A picture held as a web address** of a site that is not named keeps its own address, as before.
 
+## A shop with its own pictures
+
+In the PIM, for each product and each shop, staff choose the shared pictures, the shop's own choice of them, or **Left as the shop has them**; the same for videos and documents (PIM D42). The files stay one: a choice only says which of them a shop shows.
+
+| Where | What happens |
+| --- | --- |
+| WooCommerce | One shop is one sales surface, so its product gets exactly what was chosen. Left as the shop has them: the change says nothing about pictures (or the Downloads tab), and what is there stays |
+| Google | The same; the first picture chosen is the one in the file. There is nothing to leave, so that choice is not offered |
+| Medusa | One Medusa product stands in several storefronts and has one list of pictures. That list is the choice for the surface named first on the connection. A storefront whose sales channel names another surface (**What May Be Sold Here**) gets its own set in `metadata.cetech_media_by_channel`, and shows it once its own code reads it (For the other teams, below) |
+| ERPNext Items, the till | An Item holds one picture: the shared main one, put there with **Show the PIM's Main Picture on Items**. A picture somebody uploaded on the Item stays |
+
+A picture that only one shop shows is in use like any other, so the clean-up leaves it.
+
 ## Pictures that are only links
 
 Many ERPNext Items show a picture by its address on the old website, and lose it when that website goes.
@@ -81,9 +94,9 @@ Failed pictures are counted by the hourly alerts.
 - `picture_store/client.py`: the only code that talks to the store. One signed way in (put, get, list, delete), and a plain reading of a public address or a named website, never following a redirect; Signature Version 4 checked against Amazon's published example and against botocore.
 - `picture_store/copies.py`: `copy_of` (what a shop's code asks), `ready_jpeg`, `copy_waiting` (the round, on the long queue, up to 20 minutes), `renditions` (the sizes), `test_picture_store` and `try_again` (the buttons).
 - `picture_store/cleaning.py`: `in_use`, `shops_showing`, `clean_up` (daily), `delete_now` and `clean_up_now` (the buttons).
-- `picture_store/documents.py`: a listing's documents and videos as links. `picture_store/words.py`: what a picture shows, from the PIM.
+- `picture_store/documents.py`: a listing's documents and videos as links. `picture_store/words.py`: what a picture shows, from the PIM. `picture_store/shop_choice.py`: what a shop keeps for itself. `picture_store/items.py`: the main picture on ERPNext Items.
 - Record types: `Bridge Picture Store` (settings), `Bridge Picture Copy` (one for each picture as approved).
-- Tests: `tests/test_picture_store.py`.
+- Tests: `tests/test_picture_store.py`, `tests/test_shop_choice.py`.
 
 ## For the other teams: one shared store, nothing copied
 
@@ -112,7 +125,8 @@ The rule for every shop: **show the address you are given; do not download it an
 1. Add the shared public address to `img-src` in `apps/web/next.config.ts`; without it the browser shows no product picture. An address under a domain already listed there needs no change.
 2. Keep `metadata.cetech_pictures` from the product and use `sizes` for `srcset`, so that a phone loads 400 pixels and not 1600. `alt` describes the picture. Without the field, use the picture as before.
 3. Show `metadata.cetech_documents` and `metadata.cetech_videos` as links.
-4. Members' photos have their own R2 code already; it needs its bucket and settings switched on.
+4. Where `metadata.cetech_media_by_channel[<your sales channel id>]` is there, use its `cetech_pictures`, `cetech_documents` and `cetech_videos` in place of the product's own. A field that is not in it is the same as the product's; an empty list means none. A picture there has `url`, and `sizes` when the shared store has it. The other storefronts on Medusa do the same.
+5. Members' photos have their own R2 code already; it needs its bucket and settings switched on.
 
 **A WooCommerce shop**
 

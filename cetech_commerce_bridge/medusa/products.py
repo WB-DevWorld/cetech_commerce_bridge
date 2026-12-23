@@ -63,6 +63,7 @@ yet. The sender (``medusa/sender.py``) makes or changes it.
 """
 
 import frappe
+from cetech_pim.api import PRIMARY_IMAGE_ROLE as MAIN_PICTURE
 from cetech_pim.api import (
 	canonical_json,
 	item_owner,
@@ -89,6 +90,7 @@ from cetech_commerce_bridge.medusa.locations import location_map
 from cetech_commerce_bridge.medusa.owners import item_owners, owner_values
 from cetech_commerce_bridge.picture_store import copies
 from cetech_commerce_bridge.picture_store.documents import documents_of
+from cetech_commerce_bridge.picture_store.shop_choice import keeps_documents, keeps_pictures, media_of
 from cetech_commerce_bridge.picture_store.words import picture_words
 from cetech_commerce_bridge.sending import CHANGE, MANAGER_ROLES, SENT, WITHDRAWN_STATUSES
 from cetech_commerce_bridge.sending.outbox import enqueue_change
@@ -108,6 +110,12 @@ LOCAL_TEXTS = "cetech_local_texts"
 # The product's metadata fields with its manuals and videos.
 DOCUMENTS = "cetech_documents"
 VIDEOS = "cetech_videos"
+# What the shared picture store holds of its pictures, in every size.
+PICTURES = "cetech_pictures"
+# What a sales channel shows where the PIM chose other pictures, videos or documents for it:
+# ``{sales channel id: {"cetech_pictures": [...], "cetech_documents": [...], "cetech_videos": [...]}}``.
+# A field that is left out is the same as the product's own.
+BY_CHANNEL = "cetech_media_by_channel"
 # Medusa's own name for the one choice of a product that has none (its admin does the same).
 ONE_CHOICE = ("Default option", "Default option value")
 # Matlao shows up to 8 kinds of choice, with 40 values each (CETECH_Medusa's storefront contract).
@@ -285,10 +293,17 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 		# keeps the change it had before this field came.
 		if words or _sent_field(store, key, LOCAL_TEXTS):
 			body["product"]["metadata"][LOCAL_TEXTS] = words
-		for field in (DOCUMENTS, VIDEOS):
+		sealed = found[0].payload
+		taken_back = [] if keeps_documents(sealed) else [DOCUMENTS, VIDEOS]
+		if keeps_pictures(sealed):
+			# The shop's own pictures stay, and must not stand beside a list of ours.
+			taken_back.append(PICTURES)
+		for field in taken_back:
 			# In the same way: an empty list takes back a manual that is no longer on the product.
 			if field not in body["product"]["metadata"] and _sent_field(store, key, field):
 				body["product"]["metadata"][field] = []
+		if BY_CHANNEL not in body["product"]["metadata"] and _sent_field(store, key, BY_CHANNEL):
+			body["product"]["metadata"][BY_CHANNEL] = {}
 		digest = payload_hash(canonical_json(body))
 		if _last_digest(store, key) == digest and not (again and _last_change(store, key, "status") == SENT):
 			counts.unchanged += 1
@@ -411,7 +426,8 @@ def product_change(
 	content = first.get("content") or {}
 	product = first.get("product") or {}
 	title = content.get("title") or product.get("product_name") or code
-	pictures = _pictures(first.get("media") or [], picture_words(model))
+	words = picture_words(model)
+	pictures = _pictures(first.get("media") or [], words)
 	documents = documents_of(first.get("media"))
 	counts.private_pictures += pictures.private
 	counts.pictures_not_https += pictures.not_https
@@ -464,7 +480,10 @@ def product_change(
 		counts.kept_out += 1
 		if not channels:
 			counts.kept_out_of_all += 1
-	elif (pictures.waiting and pictures.patient) or (documents.waiting and documents.patient):
+	by_channel, more_to_come = _by_channel(model, place.surface, channels, gates, first, words)
+	if len(channels) == len(place.channels) and (
+		(pictures.waiting and pictures.patient) or (documents.waiting and documents.patient) or more_to_come
+	):
 		# Its pictures or documents are being copied; the change goes when they are there. A product the PIM keeps
 		# out of a channel never waits: it has to leave that channel.
 		counts.waiting_pictures += 1
@@ -500,12 +519,18 @@ def product_change(
 		"status_if_new": "published" if publish else "draft",
 	}
 	if pictures.sizes:
-		body["product"]["metadata"]["cetech_pictures"] = pictures.sizes
+		body["product"]["metadata"][PICTURES] = pictures.sizes
 	if documents.documents:
 		body["product"]["metadata"][DOCUMENTS] = documents.documents
 	if documents.videos:
 		body["product"]["metadata"][VIDEOS] = documents.videos
-	if pictures.waiting or (copies.is_on() and pictures.private and not pictures.urls):
+	if by_channel:
+		body["product"]["metadata"][BY_CHANNEL] = by_channel
+	if (
+		keeps_pictures(first)
+		or pictures.waiting
+		or (copies.is_on() and pictures.private and not pictures.urls)
+	):
 		# An empty list would take away the pictures the shop has: say nothing about them instead.
 		del body["product"]["images"], body["product"]["thumbnail"]
 	return body
@@ -660,13 +685,60 @@ def _variant_title(payload, title):
 	return " / ".join(values) or title
 
 
+def _by_channel(model, surface, channels, gates, sealed, words):
+	"""What each sales channel shows where the PIM chose otherwise for its surface than for ``surface``,
+	and whether a new picture of one of them is still being copied.
+
+	One Medusa product stands in several storefronts and has one list of pictures, so the storefront's
+	own set goes in the product's metadata, and the storefront reads it by its sales channel. A
+	storefront that does not read it yet shows the product's own list."""
+	found, more_to_come = {}, False
+	for channel in channels:
+		other = (gates or {}).get(channel)
+		if not other or other == surface:
+			continue
+		chosen = media_of(model, other)
+		if not chosen:
+			continue
+		sets = {}
+		if not keeps_pictures({"media_choice": chosen}):
+			pictures = _pictures(chosen["media"], words)
+			more_to_come = more_to_come or bool(pictures.waiting and pictures.patient)
+			sets[PICTURES] = pictures.sizes or [{"url": url} for url in pictures.urls]
+			if _codes(chosen["media"], True) == _codes(sealed.get("media"), True) or not sets[PICTURES]:
+				del sets[PICTURES]
+		if not keeps_documents({"media_choice": chosen}) and _codes(chosen["media"], False) != _codes(
+			sealed.get("media"), False
+		):
+			files = documents_of(chosen["media"])
+			more_to_come = more_to_come or bool(files.waiting and files.patient)
+			sets[DOCUMENTS], sets[VIDEOS] = files.documents, files.videos
+		if sets:
+			found[channel] = sets
+	return found, more_to_come
+
+
+def _codes(media, pictures):
+	"""The files of one kind in the order a shop shows them, to compare two sets."""
+	return [
+		row.get("asset_code")
+		for row in _main_first(media or [])
+		if (row.get("asset_kind") == "Image") == pictures
+	]
+
+
+def _main_first(media):
+	"""The main picture before the others; the rest in the PIM's order."""
+	return sorted(media, key=lambda row: row.get("media_role") != MAIN_PICTURE)
+
+
 def _pictures(media, words=None):
-	"""The product's pictures in the PIM's order: ``urls`` that stay; ``sizes``, what the public picture
-	store holds of each; how many were ``private``; how many have an address that is
+	"""The product's pictures, the main one first and then in the PIM's order: ``urls`` that stay;
+	``sizes``, what the public picture store holds of each; how many were ``private``; how many have an address that is
 	``not_https``, which a shop's pages do not show; and whether one is ``waiting`` for its copy, and
 	is new enough to wait for (``patient``). ``words`` describes pictures, by their code."""
 	urls, sizes, private, not_https, waiting, patient = [], [], 0, 0, False, False
-	for row in media:
+	for row in _main_first(media):
 		if row.get("asset_kind") != "Image":
 			continue
 		url = None

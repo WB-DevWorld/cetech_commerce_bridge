@@ -15,6 +15,8 @@
   "public_address",
   "linked_section",
   "copy_from_sites",
+  "items_section",
+  "show_on_items",
   "clean_up_section",
   "clean_up",
   "clean_up_after_days",
@@ -84,6 +86,18 @@
    "fieldtype": "Small Text",
    "label": "Also Copy Pictures From",
    "description": "Names of websites, one on each line, such as shop.example.com. A picture that is only a link to one of them is copied too, so that it stays when that website goes. Name only your own websites."
+  },
+  {
+   "fieldname": "items_section",
+   "fieldtype": "Section Break",
+   "label": "ERPNext Items"
+  },
+  {
+   "fieldname": "show_on_items",
+   "fieldtype": "Check",
+   "label": "Show the PIM's Main Picture on Items",
+   "default": "0",
+   "description": "Each Item of an approved product shows the product's shared main picture, on ERPNext's screens and at the till. A picture somebody uploaded on the Item stays."
   },
   {
    "fieldname": "clean_up_section",

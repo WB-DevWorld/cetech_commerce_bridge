@@ -368,6 +368,9 @@ def _tell_the_stores():
 		job_id="bridge_products_after_pictures",
 		deduplicate=True,
 	)
+	from cetech_commerce_bridge.picture_store.items import queue_items
+
+	queue_items()
 
 
 def renditions(content):
