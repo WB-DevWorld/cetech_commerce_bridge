@@ -14,8 +14,10 @@ from cetech_commerce_bridge.medusa.fulfilment import lines_sent
 from cetech_commerce_bridge.medusa.packs import PACK_CHOICE, sold_item, units_in
 from cetech_commerce_bridge.medusa.product_sender import PACKAGE
 from cetech_commerce_bridge.medusa.products import queue_products
-from cetech_commerce_bridge.sending import NEEDS_ATTENTION, SENT
-from cetech_commerce_bridge.tests.test_medusa import ORDER, OrderCase
+from cetech_commerce_bridge.medusa.stock import STOCK, erpnext_item, queue_stock
+from cetech_commerce_bridge.sending import CHANGE, NEEDS_ATTENTION, SENT
+from cetech_commerce_bridge.tests import erp
+from cetech_commerce_bridge.tests.test_medusa import FRONT, ORDER, OTHER, SECOND_ABBR, OrderCase
 from cetech_commerce_bridge.tests.test_medusa_products import ProductCase
 
 
@@ -131,6 +133,35 @@ class TestPacksToMedusa(PackCase):
 
 	def test_only_a_whole_number_of_units_is_a_pack(self):
 		self.assertEqual([units_in(n) for n in (1, 0.5, 2.5, 11, "12")], [None, None, None, 11, 12])
+
+
+class TestOneCompanySells(ProductCase):
+	def test_a_product_has_no_stock_to_sell_at_the_company_that_sold_it_before(self):
+		self.product("os_glove", "Glove")
+		connection = self.connect_products(send_stock=1)
+		queue_products(connection, commit=False)
+		self.send_all()
+		sku = self.medusa.catalogue[0]["variants"][0]["sku"]
+		item = next(row for row in self.medusa.items if row["sku"] == sku)
+		# Left there from when the second company sold it, with 3 promised to an order.
+		item["location_levels"].append({"location_id": OTHER, "stocked_quantity": 90, "reserved_quantity": 3})
+		erp.stock(erpnext_item(sku), self.front, 20, reserved=0)
+		erp.stock(erpnext_item(sku), f"Medusa Other - {SECOND_ABBR}", 50, reserved=0)
+		for only in (None, {erpnext_item(sku)}):
+			queue_stock(self.store.name, commit=False, only_items=only)
+			figures = {
+				row["location_id"]: row["stocked_quantity"]
+				for row in map(
+					json.loads,
+					frappe.get_all(
+						CHANGE,
+						filters={"external_instance": self.store.name, "operation": STOCK},
+						pluck="payload",
+					),
+				)
+				if row["sku"] == sku
+			}
+			self.assertEqual(figures, {FRONT: 18, OTHER: 3})
 
 
 class TestOrdersOfPacks(OrderCase):
