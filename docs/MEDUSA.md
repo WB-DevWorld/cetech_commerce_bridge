@@ -60,7 +60,8 @@ Until that tick is on, mark orders fulfilled in Medusa by hand once they are del
 - **Bring in orders (read only)** and the hourly reading (**Read Orders Every Hour**) read the orders placed from the connection's **Only Orders Placed From** day, as for WooCommerce. Without that day, nothing is read.
 - **One Store Order for each company.** Each line belongs to the company of the stock location Medusa reserved it at. A line with no reservation goes to the company its product names in its metadata (`company`), at that company's location. Delivery goes with the company whose location the shipping option sends from. When that cannot be told and the order has one company, it goes to that company. A Store Order is named `<store>-o-<Medusa order id>-<company abbreviation>`. Reading again brings it up to date and never makes a second one.
 - **Make draft Sales Orders** makes one draft for each waiting Store Order:
-  - Only a paid order is made: payment status `authorized` or `captured`. Medusa's manual payment leaves an order authorized.
+  - Only a paid order is made: payment status `captured`, or `authorized` with Medusa's manual payment (`pp_system_default`), which leaves an order authorized. Any other payment only authorized waits, and its units stay held: manual Mobile Money (`pp_momo_momo`, titled "Momo") is authorized when the order is placed and captured when the shop's staff have seen the money. Once Medusa says it is captured, the next reading makes the draft.
+  - An order of services only (no stock item, no bundle, no delivery), such as a Matlao plan, gets a draft with **Skip Delivery Note** ticked: once invoiced it is Completed and waits for no Delivery Note. Its product names the selling company (`metadata.company`); it needs no stock location, sales surface or address.
   - An unpaid order waits.
   - A cancelled or refunded order is not for ERPNext.
   - An order cancelled after its draft was made waits for a person.

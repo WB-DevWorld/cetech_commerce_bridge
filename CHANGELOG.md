@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.21.0 — 2026-12-23
+
+Needs cetech_pim 0.23.0 or later (`cetech_pim.api` use unchanged). Upgrading: nothing beyond the release (no field, no patch).
+
+- **A Medusa order waits until its payment is confirmed.** Manual Mobile Money at Medusa (`pp_momo_momo`) marks an order authorized when it is placed, before anyone has seen the money; the store app took that as paid and would have made its draft Sales Order. Such an order now waits, saying so, with its units still held, and the draft is made once staff confirm the payment at Medusa. Medusa's own manual payment (`pp_system_default`, staging) works as before.
+- **Orders of services wait for no Delivery Note.** The draft Sales Order of a Medusa order with no stock item, no bundle and no delivery (Matlao's paid plans) has Skip Delivery Note ticked.
+
 ## 0.20.0 — 2026-12-23
 
 Needs cetech_pim 0.23.0 or later; the marks for text written with AI need 0.28.0. Upgrading: nothing beyond the release (no field, no patch).
