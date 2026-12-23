@@ -1,0 +1,79 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-12-23 23:00:00",
+ "description": "Delivery HQ, the one delivery authority (CETECH-ERPNext ADR-0012): which warehouses it is told about, and a preview of what would be sent. Nothing is sent from this version.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "issingle": 1,
+ "field_order": [
+  "enabled",
+  "about",
+  "origins_section",
+  "origins",
+  "preview_section",
+  "preview_note"
+ ],
+ "fields": [
+  {
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "label": "Send to Delivery HQ",
+   "default": "0",
+   "description": "Off. Sending comes in a later version, once Delivery HQ exists; ticking this changes nothing yet."
+  },
+  {
+   "fieldname": "about",
+   "fieldtype": "HTML",
+   "label": "About",
+   "options": "<p>Delivery HQ decides delivery prices and promises for every shop. This app never prices a delivery: it tells HQ the places and product facts that ERPNext holds, and checks each order's delivery charge against HQ's record.</p>"
+  },
+  {
+   "fieldname": "origins_section",
+   "fieldtype": "Section Break",
+   "label": "Where Goods Leave From"
+  },
+  {
+   "fieldname": "origins",
+   "fieldtype": "Table",
+   "label": "Warehouses",
+   "options": "Delivery HQ Origin",
+   "description": "Each warehouse HQ should know as a place goods leave from. Tick Pickup Point where customers may collect."
+  },
+  {
+   "fieldname": "preview_section",
+   "fieldtype": "Section Break",
+   "label": "Preview"
+  },
+  {
+   "fieldname": "preview_note",
+   "fieldtype": "HTML",
+   "label": "Preview Note",
+   "options": "<p>Use the Preview menu to see what would be sent: warehouses, pickup points, holidays or products. It reads only.</p>"
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-23 23:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Commerce Bridge",
+ "name": "Delivery HQ Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "permlevel": 0,
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "report": 0,
+   "email": 0,
+   "export": 0,
+   "print": 0
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}
