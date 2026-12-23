@@ -13,6 +13,14 @@
   "region",
   "column_break_where",
   "public_address",
+  "linked_section",
+  "copy_from_sites",
+  "clean_up_section",
+  "clean_up",
+  "clean_up_after_days",
+  "column_break_clean_up",
+  "last_clean_up_on",
+  "last_clean_up",
   "key_section",
   "access_key_id",
   "column_break_key",
@@ -27,7 +35,7 @@
    "fieldtype": "Check",
    "label": "Copy Approved Pictures to This Store",
    "default": "0",
-   "description": "When ticked, each picture of a product prepared for a shop is copied here in several sizes, and shops are given that address. Anyone may open a copied picture. The originals stay private on this site."
+   "description": "When ticked, each picture and PDF of a product prepared for a shop is copied here, pictures in several sizes, and shops are given that address. Anyone may open a copied file. The originals stay private on this site."
   },
   {
    "fieldname": "where_section",
@@ -65,6 +73,54 @@
    "label": "Public Address",
    "length": 255,
    "description": "The web address connected to the bucket, such as https://media.example.com. Not the r2.dev address, which Cloudflare gives for trying out only."
+  },
+  {
+   "fieldname": "linked_section",
+   "fieldtype": "Section Break",
+   "label": "Pictures That Are Only Links"
+  },
+  {
+   "fieldname": "copy_from_sites",
+   "fieldtype": "Small Text",
+   "label": "Also Copy Pictures From",
+   "description": "Names of websites, one on each line, such as shop.example.com. A picture that is only a link to one of them is copied too, so that it stays when that website goes. Name only your own websites."
+  },
+  {
+   "fieldname": "clean_up_section",
+   "fieldtype": "Section Break",
+   "label": "Clean-up"
+  },
+  {
+   "fieldname": "clean_up",
+   "fieldtype": "Check",
+   "label": "Delete What Is No Longer Used",
+   "default": "1",
+   "description": "Once a day, copies that no product, Item or shop uses any more are deleted from the bucket. The originals in the PIM stay."
+  },
+  {
+   "fieldname": "clean_up_after_days",
+   "fieldtype": "Int",
+   "label": "After This Many Days",
+   "default": "30",
+   "non_negative": 1,
+   "depends_on": "clean_up",
+   "description": "Counted from the day it was last used, so that a mistake can be put right."
+  },
+  {
+   "fieldname": "column_break_clean_up",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "last_clean_up_on",
+   "fieldtype": "Datetime",
+   "label": "Last Clean-up On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_clean_up",
+   "fieldtype": "Small Text",
+   "label": "What It Did",
+   "read_only": 1
   },
   {
    "fieldname": "key_section",
@@ -109,7 +165,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-22 22:00:00.000000",
+ "modified": "2026-12-23 16:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Picture Store",

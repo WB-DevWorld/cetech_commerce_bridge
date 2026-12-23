@@ -167,13 +167,27 @@ class TestBridgeApp(PIMTestCase):
 					self.assertEqual(field.fieldtype, "Password")
 					continue
 				self.assertNotEqual(field.fieldtype, "Password", f"{doctype}.{field.fieldname}")
-		# The picture store's client puts a file and reads one; it never deletes, lists or redirects.
+		# The picture store's client: one signed way to call the store, a plain reading of the public
+		# address and one of a picture on a named website. It never follows a redirect. It deletes, since
+		# Frank asked for a clean-up on 23 Dec 2026, and only files of its own making.
 		text = picture_client.read_text(encoding="utf-8")
-		self.assertEqual(text.count("requests.put("), 1)
-		self.assertEqual(text.count("requests.get("), 1)
-		self.assertEqual(text.count("allow_redirects=False"), 2)
-		for writing in ("requests.post", "requests.patch", "requests.delete", "requests.request", '"DELETE"'):
+		self.assertEqual(text.count("requests.request("), 1)
+		self.assertEqual(text.count("requests.get("), 2)
+		self.assertEqual(text.count("allow_redirects=False"), 3)
+		self.assertEqual(text.count('"DELETE"'), 2)
+		for writing in ("requests.post", "requests.patch", "requests.delete", "requests.put"):
 			self.assertNotIn(writing, text)
+		from cetech_commerce_bridge.picture_store import client as picture_store
+
+		self.assertEqual(picture_store.METHODS, ("PUT", "GET", "DELETE"))
+		self.assertRegex("p1/0123456789abcdef0123/pump-400.webp", picture_store.OUR_FOLDER)
+		for other in (
+			"owner.txt",
+			"backups/site.sql",
+			"p1/test/store-test.txt",
+			"p1/0123456789abcdef0123/a/b",
+		):
+			self.assertNotRegex(other, picture_store.OUR_FOLDER)
 		# The Medusa client: one way to call, GET and POST only, never a delete; its two writes are
 		# a stock level and an order's fulfilment (17 Dec 2026), each checked against one address
 		# shape before it leaves.

@@ -223,6 +223,8 @@ scheduler_events = {
 		"cetech_commerce_bridge.medusa.tax_lines.queue_due_stores",
 	],
 	"daily": [
+		# Copies in the public picture store that nothing uses any more.
+		"cetech_commerce_bridge.picture_store.cleaning.queue_clean_up",
 		"cetech_commerce_bridge.woocommerce.comparison.compare_due_stores",
 		"cetech_commerce_bridge.medusa.comparison.compare_due_stores",
 	],

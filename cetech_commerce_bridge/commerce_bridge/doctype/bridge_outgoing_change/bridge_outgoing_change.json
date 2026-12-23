@@ -45,7 +45,8 @@
   "column_break_technical",
   "claimed_on",
   "claim_token",
-  "payload"
+  "payload",
+  "files_shown"
  ],
  "fields": [
   {
@@ -326,6 +327,14 @@
    "label": "Content",
    "options": "JSON",
    "read_only": 1
+  },
+  {
+   "fieldname": "files_shown",
+   "fieldtype": "Small Text",
+   "label": "Shared Pictures Given",
+   "read_only": 1,
+   "depends_on": "files_shown",
+   "description": "The pictures and documents of the public picture store that this change made the shop show."
   }
  ],
  "in_create": 1,
@@ -336,7 +345,7 @@
    "link_fieldname": "outgoing_change"
   }
  ],
- "modified": "2026-12-04 13:00:00.000000",
+ "modified": "2026-12-23 16:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Outgoing Change",

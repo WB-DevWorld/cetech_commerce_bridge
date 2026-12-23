@@ -381,6 +381,9 @@ def public_address(media):
 	"""A picture's address anyone may open: its web address, its copy in the public picture store, or a
 	public file of this site. Else None."""
 	if media.get("source_type") == "External URL":
+		copy = copies.copy_of(media)
+		if copy and copy.state == copies.READY:
+			return copy.url
 		url = (media.get("external_url") or "").strip()
 		if url.lower().startswith(("https://", "http://")):
 			return quote(url, safe=":/?#[]@!$&'()*+,;=%-._~")
@@ -390,7 +393,7 @@ def public_address(media):
 		return None
 	copy = copies.copy_of(media)
 	if copy and copy.state == copies.READY:
-		return copy.jpeg
+		return copy.url
 	row = frappe.db.get_value("File", name, ["file_url", "is_private"], as_dict=True)
 	if not row or int(row.is_private or 0) or not (row.file_url or "").startswith("/files/"):
 		return None

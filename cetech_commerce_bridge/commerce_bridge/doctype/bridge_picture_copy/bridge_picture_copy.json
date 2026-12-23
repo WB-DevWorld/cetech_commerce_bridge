@@ -2,19 +2,26 @@
  "actions": [],
  "allow_rename": 0,
  "creation": "2026-12-22 22:00:00",
- "description": "One approved product picture and the addresses of its public copies. Made by the store app.",
+ "description": "One approved picture or document and the addresses of its public copies. Made by the store app.",
  "doctype": "DocType",
  "engine": "InnoDB",
  "field_order": [
   "media_asset",
+  "kind",
+  "source_url",
   "state",
   "copied_on",
   "column_break_file",
   "file",
   "content_hash",
+  "original_digest",
   "tries",
+  "unused_since",
+  "stored_bytes",
   "addresses_section",
-  "jpeg_url",
+  "public_url",
+  "width",
+  "height",
   "sizes",
   "problem"
  ],
@@ -22,13 +29,30 @@
   {
    "fieldname": "media_asset",
    "fieldtype": "Link",
-   "label": "Picture",
+   "label": "Picture or Document",
    "options": "PIM Media Asset",
    "read_only": 1,
-   "reqd": 1,
    "in_list_view": 1,
    "in_standard_filter": 1,
    "search_index": 1
+  },
+  {
+   "fieldname": "kind",
+   "fieldtype": "Select",
+   "label": "Kind",
+   "options": "Image\nDocument",
+   "default": "Image",
+   "read_only": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "source_url",
+   "fieldtype": "Small Text",
+   "label": "Linked From",
+   "read_only": 1,
+   "depends_on": "source_url",
+   "in_list_view": 1,
+   "description": "The web address the picture was read from, when it was only a link."
   },
   {
    "fieldname": "state",
@@ -67,9 +91,35 @@
    "read_only": 1
   },
   {
+   "fieldname": "original_digest",
+   "fieldtype": "Data",
+   "label": "Original's Digest",
+   "length": 64,
+   "read_only": 1,
+   "search_index": 1,
+   "description": "The same file is stored once: records with the same digest share their addresses."
+  },
+  {
    "fieldname": "tries",
    "fieldtype": "Int",
    "label": "Tries",
+   "read_only": 1,
+   "non_negative": 1
+  },
+  {
+   "fieldname": "unused_since",
+   "fieldtype": "Datetime",
+   "label": "Not Used Since",
+   "read_only": 1,
+   "search_index": 1,
+   "in_standard_filter": 1,
+   "depends_on": "unused_since",
+   "description": "No product or Item uses it any more. It is deleted by itself after the days given on Picture Store, once no shop shows it."
+  },
+  {
+   "fieldname": "stored_bytes",
+   "fieldtype": "Int",
+   "label": "Bytes Stored",
    "read_only": 1,
    "non_negative": 1
   },
@@ -79,10 +129,26 @@
    "label": "Public Addresses"
   },
   {
-   "fieldname": "jpeg_url",
+   "fieldname": "public_url",
    "fieldtype": "Small Text",
-   "label": "Large Picture",
+   "label": "Large Picture or Document",
    "read_only": 1
+  },
+  {
+   "fieldname": "width",
+   "fieldtype": "Int",
+   "label": "Width",
+   "read_only": 1,
+   "non_negative": 1,
+   "depends_on": "width"
+  },
+  {
+   "fieldname": "height",
+   "fieldtype": "Int",
+   "label": "Height",
+   "read_only": 1,
+   "non_negative": 1,
+   "depends_on": "height"
   },
   {
    "fieldname": "sizes",
@@ -101,7 +167,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-22 22:00:00.000000",
+ "modified": "2026-12-23 16:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Picture Copy",

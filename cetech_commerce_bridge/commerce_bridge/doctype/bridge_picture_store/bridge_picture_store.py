@@ -9,6 +9,8 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import cint
 
+from cetech_commerce_bridge.picture_store.client import SITE_NAME
+
 
 class BridgePictureStore(Document):
 	"""Where approved product pictures are copied for shops to load (docs/PICTURE_STORE.md)."""
@@ -23,6 +25,9 @@ class BridgePictureStore(Document):
 			self.set(field, (self.get(field) or "").strip().rstrip("/"))
 			if self.get(field):
 				self._check_address(field)
+		self.copy_from_sites = "\n".join(
+			dict.fromkeys(self._site(line) for line in (self.copy_from_sites or "").split())
+		)
 		if not cint(self.enabled):
 			return
 		for field in ("endpoint", "bucket", "public_address", "access_key_id", "secret_access_key"):
@@ -33,6 +38,18 @@ class BridgePictureStore(Document):
 					),
 					frappe.ValidationError,
 				)
+
+	def _site(self, line):
+		"""A website's name, also when its whole address was typed."""
+		name = line.lower().removeprefix("https://").removeprefix("http://").rstrip("/")
+		if not SITE_NAME.match(name):
+			frappe.throw(
+				_("{0} is not the name of a website, such as shop.example.com.").format(
+					frappe.utils.escape_html(line)
+				),
+				frappe.ValidationError,
+			)
+		return name
 
 	def _check_address(self, field):
 		parts = urlsplit(self.get(field))

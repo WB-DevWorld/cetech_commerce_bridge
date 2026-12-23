@@ -369,6 +369,10 @@ Sending needs a key made for **Read/Write** at the store, **What the Key May Do*
 
 **Picture Copies** lists each picture: Waiting, Ready or Failed. A failed one says why; a PIM Manager puts it right and presses **Try again**. If **Problem With the Store** on Picture Store says something, that comes first: no picture is copied until it is put right.
 
+**Nothing has to be deleted by hand.** A picture or manual that no product, Item or shop uses any more is deleted from the store by itself after 30 days; **What It Did** on Picture Store says what went. To delete one sooner, open it under Picture Copies and press **Delete now**: it says no, and why, while something still uses it. If What It Did says that unusually many are not used any more, find out why before a System Manager presses **Clean-up > Clean up now**.
+
+**Pictures that are only links to an old website** are copied too: a System Manager names the website under **Also Copy Pictures From**, then presses **Copy linked pictures** and, some time later, **Show the copies on Items** (both under Pictures that are links).
+
 ### Orders
 
 Under **Orders** on the connection:

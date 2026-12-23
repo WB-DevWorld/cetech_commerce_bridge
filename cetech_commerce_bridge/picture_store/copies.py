@@ -1,17 +1,23 @@
 # Copyright (c) 2026, CETECH Ghana
 # License: MIT. See license.txt
 
-"""Copies of approved product pictures in the public picture store.
+"""Copies of approved product pictures and documents in the public picture store.
 
-A copy is asked for with a picture's row from a listing's sealed copy, so only a picture that was
-approved and prepared for a shop is ever made public. For each one, once:
+A copy is asked for with a row from a listing's sealed copy, so only a file that was approved and
+prepared for a shop is ever made public. For each picture, once:
 
 - a JPEG of at most 2048 pixels on its longest side, for Google and WooCommerce;
 - WebP files of 400, 800 and 1600 pixels, for pages: a phone loads the size it shows.
 
 A picture is never enlarged: a small original gives fewer sizes. The files' names begin with a
 digest of the original, so an address always shows the same picture and can be kept for a year.
-A changed picture gets new addresses. Nothing is deleted from the store.
+A changed picture gets new addresses. What nothing uses any more is deleted by `cleaning.py`.
+
+- **A document** (a PDF) is copied as it is.
+- **A picture that is only a link** is read from its website and copied, when a System Manager named
+  that website on Picture Store. Anyone could open it already.
+- **The same file twice**, on two products or once uploaded and once linked, is stored once: the
+  second record gets the first one's addresses.
 
 The making runs in the background (the long queue), never while someone waits for a page.
 """
@@ -22,16 +28,21 @@ import json
 import re
 import time
 import unicodedata
+from urllib.parse import unquote, urlsplit
 
 import frappe
 from frappe import _
 from frappe.utils import add_to_date, cint, now_datetime
+from frappe.utils.synchronization import LockTimeoutError, filelock
 
 from cetech_commerce_bridge.picture_store.client import (
 	SETTINGS,
 	FileRefused,
 	PictureStoreClient,
+	SiteDown,
 	StoreProblem,
+	linked_address,
+	read_linked_picture,
 )
 from cetech_commerce_bridge.sending import MANAGER_ROLES
 
@@ -44,8 +55,12 @@ JPEG_QUALITY = 88
 WEBP_QUALITY = 80
 # Part of every file's name. Raise it when the sizes or the quality change, so that addresses change too.
 RECIPE = "p1"
+# The folder of documents, which are stored as they are.
+DOCUMENTS = "d1"
+IMAGE, DOCUMENT = "Image", "Document"
 # A round copies for at most this long; the next one, five minutes later at most, goes on.
 ROUND_SECONDS = 20 * 60
+LOCK = "bridge_picture_store"
 MOST_TRIES = 5
 # How long a product's change waits for its pictures before it goes without them.
 PATIENCE_MINUTES = 60
@@ -59,28 +74,72 @@ def is_on():
 
 
 def copy_of(media):
-	"""The public copy of one picture of a sealed listing, or None when the store is off or it has none.
+	"""The public copy of one picture or document of a sealed listing, or None when it has none.
 
-	``media`` is the picture's row in the sealed copy. A picture held as a web address has no copy.
-	The answer has ``state``; when Ready also ``jpeg`` and ``sizes`` (smallest first, each with
-	``url``, ``width`` and ``height``). A picture asked for the first time is put on the list.
+	``media`` is its row in the sealed copy. None when the store is off, for a document that is not a
+	PDF, and for a picture held as a web address of a site that is not named on Picture Store. The
+	answer has ``state``; when Ready also ``url`` (a picture's JPEG, with ``width`` and ``height``; or
+	the document) and ``sizes`` (smallest first, each with ``url``, ``width`` and ``height``). One
+	asked for the first time is put on the list.
 	"""
-	if not is_on() or media.get("asset_kind") != "Image" or not media.get("file"):
+	if not is_on() or media.get("asset_kind") not in (IMAGE, DOCUMENT):
+		return None
+	kind = media["asset_kind"]
+	if not media.get("file"):
+		return _linked_copy(media.get("external_url")) if kind == IMAGE else None
+	if kind == DOCUMENT and (media.get("file_type") or "").lower() != "pdf":
 		return None
 	asset = frappe.db.get_value(ASSET, {"asset_code": media.get("asset_code")}, "name")
 	if not asset:
 		return None
-	name = _name(asset, media["file"], media.get("content_hash"))
+	return _ask(
+		_name(asset, media["file"], media.get("content_hash")),
+		media_asset=asset,
+		kind=kind,
+		file=media["file"],
+		content_hash=media.get("content_hash"),
+	)
+
+
+def _linked_copy(address):
+	"""The copy of a picture on a named website, asked for if it is new; or None."""
+	address = (address or "").strip()
+	if ours := _already_ours(address):
+		return ours
+	if not linked_address(address, sites()):
+		return None
+	return _ask(_link_name(address), kind=IMAGE, source_url=address)
+
+
+def _already_ours(address):
+	"""The copy whose own JPEG address this is, when a record was given one of the store's addresses."""
+	public = (frappe.db.get_single_value(SETTINGS, "public_address") or "").rstrip("/")
+	if not public or not address.startswith(f"{public}/{RECIPE}/"):
+		return None
+	folder = address.removeprefix(f"{public}/{RECIPE}/").split("/")[0]
+	if not re.fullmatch(r"[0-9a-f]{20}", folder):
+		return None
+	name = frappe.db.get_value(COPY, {"original_digest": ("like", f"{folder}%"), "state": READY}, "name")
+	return _read(name) if name else None
+
+
+def sites():
+	"""The websites a System Manager named, whose linked pictures are copied too."""
+	return frozenset((frappe.db.get_single_value(SETTINGS, "copy_from_sites") or "").split())
+
+
+def _ask(name, **values):
 	found = _read(name)
 	if found:
+		if found.unused_since:
+			# In use again: the clean-up leaves it.
+			frappe.db.set_value(COPY, name, "unused_since", None, update_modified=False)
 		return found
 	doc = frappe.get_doc(
 		{
 			"doctype": COPY,
-			"media_asset": asset,
-			"file": media["file"],
-			"content_hash": media.get("content_hash"),
 			"state": WAITING,
+			**values,
 		}
 	)
 	try:
@@ -92,27 +151,48 @@ def copy_of(media):
 	return frappe._dict(state=WAITING, patient=True)
 
 
-def ready_jpeg(asset):
-	"""The public JPEG of a picture as it is now, when there is one. Never asks for a copy."""
+def current_copy(asset):
+	"""The copy of a picture as it is now, whatever its state, or None. Never asks for one."""
 	if not is_on():
 		return None
-	file = frappe.db.get_value(ASSET, asset, "file")
-	content_hash = frappe.db.get_value("File", file, "content_hash") if file else None
-	found = _read(_name(asset, file, content_hash)) if file else None
-	return found.jpeg if found and found.state == READY else None
+	row = frappe.db.get_value(ASSET, asset, ["file", "external_url"], as_dict=True)
+	if not row:
+		return None
+	if not row.file:
+		address = (row.external_url or "").strip()
+		return _already_ours(address) or _read(_link_name(address))
+	return _read(_name(asset, row.file, frappe.db.get_value("File", row.file, "content_hash")))
+
+
+def ready_jpeg(asset):
+	"""The public JPEG of a picture as it is now, when there is one. Never asks for a copy."""
+	found = current_copy(asset)
+	return found.url if found and found.state == READY else None
 
 
 def _name(asset, file, content_hash):
 	return hashlib.sha256(f"{asset}|{file}|{content_hash or ''}".encode()).hexdigest()[:32]
 
 
+def _link_name(address):
+	return hashlib.sha256(f"link|{address}".encode()).hexdigest()[:32]
+
+
 def _read(name):
-	row = frappe.db.get_value(COPY, name, ["state", "jpeg_url", "sizes", "creation"], as_dict=True)
+	row = frappe.db.get_value(
+		COPY,
+		name,
+		["state", "public_url", "width", "height", "sizes", "creation", "unused_since"],
+		as_dict=True,
+	)
 	if not row:
 		return None
 	return frappe._dict(
 		state=row.state,
-		jpeg=row.jpeg_url,
+		url=row.public_url,
+		width=row.width,
+		height=row.height,
+		unused_since=row.unused_since,
 		sizes=json.loads(row.sizes or "[]"),
 		patient=row.creation > add_to_date(now_datetime(), minutes=-PATIENCE_MINUTES),
 	)
@@ -139,14 +219,25 @@ def queue_waiting():
 
 
 def copy_waiting(client=None, commit=True):
-	"""Copy the pictures that wait, oldest first. Returns how many were copied.
+	"""Copy the pictures and documents that wait, oldest first. Returns how many were copied.
 
 	A trouble with the store itself (its key, its address, no connection) stops the round and is
-	kept on the settings: it says nothing about the picture, so no try is counted.
+	kept on the settings: it says nothing about the picture, so no try is counted. A website that
+	does not answer is left alone for the rest of the round, and no try is counted either.
 	"""
 	if not is_on():
 		return 0
+	try:
+		# The clean-up (cleaning.py) never deletes while files are being put.
+		with filelock(LOCK, timeout=5):
+			return _copy_round(client, commit)
+	except LockTimeoutError:
+		return 0
+
+
+def _copy_round(client, commit):
 	copied = 0
+	down = set()
 	until = time.monotonic() + ROUND_SECONDS
 	names = frappe.get_all(COPY, filters={"state": WAITING}, order_by="tries asc, creation asc", pluck="name")
 	if not names:
@@ -156,7 +247,7 @@ def copy_waiting(client=None, commit=True):
 		for name in names:
 			if time.monotonic() > until:
 				break
-			copied += _copy(frappe.get_doc(COPY, name), client)
+			copied += _copy(frappe.get_doc(COPY, name), client, down)
 			if commit:
 				frappe.db.commit()  # nosemgrep: each picture stands alone, and its files are already public
 	except StoreProblem as exc:
@@ -174,34 +265,74 @@ def _say(problem):
 	frappe.db.set_single_value(SETTINGS, {"last_problem": problem, "last_round_on": now_datetime()})
 
 
-def _copy(doc, client):
+def _copy(doc, client, down):
+	site = urlsplit(doc.source_url or "").hostname
+	if site and site in down:
+		return 0
 	try:
 		title, content = _original(doc)
-		files = renditions(content)
+		digest = hashlib.sha256(content).hexdigest()
+		if _same_file(doc, digest, client):
+			return 1
+		files = [_document(content)] if doc.kind == DOCUMENT else renditions(content)
+	except SiteDown:
+		down.add(site)
+		doc.db_set("problem", _("Its website did not answer. It is tried again by itself."))
+		return 0
+	except FileRefused as exc:
+		return _failed(doc, str(exc))
 	except frappe.ValidationError as exc:
 		# Taken away or changed since the approval: trying again would find the same.
 		return _failed(doc, str(exc), for_good=True)
 	except Exception:
 		return _failed(doc, _("The picture could not be opened. Is the file a whole picture?"))
-	folder = f"{RECIPE}/{hashlib.sha256(content).hexdigest()[:20]}"
+	folder = f"{DOCUMENTS if doc.kind == DOCUMENT else RECIPE}/{digest[:20]}"
 	stem = file_stem(title)
 	sizes = []
+	doc.stored_bytes = sum(len(file.content) for file in files)
 	for file in files:
-		key = f"{folder}/{stem}-{file.side}.{file.ending}"
+		key = f"{folder}/{stem}{f'-{file.side}' if file.side else ''}.{file.ending}"
 		try:
 			client.put(key, file.content, file.content_type)
 		except FileRefused as exc:
 			return _failed(doc, str(exc))
-		if file.ending == "jpg":
-			doc.jpeg_url = client.url(key)
+		if file.ending != "webp":
+			doc.public_url = client.url(key)
+			doc.width, doc.height = file.width, file.height
 		else:
 			sizes.append({"url": client.url(key), "width": file.width, "height": file.height})
 	doc.sizes = json.dumps(sizes)
+	doc.original_digest = digest
+	return _ready(doc)
+
+
+def _ready(doc):
 	doc.state = READY
 	doc.problem = None
 	doc.copied_on = now_datetime()
 	doc.save(ignore_permissions=True)
 	return 1
+
+
+def _same_file(doc, digest, client):
+	"""True when the very same file is in the store already: ``doc`` then gets its addresses."""
+	folder = DOCUMENTS if doc.kind == DOCUMENT else RECIPE
+	same = frappe.db.get_value(
+		COPY,
+		{
+			"original_digest": digest,
+			"kind": doc.kind,
+			"state": READY,
+			"name": ("!=", doc.name),
+			"public_url": ("like", f"{client.url(folder)}/%"),
+		},
+		["public_url", "width", "height", "sizes", "original_digest"],
+		as_dict=True,
+	)
+	if not same:
+		return False
+	doc.update(same)
+	return bool(_ready(doc))
 
 
 def _failed(doc, why, for_good=False):
@@ -214,12 +345,13 @@ def _failed(doc, why, for_good=False):
 
 
 def _original(doc):
-	"""The picture's title and its bytes, if it is still the picture that was approved."""
+	"""The file's title and its bytes, if it is still the file that was approved."""
+	if doc.source_url:
+		name = unquote(urlsplit(doc.source_url).path).rsplit("/", 1)[-1]
+		return name.rsplit(".", 1)[0], read_linked_picture(doc.source_url, sites())
 	asset = frappe.db.get_value(ASSET, doc.media_asset, ["asset_name", "file", "enabled"], as_dict=True)
 	if not asset or not asset.enabled or asset.file != doc.file or not frappe.db.exists("File", doc.file):
-		frappe.throw(
-			_("The picture was taken away or replaced after it was approved."), frappe.ValidationError
-		)
+		frappe.throw(_("The file was taken away or replaced after it was approved."), frappe.ValidationError)
 	file = frappe.get_doc("File", doc.file)
 	if doc.content_hash and file.content_hash != doc.content_hash:
 		frappe.throw(_("The file was changed after the product was approved."), frappe.ValidationError)
@@ -259,6 +391,13 @@ def renditions(content):
 	return files + [_rendition(image, side, "webp", profile) for side in sides]
 
 
+def _document(content):
+	"""A document is stored as it is, once it is seen to be a PDF."""
+	if not content.startswith(b"%PDF-"):
+		frappe.throw(_("The document is not a PDF."), frappe.ValidationError)
+	return frappe._dict(ending="pdf", content_type="application/pdf", content=content)
+
+
 def _rendition(image, side, ending, profile):
 	from PIL import Image
 
@@ -285,6 +424,66 @@ def file_stem(title):
 	"""The picture's title as a file name: small plain letters, digits and dashes."""
 	plain = unicodedata.normalize("NFKD", title or "").encode("ascii", "ignore").decode().lower()
 	return re.sub(r"[^a-z0-9]+", "-", plain).strip("-")[:80].strip("-") or "picture"
+
+
+# ---------------------------------------------------------------- pictures that are only links
+
+
+@frappe.whitelist(methods=["POST"])
+def copy_linked_pictures():
+	"""Ask for a copy of every picture that is only a link to a named website: the PIM's pictures and
+	the ones ERPNext Items show. One that failed before is tried again. Returns the counts."""
+	frappe.only_for("System Manager")
+	if not is_on() or not sites():
+		frappe.throw(
+			_("Switch the picture store on, and name the websites under Also Copy Pictures From, first."),
+			frappe.ValidationError,
+		)
+	counts = {"asked": 0, "ready": 0, "elsewhere": 0}
+	again = []
+	for address in sorted(_linked_addresses()):
+		found = _linked_copy(address)
+		if not found:
+			counts["elsewhere"] += 1
+		elif found.state == READY:
+			counts["ready"] += 1
+		else:
+			counts["asked"] += 1
+			if found.state == FAILED:
+				again.append(_link_name(address))
+	for name in again:
+		frappe.db.set_value(COPY, name, {"state": WAITING, "tries": 0, "problem": None})
+	start_round()
+	return counts
+
+
+def _linked_addresses():
+	found = frappe.get_all(
+		ASSET,
+		filters={"enabled": 1, "asset_kind": IMAGE, "external_url": ("like", "http%")},
+		pluck="external_url",
+	)
+	found += frappe.get_all("Item", filters={"image": ("like", "http%")}, pluck="image")
+	return {address.strip() for address in found}
+
+
+@frappe.whitelist(methods=["POST"])
+def show_copies_on_items():
+	"""Make each ERPNext Item whose picture is a link show the copy instead, once it is there.
+
+	The link stays on the Picture Copies record. Nothing else of the Item changes. Returns how many
+	Items were changed.
+	"""
+	frappe.only_for("System Manager")
+	if not is_on():
+		frappe.throw(_("Switch the picture store on first."), frappe.ValidationError)
+	changed = 0
+	for item in frappe.get_all("Item", filters={"image": ("like", "http%")}, fields=["name", "image"]):
+		copy = _read(_link_name(item.image.strip()))
+		if copy and copy.state == READY:
+			frappe.db.set_value("Item", item.name, "image", copy.url, update_modified=False)
+			changed += 1
+	return changed
 
 
 # ---------------------------------------------------------------- the test button

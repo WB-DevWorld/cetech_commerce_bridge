@@ -29,8 +29,11 @@ allows it (see `woocommerce/sender.py`).
 """
 
 import frappe
+from cetech_pim.api import latest_snapshot
 from frappe import _
 
+from cetech_commerce_bridge.picture_store import copies
+from cetech_commerce_bridge.picture_store.words import picture_words
 from cetech_commerce_bridge.sending import store_ids
 from cetech_commerce_bridge.sending.outbox import enqueue_change
 from cetech_commerce_bridge.woocommerce.client import CONNECTION
@@ -55,8 +58,10 @@ def send_to_store(profile_name):
 	plan = preflight_woocommerce_plan(profile_name)
 	if not plan.get("transportable") and not _only_private_pictures_missing(plan):
 		frappe.throw(_why_not(plan), frappe.ValidationError, title=_("Not ready to send"))
-	plan = _with_private_pictures(plan)
 	profile = frappe.get_doc(PROFILE, profile_name)
+	plan = _with_private_pictures(plan, picture_words(profile.product_model))
+	if copies.is_on():
+		_with_shared_files(plan)
 	instance = profile.external_instance
 	common = {"profile": profile.name, "plan_hash": plan.get("provider_document_hash")}
 	# Only on a product's change, and only when a plugin is chosen: a store that sends none lists
@@ -177,7 +182,25 @@ def _only_private_pictures_missing(plan):
 	)
 
 
-def _with_private_pictures(plan):
+def _with_shared_files(plan):
+	"""Ask for the public copies of the product's pictures and documents now, so that they are there when
+	the change goes, and name its documents for the sender (``pim_documents``, never sent as such).
+
+	Named also when there are none, so that a manual taken off the product leaves the shop's page.
+	"""
+	simple, parent = plan.get("simple_product"), plan.get("variable_parent")
+	listing = simple["listing"] if simple else plan["variations"][0]["listing"]
+	media = frappe.parse_json(latest_snapshot(listing).canonical_payload).get("media") or []
+	for row in media:
+		copies.copy_of(row)
+	part = simple or parent
+	part["document"] = {
+		**part["document"],
+		"pim_documents": [row for row in media if row.get("asset_kind") in ("Document", "Video")],
+	}
+
+
+def _with_private_pictures(plan, words=None):
 	"""The plan, with each picture the store lacks given as a placeholder the sender links to.
 
 	A picture the store has goes by its number, as the plan has it. One it lacks goes as
@@ -185,19 +208,26 @@ def _with_private_pictures(plan):
 	sending, and keeps the number the store gives it. A picture the PIM holds as a web address
 	of its own goes by that address, marked ``keep_number_of``, so that the sender keeps the
 	number the store gives it too, and the next sending gives the number instead of making the
-	store fetch the picture again.
+	store fetch the picture again. While the public picture store is on, a picture the store has is
+	named as well (``pim_media_asset``), so that the shop's own copy can give way to the shared one.
+	``words`` says what a picture shows, by its code.
 	"""
+	shared = copies.is_on()
 	images = []
 	for row in plan.get("media_dependencies") or []:
 		if row.get("image"):
 			image = dict(row["image"])
 			if image.get("src") and not image.get("id") and row.get("asset_code"):
 				image["keep_number_of"] = row["asset_code"]
+			elif shared and row.get("asset_code"):
+				image["pim_media_asset"] = row["asset_code"]
 		elif row.get("asset_code") and linkable_picture(row["asset_code"]):
 			picture = linkable_picture(row["asset_code"])
 			image = {"pim_media_asset": row["asset_code"], "name": picture.file_name or row["asset_code"]}
 		else:
 			continue
+		if alt := (words or {}).get(row.get("asset_code")):
+			image["alt"] = alt
 		image["position"] = len(images)
 		images.append(image)
 	for key in ("simple_product", "variable_parent"):
