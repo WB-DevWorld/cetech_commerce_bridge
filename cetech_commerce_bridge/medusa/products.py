@@ -88,6 +88,8 @@ from cetech_commerce_bridge.medusa.client import (
 )
 from cetech_commerce_bridge.medusa.locations import location_map
 from cetech_commerce_bridge.medusa.owners import item_owners, owner_values
+from cetech_commerce_bridge.medusa.packs import PACK_CHOICE, pack_of, singles_of, size_words
+from cetech_commerce_bridge.package_sizes import package_of
 from cetech_commerce_bridge.picture_store import copies
 from cetech_commerce_bridge.picture_store.documents import documents_of
 from cetech_commerce_bridge.picture_store.shop_choice import keeps_documents, keeps_pictures, media_of
@@ -217,7 +219,12 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 	except StoreRefused as exc:
 		_note(store, _("The store refused the reading ({0}). No product was worked out.").format(exc), commit)
 		return counts
-	publish = cint(frappe.db.get_value(CONNECTION, store, "publish_new_products"))
+	publish, packs, sizes = (
+		cint(value)
+		for value in frappe.db.get_value(
+			CONNECTION, store, ["publish_new_products", "send_packs", "send_package_sizes"]
+		)
+	)
 	gates = channel_gates(store)
 	products = {}
 	for row in rows:
@@ -275,6 +282,8 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 			gates=gates,
 			model=model,
 			barred=barred,
+			with_packs=packs,
+			with_sizes=sizes,
 		)
 		if not body:
 			continue
@@ -415,6 +424,8 @@ def product_change(
 	gates=None,
 	model=None,
 	barred=False,
+	with_packs=False,
+	with_sizes=False,
 ):
 	"""What one product's change carries: the product, and each variant it may have. None when none may go.
 
@@ -435,18 +446,23 @@ def product_change(
 	choices = {}
 	variants = []
 	seen = set()
+	singles = singles_of(listings) if with_packs else {}
+	packs = {}
 	for listing, payload in listings:
 		identity = payload.get("identity") or {}
+		pack = None
 		if not identity.get("single_unit"):
-			counts.packs += 1
-			continue
+			pack = pack_of(payload, singles)
+			if not pack:
+				counts.packs += 1
+				continue
 		item = (payload.get("erp_reference") or {}).get("item_code")
 		sku = identity.get("store_sku") or identity.get("sku_code")
 		if sku in seen:
 			# The same item, listed on another surface of the company too: one variant.
 			continue
 		seen.add(sku)
-		price = store_price(item, price_list) if item else None
+		price = store_price(item, price_list, pack["units"] if pack else 1) if item else None
 		if not sku or not price:
 			counts.no_price += 1
 			continue
@@ -460,11 +476,15 @@ def product_change(
 				"item": item,
 				"listing": listing,
 				"pim_sku": frappe.db.get_value(PIM_SKU, {"sku_code": identity.get("sku_code")}, "name")
-				if identity.get("sku_code")
+				if identity.get("sku_code") and not pack
 				else None,
 				**_version_pictures(payload, pictures),
+				**({"pack": pack} if pack else {}),
+				**({"package": package} if with_sizes and (package := package_of(payload)) else {}),
 			}
 		)
+		packs[sku] = size_words(payload)
+	variants = _with_pack_choice(variants, packs, choices, counts)
 	if not variants:
 		return None
 	# Whose goods each variant is, beside the company that sells it (medusa/owners.py).
@@ -538,6 +558,30 @@ def product_change(
 		for variant in variants:
 			variant.pop("pictures", None)
 	return body
+
+
+def _with_pack_choice(variants, words, choices, counts):
+	"""The variants, each with its Pack size where the product is also sold in packs. A pack whose single
+	unit did not go (no price), or that a customer could not tell from another, is left out."""
+	kept, told = [], set()
+	going = {variant["sku"] for variant in variants if not variant.get("pack")}
+	if not any(variant.get("pack") for variant in variants):
+		return variants
+	for variant in sorted(variants, key=lambda row: (row.get("pack") or {}).get("units", 1)):
+		size = words.get(variant["sku"])
+		options = {**variant["options"], PACK_CHOICE: size}
+		same = tuple(sorted(options.items(), key=str))
+		if variant.get("pack") and (variant["pack"]["counted_from"] not in going or not size or same in told):
+			counts.packs += 1
+			continue
+		told.add(same)
+		kept.append({**variant, "options": options})
+	if any(variant.get("pack") for variant in kept):
+		choices[PACK_CHOICE] = list(dict.fromkeys(variant["options"][PACK_CHOICE] for variant in kept))
+		return kept
+	for variant in kept:
+		del variant["options"][PACK_CHOICE]
+	return kept
 
 
 def _place(store, row, locations, setting):

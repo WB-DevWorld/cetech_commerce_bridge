@@ -85,8 +85,8 @@ from cetech_commerce_bridge.medusa.client import (
 )
 from cetech_commerce_bridge.medusa.locations import location_map
 from cetech_commerce_bridge.medusa.owners import owner_differences
+from cetech_commerce_bridge.medusa.packs import sold_item
 from cetech_commerce_bridge.medusa.promise import promised_day
-from cetech_commerce_bridge.medusa.stock import erpnext_item
 from cetech_commerce_bridge.medusa.tax_lines import tax_accounts
 from cetech_commerce_bridge.order_tags import MEDUSA as MEDUSA_PLATFORM
 from cetech_commerce_bridge.order_tags import tag_order
@@ -724,12 +724,13 @@ def make_sales_order(name):
 	# Each line's cost centre is its Item's shop or business; the location's only when it names none.
 	centres = item_cost_centres(
 		company,
-		[erpnext_item(str(line.get("variant_sku") or "").strip()) for line in record.get("items") or []],
+		[sold_item(str(line.get("variant_sku") or "").strip())[0] for line in record.get("items") or []],
 	)
 	for line in record.get("items") or []:
 		sku = str(line.get("variant_sku") or "").strip()
-		item = erpnext_item(sku)
-		quantity = flt(line.get("quantity"))
+		# A pack is sold as its units: the quantity and the rate are per unit, the line's total stays.
+		item, units = sold_item(sku)
+		quantity = flt(line.get("quantity")) * units
 		if not item or quantity <= 0:
 			problems.append(
 				_("No ERPNext Item for the line {0} (SKU {1}).").format(line.get("title"), sku or "-")
@@ -1122,8 +1123,9 @@ def open_orders(warehouses, items):
 		if part.order_warehouse not in warehouses:
 			continue
 		for line in record.get("items") or []:
-			item = erpnext_item(str(line.get("variant_sku") or "").strip())
+			item, in_pack = sold_item(str(line.get("variant_sku") or "").strip())
 			units = flt(line.get("quantity")) - flt((line.get("detail") or {}).get("fulfilled_quantity"))
+			units *= in_pack
 			if item in items and units > 0:
 				held[item] = held.get(item, 0) + units
 	return held
