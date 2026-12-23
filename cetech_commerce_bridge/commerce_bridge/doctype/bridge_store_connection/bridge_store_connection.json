@@ -35,6 +35,7 @@
   "last_compared_note",
   "seo_section",
   "seo_fields",
+  "send_package_sizes",
   "local_words_section",
   "send_local_words",
   "products_section",
@@ -289,6 +290,14 @@
    "options": "None\nYoast SEO\nRank Math",
    "default": "None",
    "description": "None: they are not sent. Or choose the plugin the store uses to give search engines a product's title and description: each product sent from then on carries its listing's approved Search Title and Search Description in that plugin's own fields. Only those the listing has go; an empty one is left out, so it never clears what the store holds. A product already at the store gets them when Send to the store is pressed on it again."
+  },
+  {
+   "fieldname": "send_package_sizes",
+   "fieldtype": "Check",
+   "label": "Send Packed Sizes and Weights",
+   "default": "0",
+   "depends_on": "eval:doc.store_kind!='medusa'",
+   "description": "Off until ticked. Then each product and choice sent from then on carries the packed size and weight entered for it in the PIM, in the store's own units, over what the store holds. One nobody entered is left out and stays as it is at the store. The store may work out delivery charges from them, so check a few with whoever looks after the shop first."
   },
   {
    "fieldname": "local_words_section",

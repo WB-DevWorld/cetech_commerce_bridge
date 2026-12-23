@@ -35,6 +35,7 @@ import frappe
 from cetech_pim.api import canonical_json, latest_snapshot, payload_hash
 from frappe import _
 
+from cetech_commerce_bridge.package_sizes import package_of, sends_sizes
 from cetech_commerce_bridge.picture_store import copies
 from cetech_commerce_bridge.picture_store.shop_choice import keeps_documents
 from cetech_commerce_bridge.picture_store.words import picture_words
@@ -68,6 +69,8 @@ def send_to_store(profile_name):
 	if copies.is_on():
 		_with_shared_files(plan)
 	instance = profile.external_instance
+	if sends_sizes(instance):
+		_with_package_sizes(plan)
 	if local_words.is_on(instance):
 		_with_local_words(plan, profile.product_model)
 	common = {"profile": profile.name, "plan_hash": plan.get("provider_document_hash")}
@@ -209,6 +212,16 @@ def _with_shared_files(plan):
 		**part["document"],
 		"pim_documents": [row for row in media if row.get("asset_kind") in ("Document", "Video")],
 	}
+
+
+def _with_package_sizes(plan):
+	"""Name the packed size and weight of what is sold, for the sender (``pim_package``, never sent as such)."""
+	for part in (plan.get("simple_product"), *(plan.get("variations") or [])):
+		if not part:
+			continue
+		package = package_of(frappe.parse_json(latest_snapshot(part["listing"]).canonical_payload))
+		if package:
+			part["document"] = {**part["document"], "pim_package": package}
 
 
 def _with_local_words(plan, product_model):

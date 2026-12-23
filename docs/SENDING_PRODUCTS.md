@@ -136,3 +136,9 @@ The line is written once, by the send list, after the change has become Sent and
 - A product or a choice change names its one PIM listing in its payload as `listing` (never sent to the store); `sending/sync_log_line.py` puts it on the Sync Log line.
 - `woocommerce/search_fields.py`: the search title and description, `for_store(document, plugin)` before sending and `read_back(document, back)` after. A product's change names the chosen plugin in its payload as `search_fields` (never sent to the store) only when one is chosen. Tests: `tests/test_search_fields.py`.
 - Tests: `tests/test_sender.py` and `tests/test_sync_log_line.py`, against a stand-in store.
+
+## Packed sizes and weights (off until ticked)
+
+With **Send Packed Sizes and Weights** ticked on the Store Connection, a product or choice goes with its `weight` and `dimensions`, from the packed size and gross weight entered for what is sold (PIM Offer Logistics, in the listing's prepared copy). The change on the send list holds grams and millimetres (`pim_package`, never sent as such); at the moment of sending the shop is asked for its own units (`settings/products/woocommerce_weight_unit` and `woocommerce_dimension_unit`, which a read key may read) and the figures are put in those. A measure that is missing, or in a unit the store app does not know, is left out, so the shop keeps its own. When the shop does not say its units, the product goes without them and the attempt says so. Code: `package_sizes.py`.
+
+The shop may work out delivery charges from these figures (a shipping plugin, the Delivery Engine). Tick the box on a live shop only after a few products were checked on its staging copy.
