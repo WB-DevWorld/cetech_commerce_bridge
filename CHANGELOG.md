@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **One page of what needs you** (Frank, 23 Dec 2026: every page simple enough for a first-time user). The tile now opens **Orders and Shops** (`/desk/store-home`): orders and shop updates that wait for this person, first things first; one page for an order, with the reason and its buttons at the top, also on a phone, where Frappe hides them behind "..."; and **Is a product in the shops?**, one line for each shop. The buttons call the same functions as before and the full pages stay. The menu has one open heading, Daily; the twelve counts are under Watching > All Counts. The hourly alert opens the new page. Code: `simple.py`, `commerce_bridge/page/store_home`. Tests: `test_simple`, `test_store_home.js`.
+- For the PIM: `pim_product_in_shops` in `hooks.py` answers where a product stands at each shop, from this site's records only, to a person who may read the product.
+
 ## 0.22.0 — 2026-12-23
 
 Needs cetech_pim 0.29.0 or later. Upgrading: `bench migrate` (new record types and fields, no patch). The picture store stays off until a System Manager switches it on.

@@ -12,9 +12,9 @@ app_license = "mit"
 # The PIM never imports this app.
 required_apps = ["cetech_pim"]
 
-# Apps screen. The route is the overview: counts of what needs a person, and the way to the lists.
+# Apps screen. The route is the simple page of what needs this person (simple.py).
 app_logo_url = "/assets/cetech_commerce_bridge/images/cetech-commerce-bridge-logo.svg"
-app_home = "/desk/store-app-overview"
+app_home = "/desk/store-home"
 
 add_to_apps_screen = [
 	{
@@ -42,6 +42,8 @@ pim_store_systems = {"woocommerce": "WooCommerce", "medusa": "Medusa"}
 # The PIM may offer Kept in the Shop for a shop's pictures: where it is chosen, this app sends nothing
 # about them and the shop's own stay (picture_store/shop_choice.py).
 pim_shops_may_keep_media = 1
+# Where a product stands at each shop, for the PIM's own page of the product. It reads records only.
+pim_product_in_shops = ["cetech_commerce_bridge.simple.product_in_shops"]
 
 # The send list hands a change for a store of that kind to its sender. Nothing goes to a store
 # until its External Instance is Live and its Bridge Store Connection allows sending, with a key
