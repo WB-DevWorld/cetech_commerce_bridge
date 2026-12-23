@@ -35,7 +35,7 @@ from cetech_pim.tests.factories import (
 from frappe.model.workflow import apply_workflow
 
 from cetech_commerce_bridge.medusa import client as medusa_client
-from cetech_commerce_bridge.medusa.products import PRODUCT, queue_products
+from cetech_commerce_bridge.medusa.products import PRODUCT, queue_products, send_products_now
 from cetech_commerce_bridge.sending import CANCELLED, CHANGE, HELD_SENDING_NOT_ALLOWED, NEEDS_ATTENTION, SENT
 from cetech_commerce_bridge.sending.outbox import held_reason
 from cetech_commerce_bridge.sending.store_ids import reference_of
@@ -554,6 +554,19 @@ class TestProductsToMedusa(ProductCase):
 		self.assertIn("1 with no price", note)
 		self.assertIn("two companies", note)
 
+	def test_one_product_can_be_sent_alone(self):
+		model, _listings = self.product("mp_alone", "Alone")
+		self.product("mp_other", "Other")
+		connection = self.connect_products()
+		counts = queue_products(connection, commit=False, product=model.name)
+		self.assertEqual((counts.products, counts.listed), (1, 1))
+		self.assertEqual([c.business_key for c in self.changes()], [f"product:{model.product_model_code}"])
+		note = frappe.db.get_value(CONNECTION, connection, "last_products_note")
+		self.assertTrue(note.startswith("Only Alone was worked out: 1 product;"), note)
+		self.assertEqual(queue_products(connection, commit=False).listed, 1)
+		with self.assertRaises(frappe.ValidationError):
+			send_products_now(connection, product="no-such-product")
+
 	def test_a_surface_of_another_store_or_named_twice_is_refused_on_save(self):
 		with self.assertRaises(frappe.ValidationError):
 			self.connect_products(
@@ -635,6 +648,46 @@ class TestWhereThePimSaysNo(ProductCase):
 		self.assertIn("kept 1 product out of one or more sales channels", note)
 		self.send_all()
 		self.assertEqual(self.medusa.catalogue[0]["sales_channels"], [{"id": NEXTJS}])
+
+	def listed_on_both(self, code, title):
+		"""A product in two colours, each listed on the web store's surface and on the app's."""
+		model, listings = self.product(code, title, colours=[self.red, self.blue])
+		for listing in listings:
+			offer = frappe.db.get_value("PIM Listing", listing.name, "sellable_offer")
+			second = make_listing(offer, self.app_surface.name, locale="en-GH", audiences=["retail"])
+			self.approve(second)
+			prepare_publication_snapshot(second.name)
+		rows = [
+			{"sales_surface": surface.name, "company": erp.COMPANY}
+			for surface in (self.first_surface, self.app_surface)
+		]
+		return model, rows
+
+	def test_an_item_listed_on_two_surfaces_of_a_company_is_one_variant(self):
+		_model, rows = self.listed_on_both("mp_both", "On both")
+		connection = self.connect_products(rows, medusa_channels=self.lines)
+		self.assertEqual(queue_products(connection, commit=False).listed, 1)
+		self.send_all()
+		[made] = self.medusa.catalogue
+		self.assertEqual(sorted(v["options"]["Colour"] for v in made["variants"]), ["Blue", "Red"])
+		self.assertEqual(self.channels(), [MATLAO, NEXTJS])
+		self.assertTrue(all(change.status == SENT for change in self.changes()), self.said())
+
+	def test_kept_off_one_of_two_surfaces_closes_only_that_channel(self):
+		model, rows = self.listed_on_both("mp_oneoff", "Off the app")
+		connection = self.connect_products(rows, medusa_channels=self.lines)
+		self.keep_off(model, self.app_surface)
+		queue_products(connection, commit=False)
+		self.assertEqual(self.channels(), [NEXTJS])
+
+	def test_kept_off_a_surface_no_channel_answers_to_goes_nowhere(self):
+		model, rows = self.listed_on_both("mp_nogate", "No line for the app")
+		connection = self.connect_products(rows)
+		queue_products(connection, commit=False)
+		self.keep_off(model, self.app_surface)
+		self.send_all()
+		queue_products(connection, commit=False)
+		self.assertEqual(self.channels(), [])
 
 	def test_a_business_kept_off_the_app_surface(self):
 		model, _listings = self.product("mp_owner", "Owner's goods")

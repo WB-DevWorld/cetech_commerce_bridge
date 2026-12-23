@@ -15,7 +15,9 @@ Where each part comes from (the contract of CETECH_Medusa, ``docs/handover/``):
   names a PIM Sales Surface of this store and the ERPNext Company that sells what is listed on it.
   Every enabled listing on that surface whose latest prepared copy (its snapshot) is current is
   taken: the PIM's own approval decides, as for WooCommerce. One Medusa product for each PIM
-  product; one variant for each of its listings (one item, sold one stock unit at a time).
+  product; one variant for each item listed (sold one stock unit at a time). An item listed on two
+  surfaces of one company, such as the web store's and the app's, is still one variant: the
+  words and pictures of the surface named first on the connection are used.
 - **Company.** The product's ``metadata.company`` is the short word of the company's stock
   location at Medusa (the location's ``company`` metadata), ``metadata.company_name`` the ERPNext
   Company's name. Its variants' stock levels are made at that location.
@@ -112,16 +114,20 @@ def queue_due_stores():
 
 
 @frappe.whitelist(methods=["POST"])
-def send_products_now(store):
-	"""Work out the products of one Medusa store now. Returns what was found."""
+def send_products_now(store, product=None):
+	"""Work out the products of one Medusa store now, or only ``product`` (a PIM Product Model).
+	Returns what was found."""
 	_check_manager()
+	if product and not frappe.db.exists(MODEL, product):
+		frappe.throw(_("There is no product {0} in the PIM.").format(product), frappe.ValidationError)
 	if not frappe.db.get_value(CONNECTION, store, "send_products"):
 		frappe.throw(_("Tick Send Products to This Store on the connection first."), frappe.ValidationError)
-	return queue_products(store)
+	return queue_products(store, product=product or None)
 
 
-def queue_products(store, client=None, commit=True):
-	"""Put each product whose change differs from the last one on the send list. Returns counts."""
+def queue_products(store, client=None, commit=True, product=None):
+	"""Put each product whose change differs from the last one on the send list. Returns counts.
+	``product`` (a PIM Product Model) works out that one alone and leaves every other as it is."""
 	counts = frappe._dict(
 		products=0,
 		listed=0,
@@ -195,7 +201,14 @@ def queue_products(store, client=None, commit=True):
 			problems.append(why)
 			continue
 		for listing in frappe.get_all(
-			LISTING, filters={"sales_surface": row.sales_surface, "enabled": 1}, pluck="name", order_by="name"
+			LISTING,
+			filters={
+				"sales_surface": row.sales_surface,
+				"enabled": 1,
+				**({"product_model": product} if product else {}),
+			},
+			pluck="name",
+			order_by="name",
 		):
 			payload = _sealed(listing)
 			barred = False
@@ -209,15 +222,11 @@ def queue_products(store, client=None, commit=True):
 			if not code:
 				counts.not_current += 1
 				continue
-			found = products.setdefault(code, {"place": place, "listings": []})
-			if found["place"].company != place.company:
-				found["two_companies"] = True
-			if barred:
-				found["barred"] = True
-			found["listings"].append((listing, payload))
+			found = products.setdefault(code, [])
+			found.append(frappe._dict(place=place, listing=listing, payload=payload, barred=barred))
 	for code in sorted(products):
 		found = products[code]
-		if found.get("two_companies"):
+		if len({line.place.company for line in found}) > 1:
 			counts.two_companies += 1
 			problems.append(
 				_(
@@ -225,11 +234,13 @@ def queue_products(store, client=None, commit=True):
 				).format(code)
 			)
 			continue
+		found, barred = _where_let_in(found, gates)
+		place = found[0].place
 		model = frappe.db.get_value(MODEL, {"product_model_code": code}, "name")
 		body = product_change(
 			code,
-			found["place"],
-			found["listings"],
+			place,
+			[(line.listing, line.payload) for line in found],
 			price_list,
 			currency,
 			profile,
@@ -237,7 +248,7 @@ def queue_products(store, client=None, commit=True):
 			counts,
 			gates=gates,
 			model=model,
-			barred=found.get("barred"),
+			barred=barred,
 		)
 		if not body:
 			continue
@@ -252,7 +263,7 @@ def queue_products(store, client=None, commit=True):
 		if not model:
 			continue
 		key = f"product:{code}"
-		words = _local_texts(model, found["place"].surface)
+		words = _local_texts(model, place.surface)
 		# An empty list takes the words back at a store that has them; a product that never had any
 		# keeps the change it had before this field came.
 		if words or _sent_local_texts(store, key):
@@ -266,15 +277,35 @@ def queue_products(store, client=None, commit=True):
 			operation=PRODUCT,
 			business_key=key,
 			payload=body,
-			title=_("Product {0} for {1}").format(body["product"]["title"], found["place"].company)[:140],
+			title=_("Product {0} for {1}").format(body["product"]["title"], place.company)[:140],
 			revision=_next_revision(store, key),
 			subject_doctype=MODEL,
 			subject_name=model,
 			store_entity_type="product",
 		)
 		counts.listed += 1
-	_note(store, _words(counts, problems), commit)
+	words = _words(counts, problems)
+	if product:
+		name = frappe.db.get_value(MODEL, product, "product_name") or product
+		words = _("Only {0} was worked out: {1}").format(name, words)[:2000]
+	_note(store, words, commit)
 	return counts
+
+
+def _where_let_in(found, gates):
+	"""The lines of one product to send, and whether it goes in no channel at all.
+
+	The PIM may keep a product off one surface of a company and not off another (the app's, not the
+	web store's). Where a channel of the connection answers to the surface it is kept off, that
+	channel is closed to it by ``allowed_channels`` and the product goes to the others. Where none
+	does, nothing would keep it out of the wrong channel, so it goes in none."""
+	open_lines = [line for line in found if not line.barred]
+	kept_off = {line.place.surface for line in found if line.barred}
+	if not kept_off:
+		return found, False
+	if open_lines and kept_off <= {surface for surface in (gates or {}).values() if surface}:
+		return open_lines, False
+	return found, True
 
 
 def product_change(
@@ -295,9 +326,8 @@ def product_change(
 	``gates`` (from ``channel_gates``) keeps the product out of each channel whose PIM Sales Surface
 	the PIM keeps it off; ``model`` is the PIM product's name, for asking the PIM. ``barred``: the
 	PIM keeps the product off the company's own surface, so it goes in no channel at all."""
-	listings = sorted(
-		listings, key=lambda pair: ((pair[1].get("identity") or {}).get("store_sku") or "", pair[0])
-	)
+	# In the order they came in for one Store SKU: the surface named first on the connection leads.
+	listings = sorted(listings, key=lambda pair: (pair[1].get("identity") or {}).get("store_sku") or "")
 	first = listings[0][1]
 	content = first.get("content") or {}
 	product = first.get("product") or {}
@@ -306,6 +336,7 @@ def product_change(
 	counts.private_pictures += private
 	choices = {}
 	variants = []
+	seen = set()
 	for listing, payload in listings:
 		identity = payload.get("identity") or {}
 		if not identity.get("single_unit"):
@@ -313,6 +344,10 @@ def product_change(
 			continue
 		item = (payload.get("erp_reference") or {}).get("item_code")
 		sku = identity.get("store_sku") or identity.get("sku_code")
+		if sku in seen:
+			# The same item, listed on another surface of the company too: one variant.
+			continue
+		seen.add(sku)
 		price = store_price(item, price_list) if item else None
 		if not sku or not price:
 			counts.no_price += 1
