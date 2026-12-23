@@ -707,6 +707,7 @@ class TestTheCleanUp(WithStore, ProductCase):
 
 	def test_what_nothing_uses_is_deleted_after_its_days(self):
 		name, media = self.old_copy(days=1)
+		frappe.db.set_single_value(SETTINGS, "clean_up_after_days", 0)  # left empty: 30
 		self.round()
 		self.assertTrue(frappe.db.exists(copies.COPY, name))
 		frappe.db.set_value(copies.COPY, name, "unused_since", add_days(now_datetime(), -31))

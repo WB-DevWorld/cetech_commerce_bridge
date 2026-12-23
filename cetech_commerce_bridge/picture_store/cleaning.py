@@ -52,6 +52,8 @@ MANY = 20
 MANY_SHARE = 0.25
 # A file no record knows is left this long, whatever put it there.
 STRAY_DAYS = 2
+# Also when the days on Picture Store are left empty.
+DAYS = 30
 STRAY_WEEKDAY = 6
 
 
@@ -219,7 +221,7 @@ def _latest_prepared():
 
 def _due(gone):
 	"""The copies unused for long enough that no shop shows any more."""
-	days = max(cint(frappe.db.get_single_value(SETTINGS, "clean_up_after_days")), 1)
+	days = cint(frappe.db.get_single_value(SETTINGS, "clean_up_after_days")) or DAYS
 	due = []
 	for row in frappe.get_all(
 		COPY,
