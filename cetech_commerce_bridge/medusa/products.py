@@ -136,6 +136,7 @@ def queue_products(store, client=None, commit=True, product=None):
 		packs=0,
 		not_current=0,
 		private_pictures=0,
+		pictures_not_https=0,
 		two_companies=0,
 		two_owners=0,
 		surfaces_set_aside=0,
@@ -332,8 +333,9 @@ def product_change(
 	content = first.get("content") or {}
 	product = first.get("product") or {}
 	title = content.get("title") or product.get("product_name") or code
-	pictures, private = _pictures(first.get("media") or [])
+	pictures, private, not_https = _pictures(first.get("media") or [])
 	counts.private_pictures += private
+	counts.pictures_not_https += not_https
 	choices = {}
 	variants = []
 	seen = set()
@@ -565,8 +567,9 @@ def _variant_title(payload, title):
 
 
 def _pictures(media):
-	"""Web addresses of the product's pictures that stay, in the PIM's order; and how many were private."""
-	urls, private = [], 0
+	"""Web addresses of the product's pictures that stay, in the PIM's order; how many were
+	private; and how many have an address that is not https, which a shop's pages do not show."""
+	urls, private, not_https = [], 0, 0
 	for row in media:
 		if row.get("asset_kind") != "Image":
 			continue
@@ -581,9 +584,9 @@ def _pictures(media):
 			url = get_url(found.file_url)
 		if url and url.startswith("https://") and url not in urls:
 			urls.append(url)
-		elif url:
-			private += 1
-	return urls, private
+		elif url and url not in urls:
+			not_https += 1
+	return urls, private, not_https
 
 
 def _default_profile(profiles):
@@ -648,6 +651,16 @@ def _words(counts, problems):
 		counts.packs,
 		counts.private_pictures,
 	)
+	if counts.pictures_not_https:
+		text += " " + in_words(
+			counts.pictures_not_https,
+			_("1 picture was left out because its web address does not start with https."),
+			_("{0} pictures were left out because their web addresses do not start with https."),
+		)
+		if not get_url().startswith("https://"):
+			text += " " + _(
+				"This site does not know its own https address: ask the person who looks after the server to set host_name in the site's settings, then send the product again."
+			)
 	if counts.two_owners:
 		text += " " + in_words(
 			counts.two_owners,
