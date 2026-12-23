@@ -3,6 +3,8 @@
 ## Unreleased
 
 - **WooCommerce shops can show a product's words for the customer's place** (PIM D37). Until now only Medusa got the approved words for a country, region or city, and for one shop alone. **Send Words for Places and for This Shop** on a Store Connection, off by default, sends them with each product, and a new helper file on the shop, `shop_helpers/cetech-local-words.php` (on no shop yet: Frank's word, each time), shows each customer the nearest ones on the product's page. With the tick off, what is listed and sent is exactly as before. Medusa is not touched. Upgrading: `bench migrate` (one field, no patch). Tests: `test_local_words`. Docs: `docs/SENDING_PRODUCTS.md`.
+- **CETECH Store Connector**, one WordPress plugin with both shop helpers, for any WooCommerce shop connected to the store app (Frank, 23 Dec 2026). Built by `shop_helpers/build_connector.py`; how to put it on a shop is in `shop_helpers/README.md`.
+- **Fixed: a WooCommerce product changed and then changed back was not sent again.** The send list took the content for the change it had sent before. Content that differs from the newest change is now always a new one; pressing twice still lists nothing twice. Medusa was not affected. Test in `test_search_fields`.
 
 ## 0.22.0 — 2026-12-23
 
