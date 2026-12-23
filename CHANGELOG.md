@@ -3,6 +3,8 @@
 ## Unreleased
 
 - **Packed sizes and weights to WooCommerce shops** (PIM D40), off until **Send Packed Sizes and Weights** is ticked on the Store Connection. Each product and choice sent from then on carries the packed size and weight entered in the PIM, in the shop's own units. One nobody entered stays as it is at the shop. While the box is off, nothing sent is any different. Upgrading: `bench migrate` (one new field, no patch). Tests: `test_package_sizes` (8).
+- **CETECH Store Connector**, one WordPress plugin with both shop helpers, for any WooCommerce shop connected to the store app (Frank, 23 Dec 2026). Built by `shop_helpers/build_connector.py`; how to put it on a shop is in `shop_helpers/README.md`.
+- **Fixed: a WooCommerce product changed and then changed back was not sent again.** The send list took the content for the change it had sent before. Content that differs from the newest change is now always a new one; pressing twice still lists nothing twice. Medusa was not affected. Test in `test_search_fields`.
 
 ## 0.22.0 — 2026-12-23
 
