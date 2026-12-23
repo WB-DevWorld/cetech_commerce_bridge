@@ -15,6 +15,8 @@ How each attribute is chosen (Google's names; docs/GOOGLE_FEED.md says the same 
 - ``title``: the product's title in the listing's language; for an item that differs from the
   product's other items, its label after a comma ("4 l / Cream"); for a pack, the offer's name.
 - ``description``: the long description as plain text, else the short one.
+- ``structured_title``, ``structured_description``: written in the files in place of the two above
+  when the PIM says the text was written with AI (``written_with_ai`` in the facts), as Google asks.
 - ``brand``: the product's brand. None when the product has none: Google says not to invent one.
 - ``sale_price``, ``sale_price_effective_date``: the sale the shop is sent from its Store
   Connection's sale price list, when it is lower than the normal price (found by the feed).
@@ -70,6 +72,8 @@ VARIANT_ATTRIBUTES = {
 	"material": ("material", "materials"),
 	"pattern": ("pattern", "patterns"),
 }
+# Not one of Google's names: which of title and description the files give as written with AI.
+WRITTEN_WITH_AI = "written_with_ai"
 IN_STOCK = "in_stock"
 OUT_OF_STOCK = "out_of_stock"
 NEW = "new"
@@ -101,7 +105,8 @@ def build_entry(listing, payload, facts, translate=None):
 	``link`` (or None with ``link_missing``, a sentence), ``main_picture`` (or None with
 	``picture_missing``), ``more_pictures`` (list), ``gtin`` (or None), ``item`` (ERPNext Item),
 	``sale_price`` ("9.50" or None) with ``sale_dates`` (Google's "start/end", or empty when the
-	sale runs from now with no end), and ``notes`` (sentences worth knowing).
+	sale runs from now with no end), ``written_with_ai`` (the names of the sealed copy's texts that
+	were written with AI) and ``notes`` (sentences worth knowing).
 	"""
 	_ = translate or (lambda text: text)
 	product = payload.get("product") or {}
@@ -153,6 +158,14 @@ def build_entry(listing, payload, facts, translate=None):
 			)
 		)
 
+	used = {
+		"title": "title" if clean_text(content.get("title")) else "",
+		"description": "long_description"
+		if plain_text(content.get("long_description"))
+		else "short_description",
+	}
+	by_ai = [name for name, text in used.items() if text in (facts.get(WRITTEN_WITH_AI) or [])]
+
 	attributes["link"] = facts.get("link") or ""
 	if not attributes["link"]:
 		reasons.append(facts.get("link_missing") or _("It has no page on the shop yet."))
@@ -201,6 +214,8 @@ def build_entry(listing, payload, facts, translate=None):
 	attributes.update(variant_attributes(values, payload.get("attributes") or []))
 	attributes["multipack"] = multipack(offer) if not single_unit else ""
 	entry.attributes = {name: attributes.get(name, "") for name in ATTRIBUTE_ORDER}
+	if by_ai:
+		entry.attributes[WRITTEN_WITH_AI] = by_ai
 	return entry
 
 

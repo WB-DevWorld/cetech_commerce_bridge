@@ -17,15 +17,28 @@ an image's address is written %2C. A value with a double quote in it is put in d
 its own doubled ("quoted attributes", on by default for a new data source in Merchant Center).
 Only the columns that some product fills are written, and ``condition``, always filled, is last,
 so that no line ends with a tab.
+
+A title or description written with AI goes under ``structured_title`` or
+``structured_description`` instead, with ``trained_algorithmic_media`` as its source, as Google
+asks (answers 14743464, 6324415 and 6324468): two elements inside one in XML; in the tab-separated
+file the source, a colon and the text, which is put in quotes when it holds a colon or a quote.
 """
 
 import re
 from xml.sax.saxutils import escape
 
 from cetech_commerce_bridge.google_feed import GOOGLE_NAMESPACE
-from cetech_commerce_bridge.google_feed.entries import ATTRIBUTE_ORDER
+from cetech_commerce_bridge.google_feed.entries import ATTRIBUTE_ORDER, WRITTEN_WITH_AI
 
 NOT_IN_XML = re.compile("[^\u0009\u000a\u000d -퟿-�\U00010000-\U0010ffff]")
+
+
+AI_SOURCE = "trained_algorithmic_media"
+STRUCTURED = {"title": "structured_title", "description": "structured_description"}
+
+
+def _by_ai(attributes, name):
+	return name in STRUCTURED and name in (attributes.get(WRITTEN_WITH_AI) or [])
 
 
 def xml_text(value):
@@ -49,6 +62,12 @@ def make_xml(entries, title, link, description):
 			for one in value if isinstance(value, list) else [value]:
 				if one in (None, ""):
 					continue
+				if _by_ai(attributes, name):
+					lines.append(
+						f"<g:{STRUCTURED[name]}><g:digital_source_type>{AI_SOURCE}</g:digital_source_type>"
+						f"<g:content>{xml_text(one)}</g:content></g:{STRUCTURED[name]}>"
+					)
+					continue
 				lines.append(f"<g:{name}>{xml_text(one)}</g:{name}>")
 		lines.append("</item>")
 	lines.extend(["</channel>", "</rss>"])
@@ -68,14 +87,32 @@ def tsv_cell(name, value):
 
 def make_tsv(entries):
 	"""The tab-separated file, as text. Only the columns some product fills; ``condition`` last."""
-	used = [
-		name for name in ATTRIBUTE_ORDER if name != "condition" and any(_filled(e.get(name)) for e in entries)
-	]
+	entries = [_told_apart(attributes) for attributes in entries]
+	used = [name for name in TSV_ORDER if name != "condition" and any(_filled(e.get(name)) for e in entries)]
 	columns = [*used, "condition"]
 	lines = ["\t".join(columns)]
 	for attributes in entries:
 		lines.append("\t".join(tsv_cell(name, attributes.get(name)) for name in columns))
 	return "\n".join(lines) + "\n"
+
+
+TSV_ORDER = tuple(
+	column
+	for name in ATTRIBUTE_ORDER
+	for column in ((name, STRUCTURED[name]) if name in STRUCTURED else (name,))
+)
+
+
+def _told_apart(attributes):
+	"""The columns of one product: a text written with AI moves to its structured column."""
+	columns = dict(attributes)
+	for name, structured in STRUCTURED.items():
+		if _by_ai(attributes, name) and attributes.get(name):
+			text = re.sub(r"\s+", " ", str(columns.pop(name))).strip()
+			if ":" in text or '"' in text:
+				text = '"' + text.replace('"', '""') + '"'
+			columns[structured] = f"{AI_SOURCE}:{text}"
+	return columns
 
 
 def _filled(value):
