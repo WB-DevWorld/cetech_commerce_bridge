@@ -3,6 +3,8 @@
 ## Unreleased
 
 - **Delivery HQ, first part: settings and a preview only; nothing is sent** (CETECH-ERPNext ADR-0012; Frank, 23 Dec 2026: "I approve everything"). A new page, **Delivery HQ Settings** (System Manager only), lists the warehouses that Delivery HQ, the one delivery authority, should know as places goods leave from, with pickup point, hours and GPS point. Its **Preview** menu shows the warehouses, pickup points, holidays and products that would be sent, in the shape of the proposed HQ contract. A check compares a charged delivery amount with HQ's record. **Send to Delivery HQ** is off and does nothing in this version: no client, no key, no job, and nothing outside the new folder calls it (a test says so). Docs: `docs/DELIVERY_HQ.md`. Upgrading: `bench migrate` (two new record types, no patch). Tests: `test_delivery_hq`.
+- **CETECH Store Connector**, one WordPress plugin with both shop helpers, for any WooCommerce shop connected to the store app (Frank, 23 Dec 2026). Built by `shop_helpers/build_connector.py`; how to put it on a shop is in `shop_helpers/README.md`.
+- **Fixed: a WooCommerce product changed and then changed back was not sent again.** The send list took the content for the change it had sent before. Content that differs from the newest change is now always a new one; pressing twice still lists nothing twice. Medusa was not affected. Test in `test_search_fields`.
 
 ## 0.22.0 — 2026-12-23
 

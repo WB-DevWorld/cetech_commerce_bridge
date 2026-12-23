@@ -458,3 +458,19 @@ class TestFromTheSealedListing(PIMTestCase):
 		)
 		self.assertEqual(send_to_store(profile.name)["listed"], 0)
 		self.assertEqual(frappe.db.get_value(CHANGE, again["changes"][0], "operation"), PRODUCT)
+
+	def test_a_product_changed_back_to_how_it_was_goes_again(self):
+		built, profile = self.ready("seoback")
+		connection, shop = self.live_store(built, "None")
+		names = []
+		for plugin in ("None", RANK_MATH, "None"):
+			frappe.db.set_value(CONNECTION, connection, "seo_fields", plugin)
+			listed = send_to_store(profile.name)
+			self.assertEqual((listed["listed"], listed["already"]), (1, 0), plugin)
+			names += listed["changes"]
+			self.assertEqual(process_change(names[-1], commit=False), "sent")
+		self.assertEqual(len(set(names)), 3)
+		first, last = (json.loads(frappe.db.get_value(CHANGE, name, "payload")) for name in names[::2])
+		self.assertEqual(first, last, "the same content, sent a second time")
+		self.assertEqual(len(shop.writes), 3)
+		self.assertEqual(send_to_store(profile.name)["listed"], 0, "pressing again lists nothing")

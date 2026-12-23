@@ -42,7 +42,7 @@ The market Ghana:
 | Warehouses Whose Stock the Stores Show | named with `--stock-warehouses "A,B"` | **Frank's answer**: "its selling warehouses". Suggested in a dry run: Stores - CETECH. If it is the wrong one, a store shows its products out of stock once Send Stock Figures is on |
 | Sales Tax Template | Inclusive - Ghana Standard Sales 2026 - CETECH | Q16: production's template with tax included in the price |
 | Account for Delivery Charges | Delivery Income - CETECH | B13 |
-| Account for Tax | empty | **To confirm**: the set-up keeps VAT, NHIL and GETFund in three accounts and names none for a store's tax. Empty: an order the store charged tax on waits for a person. The shops work out no tax today (read 4 Dec), so the template does the tax |
+| Account for Tax | empty | **To confirm**: the set-up keeps VAT, NHIL and GETFund in three accounts and names none for a store's tax. Empty: an order the store charged tax on waits for a person. The template does the tax |
 | Price List for the Store's Prices | Standard Selling | B12 |
 | Price List for Sale Prices | empty | **To confirm**: not in the answers; empty keeps the shops' own sale prices |
 | Sales Region | Ghana | Q19. Named with `--sales-region`; `--sales-region ""` leaves the box empty and makes no accounting dimension, so no order is tagged and ERPNext's record types are left as they are |
