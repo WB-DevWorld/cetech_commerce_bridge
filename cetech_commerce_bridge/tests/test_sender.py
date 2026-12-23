@@ -378,7 +378,7 @@ class TestPictures(SenderCase):
 					"image": {"src": "https://pictures.example.com/b.png", "name": None, "position": 1},
 				},
 			],
-			"simple_product": {"document": {"name": "Pump"}},
+			"simple_product": {"document": {"name": "Pump", "images": []}},
 		}
 		images = _with_private_pictures(plan)["simple_product"]["document"]["images"]
 		self.assertNotIn("keep_number_of", images[0])
