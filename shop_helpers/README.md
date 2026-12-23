@@ -4,6 +4,18 @@ Small files a WooCommerce shop would need so that the store app can read somethi
 
 **One of the two files of this folder is on one shop:** `cetech-quantity-discounts-read.php`, on the staging shop since 5 December 2026, 09:24 (Frank's answer to question 12 of the questions for Frank; `docs/QUANTITY_PRICES.md`). Nothing is on any other shop. Putting a file on a shop is Frank's decision, each time.
 
+
+## CETECH Store Connector: one plugin for every shop
+
+The two helpers below in one ordinary plugin, for any WooCommerce shop connected to the store app (Frank, 23 December 2026). It holds no shop's address, key or setting, so the same zip fits every shop; the store app reaches it with the WooCommerce key of the shop's Store Connection.
+
+- **Build it:** `python3 shop_helpers/build_connector.py <folder>` writes `cetech-store-connector-<version>.zip`. The helper files stay here once; raise `Version` in `cetech-store-connector/cetech-store-connector.php` whenever one of them changes.
+- **Put it on a shop** (only on Frank's word, each shop): Plugins > Add New Plugin > Upload Plugin, choose the zip, Install Now, Activate. A newer version goes on the same way. It needs WordPress 6.5 or later and WooCommerce.
+- **A shop that already has a helper in `wp-content/mu-plugins/`** keeps using that copy, and the plugin's own does nothing. Delete the old file so that the plugin's newer versions count.
+- **Before switching it off:** a picture the shop never had a copy of then shows nothing until its product is sent again.
+
+Run on 23 December 2026 on WordPress 7.2 with WooCommerce 11.3.1 in a throwaway shop: installed from the zip, switched on, with and without the single file beside it, switched off. On no shop of ours yet.
+
 ## cetech-quantity-discounts-read.php
 
 A must-use plugin of one file. It lets the store app read WoodMart's quantity discounts ("Dynamic discounts") with the shop's own WooCommerce key. Without it nothing outside the shop can read them, not even with a key (`docs/QUANTITY_PRICES.md` says why).
