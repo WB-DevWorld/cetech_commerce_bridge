@@ -81,7 +81,7 @@ from cetech_commerce_bridge.medusa.client import (
 )
 from cetech_commerce_bridge.medusa.locations import location_map
 from cetech_commerce_bridge.medusa.owners import item_owners, owner_values
-from cetech_commerce_bridge.sending import CHANGE, MANAGER_ROLES, WITHDRAWN_STATUSES
+from cetech_commerce_bridge.sending import CHANGE, MANAGER_ROLES, SENT, WITHDRAWN_STATUSES
 from cetech_commerce_bridge.sending.outbox import enqueue_change
 from cetech_commerce_bridge.sending.store_ids import reference_of
 from cetech_commerce_bridge.store_kinds import MEDUSA, stores
@@ -114,20 +114,22 @@ def queue_due_stores():
 
 
 @frappe.whitelist(methods=["POST"])
-def send_products_now(store, product=None):
+def send_products_now(store, product=None, again=0):
 	"""Work out the products of one Medusa store now, or only ``product`` (a PIM Product Model).
-	Returns what was found."""
+	Returns what was found. ``again``: also those that have not changed since they were last sent, to
+	put right what someone changed at the store."""
 	_check_manager()
 	if product and not frappe.db.exists(MODEL, product):
 		frappe.throw(_("There is no product {0} in the PIM.").format(product), frappe.ValidationError)
 	if not frappe.db.get_value(CONNECTION, store, "send_products"):
 		frappe.throw(_("Tick Send Products to This Store on the connection first."), frappe.ValidationError)
-	return queue_products(store, product=product or None)
+	return queue_products(store, product=product or None, again=bool(cint(again)))
 
 
-def queue_products(store, client=None, commit=True, product=None):
+def queue_products(store, client=None, commit=True, product=None, again=False):
 	"""Put each product whose change differs from the last one on the send list. Returns counts.
-	``product`` (a PIM Product Model) works out that one alone and leaves every other as it is."""
+	``product`` (a PIM Product Model) works out that one alone and leaves every other as it is.
+	``again`` sends a product also when nothing changed since its last sending."""
 	counts = frappe._dict(
 		products=0,
 		listed=0,
@@ -270,7 +272,7 @@ def queue_products(store, client=None, commit=True, product=None):
 		if words or _sent_local_texts(store, key):
 			body["product"]["metadata"][LOCAL_TEXTS] = words
 		digest = payload_hash(canonical_json(body))
-		if _last_digest(store, key) == digest:
+		if _last_digest(store, key) == digest and not (again and _last_change(store, key, "status") == SENT):
 			counts.unchanged += 1
 			continue
 		enqueue_change(

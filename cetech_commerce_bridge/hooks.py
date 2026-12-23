@@ -222,6 +222,7 @@ scheduler_events = {
 	],
 	"daily": [
 		"cetech_commerce_bridge.woocommerce.comparison.compare_due_stores",
+		"cetech_commerce_bridge.medusa.comparison.compare_due_stores",
 	],
 }
 

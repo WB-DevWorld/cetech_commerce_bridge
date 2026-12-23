@@ -25,7 +25,8 @@ code of a PIM SKU that has an ERPNext Item. An item Medusa has no stock level fo
 left alone there: nothing is created at Medusa.
 
 Every hour, for each Medusa store with Send Stock Figures ticked, a figure that differs from the
-last one put on the send list goes on it (``stock.level.save``). Every minute, the items whose
+last one put on the send list goes on it (``stock.level.save``); so does one the store no longer
+holds, because someone changed it in Medusa. Every minute, the items whose
 stock moved or were sold since the last minute (the same note the WooCommerce round reads,
 ``note_changed_items``) are worked out again for each such store: only their inventory items are
 read from Medusa, one by one, at most ``MINUTE_LIMIT`` a minute; the rest wait for the next minute.
@@ -50,7 +51,7 @@ from cetech_commerce_bridge.medusa.client import (
 	why_unreachable,
 )
 from cetech_commerce_bridge.medusa.locations import location_map
-from cetech_commerce_bridge.sending import CHANGE, MANAGER_ROLES, WITHDRAWN_STATUSES
+from cetech_commerce_bridge.sending import CHANGE, MANAGER_ROLES, UNFINISHED_STATUSES, WITHDRAWN_STATUSES
 from cetech_commerce_bridge.sending.outbox import enqueue_change
 from cetech_commerce_bridge.store_kinds import MEDUSA, stores
 from cetech_commerce_bridge.woocommerce.stock import (
@@ -174,7 +175,9 @@ def queue_stock(store, client=None, commit=True, only_items=None):
 				added_back=flt(level.get("reserved_quantity")),
 			)
 			key = f"stock:{row.get('id')}:{location.id}"
-			if last_figure(store, key) == quantity:
+			if last_figure(store, key) == quantity and (
+				flt(level.get("stocked_quantity")) == quantity or _on_its_way(store, key)
+			):
 				counts["unchanged"] += 1
 				continue
 			enqueue_change(
@@ -282,6 +285,21 @@ def last_figure(store, key):
 	if not payload:
 		return None
 	return frappe.parse_json(payload).get("stocked_quantity")
+
+
+def _on_its_way(store, key):
+	"""True while a figure for this item at this location has not reached its end on the send list."""
+	return bool(
+		frappe.db.exists(
+			CHANGE,
+			{
+				"external_instance": store,
+				"operation": STOCK,
+				"business_key": key,
+				"status": ("in", UNFINISHED_STATUSES),
+			},
+		)
+	)
 
 
 def _next_revision(store, key):
