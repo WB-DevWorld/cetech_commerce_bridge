@@ -34,7 +34,9 @@ Everything that reads from a store or sends to one starts switched off. "What is
 | Store Price Lines | What the store holds about wholesale and quantity prices, each line beside what ERPNext holds | Wholesaler price: Agrees |
 | B2BKing, WoodMart | The store's add-ons for wholesale groups (B2BKing) and quantity discounts (WoodMart) | |
 
-The menu on the left uses these words. The heading of a list, and the search bar, use the record's own name, which starts with "Bridge": the menu's **Store Orders** opens a list headed **Bridge Store Order**. They are the same thing.
+The menu on the left and the heading of a list use these words. The search bar uses the record's own name, which starts with "Bridge": **Store Orders** is **Bridge Store Order** there. They are the same thing.
+
+Long pages have tabs under their heading. A Store Connection has **Connection** (the key and the last test), **Orders** (with the market), **Delivery and Payments**, **Products** (with search text and the comparison), **Stock and Prices** (with wholesale) and **Messages** (webhooks). Where this guide names a part, such as Store Connection, Stock, it is on the tab of that kind. Where help ends in **More**, press it for the rest. On a phone, a page's buttons are under the line at its top.
 
 ## Where to find it
 

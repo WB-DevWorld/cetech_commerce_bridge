@@ -26,6 +26,9 @@ add_to_apps_screen = [
 	}
 ]
 
+# One sentence over each list, in staff words; the PIM draws it (its pim_every_page.js).
+app_include_js = ["/assets/cetech_commerce_bridge/js/store_every_page.js"]
+
 # include js in doctype views
 doctype_js = {
 	"PIM WooCommerce Publication Profile": "public/js/woocommerce_publication_profile.js",
