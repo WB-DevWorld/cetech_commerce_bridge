@@ -55,6 +55,7 @@ Each switch is off until the person named switches it on, on Frank's word. Untic
 | Sending anything to a store | the store's External Instance in the PIM: Enabled, and Outbound Mode set to Live | PIM Manager |
 | | the store's Store Connection: a key made for Read and Write, What the Key May Do set to Read and Write, and **Sending to This Store Is Allowed** ticked | System Manager |
 | A product's search title and description to the store | Store Connection, Search Title and Description: **Send the Search Title and Description To** (None means not sent) | System Manager |
+| Copying approved pictures to the public picture store | **Channels > Picture Store**: **Copy Approved Pictures to This Store** | System Manager |
 | Reading the store's orders every hour | Store Connection, Orders: **Read Orders Every Hour** | System Manager |
 | Stock figures to the store | Store Connection, Stock: **Send Stock Figures to This Store** | System Manager |
 | Prices to the store | Store Connection, Prices: **Send Prices to This Store** | System Manager |
@@ -359,6 +360,18 @@ To stop the store app reaching the store at all, revoke the key in WooCommerce.
 Sending needs a key made for **Read/Write** at the store, **What the Key May Do** set to Read and Write, and **Sending to This Store Is Allowed** ticked, on Frank's word. Untick it to stop sending at once: changes then wait on the send list. A PIM Manager also sets the store's Outbound Mode to Live in the PIM.
 
 **Send the Search Title and Description To**, under Search Title and Description, starts at None: a product's search title and description are not sent. On Frank's word, choose the SEO plugin the store uses, Yoast SEO or Rank Math. Each product sent from then on carries its listing's approved Search Title and Search Description in that plugin's fields; an empty one is left out and never clears what the store holds. For a product already at the store, a PIM Manager presses **Send to the store** on it again. Choose None to stop at once.
+
+### The public picture store
+
+1. **Store App > Channels > Picture Store.** Fill in Storage Address, Bucket, Public Address, Access Key ID and Secret Access Key, and Save. Leave **Copy Approved Pictures to This Store** unticked. Whoever made the key types it here; it is kept encrypted and never shown again. `docs/PICTURE_STORE.md` says where each comes from at Cloudflare.
+2. Press **Test the store**. It stores a small text file and reads it back from the public address.
+3. When it works, on Frank's word, tick **Copy Approved Pictures to This Store** and Save. Pictures are copied as each product prepared for a shop is worked out. Anyone may open a copied picture.
+
+**Picture Copies** lists each picture: Waiting, Ready or Failed. A failed one says why; a PIM Manager puts it right and presses **Try again**. If **Problem With the Store** on Picture Store says something, that comes first: no picture is copied until it is put right.
+
+**Nothing has to be deleted by hand.** A picture or manual that no product, Item or shop uses any more is deleted from the store by itself after 30 days; **What It Did** on Picture Store says what went. To delete one sooner, open it under Picture Copies and press **Delete now**: it says no, and why, while something still uses it. If What It Did says that unusually many are not used any more, find out why before a System Manager presses **Clean-up > Clean up now**.
+
+**Pictures that are only links to an old website** are copied too: a System Manager names the website under **Also Copy Pictures From**, then presses **Copy linked pictures** and, some time later, **Show the copies on Items** (both under Pictures that are links).
 
 ### Orders
 

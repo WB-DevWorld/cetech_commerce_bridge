@@ -39,6 +39,8 @@ OWNED = (
 	"Bridge Product Feed Line",
 	"Bridge Take-In Run",
 	"Bridge Intake Exception",
+	"Bridge Picture Store",
+	"Bridge Picture Copy",
 	"Sales Region",
 )
 
@@ -112,7 +114,10 @@ class TestBridgeApp(PIMTestCase):
 		# A Medusa store has a client of its own, in its own folder (14 Dec 2026, a draft for the
 		# owner's word): it reads, and its one write sets a stock level at a location.
 		medusa_client = root / "medusa" / "client.py"
-		clients = (client, medusa_client)
+		# The public picture store (Frank, 22 Dec 2026: "Cloudflare R2, start building") is no shop: its
+		# client puts copies of approved pictures there, and reads one test file back.
+		picture_client = root / "picture_store" / "client.py"
+		clients = (client, medusa_client, picture_client)
 		connection = (
 			root / "commerce_bridge" / "doctype" / "bridge_store_connection" / "bridge_store_connection.py"
 		)
@@ -158,7 +163,31 @@ class TestBridgeApp(PIMTestCase):
 				):
 					self.assertEqual(field.fieldtype, "Password")
 					continue
+				if doctype == "Bridge Picture Store" and field.fieldname == "secret_access_key":
+					self.assertEqual(field.fieldtype, "Password")
+					continue
 				self.assertNotEqual(field.fieldtype, "Password", f"{doctype}.{field.fieldname}")
+		# The picture store's client: one signed way to call the store, a plain reading of the public
+		# address and one of a picture on a named website. It never follows a redirect. It deletes, since
+		# Frank asked for a clean-up on 23 Dec 2026, and only files of its own making.
+		text = picture_client.read_text(encoding="utf-8")
+		self.assertEqual(text.count("requests.request("), 1)
+		self.assertEqual(text.count("requests.get("), 2)
+		self.assertEqual(text.count("allow_redirects=False"), 3)
+		self.assertEqual(text.count('"DELETE"'), 2)
+		for writing in ("requests.post", "requests.patch", "requests.delete", "requests.put"):
+			self.assertNotIn(writing, text)
+		from cetech_commerce_bridge.picture_store import client as picture_store
+
+		self.assertEqual(picture_store.METHODS, ("PUT", "GET", "DELETE"))
+		self.assertRegex("p1/0123456789abcdef0123/pump-400.webp", picture_store.OUR_FOLDER)
+		for other in (
+			"owner.txt",
+			"backups/site.sql",
+			"p1/test/store-test.txt",
+			"p1/0123456789abcdef0123/a/b",
+		):
+			self.assertNotRegex(other, picture_store.OUR_FOLDER)
 		# The Medusa client: one way to call, GET and POST only, never a delete; its two writes are
 		# a stock level and an order's fulfilment (17 Dec 2026), each checked against one address
 		# shape before it leaves.

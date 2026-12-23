@@ -39,6 +39,9 @@ doctype_js = {
 # The kinds of store this app works with. The PIM offers them as the System Code of a new
 # PIM External System (its decision D28), so the Manager chooses one and types no code.
 pim_store_systems = {"woocommerce": "WooCommerce", "medusa": "Medusa"}
+# The PIM may offer Kept in the Shop for a shop's pictures: where it is chosen, this app sends nothing
+# about them and the shop's own stay (picture_store/shop_choice.py).
+pim_shops_may_keep_media = 1
 
 # The send list hands a change for a store of that kind to its sender. Nothing goes to a store
 # until its External Instance is Live and its Bridge Store Connection allows sending, with a key
@@ -204,6 +207,8 @@ scheduler_events = {
 			# Orders every five minutes, for a store whose connection asks for it (plan of 11 Dec, 4.5).
 			"cetech_commerce_bridge.woocommerce.orders.read_frequent_stores",
 			"cetech_commerce_bridge.medusa.orders.read_frequent_stores",
+			# Approved pictures that wait for their public copies, when the picture store is on.
+			"cetech_commerce_bridge.picture_store.copies.queue_waiting",
 		],
 	},
 	"hourly": [
@@ -221,6 +226,10 @@ scheduler_events = {
 		"cetech_commerce_bridge.medusa.tax_lines.queue_due_stores",
 	],
 	"daily": [
+		# The PIM's main picture on ERPNext Items, where Picture Store asks for it.
+		"cetech_commerce_bridge.picture_store.items.queue_items",
+		# Copies in the public picture store that nothing uses any more.
+		"cetech_commerce_bridge.picture_store.cleaning.queue_clean_up",
 		"cetech_commerce_bridge.woocommerce.comparison.compare_due_stores",
 		"cetech_commerce_bridge.medusa.comparison.compare_due_stores",
 	],

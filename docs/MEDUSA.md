@@ -109,7 +109,11 @@ An item listed on two surfaces of one company (the web store's and the app's) is
 | At Medusa | From |
 |---|---|
 | Title, description, handle | The listing's prepared copy: title, long description (else the short one), web path |
-| Pictures and thumbnail | The product's pictures in the PIM's order: an https address the PIM holds, or a public file of this site. A private file is left out and counted. So is an address that is not https; the site must know its own (`host_name` in its settings), because the hourly run has no browser to take it from |
+| Pictures and thumbnail | What the PIM chose for this shop, the main picture first: the copy in the public picture store when that is on (`docs/PICTURE_STORE.md`), an https address the PIM holds, or a public file of this site. A private file with no copy is left out and counted. So is an address that is not https; the site must know its own (`host_name` in its settings), because the hourly run has no browser to take it from |
+| `metadata.cetech_pictures` | With the picture store on: for each copied picture its `url`, its `jpeg`, its `sizes` (`url`, `width`, `height`, smallest first), and `alt` when the PIM describes it |
+| `metadata.cetech_documents`, `metadata.cetech_videos` | Manuals, datasheets and videos: `title`, `kind` (the PIM's media role) and `url`. A private document only with the picture store on. Only there when the product has any, or had some before (then an empty list) |
+| `metadata.cetech_media_by_channel` | Where the PIM chose other pictures, videos or documents for a storefront (PIM D42): `{sales channel id: {"cetech_pictures", "cetech_documents", "cetech_videos"}}`, each only when it differs from the product's own. Needs the channel's line to name a PIM sales surface. An empty object once there is no difference any more |
+| A variant's `thumbnail` and `metadata.cetech_variant_pictures` | The pictures marked with its version in the PIM (PIM D43), the first one as the thumbnail; a list of addresses. An empty list: none is marked for it, and the product's own are shown. Neither is there while no picture of the product is marked |
 | `external_id` | The PIM product's code, so the store app finds its own product again after a lost answer |
 | `metadata.company`, `metadata.company_name` | The short word of the company's stock location at Medusa (its `company` metadata), and the ERPNext Company's name |
 | `metadata.owner`, `metadata.owner_name` | The business that owns the goods (the Item's **Owning business**), beside the company that sells them: its ERPNext abbreviation in small letters (`kingsales`) and its Company name. Goods whose Item names no owner, or names the seller, are the seller's own (the location's short word, `cb`). Each variant's metadata names its own Item's owner too; a product holding the goods of two businesses names the first variant's, and What Was Found says so (Frank, 21 Dec 2026: Matlao is one marketplace, `medusa/owners.py`) |
@@ -142,7 +146,7 @@ The storefront fills each box on its own, in the customer's language only: the r
 
 **Left out, and said:** a listing with no current prepared copy, an item with no price (or a price of nought), a pack of several units, a product listed on surfaces of two companies (one Medusa product sells for one company), a surface whose company has no usable stock location or no sales channel. A new kind of choice on a product the store already has stops for a person.
 
-**Not yet:** categories, packs, pictures kept in private files (Medusa needs a lasting address; uploading them to Medusa's file storage is the next step), prices per customer group, text in a second language.
+**Not yet:** categories, packs, prices per customer group, text in a second language.
 
 ## Comparing with the store
 

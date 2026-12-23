@@ -321,6 +321,8 @@ def _record(change, attempt_number, started_on, duration_ms, result):
 		values.update(
 			status=NOT_CONFIRMED, next_attempt_after=None, last_error_code=error_code, last_error=message
 		)
+	if result.files_shown:
+		values["files_shown"] = "\n".join(result.files_shown)
 	frappe.db.set_value(CHANGE, change.name, values)
 
 	attempt = frappe.get_doc(

@@ -54,11 +54,16 @@ What it does with a change:
 It writes nothing to the database. The send list records what came of each attempt.
 """
 
+import dataclasses
+import hashlib
 import html
+import json
 import re
 
 import frappe
 
+from cetech_commerce_bridge.picture_store.copies import READY, WAITING, current_copy, ready_jpeg
+from cetech_commerce_bridge.picture_store.documents import documents_of
 from cetech_commerce_bridge.sending import (
 	HELD_NO_CONNECTION,
 	HELD_SENDING_NOT_ALLOWED,
@@ -68,6 +73,7 @@ from cetech_commerce_bridge.sending import (
 	OUTCOME_SENT,
 )
 from cetech_commerce_bridge.sending.senders import SendResult
+from cetech_commerce_bridge.sending.store_ids import reference_of
 from cetech_commerce_bridge.woocommerce.client import (
 	CONNECTION,
 	READ_AND_WRITE,
@@ -113,6 +119,10 @@ BUSY = (429, 503)
 # A store that broke while it may have been acting on the request.
 UNSURE = (500, 502, 504)
 WAIT_FOR_MAIN_PRODUCT_SECONDS = 300
+# The address the shop helper `shop_helpers/cetech-shared-pictures.php` adds, and where that file
+# looks for a product's documents.
+SHARED_PICTURES = "cetech/shared-pictures"
+DOCUMENTS_META = "_cetech_documents"
 
 
 class Sender:
@@ -175,6 +185,17 @@ class Sender:
 					retry_after_seconds=WAIT_FOR_MAIN_PRODUCT_SECONDS,
 				)
 			base = f"products/{_number(parent)}/variations"
+
+			if (codes := document.pop("pim_version_pictures", None)) is not None:
+				pictures = _version_pictures(store.get("external_instance"), codes)
+				if pictures is None:
+					return SendResult(
+						OUTCOME_FAILED,
+						error_code="pictures_not_there",
+						message="The pictures of this choice are not on its main product at the store yet.",
+						retry_after_seconds=WAIT_FOR_MAIN_PRODUCT_SECONDS,
+					)
+				document.update(pictures)
 
 		# A product's search title and description, in the chosen SEO plugin's fields; a choice gets
 		# none. Never the plan's own catalogue_seo.
@@ -400,7 +421,7 @@ def _order_status(writer, payload):
 def _same_price(shown, price):
 	try:
 		return abs(float(shown) - float(price)) < 0.005
-	except (TypeError, ValueError):
+	except TypeError, ValueError:
 		return False
 
 
@@ -574,19 +595,18 @@ def _create(writer, base, document, operation, note=""):
 	if operation == PRODUCT:
 		document["status"] = "draft"
 		document["catalog_visibility"] = "hidden"
-	try:
-		document, pictures = _with_picture_links(document)
-	except frappe.ValidationError as exc:
-		return SendResult(OUTCOME_REFUSED, error_code="picture", message=str(exc))
+	document, pictures, shown, stop = _with_files(writer, document)
+	if stop:
+		return stop
 	try:
 		answer = writer.create(base, document)
 	except StoreUnreachable as exc:
 		return SendResult(OUTCOME_FAILED, error_code="unreachable", message=_unreachable(exc))
 	except AnswerLost as exc:
-		return _lost(exc)
+		return dataclasses.replace(_lost(exc), files_shown=shown)
 	except StoreRefused as exc:
 		return _refused(exc, sent=True)
-	return _sent(writer, base, answer.data, document, created=True, pictures=pictures, note=note)
+	return _sent(writer, base, answer.data, document, True, pictures, note, shown)
 
 
 def _change(writer, base, number, document, note=""):
@@ -596,16 +616,15 @@ def _change(writer, base, number, document, note=""):
 		for key, value in document.items()
 		if key not in ON_CREATE_ONLY and value is not None and not (key in NOT_WHEN_EMPTY and not value)
 	}
-	try:
-		document, pictures = _with_picture_links(document)
-	except frappe.ValidationError as exc:
-		return SendResult(OUTCOME_REFUSED, error_code="picture", message=str(exc))
+	document, pictures, shown, stop = _with_files(writer, document)
+	if stop:
+		return stop
 	try:
 		answer = writer.change(f"{base}/{number}", document)
 	except StoreUnreachable as exc:
 		return SendResult(OUTCOME_FAILED, error_code="unreachable", message=_unreachable(exc))
 	except AnswerLost as exc:
-		return _lost(exc)
+		return dataclasses.replace(_lost(exc), files_shown=shown)
 	except StoreRefused as exc:
 		if _not_at_store(exc):
 			return SendResult(
@@ -617,11 +636,126 @@ def _change(writer, base, number, document, note=""):
 				),
 			)
 		return _refused(exc, sent=True)
-	return _sent(writer, base, answer.data, document, created=False, pictures=pictures, note=note)
+	return _sent(writer, base, answer.data, document, False, pictures, note, shown)
 
 
-def _with_picture_links(document):
-	"""Give each picture the store does not have yet as a fresh 30-minute link.
+def _with_files(writer, document):
+	"""The document with its pictures and documents as this shop takes them.
+
+	Returns the document; which PIM picture is at which place, for the numbers the store gives; the
+	addresses in the shared store the shop will show; and a result that stops the sending, or None.
+	"""
+	document = dict(document)
+	named = document.pop("pim_documents", None)
+	files = documents_of(named)
+	images = document.get("images") or []
+	found = {code: current_copy(code) for code in map(_asset_of, images) if code}
+	waiting = [copy for copy in found.values() if copy and copy.state == WAITING and copy.patient]
+	if waiting or (files.waiting and files.patient):
+		return (
+			None,
+			None,
+			(),
+			SendResult(
+				OUTCOME_FAILED,
+				error_code="pictures_being_copied",
+				message="Its pictures are being copied to the shared picture store. It goes by itself when they are there.",
+			),
+		)
+	shown = []
+	if named is not None:
+		lines = files.documents + files.videos
+		document["meta_data"] = [
+			*(document.get("meta_data") or []),
+			{"key": DOCUMENTS_META, "value": json.dumps(lines)},
+		]
+		shown += [line["url"] for line in files.documents]
+	ready = {code: copy for code, copy in found.items() if copy and copy.state == READY}
+	shared = {}
+	if ready:
+		try:
+			shared = _shared_entries(writer, images, ready)
+		except (StoreUnreachable, AnswerLost) as exc:
+			# Asking twice gives the same entries, so an answer that was lost is simply asked again.
+			return (
+				None,
+				None,
+				(),
+				SendResult(OUTCOME_FAILED, error_code="unreachable", message=_unreachable(exc)),
+			)
+		except StoreRefused as exc:
+			return None, None, (), _refused(exc, sent=False)
+		shown += [ready[code].url for code in shared]
+	try:
+		document, pictures = _with_picture_links(document, shared)
+	except frappe.ValidationError as exc:
+		return None, None, (), SendResult(OUTCOME_REFUSED, error_code="picture", message=str(exc))
+	return document, pictures, tuple(shown), None
+
+
+def _version_pictures(instance, codes):
+	"""A choice's own picture and the further ones, by the numbers the shop gave them on the main product.
+
+	Without one the choice shows the main product's pictures. ``gallery_image_ids`` is WooCommerce's own
+	list of further pictures of a choice; a shop too old to know it leaves it aside. None while the shop
+	has given one of them no number: the main product, sent first, brings it.
+	"""
+	numbers = [reference_of(instance, "PIM Media Asset", code, "media") for code in codes]
+	if not all(str(number or "").isdigit() for number in numbers):
+		return None
+	numbers = list(dict.fromkeys(int(number) for number in numbers))
+	return {
+		"image": {"id": numbers[0] if numbers else 0},
+		"gallery_image_ids": numbers[1:],
+	}
+
+
+def _asset_of(image):
+	return image.get("pim_media_asset") or image.get("keep_number_of")
+
+
+def _shared_entries(writer, images, ready):
+	"""``{PIM picture: the shop's number}`` for the pictures it will show from the shared store.
+
+	The shop's helper file (``shop_helpers/cetech-shared-pictures.php``) makes an entry that holds the
+	addresses and no file, or turns the entry the shop already has into one. Empty for a shop without
+	the helper: it then fetches a copy of its own, as before.
+	"""
+	rows, codes = [], []
+	for image in images:
+		code = _asset_of(image)
+		copy = ready.get(code)
+		if not copy or code in codes:
+			continue
+		row = {
+			"key": hashlib.sha256(code.encode()).hexdigest()[:32],
+			"url": copy.url,
+			"width": copy.width,
+			"height": copy.height,
+			"sizes": copy.sizes,
+			"name": image.get("name") or code,
+			"alt": image.get("alt") or "",
+		}
+		if image.get("id"):
+			row["id"] = image["id"]
+		rows.append(row)
+		codes.append(code)
+	try:
+		answer = writer.create(SHARED_PICTURES, {"pictures": rows}).data
+	except StoreRefused as exc:
+		if exc.status == 404 and "rest_no_route" in str(exc):
+			return {}
+		raise
+	given = {row.get("key"): row.get("id") for row in (answer or {}).get("pictures") or []}
+	return {code: given[row["key"]] for code, row in zip(codes, rows, strict=True) if given.get(row["key"])}
+
+
+def _with_picture_links(document, shared=None):
+	"""Give each picture the store does not have yet as an address it can fetch.
+
+	A picture in ``shared`` goes by the number of the entry that shows it from the shared store. Any
+	other goes as its copy in the public picture store when there is one (picture_store/), and
+	otherwise as a fresh 30-minute link to the original.
 
 	A picture the PIM holds as a web address of its own keeps that address; it is marked
 	``keep_number_of``, so that the number the store gives it is kept as well and it is not
@@ -641,8 +775,15 @@ def _with_picture_links(document):
 		image = dict(image)
 		asset = image.pop("pim_media_asset", None)
 		by_address = image.pop("keep_number_of", None)
-		if asset:
-			image["src"] = make_link(asset)
+		if number := (shared or {}).get(asset or by_address):
+			if not image.get("id"):
+				pictures.append((index, asset or by_address))
+			image["id"] = number
+			image.pop("src", None)
+		elif image.get("id"):
+			pass
+		elif asset:
+			image["src"] = ready_jpeg(asset) or make_link(asset)
 			pictures.append((index, asset))
 		elif by_address and image.get("src") and not image.get("id"):
 			pictures.append((index, by_address))
@@ -695,10 +836,11 @@ def _already_at_store(writer, document, operation):
 	return None
 
 
-def _sent(writer, base, data, document, created, pictures=(), note=""):
+def _sent(writer, base, data, document, created, pictures=(), note="", shown=()):
 	"""The store confirmed. Read the record back and say how it compares with what was sent.
 
 	``note`` is a sentence about the search title and description, said after the reading back.
+	``shown`` is the addresses in the shared picture store the shop shows from now on.
 	"""
 	number = data.get("id") if isinstance(data, dict) else None
 	if not number:
@@ -709,27 +851,32 @@ def _sent(writer, base, data, document, created, pictures=(), note=""):
 		)
 	done = "Created" if created else "Changed"
 	numbers = _picture_numbers(data, pictures)
+	own = sum(1 for index, _asset in pictures if (document["images"][index]).get("src"))
 	fetched = (
 		" The store fetched 1 picture and gave it a number."
-		if len(numbers) == 1
-		else f" The store fetched {len(numbers)} pictures and gave them numbers."
-		if numbers
+		if numbers and own == 1
+		else f" The store fetched {own} pictures and gave them numbers."
+		if numbers and own
 		else ""
 	)
+	if shown:
+		fetched += " It shows its pictures and documents from the shared picture store."
 	try:
 		back = writer.get(f"{base}/{number}").data or {}
-	except (StoreUnreachable, StoreRefused):
+	except StoreUnreachable, StoreRefused:
 		return SendResult(
 			OUTCOME_SENT,
 			external_reference=str(number),
 			message=f"{done} at the store as number {number}. Reading it back did not answer.{fetched}{note}",
 			more_references=numbers,
+			files_shown=shown,
 		)
 	return SendResult(
 		OUTCOME_SENT,
 		external_reference=str(number),
 		message=_read_back(done, number, back, document) + fetched + note,
 		more_references=numbers,
+		files_shown=shown,
 	)
 
 
@@ -801,7 +948,7 @@ def choices_would_go_out_of_stock(writer, path):
 def _whole(value):
 	try:
 		return int(float(value))
-	except (TypeError, ValueError):
+	except TypeError, ValueError:
 		return 0
 
 

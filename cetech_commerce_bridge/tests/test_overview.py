@@ -104,6 +104,8 @@ class TestTheOverviewAsShipped(SendListCase):
 				"Store Profiles",
 				"Captured Plans",
 				"Product Feeds",
+				"Picture Copies",
+				"Picture Store",
 			],
 		)
 		# The menu says what a thing is in words, not by the long record type names.

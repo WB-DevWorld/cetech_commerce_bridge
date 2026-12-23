@@ -46,6 +46,8 @@ class SendResult:
 	# The store's numbers for other PIM records the change made there, such as its pictures:
 	# dicts of doctype, name, entity_type and reference. Kept in the PIM when the change is Sent.
 	more_references: tuple = ()
+	# Addresses in the public picture store that the shop shows from now on (picture_store/cleaning.py).
+	files_shown: tuple = ()
 
 	def __post_init__(self):
 		if self.outcome not in OUTCOMES:

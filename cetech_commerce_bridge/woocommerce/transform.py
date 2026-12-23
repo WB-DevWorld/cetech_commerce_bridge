@@ -10,6 +10,8 @@ and does not open a connection.
 
 from cetech_pim.api import CONTRACT_VERSION, canonical_json, payload_hash
 
+from cetech_commerce_bridge.picture_store.shop_choice import keeps_pictures
+from cetech_commerce_bridge.picture_store.version_pictures import of_version, said
 from cetech_commerce_bridge.woocommerce import (
 	ADAPTER_CONTRACT,
 	ADAPTER_PROVIDER,
@@ -153,7 +155,7 @@ def _simple(spec, payload, meta):
 			"attributes": _specification_attributes(payload, set()),
 			"catalog_visibility": SAFE_VISIBILITY,
 			"categories": [row["category"] for row in taxonomy if row["resolved"]],
-			"images": [row["image"] for row in media if row["image"]],
+			**_pictures_field(payload, media),
 			"sku": _store_sku(payload),
 			"status": SAFE_STATUS,
 			"type": "simple",
@@ -269,6 +271,7 @@ def _variable(spec, payloads, warnings):
 			skus[sku] = listing
 		variations.append(
 			{
+				**({"pictures": of_version(payload)} if said(payload) else {}),
 				"document": {
 					"attributes": [
 						{"name": axis["attribute_name"], "option": option}
@@ -321,7 +324,7 @@ def _variable(spec, payloads, warnings):
 			]
 			if combinations
 			else [],
-			"images": [row["image"] for row in media if row["image"]],
+			**_pictures_field(parent_payload, media),
 			"status": SAFE_STATUS,
 			"type": "variable",
 		}
@@ -595,6 +598,13 @@ def _taxonomy(payload, spec):
 		rows.append(row)
 	rows.sort(key=lambda item: item["category_code"])
 	return rows, unresolved
+
+
+def _pictures_field(payload, media):
+	"""``images``, or nothing where the shop keeps its own pictures: an empty list would wipe them."""
+	if keeps_pictures(payload):
+		return {}
+	return {"images": [row["image"] for row in media if row["image"]]}
 
 
 def _images(payload, spec):

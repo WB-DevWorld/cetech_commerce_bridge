@@ -44,6 +44,8 @@ from cetech_commerce_bridge.google_feed.entries import FeedEntry, build_entry
 from cetech_commerce_bridge.google_feed.files import make_tsv, make_xml
 from cetech_commerce_bridge.google_feed.gtin import digits_of, gtin_problem
 from cetech_commerce_bridge.markets import store_values
+from cetech_commerce_bridge.picture_store import copies
+from cetech_commerce_bridge.picture_store.version_pictures import for_one_item, said
 from cetech_commerce_bridge.sending import MANAGER_ROLES
 from cetech_commerce_bridge.woocommerce.prices import store_price, store_sale
 from cetech_commerce_bridge.woocommerce.stock import may_be_sold
@@ -338,6 +340,11 @@ def pictures_of(payload):
 	"""The main picture's public address and up to ten more; or why there is no main picture."""
 	images = [row for row in payload.get("media") or [] if row.get("asset_kind") == "Image"]
 	main = next((row for row in images if row.get("media_role") == PRIMARY_IMAGE), None)
+	if main and said(payload):
+		# The item's own colour leads, and another colour's pictures are left out.
+		images = for_one_item(payload, sorted(images, key=lambda row: row is not main))
+		# One Google cannot open yet does not keep the item out while the main one is there.
+		main = next((row for row in images if public_address(row)), images[0])
 	more = [address for address in (public_address(row) for row in images if row is not main) if address]
 	if not main:
 		return {
@@ -348,6 +355,23 @@ def pictures_of(payload):
 			"more_pictures": more[:10],
 		}
 	address = public_address(main)
+	copy = None if address else copies.copy_of(main)
+	if copy and copy.state == copies.WAITING:
+		return {
+			"main_picture": None,
+			"picture_missing": _(
+				"Its main picture is being copied to the public picture store. Make the file again in a few minutes."
+			),
+			"more_pictures": more[:10],
+		}
+	if copy:
+		return {
+			"main_picture": None,
+			"picture_missing": _(
+				"Its main picture could not be copied to the public picture store. Picture Copies says why."
+			),
+			"more_pictures": more[:10],
+		}
 	if not address:
 		return {
 			"main_picture": None,
@@ -360,8 +384,12 @@ def pictures_of(payload):
 
 
 def public_address(media):
-	"""A picture's address anyone may open: its web address, or a public file of this site. Else None."""
+	"""A picture's address anyone may open: its web address, its copy in the public picture store, or a
+	public file of this site. Else None."""
 	if media.get("source_type") == "External URL":
+		copy = copies.copy_of(media)
+		if copy and copy.state == copies.READY:
+			return copy.url
 		url = (media.get("external_url") or "").strip()
 		if url.lower().startswith(("https://", "http://")):
 			return quote(url, safe=":/?#[]@!$&'()*+,;=%-._~")
@@ -369,6 +397,9 @@ def public_address(media):
 	name = media.get("file")
 	if not name:
 		return None
+	copy = copies.copy_of(media)
+	if copy and copy.state == copies.READY:
+		return copy.url
 	row = frappe.db.get_value("File", name, ["file_url", "is_private"], as_dict=True)
 	if not row or int(row.is_private or 0) or not (row.file_url or "").startswith("/files/"):
 		return None

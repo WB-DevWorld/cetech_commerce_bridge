@@ -1,8 +1,8 @@
 # Shop helpers
 
-Small files a WooCommerce shop would need so that the store app can read something the shop does not show through its API. They are kept here so that they are reviewed, tested and versioned with the store app.
+Small files a WooCommerce shop would need so that the store app can read something the shop does not show through its API, or have the shop show something it cannot by itself. They are kept here so that they are reviewed, tested and versioned with the store app.
 
-**One file of this folder is on one shop:** `cetech-quantity-discounts-read.php`, on the staging shop since 5 December 2026, 09:24 (Frank's answer to question 12 of the questions for Frank; `docs/QUANTITY_PRICES.md`). Nothing is on any other shop. Putting a file on a shop is Frank's decision, each time.
+**One of the two files of this folder is on one shop:** `cetech-quantity-discounts-read.php`, on the staging shop since 5 December 2026, 09:24 (Frank's answer to question 12 of the questions for Frank; `docs/QUANTITY_PRICES.md`). Nothing is on any other shop. Putting a file on a shop is Frank's decision, each time.
 
 ## cetech-quantity-discounts-read.php
 
@@ -49,3 +49,18 @@ Delete `cetech-quantity-discounts-read.php` from `wp-content/mu-plugins/`. Nothi
 ### After an update of WoodMart or WooCommerce
 
 The file reads WoodMart's five settings by their names (`_woodmart_rule_type`, `discount_rules`, `discount_condition`, `woodmart_discount_priority`, `discount_quantities`). If an update of WoodMart renames them, the answer still comes, but each rule's settings are empty and the store app finds no tiers in them. Read WoodMart's `dynamic-discounts/class-admin.php` again after an update, and compare with the sample.
+
+## cetech-shared-pictures.php
+
+A must-use plugin of one file. It lets the shop show product pictures and manuals from CETECH's shared media store (`docs/PICTURE_STORE.md`) without keeping a copy. **On no shop yet.** Run on 23 December 2026 against WooCommerce 11.3.1 on WordPress 7.2 in a throwaway shop: two products with the same pictures, no file on the shop, and a picture the shop held itself switched to the shared one.
+
+- It adds one address: `POST /wp-json/wc/v3/cetech/shared-pictures`, for a key whose user may make products. Each picture it is given gets a Media Library entry that holds the addresses and no file; the same picture gets the same entry each time.
+- Wherever the shop shows such an entry, WordPress is given the shared address and its sizes. The shared pictures keep their own shape: the shop's setting to crop thumbnails square does not apply to them.
+- A product with manuals, datasheets or videos gets a **Downloads** tab.
+- It fetches nothing, deletes no file, and leaves every other picture of the shop alone.
+
+**Putting it on a shop** (only on Frank's word): copy the file into `wp-content/mu-plugins/`, as above. Then send a product again from the store app; the change's note on the send list says that the shop shows its pictures from the shared picture store.
+
+**Taking it out:** delete the file. A picture the shop had a copy of shows that copy again. One it never had shows nothing until its product is sent again, so do that first for the products on sale.
+
+**Beside an offload plugin** (for what staff upload in the shop itself): leave the shared entries out of it, as they have no file. Not tried together yet.

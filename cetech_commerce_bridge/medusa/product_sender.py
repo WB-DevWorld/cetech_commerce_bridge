@@ -33,6 +33,9 @@ from cetech_commerce_bridge.sending import (
 )
 from cetech_commerce_bridge.sending.senders import SendResult
 
+# A variant's metadata: the addresses of the pictures that show it, in their order (docs/MEDUSA.md).
+VERSION_PICTURES = "cetech_variant_pictures"
+
 BUSY = (429, 503)
 UNSURE = (500, 502, 504)
 
@@ -63,6 +66,7 @@ def send_product(writer, change):
 					"variants": [_variant_body(variant, new=True) for variant in variants],
 				}
 			)
+			_show_versions(writer, product, variants)
 			made = True
 		else:
 			product = _change(writer, product, body, payload.get("options") or [], variants)
@@ -148,13 +152,25 @@ def _change(writer, product, body, options, variants):
 				product_id, option.get("id"), option.get("title"), have + missing
 			)
 	by_sku = {variant.get("sku"): variant for variant in product.get("variants") or [] if variant.get("sku")}
+	added = []
 	for variant in variants:
 		there = by_sku.get(variant.get("sku"))
 		if there:
 			writer.save_variant(product_id, there.get("id"), _variant_body(variant, new=False))
 		else:
-			writer.save_variant(product_id, None, _variant_body(variant, new=True))
+			product = writer.save_variant(product_id, None, _variant_body(variant, new=True))
+			added.append(variant)
+	if added:
+		_show_versions(writer, product, added)
 	return {"id": product_id}
+
+
+def _show_versions(writer, product, variants):
+	"""Give new variants the picture of their own version: Medusa refuses it while it makes them."""
+	numbers = {row.get("sku"): row.get("id") for row in product.get("variants") or []}
+	for variant in variants:
+		if variant.get("pictures") and numbers.get(variant.get("sku")):
+			writer.save_variant(product["id"], numbers[variant["sku"]], {"thumbnail": variant["pictures"][0]})
 
 
 def _variant_body(variant, new):
@@ -167,8 +183,12 @@ def _variant_body(variant, new):
 			"erpnext_item": variant.get("item"),
 			# Whose goods it is (medusa/owners.py); a change put on the list before 21 Dec 2026 has none.
 			**{key: variant[key] for key in ("owner", "owner_name") if variant.get(key)},
+			**({VERSION_PICTURES: variant["pictures"]} if "pictures" in variant else {}),
 		},
 	}
+	if "pictures" in variant and not new:
+		# Medusa takes a variant's thumbnail on a change only, never when it is made.
+		body["thumbnail"] = variant["pictures"][0] if variant["pictures"] else None
 	if new:
 		body.update({"sku": variant.get("sku"), "manage_inventory": True, "allow_backorder": False})
 	return body

@@ -29,7 +29,7 @@ In the store app's menu, **Channels > Product Feeds > Add** (a PIM Manager or a 
 | `description` | The long description as plain text (paragraphs and list lines kept), else the short one |
 | `structured_title`, `structured_description` | In place of the two above when the text was written with AI and accepted in the PIM (`cetech_pim.api.written_with_ai`), marked `trained_algorithmic_media`. Google asks for this; its pages do not say that a person's check changes it, so checked text is marked too. A text a person wrote afresh later is a plain one again. |
 | `link` | Shop address + the product's page, from its web path |
-| `image_link`, `additional_image_link` | The main picture, and up to ten others, when anyone may open them: a public file of this site, or a picture given by its web address. A private picture is not used. |
+| `image_link`, `additional_image_link` | The main picture, and up to ten others, when anyone may open them: a public file of this site, a picture given by its web address, or its JPEG copy in the public picture store when that is on (`docs/PICTURE_STORE.md`). A private picture with no copy is not used. |
 | `availability` | `in_stock` or `out_of_stock`, never a number |
 | `price` | The price list's price today, times the pack's quantity for a pack: "55.00 GHS" |
 | `sale_price`, `sale_price_effective_date` | The sale the shop is sent: when the sales surface's store has a Store Connection with Send Prices to This Store ticked and a Price List for Sale Prices, the item's sale there that runs today, else the next to start, when it is lower than the normal price (as `woocommerce/prices.py` sends it), times the pack's quantity. Its dates as Google writes them, from the start day at 00:00 to the end day at 23:59 in the site's time zone: "2026-12-01T00:00+0000/2026-12-31T23:59+0000". A sale that runs today with no end has no dates (Google applies it at once). A sale that starts later with no end cannot be given to Google, which needs an end: the file keeps the normal price and the line says so. |
@@ -54,7 +54,7 @@ A listing of the surface and language that is approved, or that was prepared onc
 - has no sealed copy, or one that is not the current one: made by an older version of the PIM (after the PIM changes what a sealed copy holds, as from contract 1.3 to 1.4, every copy is), or of what has changed or been approved again since; either way, prepare it again;
 - has no ERPNext Item, or no price in the price list for today;
 - has no title, no description, no web path;
-- has no main picture, or only a private one;
+- has no main picture, only a private one, or one still being copied to the public picture store (make the file again in a few minutes);
 - is not on the shop as far as the PIM knows (while Only Products the Shop Has is ticked).
 
 Nothing is made up in place of what is missing. A listing never approved nor prepared is counted, not listed: on a site with thousands of drafts, the lines would bury the ones a person can act on.
