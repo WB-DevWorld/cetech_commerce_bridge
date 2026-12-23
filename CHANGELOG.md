@@ -2,7 +2,19 @@
 
 ## Unreleased
 
+## 0.20.0 — 2026-12-23
+
+Needs cetech_pim 0.23.0 or later; the marks for text written with AI need 0.28.0. Upgrading: nothing beyond the release (no field, no patch).
+
 - **Google is told which text was written with AI** (PIM D38, 23 Dec 2026). A title or description that the AI wrote and a person accepted goes into the product file as `structured_title` or `structured_description`, marked as Google asks. Everything else in the file is unchanged, and so is the check. With a PIM from before D38 the file is as before. Files already made stay as they are until they are made again.
+
+## 0.19.0 — 2026-12-23
+
+Needs cetech_pim 0.23.0 or later; words for a place need 0.27.0. Upgrading: nothing beyond the release (no field, no patch).
+
+- **One product can be sent to a Medusa store by itself.** **Send products now** asks **Only This Product**; left empty, every listed product is worked out, as before.
+
+- **An item listed on two surfaces of one company is one variant at Medusa.** Listed on both the web store's and the app's surface, it went twice with one Store SKU, and Medusa refuses such a product. The surface named first on the connection gives the words and pictures. And a product the PIM keeps off one of the two surfaces is no longer taken out of every channel: only the channel whose line names that surface is closed to it. Where no line names it, the product still goes in no channel. Upgrading: nothing beyond the release; products listed once are not sent again because of this.
 
 - **Words for a place go to Medusa** (PIM D37, 22 Dec 2026). A product's approved words for a country, region or city, or for one shop alone, go in its `metadata.cetech_local_texts`; the storefront chooses by the customer's place (docs/MEDUSA.md says how). Products without such words are sent exactly as before, and nothing is sent again because of this. Works with cetech_pim 0.23.0 or later; the words come from the PIM version that has D37 on. WooCommerce stores do not get them yet.
 
