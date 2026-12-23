@@ -45,6 +45,7 @@ from cetech_commerce_bridge.google_feed.files import make_tsv, make_xml
 from cetech_commerce_bridge.google_feed.gtin import digits_of, gtin_problem
 from cetech_commerce_bridge.markets import store_values
 from cetech_commerce_bridge.picture_store import copies
+from cetech_commerce_bridge.picture_store.version_pictures import for_one_item, said
 from cetech_commerce_bridge.sending import MANAGER_ROLES
 from cetech_commerce_bridge.woocommerce.prices import store_price, store_sale
 from cetech_commerce_bridge.woocommerce.stock import may_be_sold
@@ -339,6 +340,11 @@ def pictures_of(payload):
 	"""The main picture's public address and up to ten more; or why there is no main picture."""
 	images = [row for row in payload.get("media") or [] if row.get("asset_kind") == "Image"]
 	main = next((row for row in images if row.get("media_role") == PRIMARY_IMAGE), None)
+	if main and said(payload):
+		# The item's own colour leads, and another colour's pictures are left out.
+		images = for_one_item(payload, sorted(images, key=lambda row: row is not main))
+		# One Google cannot open yet does not keep the item out while the main one is there.
+		main = next((row for row in images if public_address(row)), images[0])
 	more = [address for address in (public_address(row) for row in images if row is not main) if address]
 	if not main:
 		return {

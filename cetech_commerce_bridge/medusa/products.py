@@ -91,6 +91,7 @@ from cetech_commerce_bridge.medusa.owners import item_owners, owner_values
 from cetech_commerce_bridge.picture_store import copies
 from cetech_commerce_bridge.picture_store.documents import documents_of
 from cetech_commerce_bridge.picture_store.shop_choice import keeps_documents, keeps_pictures, media_of
+from cetech_commerce_bridge.picture_store.version_pictures import of_version, said
 from cetech_commerce_bridge.picture_store.words import picture_words
 from cetech_commerce_bridge.sending import CHANGE, MANAGER_ROLES, SENT, WITHDRAWN_STATUSES
 from cetech_commerce_bridge.sending.outbox import enqueue_change
@@ -461,6 +462,7 @@ def product_change(
 				"pim_sku": frappe.db.get_value(PIM_SKU, {"sku_code": identity.get("sku_code")}, "name")
 				if identity.get("sku_code")
 				else None,
+				**_version_pictures(payload, pictures),
 			}
 		)
 	if not variants:
@@ -533,6 +535,8 @@ def product_change(
 	):
 		# An empty list would take away the pictures the shop has: say nothing about them instead.
 		del body["product"]["images"], body["product"]["thumbnail"]
+		for variant in variants:
+			variant.pop("pictures", None)
 	return body
 
 
@@ -738,6 +742,7 @@ def _pictures(media, words=None):
 	``not_https``, which a shop's pages do not show; and whether one is ``waiting`` for its copy, and
 	is new enough to wait for (``patient``). ``words`` describes pictures, by their code."""
 	urls, sizes, private, not_https, waiting, patient = [], [], 0, 0, False, False
+	by_code = {}
 	for row in _main_first(media):
 		if row.get("asset_kind") != "Image":
 			continue
@@ -745,6 +750,7 @@ def _pictures(media, words=None):
 		copy = copies.copy_of(row)
 		if copy and copy.state == copies.READY:
 			url = copy.sizes[-1]["url"]
+			by_code[row.get("asset_code")] = url
 			if url not in urls:
 				urls.append(url)
 				picture = {"url": url, "jpeg": copy.url, "sizes": copy.sizes}
@@ -764,13 +770,29 @@ def _pictures(media, words=None):
 				private += 1
 				continue
 			url = get_url(found.file_url)
+		if url and url.startswith("https://"):
+			by_code[row.get("asset_code")] = url
 		if url and url.startswith("https://") and url not in urls:
 			urls.append(url)
 		elif url and url not in urls:
 			not_https += 1
 	return frappe._dict(
-		urls=urls, sizes=sizes, private=private, not_https=not_https, waiting=waiting, patient=patient
+		urls=urls,
+		by_code=by_code,
+		sizes=sizes,
+		private=private,
+		not_https=not_https,
+		waiting=waiting,
+		patient=patient,
 	)
+
+
+def _version_pictures(payload, pictures):
+	"""The addresses of the pictures that show this variant, or nothing while the PIM does not say."""
+	if not said(payload):
+		return {}
+	urls = [pictures.by_code[code] for code in of_version(payload) if code in pictures.by_code]
+	return {"pictures": list(dict.fromkeys(urls))}
 
 
 def _default_profile(profiles):

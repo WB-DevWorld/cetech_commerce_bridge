@@ -32,14 +32,34 @@ def _wanted():
 	return is_on() and bool(cint(frappe.db.get_single_value(SETTINGS, "show_on_items")))
 
 
+def _version_pictures():
+	"""``{PIM SKU: (Media Asset, its own web address)}`` where a picture shows the item's own version (PIM
+	D43). Empty with a PIM that does not mark them."""
+	try:
+		from cetech_pim.api import first_version_pictures
+	except ImportError:
+		return {}
+	found = first_version_pictures()
+	addresses = dict(
+		frappe.get_all(
+			"PIM Media Asset",
+			filters={"name": ["in", list(set(found.values())) or [""]]},
+			fields=["name", "external_url"],
+			as_list=True,
+		)
+	)
+	return {sku: (asset, addresses.get(asset)) for sku, asset in found.items()}
+
+
 def show_main_pictures(commit=True):
 	"""Give each Item of an approved product its main picture. Returns how many were changed."""
 	if not _wanted():
 		return 0
 	public = (frappe.db.get_single_value(SETTINGS, "public_address") or "").rstrip("/") + "/"
 	changed = 0
+	versions = _version_pictures()
 	for row in frappe.db.sql(
-		"""select item.name, item.image, asset.name as asset, asset.external_url
+		"""select item.name, item.image, asset.name as asset, asset.external_url, sku.name as sku
 		from `tabPIM SKU` sku
 		join `tabItem` item on item.name = sku.erp_item
 		join `tabPIM Product Model` model on model.name = sku.product_model and model.approval_current = 1
@@ -51,7 +71,11 @@ def show_main_pictures(commit=True):
 		as_dict=True,
 	):
 		held = (row.image or "").strip()
-		if held and not held.startswith(public) and held != (row.external_url or "").strip():
+		links = {(row.external_url or "").strip()}
+		if row.sku in versions:
+			row.asset, address = versions[row.sku]
+			links.add((address or "").strip())
+		if held and not held.startswith(public) and held not in links:
 			continue
 		copy = current_copy(row.asset)
 		if not copy or copy.state != READY or copy.url == held:

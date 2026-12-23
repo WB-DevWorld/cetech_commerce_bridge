@@ -11,6 +11,7 @@ and does not open a connection.
 from cetech_pim.api import CONTRACT_VERSION, canonical_json, payload_hash
 
 from cetech_commerce_bridge.picture_store.shop_choice import keeps_pictures
+from cetech_commerce_bridge.picture_store.version_pictures import of_version, said
 from cetech_commerce_bridge.woocommerce import (
 	ADAPTER_CONTRACT,
 	ADAPTER_PROVIDER,
@@ -270,6 +271,7 @@ def _variable(spec, payloads, warnings):
 			skus[sku] = listing
 		variations.append(
 			{
+				**({"pictures": of_version(payload)} if said(payload) else {}),
 				"document": {
 					"attributes": [
 						{"name": axis["attribute_name"], "option": option}

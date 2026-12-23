@@ -218,7 +218,7 @@ def _with_private_pictures(plan, words=None):
 	``words`` says what a picture shows, by its code.
 	"""
 	shared = copies.is_on()
-	images = []
+	images, codes = [], []
 	for row in plan.get("media_dependencies") or []:
 		if row.get("image"):
 			image = dict(row["image"])
@@ -235,11 +235,19 @@ def _with_private_pictures(plan, words=None):
 			image["alt"] = alt
 		image["position"] = len(images)
 		images.append(image)
+		codes.append(row.get("asset_code"))
 	for key in ("simple_product", "variable_parent"):
 		part = plan.get(key)
 		# A plan without pictures is one whose shop keeps its own (picture_store/shop_choice.py).
 		if part and "images" in (part.get("document") or {}):
 			part["document"] = {**part["document"], "images": images}
+	for variation in plan.get("variations") or []:
+		if "pictures" in variation:
+			# Named by their code: the shop's numbers are known once the main product is there.
+			variation["document"] = {
+				**variation["document"],
+				"pim_version_pictures": [code for code in variation["pictures"] if code in codes],
+			}
 	return plan
 
 

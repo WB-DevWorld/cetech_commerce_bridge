@@ -102,7 +102,7 @@ PRODUCT_FIELDS = frozenset(
 )
 NEW_PRODUCT_FIELDS = PRODUCT_FIELDS | {"status", "options", "variants"}
 VARIANT_FIELDS = frozenset(
-	{"title", "sku", "options", "prices", "manage_inventory", "allow_backorder", "metadata"}
+	{"title", "sku", "options", "prices", "manage_inventory", "allow_backorder", "metadata", "thumbnail"}
 )
 NEW_STATUSES = ("draft", "published")
 LINE_ID = re.compile(r"^ordli_[A-Za-z0-9]{1,60}$")

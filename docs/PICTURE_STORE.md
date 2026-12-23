@@ -37,7 +37,16 @@ In the PIM, for each product and each shop, staff choose the shared pictures, th
 | WooCommerce | One shop is one sales surface, so its product gets exactly what was chosen. Left as the shop has them: the change says nothing about pictures (or the Downloads tab), and what is there stays |
 | Google | The same; the first picture chosen is the one in the file. There is nothing to leave, so that choice is not offered |
 | Medusa | One Medusa product stands in several storefronts and has one list of pictures. That list is the choice for the surface named first on the connection. A storefront whose sales channel names another surface (**What May Be Sold Here**) gets its own set in `metadata.cetech_media_by_channel`, and shows it once its own code reads it (For the other teams, below) |
-| ERPNext Items, the till | An Item holds one picture: the shared main one, put there with **Show the PIM's Main Picture on Items**. A picture somebody uploaded on the Item stays |
+| ERPNext Items, the till | An Item holds one picture: the one marked with its own version, or else the shared main one, put there with **Show the PIM's Main Picture on Items**. A picture somebody uploaded on the Item stays |
+
+**Pictures of one version.** In the PIM a picture can be marked with what it shows, such as Colour Red (PIM D43). The product keeps all its pictures, and each choice also gets its own:
+
+| Where | What a choice gets |
+|---|---|
+| WooCommerce | Its own picture, and further ones as its gallery, by the numbers the shop gave them on the main product. A choice without one shows the main product's, and loses a picture somebody put on it at the shop. Once the last mark is taken off a product, its choices keep what they last had |
+| Medusa | `thumbnail` (Matlao's shop reads it) and `metadata.cetech_variant_pictures`, a list of addresses that are also in the product's pictures. They follow the surface named first on the connection |
+| Google | Its line leads with its own version's picture; pictures of other versions are left out |
+| ERPNext Items | Its own version's first shared picture |
 
 A picture that only one shop shows is in use like any other, so the clean-up leaves it.
 

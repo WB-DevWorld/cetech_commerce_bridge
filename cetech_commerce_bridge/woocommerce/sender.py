@@ -73,6 +73,7 @@ from cetech_commerce_bridge.sending import (
 	OUTCOME_SENT,
 )
 from cetech_commerce_bridge.sending.senders import SendResult
+from cetech_commerce_bridge.sending.store_ids import reference_of
 from cetech_commerce_bridge.woocommerce.client import (
 	CONNECTION,
 	READ_AND_WRITE,
@@ -184,6 +185,17 @@ class Sender:
 					retry_after_seconds=WAIT_FOR_MAIN_PRODUCT_SECONDS,
 				)
 			base = f"products/{_number(parent)}/variations"
+
+			if (codes := document.pop("pim_version_pictures", None)) is not None:
+				pictures = _version_pictures(store.get("external_instance"), codes)
+				if pictures is None:
+					return SendResult(
+						OUTCOME_FAILED,
+						error_code="pictures_not_there",
+						message="The pictures of this choice are not on its main product at the store yet.",
+						retry_after_seconds=WAIT_FOR_MAIN_PRODUCT_SECONDS,
+					)
+				document.update(pictures)
 
 		# A product's search title and description, in the chosen SEO plugin's fields; a choice gets
 		# none. Never the plan's own catalogue_seo.
@@ -679,6 +691,23 @@ def _with_files(writer, document):
 	except frappe.ValidationError as exc:
 		return None, None, (), SendResult(OUTCOME_REFUSED, error_code="picture", message=str(exc))
 	return document, pictures, tuple(shown), None
+
+
+def _version_pictures(instance, codes):
+	"""A choice's own picture and the further ones, by the numbers the shop gave them on the main product.
+
+	Without one the choice shows the main product's pictures. ``gallery_image_ids`` is WooCommerce's own
+	list of further pictures of a choice; a shop too old to know it leaves it aside. None while the shop
+	has given one of them no number: the main product, sent first, brings it.
+	"""
+	numbers = [reference_of(instance, "PIM Media Asset", code, "media") for code in codes]
+	if not all(str(number or "").isdigit() for number in numbers):
+		return None
+	numbers = list(dict.fromkeys(int(number) for number in numbers))
+	return {
+		"image": {"id": numbers[0] if numbers else 0},
+		"gallery_image_ids": numbers[1:],
+	}
 
 
 def _asset_of(image):
