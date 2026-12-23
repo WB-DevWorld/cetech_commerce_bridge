@@ -62,6 +62,7 @@ import re
 
 import frappe
 
+from cetech_commerce_bridge.package_sizes import GRAMS, MILLIMETRES, SIZES, in_unit
 from cetech_commerce_bridge.picture_store.copies import READY, WAITING, current_copy, ready_jpeg
 from cetech_commerce_bridge.picture_store.documents import documents_of
 from cetech_commerce_bridge.sending import (
@@ -197,9 +198,15 @@ class Sender:
 					)
 				document.update(pictures)
 
+		sizes_note = ""
+		if package := document.pop("pim_package", None):
+			sizes, sizes_note = _package_fields(writer, package)
+			document.update(sizes)
+
 		# A product's search title and description, in the chosen SEO plugin's fields; a choice gets
 		# none. Never the plan's own catalogue_seo.
 		document, note = for_store(document, connection.seo_fields if operation == PRODUCT else None)
+		note = f"{note}{sizes_note}"
 		known = store.get("known_reference")
 		try:
 			if known:
@@ -207,6 +214,34 @@ class Sender:
 			return _create(writer, base, document, operation, note)
 		except ValueError as exc:
 			return SendResult(OUTCOME_REFUSED, error_code="bad_reference", message=str(exc))
+
+
+def _package_fields(writer, package):
+	"""A pack's weight and size as WooCommerce takes them, in the store's own units (its settings), and
+	a sentence when they could not go. The product goes either way."""
+	try:
+		weight_unit, size_unit = (
+			(writer.get(f"settings/products/woocommerce_{name}_unit").data or {}).get("value")
+			for name in ("weight", "dimension")
+		)
+	except (StoreRefused, StoreUnreachable) as exc:
+		return {}, f" The packed size and weight were left out: the store did not say its units ({exc})."
+	fields = {}
+	if weight := in_unit(package.get("weight_g"), GRAMS, None, to=weight_unit):
+		fields["weight"] = _figure(weight)
+	sizes = {
+		size: _figure(value)
+		for size in SIZES
+		if (value := in_unit(package.get(f"{size}_mm"), MILLIMETRES, None, to=size_unit))
+	}
+	if sizes:
+		fields["dimensions"] = sizes
+	return fields, ""
+
+
+def _figure(value):
+	"""2.5 as "2.5" and 3.0 as "3": WooCommerce keeps weights and sizes as text."""
+	return f"{value:.4f}".rstrip("0").rstrip(".")
 
 
 def _stock(writer, payload):
