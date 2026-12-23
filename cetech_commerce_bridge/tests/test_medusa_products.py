@@ -205,7 +205,7 @@ class ProductCase(MedusaCase):
 		# The site of the tests answers on http; a picture's address must be https for Matlao.
 		address = patch(
 			"cetech_commerce_bridge.medusa.products.get_url",
-			side_effect=lambda path: "https://erp.example.com" + path,
+			side_effect=lambda path="": "https://erp.example.com" + path,
 		)
 		address.start()
 		self.addCleanup(address.stop)
@@ -566,6 +566,18 @@ class TestProductsToMedusa(ProductCase):
 		self.assertEqual(queue_products(connection, commit=False).listed, 1)
 		with self.assertRaises(frappe.ValidationError):
 			send_products_now(connection, product="no-such-product")
+
+	def test_a_picture_without_https_is_not_called_private(self):
+		self.product("mp_http", "No https")
+		connection = self.connect_products()
+		with patch(
+			"cetech_commerce_bridge.medusa.products.get_url", side_effect=lambda url="": f"http://site{url}"
+		):
+			counts = queue_products(connection, commit=False)
+		self.assertEqual((counts.private_pictures, counts.pictures_not_https), (0, 1))
+		note = frappe.db.get_value(CONNECTION, connection, "last_products_note")
+		self.assertIn("1 picture was left out because its web address does not start with https.", note)
+		self.assertIn("set host_name", note)
 
 	def test_a_surface_of_another_store_or_named_twice_is_refused_on_save(self):
 		with self.assertRaises(frappe.ValidationError):

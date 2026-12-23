@@ -106,7 +106,7 @@ An item listed on two surfaces of one company (the web store's and the app's) is
 | At Medusa | From |
 |---|---|
 | Title, description, handle | The listing's prepared copy: title, long description (else the short one), web path |
-| Pictures and thumbnail | The product's pictures in the PIM's order: an https address the PIM holds, or a public file of this site. A private file is left out and counted |
+| Pictures and thumbnail | The product's pictures in the PIM's order: an https address the PIM holds, or a public file of this site. A private file is left out and counted. So is an address that is not https; the site must know its own (`host_name` in its settings), because the hourly run has no browser to take it from |
 | `external_id` | The PIM product's code, so the store app finds its own product again after a lost answer |
 | `metadata.company`, `metadata.company_name` | The short word of the company's stock location at Medusa (its `company` metadata), and the ERPNext Company's name |
 | `metadata.owner`, `metadata.owner_name` | The business that owns the goods (the Item's **Owning business**), beside the company that sells them: its ERPNext abbreviation in small letters (`kingsales`) and its Company name. Goods whose Item names no owner, or names the seller, are the seller's own (the location's short word, `cb`). Each variant's metadata names its own Item's owner too; a product holding the goods of two businesses names the first variant's, and What Was Found says so (Frank, 21 Dec 2026: Matlao is one marketplace, `medusa/owners.py`) |

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **What Was Found gives the real reason a picture was left out.** A public picture whose address is not https was counted as private. The note now says so, and, when the site does not know its own https address, what to set.
+
 ## 0.21.0 — 2026-12-23
 
 Needs cetech_pim 0.23.0 or later (`cetech_pim.api` use unchanged). Upgrading: nothing beyond the release (no field, no patch).
