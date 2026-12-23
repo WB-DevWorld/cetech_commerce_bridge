@@ -55,7 +55,7 @@
    "fieldtype": "Select",
    "label": "Kind",
    "read_only": 1,
-   "options": "New at the Store\nChanged at the Store after It Was Matched\nProduct Count Differs\nStore Number Points at Nothing\nGone from the Store\nPrice Differs at the Store\nNot Published at the Store\nSales Channels Differ at the Store\nWords or Pictures Differ at the Store\nChoice Missing at the Store\nSells Without Stock at the Store\nStill on Sale, Not Listed in the PIM",
+   "options": "New at the Store\nChanged at the Store after It Was Matched\nProduct Count Differs\nStore Number Points at Nothing\nGone from the Store\nPrice Differs at the Store\nNot Published at the Store\nSales Channels Differ at the Store\nWords or Pictures Differ at the Store\nChoice Missing at the Store\nChoice Not Listed in the PIM\nSells Without Stock at the Store\nStill on Sale, Not Listed in the PIM",
    "in_list_view": 1,
    "in_standard_filter": 1
   },

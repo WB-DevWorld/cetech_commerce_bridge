@@ -68,6 +68,7 @@ Until that tick is on, mark orders fulfilled in Medusa by hand once they are del
   - A cancelled or refunded order is not for ERPNext.
   - An order cancelled after its draft was made waits for a person. So does one Medusa refunded in part, or whose total Medusa changed, after its draft was made: the Store Order says what changed, and waits until a person presses **The payment is right**.
   - Each line keeps the price the store accepted, before tax, with the location's warehouse and its Item's shop or business cost centre (the location's only when the Item names none). The order, each line and each row get the Sales Channel of the order's Medusa sales channel (`docs/SALES_CHANNELS.md`).
+  - The Delivery Date is the day the delivery choice promised, worked out from when the order was paid (`medusa/promise.py`, Frank's rules of 23 Dec 2026): a choice whose name starts "Same-day", paid before 3 pm (before 1 pm when delivery was free), that day, else the next working day; "Next-day", paid by 5 pm, the next working day, else the one after. Working days are Monday to Saturday, without the days in the company's Default Holiday List. Any other choice keeps the order's own day.
   - Tax and delivery go in as charges, to the location's accounts, or to the connection's when they belong to that company. With neither, the order waits for a person.
   - Each tax is its own charge when the order carries Medusa's tax lines (see Tax lines below): VAT, NHIL and GETFund, each from the lines and delivery of that company's part by its `code`, summed and rounded once to the pesewa, half up, as Medusa shows the customer. Each goes to the account of the same row of the company's tax-inside-the-price template; a code the template does not have goes to the tax account above. An order read before it carried tax lines keeps one tax charge.
   - ERPNext rounds each line's net on its own. The pesewa or so between those nets and Medusa's rounded taxes goes on the company's Round Off account ("Rounding, to the total the customer paid"), so the draft's total is what the customer paid and each tax is what Medusa showed. More than five pesewas waits for a person.
@@ -137,6 +138,8 @@ The storefront fills each box on its own, in the customer's language only: the r
 - A new product is made with its choices and variants, as a draft or published. A product the store has gets its words, pictures, channels and metadata changed; its status is never sent. A value missing from one of its choices is added; a variant it lacks is made; a variant it has is changed (title, choices, price). A variant at the store that the PIM no longer lists is left as it is and counted: the store app never deletes.
 - The store's numbers for the product and its variants are kept in the PIM, against the PIM product and each PIM SKU.
 
+**No longer listed.** A product that was sent, and that the PIM lists on no sales surface of this store any more, is taken out of every sales channel at the next round, so no one can put it in a cart (Frank, 21 Dec 2026: only upstream can say yes). It stays at the store, and goes back in its channels once it is listed again. A sales surface switched off, or a listing only out of date, takes nothing down.
+
 **Left out, and said:** a listing with no current prepared copy, an item with no price (or a price of nought), a pack of several units, a product listed on surfaces of two companies (one Medusa product sells for one company), a surface whose company has no usable stock location or no sales channel. A new kind of choice on a product the store already has stops for a person.
 
 **Not yet:** categories, packs, pictures kept in private files (Medusa needs a lasting address; uploading them to Medusa's file storage is the next step), prices per customer group, text in a second language.
@@ -152,7 +155,8 @@ The storefront fills each box on its own, in the customer's language only: the r
 | Choice Missing at the Store | The same: the choice is made again |
 | Not Published at the Store | The product is a draft at Medusa. The shop's administrator publishes it there |
 | Sells Without Stock at the Store | In Medusa, turn on Manage inventory and turn off Allow backorders for the variant |
-| Still on Sale, Not Listed in the PIM | The store app never takes a product down. Make it a draft in Medusa, or list it again in the PIM |
+| Still on Sale, Not Listed in the PIM | **Send products now** takes it out of its sales channels |
+| Choice Not Listed in the PIM | The store app never deletes a choice. Remove it in Medusa, or list it again in the PIM |
 | Gone from the Store | If it should be sold, a PIM Manager removes its store number in the PIM, then sends it again |
 | New at the Store | On sale there with a SKU ERPNext does not know: an order holding it would wait for a person. Matlao's plans are not counted |
 

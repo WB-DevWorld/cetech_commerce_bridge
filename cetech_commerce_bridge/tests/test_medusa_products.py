@@ -741,3 +741,52 @@ class TestWhereThePimSaysNo(ProductCase):
 		queue_products(self.connect_products(medusa_channels=self.lines), commit=False)
 		self.assertEqual(self.changes(), [])
 		self.assertEqual(self.medusa.catalogue, [])
+
+	def switch_listings(self, listings, enabled):
+		for listing in listings:
+			frappe.db.set_value("PIM Listing", listing.name, "enabled", enabled)
+
+	def test_a_product_no_longer_listed_goes_off_sale_once_and_comes_back_when_listed_again(self):
+		_model, listings = self.product("mp_unlisted", "No longer listed")
+		_other, _listings = self.product("mp_stays", "Stays")
+		connection = self.connect_products(medusa_channels=self.lines)
+		queue_products(connection, commit=False)
+		self.send_all()
+		self.switch_listings(listings, 0)
+		self.assertEqual(queue_products(connection, commit=False).taken_off, 1)
+		self.assertIn(
+			"1 product that the PIM no longer lists",
+			frappe.db.get_value(CONNECTION, connection, "last_products_note"),
+		)
+		self.send_all()
+		there = {row["title"]: row for row in self.medusa.catalogue}
+		self.assertEqual(there["No longer listed"]["sales_channels"], [])
+		self.assertEqual(len(there["Stays"]["sales_channels"]), 2)
+		self.assertEqual(queue_products(connection, commit=False).taken_off, 0)
+		self.switch_listings(listings, 1)
+		self.assertEqual(queue_products(connection, commit=False).listed, 1)
+		self.send_all()
+		there = {row["title"]: row for row in self.medusa.catalogue}
+		self.assertEqual(len(there["No longer listed"]["sales_channels"]), 2)
+		self.assertTrue(all(change.status == SENT for change in self.changes()), self.said())
+
+	def test_working_out_one_product_takes_no_other_off_sale(self):
+		_model, listings = self.product("mp_other_gone", "Other")
+		one, _listings = self.product("mp_this_one", "This one")
+		connection = self.connect_products(medusa_channels=self.lines)
+		queue_products(connection, commit=False)
+		self.send_all()
+		self.switch_listings(listings, 0)
+		self.assertEqual(queue_products(connection, commit=False, product=one.name).taken_off, 0)
+
+	def test_a_surface_switched_off_or_taken_from_the_connection_takes_no_product_off_sale(self):
+		self.product("mp_surface", "On a surface")
+		connection = self.connect_products(medusa_channels=self.lines)
+		queue_products(connection, commit=False)
+		self.send_all()
+		frappe.db.set_value("PIM Sales Surface", self.first_surface.name, "enabled", 0)
+		self.assertEqual(queue_products(connection, commit=False).taken_off, 0)
+		doc = frappe.get_doc(CONNECTION, connection)
+		doc.medusa_surfaces[0].sales_surface = self.app_surface.name
+		doc.save()
+		self.assertEqual(queue_products(connection, commit=False).taken_off, 0)

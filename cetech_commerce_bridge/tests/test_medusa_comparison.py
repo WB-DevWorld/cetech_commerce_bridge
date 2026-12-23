@@ -109,6 +109,13 @@ class TestComparison(ProductCase):
 		self.there["status"] = "draft"
 		self.assertEqual(self.compare(), {})
 
+	def test_a_choice_added_by_hand_or_no_longer_sent_is_listed(self):
+		self.there["variants"].append({"id": "variant_X", "sku": "OLD-SIZE", "title": "Old", "prices": []})
+		self.assertEqual(self.compare(), {comparison.EXTRA: 1})
+		self.assertIn("OLD-SIZE", self.lines(comparison.EXTRA)[0].detail)
+		self.there["status"] = "draft"
+		self.assertNotIn(comparison.EXTRA, self.compare())
+
 	def test_one_made_at_the_store_with_an_unknown_sku_is_listed_and_a_plan_is_not(self):
 		made = {
 			"id": "prod_HAND",

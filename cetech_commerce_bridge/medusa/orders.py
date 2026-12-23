@@ -63,7 +63,15 @@ from zoneinfo import ZoneInfo
 
 import frappe
 from frappe import _
-from frappe.utils import add_to_date, flt, get_datetime, get_system_timezone, getdate, now_datetime
+from frappe.utils import (
+	add_to_date,
+	flt,
+	formatdate,
+	get_datetime,
+	get_system_timezone,
+	getdate,
+	now_datetime,
+)
 
 from cetech_commerce_bridge.channels import item_cost_centres, medusa_channel, tag_draft
 from cetech_commerce_bridge.medusa.client import (
@@ -77,6 +85,7 @@ from cetech_commerce_bridge.medusa.client import (
 )
 from cetech_commerce_bridge.medusa.locations import location_map
 from cetech_commerce_bridge.medusa.owners import owner_differences
+from cetech_commerce_bridge.medusa.promise import promised_day
 from cetech_commerce_bridge.medusa.stock import erpnext_item
 from cetech_commerce_bridge.medusa.tax_lines import tax_accounts
 from cetech_commerce_bridge.order_tags import MEDUSA as MEDUSA_PLATFORM
@@ -793,6 +802,9 @@ def make_sales_order(name):
 	shipping = _address(customer, record.get("shipping_address"), "Shipping", order)
 	billing = _address(customer, record.get("billing_address"), "Billing", order) or shipping
 	day = getdate(order.date_created or now_datetime())
+	# The day the delivery choice promises (medusa/promise.py); none promises the order's own day.
+	promised = promised_day(company, record.get("shipping_methods"), order.date_paid or order.date_created)
+	deliver_on = max(day, promised) if promised else day
 	price_list = connection.order_price_list or frappe.db.get_single_value(
 		"Selling Settings", "selling_price_list"
 	)
@@ -802,7 +814,7 @@ def make_sales_order(name):
 			"company": company,
 			"customer": customer,
 			"transaction_date": day,
-			"delivery_date": day,
+			"delivery_date": deliver_on,
 			"currency": order.currency,
 			"selling_price_list": price_list,
 			"ignore_pricing_rule": 1,
@@ -818,7 +830,7 @@ def make_sales_order(name):
 				order.order_number, frappe.db.get_value("Company", company, "abbr") or company
 			)[:140],
 			"po_date": day,
-			"items": [{**line, "delivery_date": day} for line in lines],
+			"items": [{**line, "delivery_date": deliver_on} for line in lines],
 			"taxes": taxes,
 		}
 	)
@@ -846,7 +858,8 @@ def make_sales_order(name):
 	if order.delivery_method:
 		sales_order.add_comment(
 			"Comment",
-			_("From the store: delivery method {0}.").format(frappe.utils.escape_html(order.delivery_method)),
+			_("From the store: delivery method {0}.").format(frappe.utils.escape_html(order.delivery_method))
+			+ (" " + _("Promised for {0}.").format(formatdate(promised)) if promised else ""),
 		)
 	# Whose goods each line is, as the store says (Matlao copies the product's owner onto the line):
 	# ERPNext's Item stays the record, so a line that names another owner is said, not followed.

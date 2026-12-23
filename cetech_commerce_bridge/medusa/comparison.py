@@ -14,9 +14,11 @@ differs is listed for a person (``Bridge Difference``, as for WooCommerce):
 - Sales Channels Differ at the Store;
 - Words or Pictures Differ at the Store;
 - Choice Missing at the Store: a variant that was sent and is not there;
+- Choice Not Listed in the PIM: a variant customers can order that the last change did not hold (the
+  store app never deletes one);
 - Sells Without Stock at the Store: Medusa does not count its stock, or lets it be ordered at nought;
 - Still on Sale, Not Listed in the PIM: published in a sales channel, while the PIM no longer lists it
-  for this store (the store app never takes a product down by itself);
+  for this store (with Send Products ticked, the hourly round takes it out of its channels);
 - Gone from the Store;
 - New at the Store: published there with a SKU ERPNext does not know, so its orders would stop.
 
@@ -63,8 +65,9 @@ CHANNELS = "Sales Channels Differ at the Store"
 WORDS = "Words or Pictures Differ at the Store"
 CHOICE = "Choice Missing at the Store"
 UNCOUNTED = "Sells Without Stock at the Store"
+EXTRA = "Choice Not Listed in the PIM"
 UNLISTED = "Still on Sale, Not Listed in the PIM"
-KINDS = (PRICE, UNPUBLISHED, CHANNELS, WORDS, CHOICE, UNCOUNTED, UNLISTED, GONE, NEW)
+KINDS = (PRICE, UNPUBLISHED, CHANNELS, WORDS, CHOICE, EXTRA, UNCOUNTED, UNLISTED, GONE, NEW)
 
 
 def compare_due_stores():
@@ -153,7 +156,7 @@ def compare(store, client=None, commit=True):
 					code,
 					title,
 					_(
-						"Customers can still buy {0} at the store, but the PIM no longer lists it there. The store app never takes a product down: the shop's administrator makes it a draft in Medusa, or a person lists it again in the PIM."
+						"Customers can still buy {0} at the store, but the PIM no longer lists it there. Send products now takes it out of its sales channels. If that does not help, the shop's administrator makes it a draft in Medusa."
 					).format(title),
 					model,
 				)
@@ -239,6 +242,16 @@ def _differences(code, title, sent, product, names):
 			),
 		)
 	held = {str(variant.get("sku") or ""): variant for variant in product.get("variants") or []}
+	ours = {str(variant.get("sku") or "") for variant in sent.get("variants") or []}
+	for sku in sorted(set(held) - ours):
+		if _on_sale(product):
+			yield (
+				EXTRA,
+				f"{code}|{sku}",
+				_(
+					"Customers can order the choice {0} of {1} (SKU {2}) at the store, but the PIM no longer sends it. The shop's administrator removes that choice in Medusa, or a person lists it again in the PIM."
+				).format(held[sku].get("title") or "-", title, sku or "-"),
+			)
 	for variant in sent.get("variants") or []:
 		sku = str(variant.get("sku") or "")
 		found = held.get(sku)

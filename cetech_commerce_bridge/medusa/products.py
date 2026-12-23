@@ -51,6 +51,9 @@ Where each part comes from (the contract of CETECH_Medusa, ``docs/handover/``):
   nought, a pack of several units (its stock is the item's, counted differently: left out, and
   said), stock (``medusa/stock.py`` sends that).
 
+A product the PIM no longer lists on any surface of this store is taken out of every sales channel, so
+that no one can put it in a cart; the product itself stays at the store.
+
 A product's change goes on the send list (``catalogue.product.save``) only when what it would send
 differs from the last change put there; a newer change takes the place of one that has not gone
 yet. The sender (``medusa/sender.py``) makes or changes it.
@@ -144,6 +147,7 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 		surfaces_set_aside=0,
 		kept_out=0,
 		kept_out_of_all=0,
+		taken_off=0,
 	)
 	problems = []
 	if problem := market_problem(store):
@@ -287,12 +291,70 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 			store_entity_type="product",
 		)
 		counts.listed += 1
+	counts.taken_off = _take_off_unlisted(store, set(products), product)
 	words = _words(counts, problems)
 	if product:
 		name = frappe.db.get_value(MODEL, product, "product_name") or product
 		words = _("Only {0} was worked out: {1}").format(name, words)[:2000]
 	_note(store, words, commit)
 	return counts
+
+
+def _take_off_unlisted(store, codes, product=None):
+	"""Take out of every sales channel each product that was sent and that the PIM lists on no surface
+	of this store any more (only upstream can say yes). The store's product stays, and goes back in its
+	channels with its next change once it is listed again. Returns how many were put on the send list."""
+	taken = 0
+	for key in frappe.get_all(
+		CHANGE,
+		filters={"external_instance": store, "operation": PRODUCT, "status": ("not in", WITHDRAWN_STATUSES)},
+		pluck="business_key",
+		distinct=True,
+		order_by="business_key",
+		limit=0,
+	):
+		code = key.removeprefix("product:")
+		model = frappe.db.get_value(MODEL, {"product_model_code": code}, "name")
+		if code in codes or not model or (product and model != product) or _is_listed(store, model):
+			continue
+		body = frappe.parse_json(_last_change(store, key, "payload") or "{}")
+		if not (body.get("product") or {}).get("sales_channels"):
+			continue
+		body["product"]["sales_channels"] = []
+		enqueue_change(
+			external_instance=store,
+			operation=PRODUCT,
+			business_key=key,
+			payload=body,
+			title=_("Product {0}: no longer listed, out of every sales channel").format(
+				body["product"].get("title") or code
+			)[:140],
+			revision=_next_revision(store, key),
+			subject_doctype=MODEL,
+			subject_name=model,
+			store_entity_type="product",
+		)
+		taken += 1
+	return taken
+
+
+def _is_listed(store, model):
+	"""True while the PIM has an enabled listing of the product on any sales surface of this store.
+	A surface switched off, or not named on the connection, still counts: that is not a word about
+	this product."""
+	surfaces = set(frappe.get_all("PIM Sales Surface", filters={"external_instance": store}, pluck="name"))
+	surfaces.update(
+		frappe.get_all(
+			SURFACE_ROW, filters={"parent": store, "parenttype": CONNECTION}, pluck="sales_surface"
+		)
+	)
+	return bool(
+		surfaces
+		and frappe.db.exists(
+			LISTING,
+			{"product_model": model, "enabled": 1, "sales_surface": ("in", sorted(filter(None, surfaces)))},
+		)
+	)
 
 
 def _where_let_in(found, gates):
@@ -679,6 +741,14 @@ def _words(counts, problems):
 		).format(
 			in_words(counts.kept_out, _("1 product"), _("{0} products")),
 			counts.kept_out_of_all,
+		)
+	if counts.taken_off:
+		text += " " + in_words(
+			counts.taken_off,
+			_("1 product that the PIM no longer lists for this store is taken out of every sales channel."),
+			_(
+				"{0} products that the PIM no longer lists for this store are taken out of every sales channel."
+			),
 		)
 	if problems:
 		text += " " + " ".join(problems)
