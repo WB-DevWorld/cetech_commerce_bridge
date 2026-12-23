@@ -35,6 +35,8 @@
   "last_compared_note",
   "seo_section",
   "seo_fields",
+  "local_words_section",
+  "send_local_words",
   "products_section",
   "send_products",
   "publish_new_products",
@@ -287,6 +289,18 @@
    "options": "None\nYoast SEO\nRank Math",
    "default": "None",
    "description": "None: they are not sent. Or choose the plugin the store uses to give search engines a product's title and description: each product sent from then on carries its listing's approved Search Title and Search Description in that plugin's own fields. Only those the listing has go; an empty one is left out, so it never clears what the store holds. A product already at the store gets them when Send to the store is pressed on it again."
+  },
+  {
+   "fieldname": "local_words_section",
+   "fieldtype": "Section Break",
+   "label": "Words for Places"
+  },
+  {
+   "default": "0",
+   "fieldname": "send_local_words",
+   "fieldtype": "Check",
+   "label": "Send Words for Places and for This Shop",
+   "description": "Off: only the product's own text goes. On: each product sent from then on also carries its approved words for a country, region or city, and for this shop alone. Customers see them only when the shop has the helper file cetech-local-words.php (shop_helpers/README.md). A product already at the store gets them when Send to the store is pressed on it again."
   },
   {
    "fieldname": "products_section",
@@ -694,7 +708,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-23 12:00:00.000000",
+ "modified": "2026-12-24 08:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Connection",

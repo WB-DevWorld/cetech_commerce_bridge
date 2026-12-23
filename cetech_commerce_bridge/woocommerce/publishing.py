@@ -24,6 +24,9 @@ product's change says which (``search_fields``; never sent to the store). The se
 connection's choice again at the moment of sending; this only makes a new choice list the
 product again, so that a product already at the store gets them too (`woocommerce/search_fields.py`).
 
+When the connection sends words for places, a product's change carries its approved ones
+(`woocommerce/local_words.py`).
+
 Putting a change on the list sends nothing. The send list's worker sends it, when the store
 allows it (see `woocommerce/sender.py`).
 """
@@ -37,6 +40,7 @@ from cetech_commerce_bridge.picture_store.shop_choice import keeps_documents
 from cetech_commerce_bridge.picture_store.words import picture_words
 from cetech_commerce_bridge.sending import store_ids
 from cetech_commerce_bridge.sending.outbox import enqueue_change
+from cetech_commerce_bridge.woocommerce import local_words
 from cetech_commerce_bridge.woocommerce.client import CONNECTION
 from cetech_commerce_bridge.woocommerce.picture_links import linkable_picture
 from cetech_commerce_bridge.woocommerce.plan import preflight_woocommerce_plan
@@ -64,6 +68,8 @@ def send_to_store(profile_name):
 	if copies.is_on():
 		_with_shared_files(plan)
 	instance = profile.external_instance
+	if local_words.is_on(instance):
+		_with_local_words(plan, profile.product_model)
 	common = {"profile": profile.name, "plan_hash": plan.get("provider_document_hash")}
 	# Only on a product's change, and only when a plugin is chosen: a store that sends none lists
 	# exactly what it listed before.
@@ -202,6 +208,17 @@ def _with_shared_files(plan):
 	part["document"] = {
 		**part["document"],
 		"pim_documents": [row for row in media if row.get("asset_kind") in ("Document", "Video")],
+	}
+
+
+def _with_local_words(plan, product_model):
+	"""Name the product's words for places and for this shop alone (``pim_local_words``, never sent as such)."""
+	simple, parent = plan.get("simple_product"), plan.get("variable_parent")
+	listing = simple["listing"] if simple else plan["variations"][0]["listing"]
+	part = simple or parent
+	part["document"] = {
+		**part["document"],
+		local_words.PLAN_KEY: local_words.words_of(product_model, listing),
 	}
 
 

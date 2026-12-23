@@ -55,6 +55,7 @@ Each switch is off until the person named switches it on, on Frank's word. Untic
 | Sending anything to a store | the store's External Instance in the PIM: Enabled, and Outbound Mode set to Live | PIM Manager |
 | | the store's Store Connection: a key made for Read and Write, What the Key May Do set to Read and Write, and **Sending to This Store Is Allowed** ticked | System Manager |
 | A product's search title and description to the store | Store Connection, Search Title and Description: **Send the Search Title and Description To** (None means not sent) | System Manager |
+| A product's words for a country, region or city, and for one shop alone, to a WooCommerce store | Store Connection, Words for Places: **Send Words for Places and for This Shop**; the shop also needs a helper file (`docs/SENDING_PRODUCTS.md`) | System Manager |
 | Copying approved pictures to the public picture store | **Channels > Picture Store**: **Copy Approved Pictures to This Store** | System Manager |
 | Reading the store's orders every hour | Store Connection, Orders: **Read Orders Every Hour** | System Manager |
 | Stock figures to the store | Store Connection, Stock: **Send Stock Figures to This Store** | System Manager |

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **WooCommerce shops can show a product's words for the customer's place** (PIM D37). Until now only Medusa got the approved words for a country, region or city, and for one shop alone. **Send Words for Places and for This Shop** on a Store Connection, off by default, sends them with each product, and a new helper file on the shop, `shop_helpers/cetech-local-words.php` (on no shop yet: Frank's word, each time), shows each customer the nearest ones on the product's page. With the tick off, what is listed and sent is exactly as before. Medusa is not touched. Upgrading: `bench migrate` (one field, no patch). Tests: `test_local_words`. Docs: `docs/SENDING_PRODUCTS.md`.
+
 ## 0.22.0 — 2026-12-23
 
 Needs cetech_pim 0.29.0 or later. Upgrading: `bench migrate` (new record types and fields, no patch). The picture store stays off until a System Manager switches it on.
