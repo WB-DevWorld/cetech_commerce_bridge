@@ -10,7 +10,9 @@ A Medusa store is a second kind of store next to WooCommerce, in its own folder,
 
 4. **Products** (18 December 2026, off by default): what the PIM approved for the store's sales surfaces, with ERPNext's prices, in the right company and sales channels. See "Products" below.
 
-It does not take products in or compare the catalogues. Those stay WooCommerce's for now.
+5. **Comparison** (23 December 2026): what customers see at the store, held against what was sent. See "Comparing with the store" below.
+
+It does not take products in: that stays WooCommerce's for now.
 
 ## Setting a store up
 
@@ -46,7 +48,7 @@ A location is used only when the company exists, and when its warehouse, its cos
   Medusa takes its own reservations off the figure by itself, so a customer can buy what ERPNext has free, less the 2, and no order is counted twice.
 - **Medusa's orders count for every store.** A Medusa order whose Sales Order is not submitted yet (none, or a draft) holds its units in its part's warehouse, while Medusa has not cancelled, archived, refunded or sent it all (`medusa/orders.py`, `open_orders`). A WooCommerce store selling from the same warehouse sees less by that much.
 - An item is the ERPNext Item whose code is the Medusa SKU, or the Item of the PIM SKU whose PIM code it is.
-- Only a figure that differs from the last one goes on the send list (`stock.level.save`, one line for each item and location). A newer figure takes the place of one that has not gone yet.
+- Only a figure that differs from the last one, or from what the store holds, goes on the send list (`stock.level.save`, one line for each item and location). A newer figure takes the place of one that has not gone yet.
 - The sender sets the level's `stocked_quantity`. Medusa takes its own online reservations off that figure by itself (`available_quantity`). The answer is read back, and the attempt says what the store now holds.
 - **Locks.** Nothing goes unless three things hold, the same as for WooCommerce: the instance is Live, the key is Read and Write, and a System Manager ticked Sending to This Store Is Allowed. The send list says which one is missing. All three are off by default.
 - The store app never creates a stock level, an item or a product at Medusa, and never deletes anything. A level Medusa does not have is refused, and the attempt says that the shop's administrator adds it.
@@ -66,6 +68,7 @@ Until that tick is on, mark orders fulfilled in Medusa by hand once they are del
   - A cancelled or refunded order is not for ERPNext.
   - An order cancelled after its draft was made waits for a person. So does one Medusa refunded in part, or whose total Medusa changed, after its draft was made: the Store Order says what changed, and waits until a person presses **The payment is right**.
   - Each line keeps the price the store accepted, before tax, with the location's warehouse and its Item's shop or business cost centre (the location's only when the Item names none). The order, each line and each row get the Sales Channel of the order's Medusa sales channel (`docs/SALES_CHANNELS.md`).
+  - The Delivery Date is the day the delivery choice promised, worked out from when the order was paid (`medusa/promise.py`, Frank's rules of 23 Dec 2026): a choice whose name starts "Same-day", paid before 3 pm (before 1 pm when delivery was free), that day, else the next working day; "Next-day", paid by 5 pm, the next working day, else the one after. Working days are Monday to Saturday, without the days in the company's Default Holiday List. Any other choice keeps the order's own day.
   - Tax and delivery go in as charges, to the location's accounts, or to the connection's when they belong to that company. With neither, the order waits for a person.
   - Each tax is its own charge when the order carries Medusa's tax lines (see Tax lines below): VAT, NHIL and GETFund, each from the lines and delivery of that company's part by its `code`, summed and rounded once to the pesewa, half up, as Medusa shows the customer. Each goes to the account of the same row of the company's tax-inside-the-price template; a code the template does not have goes to the tax account above. An order read before it carried tax lines keeps one tax charge.
   - ERPNext rounds each line's net on its own. The pesewa or so between those nets and Medusa's rounded taxes goes on the company's Round Off account ("Rounding, to the total the customer paid"), so the draft's total is what the customer paid and each tax is what Medusa showed. More than five pesewas waits for a person.
@@ -135,9 +138,29 @@ The storefront fills each box on its own, in the customer's language only: the r
 - A new product is made with its choices and variants, as a draft or published. A product the store has gets its words, pictures, channels and metadata changed; its status is never sent. A value missing from one of its choices is added; a variant it lacks is made; a variant it has is changed (title, choices, price). A variant at the store that the PIM no longer lists is left as it is and counted: the store app never deletes.
 - The store's numbers for the product and its variants are kept in the PIM, against the PIM product and each PIM SKU.
 
+**No longer listed.** A product that was sent, and that the PIM lists on no sales surface of this store any more, is taken out of every sales channel at the next round, so no one can put it in a cart (Frank, 21 Dec 2026: only upstream can say yes). It stays at the store, and goes back in its channels once it is listed again. A sales surface switched off, or a listing only out of date, takes nothing down.
+
 **Left out, and said:** a listing with no current prepared copy, an item with no price (or a price of nought), a pack of several units, a product listed on surfaces of two companies (one Medusa product sells for one company), a surface whose company has no usable stock location or no sales channel. A new kind of choice on a product the store already has stops for a person.
 
 **Not yet:** categories, packs, pictures kept in private files (Medusa needs a lasting address; uploading them to Medusa's file storage is the next step), prices per customer group, text in a second language.
+
+## Comparing with the store
+
+"Sent" says that Medusa took a change on that day, not what customers see now. With **Compare Every Day** ticked on the connection, or with **Compare with the store now** (under Sending), the store app reads every product at the store and holds it against the last change sent for it. **What the Comparison Found** gives the counts, and each difference is a line in **Differences**, for a PIM Manager (`medusa/comparison.py`). It only reads.
+
+| Kind | What to do |
+|---|---|
+| Price Differs at the Store | **Send products now** for that product, with **Send Even If Nothing Changed** ticked. A price that belongs to a promotion's price list, a customer group or a larger quantity is not counted |
+| Words or Pictures Differ at the Store, Sales Channels Differ at the Store | The same |
+| Choice Missing at the Store | The same: the choice is made again |
+| Not Published at the Store | The product is a draft at Medusa. The shop's administrator publishes it there |
+| Sells Without Stock at the Store | In Medusa, turn on Manage inventory and turn off Allow backorders for the variant |
+| Still on Sale, Not Listed in the PIM | **Send products now** takes it out of its sales channels |
+| Choice Not Listed in the PIM | The store app never deletes a choice. Remove it in Medusa, or list it again in the PIM |
+| Gone from the Store | If it should be sold, a PIM Manager removes its store number in the PIM, then sends it again |
+| New at the Store | On sale there with a SKU ERPNext does not know: an order holding it would wait for a person. Matlao's plans are not counted |
+
+A product with an unfinished change on the send list is left for the next comparison. A line not found again becomes No Longer True; one marked Resolved that is found again is Open again. Stock figures are not compared here: the hourly round reads what the store holds and sends the right figure again.
 
 ## Tax lines
 

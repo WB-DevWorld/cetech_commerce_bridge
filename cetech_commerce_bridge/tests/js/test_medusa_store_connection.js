@@ -59,6 +59,16 @@ test("a Medusa store sends its products through its own folder, and its Products
 	assert.ok(field("last_products_note").read_only);
 });
 
+test("a Medusa store is compared through its own folder, and the note is read only", () => {
+	assert.equal(
+		page.methods_for({ store_kind: "medusa" }).compare_now,
+		"cetech_commerce_bridge.medusa.comparison.compare_now"
+	);
+	const note = meta.fields.find((row) => row.fieldname === "last_compared_note");
+	assert.ok(note.read_only);
+	assert.ok(meta.field_order.includes("last_compared_note"));
+});
+
 test("a Medusa store sends each company's tax lines through its own folder, off until ticked", () => {
 	const doc = { store_kind: "medusa", last_test_result: "Works" };
 	assert.equal(page.methods_for(doc).send_tax_lines_now, "cetech_commerce_bridge.medusa.tax_lines.send_tax_lines_now");

@@ -441,6 +441,27 @@ class TestStockFigures(StockCase):
 		self.assertEqual(queue_stock(self.store.name, commit=False)["listed"], 1)
 		self.assertEqual(self.medusa.writes(), [])
 
+	def test_a_figure_changed_at_the_store_is_put_right(self):
+		"""ERPNext is where stock is kept: a level someone edited in Medusa gets its figure again."""
+		self.connect(send_stock=1)
+		queue_stock(self.store.name, commit=False)
+		# Still on its way: not listed twice.
+		self.assertEqual(queue_stock(self.store.name, commit=False)["listed"], 0)
+		[change] = self.changes()
+		process_change(change.name, commit=False)
+		self.assertEqual(queue_stock(self.store.name, commit=False)["listed"], 0)
+		level = next(
+			row
+			for item in self.medusa.items
+			if item["id"] == "iitem_DRILL"
+			for row in item["location_levels"]
+			if row["location_id"] == FRONT
+		)
+		level["stocked_quantity"] = 500
+		self.assertEqual(queue_stock(self.store.name, commit=False)["listed"], 1)
+		process_change(self.changes()[-1].name, commit=False)
+		self.assertEqual(level["stocked_quantity"], 35)
+
 	def test_a_family_s_units_kept_back_take_the_place_of_the_two(self):
 		family = make_family("medusa_buffer_family", "Medusa Buffer Family", []).name
 		model = make_model("medusa_buffer_model", "Medusa buffer model", family, no_manufacturer_model=1)

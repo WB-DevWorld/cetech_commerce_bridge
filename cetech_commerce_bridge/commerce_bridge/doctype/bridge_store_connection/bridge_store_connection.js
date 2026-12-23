@@ -44,6 +44,7 @@
 		send_stock_now: "cetech_commerce_bridge.medusa.stock.send_stock_now",
 		send_products_now: "cetech_commerce_bridge.medusa.products.send_products_now",
 		send_tax_lines_now: "cetech_commerce_bridge.medusa.tax_lines.send_tax_lines_now",
+		compare_now: "cetech_commerce_bridge.medusa.comparison.compare_now",
 	};
 	const WOOCOMMERCE = {
 		test: METHOD,
@@ -473,6 +474,27 @@
 				translate("Sending")
 			);
 		}
+		// What customers see at a Medusa store, held against what was sent (medusa/comparison.py).
+		if (is_medusa(frm.doc)) {
+			frm.add_custom_button(
+				translate("Compare with the store now"),
+				function () {
+					frappe.call({
+						method: methods.compare_now,
+						args: { store: store },
+						callback() {
+							frappe.show_alert({
+								message: translate(
+									"Comparing in the background. Load this page again in a minute: What the Comparison Found says how it went, and the list Differences has a line for each."
+								),
+								indicator: "blue",
+							});
+						},
+					});
+				},
+				translate("Sending")
+			);
+		}
 		// A Medusa store's products, from the PIM's approved listings (18 Dec 2026).
 		if (is_medusa(frm.doc) && frm.doc.send_products) {
 			frm.add_custom_button(
@@ -487,11 +509,18 @@
 								label: translate("Only This Product"),
 								description: translate("Leave this empty to work out every product listed for this store."),
 							},
+							{
+								fieldname: "again",
+								fieldtype: "Check",
+								default: 0,
+								label: translate("Send Even If Nothing Changed"),
+								description: translate("Puts back what was sent before, when someone changed a price, a text or a sales channel at the store."),
+							},
 						],
 						function (values) {
 							frappe.call({
 								method: methods.send_products_now,
-								args: { store: store, product: values.product || null },
+								args: { store: store, product: values.product || null, again: values.again ? 1 : 0 },
 								freeze: true,
 								callback(r) {
 									if (r.message) {
