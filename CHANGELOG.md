@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+Not for the 26 December launch: held on its branch until the launch thread says the launch is over. Upgrading: `bench migrate` (two new fields on the Store Connection, no patch).
+
+- **A Medusa store is told when an order ships and when it arrives** (fulfilment blueprint, 20 Dec 2026). Off until a System Manager ticks **Tell the Store When an Order Ships and Arrives**, which builds on Tell the Store When an Order Is Delivered. A submitted ERPNext Shipment that names the Delivery Note marks the store's fulfilment shipped, with its tracking number and address; its Tracking Status Delivered, or a Delivery Trip stop marked Visited, marks it delivered. Medusa tells the customer. Read before writing, so nothing is sent twice; a fulfilment not at the store yet is tried again. Two new write addresses at Medusa, `.../fulfillments/<id>/shipments` and `.../mark-as-delivered`; still no cancel. `medusa/shipping_news.py`. Tests: `test_medusa_shipping_news` (13).
+- **A Medusa store's delivery charges can have a cost centre of their own**: **Delivery Cost Centre** on the Store Connection (for the shop, "Fulfilment and delivery", made by CETECH-ERPNext `erpnext/companies/fulfilment_setup.py`). Empty: as before, the location's cost centre. Only the delivery row changes, only on drafts made from then on, and only with one of the order's company's cost centres.
+
 ## 0.22.0 — 2026-12-23
 
 Needs cetech_pim 0.29.0 or later. Upgrading: `bench migrate` (new record types and fields, no patch). The picture store stays off until a System Manager switches it on.
