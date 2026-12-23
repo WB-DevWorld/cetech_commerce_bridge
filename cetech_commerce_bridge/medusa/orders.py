@@ -15,8 +15,11 @@ that location's warehouse and cost centre on its lines (``medusa/locations.py``)
    order is idempotent: its Store Orders are named by the store, the Medusa order number and the
    company, and read again they are brought up to date.
 2. **Make draft Sales Orders** turns each waiting part into a draft Sales Order:
-   - only an order the store holds a payment for: Medusa's payment status ``authorized`` or
-     ``captured``. Medusa's manual payment (``pp_system_default``) leaves an order authorized;
+   - only an order the store holds a payment for: Medusa's payment status ``captured``, or
+     ``authorized`` with Medusa's manual payment (``pp_system_default``), which never captures by
+     itself. Any other payment only authorized waits: manual Mobile Money (``pp_momo_momo``) is
+     authorized from the moment the order is placed, before the customer has sent anything, and
+     captured when the shop's staff have seen the money (CETECH_Medusa, MANUAL-MOMO.md);
    - each line's ERPNext Item is the Item whose code is the line's SKU, or the Item of the PIM
      SKU whose PIM code it is; a line with no Item stops the part for a person;
    - each line keeps the price the store accepted, before tax; the tax and the delivery go as
@@ -35,7 +38,9 @@ that location's warehouse and cost centre on its lines (``medusa/locations.py``)
      with no reference, a reference already on another order, one payment for two companies)
      waits for a person, who presses The payment is right, as for WooCommerce;
    - the store's total is never changed: when the Sales Order's total differs, the part waits
-     for a person.
+     for a person;
+   - an order of services only (Matlao's paid plans: no stock item, no delivery) has Skip Delivery
+     Note ticked, so that once invoiced it is Completed and never waits for a Delivery Note.
 3. An order cancelled or refunded at the store after its Sales Order was made waits for a person.
 4. Paid On is when Medusa captured the payment (``captured_at``), once what was captured covers
    the order; an order only authorized (Medusa's manual payment) has none. With it, and the
@@ -582,6 +587,14 @@ def make_sales_order(name):
 				'The store gives this order the payment status "{0}", which the store app does not make drafts from. Check it in Medusa, make a Sales Order by hand if it is a sale for ERPNext, then press Dealt With by Hand.'
 			).format(payment),
 		)
+	if payment == "authorized" and (waits_on := _not_confirmed(record)):
+		return _set(
+			order,
+			WAITING,
+			_(
+				"The payment ({0}) is not confirmed at the store yet: no money has been checked. The draft Sales Order is made once Medusa says it is captured."
+			).format(waits_on),
+		)
 	part = record.get("cetech_part") or {}
 	if part.get("problem") or not order.order_company:
 		return _set(order, NEEDS_A_PERSON, part.get("problem") or _("The order's company is not known."))
@@ -707,6 +720,7 @@ def make_sales_order(name):
 			"selling_price_list": price_list,
 			"ignore_pricing_rule": 1,
 			"disable_rounded_total": 1,
+			"skip_delivery_note": 1 if _nothing_to_deliver(lines, record) else 0,
 			"set_warehouse": order.order_warehouse,
 			"cost_center": order.order_cost_center,
 			"customer_address": billing,
@@ -773,6 +787,33 @@ def make_sales_order(name):
 			).format(money(sales_order.grand_total, order.currency), money(order.total, order.currency)),
 		)
 	return _set(order, MADE, None)
+
+
+def _not_confirmed(record):
+	"""The name of the payment method the order still waits for, or None.
+
+	For an order whose payment is only authorized. Medusa's manual payment (staging) stays authorized
+	for good, so it counts as paid, as does an order read without its payments.
+	"""
+	for collection in record.get("payment_collections") or []:
+		for payment in collection.get("payments") or []:
+			provider = str(payment.get("provider_id") or "").strip()
+			if provider in ("", MANUAL_PAYMENT) or payment.get("canceled_at") or payment.get("captured_at"):
+				continue
+			return provider_title(provider)
+	return None
+
+
+def _nothing_to_deliver(lines, record):
+	"""True when the part holds services only: no delivery, and no Item that is kept in stock or is a
+	bundle (a bundle's own Item is not kept in stock, but what is in it may be)."""
+	if record.get("shipping_methods"):
+		return False
+	items = {line["item_code"] for line in lines}
+	return not (
+		frappe.db.exists("Item", {"name": ("in", items), "is_stock_item": 1})
+		or frappe.db.exists("Product Bundle", {"new_item_code": ("in", items)})
+	)
 
 
 def taxes_by_code(record):
