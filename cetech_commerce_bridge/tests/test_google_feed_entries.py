@@ -3,6 +3,8 @@
 
 """A sealed copy into one product of the file, and the two file formats. No site data is needed."""
 
+import csv
+import io
 from xml.etree import ElementTree
 
 from frappe.tests import UnitTestCase
@@ -272,3 +274,34 @@ class TestTheSale(UnitTestCase):
 		self.assertEqual(entry.notes, ["Worth knowing."])
 		plain = build_entry("L", payload(), FACTS).attributes
 		self.assertEqual((plain["sale_price"], plain["sale_price_effective_date"]), ("", ""))
+
+
+class TestWrittenWithAI(UnitTestCase):
+	def entry(self, by_ai, **content):
+		text = {"title": "Vinyl Matt Paint", "long_description": '<p>Covers: 12 "m2".</p>', **content}
+		return build_entry("L", payload(content=text), {**FACTS, "written_with_ai": by_ai}).attributes
+
+	def test_the_files_give_it_as_google_asks(self):
+		entries = [self.entry(["title", "long_description"]), self.entry([])]
+		items = ElementTree.fromstring(make_xml(entries, "F", "https://s.example.com", "D")).findall(
+			"channel/item"
+		)
+		title = items[0].find(f"{G}structured_title")
+		self.assertEqual(title.find(f"{G}digital_source_type").text, "trained_algorithmic_media")
+		self.assertEqual(title.find(f"{G}content").text, "Vinyl Matt Paint")
+		self.assertIsNotNone(items[0].find(f"{G}structured_description"))
+		self.assertIsNone(items[0].find(f"{G}title"))
+		self.assertEqual(items[1].find(f"{G}title").text, "Vinyl Matt Paint")
+		self.assertIsNone(items[1].find(f"{G}structured_title"))
+
+		rows = list(csv.DictReader(io.StringIO(make_tsv(entries)), delimiter="\t"))
+		self.assertEqual(rows[0]["structured_title"], "trained_algorithmic_media:Vinyl Matt Paint")
+		self.assertEqual(rows[0]["structured_description"], 'trained_algorithmic_media:"Covers: 12 ""m2""."')
+		self.assertEqual((rows[0]["title"], rows[1]["structured_title"]), ("", ""))
+		self.assertEqual(rows[1]["title"], "Vinyl Matt Paint")
+
+	def test_only_the_text_that_is_used_counts(self):
+		self.assertNotIn("written_with_ai", self.entry(["short_description"]))
+		short = self.entry(["short_description"], long_description="", short_description="Covers well.")
+		self.assertEqual(short["written_with_ai"], ["description"])
+		self.assertNotIn("written_with_ai", self.entry(["title"], title=""))

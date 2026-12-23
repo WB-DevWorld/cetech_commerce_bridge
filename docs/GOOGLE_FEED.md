@@ -27,6 +27,7 @@ In the store app's menu, **Channels > Product Feeds > Add** (a PIM Manager or a 
 | `id` | The offer's Store SKU (the PIM's plain code) |
 | `title` | The product's title; for an item that differs from the product's others, its label after a comma ("Vinyl Matt Paint, 4 L / Cream"); for a pack, the offer's name |
 | `description` | The long description as plain text (paragraphs and list lines kept), else the short one |
+| `structured_title`, `structured_description` | In place of the two above when the text was written with AI and accepted in the PIM (`cetech_pim.api.written_with_ai`), marked `trained_algorithmic_media`. Google asks for this; its pages do not say that a person's check changes it, so checked text is marked too. A text a person wrote afresh later is a plain one again. |
 | `link` | Shop address + the product's page, from its web path |
 | `image_link`, `additional_image_link` | The main picture, and up to ten others, when anyone may open them: a public file of this site, or a picture given by its web address. A private picture is not used. |
 | `availability` | `in_stock` or `out_of_stock`, never a number |
@@ -82,7 +83,7 @@ What it does **not** check, and why:
 - **Across Google's account**: whether an item group or id is used by another product outside this file; `item_group_title` is not written.
 - **That the currency suits the country** Google is told to sell in, and that the text is in the data source's language.
 - **A page of its own for each item that differs**: Google recommends one; all items of one product link to the product's page.
-- **Text written with AI**: Google asks for `structured_title` and `structured_description` then. The sealed copy does not say whether a person accepted a machine's proposal (lane 4), so the file writes plain `title` and `description`.
+- **Whether a text the PIM does not know of was written with AI**: text taken in from a shop, or pasted by a person from another tool, is written as a plain title and description.
 - **What the file does not write**: `availability_date`, `shipping`, `gender`, `age_group`, `item_group_title`, `variant_option`. A sale set at the shop by hand, which the store app never sent, is not known to the feed.
 - **File-level limits**: Google's limits on file size and number of items, and that the name matches the one registered in Merchant Center (the name stays the same; registering it is a person's step).
 

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.20.0 — 2026-12-23
+
+Needs cetech_pim 0.23.0 or later; the marks for text written with AI need 0.28.0. Upgrading: nothing beyond the release (no field, no patch).
+
+- **Google is told which text was written with AI** (PIM D38, 23 Dec 2026). A title or description that the AI wrote and a person accepted goes into the product file as `structured_title` or `structured_description`, marked as Google asks. Everything else in the file is unchanged, and so is the check. With a PIM from before D38 the file is as before. Files already made stay as they are until they are made again.
+
 ## 0.19.0 — 2026-12-23
 
 Needs cetech_pim 0.23.0 or later; words for a place need 0.27.0. Upgrading: nothing beyond the release (no field, no patch).
