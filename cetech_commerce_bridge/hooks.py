@@ -203,6 +203,7 @@ scheduler_events = {
 			"cetech_commerce_bridge.woocommerce.stock.queue_due_stores",
 			# Orders every five minutes, for a store whose connection asks for it (plan of 11 Dec, 4.5).
 			"cetech_commerce_bridge.woocommerce.orders.read_frequent_stores",
+			"cetech_commerce_bridge.medusa.orders.read_frequent_stores",
 		],
 	},
 	"hourly": [

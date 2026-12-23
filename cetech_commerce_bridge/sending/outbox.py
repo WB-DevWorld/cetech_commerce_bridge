@@ -45,6 +45,8 @@ OPERATION_PATTERN = re.compile(r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$")
 ENTITY_TYPE_PATTERN = re.compile(r"^[a-z][a-z0-9_]{1,39}$")
 INSTANCE = "PIM External Instance"
 SYSTEM = "PIM External System"
+# How many ticked changes may be sent again in one go (the list page says the same number).
+MOST_AT_ONCE = 500
 
 
 def enqueue_change(
@@ -244,6 +246,42 @@ def try_again(name, note=None):
 
 
 @frappe.whitelist(methods=["POST"])
+def try_again_many(names, note=None):
+	"""Try again now for many ticked changes at once, with one note. Returns counts.
+
+	Only a change that stopped or waits for its next attempt is sent again. Any other is left as
+	it is and counted: above all one Not Confirmed, which the store may already have.
+	"""
+	if isinstance(names, str):
+		names = frappe.parse_json(names) if names.strip().startswith("[") else [names]
+	names = list(dict.fromkeys(str(name) for name in names or [] if name))
+	if not names:
+		frappe.throw(_("Tick the changes first."), frappe.ValidationError)
+	if len(names) > MOST_AT_ONCE:
+		frappe.throw(
+			_("At most {0} changes can be sent again at once. Tick fewer.").format(MOST_AT_ONCE),
+			frappe.ValidationError,
+		)
+	_check_may_decide()
+	counts = {"again": 0, "skipped": 0}
+	# Oldest first, so that changes to the same thing keep their order.
+	found = frappe.get_all(
+		CHANGE,
+		filters={"name": ("in", names)},
+		fields=["name", "status"],
+		order_by="creation asc, name asc",
+		limit=0,
+	)
+	for row in found:
+		if row.status not in (NEEDS_ATTENTION, WILL_RETRY):
+			continue
+		try_again(row.name, note)
+		counts["again"] += 1
+	counts["skipped"] = len(names) - counts["again"]
+	return counts
+
+
+@frappe.whitelist(methods=["POST"])
 def cancel_change(name, note=None):
 	"""Stop a change that has not gone out. It stays on the list as Cancelled."""
 	_for_decision(name, (WAITING, WILL_RETRY, NEEDS_ATTENTION))
@@ -365,14 +403,18 @@ def _refresh_held(name):
 	frappe.db.set_value(CHANGE, name, "held_for", held_reason(name) or "", update_modified=False)
 
 
-def _for_decision(name, allowed_statuses):
-	"""The change, after checking the person may decide and the change is at a stage for it."""
+def _check_may_decide():
 	user = frappe.session.user
 	if user != "Administrator" and not (MANAGER_ROLES & set(frappe.get_roles(user))):
 		frappe.throw(
 			_("Your login may not decide about an outgoing change. Ask a PIM Manager."),
 			frappe.PermissionError,
 		)
+
+
+def _for_decision(name, allowed_statuses):
+	"""The change, after checking the person may decide and the change is at a stage for it."""
+	_check_may_decide()
 	if not frappe.db.exists(CHANGE, name):
 		frappe.throw(_("This outgoing change does not exist. Load the list again."), frappe.DoesNotExistError)
 	if not frappe.has_permission(CHANGE, "read", doc=name):

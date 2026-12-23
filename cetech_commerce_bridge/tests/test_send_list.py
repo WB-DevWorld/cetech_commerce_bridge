@@ -6,6 +6,7 @@
 No store is reached. The senders here are stand-ins that answer what the test tells them to.
 """
 
+import json
 from datetime import timedelta
 from typing import ClassVar
 from unittest.mock import patch
@@ -41,6 +42,7 @@ from cetech_commerce_bridge.sending.outbox import (
 	enqueue_change,
 	held_reason,
 	try_again,
+	try_again_many,
 )
 from cetech_commerce_bridge.sending.senders import SendResult, get_sender, registered_senders
 from cetech_commerce_bridge.sending.worker import (
@@ -509,6 +511,23 @@ class TestWhatAManagerMayDo(SendListCase):
 		self.assertEqual(self.value(name, "max_attempts"), 6)
 		self.assertEqual(process_change(name, commit=False), "sent")
 		self.assertEqual([a.attempt_number for a in self.attempts_of(name)], [1, 2])
+
+	def test_many_stopped_changes_are_sent_again_at_once_and_no_other(self):
+		stopped = [self.list_change(f"product:again-{n}") for n in range(2)]
+		unsure = self.list_change("product:unsure")
+		waiting = self.list_change("product:waiting")
+		for name in stopped:
+			frappe.db.set_value(CHANGE, name, "status", NEEDS_ATTENTION)
+		frappe.db.set_value(CHANGE, unsure, "status", NOT_CONFIRMED)
+		counts = try_again_many(json.dumps([*stopped, unsure, waiting]), note="The store is back")
+		self.assertEqual(counts, {"again": 2, "skipped": 2})
+		for name in stopped:
+			self.assertEqual(
+				frappe.db.get_value(CHANGE, name, ["status", "decision_note"]), (WAITING, "The store is back")
+			)
+		self.assertEqual(frappe.db.get_value(CHANGE, unsure, "status"), NOT_CONFIRMED)
+		with self.assertRaises(frappe.ValidationError):
+			try_again_many([])
 
 	def test_cancel_stops_a_change_that_has_not_gone_out(self):
 		name = self.list_change()

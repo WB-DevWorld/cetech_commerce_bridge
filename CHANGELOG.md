@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **A Medusa order changed after its Sales Order was made tells a person.** Medusa refunding part of an order, or changing its total, was kept on the Store Order and said to no one. Now the Store Order goes to Needs a Person with what changed, until someone presses The payment is right. Before a draft is made, a part refund waits in the same way. Pressing The payment is right on an order Medusa calls partially captured or partially refunded now leads to its draft; before, the order came straight back.
+- **Read Orders Every Five Minutes works for a Medusa store.** The box could be ticked but only the hourly reading ran. Every five minutes the orders of the last three days are read, and once an hour every order since the connection's day.
+- **Many failed changes sent again at once.** On the send list, tick the changes and choose Actions, Try again now (PIM Manager or System Manager). Only a change that is Needs Attention or Will Retry goes again; one that is Not Confirmed is left, because the store may already have it. The page of a change now names a delivery and tax lines in words.
 - **What Was Found gives the real reason a picture was left out.** A public picture whose address is not https was counted as private. The note now says so, and, when the site does not know its own https address, what to set.
 
 ## 0.21.0 — 2026-12-23
