@@ -286,7 +286,19 @@ def facts_of(doc, row, payload, context):
 			facts.update(sale_of(item, context["sale_list"], pack, facts["price"]))
 	facts.update(link_of(doc, row, payload, context))
 	facts.update(pictures_of(payload))
+	facts["written_with_ai"] = written_with_ai(row.product_model, payload)
 	return facts
+
+
+def written_with_ai(model, payload):
+	"""Which of the sealed copy's texts were written with AI. None with a PIM that cannot say."""
+	try:
+		from cetech_pim.api import written_with_ai as ask
+	except ImportError:
+		return []
+	content = payload.get("content") or {}
+	names = ("title", "short_description", "long_description")
+	return ask(model, {name: content[name] for name in names if content.get(name)})
 
 
 def link_of(doc, row, payload, context):

@@ -94,6 +94,7 @@ To narrow the list, use the State box, type an order number in the Order Number 
 1. Open the store order (State Waiting).
 2. Press **Make its draft Sales Order**, top right. The State becomes Made, and the **Sales Order** box names the draft.
 3. Open the Sales Order from that box. Check the customer, the lines and the total. **Customer's Purchase Order** says "Store order" and the store's order number. When the store said how the customer chose to receive the order, or the customer wrote a note, the Sales Order's activity, at the foot of the form, says so: "From the store: delivery method ..." and, where the Delivery Engine's details are kept, "From the Delivery Engine: ...". These notes change nothing in the lines or the total.
+   For a Medusa order sent Same-day or Next-day, **Delivery Date** is the day the customer was promised, worked out from when they paid (Sundays and your company's holidays are passed over), and the activity says "Promised for ...". Any other choice shows the order's own day: agree the day with the customer.
 4. Submit it as usual. The store app never submits it for you.
 
 Every store order says where it came from, on the Sales Order and on everything made from it: **Sales Channel** (the storefront, for example CETECH web store, Matlao app or CETECH Woo), **Commerce platform** (Medusa or WooCommerce; ERPNext till or ERPNext desk for sales typed in ERPNext) and **Store order number** (the platform's own number; type it in the list's filter to find every document of that order).
@@ -128,7 +129,7 @@ Read **What Needs a Person**. The usual causes:
 | The store marks this order "..." , which the store app does not know | A state that another add-on at the store uses (a delivery service, a till). Check the order at the store. When the store moves it on, the next reading puts it back to Waiting by itself. If it is a sale for ERPNext, make its Sales Order by hand; then **Dealt With by Hand** |
 | No account for a delivery charge or a tax | A System Manager chooses the account on the Store Connection (or on its market). Then press **Make its draft Sales Order** again |
 | The totals differ | Read both totals. Make the Sales Order by hand if needed, then **Dealt With by Hand** |
-| Cancelled or refunded at the store after the draft was made | Cancel or change the Sales Order in ERPNext, then **Dealt With by Hand** |
+| Cancelled or refunded at the store after the draft was made | Follow "When money goes back to a customer" below, then **Dealt With by Hand** |
 | Paid in another currency than the market's, or the store's currency is not known yet | Check the order at the store. A System Manager or PIM Manager presses Test the connection on the Store Connection when the message asks for it; make the Sales Order by hand if it is a sale for ERPNext, then **Dealt With by Hand** |
 
 **Dealt With by Hand.** Once you have done what the order needs, by hand in ERPNext or at the store, press **Dealt With by Hand** on the order. It asks "What did you do?": write it in a few words and press Submit. The State becomes Dealt With by Hand, the order leaves the count of orders waiting for a person, and no Sales Order is made from it. Who, when and what are kept on the order. Where its Sales Order is submitted (you put it right and submitted it yourself), **Make its draft Delivery Note** is still offered on the order, with the delivery details, and the line at the top says so; where its Sales Order is cancelled, or there is none, the line says nothing more is made from it.
@@ -143,7 +144,24 @@ An order waits with **Payment Needs Checking** ticked when its payment reference
 2. On the store order, press **The payment is right**. It asks "What did you check?": write it and press Submit.
 3. The order goes back to Waiting. Press **Make its draft Sales Order**.
 
-The store app records nothing as paid in ERPNext: it makes no Payment Entry.
+Unless a System Manager has switched on draft Payment Entries for the store, the store app records nothing as paid in ERPNext. Where it is on, submitting the Sales Order makes a draft Payment Entry; an Accounts User checks it against the money received and submits it.
+
+### When money goes back to a customer
+
+The store app never sends money back and never makes a credit note. A refund has two halves, and both are done by people: the money at the store, and the books in ERPNext. When the store refunds a Medusa order after its draft was made, the store order goes to **Needs a Person** and says so.
+
+1. Agree the refund with whoever decides it in your business, and make it at the store (or in Paystack, or by Mobile Money). Write down the amount and its reference.
+2. In ERPNext, open the order's Sales Order. What to do depends on how far it went:
+
+| How far it went | What to do in ERPNext |
+| --- | --- |
+| The Sales Order is still a draft | Take the refunded line out or lower its quantity, or delete the draft if all of it was refunded |
+| Submitted, nothing delivered or invoiced | Cancel it if all of it was refunded; otherwise use **Update Items** to lower the quantity |
+| Delivered, not invoiced | If goods came back: on the Delivery Note, **Create > Sales Return**, keep only the goods that came back, submit |
+| Invoiced | On the Sales Invoice, **Create > Return / Credit Note**. Keep only what is refunded. Tick **Update Stock** only if the goods came back and the invoice itself moved the stock. An Accounts User submits it |
+
+3. If a payment was recorded, an Accounts User records the money going back: on the credit note, **Create > Payment**, with the refund's reference.
+4. On the store order, press **Dealt With by Hand** and write what you did, with the refund's reference.
 
 ### The Delivery Engine's details and the draft Delivery Note
 
@@ -227,7 +245,7 @@ What can hold a waiting change, and what ends it:
 
 A held change is not thrown away: it goes when the store is switched on. If you no longer want it, cancel it first.
 
-- **Try again now** puts a change that stopped back on the list as Waiting, with more attempts allowed. It goes at the next round, within a few minutes, unless something holds it. Use it once the cause in Last Error is put right.
+- **Try again now** puts a change that stopped back on the list as Waiting, with more attempts allowed. It goes at the next round, within a few minutes, unless something holds it. Use it once the cause in Last Error is put right. After a longer outage, use the list: filter by **Store** and **Status**, tick the changes, then **Actions**, **Try again now** sends them all again.
 - **Cancel this change** asks for a **Note**: what you saw and why. Press Cancel this change in the box. It is never sent.
 - **It arrived**: you looked at the store and the change is there. Type the store's number for it in **Store's Reference** if you can see it (leave it empty if you cannot), write a Note, press **Mark as sent**. The change becomes Sent.
 - **It did not arrive**: you looked and it is not there. Write a Note and press **Send it again**. The change goes back to Waiting and is sent again. Never press it without looking: the store could end up with the change twice.

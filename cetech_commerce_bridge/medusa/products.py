@@ -15,7 +15,9 @@ Where each part comes from (the contract of CETECH_Medusa, ``docs/handover/``):
   names a PIM Sales Surface of this store and the ERPNext Company that sells what is listed on it.
   Every enabled listing on that surface whose latest prepared copy (its snapshot) is current is
   taken: the PIM's own approval decides, as for WooCommerce. One Medusa product for each PIM
-  product; one variant for each of its listings (one item, sold one stock unit at a time).
+  product; one variant for each item listed (sold one stock unit at a time). An item listed on two
+  surfaces of one company, such as the web store's and the app's, is still one variant: the
+  words and pictures of the surface named first on the connection are used.
 - **Company.** The product's ``metadata.company`` is the short word of the company's stock
   location at Medusa (the location's ``company`` metadata), ``metadata.company_name`` the ERPNext
   Company's name. Its variants' stock levels are made at that location.
@@ -38,12 +40,20 @@ Where each part comes from (the contract of CETECH_Medusa, ``docs/handover/``):
   the public picture store when that is on (``picture_store/``), an https address the PIM holds, or
   a public file of this site. A private file with no copy is left out, and the note says how many.
   A product whose pictures are still being copied waits for them, for an hour at most.
+- **Words for a place or for this shop alone** (PIM D37, from cetech_pim 0.27). Where the PIM holds
+  an approved text for a country, region or city, or for this surface only, the product's
+  ``metadata.cetech_local_texts`` carries it: only the boxes that differ there. The storefront
+  chooses by the customer's place (docs/MEDUSA.md); one that does not know the field shows the
+  main words as before.
 - **Prices.** The variant's price in cedis (the store's currency) from the store's price list (its
   market's, or its own), for the item's own unit, as for WooCommerce. A variant with no price is
   left out: Matlao hides one anyway.
 - **What is never sent:** a deletion, a status after the product is made, a category, a price of
   nought, a pack of several units (its stock is the item's, counted differently: left out, and
   said), stock (``medusa/stock.py`` sends that).
+
+A product the PIM no longer lists on any surface of this store is taken out of every sales channel, so
+that no one can put it in a cart; the product itself stays at the store.
 
 A product's change goes on the send list (``catalogue.product.save``) only when what it would send
 differs from the last change put there; a newer change takes the place of one that has not gone
@@ -76,7 +86,7 @@ from cetech_commerce_bridge.medusa.client import (
 from cetech_commerce_bridge.medusa.locations import location_map
 from cetech_commerce_bridge.medusa.owners import item_owners, owner_values
 from cetech_commerce_bridge.picture_store import copies
-from cetech_commerce_bridge.sending import CHANGE, MANAGER_ROLES, WITHDRAWN_STATUSES
+from cetech_commerce_bridge.sending import CHANGE, MANAGER_ROLES, SENT, WITHDRAWN_STATUSES
 from cetech_commerce_bridge.sending.outbox import enqueue_change
 from cetech_commerce_bridge.sending.store_ids import reference_of
 from cetech_commerce_bridge.store_kinds import MEDUSA, stores
@@ -89,6 +99,8 @@ CHANNEL_ROW = "Bridge Medusa Channel"
 LISTING = "PIM Listing"
 MODEL = "PIM Product Model"
 PIM_SKU = "PIM SKU"
+# The product's metadata field with the words for a place or for this shop alone (PIM D37).
+LOCAL_TEXTS = "cetech_local_texts"
 # Medusa's own name for the one choice of a product that has none (its admin does the same).
 ONE_CHOICE = ("Default option", "Default option value")
 # Matlao shows up to 8 kinds of choice, with 40 values each (CETECH_Medusa's storefront contract).
@@ -107,16 +119,22 @@ def queue_due_stores():
 
 
 @frappe.whitelist(methods=["POST"])
-def send_products_now(store):
-	"""Work out the products of one Medusa store now. Returns what was found."""
+def send_products_now(store, product=None, again=0):
+	"""Work out the products of one Medusa store now, or only ``product`` (a PIM Product Model).
+	Returns what was found. ``again``: also those that have not changed since they were last sent, to
+	put right what someone changed at the store."""
 	_check_manager()
+	if product and not frappe.db.exists(MODEL, product):
+		frappe.throw(_("There is no product {0} in the PIM.").format(product), frappe.ValidationError)
 	if not frappe.db.get_value(CONNECTION, store, "send_products"):
 		frappe.throw(_("Tick Send Products to This Store on the connection first."), frappe.ValidationError)
-	return queue_products(store)
+	return queue_products(store, product=product or None, again=bool(cint(again)))
 
 
-def queue_products(store, client=None, commit=True):
-	"""Put each product whose change differs from the last one on the send list. Returns counts."""
+def queue_products(store, client=None, commit=True, product=None, again=False):
+	"""Put each product whose change differs from the last one on the send list. Returns counts.
+	``product`` (a PIM Product Model) works out that one alone and leaves every other as it is.
+	``again`` sends a product also when nothing changed since its last sending."""
 	counts = frappe._dict(
 		products=0,
 		listed=0,
@@ -126,11 +144,13 @@ def queue_products(store, client=None, commit=True):
 		not_current=0,
 		private_pictures=0,
 		waiting_pictures=0,
+		pictures_not_https=0,
 		two_companies=0,
 		two_owners=0,
 		surfaces_set_aside=0,
 		kept_out=0,
 		kept_out_of_all=0,
+		taken_off=0,
 	)
 	problems = []
 	if problem := market_problem(store):
@@ -191,7 +211,14 @@ def queue_products(store, client=None, commit=True):
 			problems.append(why)
 			continue
 		for listing in frappe.get_all(
-			LISTING, filters={"sales_surface": row.sales_surface, "enabled": 1}, pluck="name", order_by="name"
+			LISTING,
+			filters={
+				"sales_surface": row.sales_surface,
+				"enabled": 1,
+				**({"product_model": product} if product else {}),
+			},
+			pluck="name",
+			order_by="name",
 		):
 			payload = _sealed(listing)
 			barred = False
@@ -205,15 +232,11 @@ def queue_products(store, client=None, commit=True):
 			if not code:
 				counts.not_current += 1
 				continue
-			found = products.setdefault(code, {"place": place, "listings": []})
-			if found["place"].company != place.company:
-				found["two_companies"] = True
-			if barred:
-				found["barred"] = True
-			found["listings"].append((listing, payload))
+			found = products.setdefault(code, [])
+			found.append(frappe._dict(place=place, listing=listing, payload=payload, barred=barred))
 	for code in sorted(products):
 		found = products[code]
-		if found.get("two_companies"):
+		if len({line.place.company for line in found}) > 1:
 			counts.two_companies += 1
 			problems.append(
 				_(
@@ -221,11 +244,13 @@ def queue_products(store, client=None, commit=True):
 				).format(code)
 			)
 			continue
+		found, barred = _where_let_in(found, gates)
+		place = found[0].place
 		model = frappe.db.get_value(MODEL, {"product_model_code": code}, "name")
 		body = product_change(
 			code,
-			found["place"],
-			found["listings"],
+			place,
+			[(line.listing, line.payload) for line in found],
 			price_list,
 			currency,
 			profile,
@@ -233,7 +258,7 @@ def queue_products(store, client=None, commit=True):
 			counts,
 			gates=gates,
 			model=model,
-			barred=found.get("barred"),
+			barred=barred,
 		)
 		if not body:
 			continue
@@ -248,8 +273,13 @@ def queue_products(store, client=None, commit=True):
 		if not model:
 			continue
 		key = f"product:{code}"
+		words = _local_texts(model, place.surface)
+		# An empty list takes the words back at a store that has them; a product that never had any
+		# keeps the change it had before this field came.
+		if words or _sent_local_texts(store, key):
+			body["product"]["metadata"][LOCAL_TEXTS] = words
 		digest = payload_hash(canonical_json(body))
-		if _last_digest(store, key) == digest:
+		if _last_digest(store, key) == digest and not (again and _last_change(store, key, "status") == SENT):
 			counts.unchanged += 1
 			continue
 		enqueue_change(
@@ -257,15 +287,93 @@ def queue_products(store, client=None, commit=True):
 			operation=PRODUCT,
 			business_key=key,
 			payload=body,
-			title=_("Product {0} for {1}").format(body["product"]["title"], found["place"].company)[:140],
+			title=_("Product {0} for {1}").format(body["product"]["title"], place.company)[:140],
 			revision=_next_revision(store, key),
 			subject_doctype=MODEL,
 			subject_name=model,
 			store_entity_type="product",
 		)
 		counts.listed += 1
-	_note(store, _words(counts, problems), commit)
+	counts.taken_off = _take_off_unlisted(store, set(products), product)
+	words = _words(counts, problems)
+	if product:
+		name = frappe.db.get_value(MODEL, product, "product_name") or product
+		words = _("Only {0} was worked out: {1}").format(name, words)[:2000]
+	_note(store, words, commit)
 	return counts
+
+
+def _take_off_unlisted(store, codes, product=None):
+	"""Take out of every sales channel each product that was sent and that the PIM lists on no surface
+	of this store any more (only upstream can say yes). The store's product stays, and goes back in its
+	channels with its next change once it is listed again. Returns how many were put on the send list."""
+	taken = 0
+	for key in frappe.get_all(
+		CHANGE,
+		filters={"external_instance": store, "operation": PRODUCT, "status": ("not in", WITHDRAWN_STATUSES)},
+		pluck="business_key",
+		distinct=True,
+		order_by="business_key",
+		limit=0,
+	):
+		code = key.removeprefix("product:")
+		model = frappe.db.get_value(MODEL, {"product_model_code": code}, "name")
+		if code in codes or not model or (product and model != product) or _is_listed(store, model):
+			continue
+		body = frappe.parse_json(_last_change(store, key, "payload") or "{}")
+		if not (body.get("product") or {}).get("sales_channels"):
+			continue
+		body["product"]["sales_channels"] = []
+		enqueue_change(
+			external_instance=store,
+			operation=PRODUCT,
+			business_key=key,
+			payload=body,
+			title=_("Product {0}: no longer listed, out of every sales channel").format(
+				body["product"].get("title") or code
+			)[:140],
+			revision=_next_revision(store, key),
+			subject_doctype=MODEL,
+			subject_name=model,
+			store_entity_type="product",
+		)
+		taken += 1
+	return taken
+
+
+def _is_listed(store, model):
+	"""True while the PIM has an enabled listing of the product on any sales surface of this store.
+	A surface switched off, or not named on the connection, still counts: that is not a word about
+	this product."""
+	surfaces = set(frappe.get_all("PIM Sales Surface", filters={"external_instance": store}, pluck="name"))
+	surfaces.update(
+		frappe.get_all(
+			SURFACE_ROW, filters={"parent": store, "parenttype": CONNECTION}, pluck="sales_surface"
+		)
+	)
+	return bool(
+		surfaces
+		and frappe.db.exists(
+			LISTING,
+			{"product_model": model, "enabled": 1, "sales_surface": ("in", sorted(filter(None, surfaces)))},
+		)
+	)
+
+
+def _where_let_in(found, gates):
+	"""The lines of one product to send, and whether it goes in no channel at all.
+
+	The PIM may keep a product off one surface of a company and not off another (the app's, not the
+	web store's). Where a channel of the connection answers to the surface it is kept off, that
+	channel is closed to it by ``allowed_channels`` and the product goes to the others. Where none
+	does, nothing would keep it out of the wrong channel, so it goes in none."""
+	open_lines = [line for line in found if not line.barred]
+	kept_off = {line.place.surface for line in found if line.barred}
+	if not kept_off:
+		return found, False
+	if open_lines and kept_off <= {surface for surface in (gates or {}).values() if surface}:
+		return open_lines, False
+	return found, True
 
 
 def product_change(
@@ -286,17 +394,18 @@ def product_change(
 	``gates`` (from ``channel_gates``) keeps the product out of each channel whose PIM Sales Surface
 	the PIM keeps it off; ``model`` is the PIM product's name, for asking the PIM. ``barred``: the
 	PIM keeps the product off the company's own surface, so it goes in no channel at all."""
-	listings = sorted(
-		listings, key=lambda pair: ((pair[1].get("identity") or {}).get("store_sku") or "", pair[0])
-	)
+	# In the order they came in for one Store SKU: the surface named first on the connection leads.
+	listings = sorted(listings, key=lambda pair: (pair[1].get("identity") or {}).get("store_sku") or "")
 	first = listings[0][1]
 	content = first.get("content") or {}
 	product = first.get("product") or {}
 	title = content.get("title") or product.get("product_name") or code
 	pictures = _pictures(first.get("media") or [])
 	counts.private_pictures += pictures.private
+	counts.pictures_not_https += pictures.not_https
 	choices = {}
 	variants = []
+	seen = set()
 	for listing, payload in listings:
 		identity = payload.get("identity") or {}
 		if not identity.get("single_unit"):
@@ -304,6 +413,10 @@ def product_change(
 			continue
 		item = (payload.get("erp_reference") or {}).get("item_code")
 		sku = identity.get("store_sku") or identity.get("sku_code")
+		if sku in seen:
+			# The same item, listed on another surface of the company too: one variant.
+			continue
+		seen.add(sku)
 		price = store_price(item, price_list) if item else None
 		if not sku or not price:
 			counts.no_price += 1
@@ -533,9 +646,10 @@ def _variant_title(payload, title):
 
 def _pictures(media):
 	"""The product's pictures in the PIM's order: ``urls`` that stay; ``sizes``, what the public picture
-	store holds of each; how many were ``private``; and whether one is ``waiting`` for its copy, and
+	store holds of each; how many were ``private``; how many have an address that is
+	``not_https``, which a shop's pages do not show; and whether one is ``waiting`` for its copy, and
 	is new enough to wait for (``patient``)."""
-	urls, sizes, private, waiting, patient = [], [], 0, False, False
+	urls, sizes, private, not_https, waiting, patient = [], [], 0, 0, False, False
 	for row in media:
 		if row.get("asset_kind") != "Image":
 			continue
@@ -561,9 +675,11 @@ def _pictures(media):
 			url = get_url(found.file_url)
 		if url and url.startswith("https://") and url not in urls:
 			urls.append(url)
-		elif url:
-			private += 1
-	return frappe._dict(urls=urls, sizes=sizes, private=private, waiting=waiting, patient=patient)
+		elif url and url not in urls:
+			not_https += 1
+	return frappe._dict(
+		urls=urls, sizes=sizes, private=private, not_https=not_https, waiting=waiting, patient=patient
+	)
 
 
 def _default_profile(profiles):
@@ -573,7 +689,27 @@ def _default_profile(profiles):
 	return (profiles or [{}])[0].get("id") if profiles else None
 
 
+def _local_texts(model, surface):
+	"""The PIM's approved words of a product for places, and for this surface alone."""
+	try:
+		from cetech_pim.api import approved_local_texts
+	except ImportError:
+		return []
+	fields = ("place", "place_name", "kind", "inside", "country", "only_here", "locale", "text")
+	return [{field: row[field] for field in fields} for row in approved_local_texts(model, surface)]
+
+
+def _sent_local_texts(store, key):
+	"""True when the last change put on the send list for this product carried the field."""
+	payload = _last_change(store, key, "payload")
+	return bool(payload) and f'"{LOCAL_TEXTS}"' in payload
+
+
 def _last_digest(store, key):
+	return _last_change(store, key, "payload_hash")
+
+
+def _last_change(store, key, field):
 	return frappe.db.get_value(
 		CHANGE,
 		{
@@ -582,7 +718,7 @@ def _last_digest(store, key):
 			"business_key": key,
 			"status": ("not in", WITHDRAWN_STATUSES),
 		},
-		"payload_hash",
+		field,
 		order_by="revision desc, creation desc",
 	)
 
@@ -614,6 +750,16 @@ def _words(counts, problems):
 			_("1 product waits for its pictures to be copied to the picture store, and goes after that."),
 			_("{0} products wait for their pictures to be copied to the picture store, and go after that."),
 		)
+	if counts.pictures_not_https:
+		text += " " + in_words(
+			counts.pictures_not_https,
+			_("1 picture was left out because its web address does not start with https."),
+			_("{0} pictures were left out because their web addresses do not start with https."),
+		)
+		if not get_url().startswith("https://"):
+			text += " " + _(
+				"This site does not know its own https address: ask the person who looks after the server to set host_name in the site's settings, then send the product again."
+			)
 	if counts.two_owners:
 		text += " " + in_words(
 			counts.two_owners,
@@ -630,6 +776,14 @@ def _words(counts, problems):
 		).format(
 			in_words(counts.kept_out, _("1 product"), _("{0} products")),
 			counts.kept_out_of_all,
+		)
+	if counts.taken_off:
+		text += " " + in_words(
+			counts.taken_off,
+			_("1 product that the PIM no longer lists for this store is taken out of every sales channel."),
+			_(
+				"{0} products that the PIM no longer lists for this store are taken out of every sales channel."
+			),
 		)
 	if problems:
 		text += " " + " ".join(problems)

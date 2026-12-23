@@ -32,6 +32,7 @@
   "compare_daily",
   "column_break_compare",
   "last_compared_on",
+  "last_compared_note",
   "seo_section",
   "seo_fields",
   "products_section",
@@ -255,7 +256,7 @@
    "fieldtype": "Check",
    "label": "Compare Every Day",
    "default": "0",
-   "description": "Once a day, read what the store changed since the last reading, and list for a person what differs. It only reads; the connection has to work."
+   "description": "Once a day, read what the store changed since the last reading, and list for a person what differs. For a Medusa store: read its products and list each price, sales channel or text that is not what was sent, and each product customers cannot see. It only reads; the connection has to work."
   },
   {
    "fieldname": "column_break_compare",
@@ -266,6 +267,13 @@
    "fieldtype": "Datetime",
    "label": "Last Compared On",
    "read_only": 1
+  },
+  {
+   "fieldname": "last_compared_note",
+   "fieldtype": "Small Text",
+   "label": "What the Comparison Found",
+   "read_only": 1,
+   "depends_on": "eval:doc.store_kind=='medusa'"
   },
   {
    "fieldname": "seo_section",
@@ -686,7 +694,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-21 12:00:00.000000",
+ "modified": "2026-12-23 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Connection",

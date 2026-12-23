@@ -15,8 +15,11 @@ that location's warehouse and cost centre on its lines (``medusa/locations.py``)
    order is idempotent: its Store Orders are named by the store, the Medusa order number and the
    company, and read again they are brought up to date.
 2. **Make draft Sales Orders** turns each waiting part into a draft Sales Order:
-   - only an order the store holds a payment for: Medusa's payment status ``authorized`` or
-     ``captured``. Medusa's manual payment (``pp_system_default``) leaves an order authorized;
+   - only an order the store holds a payment for: Medusa's payment status ``captured``, or
+     ``authorized`` with Medusa's manual payment (``pp_system_default``), which never captures by
+     itself. Any other payment only authorized waits: manual Mobile Money (``pp_momo_momo``) is
+     authorized from the moment the order is placed, before the customer has sent anything, and
+     captured when the shop's staff have seen the money (CETECH_Medusa, MANUAL-MOMO.md);
    - each line's ERPNext Item is the Item whose code is the line's SKU, or the Item of the PIM
      SKU whose PIM code it is; a line with no Item stops the part for a person;
    - each line keeps the price the store accepted, before tax; the tax and the delivery go as
@@ -35,8 +38,11 @@ that location's warehouse and cost centre on its lines (``medusa/locations.py``)
      with no reference, a reference already on another order, one payment for two companies)
      waits for a person, who presses The payment is right, as for WooCommerce;
    - the store's total is never changed: when the Sales Order's total differs, the part waits
-     for a person.
-3. An order cancelled or refunded at the store after its Sales Order was made waits for a person.
+     for a person;
+   - an order of services only (Matlao's paid plans: no stock item, no delivery) has Skip Delivery
+     Note ticked, so that once invoiced it is Completed and never waits for a Delivery Note.
+3. An order cancelled or refunded at the store after its Sales Order was made waits for a person; so
+   does one refunded in part, and one whose total the store has changed since.
 4. Paid On is when Medusa captured the payment (``captured_at``), once what was captured covers
    the order; an order only authorized (Medusa's manual payment) has none. With it, and the
    payment method's account on the Store Connection, the draft Payment Entry of ``payments.py``
@@ -57,7 +63,15 @@ from zoneinfo import ZoneInfo
 
 import frappe
 from frappe import _
-from frappe.utils import flt, get_datetime, get_system_timezone, getdate, now_datetime
+from frappe.utils import (
+	add_to_date,
+	flt,
+	formatdate,
+	get_datetime,
+	get_system_timezone,
+	getdate,
+	now_datetime,
+)
 
 from cetech_commerce_bridge.channels import item_cost_centres, medusa_channel, tag_draft
 from cetech_commerce_bridge.medusa.client import (
@@ -71,6 +85,7 @@ from cetech_commerce_bridge.medusa.client import (
 )
 from cetech_commerce_bridge.medusa.locations import location_map
 from cetech_commerce_bridge.medusa.owners import owner_differences
+from cetech_commerce_bridge.medusa.promise import promised_day
 from cetech_commerce_bridge.medusa.stock import erpnext_item
 from cetech_commerce_bridge.medusa.tax_lines import tax_accounts
 from cetech_commerce_bridge.order_tags import MEDUSA as MEDUSA_PLATFORM
@@ -93,6 +108,12 @@ PAID = ("authorized", "captured")
 # An order Medusa no longer means to fill.
 WITHDRAWN_ORDER = ("canceled", "archived")
 WITHDRAWN_PAYMENT = ("canceled", "refunded")
+# Money is held, but not the order's whole total: a draft is made only once a person has said the
+# payment is right.
+PART_PAID = ("partially_captured", "partially_refunded")
+# The five-minute reading asks for the orders of the last few days, and for every order once an hour.
+RECENT_DAYS = 3
+FULL_READING_EVERY_MINUTES = 55
 # Personal details Medusa sends that the store app does not keep.
 PESEWA = Decimal("0.01")
 # How a tax row of a draft Sales Order is named, by Medusa's code; any other code is named by itself.
@@ -125,8 +146,20 @@ def bring_in_orders(store):
 
 
 def read_due_stores():
-	"""Scheduler, hourly: read the orders of every Medusa store whose connection asks for it."""
-	for store in stores({"read_orders_hourly": 1}, kind=MEDUSA):
+	"""Scheduler, hourly: read the orders of every Medusa store whose connection asks for it.
+
+	A store read every five minutes is left to ``read_frequent_stores``."""
+	_enqueue_reading(stores({"read_orders_hourly": 1, "read_orders_every_five_minutes": 0}, kind=MEDUSA))
+
+
+def read_frequent_stores():
+	"""Scheduler, every five minutes: the Medusa stores whose connection asks for it. A reading
+	still running is not started again."""
+	_enqueue_reading(stores({"read_orders_hourly": 1, "read_orders_every_five_minutes": 1}, kind=MEDUSA))
+
+
+def _enqueue_reading(found):
+	for store in found:
 		frappe.enqueue(
 			"cetech_commerce_bridge.medusa.orders.read_and_make",
 			queue="long",
@@ -141,11 +174,20 @@ def read_and_make(store, client=None, commit=True):
 	"""Read the store's orders, then make draft Sales Orders of the waiting parts placed since Read
 	Orders Every Hour was ticked. Older orders, and parts waiting for a person, are left to a person."""
 	connection = frappe.db.get_value(
-		CONNECTION, store, ["read_orders_hourly", "hourly_orders_from", "drafts_from"], as_dict=True
+		CONNECTION,
+		store,
+		[
+			"read_orders_hourly",
+			"read_orders_every_five_minutes",
+			"hourly_orders_from",
+			"drafts_from",
+			"orders_read_until",
+		],
+		as_dict=True,
 	)
 	if not connection or not connection.read_orders_hourly or not connection.hourly_orders_from:
 		return {}
-	counts = read_orders(store, client=client, commit=commit)
+	counts = read_orders(store, client=client, commit=commit, recent_only=_recent_is_enough(connection))
 	if not connection.drafts_from:
 		return {**counts, "made": 0, "needs_a_person": 0}
 	# A Store Order's date is Medusa's, in UTC; the two moments on the connection are this site's.
@@ -167,14 +209,24 @@ def read_and_make(store, client=None, commit=True):
 	return {**counts, "made": made[MADE], "needs_a_person": made[NEEDS_A_PERSON]}
 
 
+def _recent_is_enough(connection):
+	"""True for a five-minute reading while the last reading of every order is under an hour old."""
+	if not connection.read_orders_every_five_minutes or not connection.orders_read_until:
+		return False
+	oldest = add_to_date(now_datetime(), minutes=-FULL_READING_EVERY_MINUTES)
+	return get_datetime(connection.orders_read_until) > oldest
+
+
 def no_day_words():
 	return _(
 		"No orders were read: no day is chosen in Only Orders Placed From on the Store Connection. The store app reads only the orders placed from that day. A System Manager chooses the day under Orders on the Store Connection and saves, then presses Bring in orders (read only)."
 	)
 
 
-def read_orders(store, client=None, commit=True):
-	"""Read the store's orders placed from the connection's day into Store Orders. Returns counts."""
+def read_orders(store, client=None, commit=True, recent_only=False):
+	"""Read the store's orders placed from the connection's day into Store Orders. Returns counts.
+
+	``recent_only``: only those placed in the last few days, and never from before that day."""
 	counts = {"read": 0, "new": 0, "changed": 0, "unchanged": 0, "parts": 0}
 	day = frappe.db.get_value(CONNECTION, store, "drafts_from")
 	if not day:
@@ -184,7 +236,10 @@ def read_orders(store, client=None, commit=True):
 	try:
 		client = client or MedusaClient(store)
 		locations = location_map(client)
-		placed = day_start_utc(day).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+		first = day_start_utc(day)
+		if recent_only:
+			first = max(first, day_start_utc(add_to_date(started, days=-RECENT_DAYS)))
+		placed = first.strftime("%Y-%m-%dT%H:%M:%S.000Z")
 		records = client.orders(placed)
 		for record in records:
 			counts["read"] += 1
@@ -222,7 +277,8 @@ def read_orders(store, client=None, commit=True):
 			counts["changed"],
 		),
 		commit,
-		until=started,
+		# Orders Read Until says when every order was last read.
+		until=None if recent_only else started,
 	)
 	return counts
 
@@ -379,7 +435,16 @@ def keep_part(store, record, part):
 	existing = frappe.db.get_value(
 		ORDER,
 		name,
-		["intake_state", "sales_order", "store_status", "store_record", "payment_checked_on"],
+		[
+			"intake_state",
+			"sales_order",
+			"store_status",
+			"store_record",
+			"payment_checked_on",
+			"payment_problem",
+			"refunded_total",
+			"total",
+		],
 		as_dict=True,
 	)
 	if existing and existing.payment_checked_on:
@@ -404,7 +469,37 @@ def keep_part(store, record, part):
 				"The store says this order is now {0}, after its Sales Order {1} was made. Cancel or change the Sales Order."
 			).format(status, existing.sales_order),
 		)
-	elif not existing.sales_order:
+	elif existing.sales_order and flt(values.get("refunded_total")) > flt(existing.refunded_total) + 0.005:
+		values.update(
+			intake_state=NEEDS_A_PERSON,
+			payment_problem=1,
+			payment_checked_on=None,
+			problem=_(
+				"The store refunded {0} of this order after its Sales Order {1} was made. Change the Sales Order to what is still to be sent, or make a credit note if it is invoiced, then press The payment is right."
+			).format(money(values["refunded_total"], values["currency"]), existing.sales_order),
+		)
+	elif (
+		existing.sales_order
+		and existing.intake_state != DEALT_WITH
+		and abs(total - flt(existing.total)) > 0.005
+	):
+		values.update(
+			intake_state=NEEDS_A_PERSON,
+			payment_problem=1,
+			payment_checked_on=None,
+			problem=_(
+				"The store changed this order after its Sales Order {0} was made: its total was {1} and is now {2}. Compare the lines, change the Sales Order, then press The payment is right."
+			).format(
+				existing.sales_order,
+				money(existing.total, values["currency"]),
+				money(total, values["currency"]),
+			),
+		)
+	elif existing.sales_order:
+		if existing.payment_problem and not existing.payment_checked_on:
+			# Still waiting for a person to say the payment is right.
+			values["payment_problem"] = 1
+	else:
 		if withdrawn:
 			values["intake_state"] = NOT_FOR_ERPNEXT
 		elif existing.intake_state == NOT_FOR_ERPNEXT:
@@ -461,7 +556,11 @@ def payment_values(record, number, several_companies=False, kept_since=None):
 		"refunded_total": round(sum(abs(flt(refund.get("amount"))) for refund in refunds), 2),
 	}
 	problem = None
-	if captured and not covered:
+	if captured and values["refunded_total"] > 0.005:
+		problem = _(
+			"Medusa refunded {0} of this order. Check what is still to be sent, then press The payment is right."
+		).format(money(values["refunded_total"]))
+	elif captured and not covered:
 		problem = _(
 			"Medusa captured {0} of this order's {1}. Check the payment in Medusa and Paystack, then press The payment is right."
 		).format(money(paid), money(owed))
@@ -568,7 +667,9 @@ def make_sales_order(name):
 	if _withdrawn(record):
 		return _set(order, NOT_FOR_ERPNEXT, None)
 	payment = record.get("payment_status")
-	if payment not in PAID:
+	if payment not in PAID and not (
+		payment in PART_PAID and (order.payment_problem or order.payment_checked_on)
+	):
 		if payment in ("not_paid", "awaiting", None):
 			return _set(
 				order,
@@ -581,6 +682,14 @@ def make_sales_order(name):
 			_(
 				'The store gives this order the payment status "{0}", which the store app does not make drafts from. Check it in Medusa, make a Sales Order by hand if it is a sale for ERPNext, then press Dealt With by Hand.'
 			).format(payment),
+		)
+	if payment == "authorized" and (waits_on := _not_confirmed(record)):
+		return _set(
+			order,
+			WAITING,
+			_(
+				"The payment ({0}) is not confirmed at the store yet: no money has been checked. The draft Sales Order is made once Medusa says it is captured."
+			).format(waits_on),
 		)
 	part = record.get("cetech_part") or {}
 	if part.get("problem") or not order.order_company:
@@ -693,6 +802,9 @@ def make_sales_order(name):
 	shipping = _address(customer, record.get("shipping_address"), "Shipping", order)
 	billing = _address(customer, record.get("billing_address"), "Billing", order) or shipping
 	day = getdate(order.date_created or now_datetime())
+	# The day the delivery choice promises (medusa/promise.py); none promises the order's own day.
+	promised = promised_day(company, record.get("shipping_methods"), order.date_paid or order.date_created)
+	deliver_on = max(day, promised) if promised else day
 	price_list = connection.order_price_list or frappe.db.get_single_value(
 		"Selling Settings", "selling_price_list"
 	)
@@ -702,11 +814,12 @@ def make_sales_order(name):
 			"company": company,
 			"customer": customer,
 			"transaction_date": day,
-			"delivery_date": day,
+			"delivery_date": deliver_on,
 			"currency": order.currency,
 			"selling_price_list": price_list,
 			"ignore_pricing_rule": 1,
 			"disable_rounded_total": 1,
+			"skip_delivery_note": 1 if _nothing_to_deliver(lines, record) else 0,
 			"set_warehouse": order.order_warehouse,
 			"cost_center": order.order_cost_center,
 			"customer_address": billing,
@@ -717,7 +830,7 @@ def make_sales_order(name):
 				order.order_number, frappe.db.get_value("Company", company, "abbr") or company
 			)[:140],
 			"po_date": day,
-			"items": [{**line, "delivery_date": day} for line in lines],
+			"items": [{**line, "delivery_date": deliver_on} for line in lines],
 			"taxes": taxes,
 		}
 	)
@@ -745,7 +858,8 @@ def make_sales_order(name):
 	if order.delivery_method:
 		sales_order.add_comment(
 			"Comment",
-			_("From the store: delivery method {0}.").format(frappe.utils.escape_html(order.delivery_method)),
+			_("From the store: delivery method {0}.").format(frappe.utils.escape_html(order.delivery_method))
+			+ (" " + _("Promised for {0}.").format(formatdate(promised)) if promised else ""),
 		)
 	# Whose goods each line is, as the store says (Matlao copies the product's owner onto the line):
 	# ERPNext's Item stays the record, so a line that names another owner is said, not followed.
@@ -773,6 +887,33 @@ def make_sales_order(name):
 			).format(money(sales_order.grand_total, order.currency), money(order.total, order.currency)),
 		)
 	return _set(order, MADE, None)
+
+
+def _not_confirmed(record):
+	"""The name of the payment method the order still waits for, or None.
+
+	For an order whose payment is only authorized. Medusa's manual payment (staging) stays authorized
+	for good, so it counts as paid, as does an order read without its payments.
+	"""
+	for collection in record.get("payment_collections") or []:
+		for payment in collection.get("payments") or []:
+			provider = str(payment.get("provider_id") or "").strip()
+			if provider in ("", MANUAL_PAYMENT) or payment.get("canceled_at") or payment.get("captured_at"):
+				continue
+			return provider_title(provider)
+	return None
+
+
+def _nothing_to_deliver(lines, record):
+	"""True when the part holds services only: no delivery, and no Item that is kept in stock or is a
+	bundle (a bundle's own Item is not kept in stock, but what is in it may be)."""
+	if record.get("shipping_methods"):
+		return False
+	items = {line["item_code"] for line in lines}
+	return not (
+		frappe.db.exists("Item", {"name": ("in", items), "is_stock_item": 1})
+		or frappe.db.exists("Product Bundle", {"new_item_code": ("in", items)})
+	)
 
 
 def taxes_by_code(record):

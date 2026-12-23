@@ -83,6 +83,8 @@
 		"price.sale.save": "Sale price",
 		"price.group.save": "Group price",
 		"order.status.save": "Order status",
+		"order.fulfillment.create": "Delivery of an order",
+		"tax.lines.save": "Tax lines",
 	};
 
 	function kindWords(code) {

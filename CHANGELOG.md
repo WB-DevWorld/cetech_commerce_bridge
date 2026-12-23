@@ -3,6 +3,38 @@
 ## Unreleased
 
 - **Public picture store** (Frank, 22 Dec 2026: "Cloudflare R2, start building"). Off until a System Manager fills in **Channels > Picture Store** and ticks **Copy Approved Pictures to This Store**. Each picture of a product prepared for a shop is then copied once, in the background, to an S3 store such as Cloudflare R2: a JPEG of at most 2048 pixels and WebP files of 400, 800 and 1600 pixels, never enlarged, at addresses that never change and can be kept for a year. The originals stay private on this site, and nothing is deleted from the store. Medusa gets the WebP copy as picture and thumbnail and every size in `metadata.cetech_pictures`; the Google file and WooCommerce get the JPEG. Until now a private picture, which is what the PIM makes by default, never reached Medusa or Google. A Medusa product waits up to an hour for its pictures. A picture that could not be copied is on **Picture Copies** with the reason, and is counted by the hourly alerts. While it is off, nothing changes. Upgrading: `bench migrate` (two new record types, no patch). Tests: `test_picture_store` (new, 21). Docs: `docs/PICTURE_STORE.md`.
+- **What customers see at a Medusa store is compared with what was sent.** Until now "Sent" only said that Medusa took a change on that day. With **Compare Every Day** ticked, or with **Compare with the store now**, every product at the store is read and each difference is listed under Differences: another price, still a draft, other sales channels, another title, description or main picture, a missing choice, a product that can be ordered when none is left, one still on sale that the PIM no longer lists, one that is gone, and one on sale that ERPNext has no Item for. The connection says how many (**What the Comparison Found**). Reads only. To put back what was sent, **Send products now** has a new box, **Send Even If Nothing Changed**. Upgrading: `bench migrate` (one new field, more kinds of difference); no patch.
+- **The day promised to the customer is on the Sales Order.** Medusa shows the rule of each delivery choice but does not look at the clock, so staff worked out the day for each order, and the draft always said the order's own day. A Same-day or Next-day order now gets its Delivery Date from when it was paid, by Frank's cut-offs of 23 Dec 2026, without Sundays and the days in the company's Default Holiday List. Other choices are as before.
+- **Staff guide: when money goes back to a customer**, step by step, for each stage a sale can be at. The store app makes no credit note itself; ERPNext's own does it.
+- **A product the PIM no longer lists goes off sale at Medusa.** Switching a product's listing off sent nothing, so customers could go on buying it. It is now taken out of every sales channel at the next round. The product stays at the store and comes back when it is listed again.
+- **A stock figure someone changed in Medusa is put right.** The hourly round compared the figure only with the last one it had sent, so an edit made in Medusa stayed until ERPNext's own figure moved. It now also looks at what the store holds.
+- **A Medusa order changed after its Sales Order was made tells a person.** Medusa refunding part of an order, or changing its total, was kept on the Store Order and said to no one. Now the Store Order goes to Needs a Person with what changed, until someone presses The payment is right. Before a draft is made, a part refund waits in the same way. Pressing The payment is right on an order Medusa calls partially captured or partially refunded now leads to its draft; before, the order came straight back.
+- **Read Orders Every Five Minutes works for a Medusa store.** The box could be ticked but only the hourly reading ran. Every five minutes the orders of the last three days are read, and once an hour every order since the connection's day.
+- **Many failed changes sent again at once.** On the send list, tick the changes and choose Actions, Try again now (PIM Manager or System Manager). Only a change that is Needs Attention or Will Retry goes again; one that is Not Confirmed is left, because the store may already have it. The page of a change now names a delivery and tax lines in words.
+- **What Was Found gives the real reason a picture was left out.** A public picture whose address is not https was counted as private. The note now says so, and, when the site does not know its own https address, what to set.
+
+## 0.21.0 — 2026-12-23
+
+Needs cetech_pim 0.23.0 or later (`cetech_pim.api` use unchanged). Upgrading: nothing beyond the release (no field, no patch).
+
+- **A Medusa order waits until its payment is confirmed.** Manual Mobile Money at Medusa (`pp_momo_momo`) marks an order authorized when it is placed, before anyone has seen the money; the store app took that as paid and would have made its draft Sales Order. Such an order now waits, saying so, with its units still held, and the draft is made once staff confirm the payment at Medusa. Medusa's own manual payment (`pp_system_default`, staging) works as before.
+- **Orders of services wait for no Delivery Note.** The draft Sales Order of a Medusa order with no stock item, no bundle and no delivery (Matlao's paid plans) has Skip Delivery Note ticked.
+
+## 0.20.0 — 2026-12-23
+
+Needs cetech_pim 0.23.0 or later; the marks for text written with AI need 0.28.0. Upgrading: nothing beyond the release (no field, no patch).
+
+- **Google is told which text was written with AI** (PIM D38, 23 Dec 2026). A title or description that the AI wrote and a person accepted goes into the product file as `structured_title` or `structured_description`, marked as Google asks. Everything else in the file is unchanged, and so is the check. With a PIM from before D38 the file is as before. Files already made stay as they are until they are made again.
+
+## 0.19.0 — 2026-12-23
+
+Needs cetech_pim 0.23.0 or later; words for a place need 0.27.0. Upgrading: nothing beyond the release (no field, no patch).
+
+- **One product can be sent to a Medusa store by itself.** **Send products now** asks **Only This Product**; left empty, every listed product is worked out, as before.
+
+- **An item listed on two surfaces of one company is one variant at Medusa.** Listed on both the web store's and the app's surface, it went twice with one Store SKU, and Medusa refuses such a product. The surface named first on the connection gives the words and pictures. And a product the PIM keeps off one of the two surfaces is no longer taken out of every channel: only the channel whose line names that surface is closed to it. Where no line names it, the product still goes in no channel. Upgrading: nothing beyond the release; products listed once are not sent again because of this.
+
+- **Words for a place go to Medusa** (PIM D37, 22 Dec 2026). A product's approved words for a country, region or city, or for one shop alone, go in its `metadata.cetech_local_texts`; the storefront chooses by the customer's place (docs/MEDUSA.md says how). Products without such words are sent exactly as before, and nothing is sent again because of this. Works with cetech_pim 0.23.0 or later; the words come from the PIM version that has D37 on. WooCommerce stores do not get them yet.
 
 - **Release tags also after an automatic merge.** A merge made by the Auto-merge workflow starts CI on main with the workflow's own token, and GitHub then starts no follow-on workflow, so `release-tag.yml` never ran (0.18.0 was left untagged). It now also runs when Auto-merge finishes and tags main's newest commit if that commit is a merged pull request, and it can be run by hand. The rules are unchanged: the version must have a CHANGELOG heading, and a tag is never moved.
 

@@ -13,3 +13,4 @@ The Bridge takes the PIM only through `cetech_pim.api` (ADR-0005; `tests/test_pi
 ## Progress log
 
 - 2026-12-16: CLAUDE.md split into `docs/JOBS.md`, `docs/ENGINEERING_NOTES.md` and `docs/history/`.
+- 2026-12-23 (Claude, "Finish remaining Bridge work"): Medusa order changes after the draft, five-minute reading, comparison with the store, promised delivery day, unlisted products off sale, refund steps in the staff guide. `docs/JOBS.md` says what is still to build and whom it waits on. Next: packs of several units at Medusa, tried on the staging store.

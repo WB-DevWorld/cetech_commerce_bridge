@@ -10,8 +10,11 @@ app: each Payment Entry it makes stays a draft.
 """
 
 import json
+from unittest.mock import patch
 
 import frappe
+from cetech_pim.tests.factories import make_item
+from frappe.utils import add_to_date, now_datetime
 
 from cetech_commerce_bridge.medusa import orders as medusa_orders
 from cetech_commerce_bridge.tests import erp
@@ -19,6 +22,7 @@ from cetech_commerce_bridge.tests.test_medusa import CONNECTION, ORDER, SECOND, 
 from cetech_commerce_bridge.woocommerce.orders import accept_payment
 
 PAYSTACK = "pp_matlao-paystack_paystack"
+MOMO = "pp_momo_momo"
 
 
 def cash(company):
@@ -130,6 +134,41 @@ class TestPaidOn(MedusaPaymentCase):
 		self.assertIsNone(order.date_paid)
 		self.assertEqual(order.payment_method_title, "Manual payment")
 
+	def test_manual_mobile_money_waits_until_the_shop_s_staff_confirm_it(self):
+		"""Medusa authorizes ``pp_momo_momo`` when the order is placed, before any money is sent."""
+		payment = {**paystack(930), "provider_id": MOMO, "captured_at": None, "data": {}}
+		record = self.paid(payments=[payment])
+		record["payment_status"] = "authorized"
+		[part], states = self.made()
+		self.assertEqual(states, [medusa_orders.WAITING])
+		waiting = frappe.get_doc(ORDER, part.name)
+		self.assertIsNone(waiting.sales_order)
+		self.assertIn("Momo", waiting.problem)
+		# Its units are still held for every store's stock figure.
+		self.assertEqual(medusa_orders.open_orders([self.front], {self.drill}), {self.drill: 2})
+		# Staff confirm: Medusa captures it, with the transaction ID as its reference.
+		payment.update(captured_at="2026-12-14T09:20:00.000Z", data={"reference": "MOMO-778"})
+		record["payment_status"] = "captured"
+		[part], states = self.made()
+		self.assertEqual(states, [medusa_orders.MADE])
+		order = frappe.get_doc(ORDER, part.name)
+		self.assertEqual(
+			(str(order.date_paid), order.transaction_id, order.payment_method_title, order.problem),
+			("2026-12-14 09:20:00", "MOMO-778", "Momo", None),
+		)
+
+	def test_manual_mobile_money_that_ran_out_is_not_for_erpnext(self):
+		payment = {**paystack(930), "provider_id": MOMO, "captured_at": None, "data": {}}
+		record = self.paid(payments=[payment])
+		record["payment_status"] = "authorized"
+		self.made()
+		record.update(status="canceled", payment_status="canceled")
+		[part], _states = self.made()
+		self.assertEqual(
+			frappe.db.get_value(ORDER, part.name, ["intake_state", "sales_order"]),
+			(medusa_orders.NOT_FOR_ERPNEXT, None),
+		)
+
 	def test_an_order_without_payments_read_as_before(self):
 		self.order(paint=False)
 		[part], states = self.made()
@@ -152,6 +191,21 @@ class TestPaymentsThatWaitForAPerson(MedusaPaymentCase):
 		self.assertFalse(frappe.db.get_value(ORDER, part.name, "payment_problem"))
 		self.assertEqual(medusa_orders.make_sales_order(part.name), medusa_orders.MADE)
 
+	def test_part_captured_or_part_refunded_goes_on_once_a_person_says_it_is_right(self):
+		"""Medusa's own states for them were not taken, so pressing The payment is right led nowhere."""
+		refund = [{"id": "ref_1", "amount": 100}]
+		for number, status, payment in (
+			("order_ONE", "partially_captured", paystack(500, reference="T-1")),
+			("order_TWO", "partially_refunded", paystack(930, reference="T-2", refunds=refund)),
+		):
+			self.paid(number, payments=[payment], payment_status=status)
+			[part], states = self.made(number)
+			self.assertEqual(states, [medusa_orders.NEEDS_A_PERSON], status)
+			self.assertTrue(frappe.db.get_value(ORDER, part.name, "payment_problem"))
+			accept_payment(part.name, "Checked in Paystack")
+			medusa_orders.read_orders(self.store.name, commit=False)
+			self.assertEqual(medusa_orders.make_sales_order(part.name), medusa_orders.MADE, status)
+
 	def test_paystack_without_a_reference_waits(self):
 		payment = paystack(930)
 		payment["data"] = {}
@@ -173,6 +227,103 @@ class TestPaymentsThatWaitForAPerson(MedusaPaymentCase):
 		self.assertEqual(len(parts), 2)
 		self.assertEqual(states, [medusa_orders.NEEDS_A_PERSON] * 2)
 		self.assertIn("two companies", frappe.db.get_value(ORDER, parts[0].name, "problem"))
+
+
+class TestTheStoreChangesAnOrderAfterItsDraft(MedusaPaymentCase):
+	def state(self, part):
+		return frappe.db.get_value(
+			ORDER, part.name, ["intake_state", "payment_problem", "problem", "refunded_total"], as_dict=True
+		)
+
+	def test_a_refund_of_a_part_waits_for_a_person_until_the_payment_is_right(self):
+		record = self.paid()
+		[part], _states = self.made()
+		payment = record["payment_collections"][0]["payments"][0]
+		payment["refunds"] = [{"id": "ref_1", "amount": 100}]
+		record["payment_status"] = "partially_refunded"
+		medusa_orders.read_orders(self.store.name, commit=False)
+		found = self.state(part)
+		self.assertEqual((found.intake_state, found.payment_problem), (medusa_orders.NEEDS_A_PERSON, 1))
+		self.assertIn("refunded 100.00", found.problem)
+		# Read again with something else changed at the store: it still waits.
+		record["fulfillment_status"] = "fulfilled"
+		medusa_orders.read_orders(self.store.name, commit=False)
+		self.assertEqual(self.state(part).payment_problem, 1)
+		self.assertEqual(accept_payment(part.name, "Line taken off"), medusa_orders.MADE)
+		record["fulfillment_status"] = "delivered"
+		medusa_orders.read_orders(self.store.name, commit=False)
+		found = self.state(part)
+		self.assertEqual((found.intake_state, found.payment_problem), (medusa_orders.MADE, 0))
+		# A second refund is a new question.
+		payment["refunds"].append({"id": "ref_2", "amount": 50})
+		medusa_orders.read_orders(self.store.name, commit=False)
+		found = self.state(part)
+		self.assertEqual((found.intake_state, found.refunded_total), (medusa_orders.NEEDS_A_PERSON, 150))
+
+	def test_a_total_changed_at_the_store_waits_for_a_person(self):
+		record = self.paid()
+		[part], _states = self.made()
+		record["items"][0]["total"] += 60
+		medusa_orders.read_orders(self.store.name, commit=False)
+		found = self.state(part)
+		self.assertEqual((found.intake_state, found.payment_problem), (medusa_orders.NEEDS_A_PERSON, 1))
+		self.assertIn("930.00", found.problem)
+		self.assertIn("990.00", found.problem)
+
+	def test_an_order_read_again_unchanged_stays_made(self):
+		self.paid()
+		[part], _states = self.made()
+		medusa_orders.read_orders(self.store.name, commit=False)
+		self.assertEqual(self.state(part).intake_state, medusa_orders.MADE)
+
+
+class TestEveryFiveMinutes(MedusaPaymentCase):
+	def tick(self, **values):
+		doc = frappe.get_doc(CONNECTION, self.connection)
+		doc.update({"read_orders_hourly": 1, **values})
+		doc.save(ignore_permissions=True)
+
+	def rounds(self):
+		"""The stores each round starts a reading of: (hourly, every five minutes)."""
+		found = []
+		for start in (medusa_orders.read_due_stores, medusa_orders.read_frequent_stores):
+			with patch("cetech_commerce_bridge.medusa.orders.frappe.enqueue") as enqueue:
+				start()
+			found.append([call.kwargs["store"] for call in enqueue.call_args_list])
+		return tuple(found)
+
+	def test_a_ticked_store_is_read_every_five_minutes_and_then_not_hourly_as_well(self):
+		import cetech_commerce_bridge.hooks as hooks
+
+		self.assertIn(
+			"cetech_commerce_bridge.medusa.orders.read_frequent_stores",
+			hooks.scheduler_events["cron"]["*/5 * * * *"],
+		)
+		self.tick()
+		self.assertEqual(self.rounds(), ([self.store.name], []))
+		self.tick(read_orders_every_five_minutes=1)
+		self.assertEqual(self.rounds(), ([], [self.store.name]))
+
+	def test_it_asks_for_the_last_days_only_and_for_every_order_once_an_hour(self):
+		self.tick(read_orders_every_five_minutes=1)
+
+		def asked():
+			self.medusa.calls.clear()
+			medusa_orders.read_and_make(self.store.name, commit=False)
+			[call] = [call for call in self.medusa.calls if call[1] == "orders"]
+			return call[2]["created_at[$gte]"]
+
+		day = medusa_orders.day_start_utc(frappe.db.get_value(CONNECTION, self.connection, "drafts_from"))
+		everything = day.strftime("%Y-%m-%dT%H:%M:%S.000Z")
+		frappe.db.set_value(CONNECTION, self.connection, "orders_read_until", None)
+		self.assertEqual(asked(), everything)
+		full = frappe.db.get_value(CONNECTION, self.connection, "orders_read_until")
+		self.assertGreater(asked(), everything)
+		# A short reading does not count as a reading of every order.
+		self.assertEqual(frappe.db.get_value(CONNECTION, self.connection, "orders_read_until"), full)
+		old = add_to_date(now_datetime(), hours=-1)
+		frappe.db.set_value(CONNECTION, self.connection, "orders_read_until", old)
+		self.assertEqual(asked(), everything)
 
 
 class TestDraftPaymentEntries(MedusaPaymentCase):
@@ -209,7 +360,10 @@ class TestDraftPaymentEntries(MedusaPaymentCase):
 	def test_a_refund_at_the_store_gets_none(self):
 		self.switch_on()
 		self.paid(payments=[paystack(930, refunds=[{"id": "ref_1", "amount": 100}])])
-		[part], _states = self.made()
+		[part], states = self.made()
+		self.assertEqual(states, [medusa_orders.NEEDS_A_PERSON])
+		accept_payment(part.name, "The refund was for the delivery")
+		self.assertEqual(medusa_orders.make_sales_order(part.name), medusa_orders.MADE)
 		sales_order = self.sales_order(part)
 		sales_order.submit()
 		self.assertIsNone(frappe.db.get_value(ORDER, part.name, "payment_entry"))
@@ -227,6 +381,74 @@ class TestDraftPaymentEntries(MedusaPaymentCase):
 	def test_a_method_listed_twice_for_one_company_is_refused(self):
 		with self.assertRaises(frappe.ValidationError):
 			self.switch_on(("Paystack", erp.COMPANY), ("paystack", erp.COMPANY))
+
+
+class TestPlansSoldByASecondCompany(MedusaPaymentCase):
+	"""Matlao's paid plans (CETECH_Medusa CM-032): sold by another company than the shop, held at no stock
+	location, with no delivery and no address, and paid into the shop's Paystack account."""
+
+	def plan(self, number="order_PLAN", **extra):
+		self.plan_item = make_item("MEDUSA-PLAN-PLUS", item_name="Plan Plus", is_stock_item=0).name
+		self.medusa.products["prod_PLAN"] = {"company": "second", "matlao_plan": True}
+		record = self.paid(number, payments=[paystack(80, reference="T-" + number)])
+		self.medusa.reservations.clear()
+		record.update(
+			items=[
+				{
+					"id": "ordli_PLAN",
+					"title": "Matlao Plus plan",
+					"variant_sku": self.plan_item,
+					"product_id": "prod_PLAN",
+					"quantity": 1,
+					"total": 80,
+					"tax_total": 0,
+					"discount_total": 0,
+					"metadata": {"matlao_plan": True, "matlao_interval": "monthly"},
+				}
+			],
+			shipping_methods=[],
+			shipping_address=None,
+		)
+		record.update(extra)
+		return record
+
+	def test_a_plan_is_the_second_company_s_order_and_never_waits_for_a_delivery_note(self):
+		self.switch_on(("Paystack", erp.COMPANY), ("Paystack", SECOND))
+		self.plan()
+		[part], states = self.made("order_PLAN")
+		self.assertEqual(states, [medusa_orders.MADE])
+		sales_order = self.sales_order(part)
+		self.assertEqual((sales_order.company, sales_order.grand_total), (SECOND, 80))
+		self.assertEqual(sales_order.skip_delivery_note, 1)
+		self.assertIsNone(sales_order.shipping_address_name)
+		sales_order.submit()
+		sales_order.reload()
+		self.assertEqual(sales_order.status, "To Bill")
+		entry = frappe.get_doc("Payment Entry", frappe.db.get_value(ORDER, part.name, "payment_entry"))
+		self.assertEqual((entry.company, entry.paid_to, entry.paid_amount), (SECOND, cash(SECOND), 80))
+
+	def test_goods_still_wait_for_their_delivery_note(self):
+		self.paid()
+		[part], _states = self.made()
+		self.assertEqual(self.sales_order(part).skip_delivery_note, 0)
+
+	def test_a_service_with_a_delivery_still_waits_for_its_delivery_note(self):
+		delivery = {"id": "osm_9", "name": "Delivery", "total": 0, "tax_total": 0}
+		self.plan(shipping_methods=[delivery])
+		[part], _states = self.made("order_PLAN")
+		self.assertEqual(self.sales_order(part).skip_delivery_note, 0)
+
+	def test_a_bundle_still_waits_for_its_delivery_note(self):
+		self.plan()
+		frappe.get_doc(
+			{
+				"doctype": "Product Bundle",
+				"new_item_code": self.plan_item,
+				"items": [{"item_code": self.drill, "qty": 1}],
+			}
+		).insert(ignore_permissions=True)
+		[part], _states = self.made("order_PLAN")
+		self.assertEqual(self.sales_order(part).skip_delivery_note, 0)
 
 
 class TestAddresses(MedusaPaymentCase):

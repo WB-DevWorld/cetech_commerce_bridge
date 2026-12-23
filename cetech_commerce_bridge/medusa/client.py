@@ -302,6 +302,10 @@ class MedusaClient:
 					found.setdefault(row.get("id"), row)
 		return list(found.values())
 
+	def all_products(self):
+		"""Every product at the store, as customers would see it: for the comparison (medusa/comparison.py)."""
+		return self.all_pages("products", "products", {"fields": COMPARED_FIELDS})
+
 	def product(self, product_id):
 		"""One product, with its choices, its variants and their inventory items."""
 		_check_id(product_id)
@@ -565,6 +569,22 @@ PRODUCT_READ_FIELDS = ",".join(
 		"*variants.options",
 		"*variants.prices",
 		"*variants.inventory_items",
+		"*sales_channels",
+	)
+)
+
+# What the comparison holds against what was sent.
+COMPARED_FIELDS = ",".join(
+	(
+		"id",
+		"title",
+		"description",
+		"thumbnail",
+		"status",
+		"external_id",
+		"metadata",
+		"*variants",
+		"*variants.prices",
 		"*sales_channels",
 	)
 )
