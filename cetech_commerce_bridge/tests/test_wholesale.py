@@ -461,7 +461,9 @@ class TestVatOnGroupPrices(WholesaleCase):
 				"doctype": "Sales Taxes and Charges Template",
 				"title": "Bridge Group VAT",
 				"company": erp.COMPANY,
-				"is_default": 1,
+				# As the VAT switch leaves it (CETECH-ERPNext erpnext/tax/company_tax.py --vat off): a
+				# switched-off template is disabled and no longer the default (ERPNext refuses both).
+				"is_default": 0 if disabled else 1,
 				"disabled": disabled,
 				"taxes": [
 					{
