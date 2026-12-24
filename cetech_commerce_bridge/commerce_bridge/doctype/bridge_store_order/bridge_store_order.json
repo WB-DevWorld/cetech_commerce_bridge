@@ -70,6 +70,7 @@
   "payment_checked_on",
   "payment_check_note",
   "payment_entry",
+  "owed_entry",
   "dealt_with_section",
   "dealt_with_by",
   "dealt_with_on",
@@ -502,6 +503,15 @@
    "description": "Made by the store app when the Sales Order was submitted, for what the store was paid. A person checks it and submits it."
   },
   {
+   "fieldname": "owed_entry",
+   "fieldtype": "Link",
+   "label": "Draft Entry of What Is Owed",
+   "options": "Journal Entry",
+   "read_only": 1,
+   "depends_on": "owed_entry",
+   "description": "Made with the draft Payment Entry when another company took the payment: in that company's books, the money it received for this order and owes to the seller. A person checks it and submits it."
+  },
+  {
    "depends_on": "eval:doc.dealt_with_on",
    "fieldname": "dealt_with_section",
    "fieldtype": "Section Break",
@@ -561,7 +571,7 @@
    "description": "The order exactly as the store gave it, in the store's own form, kept for checking. Everything above is read from it; nothing here needs reading in the usual run of things."
   }
  ],
- "modified": "2026-12-24 13:00:00.000000",
+ "modified": "2026-12-24 15:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Order",

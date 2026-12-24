@@ -92,6 +92,7 @@ from cetech_commerce_bridge.medusa.owners import owner_differences
 from cetech_commerce_bridge.medusa.packs import sold_item
 from cetech_commerce_bridge.medusa.promise import promised_day
 from cetech_commerce_bridge.medusa.sellers import LineSellers, location_of, price_list_of
+from cetech_commerce_bridge.medusa.shared_payments import may_be_shared
 from cetech_commerce_bridge.medusa.tax_lines import tax_accounts
 from cetech_commerce_bridge.order_tags import MEDUSA as MEDUSA_PLATFORM
 from cetech_commerce_bridge.order_tags import tag_order
@@ -378,7 +379,8 @@ def split_by_company(client, record, locations, sellers=None):
 			)
 	result = list(parts.values())
 	for part in result:
-		part["of_parts"] = len(result)
+		part["companies"] = [other["company"] for other in result]
+		part["all_parts"] = sum(_part_total(other) for other in result)
 	if problems:
 		if not result:
 			result = [
@@ -392,6 +394,10 @@ def split_by_company(client, record, locations, sellers=None):
 		for part in result:
 			part["problem"] = " ".join(dict.fromkeys(problems))
 	return result
+
+
+def _part_total(part):
+	return sum(flt(row.get("total")) for row in [*part["lines"], *part["shipping"]])
 
 
 def keep_part(store, record, part):
@@ -409,13 +415,15 @@ def keep_part(store, record, part):
 		flt(row.get("tax_total")) for row in shipping
 	)
 	delivery = sum(flt(row.get("total")) - flt(row.get("tax_total")) for row in shipping)
-	total = sum(flt(line.get("total")) for line in lines) + sum(flt(row.get("total")) for row in shipping)
+	total = _part_total(part)
 	status = store_status(record)
 	address = record.get("shipping_address") or record.get("billing_address") or {}
 	payment, payment_problem = payment_values(
 		record,
 		number,
-		several_companies=part.get("of_parts", 1) > 1,
+		several_companies=len(part.get("companies") or []) > 1,
+		shared=may_be_shared(store, record.get("sales_channel_id"), part.get("companies") or []),
+		all_parts=part.get("all_parts"),
 		kept_since=frappe.db.get_value(ORDER, name, "creation"),
 	)
 	values = {
@@ -553,13 +561,16 @@ def store_status(record):
 # --------
 
 
-def payment_values(record, number, several_companies=False, kept_since=None):
+def payment_values(record, number, several_companies=False, kept_since=None, shared=False, all_parts=None):
 	"""(Paid On, Paid By, Payment Reference and Refunded at the Store of one order, why its payment
 	needs checking or None).
 
 	Medusa's order has no date paid: it is when Medusa captured the payment, once what was captured
 	covers the order's total. A payment only authorized (Medusa's manual payment) gives none, and so
 	no draft Payment Entry.
+
+	One payment for several companies waits for a person, unless the shop's payments are ``shared``
+	(``shared_payments.py``) and the companies' parts come to exactly what was captured.
 	"""
 	payments = [
 		payment
@@ -627,6 +638,15 @@ def payment_values(record, number, several_companies=False, kept_since=None):
 		problem = _(
 			"The payment reference {0} is also on store order {1}. One payment never counts for two orders: check it in Paystack, then press The payment is right."
 		).format(values["transaction_id"], other)
+	elif several_companies and captured and shared:
+		if values["charged_currency"]:
+			problem = _(
+				"One payment paid for the parts of two companies, and the card was charged in {0}. The store app does not share it out: check it, then press The payment is right."
+			).format(values["charged_currency"])
+		elif abs(paid - flt(all_parts)) > 0.005:
+			problem = _(
+				"One payment paid for the parts of two companies, but the parts come to {0} and {1} was paid. Check the order in Medusa, then press The payment is right."
+			).format(money(all_parts), money(paid))
 	elif several_companies and captured:
 		problem = _(
 			"One payment paid for the parts of two companies, into one account. The store app does not split a payment: check which company was paid, then press The payment is right."

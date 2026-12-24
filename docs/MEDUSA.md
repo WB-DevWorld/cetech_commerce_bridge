@@ -76,7 +76,7 @@ Until that tick is on, mark orders fulfilled in Medusa by hand once they are del
   - ERPNext rounds each line's net on its own. The pesewa or so between those nets and Medusa's rounded taxes goes on the company's Round Off account ("Rounding, to the total the customer paid"), so the draft's total is what the customer paid and each tax is what Medusa showed. More than five pesewas waits for a person.
   - The customer is found by email, or a new one is made with a contact.
   - The order's billing and delivery addresses (Medusa's `billing_address` and `shipping_address`: first line, town and country needed) become the customer's Addresses and go on the draft. An address the customer already has, of the same kind, first line, town and postcode, is used again. With a delivery address only (Matlao's checkout sends no billing address), it serves for both.
-  - A payment that needs checking waits for a person, who presses **The payment is right**, as for WooCommerce: less captured than the order's total, part of it refunded, Paystack with no reference, a reference already on another order, or one payment paying the parts of two companies.
+  - A payment that needs checking waits for a person, who presses **The payment is right**, as for WooCommerce: less captured than the order's total, part of it refunded, Paystack with no reference, a reference already on another order, or one payment paying the parts of two companies (unless one company takes the payments of that shop: One payment for several companies, below).
   - The reference is "Medusa order N, ABBR". One Medusa order can make two Sales Orders for the same customer, and ERPNext refuses two with the same reference.
   - If the draft's total differs from the store's, it waits for a person. The store's total is never changed.
   - **Whose goods each line is.** One Matlao basket is one Medusa order and one draft for the shop, whoever owns its goods (Frank, 21 Dec 2026). Matlao copies each product's owner onto the cart line (`metadata.owner`). The Item's **Owning business** stays the record: the orders to supplying businesses, the weekly settlement and the report Shop Sales of Our Goods follow it. A line that names another owner than its Item is noted on the draft (a comment), for a person to check the Item or the product at Medusa; the draft is still made.
@@ -98,6 +98,24 @@ Medusa sends the customer its own notices. The order is read first: what the sto
 - An order only authorized (Medusa's manual payment, staging only) has no Paid On.
 - With **Make Draft Payment Entries for Paid Orders** ticked on the connection, submitting the Sales Order makes a draft Payment Entry for that company's part, dated Paid On, exactly as in `docs/ORDERS.md` (ADR-0010 in CETECH-ERPNext). A person submits it. List the method under **Accounts for Payment Methods** as "Paystack" once for each company, with that company's bank account: the row whose account is of the Sales Order's company is taken. A method listed twice for the same company is refused.
 - No Payment Entry, and a note on the Sales Order says why, when the order has no Paid On, was refunded in part, still has a payment to check, or has no account for its method and company.
+
+### One payment for several companies
+
+Frank, 24 December 2026: a Matlao customer pays once for a basket with goods of two companies, into Consolidated Businesses' account; it then owes CETECH Ghana its share (`medusa/shared_payments.py`). **Off while the table One Payment for Several Companies on the connection is empty**: such a payment then waits for a person, as before. Not yet tried on a real Medusa.
+
+One line for each other seller of a shop: the Medusa sales channel, the company that is paid, the seller, and two accounts. **Seller's Account for It** is a bank or cash account in the seller's books for the money the other company holds. **Account Where It Is Owed** is a liability account in the books of the company that is paid, one that needs no party. Draft Payment Entries must be ticked, and the payment method listed with an account of the company that is paid. The script that makes the accounts and the lines is `erpnext/companies/one_payment.py` in CETECH-ERPNext.
+
+What a person then finds, for a basket of 930 from Consolidated Businesses and 120 from CETECH Ghana:
+
+| When this Sales Order is submitted | Draft made | Books |
+|---|---|---|
+| Consolidated Businesses, 930 | Payment Entry, into its Paystack account | its own |
+| CETECH Ghana, 120 | Payment Entry, into "Online payments held by" the shop | CETECH Ghana |
+| the same one | Journal Entry: into the Paystack account, owed to CETECH Ghana | Consolidated Businesses |
+
+Check and submit the last two together. The Store Order links both (Draft Entry of What Is Owed). A basket with only CETECH Ghana's goods is booked the same way, because the money still goes to Consolidated Businesses. The seller is owed the full price of its goods and their delivery: no commission is taken, and Paystack's fees stay with the company that is paid.
+
+Still for a person: parts that do not come to what was paid, a refund, a card charged in another currency, and accounts in another currency than the order. A deleted Payment Entry or Journal Entry is not made again: make it by hand. A company with no line, such as Intl Buyers Company in dollars, is booked as without this table.
 
 Not in this slice: signed webhooks, refunds, and price lists from Medusa. The Medusa store itself is built elsewhere: this app reads it, sets stock levels, and sends products (below). Sending stays off until Frank allows it on the connection.
 
@@ -196,7 +214,7 @@ Frank, 24 December 2026 (CETECH-ERPNext ADR-0014; `medusa/sellers.py`). Off unti
 
 So CETECH Ghana sells a product on Matlao itself once the product is listed on its own surface there, and Consolidated Businesses sells the rest. To give it back, take the product off that surface. A product only on CETECH Ghana's surface has no dollar seller in this example: list it on Matlao too, or add a line for Intl Buyers Company and that surface.
 
-**Matlao for now (24 December 2026): Consolidated Businesses first.** The table above is where this is meant to end up. Until Frank decides how a basket with goods of two sellers is paid, Matlao hides an item whose cedi seller is another company. So for Matlao's sales channel:
+**Matlao for now (24 December 2026): Consolidated Businesses first.** The table above is where this is meant to end up. Until One payment for several companies (above) runs on production and the Matlao team shows every cedi seller, Matlao hides an item whose cedi seller is another company. So for Matlao's sales channel:
 
 - in Who Sells in Each Shop, the Consolidated Businesses line in cedis stands above CETECH Ghana's;
 - under Which Company Each Sales Surface Sells For, Consolidated Businesses' surface comes first. Otherwise `metadata.company` names another company and the item disappears from Matlao;
@@ -217,7 +235,7 @@ So CETECH Ghana sells a product on Matlao itself once the product is listed on i
 
 **One stock figure.** Medusa adds up the stock of every location a shop may sell from. So an item gets its figure at one location only: what all its sellers have free together, less the buffer. At any other location it gets only what Medusa already holds there for orders. A WooCommerce shop that sells from one of those warehouses leaves out what another seller sold from it. A supply order between two sellers is not counted as a second sale. While goods travel from one seller to another the figure is too low, never too high.
 
-**Orders.** A line belongs to the seller named on its variant for the order's sales channel and currency. The Sales Order is in that company's books; the fulfilment is told to the location that holds the goods. An order once kept stays with its company, whatever changes later, also after the switch is off. A line with no seller in that currency, or whose product is gone from the store, waits for a person. A basket with goods of two sellers becomes two Sales Orders, and its payment waits for a person, as before.
+**Orders.** A line belongs to the seller named on its variant for the order's sales channel and currency. The Sales Order is in that company's books; the fulfilment is told to the location that holds the goods. An order once kept stays with its company, whatever changes later, also after the switch is off. A line with no seller in that currency, or whose product is gone from the store, waits for a person. A basket with goods of two sellers becomes two Sales Orders, and its payment waits for a person, unless the shop has One payment for several companies set up.
 
 **Before ticking it for a production shop:**
 

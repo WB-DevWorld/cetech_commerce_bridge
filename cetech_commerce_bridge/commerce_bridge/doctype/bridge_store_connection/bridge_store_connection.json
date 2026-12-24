@@ -60,6 +60,7 @@
   "payments_section",
   "make_payment_entries",
   "payment_accounts",
+  "shared_payments",
   "products_tab",
   "products_section",
   "send_products",
@@ -470,6 +471,14 @@
    "description": "One row for each payment method the store takes online. An order paid with a method not listed here gets no Payment Entry, and a note on its Sales Order says why."
   },
   {
+   "fieldname": "shared_payments",
+   "fieldtype": "Table",
+   "label": "One Payment for Several Companies",
+   "options": "Bridge Shared Payment",
+   "depends_on": "eval:doc.store_kind=='medusa' && (doc.make_payment_entries || (doc.shared_payments || []).length)",
+   "description": "Empty: a payment for goods of two companies waits for a person. With a line for each other seller of a shop: the customer pays one company for the whole basket, and each seller's part is booked as owed to it. Everything is a draft for a person to check and submit."
+  },
+  {
    "fieldname": "products_tab",
    "fieldtype": "Tab Break",
    "label": "Products"
@@ -855,7 +864,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-24 14:00:00.000000",
+ "modified": "2026-12-24 15:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Connection",

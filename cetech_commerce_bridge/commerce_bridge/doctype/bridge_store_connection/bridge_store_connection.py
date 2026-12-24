@@ -98,6 +98,10 @@ class BridgeStoreConnection(Document):
 		from cetech_commerce_bridge.medusa.sellers import check_sellers
 
 		check_sellers(self)
+		# Whose account takes one payment for several of them (medusa/shared_payments.py).
+		from cetech_commerce_bridge.medusa.shared_payments import check_shared_payments
+
+		check_shared_payments(self)
 
 	def on_update(self):
 		# Group prices still waiting to go are taken back when Send Group Prices is unticked,

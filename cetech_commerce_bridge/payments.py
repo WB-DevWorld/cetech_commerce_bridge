@@ -24,6 +24,12 @@ from frappe import _
 from frappe.utils import flt, getdate
 
 from cetech_commerce_bridge.markets import CONNECTION, store_values
+from cetech_commerce_bridge.medusa.shared_payments import (
+	line_for,
+	make_owed_entry,
+	owed_entry_there,
+	why_not,
+)
 
 ORDER = "Bridge Store Order"
 CASH_OR_BANK = ("Bank", "Cash")
@@ -71,6 +77,13 @@ def make_draft_payment_entry(sales_order, order):
 	if _payment_already_there(sales_order.name):
 		return None, None
 	account = account_for(order, sales_order.company)
+	# Another company took the payment for this one (medusa/shared_payments.py).
+	shared = line_for(order, sales_order.company)
+	if shared:
+		paid_into = account_for(order, shared.collecting_company)
+		if why := why_not(order, shared, paid_into):
+			return None, why
+		account = frappe._dict(account=shared.held_account, mode_of_payment=paid_into.mode_of_payment)
 	if not account:
 		return None, _(
 			'no account is chosen for the payment method "{0}" on the Store Connection. Make the Payment Entry by hand, or ask a System Manager to add the method there.'
@@ -85,6 +98,11 @@ def make_draft_payment_entry(sales_order, order):
 	account_currency = frappe.db.get_value("Account", account.account, "account_currency")
 	# A dollar order charged in cedis: the account holds the cedis that came in, and nothing is guessed.
 	charged = flt(order.charged_amount) if order.charged_currency else 0
+	paid_in_all = flt((frappe.parse_json(order.store_record or "{}") or {}).get("total"))
+	if charged and paid_in_all and abs(paid_in_all - flt(order.total)) > 0.05:
+		return None, _(
+			"the card was charged once, in {0}, for goods of more than one company. Make the entries by hand."
+		).format(order.charged_currency)
 	if charged and account_currency != order.charged_currency:
 		return None, _(
 			"the card was charged in {0}, and the account {1} is in {2}. Choose an account in {0} for this payment method on the Store Connection, or make the Payment Entry by hand."
@@ -106,6 +124,11 @@ def make_draft_payment_entry(sales_order, order):
 	if charged and amount < flt(order.total) - 0.05:
 		return None, _("less is left to pay on it than the card was charged for. Make it by hand.")
 	paid_on = getdate(order.date_paid)
+	owed = owed_entry_there(order) if shared else None
+	if owed and abs(flt(owed.total_debit) - amount) > 0.005:
+		return None, _(
+			"the Journal Entry {0} at {1} is for another amount. Correct or cancel it, then make the Payment Entry by hand."
+		).format(owed.name, shared.collecting_company)
 	entry = frappe.get_doc(
 		{
 			"doctype": "Payment Entry",
@@ -138,6 +161,17 @@ def make_draft_payment_entry(sales_order, order):
 	)
 	entry.flags.ignore_permissions = True
 	entry.insert()
+	if shared and not owed:
+		made = make_owed_entry(order, shared, paid_into.account, amount, paid_on)
+		frappe.db.set_value(order.doctype, order.name, "owed_entry", made, update_modified=False)
+		_note(
+			sales_order,
+			_(
+				"{0} took this payment. The store app made the draft Journal Entry {1} in its books: it owes {2} to {3}. Check it and submit it together with the Payment Entry."
+			).format(
+				shared.collecting_company, made, f"{sales_order.currency} {amount:,.2f}", sales_order.company
+			),
+		)
 	return entry.name, None
 
 

@@ -229,6 +229,171 @@ class TestPaymentsThatWaitForAPerson(MedusaPaymentCase):
 		self.assertIn("two companies", frappe.db.get_value(ORDER, parts[0].name, "problem"))
 
 
+class TestOnePaymentForSeveralCompanies(MedusaPaymentCase):
+	"""The first company is paid for the whole basket and owes the second its part (Frank, 24 Dec 2026)."""
+
+	def setUp(self):
+		super().setUp()
+		self.held = self.account(SECOND, "Online payments held for us", "Asset", "Bank")
+		self.owed = self.account(erp.COMPANY, "Owed for online sales", "Liability", "")
+
+	def account(self, company, label, root, kind):
+		if found := frappe.db.get_value("Account", {"account_name": label, "company": company}):
+			return found
+		parent = frappe.db.get_value(
+			"Account",
+			{"company": company, "root_type": root, "is_group": 1, "parent_account": ("is", "set")},
+			order_by="lft",
+		)
+		values = {"account_name": label, "company": company, "parent_account": parent, "account_type": kind}
+		return frappe.get_doc({"doctype": "Account", **values}).insert(ignore_permissions=True).name
+
+	def share(self, **line):
+		connection = self.switch_on()
+		connection.append(
+			"shared_payments",
+			{
+				"medusa_sales_channel": self.channel,
+				"collecting_company": erp.COMPANY,
+				"company": SECOND,
+				"held_account": self.held,
+				"owed_account": self.owed,
+				**line,
+			},
+		)
+		connection.save(ignore_permissions=True)
+		return connection
+
+	@property
+	def channel(self):
+		return "sc_SHARED"
+
+	def basket(self, **extra):
+		return self.paid(paint=True, **{"sales_channel_id": self.channel, **extra})
+
+	def second_part(self, parts):
+		[part] = [row for row in parts if frappe.db.get_value(ORDER, row.name, "order_company") == SECOND]
+		return part
+
+	def submitted(self, part):
+		sales_order = self.sales_order(part)
+		sales_order.submit()
+		return sales_order, frappe.get_doc(ORDER, part.name)
+
+	def test_each_company_s_part_is_booked_and_what_is_owed_too(self):
+		self.share()
+		self.basket()
+		parts, states = self.made()
+		self.assertEqual(states, [medusa_orders.MADE] * 2)
+		second = self.second_part(parts)
+		[first] = [part for part in parts if part.name != second.name]
+		_sales_order, order = self.submitted(first)
+		entry = frappe.get_doc("Payment Entry", order.payment_entry)
+		self.assertEqual((entry.paid_to, entry.paid_amount), (cash(erp.COMPANY), 930))
+		self.assertIsNone(order.owed_entry)
+
+		sales_order, order = self.submitted(second)
+		entry = frappe.get_doc("Payment Entry", order.payment_entry)
+		self.assertEqual(
+			(entry.docstatus, entry.company, entry.paid_to, entry.paid_amount), (0, SECOND, self.held, 120)
+		)
+		owed = frappe.get_doc("Journal Entry", order.owed_entry)
+		self.assertEqual((owed.docstatus, owed.company), (0, erp.COMPANY))
+		self.assertEqual((str(owed.posting_date), owed.cheque_no), ("2026-12-14", "T-REF-1"))
+		self.assertEqual(
+			[(row.account, row.debit, row.credit) for row in owed.accounts],
+			[(cash(erp.COMPANY), 120, 0), (self.owed, 0, 120)],
+		)
+		self.assertIn(owed.name, self.notes(sales_order))
+		# A person can submit both.
+		entry.submit()
+		owed.submit()
+
+	def test_goods_of_the_second_company_alone_are_owed_to_it_too(self):
+		self.share()
+		record = self.basket(payments=[paystack(120)])
+		record["items"] = [row for row in record["items"] if row["total"] == 120]
+		record.update(shipping_methods=[], total=120)
+		[part], states = self.made()
+		self.assertEqual(states, [medusa_orders.MADE])
+		_sales_order, order = self.submitted(part)
+		self.assertEqual(frappe.db.get_value("Payment Entry", order.payment_entry, "paid_to"), self.held)
+		self.assertEqual(frappe.db.get_value("Journal Entry", order.owed_entry, "total_debit"), 120)
+
+	def test_another_shop_waits_for_a_person_as_before(self):
+		self.share()
+		self.basket(sales_channel_id="sc_ANOTHER")
+		_parts, states = self.made()
+		self.assertEqual(states, [medusa_orders.NEEDS_A_PERSON] * 2)
+
+	def test_parts_that_do_not_come_to_what_was_paid_wait(self):
+		self.share()
+		self.basket(payments=[paystack(1060)])
+		parts, states = self.made()
+		self.assertEqual(states, [medusa_orders.NEEDS_A_PERSON] * 2)
+		self.assertIn("1060.00", frappe.db.get_value(ORDER, parts[0].name, "problem"))
+
+	def test_a_card_charged_in_another_currency_waits_and_is_never_booked_twice(self):
+		self.share()
+		payment = paystack(1050)
+		payment["data"]["cetech_charge"] = {"currency": "XOF", "amount": 10500, "rate": 10}
+		self.basket(payments=[payment])
+		parts, states = self.made()
+		self.assertEqual(states, [medusa_orders.NEEDS_A_PERSON] * 2)
+		for part in parts:
+			accept_payment(part.name, "Looked at in Paystack")
+			self.assertEqual(medusa_orders.make_sales_order(part.name), medusa_orders.MADE)
+			sales_order, order = self.submitted(part)
+			self.assertEqual((order.payment_entry, order.owed_entry), (None, None))
+			self.assertIn("charged", self.notes(sales_order))
+
+	def test_without_an_account_of_the_company_that_is_paid_nothing_is_made(self):
+		connection = self.share()
+		connection.set("payment_accounts", [])
+		connection.append("payment_accounts", {"payment_method": "Paystack", "account": cash(SECOND)})
+		connection.save(ignore_permissions=True)
+		self.basket()
+		parts, _states = self.made()
+		sales_order, order = self.submitted(self.second_part(parts))
+		self.assertEqual((order.payment_entry, order.owed_entry), (None, None))
+		self.assertIn("none of its accounts", self.notes(sales_order))
+
+	def test_a_deleted_draft_is_forgotten(self):
+		self.share()
+		self.basket()
+		parts, _states = self.made()
+		_sales_order, order = self.submitted(self.second_part(parts))
+		frappe.delete_doc("Journal Entry", order.owed_entry, ignore_permissions=True)
+		self.assertIsNone(frappe.db.get_value(ORDER, order.name, "owed_entry"))
+
+	def test_if_the_second_draft_is_refused_neither_is_left(self):
+		self.share()
+		self.basket()
+		parts, _states = self.made()
+		with patch(
+			"cetech_commerce_bridge.payments.make_owed_entry", side_effect=frappe.ValidationError("no")
+		):
+			sales_order, order = self.submitted(self.second_part(parts))
+		self.assertIsNone(order.payment_entry)
+		self.assertFalse(
+			frappe.db.exists("Payment Entry Reference", {"reference_name": sales_order.name, "docstatus": 0})
+		)
+
+	def test_wrong_lines_are_refused(self):
+		for line in (
+			{"company": erp.COMPANY},
+			{"held_account": cash(erp.COMPANY)},
+			{"owed_account": self.held},
+			{"owed_account": cash(erp.COMPANY)},
+		):
+			with self.subTest(line), self.assertRaises(frappe.ValidationError):
+				self.share(**line)
+		connection = self.share()
+		connection.make_payment_entries = 0
+		with self.assertRaises(frappe.ValidationError):
+			connection.save(ignore_permissions=True)
+
+
 class TestTheStoreChangesAnOrderAfterItsDraft(MedusaPaymentCase):
 	def state(self, part):
 		return frappe.db.get_value(

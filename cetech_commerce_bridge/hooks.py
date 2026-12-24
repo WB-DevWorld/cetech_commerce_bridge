@@ -148,6 +148,8 @@ doc_events = {
 		"on_trash": "cetech_commerce_bridge.payments.forget_payment_entry",
 		"validate": "cetech_commerce_bridge.order_tags.fill_platform",
 	},
+	# In the same way, the draft of what one company owes another (medusa/shared_payments.py).
+	"Journal Entry": {"on_trash": "cetech_commerce_bridge.medusa.shared_payments.forget_owed_entry"},
 	"POS Invoice": {
 		**{
 			event: "cetech_commerce_bridge.woocommerce.stock.on_selling_document"
