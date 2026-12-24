@@ -12,6 +12,8 @@ Sent only while **Send Packs of Several Units** is ticked. A pack goes only besi
 unit, because that is whose stock it is counted from, and only when it holds a whole number of units.
 """
 
+import math
+
 import frappe
 from frappe.utils import cint, flt
 
@@ -57,6 +59,44 @@ def pack_of(payload, singles):
 	if not units or not single or not (payload.get("identity") or {}).get("store_sku"):
 		return None
 	return {"units": units, "counted_from": single}
+
+
+def pack_prices(price, steps, units):
+	"""``(a pack's price, its steps)`` in one currency: so many packs cost what the same number of single
+	units costs, quantity prices included.
+
+	``price``: one unit's price. ``steps``: the unit's own (``medusa/quantity_prices.py``), which count
+	units and never overlap; those returned count packs. Medusa charges the lowest price that holds, so
+	the pack's own price is the dearest it ever has, and each step is below it."""
+	edges = {1}
+	for step in steps:
+		edges.add(max(1, math.ceil(step["min_quantity"] / units)))
+		if step["max_quantity"]:
+			edges.add(step["max_quantity"] // units + 1)
+	edges = sorted(edges)
+	ranges = []
+	for number, start in enumerate(edges):
+		end = edges[number + 1] - 1 if number + 1 < len(edges) else None
+		one = next(
+			(
+				step["amount"]
+				for step in steps
+				if step["min_quantity"] <= start * units
+				and (not step["max_quantity"] or step["max_quantity"] >= start * units)
+			),
+			price,
+		)
+		amount = flt(flt(one) * units, 2)
+		if ranges and ranges[-1][2] == amount:
+			ranges[-1][1] = end
+		else:
+			ranges.append([start, end, amount])
+	dearest = max(amount for _start, _end, amount in ranges)
+	return dearest, [
+		{**steps[0], "amount": amount, "min_quantity": start, "max_quantity": end}
+		for start, end, amount in ranges
+		if amount < dearest
+	]
 
 
 def size_words(payload):

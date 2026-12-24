@@ -12,7 +12,7 @@ from cetech_pim.tests.factories import make_listing, make_offer, make_offer_logi
 from cetech_commerce_bridge.medusa import orders as medusa_orders
 from cetech_commerce_bridge.medusa.client import AnswerLost, StoreRefused, StoreUnreachable
 from cetech_commerce_bridge.medusa.fulfilment import lines_sent
-from cetech_commerce_bridge.medusa.packs import PACK_CHOICE, sold_item, units_in
+from cetech_commerce_bridge.medusa.packs import PACK_CHOICE, pack_prices, sold_item, units_in
 from cetech_commerce_bridge.medusa.product_sender import PACKAGE
 from cetech_commerce_bridge.medusa.products import queue_products
 from cetech_commerce_bridge.medusa.sender import _fulfil
@@ -101,17 +101,80 @@ class TestPacksToMedusa(PackCase):
 		self.assertEqual([row["sku"] for row in self.medusa.items if row["sku"] == pack.store_sku], [])
 		self.assertEqual(box["metadata"]["cetech_units_in_pack"], 10)
 
-	def test_a_pack_never_carries_the_quantity_prices_of_its_unit(self):
-		self.with_pack("pk_steps", units=10, rate=5)
-		pricing_rule("PK_STEPS", 10, 0, "Rate", 4, for_price_list=erp.PRICE_LIST)
-		lines = [
-			{"medusa_sales_channel": channel, "sales_channel": sales_channel(name), "quantity_prices": 1}
+	def quantity_shops(self, *ticked):
+		return [
+			{
+				"medusa_sales_channel": channel,
+				"sales_channel": sales_channel(name),
+				"quantity_prices": int(channel in ticked),
+			}
 			for channel, name in ((MATLAO, APP), (NEXTJS, WEB))
 		]
-		self.sent(self.connect_products(send_packs=1, medusa_channels=lines))
+
+	def test_a_pack_costs_what_as_many_single_units_cost(self):
+		"""Frank, 24 Dec 2026: quantity price included."""
+		self.with_pack("pk_steps", units=10, rate=5)
+		pricing_rule("PK_STEPS", 10, 49, "Rate", 4, for_price_list=erp.PRICE_LIST)
+		pricing_rule("PK_STEPS", 50, 0, "Rate", 3, for_price_list=erp.PRICE_LIST)
+		connection = self.connect_products(send_packs=1, medusa_channels=self.quantity_shops(MATLAO, NEXTJS))
+		counts = self.sent(connection)
+		self.assertEqual((counts.quantity_prices, counts.quantity_rules_left_out), (1, 0))
 		unit, box = frappe.parse_json(self.changes()[0].payload)["variants"]
-		self.assertEqual([price["amount"] for price in unit["prices"]], [5.0, 4.0])
+		self.assertEqual([price["amount"] for price in unit["prices"]], [5.0, 4.0, 3.0])
+		money = erp.currency().lower()
+		self.assertEqual(
+			box["prices"],
+			[
+				{"currency_code": money, "amount": 40.0},
+				{"currency_code": money, "amount": 30.0, "min_quantity": 5, "max_quantity": None},
+			],
+		)
+
+	def test_a_shop_without_quantity_prices_asks_the_single_price_for_each_unit(self):
+		self.with_pack("pk_plain", units=10, rate=5)
+		pricing_rule("PK_PLAIN", 10, 0, "Rate", 4, for_price_list=erp.PRICE_LIST)
+		self.sent(self.connect_products(send_packs=1, medusa_channels=self.quantity_shops(MATLAO)))
+		unit, box = frappe.parse_json(self.changes()[0].payload)["variants"]
+		self.assertEqual([price["amount"] for price in unit["prices"]], [5.0])
 		self.assertEqual([price["amount"] for price in box["prices"]], [50.0])
+
+	def test_whatever_the_steps_a_pack_is_never_dearer_or_cheaper_than_its_units(self):
+		def step(amount, start, end):
+			return {"currency_code": "ghs", "amount": amount, "min_quantity": start, "max_quantity": end}
+
+		def charged(lines, base, quantity):
+			"""Medusa's rule: the lowest price whose quantities hold the line's."""
+			return min(
+				[base]
+				+ [
+					line["amount"]
+					for line in lines
+					if line["min_quantity"] <= quantity
+					and (line["max_quantity"] is None or quantity <= line["max_quantity"])
+				]
+			)
+
+		for steps in (
+			[],
+			[step(4.0, 10, None)],
+			[step(4.5, 5, 24), step(4.0, 25, 49), step(3.33, 50, None)],
+			# It ends, so more of them cost the full price again.
+			[step(4.0, 10, 20)],
+			# Dearer again for more.
+			[step(3.0, 10, 29), step(4.0, 30, None)],
+			# Between two packs: no number of packs falls in it.
+			[step(4.0, 13, 19)],
+			[step(4.0, 2, 3), step(3.5, 31, 47)],
+		):
+			for units in (2, 7, 12, 50):
+				base, of_packs = pack_prices(5.0, steps, units)
+				for number in range(1, 40):
+					self.assertAlmostEqual(
+						charged(of_packs, base, number),
+						charged(steps, 5.0, number * units) * units,
+						2,
+						(steps, units, number),
+					)
 
 	def test_sent_again_the_pack_is_changed_and_not_made_twice(self):
 		self.with_pack("pk_again")
