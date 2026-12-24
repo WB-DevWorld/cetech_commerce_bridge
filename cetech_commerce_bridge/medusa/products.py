@@ -181,6 +181,7 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 		pictures_not_https=0,
 		two_companies=0,
 		shops_differ=0,
+		stock_not_linked=0,
 		two_owners=0,
 		surfaces_set_aside=0,
 		kept_out=0,
@@ -225,6 +226,7 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 		locations = location_map(client)
 		setting = (client.store().get("metadata") or {}).get("channel_companies") or {}
 		profile = _default_profile(client.shipping_profiles())
+		linked = client.location_channels() if is_on(store) else {}
 	except NoKey:
 		_note(store, no_key_words(), commit)
 		return counts
@@ -328,6 +330,17 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 			# Kept out of every channel, and the store does not have it: nothing to make.
 			continue
 		counts.products += 1
+		if lines is not None:
+			# Its stock shows at this one location (sellers.shared_stock): a shop not linked to it has none.
+			shops = {channel["id"] for channel in body["product"]["sales_channels"]}
+			if without := sorted(shops - linked.get(body["location_id"], set())):
+				counts.stock_not_linked += 1
+				for channel in without:
+					words = _(
+						"The stock location {0} at Medusa is not linked to the sales channel {1}, so products whose stock shows there cannot be bought in that shop."
+					).format(locations[body["location_id"]].name, channel)
+					if words not in problems:
+						problems.append(words)
 		if not model:
 			continue
 		key = f"product:{code}"
@@ -1053,6 +1066,16 @@ def _words(counts, problems):
 			),
 			_(
 				"{0} products hold the goods of more than one business: each variant names its own owner, and the product names the first variant's."
+			),
+		)
+	if counts.stock_not_linked:
+		text += " " + in_words(
+			counts.stock_not_linked,
+			_(
+				"1 product cannot be bought in a shop that lists it, because the shop is not linked to the stock location that shows its stock. List it as well on the sales surface of a company whose location is linked to the shop, and put that surface higher under Which Company Each Sales Surface Sells For."
+			),
+			_(
+				"{0} products cannot be bought in a shop that lists them, because the shop is not linked to the stock location that shows their stock. List them as well on the sales surface of a company whose location is linked to the shop, and put that surface higher under Which Company Each Sales Surface Sells For."
 			),
 		)
 	if counts.shops_differ:

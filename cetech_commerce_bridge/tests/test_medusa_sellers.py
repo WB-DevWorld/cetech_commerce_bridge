@@ -75,6 +75,8 @@ class SellersCase(ProductCase):
 			line(NEXTJS, SECOND, self.first_surface.name, DOLLARS),
 		]
 		self.here = erp.currency().lower()
+		for location in self.medusa.locations:
+			location["sales_channels"] = [{"id": MATLAO}, {"id": NEXTJS}]
 
 	def sell(self, lines=None, **values):
 		return self.connect_products(
@@ -155,6 +157,21 @@ class TestWhoSells(SellersCase):
 		self.assertEqual(self.who(), {MATLAO: {self.here: "first"}})
 		self.assertEqual(self.body()["variants"][0]["prices"], [{"currency_code": self.here, "amount": 60.0}])
 		self.assertIn("different prices", frappe.db.get_value(CONNECTION, connection, "last_products_note"))
+
+	def test_a_shop_not_linked_to_where_the_stock_shows_is_named(self):
+		for location in self.medusa.locations:
+			location["sales_channels"] = [{"id": MATLAO}] if location["id"] == FRONT else []
+		_model, [listing] = self.product("ms_net", "Net", rate=60)
+		lines = [line(MATLAO, erp.COMPANY, self.first_surface.name, erp.PRICE_LIST), self.lines[0]]
+		connection = self.sell(lines)
+		self.assertEqual(queue_products(connection, commit=False).stock_not_linked, 0)
+		# Listed only for the second company, whose location no shop is linked to: said, by name.
+		frappe.db.set_value("PIM Listing", listing.name, "enabled", 0)
+		self.also_list(listing, self.second_surface)
+		self.assertEqual(queue_products(connection, commit=False).stock_not_linked, 1)
+		note = frappe.db.get_value(CONNECTION, connection, "last_products_note")
+		self.assertIn("cannot be bought in a shop that lists it", note)
+		self.assertIn(f"not linked to the sales channel {MATLAO}", note)
 
 	def test_a_seller_the_channel_does_not_list_sells_nothing_there(self):
 		self.medusa.channel_companies = {MATLAO: ["first"], NEXTJS: ["second"]}
