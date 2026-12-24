@@ -83,5 +83,8 @@ the fields named; a login without the role, or with the switch off, answers 403.
 
 It comes in as a **Lead** (business, contact, email, phone, town, region; Request Type Other), with
 everything else in a comment on it, and a **Bridge Trade Request** that keeps all the shop sent. An
-email that already has a Lead gets the request on that Lead. **Approving** is the sales team's: make a
+email that already has a Lead gets the request on that Lead, but is marked **Sales Staff Must Check
+Who This Is**, and so is a Lead with requests from two customers at the store: anyone signed in can
+type someone else's email. Such a request links nothing by itself; staff check, then type the link
+under Trade Customers. **Approving** is the sales team's: make a
 Customer from the Lead and put it in a trade group. That links the store's customer number (T4).

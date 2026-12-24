@@ -55,14 +55,18 @@ def on_customer_change(doc, method=None):
 
 def link_from_request(customer):
 	"""A Customer made from the Lead of a trade request: the store's customer number is now known to be theirs."""
-	request = frappe.db.get_value(
+	requests = frappe.get_all(
 		REQUEST,
-		{"lead": customer.lead_name, "medusa_customer_id": ("is", "set")},
-		["name", "external_instance", "medusa_customer_id", "customer"],
-		as_dict=True,
+		filters={"lead": customer.lead_name, "medusa_customer_id": ("is", "set")},
+		fields=["name", "external_instance", "medusa_customer_id", "customer", "needs_checking"],
 		order_by="received_on desc",
 	)
-	if not request or request.customer:
+	if not requests or requests[0].customer:
+		return
+	request = requests[0]
+	if any(row.needs_checking for row in requests) or len({row.medusa_customer_id for row in requests}) > 1:
+		# Someone may have typed another business's email: staff check, then type the link themselves.
+		frappe.db.set_value(REQUEST, request.name, "customer", customer.name, update_modified=False)
 		return
 	frappe.db.set_value(REQUEST, request.name, "customer", customer.name, update_modified=False)
 	if frappe.db.exists(

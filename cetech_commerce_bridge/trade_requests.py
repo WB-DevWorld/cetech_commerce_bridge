@@ -15,9 +15,11 @@ It comes in as a **Lead** for the sales team, marked as a trade account request,
 Trade Request** beside it that keeps everything the shop sent. The answer is
 ``{"received": true, "reference": "<the Lead>"}``, which ERPNext wraps in ``message``. The same
 ``request_id`` sent again answers the same, and makes nothing new. An email that already has a Lead
-gets the request on that Lead. When the sales team makes a Customer from the Lead, the store's
-customer number is linked to it (``medusa/trade_customers.py``); putting it in a trade group is
-the sales team's approval.
+gets the request on that Lead, but then nothing is linked by itself: the request is marked Sales
+Staff Must Check Who This Is, as it is when a Lead has requests from two customers at the store,
+because anyone signed in can type someone else's email. Otherwise, when the sales team makes a
+Customer from the Lead, the store's customer number is linked to it (``medusa/trade_customers.py``);
+putting it in a trade group is the sales team's approval.
 
 Off until a System Manager ticks Receive Trade Account Requests from This Store.
 """
@@ -71,7 +73,8 @@ def receive(**body):
 		if found.external_instance != store:
 			frappe.throw(_("That request number belongs to another shop."), frappe.ValidationError)
 		return {"received": True, "reference": found.lead}
-	lead = _lead(values, store)
+	lead, was_there = _lead(values, store)
+	why = _why_check(lead, values["medusa_customer_id"], was_there)
 	frappe.get_doc(
 		{
 			"doctype": REQUEST,
@@ -79,6 +82,8 @@ def receive(**body):
 			"external_instance": store,
 			"received_on": now_datetime(),
 			"lead": lead,
+			"needs_checking": int(bool(why)),
+			"why_check": why,
 		}
 	).insert(ignore_permissions=True)
 	return {"received": True, "reference": lead}
@@ -121,6 +126,7 @@ def _lead(values, store):
 		values["what_and_how_much"],
 	)
 	lead = frappe.db.get_value("Lead", {"email_id": values["email"]}, "name")
+	was_there = bool(lead)
 	if not lead:
 		doc = frappe.get_doc(
 			{
@@ -148,7 +154,19 @@ def _lead(values, store):
 			"content": frappe.utils.escape_html(words),
 		}
 	).insert(ignore_permissions=True)
-	return lead
+	return lead, was_there
+
+
+def _why_check(lead, customer_id, was_there):
+	"""Why a person must check who sent this before the store's customer is linked, or "".
+
+	Anyone signed in at the shop can type a known business's email. A Lead that was there before the
+	request, or one that has requests from another customer at the store, links nothing by itself."""
+	if was_there and not frappe.db.exists(REQUEST, {"lead": lead, "medusa_customer_id": customer_id}):
+		return _("The email already had a Lead in ERPNext before this customer at the store asked.")
+	if frappe.db.exists(REQUEST, {"lead": lead, "medusa_customer_id": ("!=", customer_id)}):
+		return _("This Lead has requests from more than one customer at the store.")
+	return ""
 
 
 def ensure_role():

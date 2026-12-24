@@ -480,6 +480,39 @@ class TestTradeCustomers(TradeCase):
 		customer("Email Only Ltd", GROUP)
 		self.assertEqual(frappe.get_all(CHANGE, filters={"operation": trade_customers.MEMBERSHIP}), [])
 
+	def test_a_known_email_from_another_store_customer_links_nothing_by_itself(self):
+		self.connect_trade(
+			set_trade_customer_groups=1, receive_trade_requests=1, trade_requests_from=self.sender.email
+		)
+		lead = frappe.get_doc(
+			{
+				"doctype": "Lead",
+				"first_name": "Real",
+				"company_name": "Asante Builders",
+				"email_id": "buyer@example.com",
+			}
+		).insert(ignore_permissions=True)
+		self.assertEqual(self.ask(medusa_customer_id="cus_STRANGER")["reference"], lead.name)
+		request = frappe.get_all(
+			trade_requests.REQUEST, filters={"lead": lead.name}, fields=["needs_checking", "why_check"]
+		)[0]
+		self.assertTrue(request.needs_checking, request)
+		made = customer("Asante Builders Real", GROUP, lead=lead.name)
+		self.assertEqual(frappe.get_all(trade_customers.LINK, filters={"customer": made.name}), [])
+
+	def test_two_store_customers_on_one_lead_link_nothing_by_themselves(self):
+		self.connect_trade(
+			set_trade_customer_groups=1, receive_trade_requests=1, trade_requests_from=self.sender.email
+		)
+		lead = self.ask()["reference"]
+		self.ask(medusa_customer_id="cus_OTHER", request_id="req_2")
+		marked = frappe.get_all(
+			trade_requests.REQUEST, filters={"lead": lead}, pluck="needs_checking", order_by="request_id"
+		)
+		self.assertEqual(marked, [0, 1])
+		made = customer("Asante Builders Two", GROUP, lead=lead)
+		self.assertEqual(frappe.get_all(trade_customers.LINK, filters={"customer": made.name}), [])
+
 	def send_members(self):
 		for change in frappe.get_all(
 			CHANGE,

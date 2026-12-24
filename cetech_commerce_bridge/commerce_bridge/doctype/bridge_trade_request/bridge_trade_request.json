@@ -25,7 +25,9 @@
   "column_break_store",
   "received_on",
   "lead",
-  "customer"
+  "customer",
+  "needs_checking",
+  "why_check"
  ],
  "fields": [
   {
@@ -152,6 +154,22 @@
    "options": "Customer",
    "label": "Customer Made From It",
    "read_only": 1
+  },
+  {
+   "fieldname": "needs_checking",
+   "fieldtype": "Check",
+   "label": "Sales Staff Must Check Who This Is",
+   "read_only": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "description": "Ticked when the email already had a Lead, or the Lead has requests from more than one customer at the store. The store's customer is then linked only when staff type it under Trade Customers, after checking."
+  },
+  {
+   "fieldname": "why_check",
+   "fieldtype": "Small Text",
+   "label": "Why",
+   "read_only": 1,
+   "depends_on": "needs_checking"
   }
  ],
  "in_create": 1,
