@@ -25,6 +25,9 @@ What it does with a change:
   Title and Description To names the store's SEO plugin, in that plugin's own fields, and only
   those the sealed listing has (`woocommerce/search_fields.py`). The choice is read at the
   moment of sending. The plan's ``catalogue_seo`` itself is never sent.
+- **A product's words for places, and for this shop alone** go only while the connection's Send Words
+  for Places and for This Shop is ticked, in one field of the product's own data
+  (`woocommerce/local_words.py`). The tick is read at the moment of sending.
 - **A category the store does not have** (`catalogue.category.create`). It looks for one of the
   same name under the same parent first; if there is one, it creates nothing and a person maps
   it on The Map. Otherwise it creates it. A category the store has is never changed.
@@ -75,6 +78,7 @@ from cetech_commerce_bridge.sending import (
 )
 from cetech_commerce_bridge.sending.senders import SendResult
 from cetech_commerce_bridge.sending.store_ids import reference_of
+from cetech_commerce_bridge.woocommerce import local_words
 from cetech_commerce_bridge.woocommerce.client import (
 	CONNECTION,
 	READ_AND_WRITE,
@@ -207,6 +211,11 @@ class Sender:
 		# none. Never the plan's own catalogue_seo.
 		document, note = for_store(document, connection.seo_fields if operation == PRODUCT else None)
 		note = f"{note}{sizes_note}"
+		# Its words for places and for this shop alone, while the connection says that they go.
+		document, more = local_words.for_store(
+			document, connection.send_local_words if operation == PRODUCT else False
+		)
+		note += more
 		known = store.get("known_reference")
 		try:
 			if known:
@@ -1057,7 +1066,7 @@ def _connection_of(external_instance):
 	return frappe.db.get_value(
 		CONNECTION,
 		{"external_instance": external_instance},
-		["name", "key_access", "sending_allowed", "seo_fields"],
+		["name", "key_access", "sending_allowed", "seo_fields", "send_local_words"],
 		as_dict=True,
 	)
 

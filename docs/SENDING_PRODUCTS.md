@@ -38,6 +38,17 @@ Never sent with a product: a price, a stock figure. The plan holds no price or s
 
 The store's number is kept in the PIM against the record that already holds one, so both sides agree: a new simple product and a main product against the PIM product (as Store Products matches them), a new choice against its SKU (as Take in as new records it).
 
+## Words for places, and for this shop alone
+
+The PIM can hold approved words of a product for a country, a region or a city, and for one sales surface alone (PIM D37). WooCommerce has one text for a product, so they go beside it. Off by default: **Send Words for Places and for This Shop**, under **Words for Places** on the Store Connection, set by a System Manager.
+
+- **What goes.** With the tick on, each product sent (never a choice of it) carries its approved words in one field of its own data, `_cetech_local_words`: a list in the shape of `docs/MEDUSA.md`, "Words for the customer's place", without the search words, which are for staff. None approved: an empty list, so that words withdrawn in the PIM leave the shop.
+- **When.** With the product: press **Send to the store** again after words were approved or withdrawn. The tick is read again at the moment of sending.
+- **What customers see.** Nothing changes until the shop has the helper file `shop_helpers/cetech-local-words.php` (its README says how to put it there and what it does).
+- **Turning it off** stops sending. Words the shop already has stay there; take the helper file away to stop showing them.
+
+`woocommerce/local_words.py`; tests: `tests/test_local_words.py`.
+
 ## Search title and description
 
 Not released (branch `cb/seo-fields`, 6 December 2026; step 1 of section 2 of Frank's answers of 5 December). Off until a System Manager chooses otherwise.

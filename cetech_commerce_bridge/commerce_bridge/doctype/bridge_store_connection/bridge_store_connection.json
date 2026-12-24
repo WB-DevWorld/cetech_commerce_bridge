@@ -72,6 +72,8 @@
   "seo_section",
   "seo_fields",
   "send_package_sizes",
+  "local_words_section",
+  "send_local_words",
   "compare_section",
   "compare_daily",
   "column_break_compare",
@@ -528,6 +530,19 @@
    "description": "Off until ticked. Then each product and choice sent from then on carries the packed size and weight entered for it in the PIM, in the store's own units, over what the store holds. One nobody entered is left out and stays as it is at the store. The store may work out delivery charges from them, so check a few with whoever looks after the shop first."
   },
   {
+   "fieldname": "local_words_section",
+   "fieldtype": "Section Break",
+   "label": "Words for Places",
+   "depends_on": "eval:doc.store_kind!='medusa'"
+  },
+  {
+   "default": "0",
+   "fieldname": "send_local_words",
+   "fieldtype": "Check",
+   "label": "Send Words for Places and for This Shop",
+   "description": "Off: only the product's own text goes. On: each product sent from then on also carries its approved words for a country, region or city, and for this shop alone. Customers see them only when the shop has the helper file cetech-local-words.php (shop_helpers/README.md). A product already at the store gets them when Send to the store is pressed on it again."
+  },
+  {
    "fieldname": "compare_section",
    "fieldtype": "Section Break",
    "label": "Regular Comparison"
@@ -739,7 +754,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-23 23:30:00.000000",
+ "modified": "2026-12-24 08:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Connection",

@@ -1,8 +1,8 @@
 <?php
 /**
  * Plugin Name: CETECH Store Connector
- * Description: Connects this shop to the CETECH store app: product pictures and manuals from the shared media store with no copy kept here, and WoodMart's quantity discounts readable by the store app.
- * Version: 1.0.0
+ * Description: Connects this shop to the CETECH store app: product pictures and manuals from the shared media store with no copy kept here, a product's words for the customer's place, and WoodMart's quantity discounts readable by the store app.
+ * Version: 1.1.0
  * Author: CETECH
  * Requires at least: 6.5
  * Requires PHP: 7.4
@@ -34,3 +34,4 @@ add_action(
 
 require_once __DIR__ . '/parts/cetech-shared-pictures.php';
 require_once __DIR__ . '/parts/cetech-quantity-discounts-read.php';
+require_once __DIR__ . '/parts/cetech-local-words.php';
