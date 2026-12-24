@@ -500,7 +500,7 @@
    "label": "Send Packs of Several Units",
    "default": "0",
    "depends_on": "eval:doc.store_kind=='medusa'",
-   "description": "Off: only single units are sent, and packs are counted as left out. On: a pack goes as a choice (Pack size) of the product its single unit is sold as, at so many times the unit's price, and Medusa counts it from the unit's stock. Leave it off for now: a basket with a pack and its single unit could sell more than there is in stock, until the people who look after the Medusa server have changed that."
+   "description": "Off: only single units are sent, and packs are counted as left out. On: a pack goes as a choice (Pack size) of the product its single unit is sold as, at the price of that many single units, and Medusa counts it from the unit's stock. Leave it off for now: a basket with a pack and its single unit could sell more than there is in stock, until the people who look after the Medusa server have changed that."
   },
   {
    "fieldname": "send_categories",

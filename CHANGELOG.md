@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **The PIM's categories at Medusa**, off until **Send Categories** is ticked on the Store Connection. Each product goes in the store's own product categories, which follow the PIM's tree; one the store lacks is made, none is ever deleted. The store's key must be allowed to reach categories; until then a product goes without them and its attempt says so. While the box is off, nothing sent is any different. The guard in `test_bridge_app` names the one new address. Upgrading: `bench migrate` (one new field, no patch). Tried on a Medusa 2.24.0 run from the CETECH_Medusa code, with the four addresses opened there. Tests: `test_medusa_categories` (9).
+- **A pack at Medusa costs what the same number of single pieces costs, quantity price included** (Frank, 24 Dec 2026). Before, a box took no quantity price, so 50 pieces could cost less than the box of 50. Only for packs, which are off until **Send Packs of Several Units** is ticked. No migration. Tests: `test_medusa_packs`, `test_medusa_sellers`. Docs: `docs/MEDUSA.md`.
 - The box **Send Packs of Several Units** now says why it stays off for now: Medusa does not add up a pack and its single unit in one basket (CETECH_Medusa issue 63). Docs: `docs/MEDUSA.md`.
 
 ## 0.24.0 — 2026-12-24
