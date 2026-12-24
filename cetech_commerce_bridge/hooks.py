@@ -246,6 +246,7 @@ scheduler_events = {
 		"cetech_commerce_bridge.medusa.tax_lines.queue_due_stores",
 		# The day's exchange rate, under Send the Day's Exchange Rate to This Store.
 		"cetech_commerce_bridge.medusa.exchange_rate.queue_due_stores",
+		"cetech_commerce_bridge.medusa.trade_prices.queue_due_stores",
 	],
 	"daily": [
 		# The PIM's main picture on ERPNext Items, where Picture Store asks for it.

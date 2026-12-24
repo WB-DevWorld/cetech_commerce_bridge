@@ -115,6 +115,12 @@
   "last_group_prices_note",
   "last_price_lines_on",
   "last_price_lines_note",
+  "trade_prices_section",
+  "trade_groups",
+  "send_trade_prices",
+  "trade_prices_column",
+  "last_trade_prices_on",
+  "last_trade_prices_note",
   "messages_tab",
   "webhooks_section",
   "webhook_secret",
@@ -815,6 +821,43 @@
    "read_only": 1
   },
   {
+   "fieldname": "trade_prices_section",
+   "fieldtype": "Section Break",
+   "label": "Trade Prices for Business Customers",
+   "depends_on": "eval:doc.store_kind=='medusa'",
+   "collapsible": 1,
+   "description": "Prices for business customers the sales team approved in ERPNext (docs/TRADE_PRICES.md). Off until ticked; nothing goes until sending to this store is allowed."
+  },
+  {
+   "fieldname": "trade_groups",
+   "fieldtype": "Table",
+   "options": "Bridge Medusa Trade Group",
+   "label": "Trade Groups"
+  },
+  {
+   "fieldname": "send_trade_prices",
+   "fieldtype": "Check",
+   "label": "Send Trade Prices to This Store",
+   "default": "0",
+   "description": "Every hour, each group's prices go to the store as one price list for that group only, with VAT added where the list is before VAT, and its quantity prices. A group price above the price everyone pays, at the same quantity, is held back and listed below. A price removed in ERPNext is taken off at the store."
+  },
+  {
+   "fieldname": "trade_prices_column",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "last_trade_prices_on",
+   "fieldtype": "Datetime",
+   "label": "Trade Prices Last Worked Out",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_trade_prices_note",
+   "fieldtype": "Small Text",
+   "label": "What Was Found",
+   "read_only": 1
+  },
+  {
    "fieldname": "messages_tab",
    "fieldtype": "Tab Break",
    "label": "Messages"
@@ -846,7 +889,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-24 14:00:00.000000",
+ "modified": "2026-12-24 10:00:00",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Connection",

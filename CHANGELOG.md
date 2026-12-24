@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Trade prices for business customers at a Medusa store** (CETECH shop's team, 24 Dec 2026; Bridge issue 92, T2 and T3), off until **Send Trade Prices to This Store** is ticked. Each ERPNext Customer Group named under the new **Trade Groups** gets, at the store, a customer group and a price list for it alone, with the group's prices plus VAT where its list is before VAT, and its quantity prices. An item where the group would pay more than everyone, at any quantity, gets no group price and is named on the row. A price removed in ERPNext is taken off at the store. Opens three write addresses at Medusa (customer groups, price lists, a price list's prices in one batch); the store's key must be allowed them first (CETECH_Medusa issue 64). While the box is off, nothing is read or sent. Upgrading: `bench migrate` (one new record type, four new fields, no patch). Not tried on a real Medusa store yet. Code: `medusa/trade_prices.py`. Tests: `test_medusa_trade_prices` (9). Docs: `docs/TRADE_PRICES.md`.
+
 ## 0.24.0 — 2026-12-24
 
 Needs cetech_pim 0.29.0 or later; the answer to Can It Be Sent Abroad? needs cetech_pim 0.31.0. Upgrading: `bench migrate` (new fields and record types, no patch). Every new function starts switched off.

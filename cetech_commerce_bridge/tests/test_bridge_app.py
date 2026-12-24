@@ -226,6 +226,12 @@ class TestBridgeApp(PIMTestCase):
 				medusa.NEW_LEVEL_PATH,
 				medusa.TAX_LINES_PATH,
 				medusa.RATE_PATH,
+				# From 24 Dec 2026 (trade prices, docs/TRADE_PRICES.md): a customer group and a price
+				# list for it, which the store app makes, and that list's prices. The batch takes off
+				# only prices of a list the Bridge made: it is sent only to the number kept on its row.
+				medusa.CUSTOMER_GROUP_PATH,
+				medusa.PRICE_LIST_PATH,
+				medusa.PRICE_LIST_PRICES_PATH,
 			),
 		)
 		for allowed in (
@@ -241,6 +247,9 @@ class TestBridgeApp(PIMTestCase):
 			"bridge/exchange-rate",
 			"orders/order_A1/fulfillments/ful_B2/shipments",
 			"orders/order_A1/fulfillments/ful_B2/mark-as-delivered",
+			"customer-groups",
+			"price-lists",
+			"price-lists/plist_A1/prices/batch",
 		):
 			self.assertTrue(any(shape.match(allowed) for shape in medusa.WRITE_PATHS), allowed)
 		for refused in (
@@ -268,6 +277,14 @@ class TestBridgeApp(PIMTestCase):
 			"tax-rates/txr_A1",
 			"bridge/tax-lines/delete",
 			"bridge/exchange-rate/delete",
+			# A price list and a group are never changed or deleted whole, and no customer is touched here.
+			"price-lists/plist_A1",
+			"price-lists/plist_A1/delete",
+			"price-lists/plist_A1/products",
+			"customer-groups/cusgroup_A1",
+			"customer-groups/cusgroup_A1/customers",
+			"customers",
+			"customers/cus_A1",
 		):
 			self.assertFalse(any(shape.match(refused) for shape in medusa.WRITE_PATHS), refused)
 		# A product's change never carries its variants (Medusa would delete those left out) or a status.
