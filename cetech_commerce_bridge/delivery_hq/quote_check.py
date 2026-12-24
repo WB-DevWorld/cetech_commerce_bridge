@@ -13,7 +13,12 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 AMOUNT_DIFFERS = "amount_differs"
 CURRENCY_DIFFERS = "currency_differs"
-QUOTE_UNKNOWN = "quote_unknown"
+NOT_FULLY_PRICED = "not_fully_priced"
+# Not one of the contract's mismatch words (in contract 0.2 an unknown quote or record is a 404):
+# the Bridge's own word for an order that has no record at HQ.
+RECORD_MISSING = "record_missing"
+# HQ's quote_status for a fully priced cart; "success" is the shop plugin's own word for the same.
+FULLY_PRICED = ("priced", "success")
 # Minor digits of the currencies the business sells in; every other currency is taken as 2.
 MINOR_DIGITS = {"GHS": 2, "NGN": 2, "USD": 2, "EUR": 2, "GBP": 2, "XOF": 0, "XTS": 2}
 
@@ -43,11 +48,14 @@ def compare(charged, charged_currency, record):
 	its total is ``package_total_delivery_amount`` and its currency ``currency_code``.
 	"""
 	if not record:
-		return [QUOTE_UNKNOWN]
+		return [RECORD_MISSING]
 	snapshot = record.get("snapshot") if isinstance(record.get("snapshot"), dict) else record
 	quoted_currency = (snapshot.get("currency_code") or "").upper()
 	charged_currency = (charged_currency or "").upper()
 	mismatches = []
+	status = snapshot.get("quote_status")
+	if status and status not in FULLY_PRICED:
+		mismatches.append(NOT_FULLY_PRICED)
 	if quoted_currency and charged_currency and quoted_currency != charged_currency:
 		mismatches.append(CURRENCY_DIFFERS)
 		return mismatches
