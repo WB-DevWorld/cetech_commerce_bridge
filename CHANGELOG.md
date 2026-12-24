@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **A short description keeps its bold and italic at WooCommerce, and a table is readable in Google's file** (24 Dec 2026, PIM D59). Where the PIM's approved copy has a formatted short description, WooCommerce gets that one; Medusa, Google and everything else go on with the plain words. A product without one is sent exactly as before, so nothing goes again by itself. In Google's description the cells of a table now stand apart ("Power, 750 W", before "Power750 W"): the next file changes for products with a table. No migration, no switch. Works with any PIM the Bridge works with today. Code: `woocommerce/transform.py`, `google_feed/entries.py`. Tests: `test_formatted_descriptions`, `test_google_feed_entries`. Docs: `docs/WOOCOMMERCE_PLAN.md`, `docs/GOOGLE_FEED.md`.
+
 ## 0.27.2 — 2026-12-24
 
 Needs cetech_pim 0.29.0 or later, as 0.27.0. Upgrading: nothing to migrate.

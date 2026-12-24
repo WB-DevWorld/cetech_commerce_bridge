@@ -26,7 +26,7 @@ In the store app's menu, **Channels > Product Feeds > Add** (a PIM Manager or a 
 | --- | --- |
 | `id` | The offer's Store SKU (the PIM's plain code) |
 | `title` | The product's title; for an item that differs from the product's others, its label after a comma ("Vinyl Matt Paint, 4 L / Cream"); for a pack, the offer's name |
-| `description` | The long description as plain text (paragraphs and list lines kept), else the short one |
+| `description` | The long description as plain text (paragraphs and list lines kept, the cells of a table with a comma between), else the short one |
 | `structured_title`, `structured_description` | In place of the two above when the text was written with AI and accepted in the PIM (`cetech_pim.api.written_with_ai`), marked `trained_algorithmic_media`. Google asks for this; its pages do not say that a person's check changes it, so checked text is marked too. A text a person wrote afresh later is a plain one again. |
 | `link` | Shop address + the product's page, from its web path |
 | `image_link`, `additional_image_link` | The main picture, and up to ten others, when anyone may open them: a public file of this site, a picture given by its web address, or its JPEG copy in the public picture store when that is on (`docs/PICTURE_STORE.md`). A private picture with no copy is not used. |
