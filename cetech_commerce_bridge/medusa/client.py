@@ -87,6 +87,9 @@ PRICE_LIST_PATH = re.compile(r"^price-lists$")
 PRICE_LIST_PRICES_PATH = re.compile(r"^price-lists/plist_[A-Za-z0-9]{1,60}/prices/batch$")
 # And a trade customer put in, or taken out of, a group the store app made (never a customer's own record).
 GROUP_CUSTOMERS_PATH = re.compile(r"^customer-groups/cusgroup_[A-Za-z0-9]{1,60}/customers$")
+# From 24 Dec 2026 (off until the connection asks for it): a product category made or changed from
+# the PIM's. Never deleted.
+CATEGORY_PATH = re.compile(r"^product-categories(/pcat_[A-Za-z0-9]{1,60})?$")
 WRITE_PATHS = (
 	STOCK_LEVEL_PATH,
 	FULFILMENT_PATH,
@@ -97,6 +100,7 @@ WRITE_PATHS = (
 	OPTION_PATH,
 	NEW_LEVEL_PATH,
 	TAX_LINES_PATH,
+	CATEGORY_PATH,
 	RATE_PATH,
 	CUSTOMER_GROUP_PATH,
 	PRICE_LIST_PATH,
@@ -127,8 +131,12 @@ PRODUCT_FIELDS = frozenset(
 		"sales_channels",
 		"shipping_profile_id",
 		"discountable",
+		"categories",
 	}
 )
+# What a category's change may carry. Whether customers see it goes only when it is made, as its web path.
+CATEGORY_FIELDS = frozenset({"name", "description", "external_id", "parent_category_id"})
+NEW_CATEGORY_FIELDS = CATEGORY_FIELDS | {"handle", "is_active", "is_internal"}
 NEW_PRODUCT_FIELDS = PRODUCT_FIELDS | {"status", "options", "variants"}
 VARIANT_FIELDS = frozenset(
 	{
@@ -375,6 +383,16 @@ class MedusaClient:
 		answer = self.get(f"products/{product_id}", {"fields": PRODUCT_READ_FIELDS})
 		data = answer.data if isinstance(answer.data, dict) else {}
 		return data.get("product") or {}
+
+	def category_by(self, external_id=None, handle=None):
+		"""The product category with this ``external_id`` (the PIM's code), or this web path; else None."""
+		if (external_id is None) == (handle is None):
+			raise ValueError("a category is looked up by external_id or handle, one at a time")
+		field, value = ("external_id", external_id) if external_id is not None else ("handle", handle)
+		rows = self.all_pages(
+			"product-categories", "product_categories", {"fields": CATEGORY_READ_FIELDS, field: value}
+		)
+		return next((row for row in rows if row.get(field) == value), None)
 
 	def shipping_option_location(self, option_id):
 		"""The stock location a shipping option sends from, or None."""
@@ -643,6 +661,18 @@ class MedusaWriter(MedusaClient):
 			_check_id(customer)
 		answer = self._call("POST", path, body={"add": list(add), "remove": list(remove)})
 		return answer.data or {}
+	def save_category(self, category_id, body):
+		"""Make a product category (no ``category_id``), or change one. Returns it as Medusa shows it."""
+		if category_id:
+			_check_id(category_id)
+		_check_body(body, CATEGORY_FIELDS if category_id else NEW_CATEGORY_FIELDS, "a category")
+		if ("name" in body or not category_id) and not str(body.get("name") or "").strip():
+			raise ValueError("a category's name is expected")
+		path = "product-categories" + (f"/{category_id}" if category_id else "")
+		if not CATEGORY_PATH.match(path):
+			raise ValueError("a category of Medusa is expected")
+		answer = self._call("POST", path, params={"fields": CATEGORY_READ_FIELDS}, body=body)
+		return (answer.data or {}).get("product_category") or {}
 
 	def set_tax_lines(self, body):
 		"""Give one company these tax lines, or none (``enabled`` false). Returns them as Medusa shows them."""
@@ -754,6 +784,8 @@ COMPARED_FIELDS = ",".join(
 		"*sales_channels",
 	)
 )
+
+CATEGORY_READ_FIELDS = "id,name,description,handle,external_id,parent_category_id"
 
 FULFILMENT_FIELDS = "id,display_id,status,fulfillment_status,*items,*items.detail,*fulfillments"
 # A web address a tracking label may carry.

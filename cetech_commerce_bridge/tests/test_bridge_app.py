@@ -225,6 +225,7 @@ class TestBridgeApp(PIMTestCase):
 				medusa.OPTION_PATH,
 				medusa.NEW_LEVEL_PATH,
 				medusa.TAX_LINES_PATH,
+				medusa.CATEGORY_PATH,
 				medusa.RATE_PATH,
 				# From 24 Dec 2026 (trade prices, docs/TRADE_PRICES.md): a customer group and a price
 				# list for it, which the store app makes, and that list's prices. The batch takes off
@@ -253,6 +254,9 @@ class TestBridgeApp(PIMTestCase):
 			"price-lists",
 			"price-lists/plist_A1/prices/batch",
 			"customer-groups/cusgroup_A1/customers",
+			# From 24 Dec 2026: the PIM's categories, made or changed, never deleted.
+			"product-categories",
+			"product-categories/pcat_A1",
 		):
 			self.assertTrue(any(shape.match(allowed) for shape in medusa.WRITE_PATHS), allowed)
 		for refused in (
@@ -279,6 +283,8 @@ class TestBridgeApp(PIMTestCase):
 			"tax-rates",
 			"tax-rates/txr_A1",
 			"bridge/tax-lines/delete",
+			"product-categories/pcat_A1/products",
+			"product-categories/batch",
 			"bridge/exchange-rate/delete",
 			# A price list and a group are never changed or deleted whole, and no customer is touched here.
 			"price-lists/plist_A1",
