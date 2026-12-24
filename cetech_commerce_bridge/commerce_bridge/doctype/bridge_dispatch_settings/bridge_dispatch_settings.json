@@ -95,6 +95,14 @@
    "options": "Account",
    "label": "Account for Riders' Cash",
    "description": "Such as Cash held by riders - CB (made by CETECH-ERPNext erpnext/companies/fulfilment_setup.py)."
+  },
+  {
+   "fieldname": "cash_handed_in_to",
+   "fieldtype": "Link",
+   "options": "Account",
+   "label": "Account Riders Hand Cash In To",
+   "depends_on": "riders_collect_cash",
+   "description": "Where a rider's cash goes when it is handed in at the shop, such as the till's cash account. Cash Handed In on a run makes one draft Journal Entry from the Account for Riders' Cash to this account, for the run's checked cash."
   }
  ],
  "doctype": "DocType",
@@ -124,6 +132,7 @@
   "column_break_runs",
   "riders_collect_cash",
   "rider_cash_limit",
-  "rider_cash_account"
+  "rider_cash_account",
+  "cash_handed_in_to"
  ]
 }

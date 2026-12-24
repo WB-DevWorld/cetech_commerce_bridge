@@ -41,6 +41,10 @@ Reviewed 24 Dec 2026, because the page has no login and shows customers' details
 - **Cash:** never more than the order has left to pay, never above the daily limit, which must be set before Riders Collect Cash can be ticked; only a draft Payment Entry.
 - **The link stays out of other sites:** the page asks browsers to send no referrer, is not cached and is not indexed.
 
+## Handing in a rider's cash (`cash.py`)
+
+While Riders Collect Cash is ticked, with the **Account Riders Hand Cash In To** chosen (such as the till's cash): once a person has checked and submitted the run's Payment Entries, **Cash Handed In** on the Bridge Dispatch Run makes one **draft** Journal Entry for their total, from the Account for Riders' Cash to that account, for accounts staff to count against the notes in hand and submit. A run is handed in once; Payment Entries still in draft are named and stop it. Accounts Users, Accounts Managers and System Managers.
+
 ## Not yet
 
-Couriers (Yango first, Bolt backup, Uber; Frank, 5 Dec 2026) as Shipments; the hand-in of riders' cash as one transfer; a menu entry (the menu is being reworked by the page work of 23 to 25 Dec).
+Couriers (Yango first, Bolt backup, Uber; Frank, 5 Dec 2026) as Shipments; a menu entry (the menu is being reworked by the page work of 23 to 25 Dec).

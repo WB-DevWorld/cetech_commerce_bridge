@@ -150,3 +150,8 @@ What the Bridge needs, and which way (most needed first; posted on issue 96, 24 
 - **Steps cannot be skipped:** `awaiting_fulfilment`, `processing`, `dispatched`, `out_for_delivery` or `in_transit`, `delivered`. Where staff have not set `processing`, the Bridge sends it first; otherwise `dispatched` is refused with 409.
 - **`occurred_at`** is merged (their PR 295, 24 Dec 14:15 UTC, same branch) on `POST /shipments/{id}/status`, only with `delivered`, with a time-zone offset, not in the future and not over 30 days old. If staff already marked it delivered, their stored time stays. `delivered_at` is now stored for every new delivery; older ones stay empty.
 - **Designed, not built**, waiting for their owner's approval: `proof_method` and the delivery code.
+
+### Built in the Bridge (24 Dec 2026, `woocommerce/engine_progress.py`)
+
+Off until **Tell the Delivery Engine How Deliveries Go** is ticked on a WooCommerce shop's connection. A submitted Delivery Note gives `processing`; a submitted Shipment sets carrier, tracking number and link, then `dispatched`; a submitted Delivery Trip gives `out_for_delivery`; a Visited stop or a Shipment's Tracking Status Delivered gives `delivered`, with `occurred_at` from the rider page. Each change reads `GET /orders/{id}/delivery` and each shipment, then walks the steps one by one with `expected_status` and a fixed Idempotency-Key per step, so a try again never runs twice; it never goes back. Pickups are left to the shop; delayed, failed, returned or cancelled shipments, and an order with several deliveries that ERPNext delivered only in part, stop for a person. Not yet tried on the staging shop: it needs the engine's REST API on there and a key of a user with both capabilities (Frank).
+

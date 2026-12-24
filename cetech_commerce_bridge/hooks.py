@@ -115,7 +115,11 @@ doc_events = {
 	"Delivery Note": {
 		# Commerce platform on every order and what follows from it (order_tags.py, Frank 20 Dec 2026).
 		"validate": "cetech_commerce_bridge.order_tags.fill_platform",
-		"on_submit": "cetech_commerce_bridge.woocommerce.order_progress.on_delivery_note_submit",
+		"on_submit": [
+			"cetech_commerce_bridge.woocommerce.order_progress.on_delivery_note_submit",
+			# A WooCommerce shop's Delivery Engine: the order is being prepared (engine_progress.py).
+			"cetech_commerce_bridge.woocommerce.engine_progress.on_delivery_note_submit",
+		],
 		"on_cancel": "cetech_commerce_bridge.woocommerce.order_progress.on_delivery_note_cancel",
 		"on_trash": "cetech_commerce_bridge.woocommerce.delivery.forget_delivery_note",
 	},
@@ -145,12 +149,23 @@ doc_events = {
 	},
 	# A Medusa store is told when an order ships and when it arrives, when its connection asks for
 	# it (medusa/shipping_news.py, fulfilment blueprint). Nothing here can stop a Shipment or a trip.
+	# A WooCommerce shop's Delivery Engine is told the same, when its connection asks for it
+	# (woocommerce/engine_progress.py).
 	"Shipment": {
-		"on_submit": "cetech_commerce_bridge.medusa.shipping_news.on_shipment_submit",
-		"on_update_after_submit": "cetech_commerce_bridge.medusa.shipping_news.on_shipment_update",
+		"on_submit": [
+			"cetech_commerce_bridge.medusa.shipping_news.on_shipment_submit",
+			"cetech_commerce_bridge.woocommerce.engine_progress.on_shipment_submit",
+		],
+		"on_update_after_submit": [
+			"cetech_commerce_bridge.medusa.shipping_news.on_shipment_update",
+			"cetech_commerce_bridge.woocommerce.engine_progress.on_shipment_update",
+		],
 	},
 	"Delivery Trip": {
-		event: "cetech_commerce_bridge.medusa.shipping_news.on_delivery_trip_update"
+		event: [
+			"cetech_commerce_bridge.medusa.shipping_news.on_delivery_trip_update",
+			"cetech_commerce_bridge.woocommerce.engine_progress.on_delivery_trip_update",
+		]
 		for event in ("on_submit", "on_update_after_submit")
 	},
 	# A draft Payment Entry the store app made can be deleted as usual: its store order forgets it.

@@ -50,6 +50,14 @@
    "in_list_view": 1
   },
   {
+   "fieldname": "hand_in_entry",
+   "fieldtype": "Link",
+   "options": "Journal Entry",
+   "label": "Cash Handed In",
+   "read_only": 1,
+   "description": "The draft Journal Entry made by Cash Handed In: the run's cash, from the Account for Riders' Cash to the account it is handed in to."
+  },
+  {
    "fieldname": "token_hash",
    "fieldtype": "Data",
    "label": "Link Check",
@@ -83,6 +91,7 @@
   "delivery_trip",
   "driver",
   "link_expires_on",
+  "hand_in_entry",
   "token_hash",
   "stops"
  ]

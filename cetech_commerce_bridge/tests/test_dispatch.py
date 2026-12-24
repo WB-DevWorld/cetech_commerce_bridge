@@ -9,7 +9,7 @@ import frappe
 from cetech_pim.tests.base import PIMTestCase
 from cetech_pim.tests.factories import make_item
 
-from cetech_commerce_bridge.dispatch import RUN, SETTINGS, board, rider, router
+from cetech_commerce_bridge.dispatch import RUN, SETTINGS, board, cash, rider, router
 from cetech_commerce_bridge.tests import erp
 
 
@@ -36,6 +36,16 @@ class TheRoutes(PIMTestCase):
 		self.assertIsNone(rider.cash_allowed(100, 50, 150))
 		self.assertTrue(rider.cash_allowed(100, 60, 150))
 		self.assertTrue(rider.cash_allowed(0, -1, 0))
+
+	def test_only_checked_cash_is_handed_in(self):
+		stops = [
+			{"payment_entry": "PE-1", "cash_collected": 40},
+			{"payment_entry": "PE-2", "cash_collected": 25},
+			{"payment_entry": "PE-3", "cash_collected": 10},
+			{"payment_entry": None, "cash_collected": 0},
+		]
+		self.assertEqual(cash.what_is_handed_in(stops, {"PE-1": 1, "PE-2": 1, "PE-3": 2}), (65, []))
+		self.assertEqual(cash.what_is_handed_in(stops, {"PE-1": 1, "PE-2": 0}), (40, ["PE-2"]))
 
 	def test_what_is_left_to_pay_and_codes(self):
 		self.assertEqual(board.to_collect(100, 30), 70)
@@ -77,8 +87,8 @@ class DispatchCase(PIMTestCase):
 		doc.save(ignore_permissions=True)
 		frappe.clear_document_cache(SETTINGS, SETTINGS)
 
-	def rider_cash_account(self):
-		full = f"Dispatch Rider Cash - {erp.ABBR}"
+	def rider_cash_account(self, name="Dispatch Rider Cash"):
+		full = f"{name} - {erp.ABBR}"
 		if not frappe.db.exists("Account", full):
 			parent = frappe.db.get_value(
 				"Account", {"company": erp.COMPANY, "is_group": 1, "account_type": "Cash"}, "name"
@@ -92,7 +102,7 @@ class DispatchCase(PIMTestCase):
 				{
 					"doctype": "Account",
 					"company": erp.COMPANY,
-					"account_name": "Dispatch Rider Cash",
+					"account_name": name,
 					"parent_account": parent,
 					"account_type": "Cash",
 				}
@@ -351,3 +361,34 @@ class TestTheBoardAndTheRider(DispatchCase):
 		with patch("frappe.get_roles", return_value=["Guest"]):
 			with self.assertRaises(frappe.PermissionError):
 				board.ready()
+
+	def test_a_run_s_checked_cash_is_handed_in_once_as_a_draft_journal_entry(self):
+		till = self.rider_cash_account("Dispatch Till Cash")
+		self.configure(riders_collect_cash=1, rider_cash_limit=500, cash_handed_in_to=till)
+		_order, first = self.packed()
+		_order, second = self.packed()
+		made, secret = self.on_a_run([first, second])
+		rider.delivered(secret, first.name, cash=100)
+		with self.assertRaises(frappe.ValidationError):
+			cash.hand_in(made["delivery_trip"])
+		entry = frappe.db.get_value(
+			"Bridge Dispatch Run Stop", {"delivery_note": first.name}, "payment_entry"
+		)
+		frappe.get_doc("Payment Entry", entry).submit()
+		handed = cash.hand_in(made["delivery_trip"])
+		journal = frappe.get_doc("Journal Entry", handed["journal_entry"])
+		self.assertEqual((journal.docstatus, handed["amount"]), (0, 100))
+		self.assertEqual(
+			sorted(
+				(row.account, row.debit_in_account_currency, row.credit_in_account_currency)
+				for row in journal.accounts
+			),
+			sorted([(till, 100, 0), (self.cash, 0, 100)]),
+		)
+		self.assertFalse(cash.hand_in(made["delivery_trip"])["made"])
+
+	def test_cash_is_not_handed_in_while_riders_do_not_collect_it(self):
+		_order, note = self.packed()
+		made, _secret = self.on_a_run([note])
+		with self.assertRaises(frappe.ValidationError):
+			cash.hand_in(made["delivery_trip"])
