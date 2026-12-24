@@ -369,7 +369,10 @@ class MedusaClient:
 	def price_list_prices(self, price_list_id):
 		"""The prices a price list holds: ``[{id, variant_id, currency_code, amount, min_quantity, max_quantity}]``."""
 		_check_id(price_list_id)
-		answer = self.get(f"price-lists/{price_list_id}", {"fields": "id,*prices"})
+		# Medusa names a price's variant only when it is asked for it by this longer way.
+		answer = self.get(
+			f"price-lists/{price_list_id}", {"fields": "id,*prices,prices.price_set.variant.id"}
+		)
 		data = answer.data if isinstance(answer.data, dict) else {}
 		return (data.get("price_list") or {}).get("prices") or []
 

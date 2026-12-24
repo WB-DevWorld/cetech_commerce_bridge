@@ -55,6 +55,7 @@ First listed on 17 Dec 2026 from the plans of 3, 4 and 5 December. What waits on
 - **Medusa:** a store kind since 0.14.2 (stock, draft Sales Orders). Fulfilment back to Medusa for each Delivery Note: built 17 Dec, off by default. Products, prices and sales channels from the PIM's approved listings, one sales surface per company: built 18 Dec, off by default. Built since, to 23 Dec: signed webhooks (off until the owner types the address and secret on both sides), addresses, draft Payment Entries, refunds and changed totals told to a person, a five-minute reading, the promised delivery day, the daily comparison with the store, and products no longer listed taken off sale. Still to build:
   - packs of several units, and packed sizes: built 23 Dec, off by default. To be tried on the staging store before a box is ticked: a kit's stock, an order of a pack, its fulfilment. **First, on every store,** Medusa must refuse a basket whose pack and single pieces together ask for more than the stock (CETECH_Medusa issue 63; MEDUSA.md);
   - categories: built 24 Dec, off by default. The store's key may not reach them yet (asked of the Medusa team, CETECH_Medusa issue 53);
+  - key features and sale prices: built 24 Dec, each off by default. Sale prices wait for the store's key (CETECH_Medusa issue 64);
   - prices per customer group: the store's key may not reach them yet (Medusa team);
   - pictures kept in private files: done, the picture store (PICTURE_STORE.md, 0.22.0).
 

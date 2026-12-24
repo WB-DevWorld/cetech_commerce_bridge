@@ -56,7 +56,11 @@ class StandInWithPriceLists(StandInMedusa):
 			return Answer(404, {"type": "not_found"})
 		price_list = self.price_lists[number]
 		if method == "GET":
-			return Answer(200, {"price_list": price_list})
+			# As Medusa 2.24.0 answers (tried 24 Dec 2026): no variant unless it is asked for.
+			shown = price_list["prices"]
+			if "prices.price_set.variant.id" not in (params or {}).get("fields", ""):
+				shown = [{key: value for key, value in row.items() if key != "variant_id"} for row in shown]
+			return Answer(200, {"price_list": {**price_list, "prices": shown}})
 		gone = set(json["delete"])
 		kept = [price for price in price_list["prices"] if price["id"] not in gone]
 		changes = {row["id"]: row for row in json["update"]}
