@@ -110,7 +110,23 @@ PRODUCT_FIELDS = frozenset(
 )
 NEW_PRODUCT_FIELDS = PRODUCT_FIELDS | {"status", "options", "variants"}
 VARIANT_FIELDS = frozenset(
-	{"title", "sku", "options", "prices", "manage_inventory", "allow_backorder", "metadata", "thumbnail"}
+	{
+		"title",
+		"sku",
+		"options",
+		"prices",
+		"manage_inventory",
+		"allow_backorder",
+		"metadata",
+		"thumbnail",
+		# How many of which inventory item a pack is counted from; only when it is made.
+		"inventory_items",
+		# One pack as it leaves the shop: grams and millimetres.
+		"weight",
+		"length",
+		"width",
+		"height",
+	}
 )
 NEW_STATUSES = ("draft", "published")
 LINE_ID = re.compile(r"^ordli_[A-Za-z0-9]{1,60}$")
@@ -259,7 +275,7 @@ class MedusaClient:
 		return self.all_pages(
 			"reservations",
 			"reservations",
-			{"line_item_id[]": ids, "fields": "id,line_item_id,location_id,quantity"},
+			{"line_item_id[]": ids, "fields": "id,line_item_id,inventory_item_id,location_id,quantity"},
 		)
 
 	def store(self):
