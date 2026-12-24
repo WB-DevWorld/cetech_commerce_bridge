@@ -334,10 +334,16 @@ class LineSellers:
 		if not product_id:
 			return None
 		if product_id not in self.products:
-			self.products[product_id] = {
-				str(variant.get("sku") or "").strip(): (variant.get("metadata") or {}).get(SELLERS)
-				for variant in self.client.product(product_id).get("variants") or []
-			}
+			product = self.client.product(product_id)
+			on_sale_here = self.channel in {row.get("id") for row in product.get("sales_channels") or []}
+			self.products[product_id] = found = {}
+			for variant in product.get("variants") or []:
+				sellers = (variant.get("metadata") or {}).get(SELLERS)
+				if sellers == {} and on_sale_here:
+					# The sellers were taken back and the shop still sells it: as before. Once it is
+					# out of the shop too, {} names nobody, and a person decides.
+					sellers = None
+				found[str(variant.get("sku") or "").strip()] = sellers
 		return self.products[product_id].get(str(line.get("variant_sku") or "").strip())
 
 

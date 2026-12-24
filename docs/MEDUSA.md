@@ -194,7 +194,7 @@ So CETECH Ghana sells a product on Matlao itself once the product is listed on i
             "usd": {"company": "intl", "company_name": "Intl Buyers Company"}}}
 ```
 
-`metadata.company` stays one company, that of the first surface listing the product, for a shop that does not know the new field.
+`metadata.company` stays one company, that of the first surface listing the product, for a shop that does not know the new field. The whole value goes each time. An empty `cetech_sellers` means the sellers were taken back (the switch went off): read it as absent and use `metadata.company`. An order of such a product is read as before, by its stock location; when the product is no longer in that shop at all, the order waits for a person.
 
 **One stock figure.** Medusa adds up the stock of every location a shop may sell from. So an item gets its figure at one location only: what all its sellers have free together, less the buffer. At any other location it gets only what Medusa already holds there for orders. A WooCommerce shop that sells from one of those warehouses leaves out what another seller sold from it. A supply order between two sellers is not counted as a second sale. While goods travel from one seller to another the figure is too low, never too high.
 

@@ -269,9 +269,11 @@ class TestOrdersOfSeveralSellers(OrderCase):
 				data["product"]["variants"] = [
 					{"id": "variant_D", "sku": self.drill, "metadata": {SELLERS: self.sellers}}
 				]
+				data["product"]["sales_channels"] = [{"id": channel} for channel in self.channels]
 				return reply
 			return answer(method, url, **kwargs)
 
+		self.channels = [MATLAO]
 		self.enterContext(
 			unittest_patch("cetech_commerce_bridge.medusa.client.requests.request", side_effect=with_variants)
 		)
@@ -332,6 +334,26 @@ class TestOrdersOfSeveralSellers(OrderCase):
 
 	def test_a_currency_nobody_sells_in_waits_for_a_person(self):
 		self.read(currency_code="xof")
+		[part] = self.parts()
+		self.assertFalse(part.order_company)
+		medusa_orders.make_sales_order(part.name)
+		self.assertIn("Nobody is named to sell", self.parts()[0].problem)
+
+	def test_sellers_taken_back_leave_the_location_to_say_who_sells(self):
+		self.sellers = {}
+		self.read()
+		[part] = self.parts()
+		kept = frappe.parse_json(frappe.db.get_value(ORDER, part.name, "store_record"))
+		self.assertEqual((part.order_company, kept["cetech_part"]["problem"]), (erp.COMPANY, None))
+
+	def test_a_product_never_sent_with_sellers_is_read_by_its_location(self):
+		self.sellers, self.channels = None, []
+		self.read()
+		self.assertEqual([part.order_company for part in self.parts()], [erp.COMPANY])
+
+	def test_no_seller_on_a_product_taken_out_of_the_shop_waits_for_a_person(self):
+		self.sellers, self.channels = {}, []
+		self.read()
 		[part] = self.parts()
 		self.assertFalse(part.order_company)
 		medusa_orders.make_sales_order(part.name)
