@@ -1,0 +1,90 @@
+{
+ "actions": [],
+ "creation": "2026-12-24 10:00:00",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "istable": 1,
+ "field_order": [
+  "customer_group",
+  "price_list",
+  "prices_include_vat",
+  "take_off_store",
+  "medusa_customer_group_id",
+  "medusa_price_list_id",
+  "last_note"
+ ],
+ "fields": [
+  {
+   "fieldname": "customer_group",
+   "fieldtype": "Link",
+   "options": "Customer Group",
+   "label": "ERPNext Customer Group",
+   "reqd": 1,
+   "in_list_view": 1,
+   "columns": 2,
+   "description": "Business customers the sales team approved for these prices are put in this group in ERPNext."
+  },
+  {
+   "fieldname": "price_list",
+   "fieldtype": "Link",
+   "options": "Price List",
+   "label": "Price List for This Group",
+   "reqd": 1,
+   "in_list_view": 1,
+   "columns": 3,
+   "description": "A selling price list in the store's currency. Quantity prices are this group's Pricing Rules on the item."
+  },
+  {
+   "fieldname": "prices_include_vat",
+   "fieldtype": "Check",
+   "label": "Prices in This List Include VAT",
+   "default": "0",
+   "in_list_view": 1,
+   "columns": 2,
+   "description": "Unticked (trade lists are written before VAT): the company's VAT, NHIL and GETFund are added before the price goes, because the shop shows prices with tax."
+  },
+  {
+   "fieldname": "take_off_store",
+   "fieldtype": "Check",
+   "label": "Take These Prices Off the Store",
+   "default": "0",
+   "in_list_view": 1,
+   "columns": 1,
+   "description": "Ticked: the group's price list at the store is emptied with the next run, and its customers pay what everyone pays."
+  },
+  {
+   "fieldname": "medusa_customer_group_id",
+   "fieldtype": "Data",
+   "label": "Medusa Customer Group",
+   "read_only": 1,
+   "in_list_view": 1,
+   "columns": 2,
+   "description": "Made at the store by the Bridge the first time this group's prices go."
+  },
+  {
+   "fieldname": "medusa_price_list_id",
+   "fieldtype": "Data",
+   "label": "Medusa Price List",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_note",
+   "fieldtype": "Small Text",
+   "label": "Last Working-Out",
+   "read_only": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-24 10:00:00",
+ "modified_by": "Administrator",
+ "module": "Commerce Bridge",
+ "name": "Bridge Medusa Trade Group",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 0
+}
