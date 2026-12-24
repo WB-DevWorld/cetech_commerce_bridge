@@ -13,7 +13,8 @@ it comes from the PIM's approved copy, and goes in the product's metadata:
   here. The PIM's approved copy names no group, so none is sent.
 - ``cetech_search``: ``{"en-GH": {"title", "description"}}``, one entry for each language that has them.
 - ``cetech_handling``: ``{"fragile", "contains_battery", "flammable", "sent_abroad"}``. The first three are
-  true when ticked in the PIM on the family or on any pack listed. ``sent_abroad`` is "yes", "ask_first",
+  true when ticked in the PIM on the family or on any pack listed, and null when not: an empty box may
+  mean that nobody looked, so false is never sent. ``sent_abroad`` is "yes", "ask_first",
   "no" or null, the strictest answer of the packs listed (PIM D49); null is not decided, and means not
   sold abroad, as with a PIM that does not know the question.
 
@@ -139,7 +140,7 @@ def related(model):
 
 def handling(payloads):
 	said = [(payload.get("logistics") or {}).get("handling") or {} for payload in payloads]
-	return {flag: any(bool(one.get(flag)) for one in said) for flag in FLAGS}
+	return {flag: any(bool(one.get(flag)) for one in said) or None for flag in FLAGS}
 
 
 def abroad(listings):

@@ -457,6 +457,21 @@ class TestStockFigures(StockCase):
 		self.assertEqual(queue_stock(self.store.name, commit=False)["listed"], 1)
 		self.assertEqual(self.medusa.writes(), [])
 
+	def test_a_lost_answer_never_holds_back_the_next_figure(self):
+		self.connect(send_stock=1)
+		queue_stock(self.store.name, commit=False)
+		[change] = self.changes()
+		for trouble in (requests.ReadTimeout("slow"), 500):
+			self.medusa.trouble = trouble
+			frappe.db.set_value(CHANGE, change.name, "next_attempt_after", None)
+			self.assertEqual(process_change(change.name, commit=False), "failed")
+		self.medusa.trouble = None
+		erp.stock(self.item, self.front, 40, reserved=0)
+		queue_stock(self.store.name, commit=False)
+		old, new = self.changes()
+		self.assertEqual((old.status, new.status), ("Replaced", "Waiting"))
+		self.assertEqual(process_change(new.name, commit=False), "sent")
+
 	def test_a_figure_changed_at_the_store_is_put_right(self):
 		"""ERPNext is where stock is kept: a level someone edited in Medusa gets its figure again."""
 		self.connect(send_stock=1)
