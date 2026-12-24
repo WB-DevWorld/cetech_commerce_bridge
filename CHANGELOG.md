@@ -7,6 +7,11 @@
   - A picture whose file says it was made with AI says so in every size too; Google asks for it. Nothing else hidden in the file goes along.
   - The clean-up keeps a picture that an order names, so that customers go on seeing what they bought. **Delete now** asks first when only past orders show it.
   - Medusa is told what each picture is for (`kind` in `cetech_pictures`), so that a shop can put a size guide beside the size choice.
+
+## 0.27.1 — 2026-12-24
+
+Needs cetech_pim 0.29.0 or later, as 0.27.0. Upgrading: nothing to migrate.
+
 - **How much is inside, by weight or by volume, in Google's file.** The PIM's ready-made kinds now have one detail for both (`net_amount`), beside `net_volume` and `net_weight`; the file's unit pricing reads it too. No migration. Code: `google_feed/entries.py`. Tests: `test_google_feed_entries`. Docs: `docs/GOOGLE_FEED.md`.
 
 ## 0.27.0 — 2026-12-24
