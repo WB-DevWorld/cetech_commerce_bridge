@@ -459,12 +459,20 @@ class _PlainText(HTMLParser):
 	def __init__(self):
 		super().__init__(convert_charrefs=True)
 		self.parts = []
+		self.cells = 0
 
 	def handle_starttag(self, tag, attrs):
 		if tag in self.BREAKS:
 			self.parts.append("\n")
 		if tag == "li":
 			self.parts.append("- ")
+		if tag == "tr":
+			self.cells = 0
+		if tag in ("td", "th"):
+			# A table's cells stand apart: "Power, 750 W" and not "Power750 W".
+			if self.cells:
+				self.parts.append(", ")
+			self.cells += 1
 
 	def handle_endtag(self, tag):
 		if tag in self.BREAKS:
