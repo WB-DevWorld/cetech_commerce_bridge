@@ -61,6 +61,13 @@
   "make_payment_entries",
   "payment_accounts",
   "shared_payments",
+  "paystack_section",
+  "check_paystack",
+  "paystack_secret_key",
+  "column_break_paystack",
+  "paystack_since",
+  "paystack_checked_on",
+  "paystack_note",
   "products_tab",
   "products_section",
   "send_products",
@@ -493,6 +500,52 @@
    "options": "Bridge Shared Payment",
    "depends_on": "eval:doc.store_kind=='medusa' && (doc.make_payment_entries || (doc.shared_payments || []).length)",
    "description": "Empty: a payment for goods of two companies waits for a person. With a line for each other seller of a shop: the customer pays one company for the whole basket, and each seller's part is booked as owed to it. Everything is a draft for a person to check and submit."
+  },
+  {
+   "fieldname": "paystack_section",
+   "fieldtype": "Section Break",
+   "label": "Check with Paystack"
+  },
+  {
+   "fieldname": "check_paystack",
+   "fieldtype": "Check",
+   "label": "Check Payments with Paystack",
+   "default": "0",
+   "description": "Off until ticked. Then every five minutes each new paid order is looked up at Paystack by its payment reference. If Paystack does not hold the payment, or took another amount, the order waits for a person. Nothing is changed at Paystack. Leave it off for a store paid into more than one Paystack account."
+  },
+  {
+   "fieldname": "paystack_secret_key",
+   "fieldtype": "Password",
+   "label": "Paystack Secret Key",
+   "length": 140,
+   "depends_on": "check_paystack",
+   "description": "From Paystack, Settings, API Keys & Webhooks, of the account this store is paid into. It starts with sk_live_, or sk_test_ for a practice shop. Paystack has no key that can only look: the store app only looks, but keep this key as you keep a bank password. It is kept encrypted and never shown again."
+  },
+  {
+   "fieldname": "column_break_paystack",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "paystack_since",
+   "fieldtype": "Datetime",
+   "label": "Orders Are Checked From",
+   "read_only": 1,
+   "depends_on": "check_paystack",
+   "description": "When the box was ticked. An older order is checked with the button on its Store Order."
+  },
+  {
+   "fieldname": "paystack_checked_on",
+   "fieldtype": "Datetime",
+   "label": "Paystack Last Asked",
+   "read_only": 1,
+   "depends_on": "check_paystack"
+  },
+  {
+   "fieldname": "paystack_note",
+   "fieldtype": "Small Text",
+   "label": "What Paystack Said",
+   "read_only": 1,
+   "depends_on": "check_paystack"
   },
   {
    "fieldname": "products_tab",
@@ -984,7 +1037,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-24 15:00:00.000000",
+ "modified": "2026-12-24 23:30:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Connection",

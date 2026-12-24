@@ -154,7 +154,7 @@ Read **What Needs a Person**. The usual causes:
 
 ### Payments to check
 
-An order waits with **Payment Needs Checking** ticked when its payment reference is also on another order, when the store refunded part of it, or when it says it was paid by Paystack but holds no payment reference. Cash on delivery does not wait for this.
+An order waits with **Payment Needs Checking** ticked when its payment reference is also on another order, when the store refunded part of it, or when it says it was paid by Paystack but holds no payment reference. Where a System Manager has switched the Paystack check on, it also waits when Paystack does not hold the payment or took another amount; the order says which, and **Check the payment with Paystack** asks again. Cash on delivery does not wait for this.
 
 1. Check the payment in Paystack.
 2. On the store order, press **The payment is right**. It asks "What did you check?": write it and press Submit.

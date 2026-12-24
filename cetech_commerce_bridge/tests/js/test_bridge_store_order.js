@@ -25,6 +25,12 @@ test("an order whose payment needs checking says so, and offers the button to a 
 	assert.deepEqual(page.describe(doc, false).buttons, []);
 });
 
+test("Paystack can be asked again by a Sales Manager, where the store's check is on", () => {
+	const doc = { intake_state: "Needs a Person", payment_problem: 1, __onload: { may_ask_paystack: true } };
+	assert.deepEqual(page.describe(doc, true).buttons, ["accept_payment", "ask_paystack", "deal_with"]);
+	assert.deepEqual(page.describe(doc, false).buttons, []);
+});
+
 test("an order with nothing to check about its payment offers no payment button", () => {
 	assert.deepEqual(page.describe({ intake_state: "Needs a Person", payment_problem: 0 }, true).buttons, [
 		"make",

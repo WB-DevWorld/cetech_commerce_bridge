@@ -96,6 +96,7 @@ from cetech_commerce_bridge.medusa.shared_payments import may_be_shared
 from cetech_commerce_bridge.medusa.tax_lines import tax_accounts
 from cetech_commerce_bridge.order_tags import MEDUSA as MEDUSA_PLATFORM
 from cetech_commerce_bridge.order_tags import tag_order
+from cetech_commerce_bridge.paystack.check import stands_against
 from cetech_commerce_bridge.receiving.inbox import without_secrets
 from cetech_commerce_bridge.refused_drafts import make_or_hand_over
 from cetech_commerce_bridge.store_kinds import MEDUSA, stores
@@ -804,7 +805,14 @@ def _make_sales_order(name):
 		return _set(
 			order,
 			NEEDS_A_PERSON,
-			part.get("payment_problem") or _("Its payment needs checking. Check it in Medusa and Paystack."),
+			part.get("payment_problem")
+			or (
+				stands_against(order)
+				and _("{0} Check it in Paystack, then press The payment is right.").format(
+					order.paystack_note
+				)
+			)
+			or _("Its payment needs checking. Check it in Medusa and Paystack."),
 		)
 	company = order.order_company
 	location = frappe._dict(part.get("location") or {})

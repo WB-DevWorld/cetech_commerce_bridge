@@ -25,6 +25,7 @@
 	const ACCEPT = "cetech_commerce_bridge.woocommerce.orders.accept_payment";
 	const DEAL_WITH = "cetech_commerce_bridge.woocommerce.orders.deal_with";
 	const MAKE = "cetech_commerce_bridge.woocommerce.orders.make_sales_orders";
+	const ASK_PAYSTACK = "cetech_commerce_bridge.paystack.check.check_order";
 	const DELIVERY_NOTE = "cetech_commerce_bridge.woocommerce.delivery.make_delivery_note";
 
 	const TEXT = {
@@ -187,6 +188,9 @@
 				" " +
 				(!maySell ? READER_TEXT["Needs a Person"] : mayMake ? MAKE_TEXT : draftKept ? DRAFT_KEPT_TEXT : DEAL_WITH_TEXT);
 		}
+		if (maySell && loaded.may_ask_paystack) {
+			buttons.push("ask_paystack");
+		}
 		if (maySell && mayMake) {
 			buttons.push("make");
 		}
@@ -293,6 +297,22 @@
 		if (view.buttons.includes("accept_payment")) {
 			ask(frm, ACCEPT, "The payment is right", "What did you check?");
 		}
+		if (view.buttons.includes("ask_paystack")) {
+			frm.add_custom_button(translate("Check the payment with Paystack"), function () {
+				frappe.call({
+					method: ASK_PAYSTACK,
+					args: { name: frm.doc.name },
+					freeze: true,
+					callback: function (r) {
+						const answer = r.message || {};
+						if (answer.note) {
+							frappe.show_alert({ message: answer.note, indicator: answer.result === "Agrees" ? "green" : "orange" }, 10);
+						}
+						frm.reload_doc();
+					},
+				});
+			});
+		}
 		if (view.buttons.includes("make")) {
 			frm.add_custom_button(translate("Make its draft Sales Order"), function () {
 				frappe.call({
@@ -372,6 +392,7 @@
 		ACCEPT: ACCEPT,
 		DEAL_WITH: DEAL_WITH,
 		MAKE: MAKE,
+		ASK_PAYSTACK: ASK_PAYSTACK,
 		DELIVERY_NOTE: DELIVERY_NOTE,
 		deliveryNoteMessage: deliveryNoteMessage,
 		TEXT: TEXT,
