@@ -42,6 +42,7 @@
   "read_orders_every_five_minutes",
   "column_break_orders",
   "delivery_account",
+  "delivery_cost_center",
   "tax_account",
   "orders_read_until",
   "hourly_orders_from",
@@ -55,6 +56,7 @@
   "keep_delivery_details",
   "column_break_delivery",
   "tell_store_completed",
+  "tell_store_shipped",
   "payments_section",
   "make_payment_entries",
   "payment_accounts",
@@ -62,6 +64,7 @@
   "products_section",
   "send_products",
   "publish_new_products",
+  "send_packs",
   "medusa_surfaces",
   "send_tax_lines",
   "column_break_products",
@@ -345,6 +348,14 @@
    "description": "Where a store order's delivery charge goes in the Sales Order. Without one, an order with a delivery charge waits for a person."
   },
   {
+   "fieldname": "delivery_cost_center",
+   "fieldtype": "Link",
+   "options": "Cost Center",
+   "label": "Delivery Cost Centre",
+   "depends_on": "eval:doc.store_kind=='medusa'",
+   "description": "Medusa stores only. Empty: the delivery charge of each order is booked to the cost centre of the stock location the order was sold from, as before. Choose one (for the shop, Fulfilment and delivery) to book every delivery charge of this store's orders there instead, for the orders' company when it is that company's cost centre. Only draft Sales Orders made from now on change."
+  },
+  {
    "fieldname": "tax_account",
    "fieldtype": "Link",
    "label": "Account for Tax",
@@ -423,6 +434,14 @@
    "description": "Off until ticked. Then, once the submitted Delivery Notes of a store order's Sales Order deliver all of it, the order's status at the store is changed to Completed, and nothing else about the order. WooCommerce then emails the customer its Completed order email. It goes on the send list, so it needs Sending to This Store Is Allowed and the store set to Live. For a Medusa store, each submitted Delivery Note is told instead, as a fulfilment of the order's lines it sent, at the stock location they were sold from, so that Medusa lets go of its reservation."
   },
   {
+   "fieldname": "tell_store_shipped",
+   "fieldtype": "Check",
+   "label": "Tell the Store When an Order Ships and Arrives",
+   "default": "0",
+   "depends_on": "eval:doc.store_kind=='medusa'",
+   "description": "Medusa stores only. Off until ticked, and only with Tell the Store When an Order Is Delivered ticked too. Then, when a person submits an ERPNext Shipment that names a Delivery Note of a store order, the store's fulfilment for it is marked shipped, with the Shipment's tracking number and tracking address; when the Shipment's Tracking Status becomes Delivered, or a Delivery Trip stop for the note is marked Visited, it is marked delivered. Medusa tells the customer each time. It goes on the send list, so it needs Sending to This Store Is Allowed and the store set to Live."
+  },
+  {
    "fieldname": "payments_section",
    "fieldtype": "Section Break",
    "label": "Payments"
@@ -466,6 +485,14 @@
    "label": "New Products Are Published at Once",
    "default": "0",
    "description": "Off: a product the store app makes at Medusa is a draft, and the shop's administrator publishes it there. On: it is made published. A product the store has keeps its status either way."
+  },
+  {
+   "fieldname": "send_packs",
+   "fieldtype": "Check",
+   "label": "Send Packs of Several Units",
+   "default": "0",
+   "depends_on": "eval:doc.store_kind=='medusa'",
+   "description": "Off: only single units are sent, and packs are counted as left out. On: a pack goes as a choice (Pack size) of the product its single unit is sold as, at so many times the unit's price, and Medusa counts it from the unit's stock."
   },
   {
    "fieldname": "medusa_surfaces",
@@ -527,7 +554,6 @@
    "fieldtype": "Check",
    "label": "Send Packed Sizes and Weights",
    "default": "0",
-   "depends_on": "eval:doc.store_kind!='medusa'",
    "description": "Off until ticked. Then each product and choice sent from then on carries the packed size and weight entered for it in the PIM, in the store's own units, over what the store holds. One nobody entered is left out and stays as it is at the store. The store may work out delivery charges from them, so check a few with whoever looks after the shop first."
   },
   {
