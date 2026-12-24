@@ -22,7 +22,7 @@ The password goes on working all the time. The Administrator, website users and 
 
 ## How long a session lasts
 
-Up to 12 hours, or less when AccessLobby says so. While the person works, the Bridge asks AccessLobby at most every 30 seconds whether the session still stands, so taking away a person's access there ends their session here within about 30 seconds. A sign-out at AccessLobby ends it at once. Sessions opened with a password are never asked about.
+Up to 12 hours, and at most 2 hours without use, or less when AccessLobby says so. While the person works, the Bridge asks AccessLobby at most every 30 seconds whether the session still stands, so taking away a person's access there ends their session here within about 30 seconds. A sign-out at AccessLobby ends it at once. Sessions opened with a password are never asked about.
 
 If AccessLobby does not answer, people work on for up to 90 seconds after the last good answer. Then they see "Your Sign-In Cannot Be Confirmed" until it answers, or sign out and use the password. An AccessLobby that gives only the older kind of receipt allows about 15 minutes; **Test the connection** says so.
 
@@ -53,4 +53,6 @@ A page that refuses shows a reference and a short reason, such as `application_e
 
 Code: `cetech_commerce_bridge/signin/` (its head comment is the map). `client.py` is the only file that calls AccessLobby. Tests: `tests/test_sign_in.py`; no service is reached. The contract is AccessLobby's `docs/integration-contract-v0.1.md`. The addresses below `/signin/accesslobby` are registered there: never rename them.
 
-Tried on 24 December 2026 against AccessLobby's own code run locally (its Keycloak set-up and its API): connecting, signing in, the refusals, sign-out from both sides, access taken away, an outage. Not yet on staging.
+Tried on 24 December 2026 against AccessLobby's own code run locally (its Keycloak set-up and its API): connecting, signing in, the refusals, sign-out from both sides, access taken away, an outage.
+
+On staging since the same day, against AccessLobby's staging: the owner connected an account, signed out and signed in again. Not yet tried there: an account without a grant, and a sign-out of all apps at AccessLobby. On that day AccessLobby's production still gave the older receipt (about 15 minutes a session): look again before production is set up.
