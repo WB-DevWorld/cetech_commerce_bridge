@@ -661,6 +661,7 @@ class MedusaWriter(MedusaClient):
 			_check_id(customer)
 		answer = self._call("POST", path, body={"add": list(add), "remove": list(remove)})
 		return answer.data or {}
+
 	def save_category(self, category_id, body):
 		"""Make a product category (no ``category_id``), or change one. Returns it as Medusa shows it."""
 		if category_id:
