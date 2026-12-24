@@ -27,8 +27,11 @@ permissions:
   actions: write
   checks: read
 
+# One merge at a time. Without "queue: max" GitHub keeps a single waiting run and cancels the one
+# before it, so a green pull request stayed open (24 Dec 2026).
 concurrency:
   group: auto-merge
+  queue: max
   cancel-in-progress: false
 
 jobs:
