@@ -11,6 +11,10 @@ Left out from the start: the customer's IP address and browser, the payment page
 
 Not read: a store's orders placed before the day in the connection's Only Orders Placed From, at any reading, also when the store changes them later; and no order at all while that day is not chosen (`docs/ORDERS.md`, part 1).
 
+## Staff
+
+With AccessLobby sign-in (`docs/SIGN_IN.md`), the store app keeps for each connected member of staff AccessLobby's number for them, and a list of their sessions that is cleared after 30 days. No customer's details are in either, so the rule below does not concern them.
+
 ## Nothing is cleared by a clock
 
 Frank, 5 Dec 2026 (answer 35): customers' details are never cleared after a number of days. They are erased only when a customer asks, or when CETECH chooses to, by a person pressing a button for one customer or for a chosen list, in every system that holds them. That button is not built yet.

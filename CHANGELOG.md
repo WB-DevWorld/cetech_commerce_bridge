@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Staff sign in with AccessLobby** (Frank, 24 Dec 2026), beside the password, off until **AccessLobby Settings** is ticked. A member of staff connects their own account once, from their password session; nobody gets a user or a role through it, and no one is found by email address. A session ends when AccessLobby says so. While it is off, its addresses answer "not found" and the sign-in page is as before. Upgrading: `bench migrate` (three new record types, no patch). Code: `signin/`. Tests: `test_sign_in`. Docs: `docs/SIGN_IN.md`.
+
 ## 0.25.0 — 2026-12-24
 
 Needs cetech_pim 0.29.0 or later; the answer to Can It Be Sent Abroad? needs cetech_pim 0.31.0. Upgrading: `bench migrate` (new record types and fields, one role, no patch). Every new function starts switched off. One change applies to everyone: a card charged once in another currency for goods of two companies no longer gets draft Payment Entries and waits for a person.

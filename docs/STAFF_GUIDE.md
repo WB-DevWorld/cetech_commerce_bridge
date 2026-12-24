@@ -81,6 +81,7 @@ Each switch is off until the person named switches it on, on Frank's word. Untic
 | A market for a store | Store Connection, Market: **Market** | System Manager |
 | A market's draft Sales Orders tagged with its place | Market: **Sales Region** (it tags nothing while ERPNext has no Sales Region accounting dimension, or has it switched off; the go-live set-up makes it) | System Manager |
 | New PIM products with their ERPNext Items (Take in as new) | PIM Settings, ERPNext Items: **The PIM Makes ERPNext Items** | PIM Manager |
+| Staff sign-in with AccessLobby | **AccessLobby Settings**: **Let Staff Sign In with AccessLobby** (`docs/SIGN_IN.md`) | System Manager |
 | Reading WoodMart's quantity discounts | a small addition to the store: on the staging shop since 5 December 2026, on no other shop | Frank decides, for each shop |
 
 The one thing that starts switched on is the alerts in the bell ("PIM Manager: the overview and the alerts").
