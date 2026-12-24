@@ -88,6 +88,13 @@ If the picture store does not answer, the file is held back all the same, and **
 
 What it cannot reach: a copy in somebody's browser (kept up to a year), a copy a WooCommerce shop or a customer made, and the same picture saved anew, which is another file. It holds only while the picture store is on. The original in the PIM is not touched: take it off the product there, and have the product approved again.
 
+## Known gaps
+
+Neither matters while the store is off. Both are to be closed before a shop that uses it sells goods with a safety sheet.
+
+- **An order names its pictures, not its documents.** So the clean-up cannot know that a customer was given an older edition of a safety sheet, and deletes it like any file no longer used. Record 0033 (CETECH-ERPNext PR 170) says that edition is kept as long as the order. The simplest guard: never delete a safety sheet of a product that was ever sold.
+- **What was taken down is known only to the database.** After a restore of a backup from before the press, the file would be copied again (record 0039). The list has to be kept outside the database too.
+
 ## What is made public
 
 Only a picture in the sealed copy of an approved listing. If the file was changed or replaced after the approval, it is not copied, and Picture Copies says so. A copied file can be opened by anyone who has the address, until it is deleted (The clean-up, above). A linked picture is copied without an approval: anyone could open it already.
