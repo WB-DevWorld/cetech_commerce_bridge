@@ -3,8 +3,10 @@
 
 """ERPNext's quantity prices for everyone, as the price steps of a Medusa variant.
 
-Off until a System Manager ticks **Send Quantity Prices to This Store** on the Medusa store's
-connection. Then each variant carries, after its price of one, a line for each step:
+Off until a System Manager ticks **Quantity Prices** on a shop's line under Sales Channel for Each
+Medusa Sales Channel. Medusa keeps the steps on the variant, for every channel, so a product gets them
+only when every channel it goes in is ticked: one also sold in a shop without the tick gets none (the
+CETECH shop has quantity prices, Matlao has none: 24 Dec 2026). Then each variant carries, after its price of one, a line for each step:
 ``{currency_code, amount, min_quantity, max_quantity}`` (``max_quantity`` is null on a step that
 runs on). Medusa 2.24 charges the lowest price whose quantities hold the cart line's quantity, and
 replaces all of a variant's prices with the list it is sent, so a step that ended in ERPNext goes
@@ -37,7 +39,6 @@ from frappe.utils import cint, flt
 
 from cetech_commerce_bridge.woocommerce.price_lines import AMOUNT_OFF, PERCENT_OFF, erpnext_tiers
 
-SWITCH = "send_quantity_prices"
 # Boxes of a Pricing Rule that ask for more than a quantity of this item.
 MORE_THAN_A_QUANTITY = (
 	"coupon_code_based",
