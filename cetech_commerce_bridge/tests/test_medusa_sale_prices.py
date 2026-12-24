@@ -10,10 +10,12 @@ import frappe
 from frappe.utils import add_days, nowdate
 
 from cetech_commerce_bridge.medusa import sale_prices
+from cetech_commerce_bridge.medusa.products import queue_products
 from cetech_commerce_bridge.sending import CHANGE, NOT_CONFIRMED, REPLACED, SENT
 from cetech_commerce_bridge.sending.worker import process_change
 from cetech_commerce_bridge.tests import erp
 from cetech_commerce_bridge.tests.test_medusa import CONNECTION
+from cetech_commerce_bridge.tests.test_medusa_products import MATLAO, NEXTJS, ProductCase
 from cetech_commerce_bridge.tests.test_medusa_trade_prices import TradeCase
 from cetech_commerce_bridge.tests.test_sales_channel import sales_channel
 
@@ -21,18 +23,36 @@ SALE_LIST = "_Bridge Sale"
 SHOP, OTHER_SHOP = "sc_SALEONE", "sc_SALETWO"
 
 
+def sale_list():
+	if not frappe.db.exists("Price List", SALE_LIST):
+		frappe.get_doc(
+			{
+				"doctype": "Price List",
+				"price_list_name": SALE_LIST,
+				"selling": 1,
+				"currency": erp.currency(),
+			}
+		).insert(ignore_permissions=True)
+	return SALE_LIST
+
+
+def sale(item, rate, first=None, last=None):
+	return frappe.get_doc(
+		{
+			"doctype": "Item Price",
+			"item_code": item,
+			"price_list": SALE_LIST,
+			"price_list_rate": rate,
+			"valid_from": first or nowdate(),
+			"valid_upto": last or add_days(nowdate(), 9),
+		}
+	).insert(ignore_permissions=True)
+
+
 class TestSalePrices(TradeCase):
 	def setUp(self):
 		super().setUp()
-		if not frappe.db.exists("Price List", SALE_LIST):
-			frappe.get_doc(
-				{
-					"doctype": "Price List",
-					"price_list_name": SALE_LIST,
-					"selling": 1,
-					"currency": erp.currency(),
-				}
-			).insert(ignore_permissions=True)
+		sale_list()
 		self.medusa.catalogue[0]["sales_channels"] = [{"id": SHOP}]
 		self.today = nowdate()
 
@@ -50,18 +70,6 @@ class TestSalePrices(TradeCase):
 				for channel, name in ((SHOP, "_Bridge Sale Shop"), (OTHER_SHOP, "_Bridge Sale Other Shop"))
 			],
 		)
-
-	def sale(self, item, rate, first=None, last=None):
-		return frappe.get_doc(
-			{
-				"doctype": "Item Price",
-				"item_code": item,
-				"price_list": SALE_LIST,
-				"price_list_rate": rate,
-				"valid_from": first or self.today,
-				"valid_upto": last or add_days(self.today, 9),
-			}
-		).insert(ignore_permissions=True)
 
 	def work(self, connection):
 		return sale_prices.queue_sale_prices(connection, commit=False)
@@ -97,7 +105,7 @@ class TestSalePrices(TradeCase):
 		return frappe.parse_json(self.sales_listed()[-1].payload)
 
 	def test_unticked_nothing_is_read_listed_or_noted(self):
-		self.sale("TP_ROPE", 100)
+		sale("TP_ROPE", 100)
 		connection = self.connect_sales(send=0)
 		self.assertEqual(self.work(connection).listed, 0)
 		with patch.object(sale_prices, "queue_sale_prices") as called:
@@ -108,7 +116,7 @@ class TestSalePrices(TradeCase):
 
 	def test_a_sale_goes_with_its_days_and_a_pack_costs_its_units(self):
 		last = add_days(self.today, 5)
-		self.sale("TP_ROPE", 100, last=last)
+		sale("TP_ROPE", 100, last=last)
 		connection = self.connect_sales()
 		with (
 			patch.object(
@@ -138,8 +146,8 @@ class TestSalePrices(TradeCase):
 		)
 
 	def test_sales_with_other_days_have_lists_of_their_own_and_one_taken_out_leaves_the_store(self):
-		self.sale("TP_ROPE", 100)
-		later = self.sale("TP_NAIL", 9, first=add_days(self.today, 3), last=add_days(self.today, 4))
+		sale("TP_ROPE", 100)
+		later = sale("TP_NAIL", 9, first=add_days(self.today, 3), last=add_days(self.today, 4))
 		connection = self.connect_sales()
 		self.assertEqual(self.work(connection).listed, 2)
 		self.go()
@@ -153,7 +161,7 @@ class TestSalePrices(TradeCase):
 		self.assertCountEqual(self.at_store(), [("sale", {"variant_ROPE": 100.0}), ("sale", {})])
 
 	def test_a_sale_that_has_ended_is_left_as_it_is(self):
-		self.sale("TP_ROPE", 100, last=self.today)
+		sale("TP_ROPE", 100, last=self.today)
 		connection = self.connect_sales()
 		self.work(connection)
 		self.go()
@@ -165,7 +173,7 @@ class TestSalePrices(TradeCase):
 		self.assertEqual(self.at_store(), [("sale", {"variant_ROPE": 100.0})])
 
 	def test_a_sale_not_below_the_normal_price_is_left_out_and_named(self):
-		self.sale("TP_NAIL", 12)
+		sale("TP_NAIL", 12)
 		connection = self.connect_sales()
 		self.assertEqual(self.work(connection).listed, 0)
 		self.assertIn("not below the normal price: TP_NAIL", self.note(connection))
@@ -173,12 +181,12 @@ class TestSalePrices(TradeCase):
 	def test_a_sale_without_a_first_or_a_last_day_is_left_out_and_named(self):
 		connection = self.connect_sales()
 		for item, box in (("TP_ROPE", "valid_from"), ("TP_NAIL", "valid_upto")):
-			self.sale(item, 5).db_set(box, None)
+			sale(item, 5).db_set(box, None)
 		self.assertEqual(self.work(connection).listed, 0)
 		self.assertIn("no Valid From or no Valid Upto: TP_NAIL, TP_ROPE", self.note(connection))
 
 	def test_only_a_ticked_shop_gets_the_sale_and_it_leaves_with_the_tick(self):
-		self.sale("TP_ROPE", 100)
+		sale("TP_ROPE", 100)
 		self.medusa.catalogue[0]["sales_channels"].append({"id": OTHER_SHOP})
 		connection = self.connect_sales()
 		self.assertEqual(self.work(connection).listed, 1)
@@ -196,7 +204,7 @@ class TestSalePrices(TradeCase):
 		self.assertEqual(self.at_store(), [("sale", {}), ("sale", {})])
 
 	def test_a_sale_below_the_floor_needs_an_exception(self):
-		self.sale("TP_ROPE", 108)
+		sale("TP_ROPE", 108)
 		floor = frappe.new_doc("Price Floor")
 		floor.update({"item_code": "TP_ROPE", "floor_price": 95, "floor_before_vat": 95})
 		floor.db_insert()
@@ -220,7 +228,7 @@ class TestSalePrices(TradeCase):
 			self.assertEqual(self.work(connection).listed, 1)
 
 	def test_a_shop_with_another_seller_s_price_list_in_the_currency_gets_no_sale(self):
-		self.sale("TP_ROPE", 100)
+		sale("TP_ROPE", 100)
 		connection = self.connect_sales()
 		frappe.db.set_value(CONNECTION, connection, "several_sellers", 1)
 		line = frappe._dict(channel=SHOP, currency=erp.currency(), price_list="Another list")
@@ -229,7 +237,7 @@ class TestSalePrices(TradeCase):
 		self.assertIn(f"No sale goes to {SHOP}", self.note(connection))
 
 	def test_a_lost_answer_waits_for_a_person_and_a_refused_key_says_why(self):
-		self.sale("TP_ROPE", 100)
+		sale("TP_ROPE", 100)
 		connection = self.connect_sales()
 		self.work(connection)
 		self.medusa.trouble = 502
@@ -239,3 +247,57 @@ class TestSalePrices(TradeCase):
 		self.medusa.trouble = 403
 		self.assertIn("issue 64", sale_prices.send_sale_prices(self.writer(connection), self.body()).message)
 		self.assertEqual(self.medusa.price_lists, {})
+
+
+class TestTheEndOfASaleOnTheProduct(ProductCase):
+	"""``cetech_sale_ends`` on the variant, for a shop to show while the price is a sale."""
+
+	def setUp(self):
+		super().setUp()
+		sale_list()
+
+	def connect_shops(self, *ticked, send=1):
+		return self.connect_products(
+			sale_price_list=SALE_LIST,
+			send_sale_prices=send,
+			medusa_channels=[
+				{
+					"medusa_sales_channel": channel,
+					"sales_channel": sales_channel(name),
+					"sale_prices": int(channel in ticked),
+				}
+				for channel, name in ((MATLAO, "_Bridge Sale Shop"), (NEXTJS, "_Bridge Sale Other Shop"))
+			],
+		)
+
+	def at_store(self, connection):
+		queue_products(connection, commit=False)
+		self.send_all()
+		[product] = self.medusa.catalogue
+		return product["variants"][0]["metadata"]
+
+	def test_unticked_the_product_goes_as_before(self):
+		self.product("ms_off", "Rope")
+		sale("MS_OFF", 20)
+		self.assertNotIn(sale_prices.SALE_ENDS, self.at_store(self.connect_shops(MATLAO, NEXTJS, send=0)))
+
+	def test_ticked_it_is_the_last_moment_and_null_once_the_sale_is_gone(self):
+		self.product("ms_on", "Cable")
+		last = add_days(nowdate(), 5)
+		price = sale("MS_ON", 20, last=last)
+		connection = self.connect_shops(NEXTJS)
+		with patch.object(sale_prices, "get_system_timezone", return_value="Africa/Lagos"):
+			self.assertEqual(self.at_store(connection)[sale_prices.SALE_ENDS], f"{last}T23:59:59+01:00")
+		price.delete(ignore_permissions=True)
+		self.assertIsNone(self.at_store(connection)[sale_prices.SALE_ENDS])
+
+	def test_a_sale_that_is_left_out_and_a_shop_without_the_tick_give_no_end(self):
+		self.product("ms_out", "Hose")
+		sale("MS_OUT", 25)
+		connection = self.connect_shops(NEXTJS)
+		self.assertIsNone(self.at_store(connection)[sale_prices.SALE_ENDS])
+		price = {"item_code": "MS_OUT", "price_list": SALE_LIST}
+		frappe.db.set_value("Item Price", price, "price_list_rate", 20)
+		self.assertIsNotNone(self.at_store(connection)[sale_prices.SALE_ENDS])
+		frappe.db.set_value("Bridge Medusa Channel", {"parent": connection}, "sale_prices", 0)
+		self.assertIsNone(self.at_store(connection)[sale_prices.SALE_ENDS])

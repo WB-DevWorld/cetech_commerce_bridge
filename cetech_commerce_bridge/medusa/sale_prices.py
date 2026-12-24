@@ -25,6 +25,8 @@ channel, or a page shows the normal price and only the basket the sale (CETECH_M
 - **Packs** of several units cost the sale price times their units.
 - **One currency**, the store price list's. A shop where Who Sells in Each Shop has another price list in
   that currency gets no sale: it would lower that price too.
+- **The last day** goes on the variant too, with the product (``medusa/products.py``): ``cetech_sale_ends``, for
+  the shop to show while the price is a sale; null when there is none. ``calculated_price`` does not say it.
 - **Taken off.** A sale no longer in ERPNext, or whose shop lost its tick, leaves the list at the store
   with the next run. A list whose last day has passed is over at Medusa by itself and is left there.
   Unticking Send Sale Prices only stops the work: untick the shops' lines first to take the sales off.
@@ -59,6 +61,8 @@ from cetech_commerce_bridge.woocommerce.prices import store_price, store_sale
 
 SALE_PRICES = "sale.prices.save"
 SWITCH = "send_sale_prices"
+# A variant's metadata: the last moment of its sale, or null.
+SALE_ENDS = "cetech_sale_ends"
 SALE = "Bridge Medusa Sale"
 CHANNEL_ROW = "Bridge Medusa Channel"
 FLOOR = "Price Floor"
@@ -186,6 +190,26 @@ def work_out(setting, products):
 	return found
 
 
+def setting_of(store):
+	"""What this store's sales are worked out from, or None while Send Sale Prices is unticked."""
+	return _setting(store) if frappe.db.get_value(CONNECTION, store, SWITCH) else None
+
+
+def sale_ends(setting, channels, skus):
+	"""``{SKU: the last moment of its sale}``, as the storefront shows it, for a product in these channels."""
+	if setting.problem:
+		return {}
+	product = {
+		"sales_channels": [{"id": channel} for channel in channels],
+		"variants": [{"id": sku, "sku": sku} for sku in skus],
+	}
+	return {
+		line["variant_id"]: _local(last, time(23, 59, 59)).isoformat()
+		for (_channel, _first, last), lines in work_out(setting, [product]).sales.items()
+		for line in lines
+	}
+
+
 def below_floor(item, setting, price, day):
 	"""True when one unit's price, with tax, is below the item's floor in the PIM and no approved exception
 	allows it on this day. The floor of either price list counts, else the floor of any sale."""
@@ -303,10 +327,13 @@ def _keep(store, channel, dates):
 	)
 
 
+def _local(day, hour):
+	return datetime.combine(getdate(day), hour, tzinfo=ZoneInfo(get_system_timezone()))
+
+
 def _moment(day, hour):
 	"""A day of the site as the moment Medusa keeps, in UTC."""
-	local = datetime.combine(getdate(day), hour, tzinfo=ZoneInfo(get_system_timezone()))
-	return local.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+	return _local(day, hour).astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.000Z")
 
 
 def _dates(dates):

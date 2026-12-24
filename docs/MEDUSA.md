@@ -150,6 +150,7 @@ An item listed on two surfaces of one company (the web store's and the app's) is
 - A pack costs the sale price times its units. The lower of a sale price and a quantity price is charged.
 - One price for each variant, no quantity steps, in one currency. With several sellers on, a shop where another price list is used in that currency gets no sale.
 - A trade customer pays the lower of the group's price and the sale, because both lists have one rule. A list with more rules would come first, so keep it one on each.
+- Each variant's metadata carries `cetech_sale_ends`, the last moment of that sale with its offset (`2026-12-31T23:59:59+00:00`), or null. It goes with the product (**Send Products**), so it may name a sale that starts later, or one that is over: show it only while `calculated_price` is a sale and the moment is still to come. Without **Send Sale Prices** nothing is added.
 - To take sales off, untick the shops' lines and leave Send Sale Prices ticked until they have gone.
 - If the store's answer is lost while it makes a list, the change stops for a person: look in Medusa and type the list's number on the Bridge Medusa Sale.
 
