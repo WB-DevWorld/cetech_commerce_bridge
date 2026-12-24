@@ -4,6 +4,11 @@
 
 - **An empty box is no longer sent as "no"** (24 Dec 2026, asked for by the AccessLobby team on CETECH-ERPNext issue 157). Fragile, battery and flammable go to a Medusa store as true when ticked and as null when not, never as false, because an empty box may mean that nobody looked. Only with **Send Specifications, Search Words and Handling** ticked: each product then goes once more. No migration. Tests: `test_medusa_product_facts`. Docs: `docs/MEDUSA.md`.
 - **Delivery HQ will know a box of 100 from one piece** (24 Dec 2026, asked for by the Delivery Engine team). Each piece and pack is prepared under the code the shops sell it by, and a pack marked **Pickup Only** gets the class `collection_only`. Shown in the preview only: nothing is sent to HQ yet. No migration. Tests: `test_delivery_hq`. Docs: `docs/DELIVERY_HQ.md`.
+
+## 0.27.1 — 2026-12-24
+
+Needs cetech_pim 0.29.0 or later, as 0.27.0. Upgrading: nothing to migrate.
+
 - **How much is inside, by weight or by volume, in Google's file.** The PIM's ready-made kinds now have one detail for both (`net_amount`), beside `net_volume` and `net_weight`; the file's unit pricing reads it too. No migration. Code: `google_feed/entries.py`. Tests: `test_google_feed_entries`. Docs: `docs/GOOGLE_FEED.md`.
 
 ## 0.27.0 — 2026-12-24
