@@ -142,3 +142,11 @@ What the Bridge needs, and which way (most needed first; posted on issue 96, 24 
 4. **Bridge to shop: proof of delivery (missing).** Only `proof_method` (`delivery_code` or `none`) on the `delivered` status, room for a receiver's name later; no photo or signature for now. The code itself and cash never go to the shop as proof.
 5. **Bridge to shop: the customer's delivery code (missing).** When codes are asked for, the customer must see their code: a field on the shipment that is **write-only** at the shop, shown only to the customer (order page and email), never in a REST answer or event.
 6. **Shop to Bridge: events** `shipment.status_changed` and `shipment.tracking_updated` for what staff change in WordPress; one writer each: when ERPNext dispatches an order, staff do not change it in WordPress.
+
+### The engine team's answer (issue 96, 24 Dec 2026, 10:39 UTC), for the build after the launch
+
+- **Tracking is built** (their PR 292, not merged when read): `POST /shipments/{id}/tracking` with `Idempotency-Key`, only the fields that change, and optional `expected_carrier`, `expected_tracking_number`, `expected_tracking_url`. Needs the capability `manage_shipments`; the status call needs `update_shipment_status`. The Bridge's login needs both.
+- **Order of calls:** tracking before the status `dispatched`, because the customer's email goes out then. The delivery code (its own write-only call, designed, not built) also before the status.
+- **Steps cannot be skipped:** `awaiting_fulfilment`, `processing`, `dispatched`, `out_for_delivery` or `in_transit`, `delivered`. Where staff have not set `processing`, the Bridge sends it first; otherwise `dispatched` is refused with 409.
+- **`occurred_at`** is built on their side, only with `delivered`, with a time-zone offset, not in the future and not over 30 days old. If staff already marked it delivered, their stored time stays. They found `delivered_at` is never filled today and are fixing it.
+- **Designed, not built**, waiting for their owner's approval: `proof_method` and the delivery code.
