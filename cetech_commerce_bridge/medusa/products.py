@@ -91,7 +91,6 @@ from cetech_commerce_bridge.medusa.locations import location_map
 from cetech_commerce_bridge.medusa.owners import item_owners, owner_values
 from cetech_commerce_bridge.medusa.product_facts import SWITCH as PRODUCT_FACTS
 from cetech_commerce_bridge.medusa.product_facts import product_facts
-from cetech_commerce_bridge.medusa.quantity_prices import SWITCH as QUANTITY_PRICES
 from cetech_commerce_bridge.medusa.quantity_prices import quantity_steps
 from cetech_commerce_bridge.picture_store import copies
 from cetech_commerce_bridge.picture_store.documents import documents_of
@@ -225,8 +224,8 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 		_note(store, _("The store refused the reading ({0}). No product was worked out.").format(exc), commit)
 		return counts
 	publish = cint(frappe.db.get_value(CONNECTION, store, "publish_new_products"))
-	quantity_prices = bool(cint(frappe.db.get_value(CONNECTION, store, QUANTITY_PRICES)))
 	facts = bool(cint(frappe.db.get_value(CONNECTION, store, PRODUCT_FACTS)))
+	quantity_shops = _quantity_shops(store)
 	gates = channel_gates(store)
 	products = {}
 	for row in rows:
@@ -284,8 +283,8 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 			gates=gates,
 			model=model,
 			barred=barred,
-			quantity_prices=quantity_prices,
 			facts=facts,
+			quantity_shops=quantity_shops,
 		)
 		if not body:
 			continue
@@ -426,15 +425,16 @@ def product_change(
 	gates=None,
 	model=None,
 	barred=False,
-	quantity_prices=False,
 	facts=False,
+	quantity_shops=(),
 ):
 	"""What one product's change carries: the product, and each variant it may have. None when none may go.
 
 	``gates`` (from ``channel_gates``) keeps the product out of each channel whose PIM Sales Surface
 	the PIM keeps it off; ``model`` is the PIM product's name, for asking the PIM. ``barred``: the
 	PIM keeps the product off the company's own surface, so it goes in no channel at all.
-	``quantity_prices``: each variant's price of one is followed by ERPNext's quantity prices.
+	``quantity_shops``: the channels that charge ERPNext's quantity prices. Medusa keeps those on the
+	variant, for every channel, so they follow the price of one only when every channel of the product is one.
 	``facts``: the product carries its specifications, search words and handling (``product_facts``)."""
 	# In the order they came in for one Store SKU: the surface named first on the connection leads.
 	listings = sorted(listings, key=lambda pair: (pair[1].get("identity") or {}).get("store_sku") or "")
@@ -465,18 +465,13 @@ def product_change(
 		if not sku or not price:
 			counts.no_price += 1
 			continue
-		steps = []
-		if quantity_prices:
-			steps, left_out = quantity_steps(item, price, price_list, currency, place.company)
-			counts.quantity_prices += bool(steps)
-			counts.quantity_rules_left_out += left_out
 		options = _variant_choices(payload, choices)
 		variants.append(
 			{
 				"sku": sku,
 				"title": _variant_title(payload, title),
 				"options": options,
-				"prices": [{"currency_code": currency.lower(), "amount": float(price)}, *steps],
+				"prices": [{"currency_code": currency.lower(), "amount": float(price)}],
 				"item": item,
 				"listing": listing,
 				"pim_sku": frappe.db.get_value(PIM_SKU, {"sku_code": identity.get("sku_code")}, "name")
@@ -498,6 +493,13 @@ def product_change(
 		if barred
 		else allowed_channels(model, place.channels, gates, [variant["item"] for variant in variants])
 	)
+	if channels and set(channels) <= set(quantity_shops):
+		for variant in variants:
+			one = variant["prices"][0]["amount"]
+			steps, left_out = quantity_steps(variant["item"], one, price_list, currency, place.company)
+			variant["prices"].extend(steps)
+			counts.quantity_prices += bool(steps)
+			counts.quantity_rules_left_out += left_out
 	if len(channels) < len(place.channels):
 		counts.kept_out += 1
 		if not channels:
@@ -549,7 +551,11 @@ def product_change(
 	if by_channel:
 		body["product"]["metadata"][BY_CHANNEL] = by_channel
 	if facts:
-		body["product"]["metadata"].update(product_facts([payload for _listing, payload in listings]))
+		body["product"]["metadata"].update(
+			product_facts(
+				[payload for _listing, payload in listings], [listing for listing, _payload in listings]
+			)
+		)
 	if (
 		keeps_pictures(first)
 		or pictures.waiting
@@ -627,6 +633,20 @@ def channel_gates(store):
 		usable = surface and surface.external_instance == store and cint(surface.enabled)
 		gates[channel] = surface.name if usable else None
 	return gates
+
+
+def _quantity_shops(store):
+	"""The Medusa sales channels whose line on the connection has Quantity Prices ticked. A channel with
+	two lines counts by its first, as everywhere."""
+	first = {}
+	for row in frappe.get_all(
+		CHANNEL_ROW,
+		filters={"parent": store, "parenttype": CONNECTION},
+		fields=["medusa_sales_channel", "quantity_prices"],
+		order_by="idx asc",
+	):
+		first.setdefault((row.medusa_sales_channel or "").strip(), cint(row.quantity_prices))
+	return {channel for channel, ticked in first.items() if channel and ticked}
 
 
 def allowed_channels(model, channels, gates, items=()):

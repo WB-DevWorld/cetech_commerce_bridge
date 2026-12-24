@@ -4,6 +4,8 @@
 """Specifications, search words and handling on a Medusa product (24 Dec 2026): off until ticked. No
 store is reached."""
 
+from unittest.mock import patch
+
 import frappe
 
 from cetech_commerce_bridge.medusa import product_facts
@@ -41,7 +43,8 @@ class TestProductFacts(ProductCase):
 		)
 		self.assertEqual(told["cetech_search"], {"en-GH": {"title": "Spanner", "description": "Meta"}})
 		self.assertEqual(
-			told["cetech_handling"], {"fragile": False, "contains_battery": False, "flammable": False}
+			told["cetech_handling"],
+			{"fragile": False, "contains_battery": False, "flammable": False, "sent_abroad": None},
 		)
 
 	def test_values_units_languages_and_flags(self):
@@ -76,5 +79,16 @@ class TestProductFacts(ProductCase):
 			},
 		)
 		self.assertEqual(
-			facts["cetech_handling"], {"fragile": False, "contains_battery": False, "flammable": True}
+			facts["cetech_handling"],
+			{"fragile": False, "contains_battery": False, "flammable": True, "sent_abroad": None},
 		)
+
+	def test_a_product_takes_the_strictest_answer_of_its_packs(self):
+		answers = {"a": "yes", "b": "ask_first", "c": "no", "d": None}
+		with patch.object(
+			product_facts, "sent_abroad", lambda names: {name: answers[name] for name in names}
+		):
+			for names, answer in (("a", "yes"), ("ab", "ask_first"), ("abc", "no"), ("abcd", None)):
+				self.assertEqual(product_facts.abroad(list(names)), answer)
+		with patch.object(product_facts, "sent_abroad", None):
+			self.assertIsNone(product_facts.abroad(["a"]))

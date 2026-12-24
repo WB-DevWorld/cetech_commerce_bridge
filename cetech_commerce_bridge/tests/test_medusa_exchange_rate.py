@@ -97,6 +97,7 @@ class TestExchangeRate(MedusaCase):
 			"to": erp.currency().lower(),
 			"rate": "11.25",
 			"date": nowdate(),
+			"valid_until": add_days(nowdate(), 3),
 			"source": "ERPNext",
 		}
 		self.assertEqual(self.medusa.regions["reg_ABROAD"]["metadata"], {"kept": "yes", "cetech_rate": told})
@@ -110,7 +111,7 @@ class TestExchangeRate(MedusaCase):
 		yesterday = add_days(nowdate(), -1)
 		self.rate(11, yesterday)
 		self.rate(99, nowdate(), selling=0)
-		self.assertEqual(exchange_rate.newest_rate(self.currency, erp.currency())["date"], yesterday)
+		self.assertEqual(exchange_rate.newest_rate(self.currency, erp.currency(), 3)["date"], yesterday)
 		self.queue()
 		self.assertIn("is not entered yet", self.note())
 
@@ -133,6 +134,7 @@ class TestExchangeRate(MedusaCase):
 			"to": erp.currency().lower(),
 			"rate": "11",
 			"date": nowdate(),
+			"valid_until": add_days(nowdate(), 3),
 			"source": "ERPNext",
 		}
 		for region, rate in (

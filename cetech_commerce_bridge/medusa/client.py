@@ -89,7 +89,7 @@ TAX_CODE = re.compile(r"^[A-Z0-9_-]{1,32}$")
 COMPANY_WORD = re.compile(r"^[a-z0-9_-]{1,40}$")
 MOST_TAX_LINES = 10
 REGION_RATE = "cetech_rate"
-RATE_FIELDS = frozenset({"from", "to", "rate", "date", "source"})
+RATE_FIELDS = frozenset({"from", "to", "rate", "date", "valid_until", "source"})
 RATE_NUMBER = re.compile(r"^[0-9]{1,9}(\.[0-9]{1,9})?$")
 # What a product's change may carry. `variants` is left out on purpose: Medusa replaces a
 # product's whole list of variants with it, and deletes the ones left out. `status` goes only
@@ -544,7 +544,7 @@ class MedusaWriter(MedusaClient):
 def _check_rate(rate):
 	_check_body(rate, RATE_FIELDS, "an exchange rate")
 	if set(rate) != RATE_FIELDS or not all(isinstance(value, str) and value for value in rate.values()):
-		raise ValueError("an exchange rate says from, to, rate, date and source, each as text")
+		raise ValueError("an exchange rate says from, to, rate, date, valid_until and source, each as text")
 	if not RATE_NUMBER.match(rate["rate"]) or float(rate["rate"]) <= 0:
 		raise ValueError("an exchange rate is a number above nought")
 
