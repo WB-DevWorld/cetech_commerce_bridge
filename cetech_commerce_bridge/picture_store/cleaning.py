@@ -16,6 +16,9 @@ Once a day, for each copy, three questions:
   used goods it is also what the customer was promised. So a picture named by an order the store app
   has read stays, however long ago that was.
 
+A file that was taken down (`take_down.py`) is another matter: its files go whatever uses them, and its
+record stays, because that is what keeps it from being copied again.
+
 When all say no, its files are deleted from the store and its record here. Files another record
 shares stay. Once a week the store's own list is read too, and files no record knows are deleted.
 
@@ -43,6 +46,7 @@ from cetech_commerce_bridge.picture_store.copies import (
 	COPY,
 	LOCK,
 	ROUND_SECONDS,
+	TAKEN_DOWN,
 	_link_name,
 	_linked_addresses,
 	_name,
@@ -233,7 +237,11 @@ def _due(gone):
 	for row in frappe.get_all(
 		COPY,
 		# "is set" too: Frappe takes an empty date for a very old one, and an empty one means in use.
-		filters=[["unused_since", "is", "set"], ["unused_since", "<", add_days(now_datetime(), -days)]],
+		filters=[
+			["unused_since", "is", "set"],
+			["unused_since", "<", add_days(now_datetime(), -days)],
+			["state", "!=", TAKEN_DOWN],
+		],
 		fields=["name", "original_digest"],
 	):
 		if row.original_digest and shops_showing(row.original_digest[:20]):
@@ -302,33 +310,44 @@ def _still_shown(store, key, part):
 def _delete_copy(name, client, gone):
 	"""Delete one copy: its record, and its files unless another record shares them."""
 	doc = frappe.get_doc(COPY, name, for_update=True)
-	if not doc.unused_since:
+	if not doc.unused_since or doc.state == TAKEN_DOWN:
 		return
 	shared = doc.original_digest and frappe.db.exists(
 		COPY, {"original_digest": doc.original_digest, "kind": doc.kind, "name": ("!=", name)}
 	)
 	if doc.public_url and not shared:
-		for url in {doc.public_url, *(size["url"] for size in frappe.parse_json(doc.sizes or "[]"))}:
-			key = url.removeprefix(f"{client.public_address}/")
-			if key == url:
-				raise StoreProblem(
-					_("Nothing more was deleted: {0} is not at this store's public address.").format(url)
-				)
-			client.delete(key)
-			gone.files += 1
+		gone.files += delete_files(doc, client)
 		gone.bytes += cint(doc.stored_bytes)
 	gone.copies += 1
 	frappe.delete_doc(COPY, name, ignore_permissions=True, force=True, delete_permanently=True)
 
 
+def addresses_of(doc):
+	"""Every public address of one copy."""
+	sizes = [size["url"] for size in frappe.parse_json(doc.sizes or "[]")]
+	return list(dict.fromkeys(url for url in (doc.public_url, *sizes) if url))
+
+
+def delete_files(doc, client):
+	"""Delete the files of one copy from the store. Returns how many."""
+	addresses = addresses_of(doc)
+	for url in addresses:
+		key = url.removeprefix(f"{client.public_address}/")
+		if key == url:
+			raise StoreProblem(
+				_("Nothing more was deleted: {0} is not at this store's public address.").format(url)
+			)
+		client.delete(key)
+	return len(addresses)
+
+
 def _delete_strays(client, gone):
 	"""Delete the files no record knows: of a copy that broke off, or of an older recipe."""
-	known = {
-		digest[:20]
-		for digest in frappe.get_all(
-			COPY, filters={"original_digest": ("is", "set")}, pluck="original_digest"
-		)
-	}
+	known, down = set(), set()
+	for row in frappe.get_all(
+		COPY, filters={"original_digest": ("is", "set")}, fields=["original_digest", "state"]
+	):
+		(down if row.state == TAKEN_DOWN else known).add(row.original_digest[:20])
 	before = datetime.datetime.now(datetime.UTC) - datetime.timedelta(days=STRAY_DAYS)
 	strays = [
 		(key, size)
@@ -337,7 +356,7 @@ def _delete_strays(client, gone):
 	]
 	for key, size in strays:
 		folder = OUR_FOLDER.match(key).group(1)
-		if shops_showing(folder) or orders_showing(folder):
+		if folder not in down and (shops_showing(folder) or orders_showing(folder)):
 			continue
 		client.delete(key)
 		gone.files += 1
@@ -355,9 +374,16 @@ def delete_now(name, also_ordered=0):
 		frappe.throw(_("Your login may not do this. Ask a PIM Manager."), frappe.PermissionError)
 	with filelock(LOCK, timeout=20):
 		_mark_unused()
-		row = frappe.db.get_value(COPY, name, ["unused_since", "original_digest"], as_dict=True)
+		row = frappe.db.get_value(COPY, name, ["unused_since", "original_digest", "state"], as_dict=True)
 		if not row:
 			return
+		if row.state == TAKEN_DOWN:
+			frappe.throw(
+				_(
+					"This was taken down. The record stays, because it keeps the file from being copied again."
+				),
+				frappe.ValidationError,
+			)
 		if not row.unused_since:
 			frappe.throw(
 				_(

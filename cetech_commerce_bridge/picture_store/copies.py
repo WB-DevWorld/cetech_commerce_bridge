@@ -14,7 +14,8 @@ a picture was made with AI (`made_with.py`), which Google asks shops to leave in
 
 A picture is never enlarged: a small original gives fewer sizes. The files' names begin with a
 digest of the original, so an address always shows the same picture and can be kept for a year.
-A changed picture gets new addresses. What nothing uses any more is deleted by `cleaning.py`.
+A changed picture gets new addresses. What nothing uses any more is deleted by `cleaning.py`, and a
+file published by mistake is taken down by `take_down.py`: it is then never copied again.
 
 - **A document** (a PDF) is copied as it is.
 - **A picture that is only a link** is read from its website and copied, when a System Manager named
@@ -52,7 +53,7 @@ from cetech_commerce_bridge.sending import MANAGER_ROLES
 
 COPY = "Bridge Picture Copy"
 ASSET = "PIM Media Asset"
-WAITING, READY, FAILED = "Waiting", "Ready", "Failed"
+WAITING, READY, FAILED, TAKEN_DOWN = "Waiting", "Ready", "Failed", "Taken Down"
 # Jumia's guide for international sellers takes at most 2000.
 JPEG_SIDE = 2000
 WEBP_SIDES = (400, 800, 1600)
@@ -85,7 +86,8 @@ def copy_of(media):
 	PDF, and for a picture held as a web address of a site that is not named on Picture Store. The
 	answer has ``state``; when Ready also ``url`` (a picture's JPEG, with ``width`` and ``height``; or
 	the document) and ``sizes`` (smallest first, each with ``url``, ``width`` and ``height``). One
-	asked for the first time is put on the list.
+	asked for the first time is put on the list. One that is Taken Down is shown nowhere, not by any
+	other address of the file either.
 	"""
 	if not is_on() or media.get("asset_kind") not in (IMAGE, DOCUMENT):
 		return None
@@ -124,7 +126,9 @@ def _already_ours(address):
 	folder = address.removeprefix(f"{public}/{RECIPE}/").split("/")[0]
 	if not re.fullmatch(r"[0-9a-f]{20}", folder):
 		return None
-	name = frappe.db.get_value(COPY, {"original_digest": ("like", f"{folder}%"), "state": READY}, "name")
+	name = frappe.db.get_value(
+		COPY, {"original_digest": ("like", f"{folder}%"), "state": ("in", (READY, TAKEN_DOWN))}, "name"
+	)
 	return _read(name) if name else None
 
 
@@ -277,6 +281,8 @@ def _copy(doc, client, down):
 	try:
 		title, content = _original(doc)
 		digest = hashlib.sha256(content).hexdigest()
+		if _is_taken_down(doc, digest):
+			return _leave_down(doc, digest)
 		if _same_file(doc, digest, client):
 			return 1
 		files = [_document(content)] if doc.kind == DOCUMENT else renditions(content)
@@ -306,9 +312,28 @@ def _copy(doc, client, down):
 			doc.width, doc.height = file.width, file.height
 		else:
 			sizes.append({"url": client.url(key), "width": file.width, "height": file.height})
+	if _is_taken_down(doc, digest):
+		# Somebody pressed Take down now while it was being copied.
+		for file_url in (doc.public_url, *(size["url"] for size in sizes)):
+			client.delete(file_url.removeprefix(client.url("")))
+		return _leave_down(doc, digest)
 	doc.sizes = json.dumps(sizes)
 	doc.original_digest = digest
 	return _ready(doc)
+
+
+def _is_taken_down(doc, digest):
+	"""Whether this file was taken down, on this record or on any other. Reads what is there now, not
+	what was there when the round began."""
+	return any(
+		frappe.db.get_value(COPY, {**which, "state": TAKEN_DOWN}, "name", for_update=True)
+		for which in ({"name": doc.name}, {"original_digest": digest})
+	)
+
+
+def _leave_down(doc, digest):
+	frappe.db.set_value(COPY, doc.name, {"state": TAKEN_DOWN, "original_digest": digest, "problem": None})
+	return 0
 
 
 def _ready(doc):
@@ -463,6 +488,8 @@ def copy_linked_pictures():
 			counts["elsewhere"] += 1
 		elif found.state == READY:
 			counts["ready"] += 1
+		elif found.state == TAKEN_DOWN:
+			continue
 		else:
 			counts["asked"] += 1
 			if found.state == FAILED:

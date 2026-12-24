@@ -76,6 +76,18 @@ Three guards: only the site whose mark (`owner.txt`) is in the bucket deletes th
 
 Cloudflare's network may go on showing a deleted file for a while to someone who has its address. To stop that at once, purge the address in Cloudflare's cache.
 
+## Take down now
+
+For a file that should never have been public: a supplier's invoice, a paper with somebody's name on it, a picture we may not use. Asked for by the POII team in DonLoft issue 122 (PF11). A PIM Manager opens the copy in **Picture Copies** and presses **Take down now**:
+
+1. Its files are deleted at once, whatever still uses them: products, Items, shops, past orders. Those show a gap until they are repaired.
+2. It is held back: neither this record nor another with the very same file is copied again, and no shop, Google's file or temporary link gets another address of it instead. Medusa stores that take products are told at their next round; a WooCommerce shop when the product is sent again.
+3. The person sees what is left: products to repair, Items that show it, shops that still name it, the addresses to clear in Cloudflare by hand (**Caching > Configuration > Custom Purge > URL**), and where it is still open outside the store: the website it was linked from, or its original when that is a public file of this site.
+
+If the picture store does not answer, the file is held back all the same, and **Delete its files again** finishes the work. **Allow it again** is the way back after a wrong press; the file gets the same addresses.
+
+What it cannot reach: a copy in somebody's browser (kept up to a year), a copy a WooCommerce shop or a customer made, and the same picture saved anew, which is another file. It holds only while the picture store is on. The original in the PIM is not touched: take it off the product there, and have the product approved again.
+
 ## What is made public
 
 Only a picture in the sealed copy of an approved listing. If the file was changed or replaced after the approval, it is not copied, and Picture Copies says so. A copied file can be opened by anyone who has the address, until it is deleted (The clean-up, above). A linked picture is copied without an approval: anyone could open it already.
@@ -104,6 +116,7 @@ Failed pictures are counted by the hourly alerts.
 
 - `picture_store/client.py`: the only code that talks to the store. One signed way in (put, get, list, delete), and a plain reading of a public address or a named website, never following a redirect; Signature Version 4 checked against Amazon's published example and against botocore.
 - `picture_store/copies.py`: `copy_of` (what a shop's code asks), `ready_jpeg`, `copy_waiting` (the round, on the long queue, up to 20 minutes), `renditions` (the sizes), `test_picture_store` and `try_again` (the buttons).
+- `picture_store/take_down.py`: `take_down` and `allow_again` (the buttons).
 - `picture_store/cleaning.py`: `in_use`, `shops_showing`, `orders_showing`, `clean_up` (daily), `delete_now` and `clean_up_now` (the buttons).
 - `picture_store/documents.py`: a listing's documents and videos as links. `picture_store/words.py`: what a picture shows, from the PIM. `picture_store/shop_choice.py`: what a shop keeps for itself. `picture_store/items.py`: the main picture on ERPNext Items.
 - Record types: `Bridge Picture Store` (settings), `Bridge Picture Copy` (one for each picture as approved).
