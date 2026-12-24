@@ -18,11 +18,12 @@ from cetech_pim.tests.base import PIMTestCase
 from cetech_pim.tests.factories import make_item, make_media_asset, make_private_file, make_user
 from frappe.utils import add_days, now_datetime
 from PIL import Image
+from PIL.PngImagePlugin import PngInfo
 from pypdf import PdfWriter
 
 from cetech_commerce_bridge.google_feed.feed import pictures_of
 from cetech_commerce_bridge.medusa.products import queue_products
-from cetech_commerce_bridge.picture_store import cleaning, copies
+from cetech_commerce_bridge.picture_store import cleaning, copies, take_down
 from cetech_commerce_bridge.picture_store.client import SETTINGS, PictureStoreClient, signed_headers
 from cetech_commerce_bridge.picture_store.documents import documents_of
 from cetech_commerce_bridge.sending import CHANGE
@@ -32,6 +33,7 @@ from cetech_commerce_bridge.sending.worker import process_change
 from cetech_commerce_bridge.tests.test_medusa_products import ProductCase
 from cetech_commerce_bridge.tests.test_sender import GET, WRITE, SenderCase
 from cetech_commerce_bridge.tests.test_sender import Answer as ShopAnswer
+from cetech_commerce_bridge.woocommerce.picture_links import make_link, read_picture
 from cetech_commerce_bridge.woocommerce.sender import _with_picture_links
 
 ENDPOINT = "https://account.storage.example.com"
@@ -139,6 +141,12 @@ class WithStore:
 			patcher.start()
 			self.addCleanup(patcher.stop)
 
+	def keep_uncommitted(self):
+		"""Taking a file down saves at once, which would end the test's own transaction."""
+		patcher = patch("cetech_commerce_bridge.picture_store.take_down.frappe.db.commit")
+		patcher.start()
+		self.addCleanup(patcher.stop)
+
 	def media(self, code, content=None, private=1, ending="jpg"):
 		file = make_private_file(f"{code}.{ending}", content=content or photo(3000, 1500), is_private=private)
 		asset = make_media_asset(code, "Yellow Pump, 2\u2033", file=file.name)
@@ -183,7 +191,7 @@ class TestTheSizes(PIMTestCase):
 	def test_a_large_photo_gives_one_jpeg_and_three_sizes_for_pages(self):
 		self.assertEqual(
 			self.sizes(photo(4000, 3000)),
-			[("jpg", 2048, 1536), ("webp", 400, 300), ("webp", 800, 600), ("webp", 1600, 1200)],
+			[("jpg", 2000, 1500), ("webp", 400, 300), ("webp", 800, 600), ("webp", 1600, 1200)],
 		)
 
 	def test_a_small_photo_is_never_enlarged(self):
@@ -201,6 +209,45 @@ class TestTheSizes(PIMTestCase):
 		self.assertEqual((files[0].width, files[0].height), (500, 1000))
 		for file in files:
 			self.assertNotIn(b"PhoneMaker", file.content)
+
+	def test_the_mark_made_with_ai_stays_and_nothing_else_of_its_text_does(self):
+		term = "http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia"
+		described = (
+			'<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
+			'<rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/"'
+			' xmlns:Iptc4xmpExt="http://iptc.org/std/Iptc4xmpExt/2008-02-29/"{}>'
+			"<dc:creator>Private Person</dc:creator>{}</rdf:Description></rdf:RDF></x:xmpmeta>"
+		)
+		attribute = described.format(f' Iptc4xmpExt:DigitalSourceType="{term}"', "")
+		element = described.format(
+			"", f"<Iptc4xmpExt:DigitalSourceType>{term}</Iptc4xmpExt:DigitalSourceType>"
+		)
+		linked = described.format("", f'<Iptc4xmpExt:DigitalSourceType rdf:resource="{term}"/>')
+		alone = described.format(" Iptc4xmpExt:DigitalSourceType='trainedAlgorithmicMedia'", "")
+		in_png = PngInfo()
+		in_png.add_itxt("XML:com.adobe.xmp", attribute, zip=True)
+		# As it stands in a Content Credentials block: the key, the length of what follows, the address.
+		signed = b"Private Person\x71digitalSourceType\x78\x45" + term.encode() + b"\x6bPrivate"
+		block = b"\xff\xeb" + (len(signed) + 2).to_bytes(2, "big") + signed
+		plain = photo(1000, 800)
+		for content in (
+			photo(1000, 800, xmp=attribute.encode()),
+			photo(1000, 800, xmp=element.encode()),
+			photo(1000, 800, xmp=alone.encode()),
+			photo(1000, 800, xmp=attribute.replace(f'"{term}"', f"'{term}'").encode()),
+			plain[:2] + block + plain[2:],
+			photo(1000, 800, "WEBP", xmp=linked.encode()),
+			photo(1000, 800, "PNG", mode="RGBA", colour=(9, 9, 9, 90), pnginfo=in_png),
+		):
+			for file in copies.renditions(content):
+				kept = Image.open(io.BytesIO(file.content)).info["xmp"]
+				self.assertIn(f"DigitalSourceType>{term}<".encode(), kept)
+				self.assertNotIn(b"Private", file.content)
+		other = described.format(' Iptc4xmpExt:DigitalSourceType="PrivatePerson"', "")
+		for content in (photo(1000, 800, xmp=other.encode()), photo(1000, 800)):
+			for file in copies.renditions(content):
+				self.assertNotIn("xmp", Image.open(io.BytesIO(file.content)).info)
+				self.assertNotIn(b"Private", file.content)
 
 	def test_a_clear_background_becomes_white(self):
 		for file in copies.renditions(photo(500, 500, "PNG", "RGBA", (0, 0, 0, 0))):
@@ -234,7 +281,7 @@ class TestCopying(WithStore, PIMTestCase):
 		self.assertEqual(copies.copy_waiting(commit=False), 1)
 		found = copies.copy_of(media)
 		self.assertEqual(found.state, copies.READY)
-		self.assertRegex(found.url, rf"^{PUBLIC}/p1/[0-9a-f]{{20}}/yellow-pump-2-2048\.jpg$")
+		self.assertRegex(found.url, rf"^{PUBLIC}/p1/[0-9a-f]{{20}}/yellow-pump-2-2000\.jpg$")
 		self.assertEqual([size["width"] for size in found.sizes], [400, 800, 1600])
 		self.assertEqual(copies.ready_jpeg(media.asset), found.url)
 		self.assertEqual(len(self.store_files.files), 4)
@@ -313,7 +360,7 @@ class TestCopying(WithStore, PIMTestCase):
 		with patch(
 			"cetech_commerce_bridge.picture_store.client.requests.request",
 			side_effect=lambda method, url, **kwargs: (
-				Answer(400) if "2048" in url else put(method, url, **kwargs)
+				Answer(400) if "2000.jpg" in url else put(method, url, **kwargs)
 			),
 		):
 			self.assertEqual(copies.copy_waiting(commit=False), 1)
@@ -424,6 +471,7 @@ class TestMedusa(WithStore, ProductCase):
 		picture = product["metadata"]["cetech_pictures"][0]
 		self.assertEqual(picture["url"], product["thumbnail"])
 		self.assertEqual([size["width"] for size in picture["sizes"]], [400, 800, 1600])
+		self.assertEqual(picture["kind"], "primary_image")
 		self.assertTrue(picture["jpeg"].endswith("-2000.jpg"))
 		self.assertEqual(queue_products(self.store.name, commit=False).unchanged, 1)
 
@@ -637,7 +685,7 @@ class TestTheShopHelper(WithStore, SenderCase):
 			self.sent()["images"], [{"id": 77, "name": "pump.jpg", "alt": "A pump", "position": 0}]
 		)
 		(entry,) = self.entries[0]
-		self.assertEqual((entry["width"], entry["height"]), (2048, 1024))
+		self.assertEqual((entry["width"], entry["height"]), (2000, 1000))
 		self.assertEqual(entry["url"], copies.ready_jpeg(self.photo.asset))
 		self.assertEqual(reference_of(self.store.name, "PIM Media Asset", self.photo.asset, "media"), "77")
 		self.assertEqual(frappe.db.get_value(CHANGE, name, "files_shown"), entry["url"])
@@ -656,6 +704,18 @@ class TestTheShopHelper(WithStore, SenderCase):
 		self.assertEqual(outcome, "sent")
 		self.assertEqual(self.sent()["images"][0]["src"], copies.ready_jpeg(self.photo.asset))
 		self.assertFalse(frappe.db.get_value(CHANGE, name, "files_shown"))
+
+	def test_a_picture_taken_down_leaves_the_shops_page(self):
+		self.keep_uncommitted()
+		copies.copy_waiting(commit=False)
+		link = make_link(self.photo.asset).split("/", 3)[3]
+		self.assertIsNotNone(read_picture(link)[0])
+		take_down.take_down(frappe.db.get_value(copies.COPY, {"media_asset": self.photo.asset}, "name"))
+		self.assertIsNone(read_picture(link)[0])
+		images = [{"id": 41, "pim_media_asset": self.photo.asset, "position": 0}, {"id": 42, "position": 1}]
+		self.assertEqual(self.send(images=images)[1], "sent")
+		self.assertEqual(self.sent()["images"], [{"id": 42, "position": 1}])
+		self.assertEqual(self.entries, [])
 
 	def test_the_documents_go_as_the_products_own_data_and_none_takes_them_back(self):
 		copies.copy_waiting(commit=False)
@@ -789,6 +849,34 @@ class TestTheCleanUp(WithStore, ProductCase):
 		change(4, "Sent", images=[])
 		self.assertEqual(cleaning.shops_showing(folder), [])
 
+	def test_a_picture_an_order_names_stays_until_a_person_says_otherwise(self):
+		name, _media = self.old_copy()
+		sizes = frappe.parse_json(frappe.db.get_value(copies.COPY, name, "sizes"))
+		order = frappe.get_doc(
+			{
+				"doctype": cleaning.ORDER,
+				"title": "Order 41: Ama Example",
+				"external_instance": self.store.name,
+				"store_order_id": "order_ps41",
+				"order_number": "41",
+				"intake_state": "Waiting",
+				"store_record": json.dumps({"items": [{"title": "Pump", "thumbnail": sizes[-1]["url"]}]}),
+			}
+		)
+		order.flags.from_orders = True
+		order.insert(ignore_permissions=True, set_name="ps-order-41")
+		gone = self.round(strays=True)
+		self.assertEqual((gone.copies, gone.ordered, len(self.pictures())), (0, 1, 4))
+		self.assertIn("an order shows them", frappe.db.get_single_value(SETTINGS, "last_clean_up"))
+		self.assertEqual(cleaning.delete_now(name), {"orders": ["41"]})
+		self.assertEqual(len(self.pictures()), 4)
+		cleaning.delete_now(name, also_ordered=1)
+		self.assertEqual(self.pictures(), [])
+		again, _media = self.old_copy("ps_old_again", photo(700, 700))
+		frappe.db.delete(cleaning.ORDER, order.name)
+		self.assertEqual(self.round().copies, 1)
+		self.assertFalse(frappe.db.exists(copies.COPY, again))
+
 	def test_files_two_records_share_stay_while_one_is_used(self):
 		content = photo(900, 900)
 		self.old_copy("ps_share_a", content)
@@ -835,3 +923,119 @@ class TestTheCleanUp(WithStore, ProductCase):
 			frappe.set_user("Administrator")
 		cleaning.delete_now(name)
 		self.assertEqual(self.pictures(), [])
+
+
+class TestTakeDownNow(WithStore, ProductCase):
+	"""A file published by mistake goes at once, and does not come back by itself."""
+
+	def setUp(self):
+		super().setUp()
+		self.stand_in()
+		switch_on()
+		self.keep_uncommitted()
+
+	def copied(self, code, content=None, **options):
+		media = self.media(code, content, **options)
+		copies.copy_of(media)
+		copies.copy_waiting(commit=False)
+		return frappe.db.get_value(copies.COPY, {"media_asset": media.asset}, "name"), media
+
+	def pictures(self):
+		return [key for key in self.store_files.files if key != "owner.txt"]
+
+	def test_it_goes_whatever_uses_it_and_says_what_to_repair(self):
+		TestMedusa.with_photo(self, "pstake_used")
+		self.connect_products()
+		queue_products(self.store.name, commit=False)
+		copies.copy_waiting(commit=False)
+		queue_products(self.store.name, commit=False)
+		change = self.changes()[-1]
+		frappe.db.set_value(CHANGE, change.name, "status", "Sent")
+		name = frappe.db.get_value(copies.COPY, {"state": copies.READY}, "name")
+		url = frappe.db.get_value(copies.COPY, name, "public_url")
+		item = make_item("PS-TAKE-1")
+		frappe.db.set_value("Item", item.name, "image", url)
+		self.assertRaises(frappe.ValidationError, cleaning.delete_now, name)
+		told = take_down.take_down(name)
+		self.assertEqual((told.files, told.problem, self.pictures()), (4, None, []))
+		self.assertEqual(
+			[row["name"] for row in told.products], [frappe.db.get_value(CHANGE, change.name, "subject_name")]
+		)
+		self.assertEqual((told["items"], told.shops), ([item.name], [self.store.name]))
+		self.assertEqual(len(told.addresses), 4)
+		self.assertIn(url, told.addresses)
+		self.assertEqual(told.still_open, [])
+		# The shop is told to let go of it, though the product still has it.
+		self.assertEqual(queue_products(self.store.name, commit=False).listed, 1)
+		product = frappe.parse_json(self.changes()[-1].payload)["product"]
+		self.assertEqual(product["images"], [])
+		self.assertNotIn("media.example.com", json.dumps(product))
+		copies.copy_waiting(commit=False)
+		self.assertEqual(self.pictures(), [])
+
+	def test_the_same_file_elsewhere_goes_too_and_is_not_copied_again(self):
+		content = photo(900, 900)
+		first, media = self.copied("ps_take_a", content)
+		second, _media = self.copied("ps_take_b", content)
+		take_down.take_down(first)
+		self.assertEqual(frappe.db.get_value(copies.COPY, second, "state"), copies.TAKEN_DOWN)
+		_third, again = self.copied("ps_take_c", content, private=0)
+		self.assertEqual(copies.copy_of(again).state, copies.TAKEN_DOWN)
+		self.assertEqual(self.pictures(), [])
+		# Its original is a public file here: Google's file does not fall back on that.
+		found = pictures_of({"media": [again]})
+		self.assertIsNone(found["main_picture"])
+		self.assertIn("taken down", found["picture_missing"])
+		# The clean-up leaves the record, which is what holds the file back.
+		frappe.db.set_value(copies.COPY, first, "unused_since", add_days(now_datetime(), -99))
+		cleaning.clean_up(commit=False)
+		self.assertEqual(copies.copy_of(media).state, copies.TAKEN_DOWN)
+		self.assertRaises(frappe.ValidationError, cleaning.delete_now, first)
+		self.assertEqual(len(take_down.take_down(first).still_open), 1)
+		take_down.allow_again(first)
+		copies.copy_waiting(commit=False)
+		self.assertEqual(copies.copy_of(media).state, copies.READY)
+		self.assertEqual(copies.copy_of(again).state, copies.READY)
+		self.assertRaises(frappe.ValidationError, take_down.allow_again, first)
+
+	def test_one_pressed_while_it_is_being_copied_is_not_left_behind(self):
+		media = self.media("ps_take_busy")
+		copies.copy_of(media)
+		name = frappe.db.get_value(copies.COPY, {"media_asset": media.asset}, "name")
+		real = PictureStoreClient.put
+
+		def put(client, key, *args, **kwargs):
+			real(client, key, *args, **kwargs)
+			if key.endswith("-400.webp"):
+				take_down.take_down(name)
+
+		with patch.object(PictureStoreClient, "put", put):
+			self.assertEqual(copies.copy_waiting(commit=False), 0)
+		self.assertEqual(copies.copy_of(media).state, copies.TAKEN_DOWN)
+		self.assertEqual(self.pictures(), [])
+
+	def test_a_store_that_does_not_answer_holds_it_back_and_says_so(self):
+		name, media = self.copied("ps_take_away")
+		self.store_files.answer = 503
+		told = take_down.take_down(name)
+		self.assertIn("busy or in trouble", told.problem)
+		self.assertEqual(copies.copy_of(media).state, copies.TAKEN_DOWN)
+		self.store_files.answer = None
+		self.assertEqual(take_down.take_down(name).files, 4)
+		self.assertEqual(self.pictures(), [])
+
+	def test_a_document_goes_too(self):
+		name, media = self.copied("ps_take_pdf", photo(700, 700), private=0)
+		frappe.db.set_value(copies.COPY, name, "state", copies.TAKEN_DOWN)
+		media.asset_kind, media.file_type = "Document", "pdf"
+		self.assertEqual(documents_of([media]).documents, [])
+
+	def test_only_a_manager_may(self):
+		name, _media = self.copied("ps_take_who")
+		frappe.set_user(make_user("ps-editor@example.com", "PIM Editor").name)
+		try:
+			self.assertRaises(frappe.PermissionError, take_down.take_down, name)
+			self.assertRaises(frappe.PermissionError, take_down.allow_again, name)
+		finally:
+			frappe.set_user("Administrator")
+		self.assertEqual(len(self.pictures()), 4)

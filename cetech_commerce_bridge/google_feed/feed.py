@@ -365,6 +365,14 @@ def pictures_of(payload):
 			),
 			"more_pictures": more[:10],
 		}
+	if copy and copy.state == copies.TAKEN_DOWN:
+		return {
+			"main_picture": None,
+			"picture_missing": _(
+				"Its main picture was taken down from the public picture store. Give the product another one (Pictures), have it approved again, then prepare the listing again."
+			),
+			"more_pictures": more[:10],
+		}
 	if copy:
 		return {
 			"main_picture": None,
@@ -391,6 +399,8 @@ def public_address(media):
 		copy = copies.copy_of(media)
 		if copy and copy.state == copies.READY:
 			return copy.url
+		if copy and copy.state == copies.TAKEN_DOWN:
+			return None
 		url = (media.get("external_url") or "").strip()
 		if url.lower().startswith(("https://", "http://")):
 			return quote(url, safe=":/?#[]@!$&'()*+,;=%-._~")
@@ -401,6 +411,8 @@ def public_address(media):
 	copy = copies.copy_of(media)
 	if copy and copy.state == copies.READY:
 		return copy.url
+	if copy and copy.state == copies.TAKEN_DOWN:
+		return None
 	row = frappe.db.get_value("File", name, ["file_url", "is_private"], as_dict=True)
 	if not row or int(row.is_private or 0) or not (row.file_url or "").startswith("/files/"):
 		return None
