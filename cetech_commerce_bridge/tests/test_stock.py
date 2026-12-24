@@ -9,6 +9,7 @@ No store is reached: the stand-in store of the sender tests answers.
 import json
 
 import frappe
+import requests
 from cetech_pim.tests.factories import (
 	make_attribute,
 	make_family,
@@ -20,7 +21,14 @@ from cetech_pim.tests.factories import (
 	make_user,
 )
 
-from cetech_commerce_bridge.sending import CHANGE, REPLACED, WAITING
+from cetech_commerce_bridge.sending import (
+	CHANGE,
+	DEFAULT_MAX_ATTEMPTS,
+	NEEDS_ATTENTION,
+	REPLACED,
+	WAITING,
+	WILL_RETRY,
+)
 from cetech_commerce_bridge.sending.worker import process_change
 from cetech_commerce_bridge.tests import erp
 from cetech_commerce_bridge.tests import test_sender as base
@@ -204,6 +212,39 @@ class TestSendingStock(StockCase):
 		)
 		self.assertEqual(self.shop.products[704]["status"], "publish")
 		self.assertIn("shows 9", self.attempt(name).error_message)
+
+	def test_a_lost_answer_never_holds_back_the_next_figure(self):
+		_model, item = self.simple("stk-l", 712)
+		self.shop.add(id=712, name="Stock L", sku="STK-L")
+		erp.stock(item, self.main, 9)
+		queue_stock(self.store.name, commit=False)
+		first = self.stock_changes()[0].name
+		for trouble in (requests.ReadTimeout("slow"), 500):
+			self.shop.write_trouble = trouble
+			frappe.db.set_value(CHANGE, first, "next_attempt_after", None)
+			self.assertEqual(process_change(first, commit=False), "failed")
+			self.assertEqual(frappe.db.get_value(CHANGE, first, "status"), WILL_RETRY)
+		self.shop.write_trouble = None
+		# The old figure is never sent once there is a newer one.
+		erp.stock(item, self.main, 4)
+		queue_stock(self.store.name, commit=False)
+		rows = self.stock_changes()
+		self.assertEqual([row.status for row in rows], [REPLACED, WAITING])
+		self.assertEqual(process_change(rows[-1].name, commit=False), "sent")
+		self.assertEqual(self.shop.products[712]["stock_quantity"], 4)
+
+	def test_a_figure_that_never_gets_an_answer_stops_for_a_person(self):
+		_model, item = self.simple("stk-m", 713)
+		self.shop.add(id=713, name="Stock M", sku="STK-M")
+		erp.stock(item, self.main, 9)
+		queue_stock(self.store.name, commit=False)
+		name = self.stock_changes()[0].name
+		self.shop.write_trouble = requests.ReadTimeout("slow")
+		for _number in range(DEFAULT_MAX_ATTEMPTS):
+			frappe.db.set_value(CHANGE, name, "next_attempt_after", None)
+			process_change(name, commit=False)
+		row = frappe.db.get_value(CHANGE, name, ["status", "last_error_code"], as_dict=True)
+		self.assertEqual((row.status, row.last_error_code), (NEEDS_ATTENTION, "answer_lost"))
 
 	def test_a_product_gone_from_the_store_stops_for_a_person(self):
 		_model, item = self.simple("stk-e", 705)

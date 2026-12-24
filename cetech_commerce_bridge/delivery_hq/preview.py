@@ -27,6 +27,8 @@ def preview_masters(kind):
 				distinct=True,
 			)
 		)
-		answer["preview_note"] = _("First {0} of {1} products.").format(min(total, PREVIEW_PRODUCTS), total)
+		answer["preview_note"] = _("First {0} products and packs, of {1} stock items.").format(
+			len(answer["items"]), total
+		)
 		return answer
 	return masters.build(kind)

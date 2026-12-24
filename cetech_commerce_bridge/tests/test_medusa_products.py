@@ -735,6 +735,122 @@ class TestWhereThePimSaysNo(ProductCase):
 		self.assertEqual(self.medusa.catalogue[0]["sales_channels"], [])
 		self.assertTrue(all(change.status == SENT for change in self.changes()), self.said())
 
+	def no_price_any_more(self, item):
+		frappe.db.set_value("Item Price", {"item_code": item}, "price_list_rate", 0)
+
+	def test_a_stop_needs_no_price(self):
+		"""A product that is stopped and has lost its price leaves the shop all the same."""
+		model, _listings = self.product("mp_stopped", "Stopped, no price")
+		self.product("mp_goes_on", "Goes on, no price")
+		connection = self.connect_products(medusa_channels=self.lines)
+		queue_products(connection, commit=False)
+		self.send_all()
+		for item in ("MP_STOPPED", "MP_GOES_ON"):
+			self.no_price_any_more(item)
+		doc = frappe.get_doc("PIM Product Model", model.name)
+		doc.not_sold_online = 1
+		doc.save()
+		self.assertEqual(queue_products(connection, commit=False).stopped, 1)
+		self.send_all()
+		there = {row["title"]: row["sales_channels"] for row in self.medusa.catalogue}
+		self.assertEqual(there["Stopped, no price"], [])
+		self.assertEqual(len(there["Goes on, no price"]), 2)
+		self.assertEqual(queue_products(connection, commit=False).stopped, 0)
+
+	def test_a_stop_on_one_channel_needs_no_price(self):
+		model, _listings = self.product("mp_offapp", "Off the app, no price")
+		connection = self.connect_products(medusa_channels=self.lines)
+		queue_products(connection, commit=False)
+		self.send_all()
+		self.no_price_any_more("MP_OFFAPP")
+		self.keep_off(model, self.app_surface)
+		queue_products(connection, commit=False)
+		self.send_all()
+		self.assertEqual(self.medusa.catalogue[0]["sales_channels"], [{"id": NEXTJS}])
+
+	def test_a_stop_reaches_a_product_listed_for_two_companies(self):
+		model, [listing] = self.product("mp_twice", "Two companies")
+		connection = self.connect_products(
+			[
+				{"sales_surface": self.first_surface.name, "company": erp.COMPANY},
+				{"sales_surface": self.second_surface.name, "company": SECOND},
+			],
+			medusa_channels=self.lines,
+		)
+		queue_products(connection, commit=False)
+		self.send_all()
+		second = make_listing(
+			listing.sellable_offer, self.second_surface.name, locale="en-GH", audiences=["retail"]
+		)
+		self.approve(second)
+		prepare_publication_snapshot(second.name)
+		doc = frappe.get_doc("PIM Product Model", model.name)
+		doc.not_sold_online = 1
+		doc.save()
+		counts = queue_products(connection, commit=False)
+		self.assertEqual((counts.two_companies, counts.stopped), (1, 1))
+		self.send_all()
+		self.assertEqual(self.medusa.catalogue[0]["sales_channels"], [])
+
+	def test_a_stop_needs_no_approval(self):
+		"""Edited and not approved again, and kept off the app: the app's channel closes at once."""
+		model, _listings = self.product("mp_edited", "Edited and stopped")
+		connection = self.connect_products(medusa_channels=self.lines)
+		queue_products(connection, commit=False)
+		self.send_all()
+		self.reopen(model)
+		self.keep_off(model, self.app_surface)
+		counts = queue_products(connection, commit=False)
+		self.assertEqual((counts.not_current, counts.stopped), (1, 1))
+		self.send_all()
+		self.assertEqual(self.medusa.catalogue[0]["sales_channels"], [{"id": NEXTJS}])
+
+	def reopen(self, model):
+		frappe.set_user(self.manager.name)
+		apply_workflow(frappe.get_doc("PIM Product Model", model.name), "Reopen")
+		frappe.set_user("Administrator")
+
+	def test_without_a_stop_nothing_is_taken_off(self):
+		"""No price, no approval, two companies or a surface switched off: none of these is a stop."""
+		self.product("mp_noprice", "No price")
+		edited, _listings = self.product("mp_reopened", "Reopened")
+		_model, [listing] = self.product("mp_two", "Two companies")
+		connection = self.connect_products(
+			[
+				{"sales_surface": self.first_surface.name, "company": erp.COMPANY},
+				{"sales_surface": self.second_surface.name, "company": SECOND},
+			],
+			medusa_channels=self.lines,
+		)
+		queue_products(connection, commit=False)
+		self.send_all()
+		sent = len(self.changes())
+		self.no_price_any_more("MP_NOPRICE")
+		self.reopen(edited)
+		second = make_listing(
+			listing.sellable_offer, self.second_surface.name, locale="en-GH", audiences=["retail"]
+		)
+		self.approve(second)
+		prepare_publication_snapshot(second.name)
+		frappe.db.set_value("PIM Sales Surface", self.app_surface.name, "enabled", 0)
+		counts = queue_products(connection, commit=False)
+		self.assertEqual(
+			(counts.no_price, counts.not_current, counts.two_companies, counts.stopped), (1, 1, 1, 0)
+		)
+		self.assertEqual(len(self.changes()), sent)
+		self.assertTrue(all(len(row["sales_channels"]) == 2 for row in self.medusa.catalogue))
+
+	def test_kept_off_one_surface_and_waiting_on_the_other_closes_one_channel(self):
+		model, rows = self.listed_on_both("mp_half", "Off the app, reopened")
+		connection = self.connect_products(rows, medusa_channels=self.lines)
+		queue_products(connection, commit=False)
+		self.send_all()
+		self.reopen(model)
+		self.keep_off(model, self.app_surface)
+		self.assertEqual(queue_products(connection, commit=False).stopped, 1)
+		self.send_all()
+		self.assertEqual(self.medusa.catalogue[0]["sales_channels"], [{"id": NEXTJS}])
+
 	def test_a_new_product_kept_out_of_every_channel_is_not_made(self):
 		model, _listings = self.product("mp_never", "Never online")
 		frappe.db.set_value("PIM Product Model", model.name, "not_sold_online", 1)

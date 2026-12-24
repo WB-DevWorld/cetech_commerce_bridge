@@ -64,30 +64,49 @@ def process_due(limit=BATCH, commit=True):
 	# A store that takes nothing now is set aside whole, so that its waiting changes do not
 	# fill the round and keep another store's changes from their turn.
 	closed = _set_aside_closed_stores(commit)
-	filters = {"status": ("in", DUE_STATUSES)}
-	if closed:
-		filters["external_instance"] = ("not in", closed)
-	due = frappe.get_all(
-		CHANGE,
-		filters=filters,
-		or_filters=[["next_attempt_after", "is", "not set"], ["next_attempt_after", "<=", now_datetime()]],
-		order_by="creation asc, name asc",
-		limit=cint(limit) or BATCH,
-		pluck="name",
-	)
-	for name in due:
-		if time.monotonic() - started > TIME_BUDGET_SECONDS:
+	limit = cint(limit) or BATCH
+	looked_at, after = 0, None
+	# A change that waits for something stays among the oldest. It is looked at in every round, so
+	# that it goes once its reason is gone, but it does not use up the round: fifty of them would
+	# keep every store's changes from their turn.
+	while looked_at < limit:
+		page = _due_page(closed, after, limit)
+		if not page:
 			break
-		try:
-			result = process_change(name, commit=commit)
-		except frappe.QueryDeadlockError:
-			# Someone else wrote to this change at the same moment. Leave it for the next round.
-			if not commit:
-				raise
-			frappe.db.rollback()
-			result = "skipped"
-		counts[result] = counts.get(result, 0) + 1
+		for row in page:
+			after = row
+			if looked_at >= limit or time.monotonic() - started > TIME_BUDGET_SECONDS:
+				return counts
+			try:
+				result = process_change(row.name, commit=commit)
+			except frappe.QueryDeadlockError:
+				# Someone else wrote to this change at the same moment. Leave it for the next round.
+				if not commit:
+					raise
+				frappe.db.rollback()
+				result = "skipped"
+			counts[result] = counts.get(result, 0) + 1
+			if result != "held":
+				looked_at += 1
 	return counts
+
+
+def _due_page(closed, after, limit):
+	"""The next due changes, oldest first, after the one looked at last."""
+	return frappe.db.sql(
+		f"""
+		select name, creation
+		from `tab{CHANGE}`
+		where status in %(due)s
+			and (next_attempt_after is null or next_attempt_after <= %(now)s)
+			{"and external_instance not in %(closed)s" if closed else ""}
+			{"and (creation, name) > (%(creation)s, %(name)s)" if after else ""}
+		order by creation asc, name asc
+		limit %(limit)s
+		""",
+		{"due": DUE_STATUSES, "now": now_datetime(), "closed": closed, "limit": limit, **(after or {})},
+		as_dict=True,
+	)
 
 
 def _set_aside_closed_stores(commit):

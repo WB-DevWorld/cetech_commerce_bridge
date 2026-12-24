@@ -5,6 +5,7 @@
 
 import re
 from pathlib import Path
+from unittest.mock import patch
 
 import frappe
 from cetech_pim.tests.base import PIMTestCase
@@ -27,6 +28,10 @@ def _list(*rows):
 
 
 RECORD = {"snapshot": {"currency_code": "XTS", "package_total_delivery_amount": "10.0000"}}
+
+
+def _weighs(grams):
+	return {"offer": {"gross_weight": grams, "weight_uom": "Gram"}}
 
 
 class TestMoney(PIMTestCase):
@@ -157,6 +162,36 @@ class TestMasters(PIMTestCase):
 			},
 		)
 		self.assertEqual(masters.product_facts("_HQ-NONE", {}), {"product_code": "_HQ-NONE"})
+
+	def test_a_pack_no_rider_brings_is_for_collection_only(self):
+		sealed = {
+			"logistics": {
+				"offer": {"fulfillment_class": "Pickup Only"},
+				"handling": {"logistics_profile": "Bulky Truck Load"},
+			}
+		}
+		self.assertEqual(masters.product_facts("_HQ-HEAVY", sealed)["delivery_class"], "collection_only")
+
+	def test_a_piece_and_a_box_are_told_apart(self):
+		rows = [frappe._dict(name=name, item_code="_HQ-SCREW") for name in ("one", "box", "one-again")]
+		sealed = {
+			"one": {"identity": {"store_sku": "SCREW"}, "logistics": _weighs("5")},
+			"box": {"identity": {"store_sku": "SCREW-100"}, "logistics": _weighs("500")},
+			"one-again": {"identity": {"store_sku": "SCREW"}, "logistics": _weighs("7")},
+		}
+		with (
+			patch.object(masters, "_rows", return_value=[]),
+			patch.object(masters.frappe, "get_all", return_value=rows),
+			patch.object(masters, "_sealed", side_effect=sealed.get),
+		):
+			told = masters.build("products")["items"]
+		self.assertEqual(
+			told,
+			[
+				{"product_code": "SCREW", "packed_weight_kg": 0.005},
+				{"product_code": "SCREW-100", "packed_weight_kg": 0.5},
+			],
+		)
 
 	def test_origin_is_the_items_default_warehouse_when_it_is_listed(self):
 		item = make_item("_HQ-ORIGIN")

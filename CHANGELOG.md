@@ -9,6 +9,16 @@
   - Medusa is told what each picture is for (`kind` in `cetech_pictures`), so that a shop can put a size guide beside the size choice.
 - **Take down now**, for a file published by mistake (DonLoft issue 122, PF11). A PIM Manager presses it on a picture copy: the files are deleted from the public picture store at once, whatever still uses them, the file is not copied again, and the person is told which products, Items, shops and Cloudflare addresses are left to put right. **Allow it again** undoes a wrong press. Nothing changes on a site whose picture store is off. Upgrading: `bench migrate` (two new fields, no patch). Code: `picture_store/take_down.py`. Tests: `test_picture_store`. Docs: `docs/PICTURE_STORE.md`.
 
+## 0.27.2 — 2026-12-24
+
+Needs cetech_pim 0.29.0 or later, as 0.27.0. Upgrading: nothing to migrate.
+
+- **A stop reaches a Medusa shop even when the product has no price or waits for approval** (24 Dec 2026, found by the storefront team's review). A product that Not Sold Online or Not Sold On keeps back was left as it was at the shop when it could not be worked out: no price any more, listed for two companies, or edited and not approved again. So it stayed on sale. Now what was sent last goes again without the closed sales channels, and the note on the connection counts it.
+- **Changes that wait for something no longer stop the sending to every store** (24 Dec 2026). A round takes fifty changes, oldest first. Fifty that waited, such as the versions of a product a shop refused, filled every round, and no store got anything more, stock included. A waiting change is still looked at in every round and goes by itself once its reason is gone, but it no longer counts toward the fifty. The order of the changes for one product stays as it was.
+- **A lost answer no longer freezes a product's stock figure** (24 Dec 2026, found by the storefront team's review). When a store did not answer clearly to a stock figure, the change stopped as Not Confirmed and held back every later figure for that product until a person looked. A stock figure is a full number, so it is now sent again by itself, later and later, and a newer figure takes its place. After five tries it waits for a person. Orders, deliveries, payments, products and prices are as before: never sent again on a guess.
+- **An empty box is no longer sent as "no"** (24 Dec 2026, asked for by the AccessLobby team on CETECH-ERPNext issue 157). Fragile, battery and flammable go to a Medusa store as true when ticked and as null when not, never as false, because an empty box may mean that nobody looked. Only with **Send Specifications, Search Words and Handling** ticked: each product then goes once more. No migration. Tests: `test_medusa_product_facts`. Docs: `docs/MEDUSA.md`.
+- **Delivery HQ will know a box of 100 from one piece** (24 Dec 2026, asked for by the Delivery Engine team). Each piece and pack is prepared under the code the shops sell it by, and a pack marked **Pickup Only** gets the class `collection_only`. Shown in the preview only: nothing is sent to HQ yet. No migration. Tests: `test_delivery_hq`. Docs: `docs/DELIVERY_HQ.md`.
+
 ## 0.27.1 — 2026-12-24
 
 Needs cetech_pim 0.29.0 or later, as 0.27.0. Upgrading: nothing to migrate.
