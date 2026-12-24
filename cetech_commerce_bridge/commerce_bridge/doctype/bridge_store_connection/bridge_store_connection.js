@@ -32,6 +32,7 @@
 	const METHOD = "cetech_commerce_bridge.woocommerce.connection.test_connection";
 	const IMPORT = "cetech_commerce_bridge.woocommerce.catalogue_import.start_import";
 	const CHECK_AGAIN = "cetech_commerce_bridge.woocommerce.catalogue_import.check_again";
+	const STOP_NOW = "cetech_commerce_bridge.woocommerce.stops.stop_now";
 	const TAKE_IN = "cetech_commerce_bridge.woocommerce.take_in_imported.start_take_in";
 
 	// A Medusa store (Kind of Store `medusa`) has a folder of its own on the server. Its page offers
@@ -429,6 +430,32 @@
 				translate("Orders")
 			);
 		}
+		// Products the PIM keeps back (woocommerce/stops.py).
+		if (!is_medusa(frm.doc) && frm.doc.take_off_stopped) {
+			frm.add_custom_button(
+				translate("Take stopped products off sale now"),
+				function () {
+					frappe.confirm(
+						translate(
+							"Take every product that the PIM keeps back off sale at this store, however many? Customers no longer see them. Nothing is deleted. To sell one again, publish it at the store."
+						),
+						function () {
+							frappe.call({
+								method: STOP_NOW,
+								args: { store: store },
+								freeze: true,
+								callback(r) {
+									if (r.message) {
+										frm.reload_doc();
+									}
+								},
+							});
+						}
+					);
+				},
+				translate("Sending")
+			);
+		}
 		if (frm.doc.send_stock) {
 			frm.add_custom_button(
 				translate("Send stock figures now"),
@@ -625,7 +652,7 @@
 
 	// A store's key is not a login password. Frappe's strength meter would send what is typed
 	// to the server to rate it, and call a key "Excellent" or "Weak". Neither is wanted here.
-	const KEY_FIELDS = ["consumer_key", "consumer_secret", "medusa_secret_key", "webhook_secret"];
+	const KEY_FIELDS = ["consumer_key", "consumer_secret", "medusa_secret_key", "webhook_secret", "paystack_secret_key"];
 
 	function quiet_key_fields(frm) {
 		KEY_FIELDS.forEach(function (name) {

@@ -37,17 +37,12 @@ import math
 import frappe
 from frappe.utils import cint, flt
 
-from cetech_commerce_bridge.woocommerce.price_lines import AMOUNT_OFF, PERCENT_OFF, erpnext_tiers
-
-# Boxes of a Pricing Rule that ask for more than a quantity of this item.
-MORE_THAN_A_QUANTITY = (
-	"coupon_code_based",
-	"warehouse",
-	"min_amt",
-	"max_amt",
-	"condition",
-	"mixed_conditions",
-	"is_cumulative",
+from cetech_commerce_bridge.amounts import in_currency
+from cetech_commerce_bridge.woocommerce.price_lines import (
+	AMOUNT_OFF,
+	MORE_THAN_A_QUANTITY,
+	PERCENT_OFF,
+	erpnext_tiers,
 )
 
 
@@ -72,7 +67,7 @@ def quantity_steps(item, price, price_list, currency, company, customer_group=No
 	usable, left_out = [], 0
 	for tier in tiers:
 		rule = rules[tier["rule"]]
-		amount = _price_of_one(tier, price)
+		amount = _price_of_one(tier, price, currency)
 		start = max(1, math.ceil(tier["from"]))
 		end = math.floor(tier["to"]) if tier["to"] else None
 		if (
@@ -81,7 +76,7 @@ def quantity_steps(item, price, price_list, currency, company, customer_group=No
 			or units[tier["rule"]] - {"", stock_uom}
 			or any(_asks(rule.get(field)) for field in MORE_THAN_A_QUANTITY)
 			or amount <= 0
-			or amount >= flt(price, 2)
+			or amount >= in_currency(price, currency)
 			or (end is not None and end < start)
 		):
 			left_out += 1
@@ -118,12 +113,13 @@ def _steps(tiers, currency):
 	return steps
 
 
-def _price_of_one(tier, price):
+def _price_of_one(tier, price, currency):
+	amount = tier["value"]
 	if tier["kind"] == PERCENT_OFF:
-		return flt(flt(price) * (100 - tier["value"]) / 100, 2)
-	if tier["kind"] == AMOUNT_OFF:
-		return flt(flt(price) - tier["value"], 2)
-	return flt(tier["value"], 2)
+		amount = flt(price) * (100 - tier["value"]) / 100
+	elif tier["kind"] == AMOUNT_OFF:
+		amount = flt(price) - tier["value"]
+	return in_currency(amount, currency)
 
 
 def _units(item, rules):

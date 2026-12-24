@@ -27,6 +27,13 @@
    "description": "Off until ticked. Then, when a Sales Order of the company below is submitted, a comment on it says where each line will come from: the shop's shelf, the business that supplies it for this order, a supplier who ships it direct, or a person to decide. Only a comment: no stock, order or price changes."
   },
   {
+   "fieldname": "warn_at_till",
+   "fieldtype": "Check",
+   "label": "Say at the Till When an Order Waits for the Goods",
+   "default": "0",
+   "description": "Off until ticked. Then, before payment, the till names the goods of the sale that orders wait for, online orders not yet accepted included, when the shelf does not hold enough for both. The sale can go on."
+  },
+  {
    "fieldname": "company",
    "fieldtype": "Link",
    "options": "Company",
@@ -95,6 +102,14 @@
    "options": "Account",
    "label": "Account for Riders' Cash",
    "description": "Such as Cash held by riders - CB (made by CETECH-ERPNext erpnext/companies/fulfilment_setup.py)."
+  },
+  {
+   "fieldname": "cash_handed_in_to",
+   "fieldtype": "Link",
+   "options": "Account",
+   "label": "Account Riders Hand Cash In To",
+   "depends_on": "riders_collect_cash",
+   "description": "Where a rider's cash goes when it is handed in at the shop, such as the till's cash account. Cash Handed In on a run makes one draft Journal Entry from the Account for Riders' Cash to this account, for the run's checked cash."
   }
  ],
  "doctype": "DocType",
@@ -103,7 +118,7 @@
  "owner": "Administrator",
  "modified_by": "Administrator",
  "creation": "2026-12-24 03:00:00.000000",
- "modified": "2026-12-24 03:00:00.000000",
+ "modified": "2026-12-24 23:30:00.000000",
  "engine": "InnoDB",
  "actions": [],
  "links": [],
@@ -114,6 +129,7 @@
  "field_order": [
   "enabled",
   "router_enabled",
+  "warn_at_till",
   "company",
   "shelf_warehouse",
   "packing_team",
@@ -124,6 +140,7 @@
   "column_break_runs",
   "riders_collect_cash",
   "rider_cash_limit",
-  "rider_cash_account"
+  "rider_cash_account",
+  "cash_handed_in_to"
  ]
 }

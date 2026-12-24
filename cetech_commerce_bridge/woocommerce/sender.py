@@ -44,8 +44,15 @@ What it does with a change:
   store has becomes completed once ERPNext has delivered it. It reads the order first, and changes
   it only from processing or on hold; any other status stops for a person. Only the status is
   sent, never anything else about the order. WooCommerce emails the customer when it happens.
+- **A Delivery Engine shipment** (`delivery_engine.shipment.advance`, from
+  `woocommerce/engine_progress.py`): its carrier, tracking number and link, then its status, one
+  step at a time up to processing, dispatched, out for delivery or delivered, through the engine's
+  own routes. It reads the shipment first and never moves it back. Never the order itself.
 - **A B2BKing group's price** (`price.group.save`, from `woocommerce/b2bking.py`): one product's
   price for one wholesale group, in B2BKing's own field for that group. Nothing else.
+- **A stop** (`catalogue.product.stop`, from `woocommerce/stops.py`): a product the PIM keeps back becomes
+  private at the store. It asks the PIM and reads the product first, and changes only one that is still
+  kept back and still shown. The store app never puts it back on sale.
 - It never deletes anything. A product or variation is sent without a price; a price goes only
   as a change of its own.
 - **A price, sale price or group price for a choice** (``products/<main>/variations/<choice>``) is
@@ -99,10 +106,24 @@ STOCK = "stock.level.save"
 PRICE = "price.regular.save"
 SALE = "price.sale.save"
 GROUP_PRICE = "price.group.save"
+STOP = "catalogue.product.stop"
 ORDER_STATUS = "order.status.save"
-OPERATIONS = (PRODUCT, VARIATION, CATEGORY, STOCK, PRICE, SALE, ORDER_STATUS, GROUP_PRICE)
+# A Delivery Engine shipment's tracking and status (woocommerce/engine_progress.py).
+ENGINE_SHIPMENT = "delivery_engine.shipment.advance"
+OPERATIONS = (
+	PRODUCT,
+	VARIATION,
+	CATEGORY,
+	STOCK,
+	PRICE,
+	SALE,
+	ORDER_STATUS,
+	GROUP_PRICE,
+	STOP,
+	ENGINE_SHIPMENT,
+)
 # Changes whose payload is not a document of the store's.
-NO_DOCUMENT = (STOCK, PRICE, SALE, ORDER_STATUS, GROUP_PRICE)
+NO_DOCUMENT = (STOCK, PRICE, SALE, ORDER_STATUS, GROUP_PRICE, STOP, ENGINE_SHIPMENT)
 # The only status the store app gives an order, and the only ones it changes an order from.
 ORDER_STATUSES_SET = ("completed",)
 ORDER_CHANGED_FROM = ("processing", "on-hold")
@@ -112,6 +133,7 @@ PRICE_SHAPE = re.compile(r"^\d{1,10}(\.\d{1,2})?$")
 # A sale's start or end, as the store app writes it: a day and a time, no zone.
 DATE_SHAPE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$")
 DAY_SHAPE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+PRODUCT_PATH = re.compile(r"^products/\d{1,20}$")
 # A choice of a product with choices, as its store address names it.
 CHOICE_PATH = re.compile(r"^products/(\d{1,20})/variations/(\d{1,20})$")
 
@@ -167,6 +189,12 @@ class Sender:
 			)
 		if operation == ORDER_STATUS:
 			return _order_status(writer, change.get("payload") or {})
+		if operation == STOP:
+			return _stop(writer, change.get("payload") or {}, store.get("external_instance"))
+		if operation == ENGINE_SHIPMENT:
+			from cetech_commerce_bridge.woocommerce import engine_progress
+
+			return engine_progress.send(writer, change)
 		if operation == STOCK:
 			return _stock(writer, change.get("payload") or {})
 		if operation == PRICE:
@@ -285,6 +313,52 @@ def _stock(writer, payload):
 		)
 	return SendResult(
 		OUTCOME_SENT, external_reference=number, message=f"The store shows {quantity} that can be sold."
+	)
+
+
+def _stop(writer, payload, external_instance):
+	"""Take a product the PIM keeps back off sale: private, so that no customer sees it. Nothing else."""
+	from cetech_commerce_bridge.woocommerce.stops import is_stopped
+
+	path = str(payload.get("path") or "")
+	if not PRODUCT_PATH.match(path):
+		return SendResult(OUTCOME_REFUSED, error_code="bad_stop", message="The stop is not complete.")
+	number = path.rsplit("/", 1)[-1]
+	if not is_stopped(external_instance, number, payload.get("product")):
+		return SendResult(
+			OUTCOME_SENT,
+			external_reference=number,
+			message="The PIM allows this product here again, so nothing was changed at the store.",
+		)
+	gone = f"The store has no product number {number} any more, so there is nothing to take off sale. Cancel this change."
+	try:
+		now = writer.get(path, {"_fields": "id,status"}).data
+		if (now or {}).get("status") != "publish":
+			return SendResult(
+				OUTCOME_SENT,
+				external_reference=number,
+				message="The store does not show this product to customers. Nothing was changed.",
+			)
+		answer = writer.change(path, {"status": "private"})
+	except StoreUnreachable as exc:
+		return SendResult(OUTCOME_FAILED, error_code="unreachable", message=_unreachable(exc))
+	except AnswerLost as exc:
+		return _again(_lost(exc))
+	except StoreRefused as exc:
+		if _not_at_store(exc):
+			return SendResult(OUTCOME_REFUSED, error_code="not_at_store", message=gone)
+		return _again(_refused(exc, sent=True))
+	shown = (answer.data or {}).get("status") if isinstance(answer.data, dict) else None
+	if shown == "publish":
+		return SendResult(
+			OUTCOME_REFUSED,
+			error_code="still_on_sale",
+			message="The store took the change and still shows the product. Take it off sale at the store by hand.",
+		)
+	return SendResult(
+		OUTCOME_SENT,
+		external_reference=number,
+		message=f"Off sale: the store shows the product as {shown}. To sell it again, publish it at the store.",
 	)
 
 
@@ -1062,7 +1136,7 @@ def _lost(exc):
 
 
 def _again(result):
-	"""For a stock figure: where nobody can tell whether it arrived, it is sent again.
+	"""For a stock figure and a stop: where nobody can tell whether it arrived, it is sent again.
 
 	The same figure twice changes nothing at the store. Left as Not Confirmed, one lost answer would
 	hold back every later figure for that product until a person looked.
@@ -1072,7 +1146,7 @@ def _again(result):
 	return SendResult(
 		OUTCOME_FAILED,
 		error_code=result.error_code,
-		message="No clear answer came back from the store, so the figure is sent again by itself.",
+		message="No clear answer came back from the store, so it is sent again by itself.",
 		retry_after_seconds=120,
 	)
 

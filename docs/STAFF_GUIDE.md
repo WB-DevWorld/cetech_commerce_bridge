@@ -9,7 +9,7 @@ The store app (CETECH Commerce Bridge) sits between ERPNext, the PIM and the web
 What it never does, whatever is switched on:
 
 - It never deletes anything at a store. It has no way to.
-- It never sends a product's status or visibility: a product that is on sale stays on sale, a hidden draft stays a hidden draft.
+- It never puts a product on sale. A product's sending leaves its status and visibility alone: one on sale stays on sale, a hidden draft stays a hidden draft. The one exception: with **Take Stopped Products off Sale** ticked on the Store Connection, a product marked Not Sold Online or Not Sold On in the PIM is made private at the shop. To sell it again, untick it in the PIM and publish it at the shop.
 - It never sends a change again on a guess. When nobody knows whether a change arrived, a person looks at the store first.
 - It never submits anything. It makes **draft** Sales Orders and **draft** Delivery Notes; a person checks each one and submits it.
 - It never writes ERPNext stock, a price or an accounts entry, and it makes no ERPNext Item itself (the PIM makes one for a new product taken in, when a PIM Manager has switched that on). Prices and stock are kept in ERPNext, as before.
@@ -154,7 +154,7 @@ Read **What Needs a Person**. The usual causes:
 
 ### Payments to check
 
-An order waits with **Payment Needs Checking** ticked when its payment reference is also on another order, when the store refunded part of it, or when it says it was paid by Paystack but holds no payment reference. Cash on delivery does not wait for this.
+An order waits with **Payment Needs Checking** ticked when its payment reference is also on another order, when the store refunded part of it, or when it says it was paid by Paystack but holds no payment reference. Where a System Manager has switched the Paystack check on, it also waits when Paystack does not hold the payment or took another amount; the order says which, and **Check the payment with Paystack** asks again. Cash on delivery does not wait for this.
 
 1. Check the payment in Paystack.
 2. On the store order, press **The payment is right**. It asks "What did you check?": write it and press Submit.

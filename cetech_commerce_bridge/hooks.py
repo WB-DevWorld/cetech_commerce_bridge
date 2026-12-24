@@ -108,14 +108,22 @@ doc_events = {
 	"PIM Settings": {"on_update": "cetech_commerce_bridge.install.ensure_locale_default"},
 	# A store product's suggested PIM product is only the store app's guess. When that PIM
 	# product is deleted, the guess goes with it, so that it never stands in the way.
-	"PIM Product Model": {"on_trash": "cetech_commerce_bridge.woocommerce.intake.forget_suggestions_of"},
+	"PIM Product Model": {
+		"on_trash": "cetech_commerce_bridge.woocommerce.intake.forget_suggestions_of",
+		# One the PIM keeps back comes off sale at a WooCommerce shop that asks for it (woocommerce/stops.py).
+		"on_update": "cetech_commerce_bridge.woocommerce.stops.on_product_saved",
+	},
 	# A store order delivered in full is told to its store as completed, when its connection asks
 	# for it (woocommerce/order_progress.py). Nothing here can stop a Delivery Note.
 	# A draft Delivery Note the store app made can be deleted as usual: its store order forgets it.
 	"Delivery Note": {
 		# Commerce platform on every order and what follows from it (order_tags.py, Frank 20 Dec 2026).
 		"validate": "cetech_commerce_bridge.order_tags.fill_platform",
-		"on_submit": "cetech_commerce_bridge.woocommerce.order_progress.on_delivery_note_submit",
+		"on_submit": [
+			"cetech_commerce_bridge.woocommerce.order_progress.on_delivery_note_submit",
+			# A WooCommerce shop's Delivery Engine: the order is being prepared (engine_progress.py).
+			"cetech_commerce_bridge.woocommerce.engine_progress.on_delivery_note_submit",
+		],
 		"on_cancel": "cetech_commerce_bridge.woocommerce.order_progress.on_delivery_note_cancel",
 		"on_trash": "cetech_commerce_bridge.woocommerce.delivery.forget_delivery_note",
 	},
@@ -145,12 +153,23 @@ doc_events = {
 	},
 	# A Medusa store is told when an order ships and when it arrives, when its connection asks for
 	# it (medusa/shipping_news.py, fulfilment blueprint). Nothing here can stop a Shipment or a trip.
+	# A WooCommerce shop's Delivery Engine is told the same, when its connection asks for it
+	# (woocommerce/engine_progress.py).
 	"Shipment": {
-		"on_submit": "cetech_commerce_bridge.medusa.shipping_news.on_shipment_submit",
-		"on_update_after_submit": "cetech_commerce_bridge.medusa.shipping_news.on_shipment_update",
+		"on_submit": [
+			"cetech_commerce_bridge.medusa.shipping_news.on_shipment_submit",
+			"cetech_commerce_bridge.woocommerce.engine_progress.on_shipment_submit",
+		],
+		"on_update_after_submit": [
+			"cetech_commerce_bridge.medusa.shipping_news.on_shipment_update",
+			"cetech_commerce_bridge.woocommerce.engine_progress.on_shipment_update",
+		],
 	},
 	"Delivery Trip": {
-		event: "cetech_commerce_bridge.medusa.shipping_news.on_delivery_trip_update"
+		event: [
+			"cetech_commerce_bridge.medusa.shipping_news.on_delivery_trip_update",
+			"cetech_commerce_bridge.woocommerce.engine_progress.on_delivery_trip_update",
+		]
 		for event in ("on_submit", "on_update_after_submit")
 	},
 	# A draft Payment Entry the store app made can be deleted as usual: its store order forgets it.
@@ -165,7 +184,10 @@ doc_events = {
 			event: "cetech_commerce_bridge.woocommerce.stock.on_selling_document"
 			for event in ("on_submit", "on_cancel")
 		},
-		"validate": "cetech_commerce_bridge.order_tags.fill_platform",
+		"validate": [
+			"cetech_commerce_bridge.order_tags.fill_platform",
+			"cetech_commerce_bridge.till_warning.on_till_sale",
+		],
 	},
 	"Purchase Receipt": {"validate": "cetech_commerce_bridge.order_tags.fill_platform"},
 	# Exact to the pesewa between own companies (internal_rounding.py, Frank 21 Dec 2026): set before
@@ -185,6 +207,9 @@ doc_events = {
 		"validate": [
 			"cetech_commerce_bridge.tills.refuse_desk_invoice_for_cashier",
 			"cetech_commerce_bridge.order_tags.fill_platform",
+			# Goods an order still waits for are named before payment, when Bridge Dispatch Settings
+			# asks for it (till_warning.py). It never stops the sale.
+			"cetech_commerce_bridge.till_warning.on_till_sale",
 		],
 	},
 	# A sales template saved (a rate changed, VAT switched off or on): a Medusa store that asks for
@@ -242,6 +267,8 @@ scheduler_events = {
 			# Orders every five minutes, for a store whose connection asks for it (plan of 11 Dec, 4.5).
 			"cetech_commerce_bridge.woocommerce.orders.read_frequent_stores",
 			"cetech_commerce_bridge.medusa.orders.read_frequent_stores",
+			# New paid orders looked up at Paystack, under Check Payments with Paystack.
+			"cetech_commerce_bridge.paystack.check.queue_due_stores",
 			# Approved pictures that wait for their public copies, when the picture store is on.
 			"cetech_commerce_bridge.picture_store.copies.queue_waiting",
 		],
@@ -250,6 +277,7 @@ scheduler_events = {
 		"cetech_commerce_bridge.monitoring.check",
 		"cetech_commerce_bridge.woocommerce.stock.refresh_due_stores",
 		"cetech_commerce_bridge.woocommerce.prices.queue_due_stores",
+		"cetech_commerce_bridge.woocommerce.stops.queue_due_stores",
 		"cetech_commerce_bridge.woocommerce.b2bking.queue_due_stores",
 		"cetech_commerce_bridge.woocommerce.orders.read_due_stores",
 		# A Medusa store's stock figures and orders, under the same ticks (docs/MEDUSA.md).

@@ -11,6 +11,8 @@ minor digits, never as floats.
 
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
+from cetech_commerce_bridge.amounts import digits_of
+
 AMOUNT_DIFFERS = "amount_differs"
 CURRENCY_DIFFERS = "currency_differs"
 NOT_FULLY_PRICED = "not_fully_priced"
@@ -19,8 +21,6 @@ NOT_FULLY_PRICED = "not_fully_priced"
 RECORD_MISSING = "record_missing"
 # HQ's quote_status for a fully priced cart; "success" is the shop plugin's own word for the same.
 FULLY_PRICED = ("priced", "success")
-# Minor digits of the currencies the business sells in; every other currency is taken as 2.
-MINOR_DIGITS = {"GHS": 2, "NGN": 2, "USD": 2, "EUR": 2, "GBP": 2, "XOF": 0, "XTS": 2}
 
 
 def to_amount(value, currency):
@@ -31,7 +31,7 @@ def to_amount(value, currency):
 		number = Decimal(str(value))
 	except InvalidOperation, ValueError:
 		return None
-	digits = MINOR_DIGITS.get((currency or "").upper(), 2)
+	digits = digits_of(currency)
 	return number.quantize(Decimal(1).scaleb(-digits), rounding=ROUND_HALF_UP)
 
 

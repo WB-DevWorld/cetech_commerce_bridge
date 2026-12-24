@@ -1062,9 +1062,8 @@ def _tier_lines(number, item, pack, values, row, groups, sides):
 					)
 				)
 			continue
-		every = price_lines.in_store_units(
-			price_lines.erpnext_tiers(item, customer_group, price_list, sides.company), pack
-		)
+		in_use, not_used = price_lines.tiers_in_use(item, customer_group, price_list, sides.company)
+		every = price_lines.in_store_units(in_use, pack)
 		# While the store's settings do not agree with its market, every one is shown and none compared.
 		erp_tiers, other_tiers = (every, []) if sides.stop else price_lines.in_currency(every, currency)
 		# The price of the item before a tier, to work out a price of one: only from a list in the
@@ -1129,6 +1128,10 @@ def _tier_lines(number, item, pack, values, row, groups, sides):
 					detail = _("The store has this quantity price; ERPNext has none for it.")
 			else:
 				detail = _("The store and ERPNext give the same price of one at these quantities.")
+			if agreement == ONLY_AT_STORE:
+				for rule in price_lines.in_store_units(not_used, pack):
+					if price_lines.same_starts([tier], [rule]) and rule["currency"] == currency:
+						detail += " " + price_lines.not_used_words(rule)
 			if tier and price_lines.same_starts([tier], [{"from": start} for start in woodmart_starts]):
 				# WoodMart's rule by its title too, as WoodMart's own line names it (the wording check
 				# of 0.13.3, F13).

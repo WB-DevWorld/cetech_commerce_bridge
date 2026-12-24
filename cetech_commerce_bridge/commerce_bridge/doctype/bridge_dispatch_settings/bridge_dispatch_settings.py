@@ -12,7 +12,7 @@ class BridgeDispatchSettings(Document):
 			frappe.throw(_("A run's link works for 1 to 72 hours."))
 		if (self.rider_cash_limit or 0) < 0:
 			frappe.throw(_("The most cash a rider may hold is 0 or more."))
-		for field in ("shelf_warehouse", "rider_cash_account"):
+		for field in ("shelf_warehouse", "rider_cash_account", "cash_handed_in_to"):
 			value = self.get(field)
 			doctype = "Warehouse" if field == "shelf_warehouse" else "Account"
 			if value and self.company and frappe.db.get_value(doctype, value, "company") != self.company:

@@ -338,7 +338,7 @@ def _read_some(store, client, item_ids):
 
 
 def buffer_for(item, kept_back):
-	"""Units kept back of this item: its family's on the connection, else 2."""
+	"""Units kept back of this item: its family's on the connection, which may be 0, else 2."""
 	if kept_back:
 		model = frappe.db.get_value(PIM_SKU, {"erp_item": item}, "product_model")
 		family = model and frappe.db.get_value("PIM Product Model", model, "product_family")

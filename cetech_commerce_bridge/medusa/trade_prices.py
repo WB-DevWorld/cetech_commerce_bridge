@@ -37,6 +37,7 @@ import frappe
 from frappe import _
 from frappe.utils import flt, now_datetime
 
+from cetech_commerce_bridge.amounts import in_currency
 from cetech_commerce_bridge.markets import store_values
 from cetech_commerce_bridge.medusa.client import (
 	CONNECTION,
@@ -245,7 +246,7 @@ def group_prices(variants, group, public_list, currency, company, vat, everyone=
 			}
 		]
 		lines += steps
-		lines = [{**line, "amount": with_tax(line["amount"], vat)} for line in lines]
+		lines = [{**line, "amount": with_tax(line["amount"], vat, currency)} for line in lines]
 		if item not in everyone:
 			everyone[item] = _everyone_lines(item, public_list, currency, company)
 		above = first_above(lines, everyone[item])
@@ -302,8 +303,8 @@ def vat_percent(company):
 	return sum(flt(r.rate) for r in rows if r.charge_type == "On Net Total" and not r.included_in_print_rate)
 
 
-def with_tax(amount, percent):
-	return flt(flt(amount) * (1 + flt(percent) / 100), 2)
+def with_tax(amount, percent, currency):
+	return in_currency(flt(amount) * (1 + flt(percent) / 100), currency)
 
 
 def _everyone_lines(item, public_list, currency, company):

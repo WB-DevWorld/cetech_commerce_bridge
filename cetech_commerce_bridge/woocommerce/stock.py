@@ -259,13 +259,14 @@ def may_be_sold(item, warehouses, pack=1, not_booked=None, kept_back=0, added_ba
 
 def units_kept_back(store):
 	"""{PIM family: units} from Units Kept Back by Family on the store's connection (plan of 11 Dec
-	2026, section 6: an optional hold-back for each family, none by default)."""
+	2026, section 6: an optional hold-back for each family, none by default). A family with 0 is there too:
+	at a Medusa store it takes the place of the 2 kept back of everything else."""
 	rows = frappe.get_all(
 		"Bridge Stock Hold Back",
 		filters={"parent": store, "parenttype": CONNECTION, "parentfield": "stock_hold_back"},
 		fields=["product_family", "units"],
 	)
-	return {row.product_family: flt(row.units) for row in rows if row.product_family and flt(row.units) > 0}
+	return {row.product_family: flt(row.units) for row in rows if row.product_family}
 
 
 def kept_back_for(kept_back, model):

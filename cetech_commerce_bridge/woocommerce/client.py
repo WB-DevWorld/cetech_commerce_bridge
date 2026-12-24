@@ -12,6 +12,11 @@ guard in `tests/test_bridge_app.py` fails if a way appears.
 The key is read from the store's `Bridge Store Connection`, from Frappe's encrypted password
 store, at the moment of the request. It is never written to a log, an error or a record.
 
+The Delivery Engine's own routes (``cetech-de/v1``, docs/DELIVERY_ENGINE_FIELDS.md) are reached
+with the same key: `ReadOnlyClient.engine_get` reads an order's delivery block or one shipment, and
+`StoreWriter.engine_post` sets a shipment's tracking or moves its status, each with an
+Idempotency-Key. Only the paths in ENGINE_READ_PATHS and ENGINE_WRITE_PATHS are reached.
+
 `ReadOnlyClient.get_public` reads one of a few public WordPress lists (B2BKing's groups and its
 published rules) that any visitor of the shop may read. It sends no key: WooCommerce's keys are
 for its own routes only (checked in WooCommerce 11.3.1, `WC_REST_Authentication`), and a key
@@ -31,6 +36,12 @@ from frappe.utils.password import get_decrypted_password
 CONNECTION = "Bridge Store Connection"
 API_ROOT = "/wp-json/wc/v3/"
 PUBLIC_ROOT = "/wp-json/wp/v2/"
+# The Delivery Engine's REST routes, and the only ones of them the store app reaches.
+ENGINE_ROOT = "/wp-json/cetech-de/v1/"
+ENGINE_READ_PATHS = (re.compile(r"^orders/\d{1,20}/delivery$"), re.compile(r"^shipments/\d{1,20}$"))
+ENGINE_WRITE_PATHS = (re.compile(r"^shipments/\d{1,20}/(status|tracking)$"),)
+# What the Delivery Engine takes as an Idempotency-Key (its docs/api/README.md).
+ENGINE_KEY = re.compile(r"^[A-Za-z0-9._:-]{8,128}$")
 # The only public lists the store app reads, without a key (docs/WHOLESALE.md).
 PUBLIC_PATHS = ("b2bking_group", "b2bking_rule")
 TIMEOUT = (5, 60)  # seconds to connect, seconds to wait for an answer
@@ -160,6 +171,16 @@ class ReadOnlyClient:
 		if path not in PUBLIC_PATHS:
 			raise ValueError("only the public lists the store app knows are read without a key")
 		return self._read(self.base + PUBLIC_ROOT + path, params, None)
+
+	def engine_get(self, path):
+		"""Read one Delivery Engine record (ENGINE_READ_PATHS). Raises StoreUnreachable or StoreRefused."""
+		return self._read(self._engine_url(path, ENGINE_READ_PATHS), None, self._auth())
+
+	def _engine_url(self, path, allowed):
+		path = str(path).strip("/")
+		if not any(shape.match(path) for shape in allowed):
+			raise ValueError("only the Delivery Engine routes the store app knows are reached")
+		return self.base + ENGINE_ROOT + path
 
 	def _read(self, url, params, auth):
 		response = self._fetch(url, params or {}, auth, "application/json")
@@ -300,10 +321,21 @@ class StoreWriter(ReadOnlyClient):
 	def change(self, path, body):
 		return self._write("PUT", path, body)
 
-	def _write(self, method, path, body):
+	def engine_post(self, path, body, idempotency_key):
+		"""Set a shipment's tracking or move its status at the Delivery Engine (ENGINE_WRITE_PATHS).
+
+		The same key repeated after a lost answer gets the first answer again; nothing runs twice."""
+		if not ENGINE_KEY.match(str(idempotency_key or "")):
+			raise ValueError(
+				"the Delivery Engine needs an Idempotency-Key of 8 to 128 letters, digits or . _ : -"
+			)
+		url = self._engine_url(path, ENGINE_WRITE_PATHS)
+		return self._write("POST", path, body, url=url, headers={"Idempotency-Key": idempotency_key})
+
+	def _write(self, method, path, body, url=None, headers=None):
 		if method not in WRITE_METHODS:
 			raise ValueError("the store app only creates and changes at a store")
-		url = self._url(path)
+		url = url or self._url(path)
 		auth = self._auth()
 		try:
 			response = requests.request(
@@ -312,7 +344,7 @@ class StoreWriter(ReadOnlyClient):
 				json=body,
 				auth=auth,
 				timeout=TIMEOUT,
-				headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
+				headers={"User-Agent": USER_AGENT, "Accept": "application/json", **(headers or {})},
 				allow_redirects=False,
 			)
 		except requests.RequestException as exc:

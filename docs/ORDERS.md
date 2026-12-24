@@ -92,6 +92,25 @@ Cash on delivery and other ways that leave no reference do not wait for that.
 
 A Sales Manager checks the payment in Paystack, opens the Store Order, and presses **The payment is right**, saying in a few words what was checked. The next Make draft Sales Orders goes on with it. Who checked, when, and the note are kept on the order.
 
+### Checked with Paystack
+
+Off by default, per Store Connection: under Check with Paystack, tick **Check Payments with Paystack** and type the **Paystack Secret Key** of the account the store is paid into. From then on, every five minutes, each new paid order whose method is Paystack is looked up once at Paystack by its payment reference (`paystack/check.py`).
+
+| Paystack says | The order |
+| --- | --- |
+| Successful, same amount and currency | **Paystack: Agrees**, and nothing else changes. A payment the customer also paid Paystack's fee on agrees too |
+| No such payment, not successful, or another amount or currency | Waits for a person with Payment Needs Checking ticked and the reason, also when its Sales Order is made already. No draft Payment Entry is made meanwhile; one already made must not be submitted |
+| Nothing usable (not reached, key refused) | Nothing changes. It is asked again in five minutes, and the connection says why |
+
+- A person's **The payment is right** stands above Paystack's answer. Paystack's answer never clears what a person has to look at.
+- An order older than the tick is checked with **Check the payment with Paystack** on its Store Order. So is one to be asked about again.
+- Until Paystack has found a first payment of this store, payments it does not find stop no order: the key may be of another account, and the connection says so.
+- A dollar order charged in cedis is compared in cedis; a basket of two companies with the whole payment.
+- A payment made in Paystack's test mode is named as such.
+- One key for each store: leave it off for a store paid into two Paystack accounts.
+- Kept: whether it agrees, when it was asked, and a sentence. Who paid, the card and the address are not kept.
+- **The key.** Paystack has no key that may only look: whoever holds it can also refund and pay out. The store app's one file that calls Paystack only looks, and the tests hold it to that. If the key may have been seen by someone else, make a new one in Paystack.
+
 A refund the store makes after the draft Sales Order was made: the order waits for a person, who changes the Sales Order to what is still to be sent; nothing in it is changed by the store app.
 
 ## Addresses
@@ -145,7 +164,6 @@ Then, when a person submits a Delivery Note and the Sales Order of a store order
 ## Not yet
 
 - Payment Entries submitted by the store app, refunds as credit notes, and Payment Entries for amended Sales Orders whose first one was already paid: a person does these.
-- Checking a payment with Paystack itself: the store app holds no Paystack key.
 - Telling the store any other status than completed, or anything else about an order.
 - Reading the Delivery Engine's shipments (dispatched, in transit, delivered, tracking): they are in its own tables, which the store can not be asked for (`docs/DELIVERY_ENGINE_FIELDS.md`).
 - Webhooks: orders are read when a person asks, or every hour (or five minutes) when ticked. The staging shop sends no webhooks.

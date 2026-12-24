@@ -28,6 +28,7 @@ from cetech_commerce_bridge.receiving import (
 	DUE_STATUSES,
 	HANDLED,
 	HANDLING,
+	HELD_STORE_OFF,
 	IN_HAND,
 	MESSAGE,
 	NEEDS_ATTENTION,
@@ -40,7 +41,7 @@ from cetech_commerce_bridge.receiving import (
 	handlers,
 )
 from cetech_commerce_bridge.receiving.handlers import HandleResult
-from cetech_commerce_bridge.receiving.inbox import held_reason
+from cetech_commerce_bridge.receiving.inbox import held_reason, store_is_on
 
 BATCH = 50
 TIME_BUDGET_SECONDS = 120
@@ -52,31 +53,79 @@ def process_due(limit=BATCH, commit=True):
 	counts = {"recovered": recover_stuck(commit=commit)}
 	started = time.monotonic()
 	topics = set(handlers.registered_handlers())
-	filters = {"status": ("in", DUE_STATUSES)}
 	if not topics:
 		# Nothing can be dealt with. Write down why, store by store, and stop.
 		counts["held"] = _hold_all(commit)
 		return counts
-	due = frappe.get_all(
-		MESSAGE,
-		filters=filters,
-		or_filters=[["next_attempt_after", "is", "not set"], ["next_attempt_after", "<=", now_datetime()]],
-		order_by="creation asc, name asc",
-		limit=cint(limit) or BATCH,
-		pluck="name",
-	)
-	for name in due:
-		if time.monotonic() - started > TIME_BUDGET_SECONDS:
+	closed = _set_aside_closed_stores(commit)
+	limit = cint(limit) or BATCH
+	looked_at, after = 0, None
+	# As in the send list: a message that waits is looked at in every round, and does not use up the
+	# round. Fifty of them would keep every newer order from being dealt with.
+	while looked_at < limit:
+		page = _due_page(closed, after, limit)
+		if not page:
 			break
-		try:
-			result = process_message(name, commit=commit)
-		except frappe.QueryDeadlockError:
-			if not commit:
-				raise
-			frappe.db.rollback()
-			result = "skipped"
-		counts[result] = counts.get(result, 0) + 1
+		for row in page:
+			after = row
+			if looked_at >= limit or time.monotonic() - started > TIME_BUDGET_SECONDS:
+				return counts
+			try:
+				result = process_message(row.name, commit=commit)
+			except frappe.QueryDeadlockError:
+				if not commit:
+					raise
+				frappe.db.rollback()
+				result = "skipped"
+			counts[result] = counts.get(result, 0) + 1
+			if result != "held":
+				looked_at += 1
 	return counts
+
+
+def _due_page(closed, after, limit):
+	"""The next due messages, oldest first, after the one looked at last."""
+	return frappe.db.sql(
+		f"""
+		select name, creation
+		from `tab{MESSAGE}`
+		where status in %(due)s
+			and (next_attempt_after is null or next_attempt_after <= %(now)s)
+			{"and external_instance not in %(closed)s" if closed else ""}
+			{"and (creation, name) > (%(creation)s, %(name)s)" if after else ""}
+		order by creation asc, name asc
+		limit %(limit)s
+		""",
+		{"due": DUE_STATUSES, "now": now_datetime(), "closed": closed, "limit": limit, **(after or {})},
+		as_dict=True,
+	)
+
+
+def _set_aside_closed_stores(commit):
+	"""Write down why the messages of each store that is switched off wait. Returns those stores."""
+	stores = frappe.get_all(
+		MESSAGE, filters={"status": ("in", DUE_STATUSES)}, pluck="external_instance", distinct=True
+	)
+	closed = [store for store in stores if not store_is_on(store)]
+	if not closed:
+		return closed
+	try:
+		frappe.db.sql(
+			f"""
+			update `tab{MESSAGE}`
+			set held_for = %(held)s
+			where external_instance in %(closed)s and status in %(due)s
+				and (held_for is null or held_for != %(held)s)
+			""",
+			{"held": HELD_STORE_OFF, "closed": closed, "due": DUE_STATUSES},
+		)
+		_save(commit)
+	except frappe.QueryDeadlockError:
+		# Another round is writing the same reason. The stores are set aside either way.
+		if not commit:
+			raise
+		frappe.db.rollback()
+	return closed
 
 
 def process_message(name, commit=True):

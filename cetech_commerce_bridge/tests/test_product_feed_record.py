@@ -51,6 +51,7 @@ class TestWhatAFeedAsksFor(FeedRecordCase):
 		self.assertEqual(doc.product_page, DEFAULT_PRODUCT_PAGE)
 		self.assertEqual(doc.check_result, NOT_MADE)
 		self.assertEqual(int(doc.only_products_the_shop_has), 1)
+		self.assertEqual(int(doc.no_condition_is_new), 0)
 		self.assertFalse(doc.xml_file)
 		# The name is a random reference; the feed is known by its name in words.
 		self.assertNotEqual(doc.name, doc.feed_name)

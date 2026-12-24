@@ -65,6 +65,9 @@
   "checks_tab",
   "payment_section",
   "payment_problem",
+  "paystack_result",
+  "paystack_checked_on",
+  "paystack_note",
   "column_break_payment",
   "payment_checked_by",
   "payment_checked_on",
@@ -472,6 +475,28 @@
    "read_only": 1
   },
   {
+   "fieldname": "paystack_result",
+   "fieldtype": "Select",
+   "label": "Paystack",
+   "options": "\nAgrees\nDoes Not Agree",
+   "read_only": 1,
+   "depends_on": "paystack_result"
+  },
+  {
+   "fieldname": "paystack_checked_on",
+   "fieldtype": "Datetime",
+   "label": "Paystack Asked On",
+   "read_only": 1,
+   "depends_on": "paystack_result"
+  },
+  {
+   "fieldname": "paystack_note",
+   "fieldtype": "Small Text",
+   "label": "What Paystack Said",
+   "read_only": 1,
+   "depends_on": "paystack_result"
+  },
+  {
    "fieldname": "column_break_payment",
    "fieldtype": "Column Break"
   },
@@ -571,7 +596,7 @@
    "description": "The order exactly as the store gave it, in the store's own form, kept for checking. Everything above is read from it; nothing here needs reading in the usual run of things."
   }
  ],
- "modified": "2026-12-24 15:00:00.000000",
+ "modified": "2026-12-24 23:30:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Order",

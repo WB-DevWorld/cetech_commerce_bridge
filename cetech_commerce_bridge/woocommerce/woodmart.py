@@ -18,12 +18,12 @@ So the store app reads them only through the small helper kept in this repositor
 page), once Frank has had it put on a shop. Until then the reading says so and reads nothing.
 
 For each product the store has, the rule that would apply to it is worked out as WoodMart does,
-and its tiers are set beside ERPNext's selling Pricing Rules on the item (`price_lines.erpnext_tiers`).
+and its tiers are set beside ERPNext's selling Pricing Rules on the item (`price_lines.tiers_in_use`).
 """
 
 import frappe
 from frappe import _
-from frappe.utils import cint, flt
+from frappe.utils import cint, flt, get_datetime, now_datetime
 
 from cetech_commerce_bridge.markets import store_values
 from cetech_commerce_bridge.woocommerce import price_lines
@@ -38,6 +38,7 @@ from cetech_commerce_bridge.woocommerce.client import (
 	refusal_words,
 	why_unreachable,
 )
+from cetech_commerce_bridge.woocommerce.orders import in_gmt
 from cetech_commerce_bridge.woocommerce.price_lines import (
 	AGREES,
 	AMOUNT_OFF,
@@ -261,7 +262,8 @@ def product_lines(store, rules, seen=None):
 	for number in sorted(items, key=cint):
 		item, pack = items[number]
 		product = products.get(number)
-		every = price_lines.in_store_units(price_lines.erpnext_tiers(item, None, store_list, company), pack)
+		in_use, not_used = price_lines.tiers_in_use(item, None, store_list, company)
+		every = price_lines.in_store_units(in_use, pack)
 		# While the store's settings do not agree with its market, every one is shown and none compared.
 		erp_tiers, other_tiers = (every, []) if stop else price_lines.in_currency(every, currency)
 		base = {
@@ -362,6 +364,11 @@ def product_lines(store, rules, seen=None):
 				price_lines.two_set_ups(both, _("this WoodMart rule and B2BKing's price for everyone"))
 			)
 			named.append(None)
+		if store_tiers:
+			for twin in not_used:
+				if not currency or twin["currency"] == currency:
+					detail.append(price_lines.not_used_words(twin))
+					named.append(twin["rule"])
 		counting = counting_words(rule["counting"]) if rule else None
 		if counting:
 			detail.append(
@@ -407,7 +414,7 @@ def _products(store):
 			"type": record.get("type") or "",
 			"terms": terms,
 			"regular_price": row.regular_price,
-			"sale_price": row.sale_price,
+			"sale_price": row.sale_price if sale_runs_now(record) else None,
 			"everyone_tiers": everyone_tiers(record),
 			"parent": row.parent_product if row.kind == "Variation" else None,
 			"has_choices": row.kind == "Variable",
@@ -426,6 +433,21 @@ def _products(store):
 				"has_choices": False,
 			}
 	return found
+
+
+def sale_runs_now(record):
+	"""Whether a product's sale price is the one a customer pays now, by the sale's first and last moment
+	at the store. WoodMart takes its discount off the price as it stands."""
+	now = in_gmt(now_datetime())
+	start, end = (_moment(record.get(f"date_on_sale_{side}_gmt")) for side in ("from", "to"))
+	return not ((start and start > now) or (end and end < now))
+
+
+def _moment(value):
+	try:
+		return get_datetime(value) if value else None
+	except Exception:
+		return None
 
 
 def _store_price_now(product):

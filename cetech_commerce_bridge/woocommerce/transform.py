@@ -380,7 +380,8 @@ def _copy_fields(payload):
 		"catalogue_seo": seo,
 		"description": content.get("long_description"),
 		"name": content.get("title"),
-		"short_description": content.get("short_description"),
+		# With its bold and italic where the text has some (cetech_pim D59); otherwise as it always was.
+		"short_description": content.get("short_description_html") or content.get("short_description"),
 		"slug": content.get("slug"),
 	}
 

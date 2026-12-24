@@ -7,6 +7,7 @@ No store is reached: the stand-in store of the sender tests answers.
 """
 
 import json
+from unittest.mock import patch
 
 import frappe
 import requests
@@ -33,6 +34,7 @@ from cetech_commerce_bridge.sending.worker import process_change
 from cetech_commerce_bridge.tests import erp
 from cetech_commerce_bridge.tests import test_sender as base
 from cetech_commerce_bridge.tests.test_orders import OrdersCase, order
+from cetech_commerce_bridge.till_warning import on_till_sale
 from cetech_commerce_bridge.woocommerce.orders import MADE, NOT_FOR_ERPNEXT, ORDER, make_sales_order
 from cetech_commerce_bridge.woocommerce.stock import (
 	CHANGED_ITEMS,
@@ -373,6 +375,51 @@ class TestOpenWebOrders(NotYetBookedCase):
 		self.assertEqual(self.figure(), 0)
 		erp.stock(self.item, self.warehouse, 120)
 		self.assertEqual(may_be_sold(self.item, [self.warehouse], pack=50), 2)
+
+
+class TestTheTillSaysWhatOrdersWaitFor(NotYetBookedCase):
+	def setUp(self):
+		super().setUp()
+		frappe.db.set_single_value("Bridge Dispatch Settings", "warn_at_till", 1)
+		frappe.clear_messages()
+
+	def said(self, quantity, **values):
+		doc = frappe.new_doc("Sales Invoice")
+		doc.update({"is_pos": 1, **values})
+		doc.append(
+			"items",
+			{"item_code": self.item, "warehouse": self.warehouse, "qty": quantity, "stock_qty": quantity},
+		)
+		frappe.clear_messages()
+		on_till_sale(doc)
+		return " ".join(message["message"] for message in frappe.get_message_log())
+
+	def test_it_names_the_goods_an_order_not_yet_accepted_waits_for(self):
+		self.read(order(9130))
+		self.assertEqual(self.said(8), "")
+		words = self.said(9)
+		self.assertIn(f"10 on the shelf in {self.warehouse}, and orders wait for 2", words)
+		self.assertIn("The sale can go on", words)
+
+	def test_an_accepted_order_counts_and_a_till_sale_not_yet_closed_is_off_the_shelf(self):
+		erp.stock(self.item, self.warehouse, 10, reserved=4)
+		self.till_sale("BRIDGE-POS-WARN", 3)
+		self.assertEqual(self.said(3), "")
+		self.assertIn("7 on the shelf", self.said(4))
+
+	def test_with_no_order_waiting_the_till_is_left_alone(self):
+		self.assertEqual(self.said(50), "")
+
+	def test_off_a_return_and_a_desk_invoice_say_nothing(self):
+		self.read(order(9131))
+		self.assertEqual(self.said(9, is_pos=0), "")
+		self.assertEqual(self.said(9, is_return=1), "")
+		frappe.db.set_single_value("Bridge Dispatch Settings", "warn_at_till", 0)
+		self.assertEqual(self.said(9), "")
+
+	def test_a_fault_here_never_stops_a_sale(self):
+		with patch("cetech_commerce_bridge.till_warning.open_web_orders", side_effect=RuntimeError("no")):
+			self.assertEqual(self.said(9), "")
 
 
 class TestOpenTillSales(NotYetBookedCase):
