@@ -23,6 +23,11 @@ It knows five kinds of change:
   asks for it), made or changed with its variants and prices, in its company's sales channels,
   with a stock level of nought at its company's location for each variant it made
   (``medusa/product_sender.py``);
+- **an order shipped, then delivered** (``order.fulfillment.ship``, ``order.fulfillment.deliver``,
+  from ``medusa/shipping_news.py``, off until the connection asks for it): the fulfilment a
+  Delivery Note made is found by its name in the fulfilment's metadata and marked shipped (with the
+  courier's tracking) or delivered. Already so at the store: nothing is sent again. Not there yet:
+  tried again later, since the fulfilment goes out on its own;
 - **a company's tax lines** (``tax.lines.save``, from ``medusa/tax_lines.py``, off until the
   connection asks for it): the lines of its ERPNext template, or none when it charges no tax.
   Sending the same lines twice changes nothing at Medusa, so a lost answer is simply tried again;
@@ -59,8 +64,10 @@ STOCK = "stock.level.save"
 FULFIL = "order.fulfillment.create"
 PRODUCT = "catalogue.product.save"
 TAX_LINES = "tax.lines.save"
+SHIP = "order.fulfillment.ship"
+DELIVER = "order.fulfillment.deliver"
 RATE = "exchange.rate.save"
-OPERATIONS = (STOCK, FULFIL, PRODUCT, TAX_LINES, RATE)
+OPERATIONS = (STOCK, FULFIL, PRODUCT, TAX_LINES, SHIP, DELIVER, RATE)
 # A store that says it is busy or down for a moment: nothing was done, try later.
 BUSY = (429, 503)
 # A store that broke while it may have been acting on the request.
@@ -104,6 +111,8 @@ class Sender:
 			return send_product(writer, change)
 		if operation == TAX_LINES:
 			return _tax_lines(writer, change.get("payload") or {})
+		if operation in (SHIP, DELIVER):
+			return _shipping_news(writer, operation, change.get("payload") or {})
 		if operation == RATE:
 			return _rate(writer, change.get("payload") or {})
 		return _stock(writer, change.get("payload") or {})
@@ -123,7 +132,10 @@ def _fulfil(writer, payload):
 				external_reference=reference,
 				message=f"The store already holds a fulfilment for the Delivery Note {note}; nothing was sent again.",
 			)
-		after = writer.create_fulfilment(order_id, payload.get("location_id"), lines, note)
+		try:
+			after = writer.create_fulfilment(order_id, payload.get("location_id"), lines, note)
+		except StoreRefused as exc:
+			after = _fulfil_part(writer, before, payload.get("location_id"), lines, note, exc)
 	except ValueError:
 		return SendResult(
 			OUTCOME_REFUSED, error_code="bad_fulfilment", message="The delivery change is not complete."
@@ -166,6 +178,165 @@ def _fulfil(writer, payload):
 		OUTCOME_SENT,
 		external_reference=(shown or {}).get("id") or reference,
 		message=f"The store marks the order {after.get('fulfillment_status') or '-'}.",
+	)
+
+
+def _fulfil_part(writer, order, location_id, lines, note, refusal):
+	"""Fulfil a part of an order line where Medusa says there is not enough stock, though its own hold has it.
+
+	Medusa 2.24 lowers the stock first and the order's hold after. In between, a part delivery needs as
+	much unsold stock as it takes, or the store answers 400, also to a person at its own screen (tried
+	on a Medusa 2.24.0, 24 Dec 2026; 2.24.3 has the same code). So the level is raised by what was
+	delivered, the order fulfilled, and the level put to what is left. Any other refusal is raised again."""
+	short = _short_of_stock(writer, order, location_id, lines) if refusal.status == 400 else {}
+	if not short:
+		raise refusal
+	# Whatever happens, the raised level never stays: it ends as it was, or at what is left.
+	ends_at = {item: stocked for item, (stocked, _sent) in short.items()}
+	what_is_left = {item: max(stocked - sent, 0) for item, (stocked, sent) in short.items()}
+	try:
+		try:
+			for item, (stocked, sent) in short.items():
+				writer.set_stocked_quantity(item, location_id, stocked + sent)
+		except (StoreRefused, StoreUnreachable, AnswerLost):
+			raise refusal from None
+		try:
+			after = writer.create_fulfilment(order.get("id"), location_id, lines, note)
+		except (StoreRefused, StoreUnreachable):
+			raise refusal from None
+		except AnswerLost:
+			# Not known yet whether it was fulfilled: the lower figure, so that nothing is oversold.
+			ends_at = what_is_left
+			after = writer.order(order.get("id"))
+			if not _fulfilment_of(after, note):
+				ends_at = {item: stocked for item, (stocked, _sent) in short.items()}
+				raise
+		ends_at = what_is_left
+		return after
+	finally:
+		_set_levels(writer, location_id, ends_at)
+
+
+def _short_of_stock(writer, order, location_id, lines):
+	"""``{inventory item: (stock at the location, units delivered)}`` when a line goes in part and an item
+	has less unsold stock than was delivered of it; else nothing."""
+	left = {}
+	for line in (order or {}).get("items") or []:
+		done = (line.get("detail") or {}).get("fulfilled_quantity") or 0
+		left[line.get("id")] = (line.get("quantity") or 0) - done
+	if all(quantity >= left.get(line, 0) for line, quantity in lines.items()):
+		return {}
+	sent = {}
+	for hold in writer.reservations(list(lines)):
+		line, item = hold.get("line_item_id"), hold.get("inventory_item_id")
+		if hold.get("location_id") != location_id or not item or not left.get(line):
+			continue
+		# A pack's hold is counted in units: so many for each pack still to go.
+		units = lines[line] * (hold.get("quantity") or 0) / left[line]
+		sent[item] = sent.get(item, 0) + units
+	found = {}
+	for item, units in sent.items():
+		for level in writer.inventory_item(item).get("location_levels") or []:
+			stocked, held = level.get("stocked_quantity") or 0, level.get("reserved_quantity") or 0
+			if level.get("location_id") == location_id and stocked - held < units:
+				if units != int(units) or stocked != int(stocked) or units > held:
+					return {}
+				found[item] = (int(stocked), int(units))
+	return found
+
+
+def _set_levels(writer, location_id, figures):
+	"""Put these levels right. What cannot be reached now, the next stock round puts right."""
+	for item, quantity in figures.items():
+		try:
+			writer.set_stocked_quantity(item, location_id, quantity)
+		except (StoreRefused, StoreUnreachable, AnswerLost):
+			continue
+
+
+def _shipping_news(writer, operation, payload):
+	"""Mark the fulfilment a Delivery Note made as shipped, or as delivered, unless it is already."""
+	order_id = payload.get("order_id")
+	note = payload.get("delivery_note")
+	shipping = operation == SHIP
+	word = "shipped" if shipping else "delivered"
+	try:
+		before = writer.order(order_id)
+		fulfilment = _fulfilment_of(before, note)
+		if not fulfilment:
+			return SendResult(
+				OUTCOME_FAILED,
+				error_code="no_fulfilment_yet",
+				message=(
+					f"The store holds no fulfilment for the Delivery Note {note} yet. It is tried again once the "
+					"fulfilment has gone."
+				),
+				retry_after_seconds=300,
+			)
+		if fulfilment.get("canceled_at"):
+			return SendResult(
+				OUTCOME_REFUSED,
+				error_code="fulfilment_cancelled",
+				message=f"The fulfilment for the Delivery Note {note} was cancelled at the store; nothing was sent.",
+			)
+		if fulfilment.get("shipped_at" if shipping else "delivered_at"):
+			return SendResult(
+				OUTCOME_SENT,
+				external_reference=fulfilment.get("id"),
+				message=f"The store already shows the fulfilment for {note} as {word}; nothing was sent again.",
+			)
+		if shipping:
+			lines = {line: int(quantity) for line, quantity in (payload.get("lines") or {}).items()}
+			writer.ship_fulfilment(
+				order_id,
+				fulfilment.get("id"),
+				lines,
+				labels=payload.get("labels") or [],
+				metadata={"erpnext_shipment": str(payload.get("shipment") or "")},
+			)
+		else:
+			writer.mark_delivered(order_id, fulfilment.get("id"))
+	except ValueError:
+		return SendResult(
+			OUTCOME_REFUSED, error_code="bad_shipping_news", message=f"The {word} change is not complete."
+		)
+	except StoreUnreachable as exc:
+		return SendResult(
+			OUTCOME_FAILED,
+			error_code="unreachable",
+			message=f"The store could not be reached ({exc}). Nothing was sent.",
+		)
+	except AnswerLost as exc:
+		return SendResult(
+			OUTCOME_NOT_CONFIRMED,
+			error_code="answer_lost",
+			message=(
+				f"It went out and no answer came back ({exc}). Try again now: the store app reads the order first "
+				"and sends nothing twice."
+			),
+		)
+	except StoreRefused as exc:
+		status = exc.status or 0
+		if status in BUSY or status in (401, 403):
+			return _refused(exc, None, None)
+		if status in UNSURE:
+			return SendResult(
+				OUTCOME_NOT_CONFIRMED,
+				error_code=f"http_{status}",
+				message=f"The store broke while handling it ({exc}). Try again now: the order is read first.",
+			)
+		return SendResult(
+			OUTCOME_REFUSED,
+			error_code=f"http_{status}",
+			message=(
+				f"The store did not mark the fulfilment for {note} as {word} ({exc}). Mark it in Medusa by hand, "
+				"then say It arrived."
+			),
+		)
+	return SendResult(
+		OUTCOME_SENT,
+		external_reference=fulfilment.get("id"),
+		message=f"The store shows the fulfilment for {note} as {word}.",
 	)
 
 

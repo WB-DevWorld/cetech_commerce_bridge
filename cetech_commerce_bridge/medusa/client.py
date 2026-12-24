@@ -73,9 +73,17 @@ TAX_LINES_PATH = re.compile(r"^bridge/tax-lines$")
 # From 24 Dec 2026 (Frank's word to sell in dollars; off until the connection asks for it): the day's
 # exchange rate, at CETECH_Medusa's own address for the Bridge. Regions stay closed to the Bridge's key.
 RATE_PATH = re.compile(r"^bridge/exchange-rate$")
+# Fulfilment blueprint (20 Dec 2026, off until the connection asks for it): a fulfilment the store
+# app made is marked shipped, with the courier's tracking, and then delivered.
+SHIPMENT_PATH = re.compile(r"^orders/order_[A-Za-z0-9]{1,60}/fulfillments/ful_[A-Za-z0-9]{1,60}/shipments$")
+DELIVERED_PATH = re.compile(
+	r"^orders/order_[A-Za-z0-9]{1,60}/fulfillments/ful_[A-Za-z0-9]{1,60}/mark-as-delivered$"
+)
 WRITE_PATHS = (
 	STOCK_LEVEL_PATH,
 	FULFILMENT_PATH,
+	SHIPMENT_PATH,
+	DELIVERED_PATH,
 	PRODUCT_PATH,
 	VARIANT_PATH,
 	OPTION_PATH,
@@ -110,7 +118,23 @@ PRODUCT_FIELDS = frozenset(
 )
 NEW_PRODUCT_FIELDS = PRODUCT_FIELDS | {"status", "options", "variants"}
 VARIANT_FIELDS = frozenset(
-	{"title", "sku", "options", "prices", "manage_inventory", "allow_backorder", "metadata", "thumbnail"}
+	{
+		"title",
+		"sku",
+		"options",
+		"prices",
+		"manage_inventory",
+		"allow_backorder",
+		"metadata",
+		"thumbnail",
+		# How many of which inventory item a pack is counted from; only when it is made.
+		"inventory_items",
+		# One pack as it leaves the shop: grams and millimetres.
+		"weight",
+		"length",
+		"width",
+		"height",
+	}
 )
 NEW_STATUSES = ("draft", "published")
 LINE_ID = re.compile(r"^ordli_[A-Za-z0-9]{1,60}$")
@@ -259,7 +283,7 @@ class MedusaClient:
 		return self.all_pages(
 			"reservations",
 			"reservations",
-			{"line_item_id[]": ids, "fields": "id,line_item_id,location_id,quantity"},
+			{"line_item_id[]": ids, "fields": "id,line_item_id,inventory_item_id,location_id,quantity"},
 		)
 
 	def store(self):
@@ -346,7 +370,7 @@ class MedusaClient:
 			method == "POST" and not any(shape.match(str(path)) for shape in WRITE_PATHS)
 		):
 			raise ValueError(
-				"the store app only reads, sets stock levels, fulfils orders, sends products, tax lines and the exchange rate to a Medusa store"
+				"the store app only reads, sets stock levels, fulfils orders, marks them shipped and delivered, sends products, tax lines and the exchange rate to a Medusa store"
 			)
 		url = self._url(path)
 		auth = self._auth()
@@ -454,6 +478,47 @@ class MedusaWriter(MedusaClient):
 				"metadata": {"erpnext_delivery_note": str(delivery_note)},
 			},
 		)
+		return (answer.data or {}).get("order") or {}
+
+	def ship_fulfilment(self, order_id, fulfilment_id, lines, labels=None, metadata=None):
+		"""Mark a fulfilment of an order as shipped. Returns the order as Medusa shows it.
+
+		`lines`: {Medusa line id: whole quantity}, as the fulfilment holds them. `labels`: the
+		courier's tracking, [{tracking_number, tracking_url, label_url}], web addresses only.
+		"""
+		_check_id(order_id)
+		_check_id(fulfilment_id)
+		path = f"orders/{order_id}/fulfillments/{fulfilment_id}/shipments"
+		if not SHIPMENT_PATH.match(path):
+			raise ValueError("a fulfilment of an order of Medusa is expected")
+		items = []
+		for line, quantity in (lines or {}).items():
+			if not LINE_ID.match(str(line)) or not isinstance(quantity, int) or quantity <= 0:
+				raise ValueError("order lines of Medusa with whole quantities above nought are expected")
+			items.append({"id": line, "quantity": quantity})
+		if not items:
+			raise ValueError("lines are expected")
+		body = {"items": items, "metadata": dict(metadata or {})}
+		checked = []
+		for label in labels or []:
+			number = str(label.get("tracking_number") or "").strip()
+			url = str(label.get("tracking_url") or "").strip()
+			if not number or not WEB_ADDRESS.match(url):
+				raise ValueError("a label needs a tracking number and a web address")
+			checked.append({"tracking_number": number, "tracking_url": url, "label_url": url})
+		if checked:
+			body["labels"] = checked
+		answer = self._call("POST", path, params={"fields": FULFILMENT_FIELDS}, body=body)
+		return (answer.data or {}).get("order") or {}
+
+	def mark_delivered(self, order_id, fulfilment_id):
+		"""Mark a fulfilment of an order as delivered. Returns the order as Medusa shows it."""
+		_check_id(order_id)
+		_check_id(fulfilment_id)
+		path = f"orders/{order_id}/fulfillments/{fulfilment_id}/mark-as-delivered"
+		if not DELIVERED_PATH.match(path):
+			raise ValueError("a fulfilment of an order of Medusa is expected")
+		answer = self._call("POST", path, params={"fields": FULFILMENT_FIELDS}, body={})
 		return (answer.data or {}).get("order") or {}
 
 	def create_product(self, body):
@@ -615,6 +680,8 @@ COMPARED_FIELDS = ",".join(
 )
 
 FULFILMENT_FIELDS = "id,display_id,status,fulfillment_status,*items,*items.detail,*fulfillments"
+# A web address a tracking label may carry.
+WEB_ADDRESS = re.compile(r"^https?://[^\s<>\"']{3,500}$")
 
 ORDER_FIELDS = ",".join(
 	(

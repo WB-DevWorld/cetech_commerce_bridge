@@ -55,6 +55,8 @@ A location is used only when the company exists, and when its warehouse, its cos
 
 **Delivered goes back as a fulfilment** (17 December 2026, off by default). With **Tell the Store When an Order Is Delivered** ticked on the Medusa store's connection, each Delivery Note a person submits against a Sales Order made from a Medusa store order puts one change on the send list (`order.fulfillment.create`): the Delivery Note's items, as the order's lines (in turn, up to what each still has to send), fulfilled at the stock location the part was sold from. Medusa then lets go of its reservation, so the figure above no longer adds it back. The Delivery Note's name goes in the fulfilment's metadata, and the sender reads the order first: a second try never fulfils twice. Items the order's lines do not account for are left out, with a comment on the store order. A Delivery Note cancelled before its change has gone takes it back; after, a comment asks a person to cancel the fulfilment in Medusa. Nothing is ever cancelled or deleted at Medusa by the store app. Medusa may email the customer about the fulfilment, as its own settings say.
 
+**A part of a line, with the rest of the stock promised.** Medusa 2.24 lowers the stock before it lets go of the order's hold, so it answers 400 "not enough stock" to a part delivery when less unsold stock is left than was delivered, also to a person at its own screen (tried 24 Dec 2026; 2.24.3 has the same code). After that refusal only, the store app raises the level by what was delivered, fulfils the order, and puts the level to what is left, or back as it was when anything goes wrong. For that moment the shop could sell the raised units (`_fulfil_part` in `medusa/sender.py`).
+
 Until that tick is on, mark orders fulfilled in Medusa by hand once they are delivered: an order delivered in ERPNext but not fulfilled at Medusa is added back while ERPNext no longer holds it.
 
 ## Orders
@@ -69,7 +71,7 @@ Until that tick is on, mark orders fulfilled in Medusa by hand once they are del
   - An order cancelled after its draft was made waits for a person. So does one Medusa refunded in part, or whose total Medusa changed, after its draft was made: the Store Order says what changed, and waits until a person presses **The payment is right**.
   - Each line keeps the price the store accepted, before tax, with the location's warehouse and its Item's shop or business cost centre (the location's only when the Item names none). The order, each line and each row get the Sales Channel of the order's Medusa sales channel (`docs/SALES_CHANNELS.md`).
   - The Delivery Date is the day the delivery choice promised, worked out from when the order was paid (`medusa/promise.py`, Frank's rules of 23 Dec 2026): a choice whose name starts "Same-day", paid before 3 pm (before 1 pm when delivery was free), that day, else the next working day; "Next-day", paid by 5 pm, the next working day, else the one after. Working days are Monday to Saturday, without the days in the company's Default Holiday List. Any other choice keeps the order's own day.
-  - Tax and delivery go in as charges, to the location's accounts, or to the connection's when they belong to that company. With neither, the order waits for a person.
+  - Tax and delivery go in as charges, to the location's accounts, or to the connection's when they belong to that company. With neither, the order waits for a person. The delivery charge takes the connection's **Delivery Cost Centre** when it is one of that company's (for the shop, "Fulfilment and delivery"); left empty, the location's cost centre, as every other charge.
   - Each tax is its own charge when the order carries Medusa's tax lines (see Tax lines below): VAT, NHIL and GETFund, each from the lines and delivery of that company's part by its `code`, summed and rounded once to the pesewa, half up, as Medusa shows the customer. Each goes to the account of the same row of the company's tax-inside-the-price template; a code the template does not have goes to the tax account above. An order read before it carried tax lines keeps one tax charge.
   - ERPNext rounds each line's net on its own. The pesewa or so between those nets and Medusa's rounded taxes goes on the company's Round Off account ("Rounding, to the total the customer paid"), so the draft's total is what the customer paid and each tax is what Medusa showed. More than five pesewas waits for a person.
   - The customer is found by email, or a new one is made with a contact.
@@ -79,6 +81,15 @@ Until that tick is on, mark orders fulfilled in Medusa by hand once they are del
   - If the draft's total differs from the store's, it waits for a person. The store's total is never changed.
   - **Whose goods each line is.** One Matlao basket is one Medusa order and one draft for the shop, whoever owns its goods (Frank, 21 Dec 2026). Matlao copies each product's owner onto the cart line (`metadata.owner`). The Item's **Owning business** stays the record: the orders to supplying businesses, the weekly settlement and the report Shop Sales of Our Goods follow it. A line that names another owner than its Item is noted on the draft (a comment), for a person to check the Item or the product at Medusa; the draft is still made.
 - Nothing is submitted, paid, delivered or posted.
+
+### Shipped and delivered
+
+With **Tell the Store When an Order Is Delivered** ticked, each submitted Delivery Note becomes a fulfilment at Medusa (`medusa/fulfilment.py`). With **Tell the Store When an Order Ships and Arrives** ticked as well (`medusa/shipping_news.py`):
+
+- a submitted ERPNext **Shipment** naming the Delivery Note marks that fulfilment shipped (`POST /admin/orders/<order>/fulfillments/<fulfilment>/shipments`), with a label when the Shipment has an AWB number and a web tracking address;
+- the Shipment's **Tracking Status** set to Delivered, or a **Delivery Trip** stop for the note marked Visited, marks it delivered (`.../mark-as-delivered`).
+
+Medusa sends the customer its own notices. The order is read first: what the store already shows is not sent again; a fulfilment not at the store yet is tried again in five minutes. A fulfilment cancelled at the store stops for a person. Nothing is cancelled at Medusa.
 
 ## Payments
 
@@ -152,9 +163,13 @@ The storefront fills each box on its own, in the customer's language only: the r
 
 **No longer listed.** A product that was sent, and that the PIM lists on no sales surface of this store any more, is taken out of every sales channel at the next round, so no one can put it in a cart (Frank, 21 Dec 2026: only upstream can say yes). It stays at the store, and goes back in its channels once it is listed again. A sales surface switched off, or a listing only out of date, takes nothing down.
 
-**Left out, and said:** a listing with no current prepared copy, an item with no price (or a price of nought), a pack of several units, a product listed on surfaces of two companies (one Medusa product sells for one company), a surface whose company has no usable stock location or no sales channel. A new kind of choice on a product the store already has stops for a person.
+**Left out, and said:** a listing with no current prepared copy, an item with no price (or a price of nought), a pack of several units (unless **Send Packs of Several Units** is ticked, below), a product listed on surfaces of two companies (one Medusa product sells for one company), a surface whose company has no usable stock location or no sales channel. A new kind of choice on a product the store already has stops for a person.
 
-**Not yet:** categories, packs, prices per customer group, text in a second language.
+**Packs of several units** (`medusa/packs.py`; off until **Send Packs of Several Units** is ticked). A box of 50 goes as a choice, **Pack size**, of the product its single unit is sold as, with the pack's own code and so many times the unit's price. The variant is named with its size, because that name is all a customer sees of it in the basket and on the order. It has no stock of its own: Medusa counts it from the unit's stock (an inventory kit: the unit's inventory item, 50 required). A pack goes only beside its own single unit, and only with a whole number of units. An order line of a pack becomes its units on the Sales Order, at the line's own total; a Delivery Note is told back in whole packs first, then units. Where the store counts a pack from anything else, the change stops for a person. A product the store already has without the choice Pack size keeps going without its packs, and the attempt says so: the store app adds no new kind of choice, so the shop's administrator adds Pack size in Medusa, and the product is sent again with Send Even If Nothing Changed.
+
+**Packed sizes and weights** (`package_sizes.py`; off until **Send Packed Sizes and Weights** is ticked). A variant's `weight`, `length`, `width` and `height` are set, in grams and millimetres, from what staff entered in the PIM. Medusa's own fields have no unit, so the variant's metadata holds them again with theirs: `cetech_package` = `{weight_g, length_mm, width_mm, height_mm}`. What nobody entered is left out.
+
+**Not yet:** categories, prices per customer group, text in a second language.
 
 ## Comparing with the store
 

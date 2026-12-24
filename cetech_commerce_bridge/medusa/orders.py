@@ -85,8 +85,8 @@ from cetech_commerce_bridge.medusa.client import (
 )
 from cetech_commerce_bridge.medusa.locations import location_map
 from cetech_commerce_bridge.medusa.owners import owner_differences
+from cetech_commerce_bridge.medusa.packs import sold_item
 from cetech_commerce_bridge.medusa.promise import promised_day
-from cetech_commerce_bridge.medusa.stock import erpnext_item
 from cetech_commerce_bridge.medusa.tax_lines import tax_accounts
 from cetech_commerce_bridge.order_tags import MEDUSA as MEDUSA_PLATFORM
 from cetech_commerce_bridge.order_tags import tag_order
@@ -762,7 +762,7 @@ def make_sales_order(name):
 		frappe.db.get_value(
 			CONNECTION,
 			order.external_instance,
-			["order_price_list", "tax_account", "delivery_account", "sales_channel"],
+			["order_price_list", "tax_account", "delivery_account", "sales_channel", "delivery_cost_center"],
 			as_dict=True,
 		)
 		or frappe._dict()
@@ -771,12 +771,13 @@ def make_sales_order(name):
 	# Each line's cost centre is its Item's shop or business; the location's only when it names none.
 	centres = item_cost_centres(
 		company,
-		[erpnext_item(str(line.get("variant_sku") or "").strip()) for line in record.get("items") or []],
+		[sold_item(str(line.get("variant_sku") or "").strip())[0] for line in record.get("items") or []],
 	)
 	for line in record.get("items") or []:
 		sku = str(line.get("variant_sku") or "").strip()
-		item = erpnext_item(sku)
-		quantity = flt(line.get("quantity"))
+		# A pack is sold as its units: the quantity and the rate are per unit, the line's total stays.
+		item, units = sold_item(sku)
+		quantity = flt(line.get("quantity")) * units
 		if not item or quantity <= 0:
 			problems.append(
 				_("No ERPNext Item for the line {0} (SKU {1}).").format(line.get("title"), sku or "-")
@@ -823,7 +824,10 @@ def make_sales_order(name):
 					_("{0}, as charged by the store").format(TAX_NAMES.get(code) or code),
 				)
 			)
-	for amount, account, label in charges:
+	# The delivery charge's cost centre: the connection's Delivery Cost Centre when it names one of
+	# this company's (fulfilment blueprint, 20 Dec 2026); else the location's, as before.
+	delivery_centre = _company_cost_center(connection.get("delivery_cost_center"), company)
+	for index, (amount, account, label) in enumerate(charges):
 		if flt(amount) == 0:
 			continue
 		if not account:
@@ -839,7 +843,9 @@ def make_sales_order(name):
 				"account_head": account,
 				"description": label,
 				"tax_amount": flt(amount),
-				"cost_center": order.order_cost_center,
+				"cost_center": (
+					delivery_centre if index == 0 and delivery_centre else order.order_cost_center
+				),
 			}
 		)
 	default_list = connection.order_price_list or frappe.db.get_single_value(
@@ -1037,6 +1043,16 @@ def _round_to_the_total(sales_order, order):
 	sales_order.save()
 
 
+def _company_cost_center(cost_center, company):
+	"""This cost centre when it is one of the company's, not a group and not switched off; else None."""
+	if not cost_center:
+		return None
+	row = frappe.db.get_value("Cost Center", cost_center, ["company", "is_group", "disabled"], as_dict=True)
+	if row and row.company == company and not row.is_group and not row.disabled:
+		return cost_center
+	return None
+
+
 def _account(location, connection, field, company):
 	"""The account for a charge of this company: the location's, else the connection's when it is the company's."""
 	if location.get(field):
@@ -1190,8 +1206,9 @@ def open_orders(warehouses, items):
 		if part.order_warehouse not in warehouses:
 			continue
 		for line in record.get("items") or []:
-			item = erpnext_item(str(line.get("variant_sku") or "").strip())
+			item, in_pack = sold_item(str(line.get("variant_sku") or "").strip())
 			units = flt(line.get("quantity")) - flt((line.get("detail") or {}).get("fulfilled_quantity"))
+			units *= in_pack
 			if item in items and units > 0:
 				held[item] = held.get(item, 0) + units
 	return held

@@ -170,11 +170,13 @@ class StandInWithProducts(StandInMedusa):
 			held = [o for o in product["options"] if o["title"] == option]
 			if not held or value not in [v["value"] for v in held[0]["values"]]:
 				raise AssertionError(f"Medusa would refuse the value {value} of {option}")
-		item = {"id": self.number("iitem_A"), "sku": body["sku"], "location_levels": []}
-		self.items.append(item)
-		product["variants"].append(
-			{"id": self.number("variant_A"), **body, "inventory_items": [{"inventory_item_id": item["id"]}]}
-		)
+		# A variant made with inventory items is counted from them (a kit); else Medusa makes one of its own.
+		counted_from = body.get("inventory_items")
+		if not counted_from:
+			item = {"id": self.number("iitem_A"), "sku": body["sku"], "location_levels": []}
+			self.items.append(item)
+			counted_from = [{"inventory_item_id": item["id"], "required_quantity": 1}]
+		product["variants"].append({"id": self.number("variant_A"), **body, "inventory_items": counted_from})
 
 	def product_writes(self):
 		return [

@@ -216,6 +216,10 @@ class TestBridgeApp(PIMTestCase):
 			(
 				medusa.STOCK_LEVEL_PATH,
 				medusa.FULFILMENT_PATH,
+				# From the fulfilment blueprint (20 Dec 2026): a fulfilment the store app made is
+				# marked shipped and delivered. Never cancelled.
+				medusa.SHIPMENT_PATH,
+				medusa.DELIVERED_PATH,
 				medusa.PRODUCT_PATH,
 				medusa.VARIANT_PATH,
 				medusa.OPTION_PATH,
@@ -235,6 +239,8 @@ class TestBridgeApp(PIMTestCase):
 			"bridge/tax-lines",
 			# From 24 Dec 2026: the day's exchange rate, at CETECH_Medusa's own address for the Bridge.
 			"bridge/exchange-rate",
+			"orders/order_A1/fulfillments/ful_B2/shipments",
+			"orders/order_A1/fulfillments/ful_B2/mark-as-delivered",
 		):
 			self.assertTrue(any(shape.match(allowed) for shape in medusa.WRITE_PATHS), allowed)
 		for refused in (
@@ -253,6 +259,8 @@ class TestBridgeApp(PIMTestCase):
 			"sales-channels/sc_A1/products",
 			"orders/order_A1/cancel",
 			"orders/order_A1/refunds",
+			"orders/order_A1/fulfillments/ful_B2/cancel",
+			"orders/order_A1/fulfillments/ful_B2/shipments/batch",
 			"payments/pay_A1/refund",
 			# Medusa's own tax regions and rates stay closed: only the Bridge's tax-line address.
 			"tax-regions",
