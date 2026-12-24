@@ -204,6 +204,12 @@ So CETECH Ghana sells a product on Matlao itself once the product is listed on i
 
 **Orders.** A line belongs to the seller named on its variant for the order's sales channel and currency. The Sales Order is in that company's books; the fulfilment is told to the location that holds the goods. An order once kept stays with its company, whatever changes later, also after the switch is off. A line with no seller in that currency, or whose product is gone from the store, waits for a person. A basket with goods of two sellers becomes two Sales Orders, and its payment waits for a person, as before.
 
+**Before ticking it for a production shop:**
+
+- The Matlao team has written that their shop reads `cetech_sellers` (promised to them on 24 December 2026). The same goes for any other shop on that store.
+- One product with both currencies has gone through on staging, with an order from each seller, and the other teams have been told that the fields are final.
+- `metadata.company` goes on being sent, also with the switch on: a shop may rely on it.
+
 **What the shop's side has to do** (the Medusa team and each storefront), before the switch goes on:
 
 1. Show the seller from `cetech_sellers` for the shop's sales channel and the basket's currency.
