@@ -279,6 +279,7 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 		lines, why = usable_lines(store, locations, setting)
 		problems += why
 	products = {}
+	waiting = set()
 	for row in rows:
 		place, why = _place(store, row, locations, setting)
 		if why:
@@ -302,6 +303,7 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 				barred = bool(payload)
 			if not payload:
 				counts.not_current += 1
+				waiting.add(frappe.db.get_value(LISTING, listing, "product_model"))
 				continue
 			code = (payload.get("product") or {}).get("product_model_code")
 			if not code:
@@ -310,9 +312,16 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 			found = products.setdefault(code, [])
 			found.append(frappe._dict(place=place, listing=listing, payload=payload, barred=barred))
 	worked_out = set()
-	stopped = {code for code, found in products.items() if all(line.barred for line in found)}
+	stopped = set()
 	for code in sorted(products):
 		found = products[code]
+		model = frappe.db.get_value(MODEL, {"product_model_code": code}, "name")
+		if all(line.barred for line in found):
+			if model in waiting and _each_has_a_line(found, gates):
+				# Kept off one surface, and on another it only waits for approval: that is no word against
+				# the other, so only the channel it is kept off closes (_stop_without_working_out).
+				continue
+			stopped.add(code)
 		if lines is None and len({line.place.company for line in found}) > 1:
 			counts.two_companies += 1
 			problems.append(
@@ -331,7 +340,6 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 			barred = all(line.barred for line in found)
 			found = [line for line in found if not line.barred] or found
 		place = found[0].place
-		model = frappe.db.get_value(MODEL, {"product_model_code": code}, "name")
 		body = product_change(
 			code,
 			place,
@@ -573,12 +581,17 @@ def _where_let_in(found, gates):
 	channel is closed to it by ``allowed_channels`` and the product goes to the others. Where none
 	does, nothing would keep it out of the wrong channel, so it goes in none."""
 	open_lines = [line for line in found if not line.barred]
-	kept_off = {line.place.surface for line in found if line.barred}
-	if not kept_off:
+	if len(open_lines) == len(found):
 		return found, False
-	if open_lines and kept_off <= {surface for surface in (gates or {}).values() if surface}:
+	if open_lines and _each_has_a_line(found, gates):
 		return open_lines, False
 	return found, True
+
+
+def _each_has_a_line(found, gates):
+	"""True when each surface the product is kept off has a channel of the connection that answers to it."""
+	kept_off = {line.place.surface for line in found if line.barred}
+	return kept_off <= {surface for surface in (gates or {}).values() if surface}
 
 
 def product_change(
