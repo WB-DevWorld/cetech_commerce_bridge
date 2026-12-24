@@ -452,6 +452,68 @@ class TestGroupPricesOnTheList(WholesaleCase):
 			send_group_prices_now(self.store.name)
 
 
+class TestVatOnGroupPrices(WholesaleCase):
+	"""Frank, 18 Dec 2026: wholesale lists are written before VAT; the store shows prices with tax."""
+
+	def vat_template(self, rates=(15, 2.5, 2.5), disabled=0):
+		doc = frappe.get_doc(
+			{
+				"doctype": "Sales Taxes and Charges Template",
+				"title": "Bridge Group VAT",
+				"company": erp.COMPANY,
+				# As the VAT switch leaves it (CETECH-ERPNext erpnext/tax/company_tax.py --vat off): a
+				# switched-off template is disabled and no longer the default (ERPNext refuses both).
+				"is_default": 0 if disabled else 1,
+				"disabled": disabled,
+				"taxes": [
+					{
+						"charge_type": "On Net Total",
+						"account_head": erp.account(f"Bridge Group Tax {i}", "Tax"),
+						"description": f"Tax {i} (test)",
+						"rate": rate,
+					}
+					for i, rate in enumerate(rates)
+				],
+			}
+		).insert(ignore_permissions=True)
+		frappe.db.set_value(CONNECTION, self.connection, "order_company", erp.COMPANY)
+		return doc
+
+	def sent(self):
+		return [json.loads(c.payload)["price"] for c in self.group_changes()]
+
+	def test_off_by_default_the_price_goes_as_the_list_holds_it(self):
+		self.assertEqual(frappe.db.get_value(CONNECTION, self.connection, "add_vat_to_group_prices"), 0)
+		self.vat_template()
+		self.pair()
+		self.price(self.simple("whl-vat-a", 1931), 100)
+		queue_group_prices(self.store.name, commit=False)
+		self.assertEqual(self.sent(), ["100.00"])
+
+	def test_ticked_the_companys_vat_nhil_and_getfund_are_added(self):
+		self.vat_template()
+		self.pair()
+		frappe.db.set_value(CONNECTION, self.connection, "add_vat_to_group_prices", 1)
+		self.price(self.simple("whl-vat-b", 1932), 194)
+		queue_group_prices(self.store.name, commit=False)
+		self.assertEqual(self.sent(), ["232.80"])
+
+	def test_ticked_with_the_companys_vat_switched_off_nothing_is_added(self):
+		self.vat_template(disabled=1)
+		self.pair()
+		frappe.db.set_value(CONNECTION, self.connection, "add_vat_to_group_prices", 1)
+		self.price(self.simple("whl-vat-c", 1933), 100)
+		queue_group_prices(self.store.name, commit=False)
+		self.assertEqual(self.sent(), ["100.00"])
+
+	def test_with_vat_rounds_to_the_pesewa_and_keeps_none(self):
+		from cetech_commerce_bridge.woocommerce.b2bking import with_vat
+
+		self.assertEqual(with_vat("9.99", 20), "11.99")
+		self.assertEqual(with_vat("9.99", 0), "9.99")
+		self.assertIsNone(with_vat(None, 20))
+
+
 class TestSendingGroupPrices(WholesaleCase):
 	def test_the_store_is_told_the_group_price_in_b2bkings_field_and_nothing_else(self):
 		self.pair()

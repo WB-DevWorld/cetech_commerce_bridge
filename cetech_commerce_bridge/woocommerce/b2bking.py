@@ -30,6 +30,8 @@ What the store app does with them:
   price list, each product the store has gets the item's price in that list under B2BKing's field
   for the group (``price.group.save``), with the same safeguards as the normal price: never empty
   or nought, only when it changed, only for products the store already has.
+  With Add VAT to Group Prices ticked (off by default), the company's tax is added first, since
+  wholesale lists are written before VAT and the store shows prices with tax (`group_price_vat`).
 - **Customers' groups** (Set Customers' Groups from the Store). When a draft Sales Order is made,
   the Customer is put in the Customer Group paired with the B2BKing group the store gave the order.
 - **Rules, group prices at the store and tiered prices** are read and listed for a person
@@ -45,7 +47,7 @@ import re
 
 import frappe
 from frappe import _
-from frappe.utils import cint, now_datetime
+from frappe.utils import cint, flt, now_datetime
 
 from cetech_commerce_bridge.markets import market_problem, store_values
 from cetech_commerce_bridge.sending import (
@@ -391,13 +393,14 @@ def queue_group_prices(store, commit=True):
 			commit,
 		)
 		return counts
+	vat = group_price_vat(store)
 	valid, reasons = set(), {}
 	for record in store_records(store):
 		if not record["item"]:
 			counts["no_item"] += 1
 			continue
 		for number, row in groups:
-			price = store_price(record["item"], row.price_list, record["pack"])
+			price = with_vat(store_price(record["item"], row.price_list, record["pack"]), vat)
 			key = record["key"].replace("stock:", f"group-price:{number}:", 1)
 			if price is None:
 				counts["no_price"] += 1
@@ -435,6 +438,41 @@ def queue_group_prices(store, commit=True):
 		).format(", ".join(left_out))
 	_note(store, text + _taken_back_words(counts), commit)
 	return counts
+
+
+def group_price_vat(store):
+	"""The tax percent added to a group price before it goes, or 0.
+
+	Frank, 18 Dec 2026: wholesale lists are written before VAT ("<group> (before VAT)"), while a
+	WooCommerce store takes every price with tax included. With Add VAT to Group Prices ticked on
+	the connection (off by default), a group price gets the tax of the store's company added: the
+	sum of the rows on its net total of the company's default sales template (VAT 15 + NHIL 2.5 +
+	GETFund 2.5 = 20 in Ghana since 1 Jan 2026). A company whose VAT is switched off has no enabled
+	default template, so nothing is added. Unticked, the price goes as the list holds it, as before.
+	"""
+	if not frappe.db.get_value(CONNECTION, store, "add_vat_to_group_prices"):
+		return 0
+	company = store_values(store, "order_company")
+	if not company:
+		return 0
+	template = frappe.db.get_value(
+		"Sales Taxes and Charges Template", {"company": company, "is_default": 1, "disabled": 0}, "name"
+	)
+	if not template:
+		return 0
+	rows = frappe.get_all(
+		"Sales Taxes and Charges",
+		filters={"parent": template, "parenttype": "Sales Taxes and Charges Template"},
+		fields=["charge_type", "rate", "included_in_print_rate"],
+	)
+	return sum(flt(r.rate) for r in rows if r.charge_type == "On Net Total" and not r.included_in_print_rate)
+
+
+def with_vat(price, percent):
+	"""A price as the store writes it ("120.00"), with `percent` added; None stays None."""
+	if price is None or not percent:
+		return price
+	return f"{flt(price) * (1 + flt(percent) / 100):.2f}"
 
 
 def take_back(store, valid, reasons, note=None):
