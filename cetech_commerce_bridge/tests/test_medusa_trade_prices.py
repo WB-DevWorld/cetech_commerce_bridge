@@ -301,6 +301,23 @@ class TestTradePrices(TradeCase):
 		client = MedusaClient(self.connect_trade())
 		self.assertEqual([row["variant_id"] for row in client.price_list_prices("plist_READ")], ["v1", "v2"])
 
+	def test_the_preview_works_it_out_and_sends_and_writes_nothing(self):
+		connection = self.connect_trade(send=0)
+		before = frappe.db.get_value(CONNECTION, connection, "modified")
+		with patch.object(trade_prices, "vat_percent", return_value=20):
+			found = trade_prices.preview_trade_prices(connection)
+		self.assertEqual((found["vat_percent"], found["variants"]), (20, 2))
+		[group] = found["groups"]
+		self.assertEqual(
+			sorted((line["sku"], line["amount"]) for line in group["lines"]),
+			[("TP_NAIL", 12.0), ("TP_ROPE", 108.0)],
+		)
+		self.assertEqual(self.changes(), [])
+		self.assertEqual(self.medusa.writes(), [])
+		self.assertEqual(frappe.db.get_value(CONNECTION, connection, "modified"), before)
+		self.assertIsNone(frappe.db.get_value(CONNECTION, connection, "last_trade_prices_note"))
+		self.assertIsNone(self.row(connection).last_note)
+
 	def test_price_changes_add_change_and_take_off(self):
 		there = [
 			{

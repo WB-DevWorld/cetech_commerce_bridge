@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **The public picture store, before its first picture** (24 Dec 2026, from the discussion with the other teams in DonLoft issue 122). Nothing changes on a site whose picture store is off. No migration. Tests: `test_picture_store`. Docs: `docs/PICTURE_STORE.md`.
+  - The JPEG is at most 2000 pixels, not 2048, because one of the marketplaces takes no more.
+  - A picture whose file says it was made with AI says so in every size too; Google asks for it. Nothing else hidden in the file goes along.
+  - The clean-up keeps a picture that an order names, so that customers go on seeing what they bought. **Delete now** asks first when only past orders show it.
+  - Medusa is told what each picture is for (`kind` in `cetech_pictures`), so that a shop can put a size guide beside the size choice.
+- **Take down now**, for a file published by mistake (DonLoft issue 122, PF11). A PIM Manager presses it on a picture copy: the files are deleted from the public picture store at once, whatever still uses them, the file is not copied again, and the person is told which products, Items, shops and Cloudflare addresses are left to put right. **Allow it again** undoes a wrong press. Nothing changes on a site whose picture store is off. Upgrading: `bench migrate` (two new fields, no patch). Code: `picture_store/take_down.py`. Tests: `test_picture_store`. Docs: `docs/PICTURE_STORE.md`.
 - **A short description keeps its bold and italic at WooCommerce, and a table is readable in Google's file** (24 Dec 2026, PIM D59). Where the PIM's approved copy has a formatted short description, WooCommerce gets that one; Medusa, Google and everything else go on with the plain words. A product without one is sent exactly as before, so nothing goes again by itself. In Google's description the cells of a table now stand apart ("Power, 750 W", before "Power750 W"): the next file changes for products with a table. No migration, no switch. Works with any PIM the Bridge works with today. Code: `woocommerce/transform.py`, `google_feed/entries.py`. Tests: `test_formatted_descriptions`, `test_google_feed_entries`. Docs: `docs/WOOCOMMERCE_PLAN.md`, `docs/GOOGLE_FEED.md`.
 
 ## 0.27.2 — 2026-12-24

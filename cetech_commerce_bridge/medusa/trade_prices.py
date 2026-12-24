@@ -81,6 +81,56 @@ def send_trade_prices_now(store):
 	return queue_trade_prices(store)
 
 
+@frappe.whitelist()
+def preview_trade_prices(store, client=None):
+	"""What each trade group would get, worked out now and sent nowhere: for the staging trial.
+
+	Reads the store's products (a reading only) and ERPNext; writes nothing, lists nothing and works
+	with Send Trade Prices ticked or not. Returns ``{currency, vat_percent, groups: [{customer_group,
+	price_list, prices, held_back, lines}]}``, each line with its SKU, quantities and amount.
+	"""
+	_check_manager()
+	public_list = store_values(store, "store_price_list")
+	company = store_values(store, "order_company")
+	currency = frappe.db.get_value("Price List", public_list, "currency") if public_list else None
+	if not public_list or not currency:
+		frappe.throw(
+			_("No price list is chosen for this store, so there is no price to hold a group's against.")
+		)
+	variants = _store_variants(client or MedusaClient(store))
+	sku_of = {variant["id"]: variant["sku"] for variant in variants}
+	vat = vat_percent(company)
+	everyone, found = {}, []
+	for group in frappe.get_all(
+		TRADE_GROUP,
+		filters={"parent": store, "parenttype": CONNECTION, "parentfield": "trade_groups"},
+		fields=["name", "customer_group", "price_list", "prices_include_vat", "take_off_store"],
+		order_by="idx",
+	):
+		prices, held = group_prices(
+			variants, group, public_list, currency, company, 0 if group.prices_include_vat else vat, everyone
+		)
+		found.append(
+			{
+				"customer_group": group.customer_group,
+				"price_list": group.price_list,
+				"taken_off": bool(group.take_off_store),
+				"prices": len(prices),
+				"held_back": held,
+				"lines": [
+					{
+						"sku": sku_of.get(line["variant_id"]),
+						"min_quantity": line["min_quantity"],
+						"max_quantity": line["max_quantity"],
+						"amount": line["amount"],
+					}
+					for line in prices
+				],
+			}
+		)
+	return {"currency": currency, "vat_percent": vat, "variants": len(variants), "groups": found}
+
+
 def queue_trade_prices(store, client=None, commit=True):
 	"""Work out every trade group's prices for one store and list those that changed. Returns counts."""
 	counts = frappe._dict(groups=0, listed=0, unchanged=0, prices=0, held_back=0, left_out_groups=0)

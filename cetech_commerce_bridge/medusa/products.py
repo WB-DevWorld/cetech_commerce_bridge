@@ -812,11 +812,8 @@ def product_change(
 				[payload for _listing, payload in listings], [listing for listing, _payload in listings]
 			)
 		)
-	if (
-		keeps_pictures(first)
-		or pictures.waiting
-		or (copies.is_on() and pictures.private and not pictures.urls)
-	):
+	unsure = pictures.waiting or (copies.is_on() and pictures.private and not pictures.urls)
+	if keeps_pictures(first) or (unsure and not pictures.taken_down):
 		# An empty list would take away the pictures the shop has: say nothing about them instead.
 		del body["product"]["images"], body["product"]["thumbnail"]
 		for variant in variants:
@@ -1080,8 +1077,10 @@ def _pictures(media, words=None):
 	"""The product's pictures, the main one first and then in the PIM's order: ``urls`` that stay;
 	``sizes``, what the public picture store holds of each; how many were ``private``; how many have an address that is
 	``not_https``, which a shop's pages do not show; and whether one is ``waiting`` for its copy, and
-	is new enough to wait for (``patient``). ``words`` describes pictures, by their code."""
+	is new enough to wait for (``patient``); and whether one was ``taken_down``, so that the shop has to
+	let go of it. ``words`` describes pictures, by their code."""
 	urls, sizes, private, not_https, waiting, patient = [], [], 0, 0, False, False
+	taken_down = False
 	by_code, told = {}, {}
 	for row in _main_first(media):
 		if row.get("asset_kind") != "Image":
@@ -1093,7 +1092,7 @@ def _pictures(media, words=None):
 			by_code[row.get("asset_code")] = url
 			if url not in urls:
 				urls.append(url)
-				picture = {"url": url, "jpeg": copy.url, "sizes": copy.sizes}
+				picture = {"url": url, "jpeg": copy.url, "sizes": copy.sizes, "kind": row.get("media_role")}
 				if alt := (words or {}).get(row.get("asset_code")):
 					picture["alt"] = alt
 				sizes.append(picture)
@@ -1101,6 +1100,9 @@ def _pictures(media, words=None):
 		if copy and copy.state == copies.WAITING:
 			waiting = True
 			patient = patient or copy.patient
+			continue
+		if copy and copy.state == copies.TAKEN_DOWN:
+			taken_down = True
 			continue
 		if row.get("external_url"):
 			url = str(row["external_url"]).strip()
@@ -1127,6 +1129,7 @@ def _pictures(media, words=None):
 		not_https=not_https,
 		waiting=waiting,
 		patient=patient,
+		taken_down=taken_down,
 	)
 
 

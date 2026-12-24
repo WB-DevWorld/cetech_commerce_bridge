@@ -31,6 +31,8 @@ from frappe.utils import get_url
 from frappe.utils.password import get_encryption_key
 from werkzeug.wrappers import Response
 
+from cetech_commerce_bridge.picture_store.copies import TAKEN_DOWN, current_copy
+
 PREFIX = "bridge-picture"
 ASSET = "PIM Media Asset"
 LIFETIME_SECONDS = 30 * 60
@@ -125,6 +127,9 @@ def read_picture(path, now=None):
 		return None, None, None
 	row = linkable_picture(asset)
 	if not row or file_name != safe_file_name(row.file_name, asset):
+		return None, None, None
+	copy = current_copy(asset)
+	if copy and copy.state == TAKEN_DOWN:
 		return None, None, None
 	mimetype = mimetypes.guess_type(row.file_name or file_name)[0] or ""
 	if not mimetype.startswith("image/"):
