@@ -224,6 +224,10 @@ class Answer:
 	count: int | None
 
 
+def _variant_of(price_set):
+	return ((price_set or {}).get("variant") or {}).get("id")
+
+
 class MedusaClient:
 	"""Reads from one Medusa store's admin API."""
 
@@ -374,7 +378,11 @@ class MedusaClient:
 			f"price-lists/{price_list_id}", {"fields": "id,*prices,prices.price_set.variant.id"}
 		)
 		data = answer.data if isinstance(answer.data, dict) else {}
-		return (data.get("price_list") or {}).get("prices") or []
+		prices = (data.get("price_list") or {}).get("prices") or []
+		return [
+			{**price, "variant_id": price.get("variant_id") or _variant_of(price.get("price_set"))}
+			for price in prices
+		]
 
 	def all_products(self):
 		"""Every product at the store, as customers would see it: for the comparison (medusa/comparison.py)."""

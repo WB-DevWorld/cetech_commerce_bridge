@@ -19,7 +19,8 @@ channel, or a page shows the normal price and only the basket the sale (CETECH_M
   names one sales channel. The storefront asked for one price for each variant and no quantity steps.
 - **Trade customers** pay the lower of their group's price and the sale: where two lists have the same
   number of rules, Medusa 2.24.0 takes the lowest price. Keep it one rule on each.
-- **Left out**, and said in the note: a sale not below the normal price; one below the item's price floor
+- **Left out**, and said in the note: a sale without a first or a last day, which Medusa's team refuses; one
+  not below the normal price; one below the item's price floor
   in the PIM that no approved Price Floor Exception allows on its first day (or today).
 - **Packs** of several units cost the sale price times their units.
 - **One currency**, the store price list's. A shop where Who Sells in Each Shop has another price list in
@@ -93,7 +94,7 @@ def queue_sale_prices(store, client=None, commit=True):
 	if not frappe.db.get_value(CONNECTION, store, SWITCH):
 		return counts
 	setting = _setting(store)
-	found = frappe._dict(sales={}, not_lower=[], below_floor=[])
+	found = frappe._dict(sales={}, not_lower=[], below_floor=[], no_day=[])
 	if not setting.problem:
 		try:
 			found = work_out(setting, _products(client or MedusaClient(store)))
@@ -147,8 +148,8 @@ def queue_sale_prices(store, client=None, commit=True):
 
 def work_out(setting, products):
 	"""The sales of these Medusa products: ``{sales: {(sales channel, first day, last day): [price line]}, ...}``
-	with the items left out and why. A day is "" where the item price gives none."""
-	found = frappe._dict(sales={}, not_lower=[], below_floor=[])
+	with the items left out and why."""
+	found = frappe._dict(sales={}, not_lower=[], below_floor=[], no_day=[])
 	for product in products:
 		shops = {channel.get("id") for channel in product.get("sales_channels") or []} & setting.shops
 		if not shops:
@@ -164,7 +165,10 @@ def work_out(setting, products):
 				found.not_lower.append(item)
 				continue
 			dates = tuple((sale[side] or "")[:10] for side in ("date_on_sale_from", "date_on_sale_to"))
-			day = max(getdate(dates[0] or nowdate()), getdate(nowdate()))
+			if not all(dates):
+				found.no_day.append(item)
+				continue
+			day = max(getdate(dates[0]), getdate(nowdate()))
 			if below_floor(item, setting, amount / units, day):
 				found.below_floor.append(item)
 				continue
@@ -300,22 +304,13 @@ def _keep(store, channel, dates):
 
 
 def _moment(day, hour):
-	"""A day of the site as the moment Medusa keeps, in UTC; None where the sale has no such day."""
-	if not day:
-		return None
+	"""A day of the site as the moment Medusa keeps, in UTC."""
 	local = datetime.combine(getdate(day), hour, tzinfo=ZoneInfo(get_system_timezone()))
 	return local.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.000Z")
 
 
 def _dates(dates):
-	return " ".join(
-		word
-		for word in (
-			_("from {0}").format(dates[0]) if dates[0] else "",
-			_("to {0}").format(dates[1]) if dates[1] else _("with no last day"),
-		)
-		if word
-	)
+	return _("from {0} to {1}").format(*dates)
 
 
 def _words(setting, found, counts):
@@ -327,6 +322,7 @@ def _words(setting, found, counts):
 	]
 	for items, why in (
 		(found.not_lower, _("Left out, as not below the normal price: {0}.")),
+		(found.no_day, _("Left out, as the sale has no Valid From or no Valid Upto: {0}.")),
 		(
 			found.below_floor,
 			_(

@@ -59,7 +59,7 @@ class TestSalePrices(TradeCase):
 				"price_list": SALE_LIST,
 				"price_list_rate": rate,
 				"valid_from": first or self.today,
-				"valid_upto": last,
+				"valid_upto": last or add_days(self.today, 9),
 			}
 		).insert(ignore_permissions=True)
 
@@ -169,6 +169,13 @@ class TestSalePrices(TradeCase):
 		connection = self.connect_sales()
 		self.assertEqual(self.work(connection).listed, 0)
 		self.assertIn("not below the normal price: TP_NAIL", self.note(connection))
+
+	def test_a_sale_without_a_first_or_a_last_day_is_left_out_and_named(self):
+		connection = self.connect_sales()
+		for item, box in (("TP_ROPE", "valid_from"), ("TP_NAIL", "valid_upto")):
+			self.sale(item, 5).db_set(box, None)
+		self.assertEqual(self.work(connection).listed, 0)
+		self.assertIn("no Valid From or no Valid Upto: TP_NAIL, TP_ROPE", self.note(connection))
 
 	def test_only_a_ticked_shop_gets_the_sale_and_it_leaves_with_the_tick(self):
 		self.sale("TP_ROPE", 100)

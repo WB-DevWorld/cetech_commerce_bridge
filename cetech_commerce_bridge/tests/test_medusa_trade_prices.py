@@ -11,6 +11,7 @@ import frappe
 
 from cetech_commerce_bridge import trade_requests
 from cetech_commerce_bridge.medusa import trade_customers, trade_prices
+from cetech_commerce_bridge.medusa.client import MedusaClient
 from cetech_commerce_bridge.sending import CHANGE, REPLACED, SENT
 from cetech_commerce_bridge.sending.worker import process_change
 from cetech_commerce_bridge.tests import erp
@@ -289,6 +290,16 @@ class TestTradePrices(TradeCase):
 		[change] = self.changes()
 		self.assertNotEqual(change.status, SENT)
 		self.assertFalse(self.row(connection).medusa_price_list_id)
+
+	def test_a_price_s_variant_is_read_flat_or_inside_its_price_set(self):
+		self.medusa.price_lists["plist_READ"] = {
+			"prices": [
+				{"id": "price_1", "variant_id": "v1"},
+				{"id": "price_2", "price_set": {"variant": {"id": "v2"}}},
+			]
+		}
+		client = MedusaClient(self.connect_trade())
+		self.assertEqual([row["variant_id"] for row in client.price_list_prices("plist_READ")], ["v1", "v2"])
 
 	def test_price_changes_add_change_and_take_off(self):
 		there = [
