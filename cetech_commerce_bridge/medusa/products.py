@@ -484,7 +484,7 @@ def product_change(
 			}
 		)
 		packs[sku] = size_words(payload)
-	variants = _with_pack_choice(variants, packs, choices, counts)
+	variants = _with_pack_choice(variants, packs, choices, counts, title)
 	if not variants:
 		return None
 	# Whose goods each variant is, beside the company that sells it (medusa/owners.py).
@@ -560,7 +560,7 @@ def product_change(
 	return body
 
 
-def _with_pack_choice(variants, words, choices, counts):
+def _with_pack_choice(variants, words, choices, counts, title):
 	"""The variants, each with its Pack size where the product is also sold in packs. A pack whose single
 	unit did not go (no price), or that a customer could not tell from another, is left out."""
 	kept, told = [], set()
@@ -577,11 +577,18 @@ def _with_pack_choice(variants, words, choices, counts):
 		told.add(same)
 		kept.append({**variant, "options": options})
 	if any(variant.get("pack") for variant in kept):
+		for variant in kept:
+			variant["title"] = _with_size(variant["title"], variant["options"][PACK_CHOICE], title)
 		choices[PACK_CHOICE] = list(dict.fromkeys(variant["options"][PACK_CHOICE] for variant in kept))
 		return kept
 	for variant in kept:
 		del variant["options"][PACK_CHOICE]
 	return kept
+
+
+def _with_size(name, size, title):
+	"""A variant's name with its pack size: it is all a customer sees of it in the basket and on the order."""
+	return size if name == title else f"{name}, {size}"
 
 
 def _place(store, row, locations, setting):

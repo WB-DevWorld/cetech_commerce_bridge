@@ -118,7 +118,10 @@ def _fulfil(writer, payload):
 				external_reference=reference,
 				message=f"The store already holds a fulfilment for the Delivery Note {note}; nothing was sent again.",
 			)
-		after = writer.create_fulfilment(order_id, payload.get("location_id"), lines, note)
+		try:
+			after = writer.create_fulfilment(order_id, payload.get("location_id"), lines, note)
+		except StoreRefused as exc:
+			after = _fulfil_part(writer, before, payload.get("location_id"), lines, note, exc)
 	except ValueError:
 		return SendResult(
 			OUTCOME_REFUSED, error_code="bad_fulfilment", message="The delivery change is not complete."
@@ -162,6 +165,71 @@ def _fulfil(writer, payload):
 		external_reference=(shown or {}).get("id") or reference,
 		message=f"The store marks the order {after.get('fulfillment_status') or '-'}.",
 	)
+
+
+def _fulfil_part(writer, order, location_id, lines, note, refusal):
+	"""Fulfil a part of an order line where Medusa says there is not enough stock, though its own hold has it.
+
+	Medusa 2.24 lowers the stock first and the order's hold after. In between, a part delivery needs as
+	much unsold stock as it takes, or the store answers 400, also to a person at its own screen (tried
+	on a Medusa 2.24.0, 24 Dec 2026; 2.24.3 has the same code). So the level is raised by what was
+	delivered, the order fulfilled, and the level put to what is left. Any other refusal is raised again."""
+	short = _short_of_stock(writer, order, location_id, lines) if refusal.status == 400 else {}
+	if not short:
+		raise refusal
+	as_it_was = {item: stocked for item, (stocked, _sent) in short.items()}
+	try:
+		for item, (stocked, sent) in short.items():
+			writer.set_stocked_quantity(item, location_id, stocked + sent)
+	except (StoreRefused, StoreUnreachable, AnswerLost):
+		_set_levels(writer, location_id, as_it_was)
+		raise refusal from None
+	try:
+		after = writer.create_fulfilment(order.get("id"), location_id, lines, note)
+	except (StoreRefused, StoreUnreachable):
+		_set_levels(writer, location_id, as_it_was)
+		raise refusal from None
+	_set_levels(
+		writer, location_id, {item: max(stocked - sent, 0) for item, (stocked, sent) in short.items()}
+	)
+	return after
+
+
+def _short_of_stock(writer, order, location_id, lines):
+	"""``{inventory item: (stock at the location, units delivered)}`` when a line goes in part and an item
+	has less unsold stock than was delivered of it; else nothing."""
+	left = {}
+	for line in (order or {}).get("items") or []:
+		done = (line.get("detail") or {}).get("fulfilled_quantity") or 0
+		left[line.get("id")] = (line.get("quantity") or 0) - done
+	if all(quantity >= left.get(line, 0) for line, quantity in lines.items()):
+		return {}
+	sent = {}
+	for hold in writer.reservations(list(lines)):
+		line, item = hold.get("line_item_id"), hold.get("inventory_item_id")
+		if hold.get("location_id") != location_id or not item or not left.get(line):
+			continue
+		# A pack's hold is counted in units: so many for each pack still to go.
+		units = lines[line] * (hold.get("quantity") or 0) / left[line]
+		sent[item] = sent.get(item, 0) + units
+	found = {}
+	for item, units in sent.items():
+		for level in writer.inventory_item(item).get("location_levels") or []:
+			stocked, held = level.get("stocked_quantity") or 0, level.get("reserved_quantity") or 0
+			if level.get("location_id") == location_id and stocked - held < units:
+				if units != int(units) or stocked != int(stocked) or units > held:
+					return {}
+				found[item] = (int(stocked), int(units))
+	return found
+
+
+def _set_levels(writer, location_id, figures):
+	"""Put these levels right. What cannot be reached now, the next stock round puts right."""
+	for item, quantity in figures.items():
+		try:
+			writer.set_stocked_quantity(item, location_id, quantity)
+		except (StoreRefused, StoreUnreachable, AnswerLost):
+			continue
 
 
 def _fulfilment_of(order, note):
