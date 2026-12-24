@@ -17,7 +17,11 @@ it comes from the PIM's approved copy, and goes in the product's metadata:
   "no" or null, the strictest answer of the packs listed (PIM D49); null is not decided, and means not
   sold abroad, as with a PIM that does not know the question.
 
-With the box ticked all three are always there, empty when the PIM has nothing, so that a value taken away
+**Key features** have a box of their own, Send Key Features (asked for with the new CETECH shop design,
+24 Dec 2026), and go as ``cetech_key_features``: ``{"en-GH": ["...", "..."]}``, the PIM's key features in
+its order, as plain text, one entry for each language that has them.
+
+With its box ticked each entry is always there, empty when the PIM has nothing, so that a value taken away
 in the PIM goes away at the store.
 """
 
@@ -27,6 +31,8 @@ except ImportError:  # a PIM before the question (D49): nobody has answered it
 	sent_abroad = None
 
 SWITCH = "send_product_facts"
+KEY_FEATURES_SWITCH = "send_key_features"
+KEY_FEATURES = "cetech_key_features"
 SPECIFICATIONS = "cetech_specifications"
 SEARCH = "cetech_search"
 HANDLING = "cetech_handling"
@@ -68,6 +74,19 @@ def search_words(payloads):
 		}
 		if locale and any(words.values()):
 			found.setdefault(locale, words)
+	return found
+
+
+def key_features(payloads):
+	"""``{language: [feature]}`` from the approved copies of a product's listings, the leading one first."""
+	found = {}
+	for payload in payloads:
+		locale = (payload.get("listing") or {}).get("locale")
+		lines = [
+			text for line in (payload.get("content") or {}).get("benefits") or [] if (text := _text(line))
+		]
+		if locale and lines:
+			found.setdefault(locale, lines)
 	return found
 
 

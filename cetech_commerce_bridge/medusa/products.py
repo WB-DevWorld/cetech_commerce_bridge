@@ -96,8 +96,13 @@ from cetech_commerce_bridge.medusa.client import (
 from cetech_commerce_bridge.medusa.locations import location_map
 from cetech_commerce_bridge.medusa.owners import item_owners, owner_values
 from cetech_commerce_bridge.medusa.packs import PACK_CHOICE, pack_of, pack_prices, singles_of, size_words
+from cetech_commerce_bridge.medusa.product_facts import (
+	KEY_FEATURES,
+	KEY_FEATURES_SWITCH,
+	key_features,
+	product_facts,
+)
 from cetech_commerce_bridge.medusa.product_facts import SWITCH as PRODUCT_FACTS
-from cetech_commerce_bridge.medusa.product_facts import product_facts
 from cetech_commerce_bridge.medusa.quantity_prices import quantity_steps
 from cetech_commerce_bridge.medusa.sellers import (
 	SELLERS,
@@ -243,12 +248,19 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 	except StoreRefused as exc:
 		_note(store, _("The store refused the reading ({0}). No product was worked out.").format(exc), commit)
 		return counts
-	publish, packs, sizes, facts, categories = (
+	publish, packs, sizes, facts, categories, features = (
 		cint(value)
 		for value in frappe.db.get_value(
 			CONNECTION,
 			store,
-			["publish_new_products", "send_packs", "send_package_sizes", PRODUCT_FACTS, "send_categories"],
+			[
+				"publish_new_products",
+				"send_packs",
+				"send_package_sizes",
+				PRODUCT_FACTS,
+				"send_categories",
+				KEY_FEATURES_SWITCH,
+			],
 		)
 	)
 	quantity_shops = _quantity_shops(store)
@@ -354,6 +366,8 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 		# keeps the change it had before this field came.
 		if words or _sent_field(store, key, LOCAL_TEXTS):
 			body["product"]["metadata"][LOCAL_TEXTS] = words
+		if features:
+			body["product"]["metadata"][KEY_FEATURES] = key_features([line.payload for line in found])
 		sealed = found[0].payload
 		if categories:
 			if of_product := categories_of(sealed):

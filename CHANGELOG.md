@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Key features to a Medusa store** (for the new CETECH shop design, 24 Dec 2026), off until **Send Key Features** is ticked: each product's key features from the PIM's approved copy, in each language, as `cetech_key_features`. While the box is off, nothing sent is any different. Upgrading: `bench migrate` (one new field, no patch). Tests: `test_medusa_product_facts`. Docs: `docs/MEDUSA.md`.
+
 ## 0.26.1 — 2026-12-24
 
 Needs cetech_pim 0.29.0 or later. Upgrading: nothing to migrate.
