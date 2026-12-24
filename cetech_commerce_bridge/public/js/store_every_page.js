@@ -33,7 +33,11 @@
 			none: "No shop found",
 			add: "Connect a shop",
 			first: ["Test the connection"],
+<<<<<<< HEAD
 			keep: ["key_access", "sending_allowed", "send_products", "several_sellers", "send_tax_lines", "send_exchange_rate", "send_package_sizes", "send_local_words", "publish_new_products", "send_quantity_prices", "send_stock", "send_prices", "send_group_prices", "make_payment_entries", "tell_store_completed", "tell_store_shipped", "send_packs", "webhook_secret"],
+=======
+			keep: ["key_access", "sending_allowed", "send_products", "send_tax_lines", "send_package_sizes", "send_local_words", "publish_new_products", "send_packs", "send_stock", "send_prices", "send_group_prices", "make_payment_entries", "tell_store_completed", "webhook_secret"],
+>>>>>>> origin/claude/project-thread-i3cgzi
 		},
 		"Bridge Market": {
 			title: "Markets",
