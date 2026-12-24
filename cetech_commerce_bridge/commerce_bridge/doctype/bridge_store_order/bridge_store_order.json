@@ -43,6 +43,8 @@
   "erpnext_total",
   "payment_method",
   "refunded_total",
+  "charged_currency",
+  "charged_amount",
   "delivery_tab",
   "delivery_engine_section",
   "de_record",
@@ -331,6 +333,22 @@
    "options": "currency"
   },
   {
+   "fieldname": "charged_currency",
+   "fieldtype": "Link",
+   "options": "Currency",
+   "label": "Currency the Card Was Charged In",
+   "read_only": 1,
+   "depends_on": "charged_currency"
+  },
+  {
+   "fieldname": "charged_amount",
+   "fieldtype": "Currency",
+   "options": "charged_currency",
+   "label": "Amount the Card Was Charged",
+   "read_only": 1,
+   "depends_on": "charged_currency"
+  },
+  {
    "fieldname": "delivery_tab",
    "fieldtype": "Tab Break",
    "label": "Delivery"
@@ -543,7 +561,7 @@
    "description": "The order exactly as the store gave it, in the store's own form, kept for checking. Everything above is read from it; nothing here needs reading in the usual run of things."
   }
  ],
- "modified": "2026-12-23 23:00:00.000000",
+ "modified": "2026-12-24 13:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Order",

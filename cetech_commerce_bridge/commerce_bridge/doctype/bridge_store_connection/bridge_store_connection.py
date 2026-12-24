@@ -94,6 +94,10 @@ class BridgeStoreConnection(Document):
 		check_groups(self)
 		self._check_market()
 		self._check_medusa_surfaces()
+		# Who sells the same product in which shop (medusa/sellers.py).
+		from cetech_commerce_bridge.medusa.sellers import check_sellers
+
+		check_sellers(self)
 
 	def on_update(self):
 		# Group prices still waiting to go are taken back when Send Group Prices is unticked,

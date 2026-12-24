@@ -1,0 +1,80 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-12-24 10:00:00",
+ "description": "In one sales channel of a Medusa store: a company, the PIM sales surface whose products it sells there, and the price list it sells them from.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "medusa_sales_channel",
+  "company",
+  "sales_surface",
+  "price_list",
+  "currency",
+  "warehouse"
+ ],
+ "fields": [
+  {
+   "fieldname": "medusa_sales_channel",
+   "fieldtype": "Data",
+   "label": "Medusa Sales Channel",
+   "in_list_view": 1,
+   "reqd": 1,
+   "description": "The shop: its sales channel's id at Medusa (sc_...), as Medusa's admin shows it under Settings, Sales Channels."
+  },
+  {
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "label": "Seller",
+   "options": "Company",
+   "in_list_view": 1,
+   "reqd": 1,
+   "description": "The ERPNext Company that sells to the customer. The Sales Order is made in its books."
+  },
+  {
+   "fieldname": "sales_surface",
+   "fieldtype": "Link",
+   "label": "Sells What Is Listed On",
+   "options": "PIM Sales Surface",
+   "in_list_view": 1,
+   "reqd": 1,
+   "description": "The PIM sales surface whose products this company sells in this shop. Two companies may name the same one."
+  },
+  {
+   "fieldname": "price_list",
+   "fieldtype": "Link",
+   "label": "Price List",
+   "options": "Price List",
+   "in_list_view": 1,
+   "reqd": 1,
+   "description": "The selling price list it sells from. Its currency is the currency this line sells in."
+  },
+  {
+   "fieldname": "currency",
+   "fieldtype": "Link",
+   "label": "Currency",
+   "options": "Currency",
+   "in_list_view": 1,
+   "read_only": 1,
+   "fetch_from": "price_list.currency"
+  },
+  {
+   "fieldname": "warehouse",
+   "fieldtype": "Link",
+   "label": "Its Warehouse",
+   "options": "Warehouse",
+   "read_only": 1,
+   "description": "From the company's stock location at Medusa, noted when stock is worked out."
+  }
+ ],
+ "istable": 1,
+ "modified": "2026-12-24 10:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Commerce Bridge",
+ "name": "Bridge Medusa Seller",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "creation",
+ "sort_order": "ASC",
+ "states": []
+}
