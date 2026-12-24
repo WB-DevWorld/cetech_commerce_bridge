@@ -1,0 +1,78 @@
+{
+ "istable": 1,
+ "permissions": [],
+ "fields": [
+  {
+   "fieldname": "delivery_note",
+   "fieldtype": "Link",
+   "options": "Delivery Note",
+   "label": "Delivery Note",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "customer",
+   "fieldtype": "Link",
+   "options": "Customer",
+   "label": "Customer",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "delivery_code",
+   "fieldtype": "Data",
+   "label": "Delivery Code",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "to_collect",
+   "fieldtype": "Currency",
+   "label": "To Collect",
+   "read_only": 1
+  },
+  {
+   "fieldname": "delivered_on",
+   "fieldtype": "Datetime",
+   "label": "Delivered On",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "cash_collected",
+   "fieldtype": "Currency",
+   "label": "Cash Collected",
+   "read_only": 1
+  },
+  {
+   "fieldname": "payment_entry",
+   "fieldtype": "Link",
+   "options": "Payment Entry",
+   "label": "Draft Payment Entry",
+   "read_only": 1
+  }
+ ],
+ "doctype": "DocType",
+ "name": "Bridge Dispatch Run Stop",
+ "module": "Commerce Bridge",
+ "owner": "Administrator",
+ "modified_by": "Administrator",
+ "creation": "2026-12-24 03:00:00.000000",
+ "modified": "2026-12-24 03:00:00.000000",
+ "engine": "InnoDB",
+ "actions": [],
+ "links": [],
+ "states": [],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "index_web_pages_for_search": 0,
+ "field_order": [
+  "delivery_note",
+  "customer",
+  "delivery_code",
+  "to_collect",
+  "delivered_on",
+  "cash_collected",
+  "payment_entry"
+ ]
+}

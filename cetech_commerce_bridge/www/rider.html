@@ -1,0 +1,69 @@
+{% extends "templates/web.html" %}
+{% block title %}Your run{% endblock %}
+{% block page_content %}
+<div id="rider" style="max-width:34rem;margin:0 auto;font-size:1.1rem">
+	<h1 style="font-size:1.5rem">Your run</h1>
+	<p id="rider-note">Loading…</p>
+	<ol id="rider-drops" style="padding-left:1.2rem"></ol>
+</div>
+<script>
+(function () {
+	var secret = new URLSearchParams(window.location.search).get("run") || "";
+	var note = document.getElementById("rider-note");
+	var list = document.getElementById("rider-drops");
+	function call(method, args) {
+		var body = new URLSearchParams(args);
+		return fetch("/api/method/cetech_commerce_bridge.dispatch.rider." + method, {
+			method: "POST",
+			headers: { Accept: "application/json" },
+			body: body,
+		}).then(function (r) {
+			return r.json().then(function (data) {
+				if (!r.ok) {
+					var said = "This did not work.";
+					try { said = JSON.parse(JSON.parse(data._server_messages)[0]).message; } catch (e) {}
+					throw new Error(said);
+				}
+				return data.message;
+			});
+		});
+	}
+	function text(tag, words) { var el = document.createElement(tag); el.textContent = words; return el; }
+	function show(run) {
+		note.textContent = (run.rider ? run.rider + ": " : "") + run.drops.length + " drops.";
+		list.textContent = "";
+		run.drops.forEach(function (drop) {
+			var item = document.createElement("li");
+			item.style.marginBottom = "1.5rem";
+			item.appendChild(text("strong", drop.customer));
+			item.appendChild(text("div", drop.address));
+			if (drop.phone) {
+				var phone = text("a", drop.phone);
+				phone.href = "tel:" + drop.phone.replace(/[^0-9+]/g, "");
+				item.appendChild(phone);
+			}
+			if (run.takes_cash && drop.to_collect) item.appendChild(text("div", "To collect: " + drop.to_collect.toFixed(2)));
+			if (drop.delivered) { item.appendChild(text("div", "Delivered.")); list.appendChild(item); return; }
+			var code = document.createElement("input");
+			var cash = document.createElement("input");
+			if (run.asks_code) { code.placeholder = "Customer's code"; code.inputMode = "numeric"; item.appendChild(code); }
+			if (run.takes_cash) { cash.placeholder = "Cash collected"; cash.inputMode = "decimal"; item.appendChild(cash); }
+			var button = text("button", "Delivered");
+			button.style.display = "block";
+			button.style.marginTop = ".5rem";
+			var said = text("div", "");
+			button.addEventListener("click", function () {
+				button.disabled = true;
+				call("delivered", { run: secret, delivery_note: drop.delivery_note, code: code.value, cash: cash.value })
+					.then(function (answer) { said.textContent = answer.message; return call("view", { run: secret }).then(show); })
+					.catch(function (error) { said.textContent = error.message; button.disabled = false; });
+			});
+			item.appendChild(button);
+			item.appendChild(said);
+			list.appendChild(item);
+		});
+	}
+	call("view", { run: secret }).then(show).catch(function (error) { note.textContent = error.message; });
+})();
+</script>
+{% endblock %}

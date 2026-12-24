@@ -1,0 +1,129 @@
+{
+ "issingle": 1,
+ "track_changes": 1,
+ "description": "Packing and delivering customer orders (CETECH-ERPNext ADR-0013): the fulfilment plan of each paid order, the dispatch board and the rider page. Everything is off until ticked here.",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "permlevel": 0
+  }
+ ],
+ "fields": [
+  {
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "label": "Use the Dispatch Board and the Rider Page",
+   "default": "0",
+   "description": "Off until ticked. Then the Dispatch Board lists the shop's packed orders and makes riders' runs, and a rider opens a run by its link. Nothing about an order changes until a person makes a run."
+  },
+  {
+   "fieldname": "router_enabled",
+   "fieldtype": "Check",
+   "label": "Plan Each Paid Order",
+   "default": "0",
+   "description": "Off until ticked. Then, when a Sales Order of the company below is submitted, a comment on it says where each line will come from: the shop's shelf, the business that supplies it for this order, a supplier who ships it direct, or a person to decide. Only a comment: no stock, order or price changes."
+  },
+  {
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "options": "Company",
+   "label": "Company That Delivers",
+   "description": "The shop company, which packs and delivers every customer order (ADR-0011): Consolidated Businesses."
+  },
+  {
+   "fieldname": "shelf_warehouse",
+   "fieldtype": "Link",
+   "options": "Warehouse",
+   "label": "Shelf",
+   "description": "Where the till and the online shops sell from, such as Stores - CB."
+  },
+  {
+   "fieldname": "packing_team",
+   "fieldtype": "Data",
+   "label": "Who Packs Orders",
+   "description": "Frank's choice, written here when made: the shop's staff or the Matlao WareHouse Sorter team. Shown on the Dispatch Board; it changes nothing else."
+  },
+  {
+   "fieldname": "runs_section",
+   "fieldtype": "Section Break",
+   "label": "Riders' Runs"
+  },
+  {
+   "fieldname": "vehicle",
+   "fieldtype": "Link",
+   "options": "Vehicle",
+   "label": "Vehicle for Runs",
+   "description": "ERPNext asks every Delivery Trip for a vehicle. Riders on their own motorbikes can share one record, such as RIDER-MOTORBIKE."
+  },
+  {
+   "fieldname": "link_hours",
+   "fieldtype": "Int",
+   "label": "A Run's Link Works For (Hours)",
+   "default": "18",
+   "description": "After this many hours the rider's link stops working. Make a new link from the Dispatch Board if needed."
+  },
+  {
+   "fieldname": "require_delivery_code",
+   "fieldtype": "Check",
+   "label": "Ask for the Customer's Delivery Code",
+   "default": "0",
+   "description": "Off until ticked. Then each order on a run gets a four-digit code, shown on the Dispatch Board for staff to give the customer, and the rider can mark a drop delivered only with that code."
+  },
+  {
+   "fieldname": "column_break_runs",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "riders_collect_cash",
+   "fieldtype": "Check",
+   "label": "Riders Collect Cash",
+   "default": "0",
+   "description": "Frank's choice; off until ticked. Then the rider page asks how much cash was collected at each drop, and a draft Payment Entry into the account below is made for a person to check. Contract riders hold no cash while this is off."
+  },
+  {
+   "fieldname": "rider_cash_limit",
+   "fieldtype": "Currency",
+   "label": "Most Cash One Rider May Hold in a Day",
+   "description": "Frank's choice. Empty or 0: no limit. Cash that would take a rider above it is refused on the rider page, and the rider is told to hand in first."
+  },
+  {
+   "fieldname": "rider_cash_account",
+   "fieldtype": "Link",
+   "options": "Account",
+   "label": "Account for Riders' Cash",
+   "description": "Such as Cash held by riders - CB (made by CETECH-ERPNext erpnext/companies/fulfilment_setup.py)."
+  }
+ ],
+ "doctype": "DocType",
+ "name": "Bridge Dispatch Settings",
+ "module": "Commerce Bridge",
+ "owner": "Administrator",
+ "modified_by": "Administrator",
+ "creation": "2026-12-24 03:00:00.000000",
+ "modified": "2026-12-24 03:00:00.000000",
+ "engine": "InnoDB",
+ "actions": [],
+ "links": [],
+ "states": [],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "index_web_pages_for_search": 0,
+ "field_order": [
+  "enabled",
+  "router_enabled",
+  "company",
+  "shelf_warehouse",
+  "packing_team",
+  "runs_section",
+  "vehicle",
+  "link_hours",
+  "require_delivery_code",
+  "column_break_runs",
+  "riders_collect_cash",
+  "rider_cash_limit",
+  "rider_cash_account"
+ ]
+}

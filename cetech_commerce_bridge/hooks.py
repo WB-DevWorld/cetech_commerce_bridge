@@ -126,6 +126,9 @@ doc_events = {
 			# An online order's goods of a business that supplies the shop per order: a Purchase Order
 			# to it and its draft Sales Order (supply_orders.py, Frank 20 Dec 2026). Never stops a submit.
 			"cetech_commerce_bridge.supply_orders.on_sales_order_submit",
+			# Where each line comes from, as a comment, when Plan Each Paid Order is ticked
+			# (dispatch/router.py, ADR-0013). Never stops a submit.
+			"cetech_commerce_bridge.dispatch.router.on_sales_order_submit",
 		],
 		"validate": "cetech_commerce_bridge.order_tags.fill_platform",
 		"before_validate": "cetech_commerce_bridge.internal_rounding.exact_between_own_companies",
