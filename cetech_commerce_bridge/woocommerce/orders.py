@@ -67,6 +67,7 @@ from cetech_commerce_bridge.channels import tag_draft as tag_channel
 from cetech_commerce_bridge.markets import market_tax, order_problem, store_values
 from cetech_commerce_bridge.order_tags import platform_for_kind, tag_order
 from cetech_commerce_bridge.receiving.inbox import without_secrets
+from cetech_commerce_bridge.refused_drafts import make_or_hand_over
 from cetech_commerce_bridge.regions import tag_draft
 from cetech_commerce_bridge.store_kinds import MEDUSA, kind_of, stores
 from cetech_commerce_bridge.woocommerce import delivery
@@ -428,13 +429,22 @@ def _drafts_start(store):
 
 
 def make_sales_order(name):
-	"""One draft Sales Order for one waiting order. Returns the order's state afterwards."""
-	order = frappe.get_doc(ORDER, name)
-	if kind_of(order.external_instance) == MEDUSA:
+	"""One draft Sales Order for one waiting order. Returns the order's state afterwards.
+
+	One that ERPNext refuses waits for a person, and never stops the orders after it."""
+	if kind_of(frappe.db.get_value(ORDER, name, "external_instance")) == MEDUSA:
 		# A Medusa store's order is one company's part of a Medusa order: its own folder makes it.
 		from cetech_commerce_bridge.medusa.orders import make_sales_order as make_medusa_sales_order
 
 		return make_medusa_sales_order(name)
+	return make_or_hand_over(
+		lambda: _make_sales_order(name),
+		lambda reason: _set(frappe.get_doc(ORDER, name), NEEDS_A_PERSON, reason),
+	)
+
+
+def _make_sales_order(name):
+	order = frappe.get_doc(ORDER, name)
 	if order.sales_order or order.intake_state not in (WAITING, NEEDS_A_PERSON):
 		return "skipped"
 	if order.store_status in NOT_PAID_YET:

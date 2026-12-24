@@ -140,6 +140,7 @@ Read **What Needs a Person**. The usual causes:
 
 | What Needs a Person says | What to do |
 | --- | --- |
+| ERPNext refused the draft Sales Order | Read the reason after it, such as a disabled item or a price below its floor. Put that right, then press **Make its draft Sales Order**. Nothing was half made |
 | No ERPNext Item for the line ... | The store sold something the PIM and ERPNext do not know yet. Ask a PIM Manager to match the store's product, then press **Make its draft Sales Order** again |
 | The store marks this order "..." , which the store app does not know | A state that another add-on at the store uses (a delivery service, a till). Check the order at the store. When the store moves it on, the next reading puts it back to Waiting by itself. If it is a sale for ERPNext, make its Sales Order by hand; then **Dealt With by Hand** |
 | No account for a delivery charge or a tax | A System Manager chooses the account on the Store Connection (or on its market). Then press **Make its draft Sales Order** again |
