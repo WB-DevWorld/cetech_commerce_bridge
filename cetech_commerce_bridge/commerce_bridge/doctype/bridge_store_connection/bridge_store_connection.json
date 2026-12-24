@@ -69,6 +69,7 @@
   "send_categories",
   "send_product_facts",
   "send_key_features",
+  "send_page_details",
   "medusa_surfaces",
   "several_sellers",
   "medusa_sellers",
@@ -547,6 +548,13 @@
    "label": "Send Key Features",
    "default": "0",
    "description": "Off until ticked. Then each product also carries its key features from the PIM's approved copy, in the PIM's order and in each language that has them. Untick it, and the store keeps what it last had."
+  },
+  {
+   "fieldname": "send_page_details",
+   "fieldtype": "Check",
+   "label": "Send Product Page Details",
+   "default": "0",
+   "description": "Off until ticked. Then each product also carries, from the PIM's approved copy, its short description, model number, what it is used for and what each picture shows, and each choice its barcode and unit from ERPNext. The store keeps one barcode for one choice, so a barcode typed at the store is replaced. Untick it, and the store keeps what it last had."
   },
   {
    "fieldname": "medusa_surfaces",

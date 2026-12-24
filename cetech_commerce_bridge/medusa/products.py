@@ -82,6 +82,7 @@ from cetech_pim.api import (
 from frappe import _
 from frappe.utils import cint, get_url, now_datetime
 
+from cetech_commerce_bridge.google_feed.feed import gtin_of
 from cetech_commerce_bridge.markets import market_problem, store_values
 from cetech_commerce_bridge.medusa.categories import MAIN_CATEGORY, categories_of
 from cetech_commerce_bridge.medusa.client import (
@@ -99,8 +100,12 @@ from cetech_commerce_bridge.medusa.packs import PACK_CHOICE, pack_of, pack_price
 from cetech_commerce_bridge.medusa.product_facts import (
 	KEY_FEATURES,
 	KEY_FEATURES_SWITCH,
+	PAGE_DETAILS_SWITCH,
+	PICTURE_WORDS,
 	key_features,
+	page_details,
 	product_facts,
+	related,
 )
 from cetech_commerce_bridge.medusa.product_facts import SWITCH as PRODUCT_FACTS
 from cetech_commerce_bridge.medusa.quantity_prices import quantity_steps
@@ -249,7 +254,7 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 	except StoreRefused as exc:
 		_note(store, _("The store refused the reading ({0}). No product was worked out.").format(exc), commit)
 		return counts
-	publish, packs, sizes, facts, categories, features = (
+	publish, packs, sizes, facts, categories, features, details = (
 		cint(value)
 		for value in frappe.db.get_value(
 			CONNECTION,
@@ -261,6 +266,7 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 				PRODUCT_FACTS,
 				"send_categories",
 				KEY_FEATURES_SWITCH,
+				PAGE_DETAILS_SWITCH,
 			],
 		)
 	)
@@ -337,6 +343,7 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 			with_packs=packs,
 			with_sizes=sizes,
 			facts=facts,
+			details=details,
 			quantity_shops=quantity_shops,
 			sales=sales,
 		)
@@ -525,6 +532,7 @@ def product_change(
 	with_packs=False,
 	with_sizes=False,
 	facts=False,
+	details=False,
 	quantity_shops=(),
 	sales=None,
 ):
@@ -538,7 +546,8 @@ def product_change(
 	``quantity_shops``: the channels that charge ERPNext's quantity prices. Medusa keeps those on the
 	variant, for every channel, so they follow the price of one only when every channel of the product is one.
 	``sales`` (from ``sale_prices.setting_of``): each variant says when its sale ends, or null.
-	``facts``: the product carries its specifications, search words and handling (``product_facts``)."""
+	``facts``: the product carries its specifications, search words and handling, and with
+	``details`` its short description, model, uses, picture words, barcodes and units (``product_facts``)."""
 	# In the order they came in for one Store SKU: the surface named first on the connection leads.
 	listings = sorted(listings, key=lambda pair: (pair[1].get("identity") or {}).get("store_sku") or "")
 	first = listings[0][1]
@@ -553,6 +562,7 @@ def product_change(
 	choices = {}
 	variants = []
 	seen = set()
+	barcodes = set()
 	if sellers:
 		sold = offers(sellers.lines, sellers.listed_on)
 		wanted = list(dict.fromkeys(line.channel for line in sellers.lines))
@@ -587,6 +597,11 @@ def product_change(
 		if not sku or not prices:
 			counts.no_price += 1
 			continue
+		barcode = gtin_of(item, identity, payload.get("offer") or {}, borrow=False) if details else None
+		if barcode in barcodes:
+			# Medusa takes a barcode once: the first variant of the Item has it.
+			barcode = None
+		barcodes.add(barcode)
 		options = _variant_choices(payload, choices)
 		variants.append(
 			{
@@ -601,6 +616,11 @@ def product_change(
 				else None,
 				**_version_pictures(payload, pictures),
 				**({"pack": pack} if pack else {}),
+				**(
+					{"barcode": barcode, "unit": (payload.get("offer") or {}).get("base_uom")}
+					if details
+					else {}
+				),
 				**({"package": package} if with_sizes and (package := package_of(payload)) else {}),
 			}
 		)
@@ -700,6 +720,14 @@ def product_change(
 		body["product"]["metadata"][VIDEOS] = documents.videos
 	if by_channel:
 		body["product"]["metadata"][BY_CHANNEL] = by_channel
+	if details:
+		# Without a long text the short one is the description already. Empty, not None, which is never sent.
+		short = content.get("short_description") if content.get("long_description") else None
+		body["product"]["subtitle"] = short or ""
+		body["product"]["metadata"].update({**page_details(first), **related(model)})
+		body["product"]["metadata"][PICTURE_WORDS] = (
+			{} if pictures.sizes or keeps_pictures(first) else pictures.words
+		)
 	if facts:
 		body["product"]["metadata"].update(
 			product_facts(
@@ -976,7 +1004,7 @@ def _pictures(media, words=None):
 	``not_https``, which a shop's pages do not show; and whether one is ``waiting`` for its copy, and
 	is new enough to wait for (``patient``). ``words`` describes pictures, by their code."""
 	urls, sizes, private, not_https, waiting, patient = [], [], 0, 0, False, False
-	by_code = {}
+	by_code, told = {}, {}
 	for row in _main_first(media):
 		if row.get("asset_kind") != "Image":
 			continue
@@ -1006,6 +1034,8 @@ def _pictures(media, words=None):
 			url = get_url(found.file_url)
 		if url and url.startswith("https://"):
 			by_code[row.get("asset_code")] = url
+			if alt := (words or {}).get(row.get("asset_code")):
+				told.setdefault(url, alt)
 		if url and url.startswith("https://") and url not in urls:
 			urls.append(url)
 		elif url and url not in urls:
@@ -1013,6 +1043,7 @@ def _pictures(media, words=None):
 	return frappe._dict(
 		urls=urls,
 		by_code=by_code,
+		words=told,
 		sizes=sizes,
 		private=private,
 		not_https=not_https,

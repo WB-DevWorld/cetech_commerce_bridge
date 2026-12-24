@@ -142,6 +142,7 @@ VARIANT_FIELDS = frozenset(
 	{
 		"title",
 		"sku",
+		"barcode",
 		"options",
 		"prices",
 		"manage_inventory",
@@ -344,29 +345,30 @@ class MedusaClient:
 		data = answer.data if isinstance(answer.data, dict) else {}
 		return data.get("tax_lines") or []
 
-	def products_by(self, external_id=None, sku=None):
-		"""Products with this ``external_id``, or holding one of these SKUs, with their variants.
+	def products_by(self, external_id=None, sku=None, barcode=None):
+		"""Products with this ``external_id``, or holding one of these SKUs or barcodes, with their variants.
 
 		Medusa 2 takes a product's SKU filter as ``variants[sku]`` and ignores a bare ``sku``
 		(it then answers with every product: found on staging, 18 Dec 2026). So each SKU is asked
 		for on its own, and every answer is checked here as well: only products that really
-		have the external_id or one of the SKUs are returned.
+		have the external_id or one of the SKUs or barcodes are returned.
 		"""
-		if (external_id is None) == (sku is None):
-			raise ValueError("products are looked up by external_id or sku, one at a time")
+		if [external_id, sku, barcode].count(None) != 2:
+			raise ValueError("products are looked up by external_id, sku or barcode, one at a time")
 		if external_id is not None:
 			rows = self.all_pages(
 				"products", "products", {"fields": PRODUCT_READ_FIELDS, "external_id": external_id}
 			)
 			return [row for row in rows if row.get("external_id") == external_id]
-		wanted = [sku] if isinstance(sku, str) else list(sku)
+		field, wanted = ("sku", sku) if sku is not None else ("barcode", barcode)
+		wanted = [wanted] if isinstance(wanted, str) else list(wanted)
 		found = {}
 		for one in wanted:
 			rows = self.all_pages(
-				"products", "products", {"fields": PRODUCT_READ_FIELDS, "variants[sku]": one}
+				"products", "products", {"fields": PRODUCT_READ_FIELDS, f"variants[{field}]": one}
 			)
 			for row in rows:
-				if any(variant.get("sku") == one for variant in row.get("variants") or []):
+				if any(variant.get(field) == one for variant in row.get("variants") or []):
 					found.setdefault(row.get("id"), row)
 		return list(found.values())
 
