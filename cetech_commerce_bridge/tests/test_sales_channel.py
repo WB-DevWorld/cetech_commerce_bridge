@@ -150,6 +150,19 @@ class TestWooCommerceOrders(PaymentsCase):
 		frappe.db.set_value(DIMENSION, name, "disabled", 1)
 		self.assertIsNone(channels.tag_field())
 
+	def test_the_draft_carries_the_order_s_sales_channel(self):
+		field = channels.tag_field()
+		self.switch_on()
+		frappe.db.set_value(CONNECTION, self.connection, "sales_channel", sales_channel(WEB))
+		sales_order, kept = self.submitted(5110)
+		self.assertEqual(sales_order.get(field), WEB)
+		entry = frappe.get_doc("Payment Entry", kept.payment_entry)
+		self.assertEqual(entry.get(field), WEB)
+		# With the tag switched off in ERPNext, nothing is written.
+		frappe.db.set_value("Accounting Dimension", {"document_type": "Sales Channel"}, "disabled", 1)
+		_sales_order, kept = self.submitted(5111)
+		self.assertFalse(frappe.db.get_value("Payment Entry", kept.payment_entry, field))
+
 
 class TestMedusaOrders(OrderCase):
 	@classmethod
