@@ -57,6 +57,7 @@
   "column_break_delivery",
   "tell_store_completed",
   "tell_store_shipped",
+  "tell_engine_progress",
   "payments_section",
   "make_payment_entries",
   "payment_accounts",
@@ -477,6 +478,13 @@
    "default": "0",
    "depends_on": "eval:doc.store_kind=='medusa'",
    "description": "Medusa stores only. Off until ticked, and only with Tell the Store When an Order Is Delivered ticked too. Then, when a person submits an ERPNext Shipment that names a Delivery Note of a store order, the store's fulfilment for it is marked shipped, with the Shipment's tracking number and tracking address; when the Shipment's Tracking Status becomes Delivered, or a Delivery Trip stop for the note is marked Visited, it is marked delivered. Medusa tells the customer each time. It goes on the send list, so it needs Sending to This Store Is Allowed and the store set to Live."
+  },
+  {
+   "fieldname": "tell_engine_progress",
+   "fieldtype": "Check",
+   "label": "Tell the Delivery Engine How Deliveries Go",
+   "default": "0",
+   "description": "Off until ticked. For a WooCommerce shop with the Delivery Engine: a submitted Delivery Note makes the order's shipments processing; a submitted Shipment sets the carrier, tracking number and link, then dispatched; a submitted Delivery Trip makes them out for delivery; a stop marked Visited, or a Shipment's Tracking Status of Delivered, makes them delivered, with the rider's time. The engine emails the customer at each status it is set to email. It needs the engine's REST API on at the shop (package 1.0.0-m3.0-dev.9 or later) and a Read and Write key whose WordPress user has manage_shipments and update_shipment_status. It never changes the order's status, payment or totals. It goes on the send list, so it needs Sending to This Store Is Allowed and the store set to Live."
   },
   {
    "fieldname": "payments_section",

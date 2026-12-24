@@ -28,5 +28,18 @@ frappe.ui.form.on("Bridge Dispatch Run", {
 				call("stop_link", () => frappe.show_alert(__("The link no longer works.")))
 			)
 		);
+		frm.add_custom_button(__("Cash Handed In"), () =>
+			frappe.call({
+				method: "cetech_commerce_bridge.dispatch.cash.hand_in",
+				args: { delivery_trip: frm.doc.delivery_trip },
+				freeze: true,
+				callback: (r) => {
+					frm.reload_doc();
+					if (r.message && r.message.journal_entry) {
+						frappe.set_route("Form", "Journal Entry", r.message.journal_entry);
+					}
+				},
+			})
+		);
 	},
 });
