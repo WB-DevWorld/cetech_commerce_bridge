@@ -115,9 +115,10 @@ class TestProductFacts(ProductCase):
 		self.medusa.catalogue.append(
 			{"id": "prod_OTHER", "variants": [{"sku": "OTHER", "barcode": "4006381333931"}]}
 		)
-		doc = frappe.get_doc("Item", pot["variants"][0]["sku"])
+		doc = frappe.get_doc("Item", pot["variants"][0]["metadata"]["erpnext_item"])
 		doc.append("barcodes", {"barcode": "4006381333931", "barcode_type": "EAN"})
 		doc.save(ignore_permissions=True)
+		queue_products(connection, commit=False)
 		self.send_all()
 		[change] = [row for row in self.changes() if row.status == "Sent"][-1:]
 		self.assertIsNone(pot["variants"][0]["barcode"])
