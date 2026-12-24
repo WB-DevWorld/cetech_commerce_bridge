@@ -28,6 +28,14 @@ from cetech_commerce_bridge.sending import (
 from cetech_commerce_bridge.tests import erp
 from cetech_commerce_bridge.tests.test_medusa import FRONT, ORDER, OTHER, SECOND_ABBR, OrderCase
 from cetech_commerce_bridge.tests.test_medusa_products import ProductCase
+from cetech_commerce_bridge.tests.test_medusa_quantity_prices import (
+	APP,
+	MATLAO,
+	NEXTJS,
+	WEB,
+	pricing_rule,
+	sales_channel,
+)
 
 
 class PackCase(ProductCase):
@@ -92,6 +100,18 @@ class TestPacksToMedusa(PackCase):
 		# No stock of its own: one inventory item for both.
 		self.assertEqual([row["sku"] for row in self.medusa.items if row["sku"] == pack.store_sku], [])
 		self.assertEqual(box["metadata"]["cetech_units_in_pack"], 10)
+
+	def test_a_pack_never_carries_the_quantity_prices_of_its_unit(self):
+		self.with_pack("pk_steps", units=10, rate=5)
+		pricing_rule("PK_STEPS", 10, 0, "Rate", 4, for_price_list=erp.PRICE_LIST)
+		lines = [
+			{"medusa_sales_channel": channel, "sales_channel": sales_channel(name), "quantity_prices": 1}
+			for channel, name in ((MATLAO, APP), (NEXTJS, WEB))
+		]
+		self.sent(self.connect_products(send_packs=1, medusa_channels=lines))
+		unit, box = frappe.parse_json(self.changes()[0].payload)["variants"]
+		self.assertEqual([price["amount"] for price in unit["prices"]], [5.0, 4.0])
+		self.assertEqual([price["amount"] for price in box["prices"]], [50.0])
 
 	def test_sent_again_the_pack_is_changed_and_not_made_twice(self):
 		self.with_pack("pk_again")
