@@ -397,13 +397,13 @@ def _stock(writer, payload):
 			message=f"The store could not be reached ({exc}). Nothing was sent.",
 		)
 	except AnswerLost as exc:
+		# The same figure sent again changes nothing at Medusa. Left as Not Confirmed it would hold
+		# back every later figure for this item until a person looked.
 		return SendResult(
-			OUTCOME_NOT_CONFIRMED,
+			OUTCOME_FAILED,
 			error_code="answer_lost",
-			message=(
-				f"The figure went out and no answer came back ({exc}). Look at the item's stock at the location in "
-				"Medusa: if it shows the figure, say It arrived."
-			),
+			message=f"The figure went out and no answer came back ({exc}). It is sent again by itself.",
+			retry_after_seconds=120,
 		)
 	except StoreRefused as exc:
 		return _refused(exc, item_id, location_id)
@@ -528,9 +528,10 @@ def _refused(exc, item_id, location_id):
 		)
 	if status in UNSURE:
 		return SendResult(
-			OUTCOME_NOT_CONFIRMED,
+			OUTCOME_FAILED,
 			error_code=f"http_{status}",
-			message=f"The store broke while handling the figure ({exc}). Look at the item's stock in Medusa before going on.",
+			message=f"The store broke while handling the figure ({exc}). It is sent again by itself.",
+			retry_after_seconds=120,
 		)
 	if status in (401, 403):
 		return SendResult(

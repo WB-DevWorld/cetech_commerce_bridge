@@ -266,7 +266,7 @@ def _stock(writer, payload):
 	except StoreUnreachable as exc:
 		return SendResult(OUTCOME_FAILED, error_code="unreachable", message=_unreachable(exc))
 	except AnswerLost as exc:
-		return _lost(exc)
+		return _again(_lost(exc))
 	except StoreRefused as exc:
 		if _not_at_store(exc):
 			return SendResult(
@@ -274,7 +274,7 @@ def _stock(writer, payload):
 				error_code="not_at_store",
 				message=f"The store has no product at {path} any more. Check the store number the PIM keeps.",
 			)
-		return _refused(exc, sent=True)
+		return _again(_refused(exc, sent=True))
 	shown = (answer.data or {}).get("stock_quantity") if isinstance(answer.data, dict) else None
 	number = path.rsplit("/", 1)[-1]
 	if shown != quantity:
@@ -1053,6 +1053,22 @@ def _lost(exc):
 			f"The change went out and no answer came back ({exc}). Look at the store: if the record is "
 			"there, say It arrived and give its number."
 		),
+	)
+
+
+def _again(result):
+	"""For a stock figure: where nobody can tell whether it arrived, it is sent again.
+
+	The same figure twice changes nothing at the store. Left as Not Confirmed, one lost answer would
+	hold back every later figure for that product until a person looked.
+	"""
+	if result.outcome != OUTCOME_NOT_CONFIRMED:
+		return result
+	return SendResult(
+		OUTCOME_FAILED,
+		error_code=result.error_code,
+		message="No clear answer came back from the store, so the figure is sent again by itself.",
+		retry_after_seconds=120,
 	)
 
 
