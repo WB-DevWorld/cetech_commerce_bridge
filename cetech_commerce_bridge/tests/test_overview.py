@@ -42,8 +42,9 @@ def count(card):
 
 
 class TestTheOverviewAsShipped(SendListCase):
-	def test_the_tile_leads_to_the_overview(self):
-		self.assertEqual(hooks.app_home, "/desk/store-app-overview")
+	def test_the_tile_leads_to_what_needs_the_person(self):
+		self.assertEqual(hooks.app_home, "/desk/store-home")
+		self.assertTrue(frappe.db.exists("Page", "store-home"))
 		self.assertEqual(hooks.add_to_apps_screen[0]["route"], hooks.app_home)
 		self.assertEqual(frappe.db.get_value("Workspace", WORKSPACE, "module"), "Commerce Bridge")
 
@@ -75,13 +76,13 @@ class TestTheOverviewAsShipped(SendListCase):
 		for row in [*workspace["links"], *sidebar["items"]]:
 			if row["type"] != "Link":
 				continue
-			target = row["link_type"] if row["link_type"] in ("Workspace", "Report") else "DocType"
+			target = row["link_type"] if row["link_type"] in ("Workspace", "Report", "Page") else "DocType"
 			self.assertTrue(frappe.db.exists(target, row["link_to"]), row["link_to"])
 		labels = [row["label"] for row in sidebar["items"] if row["type"] == "Link"]
 		self.assertEqual(
 			labels,
 			[
-				"Overview",
+				"My Work",
 				"Store Connections",
 				"Markets",
 				"Sales Regions",
@@ -98,6 +99,7 @@ class TestTheOverviewAsShipped(SendListCase):
 				"Take-In Runs",
 				"Intake Exceptions",
 				"Codes That Say Something",
+				"All Counts",
 				"Differences",
 				"Alerts",
 				"Store Price Lines",
@@ -108,6 +110,13 @@ class TestTheOverviewAsShipped(SendListCase):
 				"Picture Store",
 			],
 		)
+		# Only what people use every day stands open; the rest is one press away.
+		open_sections = [
+			row["label"]
+			for row in sidebar["items"]
+			if row["type"] == "Section Break" and not row["keep_closed"]
+		]
+		self.assertEqual(open_sections, ["Daily"])
 		# The menu says what a thing is in words, not by the long record type names.
 		self.assertFalse([label for label in labels if label.startswith(("PIM ", "Bridge "))])
 		self.assertEqual(frappe.db.get_value("Sidebar", SIDEBAR, "module"), "Commerce Bridge")

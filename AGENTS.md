@@ -2,6 +2,8 @@
 
 Read this, then `docs/ARCHITECTURE.md` in CETECH-ERPNext (the rules below win over anything older; the old log is in `docs/history/`). Owner and only approver: Frank.
 
+Before you start: the [guide for agents](https://github.com/WB-DevWorld/CETECH-ERPNext/blob/main/docs/knowledge/AI_AGENT_GUIDE.md) and the [lessons](https://github.com/WB-DevWorld/CETECH-ERPNext/blob/main/docs/knowledge/LESSONS_LEARNED.md) of all three repositories say what went wrong before and how to avoid it. A new lesson goes there, not here.
+
 ## This app owns
 Everything about one kind of store: connections and keys (Password fields, System Manager only), the store's ids (written through the PIM's `record_external_identity`), take-in from a store, the send and incoming lists, store plans, stock, prices, orders, customers, delivery, Google feed, markets, comparisons and alerts. One folder per store kind (`woocommerce/`, later others). Shop-side helper plugins (`shop_helpers/`).
 

@@ -6,6 +6,9 @@
 import datetime
 import io
 import json
+import runpy
+import tempfile
+import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
@@ -682,6 +685,16 @@ class TestTheShopHelper(WithStore, SenderCase):
 			self.assertIn(f"$row['{field}']", php)
 		for field in self.entries[0][0]["sizes"][0]:
 			self.assertIn(f"$row['{field}']", php)
+
+	def test_the_connector_plugin_holds_every_helper(self):
+		helpers = Path(__file__).resolve().parents[2] / "shop_helpers"
+		build = runpy.run_path(str(helpers / "build_connector.py"))["build"]
+		with tempfile.TemporaryDirectory() as folder, zipfile.ZipFile(build(folder)) as packed:
+			names = set(packed.namelist())
+			main = packed.read("cetech-store-connector/cetech-store-connector.php").decode()
+		for helper in helpers.glob("*.php"):
+			self.assertIn(f"cetech-store-connector/parts/{helper.name}", names)
+			self.assertIn(f"require_once __DIR__ . '/parts/{helper.name}';", main)
 
 
 class TestTheCleanUp(WithStore, ProductCase):

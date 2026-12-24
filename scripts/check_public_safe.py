@@ -44,6 +44,8 @@ RULES = (
 	("a GitHub token", re.compile(r"\b(?:ghp|gho|ghs|ghu|ghr|github_pat)_[A-Za-z0-9_]{20,}")),
 	("a WooCommerce key", re.compile(r"\bc[ks]_[0-9a-f]{40}\b")),
 	("an AI provider key", re.compile(r"\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{32,}")),
+	("a payment provider key", re.compile(r"\b[sp]k_live_[A-Za-z0-9]{20,}")),
+	("a Medusa secret key", re.compile(r"\bsk_[0-9a-f]{64}\b")),
 	("an AWS key", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
 	("an encryption key", re.compile(r"encryption_key\"?\s*[:=]\s*\"?[A-Za-z0-9_\-=]{20,}")),
 )

@@ -7,6 +7,7 @@
  "doctype": "DocType",
  "engine": "InnoDB",
  "field_order": [
+  "connection_tab",
   "external_instance",
   "store_name",
   "store_address",
@@ -28,37 +29,7 @@
   "store_version",
   "store_currency",
   "products_at_store",
-  "compare_section",
-  "compare_daily",
-  "column_break_compare",
-  "last_compared_on",
-  "last_compared_note",
-  "seo_section",
-  "seo_fields",
-  "products_section",
-  "send_products",
-  "publish_new_products",
-  "medusa_surfaces",
-  "send_tax_lines",
-  "column_break_products",
-  "last_products_on",
-  "last_products_note",
-  "last_tax_lines_on",
-  "last_tax_lines_note",
-  "stock_section",
-  "send_stock",
-  "stock_warehouses",
-  "stock_hold_back",
-  "column_break_stock",
-  "last_stock_on",
-  "last_stock_note",
-  "prices_section",
-  "send_prices",
-  "store_price_list",
-  "sale_price_list",
-  "column_break_prices",
-  "last_prices_on",
-  "last_prices_note",
+  "orders_tab",
   "orders_section",
   "order_company",
   "order_warehouse",
@@ -75,14 +46,11 @@
   "orders_read_until",
   "hourly_orders_from",
   "last_orders_note",
-  "webhooks_section",
-  "webhook_secret",
-  "column_break_webhooks",
-  "webhook_address",
   "market_section",
   "market",
   "column_break_market",
   "store_main_currency",
+  "delivery_tab",
   "delivery_section",
   "keep_delivery_details",
   "column_break_delivery",
@@ -90,6 +58,42 @@
   "payments_section",
   "make_payment_entries",
   "payment_accounts",
+  "products_tab",
+  "products_section",
+  "send_products",
+  "publish_new_products",
+  "medusa_surfaces",
+  "send_tax_lines",
+  "column_break_products",
+  "last_products_on",
+  "last_products_note",
+  "last_tax_lines_on",
+  "last_tax_lines_note",
+  "seo_section",
+  "seo_fields",
+  "send_package_sizes",
+  "local_words_section",
+  "send_local_words",
+  "compare_section",
+  "compare_daily",
+  "column_break_compare",
+  "last_compared_on",
+  "last_compared_note",
+  "stock_tab",
+  "stock_section",
+  "send_stock",
+  "stock_warehouses",
+  "stock_hold_back",
+  "column_break_stock",
+  "last_stock_on",
+  "last_stock_note",
+  "prices_section",
+  "send_prices",
+  "store_price_list",
+  "sale_price_list",
+  "column_break_prices",
+  "last_prices_on",
+  "last_prices_note",
   "wholesale_section",
   "b2bking_groups",
   "send_group_prices",
@@ -100,9 +104,19 @@
   "last_group_prices_on",
   "last_group_prices_note",
   "last_price_lines_on",
-  "last_price_lines_note"
+  "last_price_lines_note",
+  "messages_tab",
+  "webhooks_section",
+  "webhook_secret",
+  "column_break_webhooks",
+  "webhook_address"
  ],
  "fields": [
+  {
+   "fieldname": "connection_tab",
+   "fieldtype": "Tab Break",
+   "label": "Connection"
+  },
   {
    "fieldname": "external_instance",
    "fieldtype": "Link",
@@ -248,46 +262,190 @@
    "non_negative": 1
   },
   {
-   "fieldname": "compare_section",
+   "fieldname": "orders_tab",
+   "fieldtype": "Tab Break",
+   "label": "Orders"
+  },
+  {
+   "fieldname": "orders_section",
    "fieldtype": "Section Break",
-   "label": "Regular Comparison"
+   "label": "Orders"
   },
   {
-   "fieldname": "compare_daily",
+   "fieldname": "order_company",
+   "fieldtype": "Link",
+   "label": "Company for Orders",
+   "options": "Company",
+   "description": "The company whose draft Sales Orders the store's orders become."
+  },
+  {
+   "fieldname": "order_warehouse",
+   "fieldtype": "Link",
+   "label": "Warehouse for Order Lines",
+   "options": "Warehouse"
+  },
+  {
+   "fieldname": "order_cost_center",
+   "fieldtype": "Link",
+   "label": "Cost Center for Orders",
+   "options": "Cost Center",
+   "description": "Optional, and only a fallback. Each order line takes the cost centre of its Item's shop or business (Item Defaults, Selling Cost Center, for the Company for Orders); this one goes on a line whose Item names none, and on the order's delivery and tax rows. Without one, ERPNext's own default is used."
+  },
+  {
+   "fieldname": "sales_channel",
+   "fieldtype": "Link",
+   "label": "Sales Channel",
+   "options": "Sales Channel",
+   "description": "Optional: where this store's customers place their orders, such as CETECH web store. Put on each draft Sales Order, its lines and its delivery and tax rows, once ERPNext's Sales Channel tag is set up. For a Medusa store, a line of the table below for the order's own Medusa sales channel comes first."
+  },
+  {
+   "fieldname": "medusa_channels",
+   "fieldtype": "Table",
+   "label": "Sales Channel for Each Medusa Sales Channel",
+   "options": "Bridge Medusa Channel",
+   "description": "Medusa stores only. One line for each sales channel at Medusa (its id, sc_...), with the Sales Channel its orders get, so orders from the CETECH web store and from the Matlao app are told apart. An order from a Medusa sales channel not listed gets the Sales Channel above. A line may also name a PIM sales surface, so the channel gets only what the PIM lets be sold there."
+  },
+  {
+   "fieldname": "order_price_list",
+   "fieldtype": "Link",
+   "label": "Selling Price List",
+   "options": "Price List",
+   "description": "Only to fill the Sales Order: each line keeps the price the store accepted."
+  },
+  {
+   "fieldname": "drafts_from",
+   "fieldtype": "Date",
+   "label": "Only Orders Placed From",
+   "description": "Orders placed before this day are never read. Choose it before the first reading. Bring in orders and the hourly reading ask the store only for the orders placed on or after this day, every time, so that the store's older orders and their customers' details are not brought in, not even when the store changes such an order later. Until a day is chosen, no orders are read, and the connection cannot be saved with Read Orders Every Hour ticked. Make draft Sales Orders goes only through the orders placed on or after this day, and Read Orders Every Hour, when ticked, starts no earlier than it; older orders stay as Store Orders."
+  },
+  {
+   "fieldname": "read_orders_hourly",
    "fieldtype": "Check",
-   "label": "Compare Every Day",
+   "label": "Read Orders Every Hour",
    "default": "0",
-   "description": "Once a day, read what the store changed since the last reading, and list for a person what differs. For a Medusa store: read its products and list each price, sales channel or text that is not what was sent, and each product customers cannot see. It only reads; the connection has to work."
+   "description": "Every hour, read the store's new and changed orders, as Bring in orders does, and make draft Sales Orders for those placed from the moment this was ticked. Needs the Company for Orders, the Warehouse for Order Lines and a day in Only Orders Placed From. Only reads from the store; nothing is submitted."
   },
   {
-   "fieldname": "column_break_compare",
+   "fieldname": "read_orders_every_five_minutes",
+   "fieldtype": "Check",
+   "label": "Read Orders Every Five Minutes",
+   "default": "0",
+   "depends_on": "read_orders_hourly",
+   "description": "With Read Orders Every Hour ticked: read the store's orders every five minutes instead of every hour, so that web orders reach ERPNext sooner. Only reads from the store, as the hourly reading does."
+  },
+  {
+   "fieldname": "column_break_orders",
    "fieldtype": "Column Break"
   },
   {
-   "fieldname": "last_compared_on",
+   "fieldname": "delivery_account",
+   "fieldtype": "Link",
+   "label": "Account for Delivery Charges",
+   "options": "Account",
+   "description": "Where a store order's delivery charge goes in the Sales Order. Without one, an order with a delivery charge waits for a person."
+  },
+  {
+   "fieldname": "tax_account",
+   "fieldtype": "Link",
+   "label": "Account for Tax",
+   "options": "Account",
+   "description": "Where a store order's tax goes. Without one, an order with tax waits for a person."
+  },
+  {
+   "fieldname": "orders_read_until",
    "fieldtype": "Datetime",
-   "label": "Last Compared On",
+   "label": "Orders Read Until",
    "read_only": 1
   },
   {
-   "fieldname": "last_compared_note",
-   "fieldtype": "Small Text",
-   "label": "What the Comparison Found",
+   "fieldname": "hourly_orders_from",
+   "fieldtype": "Datetime",
+   "label": "Hourly Drafts for Orders Placed From",
    "read_only": 1,
-   "depends_on": "eval:doc.store_kind=='medusa'"
+   "description": "Set when Read Orders Every Hour is ticked. Older orders become drafts only when a person asks."
   },
   {
-   "fieldname": "seo_section",
+   "fieldname": "last_orders_note",
+   "fieldtype": "Small Text",
+   "label": "What the Last Reading Found",
+   "read_only": 1
+  },
+  {
+   "fieldname": "market_section",
    "fieldtype": "Section Break",
-   "label": "Search Title and Description"
+   "label": "Market",
+   "description": "Switched off until a market is chosen. With one, this store uses the market's company, warehouses, accounts, price lists and tax in place of the choices above, and only while the store's main currency is the market's."
   },
   {
-   "fieldname": "seo_fields",
-   "fieldtype": "Select",
-   "label": "Send the Search Title and Description To",
-   "options": "None\nYoast SEO\nRank Math",
-   "default": "None",
-   "description": "None: they are not sent. Or choose the plugin the store uses to give search engines a product's title and description: each product sent from then on carries its listing's approved Search Title and Search Description in that plugin's own fields. Only those the listing has go; an empty one is left out, so it never clears what the store holds. A product already at the store gets them when Send to the store is pressed on it again."
+   "fieldname": "market",
+   "fieldtype": "Link",
+   "label": "Market",
+   "options": "Bridge Market",
+   "description": "Leave empty to use the choices above, as before. Or choose the market this store sells in. Its currency has to be the store's main currency."
+  },
+  {
+   "fieldname": "column_break_market",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "store_main_currency",
+   "fieldtype": "Data",
+   "label": "The Store's Main Currency",
+   "read_only": 1,
+   "description": "Read when the connection is tested, from the store's own settings: the currency its prices are kept in. A currency switcher at the store can show prices, and take payment, in other currencies as well."
+  },
+  {
+   "fieldname": "delivery_tab",
+   "fieldtype": "Tab Break",
+   "label": "Delivery and Payments"
+  },
+  {
+   "fieldname": "delivery_section",
+   "fieldtype": "Section Break",
+   "label": "Delivery"
+  },
+  {
+   "fieldname": "keep_delivery_details",
+   "fieldtype": "Check",
+   "label": "Keep the Delivery Engine's Details",
+   "default": "0",
+   "description": "Off until ticked. Then each store order read from now on keeps what the CETECH Delivery Engine recorded at checkout: delivery or pickup, the delivery option, the area, the charge it quoted, the estimate, and whether it is cash on delivery. They are shown on the Store Order and written on its draft Sales Order as a comment, and the order's draft Delivery Note can be made from the Store Order by a Sales Manager or System Manager who also has ERPNext's Sales User or Stock User role (ERPNext lets only those make Delivery Notes). Only reads from the store."
+  },
+  {
+   "fieldname": "column_break_delivery",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "tell_store_completed",
+   "fieldtype": "Check",
+   "label": "Tell the Store When an Order Is Delivered",
+   "default": "0",
+   "description": "Off until ticked. Then, once the submitted Delivery Notes of a store order's Sales Order deliver all of it, the order's status at the store is changed to Completed, and nothing else about the order. WooCommerce then emails the customer its Completed order email. It goes on the send list, so it needs Sending to This Store Is Allowed and the store set to Live. For a Medusa store, each submitted Delivery Note is told instead, as a fulfilment of the order's lines it sent, at the stock location they were sold from, so that Medusa lets go of its reservation."
+  },
+  {
+   "fieldname": "payments_section",
+   "fieldtype": "Section Break",
+   "label": "Payments"
+  },
+  {
+   "fieldname": "make_payment_entries",
+   "fieldtype": "Check",
+   "label": "Make Draft Payment Entries for Paid Orders",
+   "default": "0",
+   "description": "Off by default. When a Sales Order made from a paid store order is submitted, a draft Payment Entry for what the store was paid is made against it, into the account chosen below for the order's payment method. A person checks it and submits it: nothing is submitted by the store app. Cash on delivery orders, refunded orders and orders whose payment needs checking get none."
+  },
+  {
+   "fieldname": "payment_accounts",
+   "fieldtype": "Table",
+   "label": "Accounts for Payment Methods",
+   "options": "Bridge Payment Account",
+   "depends_on": "make_payment_entries",
+   "description": "One row for each payment method the store takes online. An order paid with a method not listed here gets no Payment Entry, and a note on its Sales Order says why."
+  },
+  {
+   "fieldname": "products_tab",
+   "fieldtype": "Tab Break",
+   "label": "Products"
   },
   {
    "fieldname": "products_section",
@@ -350,6 +508,74 @@
    "fieldtype": "Small Text",
    "label": "Tax Lines Found",
    "read_only": 1
+  },
+  {
+   "fieldname": "seo_section",
+   "fieldtype": "Section Break",
+   "label": "Search Title and Description"
+  },
+  {
+   "fieldname": "seo_fields",
+   "fieldtype": "Select",
+   "label": "Send the Search Title and Description To",
+   "options": "None\nYoast SEO\nRank Math",
+   "default": "None",
+   "description": "None: they are not sent. Or choose the plugin the store uses to give search engines a product's title and description: each product sent from then on carries its listing's approved Search Title and Search Description in that plugin's own fields. Only those the listing has go; an empty one is left out, so it never clears what the store holds. A product already at the store gets them when Send to the store is pressed on it again."
+  },
+  {
+   "fieldname": "send_package_sizes",
+   "fieldtype": "Check",
+   "label": "Send Packed Sizes and Weights",
+   "default": "0",
+   "depends_on": "eval:doc.store_kind!='medusa'",
+   "description": "Off until ticked. Then each product and choice sent from then on carries the packed size and weight entered for it in the PIM, in the store's own units, over what the store holds. One nobody entered is left out and stays as it is at the store. The store may work out delivery charges from them, so check a few with whoever looks after the shop first."
+  },
+  {
+   "fieldname": "local_words_section",
+   "fieldtype": "Section Break",
+   "label": "Words for Places",
+   "depends_on": "eval:doc.store_kind!='medusa'"
+  },
+  {
+   "default": "0",
+   "fieldname": "send_local_words",
+   "fieldtype": "Check",
+   "label": "Send Words for Places and for This Shop",
+   "description": "Off: only the product's own text goes. On: each product sent from then on also carries its approved words for a country, region or city, and for this shop alone. Customers see them only when the shop has the helper file cetech-local-words.php (shop_helpers/README.md). A product already at the store gets them when Send to the store is pressed on it again."
+  },
+  {
+   "fieldname": "compare_section",
+   "fieldtype": "Section Break",
+   "label": "Regular Comparison"
+  },
+  {
+   "fieldname": "compare_daily",
+   "fieldtype": "Check",
+   "label": "Compare Every Day",
+   "default": "0",
+   "description": "Once a day, read what the store changed since the last reading, and list for a person what differs. For a Medusa store: read its products and list each price, sales channel or text that is not what was sent, and each product customers cannot see. It only reads; the connection has to work."
+  },
+  {
+   "fieldname": "column_break_compare",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "last_compared_on",
+   "fieldtype": "Datetime",
+   "label": "Last Compared On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_compared_note",
+   "fieldtype": "Small Text",
+   "label": "What the Comparison Found",
+   "read_only": 1,
+   "depends_on": "eval:doc.store_kind=='medusa'"
+  },
+  {
+   "fieldname": "stock_tab",
+   "fieldtype": "Tab Break",
+   "label": "Stock and Prices"
   },
   {
    "fieldname": "stock_section",
@@ -435,182 +661,12 @@
    "read_only": 1
   },
   {
-   "fieldname": "orders_section",
-   "fieldtype": "Section Break",
-   "label": "Orders"
-  },
-  {
-   "fieldname": "order_company",
-   "fieldtype": "Link",
-   "label": "Company for Orders",
-   "options": "Company",
-   "description": "The company whose draft Sales Orders the store's orders become."
-  },
-  {
-   "fieldname": "order_warehouse",
-   "fieldtype": "Link",
-   "label": "Warehouse for Order Lines",
-   "options": "Warehouse"
-  },
-  {
-   "fieldname": "order_cost_center",
-   "fieldtype": "Link",
-   "label": "Cost Center for Orders",
-   "options": "Cost Center",
-   "description": "Optional, and only a fallback. Each order line takes the cost centre of its Item's shop or business (Item Defaults, Selling Cost Center, for the Company for Orders); this one goes on a line whose Item names none, and on the order's delivery and tax rows. Without one, ERPNext's own default is used."
-  },
-  {
-   "fieldname": "sales_channel",
-   "fieldtype": "Link",
-   "label": "Sales Channel",
-   "options": "Sales Channel",
-   "description": "Optional: where this store's customers place their orders, such as CETECH web store. Put on each draft Sales Order, its lines and its delivery and tax rows, once ERPNext's Sales Channel tag is set up. For a Medusa store, a line of the table below for the order's own Medusa sales channel comes first."
-  },
-  {
-   "fieldname": "medusa_channels",
-   "fieldtype": "Table",
-   "label": "Sales Channel for Each Medusa Sales Channel",
-   "options": "Bridge Medusa Channel",
-   "description": "Medusa stores only. One line for each sales channel at Medusa (its id, sc_...), with the Sales Channel its orders get, so orders from the CETECH web store and from the Matlao app are told apart. An order from a Medusa sales channel not listed gets the Sales Channel above. A line may also name a PIM sales surface, so the channel gets only what the PIM lets be sold there."
-  },
-  {
-   "fieldname": "order_price_list",
-   "fieldtype": "Link",
-   "label": "Selling Price List",
-   "options": "Price List",
-   "description": "Only to fill the Sales Order: each line keeps the price the store accepted."
-  },
-  {
-   "fieldname": "drafts_from",
-   "fieldtype": "Date",
-   "label": "Only Orders Placed From",
-   "description": "Choose it before the first reading of orders. Bring in orders and the hourly reading ask the store only for the orders placed on or after this day, every time, so that the store's older orders and their customers' details are not brought in, not even when the store changes such an order later. Until a day is chosen, no orders are read, and the connection cannot be saved with Read Orders Every Hour ticked. Make draft Sales Orders goes only through the orders placed on or after this day, and Read Orders Every Hour, when ticked, starts no earlier than it; older orders stay as Store Orders."
-  },
-  {
-   "fieldname": "read_orders_hourly",
-   "fieldtype": "Check",
-   "label": "Read Orders Every Hour",
-   "default": "0",
-   "description": "Every hour, read the store's new and changed orders, as Bring in orders does, and make draft Sales Orders for those placed from the moment this was ticked. Needs the Company for Orders, the Warehouse for Order Lines and a day in Only Orders Placed From. Only reads from the store; nothing is submitted."
-  },
-  {
-   "fieldname": "read_orders_every_five_minutes",
-   "fieldtype": "Check",
-   "label": "Read Orders Every Five Minutes",
-   "default": "0",
-   "depends_on": "read_orders_hourly",
-   "description": "With Read Orders Every Hour ticked: read the store's orders every five minutes instead of every hour, so that web orders reach ERPNext sooner. Only reads from the store, as the hourly reading does."
-  },
-  {
-   "fieldname": "column_break_orders",
-   "fieldtype": "Column Break"
-  },
-  {
-   "fieldname": "delivery_account",
-   "fieldtype": "Link",
-   "label": "Account for Delivery Charges",
-   "options": "Account",
-   "description": "Where a store order's delivery charge goes in the Sales Order. Without one, an order with a delivery charge waits for a person."
-  },
-  {
-   "fieldname": "tax_account",
-   "fieldtype": "Link",
-   "label": "Account for Tax",
-   "options": "Account",
-   "description": "Where a store order's tax goes. Without one, an order with tax waits for a person."
-  },
-  {
-   "fieldname": "orders_read_until",
-   "fieldtype": "Datetime",
-   "label": "Orders Read Until",
-   "read_only": 1
-  },
-  {
-   "fieldname": "hourly_orders_from",
-   "fieldtype": "Datetime",
-   "label": "Hourly Drafts for Orders Placed From",
-   "read_only": 1,
-   "description": "Set when Read Orders Every Hour is ticked. Older orders become drafts only when a person asks."
-  },
-  {
-   "fieldname": "last_orders_note",
-   "fieldtype": "Small Text",
-   "label": "What the Last Reading Found",
-   "read_only": 1
-  },
-  {
-   "fieldname": "market_section",
-   "fieldtype": "Section Break",
-   "label": "Market",
-   "description": "Switched off until a market is chosen. With one, this store uses the market's company, warehouses, accounts, price lists and tax in place of the choices above, and only while the store's main currency is the market's."
-  },
-  {
-   "fieldname": "market",
-   "fieldtype": "Link",
-   "label": "Market",
-   "options": "Bridge Market",
-   "description": "Leave empty to use the choices above, as before. Or choose the market this store sells in. Its currency has to be the store's main currency."
-  },
-  {
-   "fieldname": "column_break_market",
-   "fieldtype": "Column Break"
-  },
-  {
-   "fieldname": "store_main_currency",
-   "fieldtype": "Data",
-   "label": "The Store's Main Currency",
-   "read_only": 1,
-   "description": "Read when the connection is tested, from the store's own settings: the currency its prices are kept in. A currency switcher at the store can show prices, and take payment, in other currencies as well."
-  },
-  {
-   "fieldname": "delivery_section",
-   "fieldtype": "Section Break",
-   "label": "Delivery"
-  },
-  {
-   "fieldname": "keep_delivery_details",
-   "fieldtype": "Check",
-   "label": "Keep the Delivery Engine's Details",
-   "default": "0",
-   "description": "Off until ticked. Then each store order read from now on keeps what the CETECH Delivery Engine recorded at checkout: delivery or pickup, the delivery option, the area, the charge it quoted, the estimate, and whether it is cash on delivery. They are shown on the Store Order and written on its draft Sales Order as a comment, and the order's draft Delivery Note can be made from the Store Order by a Sales Manager or System Manager who also has ERPNext's Sales User or Stock User role (ERPNext lets only those make Delivery Notes). Only reads from the store."
-  },
-  {
-   "fieldname": "column_break_delivery",
-   "fieldtype": "Column Break"
-  },
-  {
-   "fieldname": "tell_store_completed",
-   "fieldtype": "Check",
-   "label": "Tell the Store When an Order Is Delivered",
-   "default": "0",
-   "description": "Off until ticked. Then, once the submitted Delivery Notes of a store order's Sales Order deliver all of it, the order's status at the store is changed to Completed, and nothing else about the order. WooCommerce then emails the customer its Completed order email. It goes on the send list, so it needs Sending to This Store Is Allowed and the store set to Live. For a Medusa store, each submitted Delivery Note is told instead, as a fulfilment of the order's lines it sent, at the stock location they were sold from, so that Medusa lets go of its reservation."
-  },
-  {
-   "fieldname": "payments_section",
-   "fieldtype": "Section Break",
-   "label": "Payments",
-   "collapsible": 1
-  },
-  {
-   "fieldname": "make_payment_entries",
-   "fieldtype": "Check",
-   "label": "Make Draft Payment Entries for Paid Orders",
-   "default": "0",
-   "description": "Off by default. When a Sales Order made from a paid store order is submitted, a draft Payment Entry for what the store was paid is made against it, into the account chosen below for the order's payment method. A person checks it and submits it: nothing is submitted by the store app. Cash on delivery orders, refunded orders and orders whose payment needs checking get none."
-  },
-  {
-   "fieldname": "payment_accounts",
-   "fieldtype": "Table",
-   "label": "Accounts for Payment Methods",
-   "options": "Bridge Payment Account",
-   "depends_on": "make_payment_entries",
-   "description": "One row for each payment method the store takes online. An order paid with a method not listed here gets no Payment Entry, and a note on its Sales Order says why."
-  },
-  {
    "fieldname": "wholesale_section",
    "fieldtype": "Section Break",
    "label": "Wholesale and Quantity Prices",
-   "description": "For a store with B2BKing (wholesale groups) or WoodMart's quantity discounts. Everything here starts switched off."
+   "description": "For a store with B2BKing (wholesale groups) or WoodMart's quantity discounts. Everything here starts switched off.",
+   "collapsible": 1,
+   "collapsible_depends_on": "eval:doc.send_group_prices || doc.read_customer_groups || (doc.b2bking_groups || []).length"
   },
   {
    "fieldname": "b2bking_groups",
@@ -676,10 +732,14 @@
    "read_only": 1
   },
   {
+   "fieldname": "messages_tab",
+   "fieldtype": "Tab Break",
+   "label": "Messages"
+  },
+  {
    "fieldname": "webhooks_section",
    "fieldtype": "Section Break",
-   "label": "Messages from the Store",
-   "collapsible": 1
+   "label": "Messages from the Store"
   },
   {
    "fieldname": "webhook_secret",
@@ -703,7 +763,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-23 22:30:00.000000",
+ "modified": "2026-12-24 09:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Connection",

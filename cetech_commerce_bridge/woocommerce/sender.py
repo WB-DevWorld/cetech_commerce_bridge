@@ -25,6 +25,9 @@ What it does with a change:
   Title and Description To names the store's SEO plugin, in that plugin's own fields, and only
   those the sealed listing has (`woocommerce/search_fields.py`). The choice is read at the
   moment of sending. The plan's ``catalogue_seo`` itself is never sent.
+- **A product's words for places, and for this shop alone** go only while the connection's Send Words
+  for Places and for This Shop is ticked, in one field of the product's own data
+  (`woocommerce/local_words.py`). The tick is read at the moment of sending.
 - **A category the store does not have** (`catalogue.category.create`). It looks for one of the
   same name under the same parent first; if there is one, it creates nothing and a person maps
   it on The Map. Otherwise it creates it. A category the store has is never changed.
@@ -62,6 +65,7 @@ import re
 
 import frappe
 
+from cetech_commerce_bridge.package_sizes import GRAMS, MILLIMETRES, SIZES, in_unit
 from cetech_commerce_bridge.picture_store.copies import READY, WAITING, current_copy, ready_jpeg
 from cetech_commerce_bridge.picture_store.documents import documents_of
 from cetech_commerce_bridge.sending import (
@@ -74,6 +78,7 @@ from cetech_commerce_bridge.sending import (
 )
 from cetech_commerce_bridge.sending.senders import SendResult
 from cetech_commerce_bridge.sending.store_ids import reference_of
+from cetech_commerce_bridge.woocommerce import local_words
 from cetech_commerce_bridge.woocommerce.client import (
 	CONNECTION,
 	READ_AND_WRITE,
@@ -197,9 +202,20 @@ class Sender:
 					)
 				document.update(pictures)
 
+		sizes_note = ""
+		if package := document.pop("pim_package", None):
+			sizes, sizes_note = _package_fields(writer, package)
+			document.update(sizes)
+
 		# A product's search title and description, in the chosen SEO plugin's fields; a choice gets
 		# none. Never the plan's own catalogue_seo.
 		document, note = for_store(document, connection.seo_fields if operation == PRODUCT else None)
+		note = f"{note}{sizes_note}"
+		# Its words for places and for this shop alone, while the connection says that they go.
+		document, more = local_words.for_store(
+			document, connection.send_local_words if operation == PRODUCT else False
+		)
+		note += more
 		known = store.get("known_reference")
 		try:
 			if known:
@@ -207,6 +223,34 @@ class Sender:
 			return _create(writer, base, document, operation, note)
 		except ValueError as exc:
 			return SendResult(OUTCOME_REFUSED, error_code="bad_reference", message=str(exc))
+
+
+def _package_fields(writer, package):
+	"""A pack's weight and size as WooCommerce takes them, in the store's own units (its settings), and
+	a sentence when they could not go. The product goes either way."""
+	try:
+		weight_unit, size_unit = (
+			(writer.get(f"settings/products/woocommerce_{name}_unit").data or {}).get("value")
+			for name in ("weight", "dimension")
+		)
+	except (StoreRefused, StoreUnreachable) as exc:
+		return {}, f" The packed size and weight were left out: the store did not say its units ({exc})."
+	fields = {}
+	if weight := in_unit(package.get("weight_g"), GRAMS, None, to=weight_unit):
+		fields["weight"] = _figure(weight)
+	sizes = {
+		size: _figure(value)
+		for size in SIZES
+		if (value := in_unit(package.get(f"{size}_mm"), MILLIMETRES, None, to=size_unit))
+	}
+	if sizes:
+		fields["dimensions"] = sizes
+	return fields, ""
+
+
+def _figure(value):
+	"""2.5 as "2.5" and 3.0 as "3": WooCommerce keeps weights and sizes as text."""
+	return f"{value:.4f}".rstrip("0").rstrip(".")
 
 
 def _stock(writer, payload):
@@ -1022,7 +1066,7 @@ def _connection_of(external_instance):
 	return frappe.db.get_value(
 		CONNECTION,
 		{"external_instance": external_instance},
-		["name", "key_access", "sending_allowed", "seo_fields"],
+		["name", "key_access", "sending_allowed", "seo_fields", "send_local_words"],
 		as_dict=True,
 	)
 

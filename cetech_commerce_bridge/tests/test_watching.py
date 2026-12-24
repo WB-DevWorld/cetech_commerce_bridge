@@ -401,7 +401,7 @@ class TestAlerts(ComparisonCase):
 		self.assertIn(self.manager.email, people)
 		self.assertIn("open differences", subject)
 		self.assertIn("Open differences", lines)
-		self.assertEqual(link, monitoring.OVERVIEW)
+		self.assertEqual(link, monitoring.HOME)
 
 	def test_no_email_without_an_outgoing_account(self):
 		from frappe.email.doctype.email_account.email_account import EmailAccount
@@ -423,11 +423,11 @@ class TestAlerts(ComparisonCase):
 		):
 			self.assertTrue(
 				monitoring.send_email(
-					[self.manager.email, other.email], "Subject", "<li>x</li>", monitoring.OVERVIEW
+					[self.manager.email, other.email], "Subject", "<li>x</li>", monitoring.HOME
 				)
 			)
 		self.assertEqual(sendmail.call_count, 2)
-		self.assertIn("store-app-overview", sendmail.call_args.kwargs["message"])
+		self.assertIn("store-home", sendmail.call_args.kwargs["message"])
 
 	def test_only_pim_managers_are_told(self):
 		editor = make_user("watch.editor2@example.com", "PIM Editor")
@@ -473,7 +473,7 @@ class TestOrderAlerts(ComparisonCase):
 		(manager,) = self.notes(self.manager)
 		self.assertIn("open differences", manager.subject)
 		self.assertIn("store orders needing a person", manager.subject)
-		self.assertEqual(manager.link, monitoring.OVERVIEW)
+		self.assertEqual(manager.link, monitoring.HOME)
 
 	def test_a_sales_manager_is_not_told_about_the_catalogue(self):
 		self.first_reading([product(1, "A-1")])
