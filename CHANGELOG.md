@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.26.1 — 2026-12-24
+
+Needs cetech_pim 0.29.0 or later. Upgrading: nothing to migrate.
+
 - **Fixed: one order ERPNext refuses no longer stops the orders after it.** When ERPNext, or a rule such as a price floor, refused a draft Sales Order, the error ended the store's whole round: the paid order was not marked, and the orders after it got no draft, round after round; an order that came by a signed message was not kept either. Now what was half made for that order is undone, it is set to Needs a Person with ERPNext's reason, the whole error goes to the Error Log, and the next order is made. For Medusa and WooCommerce, by reading, by message and by button. A deadlock or a worker out of time is still tried again at the next round. No migration. Code: `refused_drafts.py`. Tests: `test_refused_drafts` (10).
 
 ## 0.26.0 — 2026-12-24
