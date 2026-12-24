@@ -242,6 +242,14 @@ class MedusaClient:
 	def stock_locations(self):
 		return self.all_pages("stock-locations", "stock_locations", {"fields": "id,name,metadata"})
 
+	def location_channels(self):
+		"""``{stock location id: the ids of the sales channels it is linked to}``: a shop sells only stock
+		of the locations linked to it."""
+		rows = self.all_pages("stock-locations", "stock_locations", {"fields": "id,*sales_channels"})
+		return {
+			row.get("id"): {channel.get("id") for channel in row.get("sales_channels") or []} for row in rows
+		}
+
 	def inventory_items(self):
 		"""Every inventory item, each with its stock at every location."""
 		return self.all_pages(

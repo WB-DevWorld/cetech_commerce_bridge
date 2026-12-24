@@ -48,6 +48,10 @@ that location's warehouse and cost centre on its lines (``medusa/locations.py``)
    payment method's account on the Store Connection, the draft Payment Entry of ``payments.py``
    is made when a person submits the Sales Order (ADR-0010), exactly as for WooCommerce.
 
+With **Several Companies May Sell the Same Product** ticked on the connection, a line's company is the
+seller the shop was told of for its sales channel and currency, not the stock location's
+(``medusa/sellers.py``).
+
 Each line may name the business that owns its goods (``metadata.owner``, copied by Matlao from the
 product, ``medusa/owners.py``). One Matlao basket is one order whoever owns its goods (Frank, 21 Dec
 2026); the Item's Owning business stays the record, and a line naming another owner is noted on the
@@ -87,6 +91,7 @@ from cetech_commerce_bridge.medusa.locations import location_map
 from cetech_commerce_bridge.medusa.owners import owner_differences
 from cetech_commerce_bridge.medusa.packs import sold_item
 from cetech_commerce_bridge.medusa.promise import promised_day
+from cetech_commerce_bridge.medusa.sellers import LineSellers, location_of, price_list_of
 from cetech_commerce_bridge.medusa.tax_lines import tax_accounts
 from cetech_commerce_bridge.order_tags import MEDUSA as MEDUSA_PLATFORM
 from cetech_commerce_bridge.order_tags import tag_order
@@ -245,7 +250,7 @@ def read_orders(store, client=None, commit=True, recent_only=False):
 		records = client.orders(placed)
 		for record in records:
 			counts["read"] += 1
-			parts = split_by_company(client, record, locations)
+			parts = split_by_company(client, record, locations, LineSellers(client, store, record, locations))
 			counts["parts"] += len(parts)
 			for part in parts:
 				counts[keep_part(store, record, part)] += 1
@@ -291,12 +296,15 @@ def day_start_utc(day):
 	return local.astimezone(UTC)
 
 
-def split_by_company(client, record, locations):
+def split_by_company(client, record, locations, sellers=None):
 	"""The order's parts, one for each company: ``[{company, location, lines, shipping, problem}]``.
 
 	A line goes to the company of the location Medusa holds it at; without a reservation, to the
 	location of the company its product names. Delivery goes with the company whose location
 	sends it; when that cannot be told and the order has one company, to that company.
+
+	``sellers`` (``medusa/sellers.py``) is asked first: with several sellers the location only says
+	where the goods are held, and the seller's own location gives its books.
 	"""
 	items = record.get("items") or []
 	held_at = {
@@ -313,6 +321,26 @@ def split_by_company(client, record, locations):
 	parts, problems = {}, []
 	for item in items:
 		location = locations.get(held_at.get(item.get("id")))
+		seller, unclear = sellers.of(item) if sellers else (None, None)
+		if unclear:
+			problems.append(unclear)
+		if seller:
+			books = location_of(seller, locations)
+			if not books:
+				problems.append(
+					_("{0} sells the line {1}, but no usable stock location at Medusa names {0}.").format(
+						seller, item.get("title") or item.get("id")
+					)
+				)
+				continue
+			part = parts.setdefault(
+				seller, {"company": seller, "location": books, "lines": [], "shipping": [], "by_seller": 1}
+			)
+			part["lines"].append(item)
+			part["held_at"] = part.get("held_at") or held_at.get(item.get("id"))
+			continue
+		if unclear:
+			continue
 		if not location:
 			key = _product_company_key(client, item.get("product_id"))
 			location = by_company_key.get(key) if key else None
@@ -427,6 +455,7 @@ def keep_part(store, record, part):
 					"location": dict(location) if location else None,
 					"problem": part.get("problem"),
 					"payment_problem": payment_problem,
+					**({"by_seller": 1, "held_at": part.get("held_at")} if part.get("by_seller") else {}),
 				},
 			},
 			sort_keys=True,
@@ -851,7 +880,12 @@ def make_sales_order(name):
 	default_list = connection.order_price_list or frappe.db.get_single_value(
 		"Selling Settings", "selling_price_list"
 	)
-	price_list = _price_list(order.currency, default_list)
+	# With several sellers, the list its seller sells from in that shop and currency.
+	price_list = (
+		price_list_of(order.external_instance, record.get("sales_channel_id"), order.currency, company)
+		if part.get("by_seller")
+		else None
+	) or _price_list(order.currency, default_list)
 	if default_list and not price_list:
 		problems.append(
 			_(

@@ -67,6 +67,8 @@
   "send_packs",
   "send_product_facts",
   "medusa_surfaces",
+  "several_sellers",
+  "medusa_sellers",
   "send_tax_lines",
   "send_exchange_rate",
   "rate_valid_days",
@@ -512,6 +514,21 @@
    "label": "Which Company Each Sales Surface Sells For",
    "options": "Bridge Medusa Surface",
    "description": "One line for each PIM Sales Surface of this store, with the ERPNext Company that sells its products. A product listed on surfaces of two companies is left out."
+  },
+  {
+   "fieldname": "several_sellers",
+   "fieldtype": "Check",
+   "label": "Several Companies May Sell the Same Product",
+   "default": "0",
+   "description": "Off: a product listed for two companies is left out. On: the lines below say who sells it in each shop and currency. The seller of each order line follows them, and all its sellers share one stock figure. Tick it only after a trial on the staging store."
+  },
+  {
+   "fieldname": "medusa_sellers",
+   "fieldtype": "Table",
+   "label": "Who Sells in Each Shop",
+   "options": "Bridge Medusa Seller",
+   "depends_on": "eval:doc.several_sellers || (doc.medusa_sellers || []).length",
+   "description": "When two companies could sell the same item in one shop and currency, the line nearest the top sells it. Put a company's own sales surface above the shop company's: what is listed there it sells itself."
   },
   {
    "fieldname": "send_tax_lines",

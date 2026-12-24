@@ -277,13 +277,26 @@ def kept_back_for(kept_back, model):
 
 def not_yet_booked(warehouses, items):
 	"""{Item: units} sold but not yet in ERPNext's Bin, in these warehouses: open web orders and
-	open till sales. Counted once for all the items asked for."""
+	open till sales, and what another company sold of the same goods. Counted once for all the items asked for."""
 	held = defaultdict(float)
 	items = {item for item in items or () if item}
 	if not items or not warehouses:
 		return held
 	for item, units in open_web_orders(warehouses, items).items():
 		held[item] += units
+	for item, units in open_till_sales(warehouses, items).items():
+		held[item] += units
+	# Sold by another company that sells the same goods (medusa/sellers.py); nothing while no store
+	# has several sellers.
+	from cetech_commerce_bridge.medusa.sellers import owed_elsewhere
+
+	for item, units in owed_elsewhere(warehouses, items, _counted_open).items():
+		held[item] += units
+	return held
+
+
+def _counted_open(warehouses, items):
+	held = open_web_orders(warehouses, items)
 	for item, units in open_till_sales(warehouses, items).items():
 		held[item] += units
 	return held
