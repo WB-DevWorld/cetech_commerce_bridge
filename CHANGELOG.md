@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **New report: Daily Sales and Profit** (storefront team's request E7, CETECH-ERPNext issue 116). A day's sales before VAT, cost of goods, gross profit and margin, by company, shop and storefront (Sales Channel), read from ERPNext's ledger; and **Low stock**: Items at or below their reorder level per warehouse, or sold out after selling in the dates chosen. Read only, nothing written; Accounts Users, Accounts Managers and System Managers, each for the companies they may open. No upgrade step beyond `bench migrate`. Tests: `test_daily_sales_and_profit` (new). Docs: `docs/DAILY_SALES_AND_PROFIT.md`.
+
 ## 0.27.2 — 2026-12-24
 
 Needs cetech_pim 0.29.0 or later, as 0.27.0. Upgrading: nothing to migrate.
