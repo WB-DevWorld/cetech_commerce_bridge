@@ -66,13 +66,20 @@
   "publish_new_products",
   "send_packs",
   "send_categories",
+  "send_product_facts",
   "medusa_surfaces",
+  "several_sellers",
+  "medusa_sellers",
   "send_tax_lines",
+  "send_exchange_rate",
+  "rate_valid_days",
   "column_break_products",
   "last_products_on",
   "last_products_note",
   "last_tax_lines_on",
   "last_tax_lines_note",
+  "last_rate_on",
+  "last_rate_note",
   "seo_section",
   "seo_fields",
   "send_package_sizes",
@@ -504,6 +511,13 @@
    "description": "Off until ticked. Then each product sent goes in the store's own categories, which follow the PIM's: one the store lacks is made and customers can see it. Categories are never deleted. The store's key must be allowed to reach categories; if not, the product goes without them and its attempt says so."
   },
   {
+   "fieldname": "send_product_facts",
+   "fieldtype": "Check",
+   "label": "Send Specifications, Search Words and Handling",
+   "default": "0",
+   "description": "Off until ticked. Then each product also carries, from the PIM's approved copy, its specifications, its search title and search description, and whether it is fragile, flammable, holds a battery or may be sent abroad. The shop shows and filters by them, and can keep goods a carrier refuses from being sent abroad. Untick it, and the store keeps what it last had."
+  },
+  {
    "fieldname": "medusa_surfaces",
    "fieldtype": "Table",
    "label": "Which Company Each Sales Surface Sells For",
@@ -511,11 +525,42 @@
    "description": "One line for each PIM Sales Surface of this store, with the ERPNext Company that sells its products. A product listed on surfaces of two companies is left out."
   },
   {
+   "fieldname": "several_sellers",
+   "fieldtype": "Check",
+   "label": "Several Companies May Sell the Same Product",
+   "default": "0",
+   "description": "Off: a product listed for two companies is left out. On: the lines below say who sells it in each shop and currency. The seller of each order line follows them, and all its sellers share one stock figure. Tick it only after a trial on the staging store."
+  },
+  {
+   "fieldname": "medusa_sellers",
+   "fieldtype": "Table",
+   "label": "Who Sells in Each Shop",
+   "options": "Bridge Medusa Seller",
+   "depends_on": "eval:doc.several_sellers || (doc.medusa_sellers || []).length",
+   "description": "When two companies could sell the same item in one shop and currency, the line nearest the top sells it. Put a company's own sales surface above the shop company's: what is listed there it sells itself."
+  },
+  {
    "fieldname": "send_tax_lines",
    "fieldtype": "Check",
    "label": "Send Tax Lines to This Store",
    "default": "0",
    "description": "Every hour, with Send tax lines now, and soon after a sales template is saved: tell the store, for each company of its stock locations, the tax lines of that company's sales template with the tax inside the price (VAT, NHIL, GETFund and their rates), or that it charges no tax when that template is switched off. The store shows them inside the price and keeps no rates of its own. Only while sending to this store is allowed. Nothing is changed in ERPNext."
+  },
+  {
+   "fieldname": "send_exchange_rate",
+   "fieldtype": "Check",
+   "label": "Send the Day's Exchange Rate to This Store",
+   "default": "0",
+   "description": "Off until ticked. Then every hour, and soon after a Currency Exchange is saved: tell the store ERPNext's newest selling rate for each of its regions in another currency, such as dollars, with the day it is for. A person enters the rate each day under Currency Exchange. The shop may use it to charge a dollar order in cedis."
+  },
+  {
+   "fieldname": "rate_valid_days",
+   "fieldtype": "Int",
+   "label": "Days a Rate May Be Used After Its Own Day",
+   "default": "3",
+   "non_negative": 1,
+   "depends_on": "send_exchange_rate",
+   "description": "3 lets Friday's rate be used through Monday. The store is told the last day; after it, the shop takes no payment that depends on the rate until a new one is entered."
   },
   {
    "fieldname": "column_break_products",
@@ -543,6 +588,18 @@
    "fieldname": "last_tax_lines_note",
    "fieldtype": "Small Text",
    "label": "Tax Lines Found",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_rate_on",
+   "fieldtype": "Datetime",
+   "label": "Exchange Rate Last Looked At On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_rate_note",
+   "fieldtype": "Small Text",
+   "label": "Exchange Rate Found",
    "read_only": 1
   },
   {
@@ -798,7 +855,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-24 12:00:00.000000",
+ "modified": "2026-12-24 14:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Connection",

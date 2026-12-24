@@ -51,7 +51,9 @@ def tell_medusa_sent(order, delivery_note):
 	if not cint(frappe.db.get_value(CONNECTION, order.external_instance, "tell_store_completed")):
 		return None
 	record = json.loads(order.store_record or "{}")
-	location = ((record.get("cetech_part") or {}).get("location") or {}).get("id")
+	part = record.get("cetech_part") or {}
+	# Where the store holds the goods, when another company than that location's sells them (medusa/sellers.py).
+	location = part.get("held_at") or (part.get("location") or {}).get("id")
 	if not location or not order.store_order_id:
 		return None
 	lines, left_over = lines_sent(record, _delivered(delivery_note, order.sales_order))

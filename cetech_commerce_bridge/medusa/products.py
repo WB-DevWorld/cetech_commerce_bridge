@@ -21,6 +21,9 @@ Where each part comes from (the contract of CETECH_Medusa, ``docs/handover/``):
 - **Company.** The product's ``metadata.company`` is the short word of the company's stock
   location at Medusa (the location's ``company`` metadata), ``metadata.company_name`` the ERPNext
   Company's name. Its variants' stock levels are made at that location.
+- **Several sellers.** With **Several Companies May Sell the Same Product** ticked, a product may be
+  listed for more than one company; who sells it in which shop and currency, at which price, comes
+  from **Who Sells in Each Shop** (``medusa/sellers.py``).
 - **Owner.** ``metadata.owner`` and ``metadata.owner_name`` name the business that owns the goods
   (the Item's Owning business), beside the selling company; each variant names its own Item's
   owner too. Matlao keeps them on every cart line, so one basket of many businesses' goods is still
@@ -93,7 +96,18 @@ from cetech_commerce_bridge.medusa.client import (
 from cetech_commerce_bridge.medusa.locations import location_map
 from cetech_commerce_bridge.medusa.owners import item_owners, owner_values
 from cetech_commerce_bridge.medusa.packs import PACK_CHOICE, pack_of, singles_of, size_words
+from cetech_commerce_bridge.medusa.product_facts import SWITCH as PRODUCT_FACTS
+from cetech_commerce_bridge.medusa.product_facts import product_facts
 from cetech_commerce_bridge.medusa.quantity_prices import quantity_steps
+from cetech_commerce_bridge.medusa.sellers import (
+	SELLERS,
+	agree,
+	is_on,
+	offers,
+	steps_of_all,
+	told,
+	usable_lines,
+)
 from cetech_commerce_bridge.package_sizes import package_of
 from cetech_commerce_bridge.picture_store import copies
 from cetech_commerce_bridge.picture_store.documents import documents_of
@@ -169,6 +183,8 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 		waiting_pictures=0,
 		pictures_not_https=0,
 		two_companies=0,
+		shops_differ=0,
+		stock_not_linked=0,
 		two_owners=0,
 		surfaces_set_aside=0,
 		kept_out=0,
@@ -213,6 +229,7 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 		locations = location_map(client)
 		setting = (client.store().get("metadata") or {}).get("channel_companies") or {}
 		profile = _default_profile(client.shipping_profiles())
+		linked = client.location_channels() if is_on(store) else {}
 	except NoKey:
 		_note(store, no_key_words(), commit)
 		return counts
@@ -226,14 +243,20 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 	except StoreRefused as exc:
 		_note(store, _("The store refused the reading ({0}). No product was worked out.").format(exc), commit)
 		return counts
-	quantity_shops = _quantity_shops(store)
-	publish, packs, sizes, categories = (
+	publish, packs, sizes, facts, categories = (
 		cint(value)
 		for value in frappe.db.get_value(
-			CONNECTION, store, ["publish_new_products", "send_packs", "send_package_sizes", "send_categories"]
+			CONNECTION,
+			store,
+			["publish_new_products", "send_packs", "send_package_sizes", PRODUCT_FACTS, "send_categories"],
 		)
 	)
+	quantity_shops = _quantity_shops(store)
 	gates = channel_gates(store)
+	lines = None
+	if is_on(store):
+		lines, why = usable_lines(store, locations, setting)
+		problems += why
 	products = {}
 	for row in rows:
 		place, why = _place(store, row, locations, setting)
@@ -267,7 +290,7 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 			found.append(frappe._dict(place=place, listing=listing, payload=payload, barred=barred))
 	for code in sorted(products):
 		found = products[code]
-		if len({line.place.company for line in found}) > 1:
+		if lines is None and len({line.place.company for line in found}) > 1:
 			counts.two_companies += 1
 			problems.append(
 				_(
@@ -275,7 +298,13 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 				).format(code)
 			)
 			continue
-		found, barred = _where_let_in(found, gates)
+		if lines is None:
+			found, barred = _where_let_in(found, gates)
+		else:
+			# Each line of Who Sells in Each Shop names its surface: one the PIM keeps the product off
+			# sells nothing there, and the others go on.
+			barred = all(line.barred for line in found)
+			found = [line for line in found if not line.barred] or found
 		place = found[0].place
 		model = frappe.db.get_value(MODEL, {"product_model_code": code}, "name")
 		body = product_change(
@@ -290,9 +319,11 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 			gates=gates,
 			model=model,
 			barred=barred,
-			quantity_shops=quantity_shops,
+			sellers=None if lines is None else _listed_lines(lines, found, packs),
 			with_packs=packs,
 			with_sizes=sizes,
+			facts=facts,
+			quantity_shops=quantity_shops,
 		)
 		if not body:
 			continue
@@ -304,6 +335,17 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 			# Kept out of every channel, and the store does not have it: nothing to make.
 			continue
 		counts.products += 1
+		if lines is not None:
+			# Its stock shows at this one location (sellers.shared_stock): a shop not linked to it has none.
+			shops = {channel["id"] for channel in body["product"]["sales_channels"]}
+			if without := sorted(shops - linked.get(body["location_id"], set())):
+				counts.stock_not_linked += 1
+				for channel in without:
+					words = _(
+						"The stock location {0} at Medusa is not linked to the sales channel {1}, so products whose stock shows there cannot be bought in that shop."
+					).format(locations[body["location_id"]].name, channel)
+					if words not in problems:
+						problems.append(words)
 		if not model:
 			continue
 		key = f"product:{code}"
@@ -331,6 +373,10 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 				body["product"]["metadata"][field] = []
 		if BY_CHANNEL not in body["product"]["metadata"] and _sent_field(store, key, BY_CHANNEL):
 			body["product"]["metadata"][BY_CHANNEL] = {}
+		if SELLERS not in body["product"]["metadata"] and _sent_field(store, key, SELLERS):
+			body["product"]["metadata"][SELLERS] = {}
+			for variant in body["variants"]:
+				variant[SELLERS] = {}
 		digest = payload_hash(canonical_json(body))
 		if _last_digest(store, key) == digest and not (again and _last_change(store, key, "status") == SENT):
 			counts.unchanged += 1
@@ -413,6 +459,23 @@ def _is_listed(store, model):
 	)
 
 
+def _listed_lines(lines, found, with_packs=False):
+	"""What ``product_change`` needs to know of the sellers: the lines, and which surfaces list each SKU."""
+	listed_on = {}
+	singles = singles_of([(line.listing, line.payload) for line in found]) if with_packs else {}
+	for line in found:
+		identity = line.payload.get("identity") or {}
+		pack = None
+		if not identity.get("single_unit"):
+			pack = pack_of(line.payload, singles)
+			if not pack:
+				continue
+		sku = identity.get("store_sku") or identity.get("sku_code")
+		item = (line.payload.get("erp_reference") or {}).get("item_code")
+		listed_on.setdefault(sku, (item, set(), pack["units"] if pack else 1))[1].add(line.place.surface)
+	return frappe._dict(lines=lines, listed_on=listed_on)
+
+
 def _where_let_in(found, gates):
 	"""The lines of one product to send, and whether it goes in no channel at all.
 
@@ -441,17 +504,22 @@ def product_change(
 	gates=None,
 	model=None,
 	barred=False,
-	quantity_shops=(),
+	sellers=None,
 	with_packs=False,
 	with_sizes=False,
+	facts=False,
+	quantity_shops=(),
 ):
 	"""What one product's change carries: the product, and each variant it may have. None when none may go.
 
 	``gates`` (from ``channel_gates``) keeps the product out of each channel whose PIM Sales Surface
 	the PIM keeps it off; ``model`` is the PIM product's name, for asking the PIM. ``barred``: the
 	PIM keeps the product off the company's own surface, so it goes in no channel at all.
+	``sellers`` (from ``_listed_lines``): several companies may sell it, so its channels and its price
+	in each currency come from who sells it there (``medusa/sellers.py``).
 	``quantity_shops``: the channels that charge ERPNext's quantity prices. Medusa keeps those on the
-	variant, for every channel, so they follow the price of one only when every channel of the product is one."""
+	variant, for every channel, so they follow the price of one only when every channel of the product is one.
+	``facts``: the product carries its specifications, search words and handling (``product_facts``)."""
 	# In the order they came in for one Store SKU: the surface named first on the connection leads.
 	listings = sorted(listings, key=lambda pair: (pair[1].get("identity") or {}).get("store_sku") or "")
 	first = listings[0][1]
@@ -466,6 +534,13 @@ def product_change(
 	choices = {}
 	variants = []
 	seen = set()
+	if sellers:
+		sold = offers(sellers.lines, sellers.listed_on)
+		wanted = list(dict.fromkeys(line.channel for line in sellers.lines))
+		items = [item for item, _surfaces, _units in sellers.listed_on.values()]
+		let_in = [] if barred else allowed_channels(model, wanted, gates, items)
+		# Kept out of every shop: its prices still go with the change that takes it out.
+		open_to, by_currency = agree(sold, let_in or wanted)
 	singles = singles_of(listings) if with_packs else {}
 	packs = {}
 	for listing, payload in listings:
@@ -482,8 +557,15 @@ def product_change(
 			# The same item, listed on another surface of the company too: one variant.
 			continue
 		seen.add(sku)
-		price = store_price(item, price_list, pack["units"] if pack else 1) if item else None
-		if not sku or not price:
+		if sellers:
+			prices = [
+				{"currency_code": money.lower(), "amount": float(line.price)}
+				for money, line in sorted(by_currency.get(sku, {}).items())
+			]
+		else:
+			price = store_price(item, price_list, pack["units"] if pack else 1) if item else None
+			prices = [{"currency_code": currency.lower(), "amount": float(price)}] if price else []
+		if not sku or not prices:
 			counts.no_price += 1
 			continue
 		options = _variant_choices(payload, choices)
@@ -492,7 +574,7 @@ def product_change(
 				"sku": sku,
 				"title": _variant_title(payload, title),
 				"options": options,
-				"prices": [{"currency_code": currency.lower(), "amount": float(price)}],
+				"prices": prices,
 				"item": item,
 				"listing": listing,
 				"pim_sku": frappe.db.get_value(PIM_SKU, {"sku_code": identity.get("sku_code")}, "name")
@@ -513,27 +595,37 @@ def product_change(
 		variant.update(owner_values(owners.get(variant["item"]), place.company, place.company_key))
 	if len({variant["owner"] for variant in variants}) > 1:
 		counts.two_owners += 1
-	channels = (
-		[]
-		if barred
-		else allowed_channels(model, place.channels, gates, [variant["item"] for variant in variants])
-	)
+	if sellers:
+		sells_in = [channel for channel in wanted if any(channel in found for found in sold.values())]
+		channels = [channel for channel in open_to if channel in let_in]
+		counts.shops_differ += bool(len(channels) < len(set(sells_in) & set(let_in)))
+		sells_in = [channel for channel in sells_in if channel not in let_in or channel in channels]
+	else:
+		sells_in = place.channels
+		channels = (
+			[]
+			if barred
+			else allowed_channels(model, sells_in, gates, [variant["item"] for variant in variants])
+		)
 	if channels and set(channels) <= set(quantity_shops):
 		for variant in variants:
 			if variant.get("pack"):
 				# ERPNext's rule counts single units; Medusa would count packs, and charge a unit's price for one.
 				continue
-			one = variant["prices"][0]["amount"]
-			steps, left_out = quantity_steps(variant["item"], one, price_list, currency, place.company)
+			if sellers:
+				steps, left_out = steps_of_all(variant["item"], sold[variant["sku"]], channels)
+			else:
+				one = variant["prices"][0]["amount"]
+				steps, left_out = quantity_steps(variant["item"], one, price_list, currency, place.company)
 			variant["prices"].extend(steps)
 			counts.quantity_prices += bool(steps)
 			counts.quantity_rules_left_out += left_out
-	if len(channels) < len(place.channels):
+	if len(channels) < len(sells_in):
 		counts.kept_out += 1
 		if not channels:
 			counts.kept_out_of_all += 1
 	by_channel, more_to_come = _by_channel(model, place.surface, channels, gates, first, words)
-	if len(channels) == len(place.channels) and (
+	if len(channels) == len(sells_in) and (
 		(pictures.waiting and pictures.patient) or (documents.waiting and documents.patient) or more_to_come
 	):
 		# Its pictures or documents are being copied; the change goes when they are there. A product the PIM keeps
@@ -570,6 +662,11 @@ def product_change(
 		"location_id": place.location,
 		"status_if_new": "published" if publish else "draft",
 	}
+	if sellers:
+		for variant in variants:
+			variant[SELLERS] = told(sold.get(variant["sku"], {}), channels)
+		# The product's own: of its first variant. Each variant says its own.
+		body["product"]["metadata"][SELLERS] = variants[0][SELLERS]
 	if pictures.sizes:
 		body["product"]["metadata"][PICTURES] = pictures.sizes
 	if documents.documents:
@@ -578,6 +675,12 @@ def product_change(
 		body["product"]["metadata"][VIDEOS] = documents.videos
 	if by_channel:
 		body["product"]["metadata"][BY_CHANNEL] = by_channel
+	if facts:
+		body["product"]["metadata"].update(
+			product_facts(
+				[payload for _listing, payload in listings], [listing for listing, _payload in listings]
+			)
+		)
 	if (
 		keeps_pictures(first)
 		or pictures.waiting
@@ -976,6 +1079,26 @@ def _words(counts, problems):
 			),
 			_(
 				"{0} products hold the goods of more than one business: each variant names its own owner, and the product names the first variant's."
+			),
+		)
+	if counts.stock_not_linked:
+		text += " " + in_words(
+			counts.stock_not_linked,
+			_(
+				"1 product cannot be bought in a shop that lists it, because the shop is not linked to the stock location that shows its stock. List it as well on the sales surface of a company whose location is linked to the shop, and put that surface higher under Which Company Each Sales Surface Sells For."
+			),
+			_(
+				"{0} products cannot be bought in a shop that lists them, because the shop is not linked to the stock location that shows their stock. List them as well on the sales surface of a company whose location is linked to the shop, and put that surface higher under Which Company Each Sales Surface Sells For."
+			),
+		)
+	if counts.shops_differ:
+		text += " " + in_words(
+			counts.shops_differ,
+			_(
+				"1 product was kept out of a shop, because two companies ask different prices for it in one currency, or nobody sells it there in a currency it has a price in. Make the prices the same on both price lists, or add the missing price or line under Who Sells in Each Shop."
+			),
+			_(
+				"{0} products were kept out of a shop, because two companies ask different prices for them in one currency, or nobody sells them there in a currency they have a price in. Make the prices the same on both price lists, or add the missing price or line under Who Sells in Each Shop."
 			),
 		)
 	if counts.quantity_prices:

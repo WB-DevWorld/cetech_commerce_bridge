@@ -1,0 +1,89 @@
+{
+ "autoname": "field:delivery_trip",
+ "track_changes": 1,
+ "in_create": 1,
+ "description": "One rider's run, as a Delivery Trip, with its link and each drop's delivery code and cash (CETECH-ERPNext ADR-0013). Made from the Dispatch Board.",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "permlevel": 0
+  },
+  {
+   "role": "Stock Manager",
+   "read": 1,
+   "permlevel": 0
+  },
+  {
+   "role": "Stock User",
+   "read": 1,
+   "permlevel": 0
+  }
+ ],
+ "fields": [
+  {
+   "fieldname": "delivery_trip",
+   "fieldtype": "Link",
+   "options": "Delivery Trip",
+   "label": "Delivery Trip",
+   "reqd": 1,
+   "unique": 1,
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "driver",
+   "fieldtype": "Link",
+   "options": "Driver",
+   "label": "Rider",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "link_expires_on",
+   "fieldtype": "Datetime",
+   "label": "Link Works Until",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "token_hash",
+   "fieldtype": "Data",
+   "label": "Link Check",
+   "read_only": 1,
+   "hidden": 1,
+   "description": "Only a hash of the link's secret is kept."
+  },
+  {
+   "fieldname": "stops",
+   "fieldtype": "Table",
+   "options": "Bridge Dispatch Run Stop",
+   "label": "Drops",
+   "read_only": 1
+  }
+ ],
+ "doctype": "DocType",
+ "name": "Bridge Dispatch Run",
+ "module": "Commerce Bridge",
+ "owner": "Administrator",
+ "modified_by": "Administrator",
+ "creation": "2026-12-24 03:00:00.000000",
+ "modified": "2026-12-24 03:00:00.000000",
+ "engine": "InnoDB",
+ "actions": [],
+ "links": [],
+ "states": [],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "index_web_pages_for_search": 0,
+ "field_order": [
+  "delivery_trip",
+  "driver",
+  "link_expires_on",
+  "token_hash",
+  "stops"
+ ]
+}

@@ -13,7 +13,7 @@ A change to anything below is a pull request that changes this page, the code an
 | Prices, price lists, quotations, customer contracts, price floors (D34) | ERPNext, with the PIM's pricing module | Shows the price it was sent; never decides a price |
 | Stock | ERPNext | Shows the figure it was sent |
 | Tax (VAT, NHIL, GETFund) | ERPNext company tax | Sends tax lines by code |
-| Seller of record online | Consolidated Businesses (ADR-0011) | Every order belongs to it |
+| Seller of record online | Consolidated Businesses (ADR-0011). Once several sellers are switched on (ADR-0014): the seller named for the shop and currency | Every order line belongs to its seller |
 | Delivery price | The delivery engine (planned) | Shows the engine's quote |
 | Layout, design, cart, checkout, payment page, accounts, editorial pages | The shop team | Owns them |
 
@@ -32,10 +32,11 @@ The Bridge reads orders and never writes them (code `cetech_commerce_bridge/medu
 - each line's SKU equal to an ERPNext Item code or a PIM code;
 - a payment Medusa holds: captured, or authorised with Medusa's manual payment; a Paystack payment carries its reference;
 - the amount captured covering the order total (less goes to a person);
-- the order's currency equal to the company's books currency, cedis (another goes to a person);
+- the order's currency equal to the currency its company keeps its books in (another goes to a person), and the payment recorded in the order's currency, also when the card is charged in cedis for a dollar order;
 - tax lines by code (VAT, NHIL, GETFund): code `cetech_commerce_bridge/medusa/tax_lines.py`;
 - a delivery choice named "Same-day ..." or "Next-day ..." when a day is promised: code `cetech_commerce_bridge/medusa/promise.py`;
 - the line's owner in `metadata.owner` where the shop keeps it: code `cetech_commerce_bridge/medusa/owners.py`;
+- once several sellers are switched on, the seller in the line's `metadata.cetech_seller` (its short word, or `{"company", "company_name"}`), written by the server (optional; a difference goes to a person): code `cetech_commerce_bridge/medusa/sellers.py`;
 - a sales channel that has its own line on the connection, so orders are tagged by shop: code `cetech_commerce_bridge/channels.py`.
 
 ## Setting up a new shop
@@ -44,6 +45,10 @@ The Bridge reads orders and never writes them (code `cetech_commerce_bridge/medu
 2. On the Store Connection: a line under Which Company Each Sales Surface Sells For (Consolidated Businesses), and a line under Sales Channel for Each Medusa Sales Channel naming the shop's `sc_...` id and its surface under What May Be Sold Here. Ids differ between staging and production.
 3. A row in the CONNECTIONS.md of CETECH-ERPNext (its docs folder) before anything is switched on (AGENTS.md rule 3).
 4. The acceptance cases in `docs/quality/SHOP_ACCEPTANCE.md` that the Bridge owns are run on staging first.
+
+## Several sellers of one product (built, switched off)
+
+One product, one web address, one variant for each SKU, with one price for each currency. Each variant's `metadata.cetech_sellers` names the seller by sales channel and currency; an empty object, or no field, means the product has the one seller in `metadata.company`. The form, and what a shop has to do first, are in `docs/MEDUSA.md`, section Several companies selling the same product. Off on every store until it has been tried on staging.
 
 ## Not in the contract yet
 

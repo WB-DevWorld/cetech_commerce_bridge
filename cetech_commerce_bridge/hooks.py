@@ -126,6 +126,9 @@ doc_events = {
 			# An online order's goods of a business that supplies the shop per order: a Purchase Order
 			# to it and its draft Sales Order (supply_orders.py, Frank 20 Dec 2026). Never stops a submit.
 			"cetech_commerce_bridge.supply_orders.on_sales_order_submit",
+			# Where each line comes from, as a comment, when Plan Each Paid Order is ticked
+			# (dispatch/router.py, ADR-0013). Never stops a submit.
+			"cetech_commerce_bridge.dispatch.router.on_sales_order_submit",
 		],
 		"validate": "cetech_commerce_bridge.order_tags.fill_platform",
 		"before_validate": "cetech_commerce_bridge.internal_rounding.exact_between_own_companies",
@@ -177,6 +180,8 @@ doc_events = {
 	"Sales Taxes and Charges Template": {
 		"on_update": "cetech_commerce_bridge.medusa.tax_lines.on_template_change"
 	},
+	# A day's rate entered: a Medusa store that asks for it is told soon. Only a note: it stops no save.
+	"Currency Exchange": {"on_update": "cetech_commerce_bridge.medusa.exchange_rate.on_rate_change"},
 }
 
 after_install = "cetech_commerce_bridge.install.after_install"
@@ -239,6 +244,8 @@ scheduler_events = {
 		"cetech_commerce_bridge.medusa.products.queue_due_stores",
 		# Each company's tax lines from its ERPNext template, under Send Tax Lines to This Store.
 		"cetech_commerce_bridge.medusa.tax_lines.queue_due_stores",
+		# The day's exchange rate, under Send the Day's Exchange Rate to This Store.
+		"cetech_commerce_bridge.medusa.exchange_rate.queue_due_stores",
 	],
 	"daily": [
 		# The PIM's main picture on ERPNext Items, where Picture Store asks for it.
