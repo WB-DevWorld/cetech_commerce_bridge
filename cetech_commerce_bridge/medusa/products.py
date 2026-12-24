@@ -201,6 +201,7 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 		kept_out=0,
 		kept_out_of_all=0,
 		taken_off=0,
+		stopped=0,
 		quantity_prices=0,
 		quantity_rules_left_out=0,
 	)
@@ -308,6 +309,8 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 				continue
 			found = products.setdefault(code, [])
 			found.append(frappe._dict(place=place, listing=listing, payload=payload, barred=barred))
+	worked_out = set()
+	stopped = {code for code, found in products.items() if all(line.barred for line in found)}
 	for code in sorted(products):
 		found = products[code]
 		if lines is None and len({line.place.company for line in found}) > 1:
@@ -320,6 +323,8 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 			continue
 		if lines is None:
 			found, barred = _where_let_in(found, gates)
+			if barred:
+				stopped.add(code)
 		else:
 			# Each line of Who Sells in Each Shop names its surface: one the PIM keeps the product off
 			# sells nothing there, and the others go on.
@@ -349,6 +354,7 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 		)
 		if not body:
 			continue
+		worked_out.add(code)
 		if (
 			model
 			and not body["product"]["sales_channels"]
@@ -418,6 +424,7 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 		)
 		counts.listed += 1
 	counts.taken_off = _take_off_unlisted(store, set(products), product)
+	counts.stopped = _stop_without_working_out(store, worked_out, stopped, gates, product)
 	words = _words(counts, problems)
 	if product:
 		name = frappe.db.get_value(MODEL, product, "product_name") or product
@@ -447,21 +454,79 @@ def _take_off_unlisted(store, codes, product=None):
 		if not (body.get("product") or {}).get("sales_channels"):
 			continue
 		body["product"]["sales_channels"] = []
-		enqueue_change(
-			external_instance=store,
-			operation=PRODUCT,
-			business_key=key,
-			payload=body,
-			title=_("Product {0}: no longer listed, out of every sales channel").format(
+		_send_again(
+			store,
+			key,
+			model,
+			body,
+			_("Product {0}: no longer listed, out of every sales channel").format(
 				body["product"].get("title") or code
-			)[:140],
-			revision=_next_revision(store, key),
-			subject_doctype=MODEL,
-			subject_name=model,
-			store_entity_type="product",
+			),
 		)
 		taken += 1
 	return taken
+
+
+def _stop_without_working_out(store, worked_out, stopped, gates, product=None):
+	"""Carry a stop to products that could not be worked out this time (no price, listed for two
+	companies, their approval out of date).
+
+	Such a product keeps what the store has until it can be worked out again, but a stop must not wait
+	for a price or an approval. What was sent last goes again with fewer sales channels: none for a
+	product in ``stopped``, otherwise without those whose surface the PIM keeps it off. It only ever
+	takes channels away. Returns how many were put on the send list."""
+	taken = 0
+	for key in frappe.get_all(
+		CHANGE,
+		filters={"external_instance": store, "operation": PRODUCT, "status": ("not in", WITHDRAWN_STATUSES)},
+		pluck="business_key",
+		distinct=True,
+		order_by="business_key",
+		limit=0,
+	):
+		code = key.removeprefix("product:")
+		if code in worked_out or not (code in stopped or gates):
+			continue
+		model = frappe.db.get_value(MODEL, {"product_model_code": code}, "name")
+		if not model or (product and model != product):
+			continue
+		body = frappe.parse_json(_last_change(store, key, "payload") or "{}")
+		channels = (body.get("product") or {}).get("sales_channels") or []
+		if not channels:
+			continue
+		left = []
+		if code not in stopped:
+			items = [variant.get("item") for variant in body.get("variants") or []]
+			owners = tuple(sorted({owner for owner in (item_owner(item) for item in items if item) if owner}))
+			# A channel whose surface is switched off is not a word about this product: it stays.
+			left = [
+				channel
+				for channel in channels
+				if not gates.get(channel["id"])
+				or sale_bar(model, gates[channel["id"]], owners=owners) is None
+			]
+		if len(left) == len(channels):
+			continue
+		body["product"]["sales_channels"] = left
+		title = body["product"].get("title") or code
+		_send_again(store, key, model, body, _("Product {0}: stopped by the PIM").format(title))
+		taken += 1
+	return taken
+
+
+def _send_again(store, key, model, body, title):
+	"""Put a product's changed copy on the send list as its next change."""
+	enqueue_change(
+		external_instance=store,
+		operation=PRODUCT,
+		business_key=key,
+		payload=body,
+		title=title[:140],
+		revision=_next_revision(store, key),
+		subject_doctype=MODEL,
+		subject_name=model,
+		store_entity_type="product",
+	)
 
 
 def _is_listed(store, model):
@@ -1196,6 +1261,14 @@ def _words(counts, problems):
 			_("1 product that the PIM no longer lists for this store is taken out of every sales channel."),
 			_(
 				"{0} products that the PIM no longer lists for this store are taken out of every sales channel."
+			),
+		)
+	if counts.stopped:
+		text += " " + in_words(
+			counts.stopped,
+			_("1 product that has no price or waits for approval was stopped in the PIM, and is taken out."),
+			_(
+				"{0} products that have no price or wait for approval were stopped in the PIM, and are taken out."
 			),
 		)
 	if problems:
