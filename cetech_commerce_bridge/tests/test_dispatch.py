@@ -47,6 +47,10 @@ class TheRoutes(PIMTestCase):
 		self.assertEqual(cash.what_is_handed_in(stops, {"PE-1": 1, "PE-2": 1, "PE-3": 2}), (65, []))
 		self.assertEqual(cash.what_is_handed_in(stops, {"PE-1": 1, "PE-2": 0}), (40, ["PE-2"]))
 
+	def test_the_couriers_in_order_each_once(self):
+		self.assertEqual(board.couriers_of("Yango\n Bolt \n\nYango\nUber"), ["Yango", "Bolt", "Uber"])
+		self.assertEqual(board.couriers_of(None), [])
+
 	def test_what_is_left_to_pay_and_codes(self):
 		self.assertEqual(board.to_collect(100, 30), 70)
 		self.assertEqual(board.to_collect(100, 120), 0)
@@ -392,3 +396,44 @@ class TestTheBoardAndTheRider(DispatchCase):
 		made, _secret = self.on_a_run([note])
 		with self.assertRaises(frappe.ValidationError):
 			cash.hand_in(made["delivery_trip"])
+
+	def shop_address(self):
+		name = frappe.db.get_value(
+			"Dynamic Link",
+			{"parenttype": "Address", "link_doctype": "Company", "link_name": erp.COMPANY},
+			"parent",
+		)
+		if name:
+			return name
+		return (
+			frappe.get_doc(
+				{
+					"doctype": "Address",
+					"address_title": "Dispatch shop",
+					"address_type": "Office",
+					"address_line1": "1 Shop Road",
+					"city": "Accra",
+					"country": frappe.db.get_value("Company", erp.COMPANY, "country") or "Ghana",
+					"is_your_company_address": 1,
+					"links": [{"link_doctype": "Company", "link_name": erp.COMPANY}],
+				}
+			)
+			.insert(ignore_permissions=True)
+			.name
+		)
+
+	def test_send_by_courier_makes_one_draft_shipment_and_the_order_leaves_the_board(self):
+		self.configure(pickup_address=self.shop_address(), couriers="Yango\nBolt")
+		_order, note = self.packed()
+		self.assertIn(note.name, [row["delivery_note"] for row in board.ready()["orders"]])
+		with self.assertRaises(frappe.ValidationError):
+			board.send_by_courier([note.name], "Swoove")
+		made = board.send_by_courier([note.name], "Yango")["shipments"][note.name]
+		shipment = frappe.get_doc("Shipment", made)
+		self.assertEqual(
+			(shipment.docstatus, shipment.carrier, shipment.delivery_customer), (0, "Yango", note.customer)
+		)
+		self.assertEqual([row.delivery_note for row in shipment.shipment_delivery_note], [note.name])
+		self.assertNotIn(note.name, [row["delivery_note"] for row in board.ready()["orders"]])
+		self.assertEqual(board.send_by_courier([note.name], "Bolt")["shipments"][note.name], made)
+		self.assertEqual(board.ready()["couriers"], ["Yango", "Bolt"])

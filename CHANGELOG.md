@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Send by Courier on the Dispatch Board** (`dispatch/board.py`, `docs/DISPATCH.md`): one draft ERPNext Shipment per packed order, with the courier chosen from the new **Couriers** list (Yango, Bolt, Uber) and the new **Couriers Pick Up From** address; the order then leaves the board. Only while the board is on. Upgrading: `bench migrate` (two new fields, no patch).
+
 - **A WooCommerce shop's Delivery Engine is told how each delivery goes** (Delivery Engine B5 to B7, issue 96; `woocommerce/engine_progress.py`, `docs/DELIVERY_ENGINE_FIELDS.md`). Off until **Tell the Delivery Engine How Deliveries Go** is ticked on the connection: Delivery Note submitted gives processing, Shipment submitted gives its tracking and then dispatched, Delivery Trip submitted gives out for delivery, a stop Visited or Tracking Status Delivered gives delivered with the rider's time. Through the engine's own routes, one step at a time, never back; the order's status, payment and totals are never touched. Needs the engine's REST API on at the shop (1.0.0-m3.0-dev.9 or later) and a key of a user with manage_shipments and update_shipment_status. Tests: `test_engine_progress` (19).
 - **A rider's cash is handed in as one draft Journal Entry** (`dispatch/cash.py`): **Cash Handed In** on a Bridge Dispatch Run, from the Account for Riders' Cash to the new **Account Riders Hand Cash In To**, once its Payment Entries are checked. Only while Riders Collect Cash is ticked. Upgrading: `bench migrate` (three new fields: one on the Store Connection, two for dispatch; no patch).
 

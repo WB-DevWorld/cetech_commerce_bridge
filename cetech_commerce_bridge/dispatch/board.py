@@ -12,6 +12,11 @@ Off until **Use the Dispatch Board and the Rider Page** is ticked on Bridge Disp
   when the settings ask for codes, and the rider's link. A person checks the trip and submits it;
   the rider page works only once it is submitted.
 - ``new_link(delivery_trip)``: a new link for a run (the old one stops working).
+- ``send_by_courier(delivery_notes, courier)``: one **draft** ERPNext Shipment per packed order,
+  with the courier's name, the shop's pickup address, the customer's address and the parcel's weight
+  when the Delivery Note has one. A person books the courier, types its tracking number and link,
+  and submits the Shipment; submitting it tells the shop (``medusa/shipping_news.py``,
+  ``woocommerce/engine_progress.py``) when their connections ask.
 
 The link's secret is shown once, to the person who made it, and only its hash is kept.
 """
@@ -21,7 +26,7 @@ import secrets
 
 import frappe
 from frappe import _
-from frappe.utils import add_to_date, cint, flt, get_url, now_datetime
+from frappe.utils import add_to_date, cint, flt, get_url, now_datetime, nowdate
 
 from cetech_commerce_bridge.dispatch import RUN, settings
 
@@ -54,7 +59,7 @@ def _allowed():
 
 @frappe.whitelist()
 def ready():
-	"""Packed orders that are on no open run yet."""
+	"""Packed orders that are on no open run yet, and the couriers the board offers."""
 	config = _allowed()
 	notes = frappe.get_all(
 		"Delivery Note",
@@ -82,9 +87,23 @@ def ready():
 			pluck="name",
 		)
 	)
+	# An order going by courier is on a Shipment that is not cancelled: it waits for no rider.
+	by_courier = set(
+		frappe.get_all(
+			"Shipment Delivery Note",
+			filters={
+				"delivery_note": ["in", [n.name for n in notes] or [""]],
+				"parent": [
+					"in",
+					frappe.get_all("Shipment", filters={"docstatus": ["<", 2]}, pluck="name") or [""],
+				],
+			},
+			pluck="delivery_note",
+		)
+	)
 	rows = []
 	for note in notes:
-		if note.delivery_trip in open_trips:
+		if note.delivery_trip in open_trips or note.name in by_courier:
 			continue
 		rows.append(
 			{
@@ -95,7 +114,11 @@ def ready():
 				"posting_date": str(note.posting_date),
 			}
 		)
-	return {"packing_team": config.packing_team or "", "orders": rows}
+	return {
+		"packing_team": config.packing_team or "",
+		"orders": rows,
+		"couriers": couriers_of(config.couriers),
+	}
 
 
 @frappe.whitelist(methods=["POST"])
@@ -209,3 +232,73 @@ def _paid(delivery_note):
 		distinct=True,
 	)
 	return sum(flt(frappe.db.get_value("Sales Order", order, "advance_paid")) for order in orders)
+
+
+def couriers_of(text):
+	"""The couriers the settings name, one per line, in order, each once. No database."""
+	found = []
+	for line in str(text or "").splitlines():
+		name = line.strip()
+		if name and name not in found:
+			found.append(name[:140])
+	return found
+
+
+@frappe.whitelist(methods=["POST"])
+def send_by_courier(delivery_notes, courier):
+	"""A draft Shipment for each of these Delivery Notes with this courier. Returns their names."""
+	config = _allowed()
+	if courier not in couriers_of(config.couriers):
+		frappe.throw(_("Choose one of the couriers on Bridge Dispatch Settings."))
+	if not config.pickup_address:
+		frappe.throw(_("Choose where couriers pick up from on Bridge Dispatch Settings first."))
+	notes = (
+		frappe.parse_json(delivery_notes) if isinstance(delivery_notes, str) else list(delivery_notes or [])
+	)
+	if not notes:
+		frappe.throw(_("Choose at least one packed order."))
+	made = {}
+	for name in notes:
+		made[name] = _courier_shipment(config, name, courier)
+	return {"shipments": made}
+
+
+def _courier_shipment(config, name, courier):
+	note = frappe.get_doc("Delivery Note", name)
+	if note.docstatus != 1 or note.company != config.company:
+		frappe.throw(_("{0} is not a submitted Delivery Note of {1}.").format(name, config.company))
+	existing = frappe.db.sql(
+		"""select shipment.name from `tabShipment` shipment
+		join `tabShipment Delivery Note` row on row.parent = shipment.name
+		where row.delivery_note = %s and shipment.docstatus < 2 limit 1""",
+		name,
+	)
+	if existing:
+		return existing[0][0]
+	address = note.shipping_address_name or note.customer_address
+	if not address:
+		frappe.throw(_("{0} has no address. Add the customer's address to it first.").format(name))
+	parcels = []
+	if flt(note.get("total_net_weight")) > 0:
+		parcels.append({"weight": flt(note.total_net_weight), "count": 1})
+	lines = ", ".join(f"{flt(row.qty):g} x {row.item_name or row.item_code}" for row in note.items)
+	shipment = frappe.get_doc(
+		{
+			"doctype": "Shipment",
+			"pickup_from_type": "Company",
+			"pickup_company": config.company,
+			"pickup_address_name": config.pickup_address,
+			"delivery_to_type": "Customer",
+			"delivery_customer": note.customer,
+			"delivery_address_name": address,
+			"delivery_contact_name": note.contact_person,
+			"pickup_date": nowdate(),
+			"pickup_type": "Pickup",
+			"carrier": courier,
+			"description_of_content": (_("Order {0}: {1}").format(name, lines))[:1000],
+			"shipment_delivery_note": [{"delivery_note": name}],
+			"shipment_parcel": parcels,
+		}
+	)
+	shipment.insert()
+	return shipment.name

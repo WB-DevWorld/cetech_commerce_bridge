@@ -73,6 +73,20 @@
    "description": "Off until ticked. Then each order on a run gets a four-digit code, shown on the Dispatch Board for staff to give the customer, and the rider can mark a drop delivered only with that code."
   },
   {
+   "fieldname": "couriers",
+   "fieldtype": "Small Text",
+   "label": "Couriers",
+   "default": "Yango\nBolt\nUber",
+   "description": "One courier per line, in the order the board offers them (Frank, 5 Dec 2026: Yango first, Bolt backup, Uber). Send by Courier on the Dispatch Board makes a draft ERPNext Shipment for a packed order with the courier's name; a person books the courier, types the tracking number and link, and submits it."
+  },
+  {
+   "fieldname": "pickup_address",
+   "fieldtype": "Link",
+   "options": "Address",
+   "label": "Couriers Pick Up From",
+   "description": "The address of the Company That Delivers where couriers collect parcels. ERPNext asks every Shipment for one."
+  },
+  {
    "fieldname": "column_break_runs",
    "fieldtype": "Column Break"
   },
@@ -129,6 +143,8 @@
   "vehicle",
   "link_hours",
   "require_delivery_code",
+  "couriers",
+  "pickup_address",
   "column_break_runs",
   "riders_collect_cash",
   "rider_cash_limit",
