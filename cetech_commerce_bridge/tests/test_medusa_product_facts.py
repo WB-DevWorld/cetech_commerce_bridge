@@ -48,7 +48,7 @@ class TestProductFacts(ProductCase):
 		self.assertEqual(told["cetech_search"], {"en-GH": {"title": "Spanner", "description": "Meta"}})
 		self.assertEqual(
 			told["cetech_handling"],
-			{"fragile": False, "contains_battery": False, "flammable": False, "sent_abroad": None},
+			{"fragile": None, "contains_battery": None, "flammable": None, "sent_abroad": None},
 		)
 
 	def test_key_features_have_a_box_of_their_own(self):
@@ -182,7 +182,7 @@ class TestProductFacts(ProductCase):
 		)
 		self.assertEqual(
 			facts["cetech_handling"],
-			{"fragile": False, "contains_battery": False, "flammable": True, "sent_abroad": None},
+			{"fragile": None, "contains_battery": None, "flammable": True, "sent_abroad": None},
 		)
 
 	def test_what_goes_with_a_product_is_told_by_the_codes_the_store_knows(self):

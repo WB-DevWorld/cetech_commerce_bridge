@@ -9,9 +9,11 @@ repository); CETECH-ERPNext ``docs/contracts/delivery-hq/`` points at it.
 - ``origins`` and ``pickup_points``: the warehouses listed on Delivery HQ Settings, with their
   company, address, opening hours and GPS point.
 - ``holidays``: the days in each listed warehouse's company Default Holiday List, from today on.
-- ``products``: each Item with an enabled, approved PIM listing, with what its listing's sealed copy
-  says about the pack (PIM D40): packed weight and size, the family's logistics profile as its
-  delivery class, and the battery, flammable and fragile flags. Where it leaves from (``origin_id``)
+- ``products``: each thing that is bought, a piece or a pack, of an Item with an enabled, approved PIM
+  listing, under the code the shops sell it by. A box of 100 so has a weight and a class of its own.
+  With what its sealed copy says about the pack (PIM D40): packed weight and size, the family's
+  logistics profile as its delivery class (``collection_only`` for a pack marked Pickup Only), and the
+  battery, flammable and fragile flags. A flag nobody ticked is left out and never said to be "no". Where it leaves from (``origin_id``)
   is the Item's default warehouse for a company, when that warehouse is listed on Delivery HQ
   Settings. A fact nobody entered is left out, never sent as nought.
 
@@ -36,6 +38,9 @@ DELIVERY_CLASSES = {
 	"Car": "car",
 	"Bulky Truck Load": "bulky_truck_load",
 }
+# The pack's Fulfilment Class in the PIM for goods that no rider brings.
+PICKUP_ONLY = "Pickup Only"
+COLLECTION_ONLY = "collection_only"
 # The PIM's handling flags in the sealed copy, as HQ's flags.
 FLAGS = (("contains_battery", "battery"), ("flammable", "flammable"), ("fragile", "fragile"))
 
@@ -135,6 +140,7 @@ def _holidays():
 def _products(limit=None):
 	origins = {row.warehouse for row in _rows()}
 	items = []
+	told = set()
 	start = 0
 	while True:
 		page = frappe.get_all(
@@ -146,9 +152,12 @@ def _products(limit=None):
 			page_length=PRODUCT_PAGE,
 		)
 		for listing in page:
-			if items and items[-1]["product_code"] == listing.item_code:
+			sealed = _sealed(listing.name)
+			code = _sold_as(sealed) or listing.item_code
+			if code in told:
 				continue
-			items.append(product_facts(listing.item_code, _sealed(listing.name), origins))
+			told.add(code)
+			items.append(product_facts(listing.item_code, sealed, origins, code))
 			if limit and len(items) >= limit:
 				return items
 		if len(page) < PRODUCT_PAGE:
@@ -156,17 +165,26 @@ def _products(limit=None):
 		start += PRODUCT_PAGE
 
 
-def product_facts(item_code, sealed, origins=()):
+def _sold_as(sealed):
+	"""The code the shops sell this piece or pack by, the same as on a Medusa variant."""
+	identity = (sealed or {}).get("identity") or {}
+	return identity.get("store_sku") or identity.get("sku_code")
+
+
+def product_facts(item_code, sealed, origins=(), code=None):
 	"""One product's facts in the contract's ``ProductFacts`` shape: only what is known."""
-	facts = {"product_code": item_code}
+	facts = {"product_code": code or item_code}
 	pack = package_of(sealed)
 	if pack.get("weight_g"):
 		facts["packed_weight_kg"] = round(pack["weight_g"] / 1000, 3)
 	for size in ("length", "width", "height"):
 		if pack.get(f"{size}_mm"):
 			facts[f"packed_{size}_cm"] = round(pack[f"{size}_mm"] / 10, 2)
-	handling = ((sealed or {}).get("logistics") or {}).get("handling") or {}
-	if delivery_class := DELIVERY_CLASSES.get(handling.get("logistics_profile") or ""):
+	logistics = (sealed or {}).get("logistics") or {}
+	handling = logistics.get("handling") or {}
+	if (logistics.get("offer") or {}).get("fulfillment_class") == PICKUP_ONLY:
+		facts["delivery_class"] = COLLECTION_ONLY
+	elif delivery_class := DELIVERY_CLASSES.get(handling.get("logistics_profile") or ""):
 		facts["delivery_class"] = delivery_class
 	flags = [flag for field, flag in FLAGS if handling.get(field)]
 	if flags:
