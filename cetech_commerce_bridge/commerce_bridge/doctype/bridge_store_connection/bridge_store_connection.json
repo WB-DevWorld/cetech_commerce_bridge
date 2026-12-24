@@ -88,6 +88,11 @@
   "send_package_sizes",
   "local_words_section",
   "send_local_words",
+  "stops_section",
+  "take_off_stopped",
+  "column_break_stops",
+  "last_stops_on",
+  "last_stops_note",
   "compare_section",
   "compare_daily",
   "column_break_compare",
@@ -675,6 +680,35 @@
    "description": "Off: only the product's own text goes. On: each product sent from then on also carries its approved words for a country, region or city, and for this shop alone. Customers see them only when the shop has the helper file cetech-local-words.php (shop_helpers/README.md). A product already at the store gets them when Send to the store is pressed on it again."
   },
   {
+   "fieldname": "stops_section",
+   "fieldtype": "Section Break",
+   "label": "Products the PIM Keeps Back",
+   "depends_on": "eval:doc.store_kind!='medusa'"
+  },
+  {
+   "fieldname": "take_off_stopped",
+   "fieldtype": "Check",
+   "label": "Take Stopped Products off Sale",
+   "default": "0",
+   "description": "Off: a product marked Not Sold Online or Not Sold On in the PIM stays on sale at this store until a person hides it there. On: it is made private at the store, so customers no longer see it, within minutes. Nothing is deleted. To sell it again, publish it at the store. If more than 20 would go at once, none goes until a PIM Manager presses Take stopped products off sale now."
+  },
+  {
+   "fieldname": "column_break_stops",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "last_stops_on",
+   "fieldtype": "Datetime",
+   "label": "Last Looked At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_stops_note",
+   "fieldtype": "Small Text",
+   "label": "What Was Found",
+   "read_only": 1
+  },
+  {
    "fieldname": "compare_section",
    "fieldtype": "Section Break",
    "label": "Regular Comparison"
@@ -984,7 +1018,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-24 15:00:00.000000",
+ "modified": "2026-12-24 23:30:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Connection",

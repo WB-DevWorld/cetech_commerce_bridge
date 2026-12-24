@@ -21,6 +21,7 @@
   "product_page",
   "column_break_shop",
   "only_products_the_shop_has",
+  "no_condition_is_new",
   "file_tab",
   "result_section",
   "check_result",
@@ -137,6 +138,13 @@
    "description": "Ticked: a product goes in only when the PIM keeps the shop's own number for it, so its page is known to be there. A product the shop does not have yet is left out and listed. Untick only when every product's page is on the shop already."
   },
   {
+   "fieldname": "no_condition_is_new",
+   "fieldtype": "Check",
+   "label": "Products With No Condition Are New",
+   "default": "0",
+   "description": "Google must be told whether goods are new, refurbished or used. Tick this only when you know that every product with no Condition in the PIM is new. Not ticked: such a product is left out and listed."
+  },
+  {
    "fieldname": "file_tab",
    "fieldtype": "Tab Break",
    "label": "The File"
@@ -246,7 +254,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-23 23:00:00.000000",
+ "modified": "2026-12-24 23:30:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Product Feed",

@@ -213,6 +213,7 @@ class FeedCase(PIMTestCase):
 	def feed(self, **values):
 		values.setdefault("warehouses", [self.warehouse])
 		values.setdefault("shop_address", SHOP)
+		values.setdefault("no_condition_is_new", 1)
 		return new_feed(self.surface.name, **values).insert()
 
 	def make(self, feed):
@@ -249,6 +250,12 @@ class TestWhatGoesIntoTheFile(FeedCase):
 		self.assertEqual(line.price, f"12.50 {erp.currency()}")
 		self.assertEqual(line.availability, "in_stock")
 		self.assertEqual(feed.last_made_by, "Administrator")
+
+	def test_a_product_with_no_condition_stays_out_until_a_person_says_all_are_new(self):
+		self.drill()
+		feed = self.make(self.feed(no_condition_is_new=0))
+		self.assertEqual((feed.items_in, feed.items_left_out), (0, 1))
+		self.assertIn("Products With No Condition Are New", feed.lines[0].details)
 
 	def test_the_file_is_rss_with_googles_namespace_and_kept_privately_on_the_feed(self):
 		self.drill()

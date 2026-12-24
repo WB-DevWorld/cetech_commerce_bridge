@@ -263,7 +263,14 @@ def build_entry(listing, payload, facts, translate=None):
 		attributes["identifier_exists"] = ""
 	details = [*values, *(payload.get("attributes") or [])]
 	attributes.update(chosen_words(details))
-	attributes["condition"] = attributes.get("condition") or NEW
+	attributes["condition"] = attributes.get("condition") or (NEW if facts.get("no_condition_is_new") else "")
+	if not attributes["condition"]:
+		# Google reads a missing condition as new, so leaving the word out would say it too.
+		reasons.append(
+			_(
+				"Nobody has said whether it is new or used. Fill in the product's Condition in the PIM, or tick Products With No Condition Are New on this feed when all of them are new."
+			)
+		)
 	attributes["google_product_category"] = google_category(product.get("google_product_category"), payload)
 	attributes["product_type"] = category_path(payload)
 	attributes["item_group_id"] = ""

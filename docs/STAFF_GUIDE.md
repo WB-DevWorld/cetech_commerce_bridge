@@ -9,7 +9,7 @@ The store app (CETECH Commerce Bridge) sits between ERPNext, the PIM and the web
 What it never does, whatever is switched on:
 
 - It never deletes anything at a store. It has no way to.
-- It never sends a product's status or visibility: a product that is on sale stays on sale, a hidden draft stays a hidden draft.
+- It never puts a product on sale. A product's sending leaves its status and visibility alone: one on sale stays on sale, a hidden draft stays a hidden draft. The one exception: with **Take Stopped Products off Sale** ticked on the Store Connection, a product marked Not Sold Online or Not Sold On in the PIM is made private at the shop. To sell it again, untick it in the PIM and publish it at the shop.
 - It never sends a change again on a guess. When nobody knows whether a change arrived, a person looks at the store first.
 - It never submits anything. It makes **draft** Sales Orders and **draft** Delivery Notes; a person checks each one and submits it.
 - It never writes ERPNext stock, a price or an accounts entry, and it makes no ERPNext Item itself (the PIM makes one for a new product taken in, when a PIM Manager has switched that on). Prices and stock are kept in ERPNext, as before.

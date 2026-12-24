@@ -37,7 +37,7 @@ In the store app's menu, **Channels > Product Feeds > Add** (a PIM Manager or a 
 | `gtin` | A barcode on the ERPNext Item that is a real GTIN. A pack: a barcode of the pack's own ERPNext unit (a pack the maker made has a GTIN of its own), else the single item's: Google's gtin page says a pack the shop made up carries the GTIN, MPN and brand of its single product |
 | `mpn` | The product's manufacturer model, for a product whose items do not differ |
 | `identifier_exists` | `no` when there is no GTIN and not both a brand and an MPN |
-| `condition` | The product's **Condition** in the PIM: new, refurbished or used. Open box counts as used, as Google says. Without one, `new`. |
+| `condition` | The product's **Condition** in the PIM: new, refurbished or used. Open box counts as used, as Google says. Without one: `new` where the feed has **Products With No Condition Are New** ticked, else the product is left out and listed, because Google reads a missing condition as new. |
 | `gender`, `age_group`, `size_system`, `size_type` | The product's **For**, **Age**, **Whose sizes these are** and **Cut**, when the choice is one Google has a word for |
 | `unit_pricing_measure` | The **Amount inside**, else the **Net volume**, else the **Net weight**, times the pack's quantity: "4l", "7920ml" |
 | `product_highlight` | The product's key features, from two to ten, each of at most 150 characters |

@@ -279,6 +279,7 @@ def facts_of(doc, row, payload, context):
 	item = (payload.get("erp_reference") or {}).get("item_code")
 	pack = flt(offer.get("quantity")) or 1
 	facts = {"item": item, "currency": doc.currency, "price_list": doc.price_list}
+	facts["no_condition_is_new"] = bool(int(doc.no_condition_is_new or 0))
 	if item:
 		facts["price"] = store_price(item, doc.price_list, pack)
 		facts["in_stock"] = may_be_sold(item, context["warehouses"], pack) >= 1

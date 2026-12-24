@@ -52,6 +52,7 @@ def payload(**parts):
 
 
 FACTS = {
+	"no_condition_is_new": True,
 	"item": "CT-000002",
 	"price": "55.00",
 	"currency": "GHS",
@@ -125,6 +126,13 @@ class TestDetailsOfTheKind(UnitTestCase):
 		for said, google in (("used", "used"), ("open_box", "used"), ("refurbished", "refurbished")):
 			self.assertEqual(self.attributes(attributes=[choice("condition", said)])["condition"], google)
 		self.assertEqual(self.attributes()["condition"], "new")
+
+	def test_nobody_said_new_or_used_so_it_is_left_out(self):
+		facts = {**FACTS, "no_condition_is_new": False}
+		[reason] = build_entry("L", payload(), facts).left_out
+		self.assertIn("new or used", reason)
+		said = build_entry("L", payload(attributes=[choice("condition", "new")]), facts)
+		self.assertEqual((said.left_out, said.attributes["condition"]), ([], "new"))
 
 	def test_a_choice_google_has_no_word_for_is_left_out(self):
 		a = self.attributes(attributes=[choice("size_system", "maker_s_own"), choice("gender", "other")])
