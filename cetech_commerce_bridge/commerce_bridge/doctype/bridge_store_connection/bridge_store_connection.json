@@ -68,6 +68,7 @@
   "send_packs",
   "send_categories",
   "send_product_facts",
+  "send_key_features",
   "medusa_surfaces",
   "several_sellers",
   "medusa_sellers",
@@ -534,6 +535,13 @@
    "label": "Send Specifications, Search Words and Handling",
    "default": "0",
    "description": "Off until ticked. Then each product also carries, from the PIM's approved copy, its specifications, its search title and search description, and whether it is fragile, flammable, holds a battery or may be sent abroad. The shop shows and filters by them, and can keep goods a carrier refuses from being sent abroad. Untick it, and the store keeps what it last had."
+  },
+  {
+   "fieldname": "send_key_features",
+   "fieldtype": "Check",
+   "label": "Send Key Features",
+   "default": "0",
+   "description": "Off until ticked. Then each product also carries its key features from the PIM's approved copy, in the PIM's order and in each language that has them. Untick it, and the store keeps what it last had."
   },
   {
    "fieldname": "medusa_surfaces",

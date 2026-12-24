@@ -47,6 +47,34 @@ class TestProductFacts(ProductCase):
 			{"fragile": False, "contains_battery": False, "flammable": False, "sent_abroad": None},
 		)
 
+	def test_key_features_have_a_box_of_their_own(self):
+		self.product("mf_key", "Drill")
+		connection = self.connect_products(send_product_facts=1)
+		queue_products(connection, commit=False)
+		before = self.metadata()
+		self.assertNotIn("cetech_key_features", before)
+		self.send_all()
+		frappe.db.set_value("Bridge Store Connection", connection, "send_key_features", 1)
+		self.assertEqual(queue_products(connection, commit=False).listed, 1)
+		# This product has none: an empty entry, so that one taken away in the PIM goes at the store.
+		self.assertEqual(self.metadata(), {**before, "cetech_key_features": {}})
+
+	def test_key_features_keep_their_order_and_language(self):
+		def copy(locale, *lines):
+			return {"listing": {"locale": locale}, "content": {"benefits": list(lines)}}
+
+		self.assertEqual(
+			product_facts.key_features(
+				[
+					copy("en-GH", "Light to hold ", "", "Two speeds"),
+					copy("en-GH", "Another shop's copy"),
+					copy("fr-TG", "Deux vitesses"),
+					copy("en-NG"),
+				]
+			),
+			{"en-GH": ["Light to hold", "Two speeds"], "fr-TG": ["Deux vitesses"]},
+		)
+
 	def test_values_units_languages_and_flags(self):
 		def entry(**values):
 			return {"attribute_code": "a", "attribute_name": "Name", **values}
