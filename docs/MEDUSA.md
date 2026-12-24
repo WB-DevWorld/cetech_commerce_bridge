@@ -71,7 +71,7 @@ Until that tick is on, mark orders fulfilled in Medusa by hand once they are del
   - An order cancelled after its draft was made waits for a person. So does one Medusa refunded in part, or whose total Medusa changed, after its draft was made: the Store Order says what changed, and waits until a person presses **The payment is right**.
   - Each line keeps the price the store accepted, before tax, with the location's warehouse and its Item's shop or business cost centre (the location's only when the Item names none). The order, each line and each row get the Sales Channel of the order's Medusa sales channel (`docs/SALES_CHANNELS.md`).
   - The Delivery Date is the day the delivery choice promised, worked out from when the order was paid (`medusa/promise.py`, Frank's rules of 23 Dec 2026): a choice whose name starts "Same-day", paid before 3 pm (before 1 pm when delivery was free), that day, else the next working day; "Next-day", paid by 5 pm, the next working day, else the one after. Working days are Monday to Saturday, without the days in the company's Default Holiday List. Any other choice keeps the order's own day.
-  - Tax and delivery go in as charges, to the location's accounts, or to the connection's when they belong to that company. With neither, the order waits for a person.
+  - Tax and delivery go in as charges, to the location's accounts, or to the connection's when they belong to that company. With neither, the order waits for a person. The delivery charge takes the connection's **Delivery Cost Centre** when it is one of that company's (for the shop, "Fulfilment and delivery"); left empty, the location's cost centre, as every other charge.
   - Each tax is its own charge when the order carries Medusa's tax lines (see Tax lines below): VAT, NHIL and GETFund, each from the lines and delivery of that company's part by its `code`, summed and rounded once to the pesewa, half up, as Medusa shows the customer. Each goes to the account of the same row of the company's tax-inside-the-price template; a code the template does not have goes to the tax account above. An order read before it carried tax lines keeps one tax charge.
   - ERPNext rounds each line's net on its own. The pesewa or so between those nets and Medusa's rounded taxes goes on the company's Round Off account ("Rounding, to the total the customer paid"), so the draft's total is what the customer paid and each tax is what Medusa showed. More than five pesewas waits for a person.
   - The customer is found by email, or a new one is made with a contact.
@@ -81,6 +81,15 @@ Until that tick is on, mark orders fulfilled in Medusa by hand once they are del
   - If the draft's total differs from the store's, it waits for a person. The store's total is never changed.
   - **Whose goods each line is.** One Matlao basket is one Medusa order and one draft for the shop, whoever owns its goods (Frank, 21 Dec 2026). Matlao copies each product's owner onto the cart line (`metadata.owner`). The Item's **Owning business** stays the record: the orders to supplying businesses, the weekly settlement and the report Shop Sales of Our Goods follow it. A line that names another owner than its Item is noted on the draft (a comment), for a person to check the Item or the product at Medusa; the draft is still made.
 - Nothing is submitted, paid, delivered or posted.
+
+### Shipped and delivered
+
+With **Tell the Store When an Order Is Delivered** ticked, each submitted Delivery Note becomes a fulfilment at Medusa (`medusa/fulfilment.py`). With **Tell the Store When an Order Ships and Arrives** ticked as well (`medusa/shipping_news.py`):
+
+- a submitted ERPNext **Shipment** naming the Delivery Note marks that fulfilment shipped (`POST /admin/orders/<order>/fulfillments/<fulfilment>/shipments`), with a label when the Shipment has an AWB number and a web tracking address;
+- the Shipment's **Tracking Status** set to Delivered, or a **Delivery Trip** stop for the note marked Visited, marks it delivered (`.../mark-as-delivered`).
+
+Medusa sends the customer its own notices. The order is read first: what the store already shows is not sent again; a fulfilment not at the store yet is tried again in five minutes. A fulfilment cancelled at the store stops for a person. Nothing is cancelled at Medusa.
 
 ## Payments
 
