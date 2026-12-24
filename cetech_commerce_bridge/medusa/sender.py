@@ -277,22 +277,30 @@ def _fulfil_part(writer, order, location_id, lines, note, refusal):
 	short = _short_of_stock(writer, order, location_id, lines) if refusal.status == 400 else {}
 	if not short:
 		raise refusal
-	as_it_was = {item: stocked for item, (stocked, _sent) in short.items()}
+	# Whatever happens, the raised level never stays: it ends as it was, or at what is left.
+	ends_at = {item: stocked for item, (stocked, _sent) in short.items()}
+	what_is_left = {item: max(stocked - sent, 0) for item, (stocked, sent) in short.items()}
 	try:
-		for item, (stocked, sent) in short.items():
-			writer.set_stocked_quantity(item, location_id, stocked + sent)
-	except (StoreRefused, StoreUnreachable, AnswerLost):
-		_set_levels(writer, location_id, as_it_was)
-		raise refusal from None
-	try:
-		after = writer.create_fulfilment(order.get("id"), location_id, lines, note)
-	except (StoreRefused, StoreUnreachable):
-		_set_levels(writer, location_id, as_it_was)
-		raise refusal from None
-	_set_levels(
-		writer, location_id, {item: max(stocked - sent, 0) for item, (stocked, sent) in short.items()}
-	)
-	return after
+		try:
+			for item, (stocked, sent) in short.items():
+				writer.set_stocked_quantity(item, location_id, stocked + sent)
+		except (StoreRefused, StoreUnreachable, AnswerLost):
+			raise refusal from None
+		try:
+			after = writer.create_fulfilment(order.get("id"), location_id, lines, note)
+		except (StoreRefused, StoreUnreachable):
+			raise refusal from None
+		except AnswerLost:
+			# Not known yet whether it was fulfilled: the lower figure, so that nothing is oversold.
+			ends_at = what_is_left
+			after = writer.order(order.get("id"))
+			if not _fulfilment_of(after, note):
+				ends_at = {item: stocked for item, (stocked, _sent) in short.items()}
+				raise
+		ends_at = what_is_left
+		return after
+	finally:
+		_set_levels(writer, location_id, ends_at)
 
 
 def _short_of_stock(writer, order, location_id, lines):

@@ -10,14 +10,21 @@ from cetech_pim.publication.snapshots import prepare_publication_snapshot
 from cetech_pim.tests.factories import make_listing, make_offer, make_offer_logistics
 
 from cetech_commerce_bridge.medusa import orders as medusa_orders
-from cetech_commerce_bridge.medusa.client import StoreRefused
+from cetech_commerce_bridge.medusa.client import AnswerLost, StoreRefused, StoreUnreachable
 from cetech_commerce_bridge.medusa.fulfilment import lines_sent
 from cetech_commerce_bridge.medusa.packs import PACK_CHOICE, sold_item, units_in
 from cetech_commerce_bridge.medusa.product_sender import PACKAGE
 from cetech_commerce_bridge.medusa.products import queue_products
 from cetech_commerce_bridge.medusa.sender import _fulfil
 from cetech_commerce_bridge.medusa.stock import STOCK, erpnext_item, queue_stock
-from cetech_commerce_bridge.sending import CHANGE, NEEDS_ATTENTION, OUTCOME_REFUSED, OUTCOME_SENT, SENT
+from cetech_commerce_bridge.sending import (
+	CHANGE,
+	NEEDS_ATTENTION,
+	OUTCOME_NOT_CONFIRMED,
+	OUTCOME_REFUSED,
+	OUTCOME_SENT,
+	SENT,
+)
 from cetech_commerce_bridge.tests import erp
 from cetech_commerce_bridge.tests.test_medusa import FRONT, ORDER, OTHER, SECOND_ABBR, OrderCase
 from cetech_commerce_bridge.tests.test_medusa_products import ProductCase
@@ -198,8 +205,13 @@ class StandInWriter:
 		}
 		self.units, self.quantity, self.done, self.told, self.always_refuses = units, quantity, 0, [], False
 		self.set_to = []
+		# What the second try at the fulfilment, or reading the order after it, meets instead of an answer.
+		self.second_try = self.reading = None
+		self.tries = 0
 
 	def order(self, order_id):
+		if self.tries > 1 and self.reading:
+			raise self.reading
 		line = {"id": "ordli_A", "quantity": self.quantity, "detail": {"fulfilled_quantity": self.done}}
 		return {"id": order_id, "items": [line], "fulfillments": self.told}
 
@@ -222,6 +234,9 @@ class StandInWriter:
 
 	def create_fulfilment(self, order_id, _location, lines, note):
 		sent = lines["ordli_A"] * self.units
+		self.tries += 1
+		if self.tries > 1 and self.second_try:
+			self.second_try(self, sent, note)
 		free = self.level["stocked_quantity"] - self.level["reserved_quantity"]
 		if self.always_refuses or (lines["ordli_A"] < self.quantity - self.done and free < sent):
 			raise StoreRefused(400, "HTTP 400: not_allowed")
@@ -267,6 +282,39 @@ class TestAPartDeliveryWithAllTheStockPromised(ProductCase):
 			writer.always_refuses = True
 			self.assertEqual(self.deliver(writer, 1).outcome, OUTCOME_REFUSED)
 			self.assertEqual((writer.level["stocked_quantity"], writer.set_to), (stocked, touched))
+
+	def test_the_raised_level_never_stays_whatever_goes_wrong_after_it(self):
+		def lost(writer, _sent, _note):
+			raise AnswerLost("ReadTimeout")
+
+		def done_and_lost(writer, sent, note):
+			writer.level["stocked_quantity"] -= sent
+			writer.told.append({"id": "ful_X", "metadata": {"erpnext_delivery_note": note}})
+			raise AnswerLost("ReadTimeout")
+
+		def gone(writer, _sent, _note):
+			raise StoreUnreachable("ConnectTimeout")
+
+		def broke(writer, _sent, _note):
+			raise RuntimeError
+
+		for trouble, reading, outcome, left in (
+			(lost, None, OUTCOME_NOT_CONFIRMED, 3),
+			(done_and_lost, None, OUTCOME_SENT, 2),
+			(gone, None, OUTCOME_REFUSED, 3),
+			# The order cannot be read either: the lower figure, so that nothing is oversold.
+			(done_and_lost, StoreRefused(500, "HTTP 500"), OUTCOME_NOT_CONFIRMED, 2),
+			(broke, None, None, 3),
+		):
+			writer = StandInWriter(stocked=3, quantity=3)
+			writer.second_try, writer.reading = trouble, reading
+			if outcome is None:
+				with self.assertRaises(RuntimeError):
+					self.deliver(writer, 1)
+			else:
+				self.assertEqual(self.deliver(writer, 1).outcome, outcome)
+			self.assertEqual(writer.set_to[0], 4)
+			self.assertEqual(writer.level["stocked_quantity"], left)
 
 
 class TestOrdersOfPacks(OrderCase):
