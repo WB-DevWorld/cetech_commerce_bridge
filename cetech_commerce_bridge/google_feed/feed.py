@@ -406,13 +406,13 @@ def public_address(media):
 	return get_url(quote(unquote(row.file_url), safe="/"))
 
 
-def gtin_of(item, identity, offer):
+def gtin_of(item, identity, offer, borrow=True):
 	"""A barcode of the ERPNext Item that is a GTIN Google takes, for this offer. Else None.
 
 	One unit of the item: a barcode with no unit or the item's own. A pack: first a barcode of the
 	pack's own ERPNext unit (a pack the maker made has a GTIN of its own); else the single item's,
 	since Google's gtin page says a pack the shop made up carries its single product's GTIN, MPN
-	and brand (the file says it is a pack with ``multipack``).
+	and brand (the file says it is a pack with ``multipack``). Without ``borrow``, a pack has only its own.
 	"""
 	single = identity.get("single_unit")
 	single = True if single is None else bool(single)
@@ -436,7 +436,9 @@ def gtin_of(item, identity, offer):
 	if single:
 		return first(own)
 	pack_unit = offer.get("erp_uom") or ""
-	return (first({pack_unit}) if pack_unit and pack_unit != stock_uom else None) or first(own)
+	return (first({pack_unit}) if pack_unit and pack_unit != stock_uom else None) or (
+		first(own) if borrow else None
+	)
 
 
 def sale_of(item, sale_list, pack, price):

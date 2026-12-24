@@ -143,6 +143,17 @@ An item listed on two surfaces of one company (the web store's and the app's) is
 
 **Key features** (24 December 2026, off by default). With **Send Key Features** ticked, a product's metadata also carries `cetech_key_features`: `{"en-GH": ["...", "..."]}`, the PIM's key features in its order, plain text, one entry for each language that has them; `{}` when there are none. Asked for with the new CETECH shop design. Matlao's product list reads all of a product's metadata, so ask its team before ticking it on a store that sells there too. Code: `medusa/product_facts.py`. Tests: `test_medusa_product_facts`.
 
+**Product page details** (24 December 2026, off by default). With **Send Product Page Details** ticked, a product also carries, from the PIM's approved copy:
+
+- Medusa's own `subtitle`: the short description, in the leading language; the description stays the long one. Empty when the product has only a short text, which is its description already;
+- `cetech_model`: the manufacturer's model number, or null;
+- `cetech_applications`: `["...", "..."]`, the names of what it is used for, in the leading language;
+- `cetech_picture_words`: `{picture address: words}`, only while the public picture store is off (with it, `cetech_pictures` has them as `alt`);
+- each variant's own `barcode`: the GTIN from ERPNext's Item Barcode, or null, in place of one typed at the store. Medusa takes a barcode once in the whole store, so a pack has one only when its own unit has one in ERPNext. A barcode another variant at the store holds is left out, and the change says which; everything else goes;
+- each variant's `metadata.cetech_unit`: the unit it is sold in, as ERPNext names it ("Yard", "Pair"), or null. How many are in a pack stays in `cetech_units_in_pack`.
+
+Matlao shows the subtitle and its product list reads all of a product's metadata, so ask its team first here too. Code: `medusa/product_facts.py`. Tests: `test_medusa_product_facts`.
+
 **Sale prices: was and now** (24 December 2026, off by default). The sales are the item prices in the connection's **Price List for Sale Prices**, as for WooCommerce: the one that runs today, else the next to start. With **Send Sale Prices to This Store** ticked, every hour (or **Send sale prices now**) each shop and pair of first and last day becomes one Medusa price list of type `sale` with those days and one rule, `sales_channel_id` (a **Bridge Medusa Sale** keeps its number at the store). A shop reads `calculated_price`: `original_amount` is the price before, `calculated_amount` the price now, and `calculated_price.price_list_type` is `sale`. Medusa ends it by itself after the last day.
 
 - Only a shop whose line has **Sale Prices** ticked gets the sale. A list without that rule would lower the price in every shop of the server, so Medusa's team refuses one.

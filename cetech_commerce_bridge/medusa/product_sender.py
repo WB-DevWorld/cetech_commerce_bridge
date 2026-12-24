@@ -48,6 +48,9 @@ VERSION_PICTURES = "cetech_variant_pictures"
 PACKAGE = "cetech_package"
 MEASURES = {"weight": "weight_g", "length": "length_mm", "width": "width_mm", "height": "height_mm"}
 
+# A variant's metadata: the unit it is sold in, as ERPNext names it (medusa/product_facts.py).
+UNIT = "cetech_unit"
+
 BUSY = (429, 503)
 UNSURE = (500, 502, 504)
 
@@ -66,12 +69,13 @@ def send_product(writer, change):
 		return SendResult(
 			OUTCOME_REFUSED, error_code="bad_product", message="The product's change is not complete."
 		)
-	made, left_out, categories = False, 0, []
+	made, left_out, categories, taken = False, 0, [], []
 	try:
 		product = _find(writer, known, code, variants)
 		if product is not None:
 			options, variants, left_out = _without_packs(product, payload.get("options") or [], variants)
 			payload = {**payload, "options": options}
+		variants, taken = _free_barcodes(writer, variants)
 		if payload.get("categories") is not None:
 			categories = at_the_store(writer, payload["categories"])
 			if categories is not None:
@@ -122,7 +126,7 @@ def send_product(writer, change):
 		)
 	except StoreRefused as exc:
 		return _refused(exc)
-	return _sent(product, variants, made, levels, left_out, no_categories=categories is None)
+	return _sent(product, variants, made, levels, left_out, categories is None, taken)
 
 
 def _find(writer, known, code, variants):
@@ -216,6 +220,25 @@ def _without_packs(product, options, variants):
 	return options, kept, len(variants) - len(kept)
 
 
+def _free_barcodes(writer, variants):
+	"""The variants without the barcodes the store has on another variant: it would refuse the whole change.
+	Returns them, and those barcodes in words."""
+	kept, taken = [], []
+	for variant in variants:
+		barcode = variant.get("barcode")
+		held_by = [
+			row.get("sku") or row.get("id")
+			for product in (writer.products_by(barcode=barcode) if barcode else [])
+			for row in product.get("variants") or []
+			if row.get("barcode") == barcode and row.get("sku") != variant.get("sku")
+		]
+		if held_by:
+			taken.append(f"{barcode} of {variant.get('sku')} (on {held_by[0]})")
+			variant = {**variant, "barcode": None}
+		kept.append(variant)
+	return kept, taken
+
+
 def _unit_item(product, variant):
 	"""The inventory item of the single unit a pack is counted from."""
 	for row in product.get("variants") or []:
@@ -284,6 +307,9 @@ def _variant_body(variant, new):
 	for field, measure in MEASURES.items():
 		if value := (variant.get("package") or {}).get(measure):
 			body[field] = value
+	if "barcode" in variant:
+		body["barcode"] = variant["barcode"]
+		body["metadata"][UNIT] = variant.get("unit")
 	if "pictures" in variant and not new:
 		# Medusa takes a variant's thumbnail on a change only, never when it is made.
 		body["thumbnail"] = variant["pictures"][0] if variant["pictures"] else None
@@ -311,7 +337,7 @@ def _levels(writer, product, variants, location_id):
 	return made
 
 
-def _sent(product, variants, made, levels, left_out=0, no_categories=False):
+def _sent(product, variants, made, levels, left_out=0, no_categories=False, taken=()):
 	by_sku = {variant.get("sku"): variant.get("id") for variant in product.get("variants") or []}
 	references = tuple(
 		{
@@ -344,6 +370,12 @@ def _sent(product, variants, made, levels, left_out=0, no_categories=False):
 		message += (
 			" Its categories were not sent: the store's key may not reach them. The people who look after the Medusa "
 			"server open them, then the product is sent again with Send Even If Nothing Changed."
+		)
+	if taken:
+		message += (
+			f" Sent without a barcode, because the store has it on another choice: {'; '.join(taken)}. Medusa takes a "
+			"barcode once. Put it right in ERPNext or at Medusa, then send the product again with Send Even If Nothing "
+			"Changed."
 		)
 	return SendResult(
 		OUTCOME_SENT, external_reference=product.get("id"), message=message, more_references=references

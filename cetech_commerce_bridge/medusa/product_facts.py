@@ -21,6 +21,17 @@ it comes from the PIM's approved copy, and goes in the product's metadata:
 24 Dec 2026), and go as ``cetech_key_features``: ``{"en-GH": ["...", "..."]}``, the PIM's key features in
 its order, as plain text, one entry for each language that has them.
 
+**Product page details**, also with a box of their own, Send Product Page Details (the same design):
+
+- Medusa's own ``subtitle``: the short description, in the leading language; empty when it is the description already.
+- ``cetech_model``: the manufacturer's model number, or null.
+- ``cetech_applications``: ``["..."]``, what it is used for, in the leading language.
+- ``cetech_picture_words``: ``{picture address: words}``, what each picture shows, only for pictures without the
+  public picture store: with it, ``cetech_pictures`` already carries them as ``alt``.
+- the variant's own ``barcode`` at Medusa: ERPNext's, when it is a GTIN. A pack only has one of its own unit,
+  because Medusa takes a barcode once. One the store has on another variant is left out and named.
+- the variant's ``cetech_unit``: the unit it is sold in, as ERPNext names it ("Yard").
+
 With its box ticked each entry is always there, empty when the PIM has nothing, so that a value taken away
 in the PIM goes away at the store.
 """
@@ -33,6 +44,10 @@ except ImportError:  # a PIM before the question (D49): nobody has answered it
 SWITCH = "send_product_facts"
 KEY_FEATURES_SWITCH = "send_key_features"
 KEY_FEATURES = "cetech_key_features"
+PAGE_DETAILS_SWITCH = "send_page_details"
+MODEL_NUMBER = "cetech_model"
+APPLICATIONS = "cetech_applications"
+PICTURE_WORDS = "cetech_picture_words"
 SPECIFICATIONS = "cetech_specifications"
 SEARCH = "cetech_search"
 HANDLING = "cetech_handling"
@@ -88,6 +103,15 @@ def key_features(payloads):
 		if locale and lines:
 			found.setdefault(locale, lines)
 	return found
+
+
+def page_details(payload):
+	"""The metadata of Send Product Page Details that is in the leading approved copy."""
+	uses = (payload.get("taxonomy") or {}).get("applications") or []
+	return {
+		MODEL_NUMBER: _text((payload.get("product") or {}).get("manufacturer_model")),
+		APPLICATIONS: [name for row in uses if (name := _text(row.get("application_name")))],
+	}
 
 
 def handling(payloads):
