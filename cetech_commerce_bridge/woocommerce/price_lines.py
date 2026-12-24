@@ -148,7 +148,7 @@ def within_lengths(doc):
 # ------------------
 
 
-def erpnext_tiers(item, customer_group=None, price_list=None, company=None):
+def erpnext_tiers(item, customer_group=None, price_list=None, company=None, every_rule=False):
 	"""ERPNext's quantity prices for an item, for everyone (or for one Customer Group), valid today.
 
 	From selling Pricing Rules on the item itself (Apply On: Item Code), giving a price or a discount
@@ -160,7 +160,7 @@ def erpnext_tiers(item, customer_group=None, price_list=None, company=None):
 	leaves it out of that company's orders. Each as {from, to, kind, value, rule, rule_title,
 	currency}, in the item's own unit, lowest first. The currency is the Pricing Rule's own: ERPNext
 	gives its price or amount in it. Rules in every currency come back; `in_currency` picks the
-	store's.
+	store's. With `every_rule`, rules that ask for no quantity come too (`tiers_in_use` needs them).
 	"""
 	today = getdate(nowdate())
 	values = {
@@ -180,9 +180,12 @@ def erpnext_tiers(item, customer_group=None, price_list=None, company=None):
 			or (rule.applicable_for = 'Territory' and rule.territory = %(all_territories)s))"""
 	)
 	whose = "and ifnull(rule.company, '') in ('', %(company)s)" if company else ""
+	quantities_only = "" if every_rule else "and (ifnull(rule.min_qty, 0) > 1 or ifnull(rule.max_qty, 0) > 0)"
 	rows = frappe.db.sql(
 		f"""select rule.name, rule.title, rule.min_qty, rule.max_qty, rule.rate_or_discount, rule.rate,
-			rule.discount_percentage, rule.discount_amount, rule.currency
+			rule.discount_percentage, rule.discount_amount, rule.currency, rule.priority, code.uom,
+			rule.apply_multiple_pricing_rules, rule.coupon_code_based, rule.warehouse, rule.min_amt,
+			rule.max_amt, rule.`condition`, rule.mixed_conditions, rule.is_cumulative
 		from `tabPricing Rule` rule
 		join `tabPricing Rule Item Code` code on code.parent = rule.name and code.parenttype = 'Pricing Rule'
 		where code.item_code = %(item)s and rule.selling = 1 and rule.disable = 0
@@ -191,7 +194,7 @@ def erpnext_tiers(item, customer_group=None, price_list=None, company=None):
 			and (ifnull(rule.for_price_list, '') = '' or rule.for_price_list = %(price_list)s)
 			and (rule.valid_from is null or rule.valid_from <= %(today)s)
 			and (rule.valid_upto is null or rule.valid_upto >= %(today)s)
-			and (ifnull(rule.min_qty, 0) > 1 or ifnull(rule.max_qty, 0) > 0)
+			{quantities_only}
 		order by rule.min_qty asc, rule.name asc""",
 		values,
 		as_dict=True,
@@ -214,9 +217,91 @@ def erpnext_tiers(item, customer_group=None, price_list=None, company=None):
 				"rule": row.name,
 				"rule_title": row.title,
 				"currency": row.currency,
+				"unit": row.uom or None,
+				"priority": cint(row.priority),
+				"with_others": cint(row.apply_multiple_pricing_rules),
+				"asks_more": any(_asks(row.get(field)) for field in MORE_THAN_A_QUANTITY),
 			}
 		)
 	return tiers
+
+
+# Boxes of a Pricing Rule that ask for more than a quantity of the item.
+MORE_THAN_A_QUANTITY = (
+	"coupon_code_based",
+	"warehouse",
+	"min_amt",
+	"max_amt",
+	"condition",
+	"mixed_conditions",
+	"is_cumulative",
+)
+
+
+def _asks(value):
+	return bool(value.strip()) if isinstance(value, str) else bool(flt(value))
+
+
+def tiers_in_use(item, customer_group=None, price_list=None, company=None):
+	"""(ERPNext's quantity prices for an item as ERPNext uses them, those it never uses).
+
+	As `erpnext_tiers`, counted for one piece, lowest first, and:
+
+	- a rule set for another unit (a Box) counts its quantities and its price or amount in that unit, as
+	  ERPNext does: "from 2 Box, 90.00" on a Box of 100 is from 200 pieces, 0.90 each;
+	- where a rule with a higher priority always applies too, ERPNext never uses the lower one. It is not
+	  a tier, but comes back in the second list with the rule that is used in its place (`instead`).
+	"""
+	every = [
+		_per_piece(item, tier)
+		for tier in erpnext_tiers(item, customer_group, price_list, company, every_rule=True)
+	]
+	used, unused = [], []
+	for tier in every:
+		if not tier["asks_a_quantity"]:
+			continue
+		instead = next((other for other in every if _always_before(other, tier)), None)
+		if instead:
+			unused.append({**tier, "instead": instead})
+		else:
+			used.append(tier)
+	return sorted(used, key=lambda tier: tier["from"]), unused
+
+
+def _per_piece(item, tier):
+	tier = {**tier, "asks_a_quantity": tier["from"] > 1 or tier["to"] > 0}
+	if not tier["unit"] or tier["unit"] == frappe.get_cached_value("Item", item, "stock_uom"):
+		return {**tier, "unit": None}
+	from erpnext.stock.get_item_details import get_conversion_factor
+
+	pieces = flt(get_conversion_factor(item, tier["unit"]).get("conversion_factor")) or 1
+	return {
+		**tier,
+		"pieces": pieces,
+		"from": tier["from"] * pieces,
+		"to": tier["to"] * pieces,
+		"value": tier["value"] if tier["kind"] == PERCENT_OFF else tier["value"] / pieces,
+	}
+
+
+def _always_before(other, tier):
+	"""Whether ERPNext uses `other` at every quantity of `tier`, because its priority is higher."""
+	return (
+		other["priority"] > tier["priority"]
+		and other["currency"] == tier["currency"]
+		and not other["asks_more"]
+		and not (other["with_others"] and tier["with_others"])
+		and other["unit"] in (None, tier["unit"])
+		and other["from"] <= tier["from"]
+		and (not other["to"] or (tier["to"] and tier["to"] <= other["to"]))
+	)
+
+
+def not_used_words(tier):
+	"""A quantity price that ERPNext never uses, and which Pricing Rule it uses in its place."""
+	return _("ERPNext does not use {0}: {1} has a higher priority.").format(
+		rule_words(tier), rule_words(tier["instead"])
+	)
 
 
 def store_currency(store):
@@ -497,9 +582,15 @@ def rule_words(tier):
 	The re-run of 4 Dec 2026 read "Pricing Rule PRLE-0001", a code only.
 	"""
 	title = (tier.get("rule_title") or "").strip()
-	if title and title != tier["rule"]:
-		return _('Pricing Rule "{0}", {1}').format(shorten(title, RULE_TITLE_LENGTH), tier["rule"])
-	return _("Pricing Rule {0}").format(tier["rule"])
+	words = (
+		_('Pricing Rule "{0}", {1}').format(shorten(title, RULE_TITLE_LENGTH), tier["rule"])
+		if title and title != tier["rule"]
+		else _("Pricing Rule {0}").format(tier["rule"])
+	)
+	if tier.get("unit") and tier.get("pieces"):
+		# Its own figures are for that unit: the line shows them for one.
+		words = _("{0}, set for a {1} of {2}").format(words, tier["unit"], number(tier["pieces"]))
+	return words
 
 
 def shorten(text, length):

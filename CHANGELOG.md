@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Quantity prices compared as ERPNext uses its rules** (24 Dec 2026). In Store Price Lines, a Pricing Rule set for a Box is counted and priced for one piece; a rule that ERPNext never uses, because another has a higher priority, is left out and named; and a sale at the store counts only on its days. Reading only: nothing sent changes. No migration. Code: `price_lines.tiers_in_use`, `woodmart.sale_runs_now`. Tests: `test_quantity_prices`. Docs: QUANTITY_PRICES.md.
 - **Payments checked with Paystack itself** (24 Dec 2026), off until **Check Payments with Paystack** is ticked on a Store Connection and its key is typed there. Each new paid order is looked up by its payment reference; when Paystack does not hold the payment, says it did not succeed, or took another amount or currency, the order waits for a person. Paystack is only read. Upgrading: `bench migrate` (new fields, no patch). Code: `paystack/client.py`, `paystack/check.py`. Tests: `test_paystack_check`. Docs: ORDERS.md.
 
 ## 0.27.2 — 2026-12-24
