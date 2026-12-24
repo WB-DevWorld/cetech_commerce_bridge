@@ -64,10 +64,7 @@
   "products_section",
   "send_products",
   "publish_new_products",
-<<<<<<< HEAD
   "send_quantity_prices",
-=======
->>>>>>> origin/claude/project-thread-i3cgzi
   "send_packs",
   "medusa_surfaces",
   "several_sellers",
@@ -604,10 +601,6 @@
    "fieldtype": "Check",
    "label": "Send Packed Sizes and Weights",
    "default": "0",
-<<<<<<< HEAD
-   "depends_on": null,
-=======
->>>>>>> origin/claude/project-thread-i3cgzi
    "description": "Off until ticked. Then each product and choice sent from then on carries the packed size and weight entered for it in the PIM, in the store's own units, over what the store holds. One nobody entered is left out and stays as it is at the store. The store may work out delivery charges from them, so check a few with whoever looks after the shop first."
   },
   {
