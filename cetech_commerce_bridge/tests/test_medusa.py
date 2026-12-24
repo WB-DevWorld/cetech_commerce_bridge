@@ -504,6 +504,17 @@ class TestStockFigures(StockCase):
 		[change] = self.changes()
 		self.assertEqual(json.loads(change.payload)["stocked_quantity"], 40 - 7 + 4 - 10)
 
+	def test_a_family_with_nought_kept_back_keeps_none(self):
+		family = make_family("medusa_none_family", "Medusa None Family", []).name
+		model = make_model("medusa_none_model", "Medusa none model", family, no_manufacturer_model=1)
+		make_sku(model.name, self.item)
+		connection = frappe.get_doc(CONNECTION, self.connect(send_stock=1))
+		connection.append("stock_hold_back", {"product_family": family, "units": 0})
+		connection.save(ignore_permissions=True)
+		queue_stock(self.store.name, commit=False)
+		[change] = self.changes()
+		self.assertEqual(json.loads(change.payload)["stocked_quantity"], 40 - 7 + 4)
+
 	def test_never_below_nought(self):
 		self.connect(send_stock=1)
 		erp.stock(self.item, self.front, 1, reserved=0)

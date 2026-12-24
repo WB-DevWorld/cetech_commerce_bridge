@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Orders that wait no longer keep newer orders from being read** (24 Dec 2026). A round deals with fifty messages from the stores, oldest first. Fifty that waited for an earlier one, or for a store that is switched off, filled every round. A waiting message is still looked at in every round, but it no longer counts toward the fifty, as the send list does since 0.27.2. No migration. Tests: `test_incoming_list`.
+- **0 units kept back means none** (24 Dec 2026). At a Medusa store, a family with 0 in **Units Kept Back by Family** was treated as if it was not named, and 2 of each item were kept back. Now 0 keeps none back. Every family that is not named keeps 2, as before. Upgrading: look for lines with 0 first, because their stock figure rises by up to 2. Tests: `test_medusa`. Docs: `docs/MEDUSA.md`.
+- **No half CFA francs** (24 Dec 2026). A quantity price or a trade price that is worked out is now rounded to the decimals of its currency: none for CFA francs, two for cedis, as before. No migration. Code: `amounts.py`. Tests: `test_amounts`.
+
 ## 0.27.2 — 2026-12-24
 
 Needs cetech_pim 0.29.0 or later, as 0.27.0. Upgrading: nothing to migrate.

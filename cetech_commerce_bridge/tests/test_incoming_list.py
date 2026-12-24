@@ -41,7 +41,7 @@ from cetech_commerce_bridge.receiving import (
 from cetech_commerce_bridge.receiving.handlers import HandleResult, get_handler, registered_handlers
 from cetech_commerce_bridge.receiving.inbox import NOT_KEPT, record_message, set_aside, try_again
 from cetech_commerce_bridge.receiving.receivers import Arrival, NotGenuine, get_receiver
-from cetech_commerce_bridge.receiving.worker import process_due, process_message, recover_stuck
+from cetech_commerce_bridge.receiving.worker import BATCH, process_due, process_message, recover_stuck
 
 SYSTEM_CODE = "inbox_shop"
 HANDLERS = "cetech_commerce_bridge.receiving.handlers.registered_handlers"
@@ -317,6 +317,34 @@ class TestDealingWithAMessage(IncomingListCase):
 		self.assertEqual(self.value(name, "held_for"), HELD_STORE_OFF)
 		frappe.db.set_value("PIM External Instance", self.store.name, "enabled", 1)
 		self.assertEqual(process_message(name, commit=False), "handled")
+
+	def test_waiting_messages_do_not_keep_a_newer_order_from_its_turn(self):
+		self.with_handler()
+		StandInHandler.answers = [HandleResult(OUTCOME_FAILED)]
+		first = self.keep(event_id="0")
+		process_message(first, commit=False)
+		waiting = [self.keep(event_id=str(number)) for number in range(1, BATCH + 6)]
+		newer = self.keep(event_id="900", about="order:2002")
+		counts = process_due(commit=False)
+		self.assertEqual((counts.get("handled"), counts.get("held")), (1, len(waiting)))
+		self.assertEqual(self.value(newer, "status"), HANDLED)
+		# Once the first one is dealt with, the rest go by themselves, oldest first.
+		frappe.db.set_value(MESSAGE, first, "next_attempt_after", None)
+		self.assertEqual(process_due(commit=False).get("handled"), BATCH)
+		self.assertEqual(
+			[m["event_id"] for m in StandInHandler.received[2:]], [str(number) for number in range(BATCH)]
+		)
+
+	def test_a_store_switched_off_does_not_fill_the_round(self):
+		self.with_handler()
+		names = [self.keep(event_id=str(number)) for number in range(3)]
+		frappe.db.set_value("PIM External Instance", self.store.name, "enabled", 0)
+		other = make_instance("inbox_store_3", "Third Incoming Store", self.system.name)
+		live = self.keep(store=other.name)
+		counts = process_due(limit=1, commit=False)
+		self.assertEqual((counts.get("handled"), counts.get("held")), (1, None))
+		self.assertEqual(self.value(live, "status"), HANDLED)
+		self.assertEqual({self.value(name, "held_for") for name in names}, {HELD_STORE_OFF})
 
 	def test_a_message_left_being_handled_is_tried_again(self):
 		name = self.keep()
