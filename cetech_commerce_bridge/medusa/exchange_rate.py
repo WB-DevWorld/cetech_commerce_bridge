@@ -13,16 +13,17 @@ Allowed is ticked.
 
 - **Where it goes.** On each Medusa region whose currency is not that of the connection's Selling Price
   List, as ``metadata.cetech_rate``: ``{"from": "usd", "to": "ghs", "rate": "11.25", "date":
-  "2026-12-24", "source": "ERPNext"}``. The rate is text, so that nobody rounds it. The Store API gives a
+  "2026-12-24", "valid_until": "2026-12-27", "source": "ERPNext"}``. The rate is text, so that nobody rounds it. The Store API gives a
   region's metadata to the shop. The region's other metadata stays, and nothing else of it is written.
 - **When.** Every hour, and soon after a Currency Exchange is saved, when it differs from the last sent.
 - **An old rate** stays at the store with its own day, and the connection says that today's is missing.
-  Whoever charges by it has to look at the day; the store app never dates a rate anew.
+  ``valid_until`` is the last day it may be used: its day and the connection's Days a Rate May Be Used
+  After Its Own Day. Whoever charges by it has to look at that; the store app never dates a rate anew.
 """
 
 import frappe
 from frappe import _
-from frappe.utils import flt, getdate, now_datetime, nowdate
+from frappe.utils import add_days, cint, flt, getdate, now_datetime, nowdate
 
 from cetech_commerce_bridge.medusa.client import (
 	CONNECTION,
@@ -85,13 +86,14 @@ def queue_rates(store, client=None, commit=True):
 	except StoreRefused as exc:
 		_note(store, _("The store refused the reading ({0}).").format(exc), commit)
 		return counts
+	days = cint(frappe.db.get_value(CONNECTION, store, "rate_valid_days"))
 	words = []
 	for region in regions:
 		currency = str(region.get("currency_code") or "").upper()
 		if not currency or currency == home:
 			continue
 		counts.regions += 1
-		rate = newest_rate(currency, home)
+		rate = newest_rate(currency, home, days)
 		if not rate:
 			counts.without_a_rate += 1
 			words.append(
@@ -121,8 +123,9 @@ def queue_rates(store, client=None, commit=True):
 	return counts
 
 
-def newest_rate(currency, home):
-	"""What the store is told: ERPNext's newest selling rate up to today, or None."""
+def newest_rate(currency, home, days=0):
+	"""What the store is told: ERPNext's newest selling rate up to today, or None. ``days``: how many
+	days after its own it may still be used."""
 	found = frappe.get_all(
 		EXCHANGE,
 		filters={
@@ -143,6 +146,7 @@ def newest_rate(currency, home):
 		"to": home.lower(),
 		"rate": f"{flt(found[0].exchange_rate):.9f}".rstrip("0").rstrip("."),
 		"date": str(getdate(found[0].date)),
+		"valid_until": str(add_days(getdate(found[0].date), days)),
 		"source": "ERPNext",
 	}
 

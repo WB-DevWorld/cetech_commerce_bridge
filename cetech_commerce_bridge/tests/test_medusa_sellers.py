@@ -30,6 +30,7 @@ from cetech_commerce_bridge.tests.test_medusa import (
 	OrderCase,
 )
 from cetech_commerce_bridge.tests.test_medusa_products import MATLAO, NEXTJS, ProductCase
+from cetech_commerce_bridge.tests.test_sales_channel import APP, WEB, sales_channel
 from cetech_commerce_bridge.woocommerce.stock import may_be_sold, not_yet_booked
 
 DOLLARS = "_Bridge Test Dollars"
@@ -203,7 +204,11 @@ class TestWhoSells(SellersCase):
 			line(MATLAO, erp.COMPANY, self.first_surface.name, erp.PRICE_LIST),
 			line(NEXTJS, SECOND, self.second_surface.name, erp.PRICE_LIST),
 		]
-		connection = self.sell(lines, send_quantity_prices=1)
+		ticked = [
+			{"medusa_sales_channel": channel, "sales_channel": sales_channel(name), "quantity_prices": 1}
+			for channel, name in ((MATLAO, APP), (NEXTJS, WEB))
+		]
+		connection = self.sell(lines, medusa_channels=ticked)
 		step = {"currency_code": self.here, "amount": 50.0, "min_quantity": 10, "max_quantity": None}
 		steps = {erp.COMPANY: [step], SECOND: [step]}
 		with unittest_patch(

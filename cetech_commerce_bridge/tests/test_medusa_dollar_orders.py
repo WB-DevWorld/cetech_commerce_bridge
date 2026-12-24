@@ -46,7 +46,7 @@ class TestDollarOrders(OrderCase):
 			).insert(ignore_permissions=True)
 		frappe.db.set_value("Price List", DOLLAR_LIST, "enabled", 1)
 
-	def dollar_order(self, paid_in=None):
+	def dollar_order(self, paid_in=None, charge=None):
 		record = self.order(paint=False)
 		record["currency_code"] = self.currency.lower()
 		record["items"][0].update(total=24, tax_total=0)
@@ -64,7 +64,10 @@ class TestDollarOrders(OrderCase):
 							"currency_code": paid_in.lower(),
 							"provider_id": "pp_matlao-paystack_paystack",
 							"captured_at": "2026-12-14T09:05:00.000Z",
-							"data": {"reference": "T-DOLLARS"},
+							"data": {
+								"reference": "T-DOLLARS",
+								**({"cetech_charge": charge} if charge else {}),
+							},
 						}
 					],
 				}
@@ -92,6 +95,75 @@ class TestDollarOrders(OrderCase):
 		self.assertIn(f"captured its payment in {erp.currency()}", order.problem)
 		self.assertFalse(order.date_paid)
 		self.assertFalse(order.sales_order)
+
+	def charge(self, amount="270.00"):
+		return {
+			"currency": erp.currency().lower(),
+			"amount": amount,
+			"rate": "11.25",
+			"rate_date": "2026-12-14",
+		}
+
+	def account(self, title, currency):
+		name = f"{title} - {SECOND_ABBR}"
+		if not frappe.db.exists("Account", name):
+			parent = frappe.db.get_value(
+				"Account",
+				{"company": self.company, "is_group": 1, "root_type": "Asset"},
+				"name",
+				order_by="lft desc",
+			)
+			frappe.get_doc(
+				{
+					"doctype": "Account",
+					"account_name": title,
+					"company": self.company,
+					"parent_account": parent,
+					"account_type": "Bank",
+					"account_currency": currency,
+				}
+			).insert(ignore_permissions=True)
+		return name
+
+	def booked(self, account, charge=None):
+		"""The submitted order's draft Payment Entry, or the note that says why there is none."""
+		connection = frappe.get_doc("Bridge Store Connection", self.connection)
+		connection.make_payment_entries = 1
+		connection.set("payment_accounts", [{"payment_method": "Paystack", "account": account}])
+		connection.save(ignore_permissions=True)
+		part, state = self.dollar_order(paid_in=self.currency, charge=charge)
+		order = frappe.get_doc(ORDER, part.name)
+		self.assertEqual(state, medusa_orders.MADE, order.problem)
+		frappe.get_doc("Sales Order", order.sales_order).submit()
+		entry = frappe.db.get_value(ORDER, part.name, "payment_entry")
+		if entry:
+			return frappe.get_doc("Payment Entry", entry)
+		return " ".join(
+			frappe.get_all("Comment", filters={"reference_name": order.sales_order}, pluck="content")
+		)
+
+	def test_charged_in_dollars_the_dollars_are_booked(self):
+		entry = self.booked(self.account("Medusa Dollars Bank", self.currency))
+		self.assertEqual((entry.docstatus, entry.paid_amount, entry.received_amount), (0, 24, 24))
+
+	def test_charged_in_cedis_the_account_takes_the_cedis_and_the_order_its_dollars(self):
+		account = self.account("Medusa Cedis Held", erp.currency())
+		entry = self.booked(account, self.charge())
+		self.assertEqual((entry.paid_to, entry.paid_to_account_currency), (account, erp.currency()))
+		self.assertEqual((entry.paid_amount, entry.received_amount), (24, 270))
+		self.assertEqual((entry.references[0].allocated_amount, entry.difference_amount), (24, 0))
+		entry.submit()
+
+	def test_charged_in_cedis_into_a_dollar_account_is_for_a_person(self):
+		note = self.booked(self.account("Medusa Dollars Bank", self.currency), self.charge())
+		self.assertIn(f"the card was charged in {erp.currency()}", note)
+
+	def test_a_charge_that_is_not_the_order_at_its_rate_waits_for_a_person(self):
+		part, state = self.dollar_order(paid_in=self.currency, charge=self.charge("24.00"))
+		order = frappe.get_doc(ORDER, part.name)
+		self.assertEqual(state, medusa_orders.NEEDS_A_PERSON)
+		self.assertIn("comes to", order.problem)
+		self.assertFalse(order.date_paid)
 
 	def test_two_dollar_price_lists_are_for_a_person(self):
 		frappe.get_doc(

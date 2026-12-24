@@ -64,13 +64,14 @@
   "products_section",
   "send_products",
   "publish_new_products",
-  "send_quantity_prices",
+  "send_product_facts",
   "send_packs",
   "medusa_surfaces",
   "several_sellers",
   "medusa_sellers",
   "send_tax_lines",
   "send_exchange_rate",
+  "rate_valid_days",
   "column_break_products",
   "last_products_on",
   "last_products_note",
@@ -312,7 +313,7 @@
    "fieldtype": "Table",
    "label": "Sales Channel for Each Medusa Sales Channel",
    "options": "Bridge Medusa Channel",
-   "description": "Medusa stores only. One line for each sales channel at Medusa (its id, sc_...), with the Sales Channel its orders get, so orders from the CETECH web store and from the Matlao app are told apart. An order from a Medusa sales channel not listed gets the Sales Channel above. A line may also name a PIM sales surface, so the channel gets only what the PIM lets be sold there."
+   "description": "Medusa stores only. One line for each sales channel at Medusa (its id, sc_...), with the Sales Channel its orders get, so orders from the CETECH web store and from the Matlao app are told apart. An order from a Medusa sales channel not listed gets the Sales Channel above. A line may also name a PIM sales surface, so the channel gets only what the PIM lets be sold there. With Quantity Prices ticked on a line, that shop charges ERPNext's quantity prices."
   },
   {
    "fieldname": "order_price_list",
@@ -493,11 +494,11 @@
    "description": "Off: a product the store app makes at Medusa is a draft, and the shop's administrator publishes it there. On: it is made published. A product the store has keeps its status either way."
   },
   {
-   "fieldname": "send_quantity_prices",
+   "fieldname": "send_product_facts",
    "fieldtype": "Check",
-   "label": "Send Quantity Prices to This Store",
+   "label": "Send Specifications, Search Words and Handling",
    "default": "0",
-   "description": "Off until ticked. Then each variant also carries ERPNext's quantity prices for everyone: the selling Pricing Rules on its Item with a Min Qty, in the store's currency. A rule that gives a price or an amount off must name the store's price list. Medusa charges them in the basket. A rule Medusa cannot charge the same way is left out, and What Was Found says how many. Untick it, and the next round takes the quantity prices back from the store."
+   "description": "Off until ticked. Then each product also carries, from the PIM's approved copy, its specifications, its search title and search description, and whether it is fragile, flammable, holds a battery or may be sent abroad. The shop shows and filters by them, and can keep goods a carrier refuses from being sent abroad. Untick it, and the store keeps what it last had."
   },
   {
    "fieldname": "send_packs",
@@ -541,7 +542,16 @@
    "fieldtype": "Check",
    "label": "Send the Day's Exchange Rate to This Store",
    "default": "0",
-   "description": "Off until ticked. Then every hour, and soon after a Currency Exchange is saved: tell the store ERPNext's newest selling rate for each of its regions in another currency, such as dollars, with the day it is for. A person enters the rate each day under Currency Exchange. The shop may use it to charge a dollar order in cedis. Nothing else of the region is changed."
+   "description": "Off until ticked. Then every hour, and soon after a Currency Exchange is saved: tell the store ERPNext's newest selling rate for each of its regions in another currency, such as dollars, with the day it is for. A person enters the rate each day under Currency Exchange. The shop may use it to charge a dollar order in cedis."
+  },
+  {
+   "fieldname": "rate_valid_days",
+   "fieldtype": "Int",
+   "label": "Days a Rate May Be Used After Its Own Day",
+   "default": "3",
+   "non_negative": 1,
+   "depends_on": "send_exchange_rate",
+   "description": "3 lets Friday's rate be used through Monday. The store is told the last day; after it, the shop takes no payment that depends on the rate until a new one is entered."
   },
   {
    "fieldname": "column_break_products",
@@ -836,7 +846,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-24 13:00:00.000000",
+ "modified": "2026-12-24 14:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Connection",
