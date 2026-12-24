@@ -89,6 +89,8 @@ from cetech_commerce_bridge.medusa.client import (
 )
 from cetech_commerce_bridge.medusa.locations import location_map
 from cetech_commerce_bridge.medusa.owners import item_owners, owner_values
+from cetech_commerce_bridge.medusa.product_facts import SWITCH as PRODUCT_FACTS
+from cetech_commerce_bridge.medusa.product_facts import product_facts
 from cetech_commerce_bridge.medusa.quantity_prices import SWITCH as QUANTITY_PRICES
 from cetech_commerce_bridge.medusa.quantity_prices import quantity_steps
 from cetech_commerce_bridge.picture_store import copies
@@ -224,6 +226,7 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 		return counts
 	publish = cint(frappe.db.get_value(CONNECTION, store, "publish_new_products"))
 	quantity_prices = bool(cint(frappe.db.get_value(CONNECTION, store, QUANTITY_PRICES)))
+	facts = bool(cint(frappe.db.get_value(CONNECTION, store, PRODUCT_FACTS)))
 	gates = channel_gates(store)
 	products = {}
 	for row in rows:
@@ -282,6 +285,7 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 			model=model,
 			barred=barred,
 			quantity_prices=quantity_prices,
+			facts=facts,
 		)
 		if not body:
 			continue
@@ -423,13 +427,15 @@ def product_change(
 	model=None,
 	barred=False,
 	quantity_prices=False,
+	facts=False,
 ):
 	"""What one product's change carries: the product, and each variant it may have. None when none may go.
 
 	``gates`` (from ``channel_gates``) keeps the product out of each channel whose PIM Sales Surface
 	the PIM keeps it off; ``model`` is the PIM product's name, for asking the PIM. ``barred``: the
 	PIM keeps the product off the company's own surface, so it goes in no channel at all.
-	``quantity_prices``: each variant's price of one is followed by ERPNext's quantity prices."""
+	``quantity_prices``: each variant's price of one is followed by ERPNext's quantity prices.
+	``facts``: the product carries its specifications, search words and handling (``product_facts``)."""
 	# In the order they came in for one Store SKU: the surface named first on the connection leads.
 	listings = sorted(listings, key=lambda pair: (pair[1].get("identity") or {}).get("store_sku") or "")
 	first = listings[0][1]
@@ -542,6 +548,8 @@ def product_change(
 		body["product"]["metadata"][VIDEOS] = documents.videos
 	if by_channel:
 		body["product"]["metadata"][BY_CHANNEL] = by_channel
+	if facts:
+		body["product"]["metadata"].update(product_facts([payload for _listing, payload in listings]))
 	if (
 		keeps_pictures(first)
 		or pictures.waiting

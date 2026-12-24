@@ -63,6 +63,7 @@
   "send_products",
   "publish_new_products",
   "send_quantity_prices",
+  "send_product_facts",
   "medusa_surfaces",
   "send_tax_lines",
   "send_exchange_rate",
@@ -479,6 +480,13 @@
    "description": "Off until ticked. Then each variant also carries ERPNext's quantity prices for everyone: the selling Pricing Rules on its Item with a Min Qty, in the store's currency. A rule that gives a price or an amount off must name the store's price list. Medusa charges them in the basket. A rule Medusa cannot charge the same way is left out, and What Was Found says how many. Untick it, and the next round takes the quantity prices back from the store."
   },
   {
+   "fieldname": "send_product_facts",
+   "fieldtype": "Check",
+   "label": "Send Specifications, Search Words and Handling",
+   "default": "0",
+   "description": "Off until ticked. Then each product also carries, from the PIM's approved copy, its specifications, its search title and search description, and whether it is fragile, flammable or holds a battery. The shop shows and filters by them, and can keep goods a carrier refuses from being sent abroad. Untick it, and the store keeps what it last had."
+  },
+  {
    "fieldname": "medusa_surfaces",
    "fieldtype": "Table",
    "label": "Which Company Each Sales Surface Sells For",
@@ -793,7 +801,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-24 13:00:00.000000",
+ "modified": "2026-12-24 14:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Connection",
