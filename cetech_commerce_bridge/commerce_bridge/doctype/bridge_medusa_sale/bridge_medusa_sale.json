@@ -1,0 +1,89 @@
+{
+ "actions": [],
+ "autoname": "hash",
+ "creation": "2026-12-24 12:00:00",
+ "description": "One sale at a Medusa store: the price list the Bridge made there for one shop and all its sale prices with the same first and last day. Made by the Bridge; the prices themselves are in ERPNext's Price List for Sale Prices.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "external_instance",
+  "medusa_sales_channel",
+  "starts_on",
+  "ends_on",
+  "medusa_price_list_id"
+ ],
+ "fields": [
+  {
+   "fieldname": "external_instance",
+   "fieldtype": "Link",
+   "options": "PIM External Instance",
+   "label": "Store",
+   "reqd": 1,
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "medusa_sales_channel",
+   "fieldtype": "Data",
+   "label": "Medusa Sales Channel",
+   "reqd": 1,
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "starts_on",
+   "fieldtype": "Date",
+   "label": "First Day",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "ends_on",
+   "fieldtype": "Date",
+   "label": "Last Day",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "medusa_price_list_id",
+   "fieldtype": "Data",
+   "label": "Medusa Price List",
+   "in_list_view": 1,
+   "description": "Filled in when the store makes the list. Type it by hand only when a change says the store's answer was lost and the list is there."
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-24 12:00:00",
+ "modified_by": "Administrator",
+ "module": "Commerce Bridge",
+ "name": "Bridge Medusa Sale",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "write": 1,
+   "create": 0,
+   "delete": 0
+  },
+  {
+   "role": "Sales User",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1
+  }
+ ],
+ "show_title_field_in_link": 1,
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "external_instance",
+ "track_changes": 1
+}

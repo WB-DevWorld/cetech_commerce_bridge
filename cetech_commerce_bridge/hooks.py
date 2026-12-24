@@ -261,6 +261,8 @@ scheduler_events = {
 		"cetech_commerce_bridge.medusa.tax_lines.queue_due_stores",
 		# The day's exchange rate, under Send the Day's Exchange Rate to This Store.
 		"cetech_commerce_bridge.medusa.exchange_rate.queue_due_stores",
+		# Sale prices, under Send Sale Prices to This Store. Before the trade prices, which look at them.
+		"cetech_commerce_bridge.medusa.sale_prices.queue_due_stores",
 		"cetech_commerce_bridge.medusa.trade_prices.queue_due_stores",
 		"cetech_commerce_bridge.medusa.trade_customers.queue_due_stores",
 	],

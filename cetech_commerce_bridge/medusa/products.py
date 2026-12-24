@@ -104,6 +104,7 @@ from cetech_commerce_bridge.medusa.product_facts import (
 )
 from cetech_commerce_bridge.medusa.product_facts import SWITCH as PRODUCT_FACTS
 from cetech_commerce_bridge.medusa.quantity_prices import quantity_steps
+from cetech_commerce_bridge.medusa.sale_prices import SALE_ENDS, sale_ends, setting_of
 from cetech_commerce_bridge.medusa.sellers import (
 	SELLERS,
 	agree,
@@ -264,6 +265,7 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 		)
 	)
 	quantity_shops = _quantity_shops(store)
+	sales = setting_of(store)
 	gates = channel_gates(store)
 	lines = None
 	if is_on(store):
@@ -336,6 +338,7 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 			with_sizes=sizes,
 			facts=facts,
 			quantity_shops=quantity_shops,
+			sales=sales,
 		)
 		if not body:
 			continue
@@ -523,6 +526,7 @@ def product_change(
 	with_sizes=False,
 	facts=False,
 	quantity_shops=(),
+	sales=None,
 ):
 	"""What one product's change carries: the product, and each variant it may have. None when none may go.
 
@@ -533,6 +537,7 @@ def product_change(
 	in each currency come from who sells it there (``medusa/sellers.py``).
 	``quantity_shops``: the channels that charge ERPNext's quantity prices. Medusa keeps those on the
 	variant, for every channel, so they follow the price of one only when every channel of the product is one.
+	``sales`` (from ``sale_prices.setting_of``): each variant says when its sale ends, or null.
 	``facts``: the product carries its specifications, search words and handling (``product_facts``)."""
 	# In the order they came in for one Store SKU: the surface named first on the connection leads.
 	listings = sorted(listings, key=lambda pair: (pair[1].get("identity") or {}).get("store_sku") or "")
@@ -636,6 +641,10 @@ def product_change(
 			variant["prices"].extend(steps)
 			counts.quantity_prices += bool(steps)
 			counts.quantity_rules_left_out += left_out
+	if sales:
+		ends = sale_ends(sales, channels, [variant["sku"] for variant in variants])
+		for variant in variants:
+			variant[SALE_ENDS] = ends.get(variant["sku"])
 	if len(channels) < len(sells_in):
 		counts.kept_out += 1
 		if not channels:
