@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.27.0 — 2026-12-24
+
+Needs cetech_pim 0.29.0 or later; the groups of specifications and the products that go with a product need cetech_pim 0.32.0. Upgrading: `bench migrate` (one new record type and new fields, no patch). New functions start switched off, except two changes for everyone: the draft Payment Entry of a store order carries its Sales Channel and Sales Region, and Google's file says more about each product.
+
 - **More of the product in Google's file.** Used, refurbished and opened goods are no longer called new, and clothes and shoes say whom they are for and whose sizes they are, when the PIM's details say so (the codes of its ready-made kinds of product, PIM decision D52). Any product also gives its key features, its other specifications and, for goods sold by volume or weight, how much is inside. **Changes the next file made for every feed**: products with key features or specifications gain them. Nothing is sent to Google by the store app, as before. No migration. Code: `google_feed/entries.py`, `files.py`. Tests: `test_google_feed_entries`. Docs: `docs/GOOGLE_FEED.md`.
 - **What the new CETECH product page still missed, to a Medusa store** (24 Dec 2026), off until **Send Product Page Details** is ticked: the short description as Medusa's subtitle, model number, applications, the products that go with it, picture words, and for each choice its barcode and the unit it is sold in. A barcode the store already has elsewhere is left out and named; the rest of the product goes. While the box is off, nothing sent is any different. Upgrading: `bench migrate` (one new field, no patch). Tests: `test_medusa_product_facts`. Docs: `docs/MEDUSA.md`.
 - **Each specification sent to a Medusa store names its group** (PIM D50), such as Electrical, so a shop can show them under headings. Only with **Send Specifications, Search Words and Handling** ticked, and with a PIM that has the groups: each product then goes once more. No migration. Tests: `test_medusa_product_facts`.
