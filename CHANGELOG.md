@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **More of the product in Google's file.** Used, refurbished and opened goods are no longer called new, and clothes and shoes say whom they are for and whose sizes they are, when the PIM's details say so (the codes of its ready-made kinds of product, PIM decision D52). Any product also gives its key features, its other specifications and, for goods sold by volume or weight, how much is inside. **Changes the next file made for every feed**: products with key features or specifications gain them. Nothing is sent to Google by the store app, as before. No migration. Code: `google_feed/entries.py`, `files.py`. Tests: `test_google_feed_entries`. Docs: `docs/GOOGLE_FEED.md`.
 - **Key features to a Medusa store** (for the new CETECH shop design, 24 Dec 2026), off until **Send Key Features** is ticked: each product's key features from the PIM's approved copy, in each language, as `cetech_key_features`. While the box is off, nothing sent is any different. Upgrading: `bench migrate` (one new field, no patch). Tests: `test_medusa_product_facts`. Docs: `docs/MEDUSA.md`.
 - **Fixed: the draft Payment Entry of a store order carries the order's Sales Channel and Sales Region.** They were left empty, so payments could not be told apart by channel. Seen with the first Paystack order on staging. A site without these two tags sees no change. Tests: `test_sales_channel`.
 

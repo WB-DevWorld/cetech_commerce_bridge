@@ -22,6 +22,10 @@ A title or description written with AI goes under ``structured_title`` or
 ``structured_description`` instead, with ``trained_algorithmic_media`` as its source, as Google
 asks (answers 14743464, 6324415 and 6324468): two elements inside one in XML; in the tab-separated
 file the source, a colon and the text, which is put in quotes when it holds a colon or a quote.
+
+A specification (``product_detail``) is a name and a value: two elements inside one in XML; in the
+tab-separated file ``:name:value``, the empty first part being Google's section name. There a part,
+or a highlight, that holds a comma, a colon or a quote is put in quotes (answers 9218260, 9216100).
 """
 
 import re
@@ -62,6 +66,12 @@ def make_xml(entries, title, link, description):
 			for one in value if isinstance(value, list) else [value]:
 				if one in (None, ""):
 					continue
+				if name == "product_detail":
+					lines.append(
+						f"<g:product_detail><g:attribute_name>{xml_text(one[0])}</g:attribute_name>"
+						f"<g:attribute_value>{xml_text(one[1])}</g:attribute_value></g:product_detail>"
+					)
+					continue
 				if _by_ai(attributes, name):
 					lines.append(
 						f"<g:{STRUCTURED[name]}><g:digital_source_type>{AI_SOURCE}</g:digital_source_type>"
@@ -76,12 +86,23 @@ def make_xml(entries, title, link, description):
 
 def tsv_cell(name, value):
 	"""One cell: no tab or line break inside, a repeated value joined with commas."""
-	if isinstance(value, list):
+	if name == "product_detail":
+		value = ",".join(f":{_part(label)}:{_part(text)}" for label, text in value or [])
+	elif name == "product_highlight":
+		value = ",".join(_part(one) for one in value or [])
+	elif isinstance(value, list):
 		value = ",".join(one.replace(",", "%2C") for one in value if one)
 	text = re.sub(r"[\t\r\n]+", " ", str(value or "")).strip()
 	text = re.sub(r" {2,}", " ", text)
 	if '"' in text or (name == "product_type" and "," in text):
 		text = '"' + text.replace('"', '""') + '"'
+	return text
+
+
+def _part(text):
+	"""One part of a cell that holds several, in quotes when it could be read as more than one."""
+	if re.search(r'[,:"]', text):
+		return '"' + text.replace('"', '""') + '"'
 	return text
 
 

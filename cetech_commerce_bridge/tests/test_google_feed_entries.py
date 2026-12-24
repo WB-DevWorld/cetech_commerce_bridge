@@ -82,6 +82,92 @@ COLOUR = {
 }
 
 
+def choice(code, option, label="x"):
+	return {
+		"attribute_code": code,
+		"attribute_name": label,
+		"data_type": "Select",
+		"value": option,
+		"option_code": option,
+		"option_label": label,
+	}
+
+
+class TestDetailsOfTheKind(UnitTestCase):
+	"""What the PIM's ready-made kinds of product ask for, in Google's words."""
+
+	def attributes(self, **parts):
+		return build_entry("L", payload(**parts), FACTS).attributes
+
+	def test_a_shoe_says_whose_it_is_and_whose_sizes_these_are(self):
+		a = self.attributes(
+			attributes=[
+				choice("gender", "women"),
+				choice("age_group", "adult"),
+				choice("size_system", "uk"),
+				choice("size_type", "plus_size"),
+				{"attribute_code": "sole_material", "attribute_name": "Sole", "value": "Rubber"},
+				{"attribute_code": "material", "attribute_name": "Material", "value": "Leather"},
+			],
+			variant={
+				"label": "6 / Black",
+				"values": [
+					{"attribute_code": "size_label", "attribute_name": "Size on the label", "value": "6"},
+					{"attribute_code": "colour", "attribute_name": "Colour", "value": "Black"},
+				],
+			},
+		)
+		self.assertEqual((a["gender"], a["age_group"]), ("female", "adult"))
+		self.assertEqual((a["size"], a["size_system"], a["size_type"]), ("6", "UK", "plus"))
+		self.assertEqual((a["color"], a["material"]), ("Black", "Leather"))
+
+	def test_used_goods_are_not_called_new(self):
+		for said, google in (("used", "used"), ("open_box", "used"), ("refurbished", "refurbished")):
+			self.assertEqual(self.attributes(attributes=[choice("condition", said)])["condition"], google)
+		self.assertEqual(self.attributes()["condition"], "new")
+
+	def test_a_choice_google_has_no_word_for_is_left_out(self):
+		a = self.attributes(attributes=[choice("size_system", "maker_s_own"), choice("gender", "other")])
+		self.assertEqual((a["size_system"], a["gender"]), ("", ""))
+
+	def test_what_is_inside_is_multiplied_for_a_pack(self):
+		drink = {"attribute_code": "net_volume", "attribute_name": "Net volume", "value": 330.0}
+		drink = {**drink, "data_type": "Measurement", "unit": "Millilitre"}
+		self.assertEqual(self.attributes(attributes=[drink])["unit_pricing_measure"], "330ml")
+		pack = self.attributes(
+			attributes=[drink],
+			offer={"display_label": "Carton of 24", "quantity": 24.0},
+			identity={"store_sku": "S", "single_unit": False},
+		)
+		self.assertEqual(pack["unit_pricing_measure"], "7920ml")
+		self.assertEqual(self.attributes(attributes=[{**drink, "unit": "Nos"}])["unit_pricing_measure"], "")
+
+	def test_one_highlight_alone_is_not_given(self):
+		content = {"title": "T", "short_description": "D"}
+		self.assertEqual(
+			self.attributes(content={**content, "benefits": ["Dries fast"]})["product_highlight"], []
+		)
+		two = {**content, "benefits": ["Dries fast", "x" * 151, "Covers well", "Dries fast"]}
+		self.assertEqual(self.attributes(content=two)["product_highlight"], ["Dries fast", "Covers well"])
+
+	def test_other_specifications_go_as_details_in_both_files(self):
+		rows = [
+			choice("condition", "used", "Used"),
+			{"attribute_code": "ports", "attribute_name": "Ports", "value": 'USB, "HDMI"'},
+			{"attribute_code": "in_the_box", "attribute_name": "Box", "data_type": "Long Text", "value": "A"},
+			{"attribute_code": "dimmable", "attribute_name": "Dimmable", "value": False},
+		]
+		a = self.attributes(attributes=rows)
+		self.assertEqual(a["product_detail"], [("Ports", 'USB, "HDMI"')])
+		xml = make_xml([a], "F", "https://shop.example.com", "d")
+		detail = ElementTree.fromstring(xml).find(f".//{G}product_detail")
+		self.assertEqual(detail.find(f"{G}attribute_name").text, "Ports")
+		self.assertEqual(detail.find(f"{G}attribute_value").text, 'USB, "HDMI"')
+		row = next(csv.DictReader(io.StringIO(make_tsv([a])), delimiter="\t"))
+		self.assertEqual(row["product_detail"], ':Ports:"USB, ""HDMI"""')
+		self.assertEqual(row["condition"], "used")
+
+
 class TestOneProduct(UnitTestCase):
 	def test_a_simple_product(self):
 		entry = build_entry("PIM-LIST-00001", payload(), FACTS)
