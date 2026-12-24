@@ -23,6 +23,7 @@ import frappe
 from frappe import _
 from frappe.utils import flt, getdate
 
+from cetech_commerce_bridge.channels import carry_tags
 from cetech_commerce_bridge.markets import CONNECTION, store_values
 from cetech_commerce_bridge.medusa.shared_payments import (
 	kept_of,
@@ -169,6 +170,7 @@ def make_draft_payment_entry(sales_order, order):
 			],
 		}
 	)
+	carry_tags(sales_order, entry)
 	entry.flags.ignore_permissions = True
 	entry.insert()
 	if shared and not owed:

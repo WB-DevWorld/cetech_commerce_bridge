@@ -25,6 +25,7 @@ Note, Sales Invoice and ledger lines.
 
 import frappe
 
+from cetech_commerce_bridge import regions
 from cetech_commerce_bridge.regions import DIMENSION, TABLES, has_tag
 
 CHANNEL = "Sales Channel"
@@ -53,6 +54,18 @@ def tag_draft(sales_order, channel):
 			row.set(field, channel)
 			tagged = True
 	return field if tagged else None
+
+
+def carry_tags(sales_order, entry):
+	"""Put the Sales Order's Sales Channel and Sales Region on a Payment Entry made for it, and on its rows,
+	wherever ERPNext has given them the box: ERPNext does so for a Sales Invoice, not for a payment."""
+	for field in (tag_field(), regions.tag_field()):
+		value = sales_order.get(field) if field else None
+		if not value:
+			continue
+		for row in (entry, *(entry.get("references") or []), *(entry.get("deductions") or [])):
+			if has_tag(row.doctype, field):
+				row.set(field, value)
 
 
 def medusa_channel(store, sales_channel_id, fallback=None):

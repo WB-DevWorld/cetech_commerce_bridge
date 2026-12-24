@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Key features to a Medusa store** (for the new CETECH shop design, 24 Dec 2026), off until **Send Key Features** is ticked: each product's key features from the PIM's approved copy, in each language, as `cetech_key_features`. While the box is off, nothing sent is any different. Upgrading: `bench migrate` (one new field, no patch). Tests: `test_medusa_product_facts`. Docs: `docs/MEDUSA.md`.
+- **Fixed: the draft Payment Entry of a store order carries the order's Sales Channel and Sales Region.** They were left empty, so payments could not be told apart by channel. Seen with the first Paystack order on staging. A site without these two tags sees no change. Tests: `test_sales_channel`.
 
 ## 0.26.1 — 2026-12-24
 
