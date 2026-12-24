@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.26.0 — 2026-12-24
+
+Needs cetech_pim 0.29.0 or later. Upgrading: `bench migrate` (three new record types, no patch). The new sign-in starts switched off.
+
 - **Staff sign in with AccessLobby** (Frank, 24 Dec 2026), beside the password, off until **AccessLobby Settings** is ticked. A member of staff connects their own account once, from their password session; nobody gets a user or a role through it, and no one is found by email address. A session ends when AccessLobby says so. While it is off, its addresses answer "not found" and the sign-in page is as before. Upgrading: `bench migrate` (three new record types, no patch). Code: `signin/`. Tests: `test_sign_in`. Docs: `docs/SIGN_IN.md`.
 
 ## 0.25.0 — 2026-12-24
