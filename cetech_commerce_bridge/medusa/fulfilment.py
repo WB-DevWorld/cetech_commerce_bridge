@@ -29,8 +29,8 @@ from frappe import _
 from frappe.utils import cint, flt
 
 from cetech_commerce_bridge.medusa.client import CONNECTION, LINE_ID
+from cetech_commerce_bridge.medusa.packs import sold_item
 from cetech_commerce_bridge.medusa.sender import FULFIL
-from cetech_commerce_bridge.medusa.stock import erpnext_item
 from cetech_commerce_bridge.sending import (
 	CANCELLED,
 	CHANGE,
@@ -131,21 +131,25 @@ def lines_sent(record, delivered):
 	"""({Medusa line id: whole quantity}, {Item: units left over}) for what a Delivery Note sent.
 
 	Each Item's units go to the order's lines of that Item in turn, up to what each line still has
-	to send (its quantity less what Medusa had fulfilled when the order was last read).
+	to send (its quantity less what Medusa had fulfilled when the order was last read). A pack counts as
+	its units.
 	"""
 	lines = {}
 	left = {item: flt(units) for item, units in delivered.items() if flt(units) > 0}
-	for line in record.get("items") or []:
+	sold = [
+		(line, *sold_item(str(line.get("variant_sku") or "").strip())) for line in record.get("items") or []
+	]
+	# Packs first, the largest before the others: only whole packs can be told, and single units take the rest.
+	for line, item, units in sorted(sold, key=lambda row: -row[2]):
 		line_id = str(line.get("id") or "")
-		item = erpnext_item(str(line.get("variant_sku") or "").strip())
 		if not item or item not in left or not LINE_ID.match(line_id):
 			continue
 		open_units = flt(line.get("quantity")) - flt((line.get("detail") or {}).get("fulfilled_quantity"))
-		take = int(min(open_units, left[item]))
+		take = int(min(open_units, (left[item] + 1e-9) // units))
 		if take <= 0:
 			continue
 		lines[line_id] = take
-		left[item] -= take
+		left[item] -= take * units
 	return lines, {item: units for item, units in left.items() if units > 1e-9}
 
 

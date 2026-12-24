@@ -44,8 +44,8 @@ from cetech_commerce_bridge.medusa.client import (
 	no_key_words,
 	why_unreachable,
 )
+from cetech_commerce_bridge.medusa.packs import sold_item
 from cetech_commerce_bridge.medusa.products import PRODUCT, SURFACE_ROW
-from cetech_commerce_bridge.medusa.stock import erpnext_item
 from cetech_commerce_bridge.sending import CHANGE, SENT, WITHDRAWN_STATUSES
 from cetech_commerce_bridge.store_kinds import MEDUSA, stores
 from cetech_commerce_bridge.woocommerce.comparison import (
@@ -171,7 +171,7 @@ def compare(store, client=None, commit=True):
 		unknown = [
 			str(variant.get("sku") or "-")
 			for variant in product.get("variants") or []
-			if not erpnext_item(str(variant.get("sku") or "").strip())
+			if not sold_item(str(variant.get("sku") or "").strip())[0]
 		]
 		if unknown:
 			title = product.get("title") or product.get("id")

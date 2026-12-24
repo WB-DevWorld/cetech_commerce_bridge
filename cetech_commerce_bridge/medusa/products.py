@@ -91,7 +91,9 @@ from cetech_commerce_bridge.medusa.client import (
 )
 from cetech_commerce_bridge.medusa.locations import location_map
 from cetech_commerce_bridge.medusa.owners import item_owners, owner_values
+from cetech_commerce_bridge.medusa.packs import PACK_CHOICE, pack_of, singles_of, size_words
 from cetech_commerce_bridge.medusa.sellers import SELLERS, agree, is_on, offers, told, usable_lines
+from cetech_commerce_bridge.package_sizes import package_of
 from cetech_commerce_bridge.picture_store import copies
 from cetech_commerce_bridge.picture_store.documents import documents_of
 from cetech_commerce_bridge.picture_store.shop_choice import keeps_documents, keeps_pictures, media_of
@@ -222,7 +224,12 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 	except StoreRefused as exc:
 		_note(store, _("The store refused the reading ({0}). No product was worked out.").format(exc), commit)
 		return counts
-	publish = cint(frappe.db.get_value(CONNECTION, store, "publish_new_products"))
+	publish, packs, sizes = (
+		cint(value)
+		for value in frappe.db.get_value(
+			CONNECTION, store, ["publish_new_products", "send_packs", "send_package_sizes"]
+		)
+	)
 	gates = channel_gates(store)
 	lines = None
 	if is_on(store):
@@ -290,7 +297,9 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 			gates=gates,
 			model=model,
 			barred=barred,
-			sellers=None if lines is None else _listed_lines(lines, found),
+			sellers=None if lines is None else _listed_lines(lines, found, packs),
+			with_packs=packs,
+			with_sizes=sizes,
 		)
 		if not body:
 			continue
@@ -407,16 +416,20 @@ def _is_listed(store, model):
 	)
 
 
-def _listed_lines(lines, found):
+def _listed_lines(lines, found, with_packs=False):
 	"""What ``product_change`` needs to know of the sellers: the lines, and which surfaces list each SKU."""
 	listed_on = {}
+	singles = singles_of([(line.listing, line.payload) for line in found]) if with_packs else {}
 	for line in found:
 		identity = line.payload.get("identity") or {}
+		pack = None
 		if not identity.get("single_unit"):
-			continue
+			pack = pack_of(line.payload, singles)
+			if not pack:
+				continue
 		sku = identity.get("store_sku") or identity.get("sku_code")
 		item = (line.payload.get("erp_reference") or {}).get("item_code")
-		listed_on.setdefault(sku, (item, set()))[1].add(line.place.surface)
+		listed_on.setdefault(sku, (item, set(), pack["units"] if pack else 1))[1].add(line.place.surface)
 	return frappe._dict(lines=lines, listed_on=listed_on)
 
 
@@ -449,6 +462,8 @@ def product_change(
 	model=None,
 	barred=False,
 	sellers=None,
+	with_packs=False,
+	with_sizes=False,
 ):
 	"""What one product's change carries: the product, and each variant it may have. None when none may go.
 
@@ -474,15 +489,20 @@ def product_change(
 	if sellers:
 		sold = offers(sellers.lines, sellers.listed_on)
 		wanted = list(dict.fromkeys(line.channel for line in sellers.lines))
-		items = [item for item, _surfaces in sellers.listed_on.values()]
+		items = [item for item, _surfaces, _units in sellers.listed_on.values()]
 		let_in = [] if barred else allowed_channels(model, wanted, gates, items)
 		# Kept out of every shop: its prices still go with the change that takes it out.
 		open_to, by_currency = agree(sold, let_in or wanted)
+	singles = singles_of(listings) if with_packs else {}
+	packs = {}
 	for listing, payload in listings:
 		identity = payload.get("identity") or {}
+		pack = None
 		if not identity.get("single_unit"):
-			counts.packs += 1
-			continue
+			pack = pack_of(payload, singles)
+			if not pack:
+				counts.packs += 1
+				continue
 		item = (payload.get("erp_reference") or {}).get("item_code")
 		sku = identity.get("store_sku") or identity.get("sku_code")
 		if sku in seen:
@@ -495,7 +515,7 @@ def product_change(
 				for money, line in sorted(by_currency.get(sku, {}).items())
 			]
 		else:
-			price = store_price(item, price_list) if item else None
+			price = store_price(item, price_list, pack["units"] if pack else 1) if item else None
 			prices = [{"currency_code": currency.lower(), "amount": float(price)}] if price else []
 		if not sku or not prices:
 			counts.no_price += 1
@@ -510,11 +530,15 @@ def product_change(
 				"item": item,
 				"listing": listing,
 				"pim_sku": frappe.db.get_value(PIM_SKU, {"sku_code": identity.get("sku_code")}, "name")
-				if identity.get("sku_code")
+				if identity.get("sku_code") and not pack
 				else None,
 				**_version_pictures(payload, pictures),
+				**({"pack": pack} if pack else {}),
+				**({"package": package} if with_sizes and (package := package_of(payload)) else {}),
 			}
 		)
+		packs[sku] = size_words(payload)
+	variants = _with_pack_choice(variants, packs, choices, counts)
 	if not variants:
 		return None
 	# Whose goods each variant is, beside the company that sells it (medusa/owners.py).
@@ -600,6 +624,30 @@ def product_change(
 		for variant in variants:
 			variant.pop("pictures", None)
 	return body
+
+
+def _with_pack_choice(variants, words, choices, counts):
+	"""The variants, each with its Pack size where the product is also sold in packs. A pack whose single
+	unit did not go (no price), or that a customer could not tell from another, is left out."""
+	kept, told = [], set()
+	going = {variant["sku"] for variant in variants if not variant.get("pack")}
+	if not any(variant.get("pack") for variant in variants):
+		return variants
+	for variant in sorted(variants, key=lambda row: (row.get("pack") or {}).get("units", 1)):
+		size = words.get(variant["sku"])
+		options = {**variant["options"], PACK_CHOICE: size}
+		same = tuple(sorted(options.items(), key=str))
+		if variant.get("pack") and (variant["pack"]["counted_from"] not in going or not size or same in told):
+			counts.packs += 1
+			continue
+		told.add(same)
+		kept.append({**variant, "options": options})
+	if any(variant.get("pack") for variant in kept):
+		choices[PACK_CHOICE] = list(dict.fromkeys(variant["options"][PACK_CHOICE] for variant in kept))
+		return kept
+	for variant in kept:
+		del variant["options"][PACK_CHOICE]
+	return kept
 
 
 def _place(store, row, locations, setting):

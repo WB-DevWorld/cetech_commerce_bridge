@@ -226,7 +226,7 @@ class TestAgree(ProductCase):
 			{key: row.price for key, row in prices["A"].items()}, {"GHS": "10.00", "USD": "1.00"}
 		)
 		self.assertEqual(agree({"A": {}}, ["one"]), ([], {"A": {}}))
-		self.assertEqual(offers([], {"A": ("X", {"s"})}), {"A": {}})
+		self.assertEqual(offers([], {"A": ("X", {"s"}, 1)}), {"A": {}})
 
 
 class TestOrdersOfSeveralSellers(OrderCase):
@@ -325,11 +325,21 @@ class TestOrdersOfSeveralSellers(OrderCase):
 	def test_a_shop_that_showed_another_seller_waits_for_a_person(self):
 		record = self.order(paint=False)
 		record.update(sales_channel_id=MATLAO)
-		record["items"][0]["metadata"] = {"cetech_seller": "first"}
+		record["items"][0]["metadata"] = {"cetech_seller": {"company": "first", "company_name": "First"}}
 		medusa_orders.read_orders(self.store.name, commit=False)
 		[part] = self.parts()
 		medusa_orders.make_sales_order(part.name)
 		self.assertIn("showed the customer", self.parts()[0].problem)
+
+	def test_the_seller_on_the_line_may_be_a_word_or_an_object(self):
+		for number, shown in (("order_WORD", "second"), ("order_OBJECT", {"company": "Second"})):
+			record = self.order(number, paint=False)
+			record.update(sales_channel_id=MATLAO)
+			record["items"][0]["metadata"] = {"cetech_seller": shown}
+			medusa_orders.read_orders(self.store.name, commit=False)
+			[part] = self.parts(number)
+			kept = frappe.parse_json(frappe.db.get_value(ORDER, part.name, "store_record"))
+			self.assertEqual((part.order_company, kept["cetech_part"]["problem"]), (SECOND, None))
 
 	def test_off_the_location_says_who_sells(self):
 		self.switch(0)

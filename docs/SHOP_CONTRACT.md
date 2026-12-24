@@ -36,7 +36,7 @@ The Bridge reads orders and never writes them (code `cetech_commerce_bridge/medu
 - tax lines by code (VAT, NHIL, GETFund): code `cetech_commerce_bridge/medusa/tax_lines.py`;
 - a delivery choice named "Same-day ..." or "Next-day ..." when a day is promised: code `cetech_commerce_bridge/medusa/promise.py`;
 - the line's owner in `metadata.owner` where the shop keeps it: code `cetech_commerce_bridge/medusa/owners.py`;
-- once several sellers are switched on, the seller's short word in the line's `metadata.cetech_seller`, written by the server (optional; a difference goes to a person): code `cetech_commerce_bridge/medusa/sellers.py`;
+- once several sellers are switched on, the seller in the line's `metadata.cetech_seller` (its short word, or `{"company", "company_name"}`), written by the server (optional; a difference goes to a person): code `cetech_commerce_bridge/medusa/sellers.py`;
 - a sales channel that has its own line on the connection, so orders are tagged by shop: code `cetech_commerce_bridge/channels.py`.
 
 ## Setting up a new shop

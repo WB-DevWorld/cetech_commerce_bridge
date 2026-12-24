@@ -153,7 +153,11 @@ The storefront fills each box on its own, in the customer's language only: the r
 
 **No longer listed.** A product that was sent, and that the PIM lists on no sales surface of this store any more, is taken out of every sales channel at the next round, so no one can put it in a cart (Frank, 21 Dec 2026: only upstream can say yes). It stays at the store, and goes back in its channels once it is listed again. A sales surface switched off, or a listing only out of date, takes nothing down.
 
-**Left out, and said:** a listing with no current prepared copy, an item with no price (or a price of nought), a pack of several units, a product listed on surfaces of two companies (unless several sellers are switched on, below), a surface whose company has no usable stock location or no sales channel. A new kind of choice on a product the store already has stops for a person.
+**Left out, and said:** a listing with no current prepared copy, an item with no price (or a price of nought), a pack of several units (unless **Send Packs of Several Units** is ticked, below), a product listed on surfaces of two companies (unless several sellers are switched on, below), a surface whose company has no usable stock location or no sales channel. A new kind of choice on a product the store already has stops for a person.
+
+**Packs of several units** (`medusa/packs.py`; off until **Send Packs of Several Units** is ticked). A box of 50 goes as a choice, **Pack size**, of the product its single unit is sold as, with the pack's own code and so many times the unit's price. It has no stock of its own: Medusa counts it from the unit's stock (an inventory kit: the unit's inventory item, 50 required). A pack goes only beside its own single unit, and only with a whole number of units. An order line of a pack becomes its units on the Sales Order, at the line's own total; a Delivery Note is told back in whole packs first, then units. Where the store counts a pack from anything else, the change stops for a person. A product the store already has without the choice Pack size keeps going without its packs, and the attempt says so: the store app adds no new kind of choice, so the shop's administrator adds Pack size in Medusa, and the product is sent again with Send Even If Nothing Changed.
+
+**Packed sizes and weights** (`package_sizes.py`; off until **Send Packed Sizes and Weights** is ticked). A variant's `weight`, `length`, `width` and `height` are set, in grams and millimetres, from what staff entered in the PIM. Medusa's own fields have no unit, so the variant's metadata holds them again with theirs: `cetech_package` = `{weight_g, length_mm, width_mm, height_mm}`. What nobody entered is left out.
 
 **Not yet:** categories, packs, prices per customer group, text in a second language.
 
@@ -193,7 +197,7 @@ So CETECH Ghana sells a product on Matlao itself once the product is listed on i
 **What the shop's side has to do** (the Medusa team and each storefront), before the switch goes on:
 
 1. Show the seller from `cetech_sellers` for the shop's sales channel and the basket's currency.
-2. Write that company's short word on each order line as `metadata.cetech_seller`, on the server, since a browser can change a line's metadata. It is optional. When it differs from what the store app finds, the order waits for a person.
+2. Write the seller on each order line as `metadata.cetech_seller`, as the short word alone or as `{"company", "company_name"}`, on the server, since a browser can change a line's metadata. It is optional. When it differs from what the store app finds, the order waits for a person.
 3. Work out each line's tax for its seller, not for the product's `metadata.company`.
 4. Link the location that holds an item's stock to every sales channel that sells it, whoever the seller. The sellers' other locations need no stock.
 5. Let a customer choose the currency where a shop offers both to everyone (Matlao). Medusa 2.24 takes the currency from the region, allows a country in one region only, and refuses a delivery address outside the basket's region (read in its code, `core-flows` 2.24.0 `update-cart`, and `region` 2.24.0). A shop where the country sets the currency needs nothing here.

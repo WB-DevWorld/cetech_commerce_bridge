@@ -25,6 +25,7 @@ product, each variant's against its PIM SKU.
 """
 
 from cetech_commerce_bridge.medusa.client import AnswerLost, StoreRefused, StoreUnreachable
+from cetech_commerce_bridge.medusa.packs import PACK_CHOICE
 from cetech_commerce_bridge.medusa.sellers import SELLERS
 from cetech_commerce_bridge.sending import (
 	OUTCOME_FAILED,
@@ -36,6 +37,11 @@ from cetech_commerce_bridge.sending.senders import SendResult
 
 # A variant's metadata: the addresses of the pictures that show it, in their order (docs/MEDUSA.md).
 VERSION_PICTURES = "cetech_variant_pictures"
+
+# A variant's metadata: its packed size and weight, each named with its unit, because Medusa's own
+# weight, length, width and height have none. Those hold the same figures.
+PACKAGE = "cetech_package"
+MEASURES = {"weight": "weight_g", "length": "length_mm", "width": "width_mm", "height": "height_mm"}
 
 BUSY = (429, 503)
 UNSURE = (500, 502, 504)
@@ -55,18 +61,27 @@ def send_product(writer, change):
 		return SendResult(
 			OUTCOME_REFUSED, error_code="bad_product", message="The product's change is not complete."
 		)
-	made = False
+	made, left_out = False, 0
 	try:
 		product = _find(writer, known, code, variants)
+		if product is not None:
+			options, variants, left_out = _without_packs(product, payload.get("options") or [], variants)
+			payload = {**payload, "options": options}
 		if product is None:
 			product = writer.create_product(
 				{
 					**body,
 					"status": payload.get("status_if_new") or "draft",
 					"options": payload.get("options") or [],
-					"variants": [_variant_body(variant, new=True) for variant in variants],
+					"variants": [
+						_variant_body(variant, new=True) for variant in variants if not variant.get("pack")
+					],
 				}
 			)
+			# A pack is counted from its single unit's stock, which is there only now.
+			for variant in variants:
+				if variant.get("pack"):
+					product = writer.save_variant(product["id"], None, _pack_body(product, variant))
 			_show_versions(writer, product, variants)
 			made = True
 		else:
@@ -98,7 +113,7 @@ def send_product(writer, change):
 		)
 	except StoreRefused as exc:
 		return _refused(exc)
-	return _sent(product, variants, made, levels)
+	return _sent(product, variants, made, levels, left_out)
 
 
 def _find(writer, known, code, variants):
@@ -154,16 +169,81 @@ def _change(writer, product, body, options, variants):
 			)
 	by_sku = {variant.get("sku"): variant for variant in product.get("variants") or [] if variant.get("sku")}
 	added = []
-	for variant in variants:
+	# The single units first: a new pack is counted from its unit's stock.
+	for variant in sorted(variants, key=lambda row: bool(row.get("pack"))):
 		there = by_sku.get(variant.get("sku"))
+		if there and variant.get("pack"):
+			_check_kit(product, there, variant)
 		if there:
 			writer.save_variant(product_id, there.get("id"), _variant_body(variant, new=False))
 		else:
-			product = writer.save_variant(product_id, None, _variant_body(variant, new=True))
+			body = _pack_body(product, variant) if variant.get("pack") else _variant_body(variant, new=True)
+			product = writer.save_variant(product_id, None, body)
 			added.append(variant)
 	if added:
 		_show_versions(writer, product, added)
 	return {"id": product_id}
+
+
+def _without_packs(product, options, variants):
+	"""A product the store has without the choice Pack size cannot take a pack: the store app adds no new
+	kind of choice. Everything else goes as it would without packs; how many were left out is said."""
+	if any(option.get("title") == PACK_CHOICE for option in product.get("options") or []):
+		return options, variants, 0
+	kept = [variant for variant in variants if not variant.get("pack")]
+	if len(kept) == len(variants):
+		return options, variants, 0
+	options = [option for option in options if option.get("title") != PACK_CHOICE]
+	kept = [
+		{**variant, "options": {k: v for k, v in variant["options"].items() if k != PACK_CHOICE}}
+		for variant in kept
+	]
+	if not options:
+		# It was made with the one choice of a product that has none: name it as the store does.
+		names = [option.get("title") for option in product.get("options") or []]
+		if len(names) == 1 and len(kept) == 1:
+			value = ((product["options"][0].get("values") or [{}])[0]).get("value")
+			kept = [{**kept[0], "options": {names[0]: value}}]
+	return options, kept, len(variants) - len(kept)
+
+
+def _unit_item(product, variant):
+	"""The inventory item of the single unit a pack is counted from."""
+	for row in product.get("variants") or []:
+		if row.get("sku") == variant["pack"]["counted_from"]:
+			for link in row.get("inventory_items") or []:
+				if found := link.get("inventory_item_id") or (link.get("inventory") or {}).get("id"):
+					return found
+	raise Stop(
+		f"The pack {variant.get('sku')} is counted from the stock of {variant['pack']['counted_from']}, which has no "
+		"stock item at the store. The shop's administrator turns on Manage inventory for it at Medusa, then Try again now."
+	)
+
+
+def _pack_body(product, variant):
+	return {
+		**_variant_body(variant, new=True),
+		"inventory_items": [
+			{
+				"inventory_item_id": _unit_item(product, variant),
+				"required_quantity": variant["pack"]["units"],
+			}
+		],
+	}
+
+
+def _check_kit(product, there, variant):
+	"""Stop when the store counts a pack from anything but its units: it would sell what is not there."""
+	links = [
+		(link.get("inventory_item_id"), link.get("required_quantity"))
+		for link in there.get("inventory_items") or []
+	]
+	if links != [(_unit_item(product, variant), variant["pack"]["units"])]:
+		raise Stop(
+			f"The store does not count the pack {variant.get('sku')} as {variant['pack']['units']} of "
+			f"{variant['pack']['counted_from']}. The shop's administrator puts its inventory kit right at Medusa, then "
+			"Try again now."
+		)
 
 
 def _show_versions(writer, product, variants):
@@ -187,8 +267,13 @@ def _variant_body(variant, new):
 			**({VERSION_PICTURES: variant["pictures"]} if "pictures" in variant else {}),
 			# Who sells it in each shop and currency (medusa/sellers.py), only with several sellers on.
 			**({SELLERS: variant[SELLERS]} if SELLERS in variant else {}),
+			**({"cetech_units_in_pack": variant["pack"]["units"]} if variant.get("pack") else {}),
+			**({PACKAGE: variant["package"]} if variant.get("package") else {}),
 		},
 	}
+	for field, measure in MEASURES.items():
+		if value := (variant.get("package") or {}).get(measure):
+			body[field] = value
 	if "pictures" in variant and not new:
 		# Medusa takes a variant's thumbnail on a change only, never when it is made.
 		body["thumbnail"] = variant["pictures"][0] if variant["pictures"] else None
@@ -216,7 +301,7 @@ def _levels(writer, product, variants, location_id):
 	return made
 
 
-def _sent(product, variants, made, levels):
+def _sent(product, variants, made, levels, left_out=0):
 	by_sku = {variant.get("sku"): variant.get("id") for variant in product.get("variants") or []}
 	references = tuple(
 		{
@@ -240,6 +325,11 @@ def _sent(product, variants, made, levels):
 		message += f" {levels} stock level(s) of nought made at its company's location."
 	if others:
 		message += f" {others} variant(s) at the store that the PIM does not list were left as they are."
+	if left_out:
+		message += (
+			f" {left_out} pack(s) left out: the product has no choice called {PACK_CHOICE} at the store. The shop's "
+			"administrator adds it there, then the product is sent again with Send Even If Nothing Changed."
+		)
 	return SendResult(
 		OUTCOME_SENT, external_reference=product.get("id"), message=message, more_references=references
 	)

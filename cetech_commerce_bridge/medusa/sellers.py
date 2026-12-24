@@ -165,9 +165,9 @@ def location_of(company, locations):
 def offers(lines, listed_on):
 	"""Who sells each item where: ``{sku: {channel: {currency: line with its price}}}``.
 
-	``listed_on``: ``{sku: (Item, {the surfaces that list it})}``."""
+	``listed_on``: ``{sku: (Item, {the surfaces that list it}, how many units it holds)}``."""
 	found = {}
-	for sku, (item, surfaces) in listed_on.items():
+	for sku, (item, surfaces, units) in listed_on.items():
 		prices = {}
 		mine = found.setdefault(sku, {})
 		for rank, line in enumerate(lines):
@@ -176,7 +176,7 @@ def offers(lines, listed_on):
 			if line.currency in mine.get(line.channel, {}):
 				continue
 			if line.price_list not in prices:
-				prices[line.price_list] = store_price(item, line.price_list)
+				prices[line.price_list] = store_price(item, line.price_list, units)
 			if price := prices[line.price_list]:
 				mine.setdefault(line.channel, {})[line.currency] = frappe._dict(line, price=price, rank=rank)
 	return found
@@ -296,7 +296,9 @@ class LineSellers:
 			return None, _(
 				"Nobody is named to sell the line {0} in {1} in the sales channel this order was placed in. Choose who sells it, make its Sales Order by hand, then press Dealt With by Hand."
 			).format(title, self.currency.upper() or "-")
-		shown = str((line.get("metadata") or {}).get("cetech_seller") or "").strip().lower()
+		shown = (line.get("metadata") or {}).get("cetech_seller")
+		# The company's short word, or the same {"company", "company_name"} as on the variant.
+		shown = str((shown.get("company") if isinstance(shown, dict) else shown) or "").strip().lower()
 		if shown and shown != word:
 			return company, _(
 				"The shop showed the customer the seller {0} for the line {1}, but {2} sells it there. Check who sold it before a Sales Order is made."
