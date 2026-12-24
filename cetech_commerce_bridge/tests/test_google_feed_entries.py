@@ -306,6 +306,8 @@ class TestOneProduct(UnitTestCase):
 	def test_text_and_values_as_a_customer_reads_them(self):
 		self.assertEqual(plain_text("<p>One &amp; two</p><ul><li>Fast</li></ul><br>  "), "One & two\n- Fast")
 		self.assertEqual(plain_text(None), "")
+		table = "<table><thead><tr><th>Power</th><th>Weight</th></tr></thead><tbody><tr><td>750 W</td><td>2 kg</td></tr></tbody></table>"
+		self.assertEqual(plain_text(f"<p>In short</p>{table}"), "In short\nPower, Weight\n750 W, 2 kg")
 		self.assertEqual(value_text(VOLUME), "4 Litre")
 		self.assertEqual(value_text({**VOLUME, "value": 2.5}), "2.5 Litre")
 		self.assertEqual(value_text(COLOUR), "Cream")
