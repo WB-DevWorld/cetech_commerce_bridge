@@ -187,6 +187,12 @@ Frank, 24 December 2026 (CETECH-ERPNext ADR-0014; `medusa/sellers.py`). Off unti
 
 So CETECH Ghana sells a product on Matlao itself once the product is listed on its own surface there, and Consolidated Businesses sells the rest. To give it back, take the product off that surface. A product only on CETECH Ghana's surface has no dollar seller in this example: list it on Matlao too, or add a line for Intl Buyers Company and that surface.
 
+**Matlao for now (24 December 2026): Consolidated Businesses first.** The table above is where this is meant to end up. Until Frank decides how a basket with goods of two sellers is paid, Matlao hides an item whose cedi seller is another company. So for Matlao's sales channel:
+
+- in Who Sells in Each Shop, the Consolidated Businesses line in cedis stands above CETECH Ghana's;
+- under Which Company Each Sales Surface Sells For, Consolidated Businesses' surface comes first. Otherwise `metadata.company` names another company and the item disappears from Matlao;
+- an item meant for Matlao is listed on Consolidated Businesses' surface, also when it is on CETECH Ghana's.
+
 **Setting it up.** Each surface also needs its line under Which Company Each Sales Surface Sells For, and each seller needs its own stock location at Medusa (company, warehouse, cost centre and accounts in its metadata) and its short word in the store's `channel_companies` for each channel it sells in. What Was Found names a line that cannot be used, and why.
 
 **One price in each currency.** Medusa keeps one price in a currency for a variant, for every sales channel. If two sellers ask different prices in one currency, the line nearest the top keeps its price and the product stays out of the other shop. It also stays out of a shop where nobody sells it in a currency it has a price in. What Was Found counts both. Quantity prices, when they are sent, go only where every seller in that currency has the same ones.
@@ -206,7 +212,7 @@ So CETECH Ghana sells a product on Matlao itself once the product is listed on i
 
 **Before ticking it for a production shop:**
 
-- The Matlao team has written that their shop reads `cetech_sellers` (promised to them on 24 December 2026). The same goes for any other shop on that store.
+- The Matlao team has written that their shop reads `cetech_sellers` in production (promised to them on 24 December 2026), and the lines stand as under Matlao for now, above. The same goes for any other shop on that store.
 - One product with both currencies has gone through on staging, with an order from each seller, and the other teams have been told that the fields are final.
 - `metadata.company` goes on being sent, also with the switch on: a shop may rely on it.
 
