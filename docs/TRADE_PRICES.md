@@ -43,6 +43,14 @@ because another try could make a second one: look in Medusa and type its number 
 - Let the Bridge's key reach `POST /admin/customer-groups`, `POST /admin/price-lists`,
   `GET /admin/price-lists/<id>` and `POST /admin/price-lists/<id>/prices/batch`
   (CETECH_Medusa issue 64). Until then the store answers 401 or 403 and the change stops.
+  Medusa's team built them on 24 Dec (not yet on staging or production; live only after the shop
+  opens and the owner approves). Their limits, which the Bridge keeps:
+  - the key reaches only the groups and price lists it made, which Medusa marks with
+    `metadata.commerce_bridge`; any other answers 403, reading too. A number typed by hand on a
+    trade group's row needs that mark added in Medusa by a person first;
+  - a new price list has `customer.groups.id` as its only rule, with a group the Bridge made;
+  - the batch changes and takes off only prices of that same list.
+  The Bridge never lists groups or price lists; it reads only the list numbered on the row.
 - Show a signed-in member of the group the price Medusa calculates for them.
 
 ## Business customers in their group (T4: `medusa/trade_customers.py`)
