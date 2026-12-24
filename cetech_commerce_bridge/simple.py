@@ -609,6 +609,7 @@ def _papers(doc):
 			("Sales Order", doc.sales_order, _("Sales Order")),
 			("Delivery Note", doc.delivery_note, _("Delivery Note")),
 			("Payment Entry", doc.payment_entry, _("Payment Entry")),
+			("Journal Entry", doc.owed_entry, _("What Is Owed")),
 			("Customer", doc.customer, _("Customer")),
 		)
 		if name and frappe.db.exists(doctype, name) and frappe.has_permission(doctype, "read", doc=name)

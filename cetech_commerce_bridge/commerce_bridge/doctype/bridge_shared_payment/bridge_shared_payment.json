@@ -1,0 +1,138 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-12-24 15:00:00",
+ "description": "In one sales channel of a Medusa store: the company that takes the payments, another company that sells there, and the two accounts that show what the first owes the second.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "medusa_sales_channel",
+  "collecting_company",
+  "company",
+  "held_account",
+  "owed_account",
+  "kept_section",
+  "share_percent",
+  "share_income_account",
+  "share_cost_account",
+  "fee_break",
+  "fee_percent",
+  "fee_recovered_account",
+  "fee_cost_account"
+ ],
+ "fields": [
+  {
+   "fieldname": "medusa_sales_channel",
+   "fieldtype": "Data",
+   "label": "Medusa Sales Channel",
+   "in_list_view": 1,
+   "reqd": 1,
+   "description": "The shop: its sales channel's id at Medusa (sc_...), as Medusa's admin shows it under Settings, Sales Channels."
+  },
+  {
+   "fieldname": "collecting_company",
+   "fieldtype": "Link",
+   "label": "Paid To",
+   "options": "Company",
+   "in_list_view": 1,
+   "reqd": 1,
+   "description": "The company whose account takes every payment of this shop."
+  },
+  {
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "label": "Seller",
+   "options": "Company",
+   "in_list_view": 1,
+   "reqd": 1,
+   "description": "Another company that sells in this shop."
+  },
+  {
+   "fieldname": "held_account",
+   "fieldtype": "Link",
+   "label": "Seller's Account for It",
+   "options": "Account",
+   "in_list_view": 1,
+   "reqd": 1,
+   "description": "In the seller's books: the money the other company holds for it. A bank or cash account made for this, such as Online payments held by the shop company."
+  },
+  {
+   "fieldname": "owed_account",
+   "fieldtype": "Link",
+   "label": "Account Where It Is Owed",
+   "options": "Account",
+   "in_list_view": 1,
+   "reqd": 1,
+   "description": "In the books of the company that is paid: what it owes the seller. A liability account that needs no party."
+  },
+  {
+   "fieldname": "kept_section",
+   "fieldtype": "Section Break",
+   "label": "What the Company That Is Paid Keeps"
+  },
+  {
+   "fieldname": "share_percent",
+   "fieldtype": "Percent",
+   "label": "Share Kept (%)",
+   "description": "Of the seller's goods before VAT, without delivery. 0: the seller is owed everything.",
+   "default": "0"
+  },
+  {
+   "fieldname": "share_income_account",
+   "fieldtype": "Link",
+   "label": "Share, in the Books of the Company That Is Paid",
+   "description": "Its income account for this share.",
+   "options": "Account",
+   "depends_on": "eval:doc.share_percent>0",
+   "mandatory_depends_on": "eval:doc.share_percent>0"
+  },
+  {
+   "fieldname": "share_cost_account",
+   "fieldtype": "Link",
+   "label": "Share, in the Seller's Books",
+   "description": "The seller's expense account for it.",
+   "options": "Account",
+   "depends_on": "eval:doc.share_percent>0",
+   "mandatory_depends_on": "eval:doc.share_percent>0"
+  },
+  {
+   "fieldname": "fee_break",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "fee_percent",
+   "fieldtype": "Percent",
+   "label": "Payment Fee the Seller Bears (%)",
+   "description": "Of everything the customer paid for the seller's part, such as Paystack's rate. 0: the company that is paid bears it.",
+   "default": "0"
+  },
+  {
+   "fieldname": "fee_recovered_account",
+   "fieldtype": "Link",
+   "label": "Fee, in the Books of the Company That Is Paid",
+   "description": "Where it books payment fees: this part of them comes off.",
+   "options": "Account",
+   "depends_on": "eval:doc.fee_percent>0",
+   "mandatory_depends_on": "eval:doc.fee_percent>0"
+  },
+  {
+   "fieldname": "fee_cost_account",
+   "fieldtype": "Link",
+   "label": "Fee, in the Seller's Books",
+   "description": "The seller's expense account for it.",
+   "options": "Account",
+   "depends_on": "eval:doc.fee_percent>0",
+   "mandatory_depends_on": "eval:doc.fee_percent>0"
+  }
+ ],
+ "istable": 1,
+ "modified": "2026-12-24 15:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Commerce Bridge",
+ "name": "Bridge Shared Payment",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "creation",
+ "sort_order": "ASC",
+ "states": []
+}
