@@ -97,6 +97,7 @@ from cetech_commerce_bridge.medusa.tax_lines import tax_accounts
 from cetech_commerce_bridge.order_tags import MEDUSA as MEDUSA_PLATFORM
 from cetech_commerce_bridge.order_tags import tag_order
 from cetech_commerce_bridge.receiving.inbox import without_secrets
+from cetech_commerce_bridge.refused_drafts import make_or_hand_over
 from cetech_commerce_bridge.store_kinds import MEDUSA, stores
 from cetech_commerce_bridge.wording import in_words
 
@@ -755,7 +756,16 @@ def make_sales_orders(names=None, store=None):
 
 
 def make_sales_order(name):
-	"""One draft Sales Order for one company's part of one order. Returns the part's state afterwards."""
+	"""One draft Sales Order for one company's part of one order. Returns the part's state afterwards.
+
+	One that ERPNext refuses waits for a person, and never stops the orders after it."""
+	return make_or_hand_over(
+		lambda: _make_sales_order(name),
+		lambda reason: _set(frappe.get_doc(ORDER, name), NEEDS_A_PERSON, reason),
+	)
+
+
+def _make_sales_order(name):
 	order = frappe.get_doc(ORDER, name)
 	if order.sales_order or order.intake_state not in (WAITING, NEEDS_A_PERSON):
 		return "skipped"
