@@ -1,0 +1,198 @@
+{
+ "actions": [],
+ "autoname": "format:TRADE-{#####}",
+ "creation": "2026-12-24 12:00:00",
+ "description": "A business asked the shop for a trade account. Made by the shop through the Bridge (docs/TRADE_PRICES.md); never typed here.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "business_name",
+  "contact_name",
+  "phone",
+  "email",
+  "column_break_who",
+  "town",
+  "region",
+  "tin",
+  "registration_number",
+  "business_section",
+  "what_the_business_does",
+  "what_and_how_much",
+  "store_section",
+  "external_instance",
+  "medusa_customer_id",
+  "request_id",
+  "column_break_store",
+  "received_on",
+  "lead",
+  "customer"
+ ],
+ "fields": [
+  {
+   "fieldname": "business_name",
+   "fieldtype": "Data",
+   "label": "Business",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "contact_name",
+   "fieldtype": "Data",
+   "label": "Contact",
+   "read_only": 1
+  },
+  {
+   "fieldname": "phone",
+   "fieldtype": "Data",
+   "label": "Phone",
+   "options": "Phone",
+   "read_only": 1
+  },
+  {
+   "fieldname": "email",
+   "fieldtype": "Data",
+   "label": "Email",
+   "options": "Email",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_who",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "town",
+   "fieldtype": "Data",
+   "label": "Town",
+   "read_only": 1
+  },
+  {
+   "fieldname": "region",
+   "fieldtype": "Data",
+   "label": "Region",
+   "read_only": 1
+  },
+  {
+   "fieldname": "tin",
+   "fieldtype": "Data",
+   "label": "TIN",
+   "read_only": 1
+  },
+  {
+   "fieldname": "registration_number",
+   "fieldtype": "Data",
+   "label": "Registration Number",
+   "read_only": 1
+  },
+  {
+   "fieldname": "business_section",
+   "fieldtype": "Section Break",
+   "label": "What They Told Us"
+  },
+  {
+   "fieldname": "what_the_business_does",
+   "fieldtype": "Small Text",
+   "label": "What the Business Does",
+   "read_only": 1
+  },
+  {
+   "fieldname": "what_and_how_much",
+   "fieldtype": "Small Text",
+   "label": "What They Buy, and How Much",
+   "read_only": 1
+  },
+  {
+   "fieldname": "store_section",
+   "fieldtype": "Section Break",
+   "label": "From the Shop"
+  },
+  {
+   "fieldname": "external_instance",
+   "fieldtype": "Link",
+   "options": "PIM External Instance",
+   "label": "Store",
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "medusa_customer_id",
+   "fieldtype": "Data",
+   "label": "Customer Number at the Store",
+   "read_only": 1
+  },
+  {
+   "fieldname": "request_id",
+   "fieldtype": "Data",
+   "label": "Request Number at the Store",
+   "unique": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_store",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "received_on",
+   "fieldtype": "Datetime",
+   "label": "Received On",
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "lead",
+   "fieldtype": "Link",
+   "options": "Lead",
+   "label": "Lead",
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "customer",
+   "fieldtype": "Link",
+   "options": "Customer",
+   "label": "Customer Made From It",
+   "read_only": 1
+  }
+ ],
+ "in_create": 1,
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-24 12:00:00",
+ "modified_by": "Administrator",
+ "module": "Commerce Bridge",
+ "name": "Bridge Trade Request",
+ "naming_rule": "Expression",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1
+  },
+  {
+   "role": "Sales Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1
+  },
+  {
+   "role": "Sales User",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1
+  }
+ ],
+ "show_title_field_in_link": 1,
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "business_name",
+ "track_changes": 1
+}

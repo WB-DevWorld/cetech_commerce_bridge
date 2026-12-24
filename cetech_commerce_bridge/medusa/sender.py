@@ -35,7 +35,10 @@ It knows five kinds of change:
   the connection asks for it), at CETECH_Medusa's own address for it;
 - **a trade group's prices** (``trade.prices.save``, from ``medusa/trade_prices.py``, off until the
   connection asks for it): the group's price list at the store made to hold them. It keeps the
-  store's numbers for the group and its list on the trade group's row: the one thing a sender writes.
+  store's numbers for the group and its list on the trade group's row;
+- **a trade customer's groups** (``trade.customer.groups``, from ``medusa/trade_customers.py``, off
+  until the connection asks for it): put in, or taken out of, the groups made for trade prices. It
+  keeps which groups they are in on the Trade Customer row. These two are the only things a sender writes.
 
 It never deletes, cancels or refunds anything, and never makes a stock level for a product it did
 not make. It writes
@@ -71,7 +74,8 @@ SHIP = "order.fulfillment.ship"
 DELIVER = "order.fulfillment.deliver"
 RATE = "exchange.rate.save"
 TRADE_PRICES = "trade.prices.save"
-OPERATIONS = (STOCK, FULFIL, PRODUCT, TAX_LINES, SHIP, DELIVER, RATE, TRADE_PRICES)
+TRADE_CUSTOMER = "trade.customer.groups"
+OPERATIONS = (STOCK, FULFIL, PRODUCT, TAX_LINES, SHIP, DELIVER, RATE, TRADE_PRICES, TRADE_CUSTOMER)
 # A store that says it is busy or down for a moment: nothing was done, try later.
 BUSY = (429, 503)
 # A store that broke while it may have been acting on the request.
@@ -123,6 +127,10 @@ class Sender:
 			from cetech_commerce_bridge.medusa.trade_prices import send_trade_prices
 
 			return send_trade_prices(writer, change.get("payload") or {})
+		if operation == TRADE_CUSTOMER:
+			from cetech_commerce_bridge.medusa.trade_customers import send_membership
+
+			return send_membership(writer, change.get("payload") or {})
 		return _stock(writer, change.get("payload") or {})
 
 

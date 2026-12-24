@@ -45,8 +45,43 @@ because another try could make a second one: look in Medusa and type its number 
   (CETECH_Medusa issue 64). Until then the store answers 401 or 403 and the change stops.
 - Show a signed-in member of the group the price Medusa calculates for them.
 
-## Still to build
+## Business customers in their group (T4: `medusa/trade_customers.py`)
 
-- T4: put a business customer in their Medusa customer group when ERPNext's group changes, linked
-  only through a Bridge Store Customer row set from a signed-in trade request or by staff.
-- T9: receive the shop's trade account requests in ERPNext.
+Off until **Put Trade Customers in Their Group at This Store** is ticked. When a Customer's group in
+ERPNext is one of the trade groups, the customer is put in that group's Medusa customer group
+(`POST /admin/customer-groups/<id>/customers`, `{"add": [...]}`), and taken out when the group
+changes. Only groups the Bridge made for trade prices are touched, and only membership: a
+customer's own record at the store stays closed.
+
+Which store customer is which ERPNext Customer is known only from a **Bridge Trade Customer** row:
+
+- made by the Bridge when the sales team makes a Customer from the Lead of a trade request (the shop
+  sent it for a signed-in customer, with their `cus_` number), or
+- typed by sales staff who checked it.
+
+Never from an email alone, because anyone can type someone else's email at a checkout. The row keeps
+which groups the customer was put in, so a second try does only what is left.
+
+## Trade account requests (T9: `trade_requests.py`)
+
+Off until **Receive Trade Account Requests from This Store** is ticked and **The Shop's Login for
+Trade Requests** is filled. That login has one role only, **Trade Request Sender** (made by
+`bench migrate`). Its API key goes to the shop's team privately, never in a repository.
+
+`POST /api/method/cetech_commerce_bridge.trade_requests.receive`, JSON body:
+
+| Field | |
+|---|---|
+| `business_name`, `contact_name`, `phone`, `email`, `town`, `region`, `tin` | required |
+| `what_the_business_does`, `what_and_how_much` | required, up to 2,000 characters |
+| `medusa_customer_id` | required, the signed-in customer, `cus_...` |
+| `request_id` | required, the shop's own number: sent again, it answers the same and makes nothing new |
+| `registration_number` | may be left out |
+
+Answer: `{"message": {"received": true, "reference": "<Lead>"}}`. A missing field answers 417 with
+the fields named; a login without the role, or with the switch off, answers 403.
+
+It comes in as a **Lead** (business, contact, email, phone, town, region; Request Type Other), with
+everything else in a comment on it, and a **Bridge Trade Request** that keeps all the shop sent. An
+email that already has a Lead gets the request on that Lead. **Approving** is the sales team's: make a
+Customer from the Lead and put it in a trade group. That links the store's customer number (T4).

@@ -1,0 +1,126 @@
+{
+ "actions": [],
+ "autoname": "hash",
+ "creation": "2026-12-24 12:00:00",
+ "description": "Which customer at a Medusa store is which ERPNext Customer, for trade prices. Made when a Customer is made from a trade request, or typed by sales staff who checked it; never from an email alone.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "external_instance",
+  "medusa_customer_id",
+  "customer",
+  "column_break_from",
+  "came_from",
+  "trade_request",
+  "store_section",
+  "medusa_groups",
+  "last_note"
+ ],
+ "fields": [
+  {
+   "fieldname": "external_instance",
+   "fieldtype": "Link",
+   "options": "PIM External Instance",
+   "label": "Store",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "medusa_customer_id",
+   "fieldtype": "Data",
+   "label": "Customer Number at the Store",
+   "reqd": 1,
+   "in_list_view": 1,
+   "description": "As Medusa shows it, beginning cus_."
+  },
+  {
+   "fieldname": "customer",
+   "fieldtype": "Link",
+   "options": "Customer",
+   "label": "ERPNext Customer",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "column_break_from",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "came_from",
+   "fieldtype": "Select",
+   "options": "Typed by staff\nA trade account request",
+   "default": "Typed by staff",
+   "label": "Where the Link Came From",
+   "read_only": 1
+  },
+  {
+   "fieldname": "trade_request",
+   "fieldtype": "Link",
+   "options": "Bridge Trade Request",
+   "label": "Trade Request",
+   "read_only": 1
+  },
+  {
+   "fieldname": "store_section",
+   "fieldtype": "Section Break",
+   "label": "At the Store"
+  },
+  {
+   "fieldname": "medusa_groups",
+   "fieldtype": "Small Text",
+   "label": "Medusa Customer Groups It Was Put In",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_note",
+   "fieldtype": "Small Text",
+   "label": "Last Working-Out",
+   "read_only": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-24 12:00:00",
+ "modified_by": "Administrator",
+ "module": "Commerce Bridge",
+ "name": "Bridge Trade Customer",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1
+  },
+  {
+   "role": "Sales Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1
+  },
+  {
+   "role": "Sales User",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1
+  }
+ ],
+ "show_title_field_in_link": 1,
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "customer",
+ "track_changes": 1
+}

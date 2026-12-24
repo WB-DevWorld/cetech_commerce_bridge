@@ -9,7 +9,8 @@ from unittest.mock import patch
 
 import frappe
 
-from cetech_commerce_bridge.medusa import trade_prices
+from cetech_commerce_bridge import trade_requests
+from cetech_commerce_bridge.medusa import trade_customers, trade_prices
 from cetech_commerce_bridge.sending import CHANGE, REPLACED, SENT
 from cetech_commerce_bridge.sending.worker import process_change
 from cetech_commerce_bridge.tests import erp
@@ -88,7 +89,9 @@ def price(code, price_list, rate):
 	).insert(ignore_permissions=True)
 
 
-class TestTradePrices(MedusaCase):
+class TradeCase(MedusaCase):
+	"""The store, its trade group and two items; no tests of its own."""
+
 	def setUp(self):
 		super().setUp()
 		if not frappe.db.exists("Customer Group", GROUP):
@@ -178,6 +181,8 @@ class TestTradePrices(MedusaCase):
 			for row in price_list["prices"]
 		)
 
+
+class TestTradePrices(TradeCase):
 	def test_unticked_nothing_is_read_listed_or_sent(self):
 		connection = self.connect_trade(send=0)
 		before = frappe.db.get_value(CONNECTION, connection, "modified")
@@ -335,3 +340,155 @@ class TestTradePrices(MedusaCase):
 		self.assertEqual([row["variant_id"] for row in create], ["v4"])
 		self.assertEqual([(row["id"], row["amount"]) for row in update], [("price_2", 18.0)])
 		self.assertEqual(delete, ["price_3"])
+
+
+class StandInWithMembers(StandInWithPriceLists):
+	def __init__(self):
+		super().__init__()
+		self.members = {}
+
+	def request(self, method, url, params=None, json=None, auth=None, **kwargs):
+		path = url.split("/admin/", 1)[1]
+		if not (path.startswith("customer-groups/") and path.endswith("/customers")) or self.trouble:
+			return super().request(method, url, params=params, json=json, auth=auth, **kwargs)
+		self.calls.append((method, path, dict(params or {}), json, auth))
+		group = path.split("/")[1]
+		if group not in self.groups:
+			return Answer(404, {"type": "not_found"})
+		members = self.members.setdefault(group, set())
+		members |= set(json["add"])
+		members -= set(json["remove"])
+		return Answer(200, {"customer_group": {"id": group}})
+
+
+def customer(name, group, lead=None):
+	doc = frappe.get_doc(
+		{
+			"doctype": "Customer",
+			"customer_name": name,
+			"customer_group": group,
+			"customer_type": "Company",
+			**({"lead_name": lead} if lead else {}),
+		}
+	).insert(ignore_permissions=True)
+	return doc
+
+
+class TestTradeCustomers(TradeCase):
+	"""T4 and T9: a trade request comes in as a Lead; the Customer made from it goes in its group at the store."""
+
+	def setUp(self):
+		super().setUp()
+		catalogue, locations = self.medusa.catalogue, self.medusa.locations
+		self.medusa = StandInWithMembers()
+		self.medusa.catalogue, self.medusa.locations = catalogue, locations
+		patcher = patch(REQUEST, side_effect=self.medusa.request)
+		patcher.start()
+		self.addCleanup(patcher.stop)
+		self.sender = frappe.get_doc(
+			{
+				"doctype": "User",
+				"email": "trade-shop@example.com",
+				"first_name": "Shop",
+				"send_welcome_email": 0,
+			}
+		)
+		if not frappe.db.exists("User", self.sender.email):
+			self.sender.insert(ignore_permissions=True)
+		trade_requests.ensure_role()
+		user = frappe.get_doc("User", self.sender.email)
+		user.add_roles(trade_requests.ROLE)
+		frappe.db.delete("Lead", {"email_id": "buyer@example.com"})
+
+	def ask(self, **extra):
+		body = {
+			"business_name": "Asante Builders",
+			"contact_name": "Ama Asante",
+			"phone": "0240000000",
+			"email": "buyer@example.com",
+			"town": "Kumasi",
+			"region": "Ashanti",
+			"tin": "C0000000000",
+			"what_the_business_does": "Builds houses",
+			"what_and_how_much": "Cement and rods, every month",
+			"medusa_customer_id": "cus_TRADE1",
+			"request_id": "req_1",
+			**extra,
+		}
+		frappe.set_user(self.sender.email)
+		try:
+			return trade_requests.receive(**body)
+		finally:
+			frappe.set_user("Administrator")
+
+	def test_unticked_a_request_is_refused_and_a_customer_s_group_sends_nothing(self):
+		connection = self.connect_trade(send=0)
+		with self.assertRaises(frappe.PermissionError):
+			self.ask()
+		self.assertFalse(frappe.db.exists("Lead", {"email_id": "buyer@example.com"}))
+		frappe.get_doc(
+			{
+				"doctype": trade_customers.LINK,
+				"external_instance": self.store.name,
+				"medusa_customer_id": "cus_X1",
+				"customer": customer("Off Ltd", GROUP).name,
+			}
+		).insert(ignore_permissions=True)
+		trade_customers.queue_due_stores()
+		self.assertEqual(
+			frappe.get_all(
+				CHANGE, filters={"operation": trade_customers.MEMBERSHIP, "external_instance": connection}
+			),
+			[],
+		)
+		self.assertEqual(self.medusa.calls, [])
+
+	def test_a_request_comes_in_once_and_the_customer_made_from_it_joins_the_group(self):
+		connection = self.connect_trade(
+			set_trade_customer_groups=1, receive_trade_requests=1, trade_requests_from=self.sender.email
+		)
+		answer = self.ask()
+		self.assertTrue(answer["received"])
+		lead = answer["reference"]
+		self.assertEqual(frappe.db.get_value("Lead", lead, "company_name"), "Asante Builders")
+		self.assertEqual(self.ask(), answer)
+		self.assertEqual(frappe.db.count(trade_requests.REQUEST, {"lead": lead}), 1)
+		# The group's prices go first: the store makes the group.
+		self.queue(connection)
+		self.send_all()
+		[group] = self.medusa.groups
+		made = customer("Asante Builders", GROUP, lead=lead)
+		[link] = frappe.get_all(trade_customers.LINK, filters={"customer": made.name}, fields=["*"])
+		self.assertEqual((link.medusa_customer_id, link.came_from), ("cus_TRADE1", "A trade account request"))
+		self.send_members()
+		self.assertEqual(self.medusa.members[group], {"cus_TRADE1"})
+		# Out of the trade group in ERPNext: out of it at the store.
+		made.customer_group = "_Bridge Customers"
+		made.save(ignore_permissions=True)
+		self.send_members()
+		self.assertEqual(self.medusa.members[group], set())
+		self.assertEqual(frappe.db.get_value(trade_customers.LINK, link.name, "medusa_groups"), "[]")
+
+	def test_a_request_with_something_missing_is_refused(self):
+		self.connect_trade(receive_trade_requests=1, trade_requests_from=self.sender.email)
+		with self.assertRaises(frappe.ValidationError):
+			self.ask(tin="")
+		self.assertTrue(self.ask(registration_number="")["received"])
+
+	def test_a_customer_found_by_email_alone_is_never_put_in_a_group(self):
+		self.connect_trade(set_trade_customer_groups=1)
+		customer("Email Only Ltd", GROUP)
+		self.assertEqual(frappe.get_all(CHANGE, filters={"operation": trade_customers.MEMBERSHIP}), [])
+
+	def send_members(self):
+		for change in frappe.get_all(
+			CHANGE,
+			filters={
+				"external_instance": self.store.name,
+				"operation": trade_customers.MEMBERSHIP,
+				"status": ("not in", (SENT, REPLACED)),
+			},
+			pluck="name",
+			order_by="revision asc",
+		):
+			self.assertEqual(process_change(change, commit=False), "sent")

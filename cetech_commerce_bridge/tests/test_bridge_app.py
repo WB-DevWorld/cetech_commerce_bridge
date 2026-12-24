@@ -232,6 +232,8 @@ class TestBridgeApp(PIMTestCase):
 				medusa.CUSTOMER_GROUP_PATH,
 				medusa.PRICE_LIST_PATH,
 				medusa.PRICE_LIST_PRICES_PATH,
+				# A trade customer in or out of such a group (T4). A customer's own record stays closed.
+				medusa.GROUP_CUSTOMERS_PATH,
 			),
 		)
 		for allowed in (
@@ -250,6 +252,7 @@ class TestBridgeApp(PIMTestCase):
 			"customer-groups",
 			"price-lists",
 			"price-lists/plist_A1/prices/batch",
+			"customer-groups/cusgroup_A1/customers",
 		):
 			self.assertTrue(any(shape.match(allowed) for shape in medusa.WRITE_PATHS), allowed)
 		for refused in (
@@ -282,7 +285,6 @@ class TestBridgeApp(PIMTestCase):
 			"price-lists/plist_A1/delete",
 			"price-lists/plist_A1/products",
 			"customer-groups/cusgroup_A1",
-			"customer-groups/cusgroup_A1/customers",
 			"customers",
 			"customers/cus_A1",
 		):

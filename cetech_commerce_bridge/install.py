@@ -38,6 +38,13 @@ BRIDGE_INDEXES = (
 		"bridge_message_scope",
 	),
 	("Bridge Handling Attempt", ("incoming_message", "attempt_number"), "bridge_handling_of_message"),
+	# One ERPNext Customer for one customer number of one store, for trade prices too.
+	(
+		"Bridge Trade Customer",
+		("external_instance", "medusa_customer_id"),
+		"bridge_trade_customer_number",
+		True,
+	),
 	# One ERPNext Customer for one customer number of one store.
 	(
 		"Bridge Store Customer",
@@ -57,7 +64,10 @@ def after_migrate():
 
 
 def ensure_bridge_setup():
+	from cetech_commerce_bridge.trade_requests import ensure_role
+
 	ensure_indexes()
+	ensure_role()
 	ensure_locale_default()
 	ensure_alerts_default()
 

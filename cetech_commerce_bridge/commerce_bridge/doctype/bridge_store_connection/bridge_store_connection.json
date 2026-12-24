@@ -118,6 +118,9 @@
   "trade_prices_section",
   "trade_groups",
   "send_trade_prices",
+  "set_trade_customer_groups",
+  "receive_trade_requests",
+  "trade_requests_from",
   "trade_prices_column",
   "last_trade_prices_on",
   "last_trade_prices_note",
@@ -840,6 +843,29 @@
    "label": "Send Trade Prices to This Store",
    "default": "0",
    "description": "Every hour, each group's prices go to the store as one price list for that group only, with VAT added where the list is before VAT, and its quantity prices. A group price above the price everyone pays, at the same quantity, is held back and listed below. A price removed in ERPNext is taken off at the store."
+  },
+  {
+   "fieldname": "set_trade_customer_groups",
+   "fieldtype": "Check",
+   "label": "Put Trade Customers in Their Group at This Store",
+   "default": "0",
+   "description": "When a Customer's group in ERPNext is one of the trade groups, the customer is put in its customer group at the store, and taken out when it changes. Only for customers under Trade Customers: never found by email."
+  },
+  {
+   "fieldname": "receive_trade_requests",
+   "fieldtype": "Check",
+   "label": "Receive Trade Account Requests from This Store",
+   "default": "0",
+   "description": "The shop sends a business's request for a trade account; it comes in as a Lead for the sales team, with a Trade Request beside it."
+  },
+  {
+   "fieldname": "trade_requests_from",
+   "fieldtype": "Link",
+   "options": "User",
+   "label": "The Shop's Login for Trade Requests",
+   "depends_on": "receive_trade_requests",
+   "mandatory_depends_on": "receive_trade_requests",
+   "description": "A login that has only the role Trade Request Sender. Its API key goes to the shop's team privately, never in a repository."
   },
   {
    "fieldname": "trade_prices_column",

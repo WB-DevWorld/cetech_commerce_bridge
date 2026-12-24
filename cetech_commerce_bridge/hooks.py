@@ -182,6 +182,9 @@ doc_events = {
 	},
 	# A day's rate entered: a Medusa store that asks for it is told soon. Only a note: it stops no save.
 	"Currency Exchange": {"on_update": "cetech_commerce_bridge.medusa.exchange_rate.on_rate_change"},
+	# A Customer made from a trade request is linked to its store's customer number; one whose group
+	# changed is put in its trade group at a Medusa store that asks (medusa/trade_customers.py).
+	"Customer": {"on_update": "cetech_commerce_bridge.medusa.trade_customers.on_customer_change"},
 }
 
 after_install = "cetech_commerce_bridge.install.after_install"
@@ -247,6 +250,7 @@ scheduler_events = {
 		# The day's exchange rate, under Send the Day's Exchange Rate to This Store.
 		"cetech_commerce_bridge.medusa.exchange_rate.queue_due_stores",
 		"cetech_commerce_bridge.medusa.trade_prices.queue_due_stores",
+		"cetech_commerce_bridge.medusa.trade_customers.queue_due_stores",
 	],
 	"daily": [
 		# The PIM's main picture on ERPNext Items, where Picture Store asks for it.

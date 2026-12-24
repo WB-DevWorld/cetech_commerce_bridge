@@ -85,6 +85,8 @@ DELIVERED_PATH = re.compile(
 CUSTOMER_GROUP_PATH = re.compile(r"^customer-groups$")
 PRICE_LIST_PATH = re.compile(r"^price-lists$")
 PRICE_LIST_PRICES_PATH = re.compile(r"^price-lists/plist_[A-Za-z0-9]{1,60}/prices/batch$")
+# And a trade customer put in, or taken out of, a group the store app made (never a customer's own record).
+GROUP_CUSTOMERS_PATH = re.compile(r"^customer-groups/cusgroup_[A-Za-z0-9]{1,60}/customers$")
 WRITE_PATHS = (
 	STOCK_LEVEL_PATH,
 	FULFILMENT_PATH,
@@ -99,6 +101,7 @@ WRITE_PATHS = (
 	CUSTOMER_GROUP_PATH,
 	PRICE_LIST_PATH,
 	PRICE_LIST_PRICES_PATH,
+	GROUP_CUSTOMERS_PATH,
 )
 TAX_LINES_FIELDS = frozenset({"company", "enabled", "included_in_price", "lines", "source"})
 TAX_LINE_FIELDS = frozenset({"code", "name", "rate"})
@@ -628,6 +631,17 @@ class MedusaWriter(MedusaClient):
 			_check_id(price_id)
 		body = {"create": list(create), "update": list(update), "delete": list(delete)}
 		answer = self._call("POST", path, body=body)
+		return answer.data or {}
+
+	def change_group_customers(self, group_id, add=(), remove=()):
+		"""Put customers in a customer group and take others out. Returns Medusa's answer."""
+		_check_id(group_id)
+		path = f"customer-groups/{group_id}/customers"
+		if not GROUP_CUSTOMERS_PATH.match(path):
+			raise ValueError("a Medusa customer group is expected")
+		for customer in [*add, *remove]:
+			_check_id(customer)
+		answer = self._call("POST", path, body={"add": list(add), "remove": list(remove)})
 		return answer.data or {}
 
 	def set_tax_lines(self, body):
