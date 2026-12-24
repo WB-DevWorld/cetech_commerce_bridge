@@ -51,11 +51,12 @@ MORE_THAN_A_QUANTITY = (
 )
 
 
-def quantity_steps(item, price, price_list, currency, company):
+def quantity_steps(item, price, price_list, currency, company, customer_group=None):
 	"""``(steps, left out)`` for an Item whose price of one is ``price``: each step as a Medusa price
 	line, lowest quantity first, and how many Pricing Rules were left out. ``price_list``, ``currency`` and
-	``company`` are the seller's: one item sold in two currencies is asked about once for each."""
-	tiers = erpnext_tiers(item, price_list=price_list, company=company)
+	``company`` are the seller's: one item sold in two currencies is asked about once for each. With
+	``customer_group``, that group's own rules instead of everyone's (trade prices, medusa/trade_prices.py)."""
+	tiers = erpnext_tiers(item, customer_group=customer_group, price_list=price_list, company=company)
 	if not tiers:
 		return [], 0
 	rules = {

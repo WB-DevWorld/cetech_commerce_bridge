@@ -79,6 +79,14 @@ SHIPMENT_PATH = re.compile(r"^orders/order_[A-Za-z0-9]{1,60}/fulfillments/ful_[A
 DELIVERED_PATH = re.compile(
 	r"^orders/order_[A-Za-z0-9]{1,60}/fulfillments/ful_[A-Za-z0-9]{1,60}/mark-as-delivered$"
 )
+# Trade prices for business customers (24 Dec 2026, off until the connection asks for it,
+# docs/TRADE_PRICES.md): a customer group the store app makes for an ERPNext Customer Group, the
+# price list it makes for that group only, and that list's prices, changed in one batch.
+CUSTOMER_GROUP_PATH = re.compile(r"^customer-groups$")
+PRICE_LIST_PATH = re.compile(r"^price-lists$")
+PRICE_LIST_PRICES_PATH = re.compile(r"^price-lists/plist_[A-Za-z0-9]{1,60}/prices/batch$")
+# And a trade customer put in, or taken out of, a group the store app made (never a customer's own record).
+GROUP_CUSTOMERS_PATH = re.compile(r"^customer-groups/cusgroup_[A-Za-z0-9]{1,60}/customers$")
 # From 24 Dec 2026 (off until the connection asks for it): a product category made or changed from
 # the PIM's. Never deleted.
 CATEGORY_PATH = re.compile(r"^product-categories(/pcat_[A-Za-z0-9]{1,60})?$")
@@ -94,12 +102,17 @@ WRITE_PATHS = (
 	TAX_LINES_PATH,
 	CATEGORY_PATH,
 	RATE_PATH,
+	CUSTOMER_GROUP_PATH,
+	PRICE_LIST_PATH,
+	PRICE_LIST_PRICES_PATH,
+	GROUP_CUSTOMERS_PATH,
 )
 TAX_LINES_FIELDS = frozenset({"company", "enabled", "included_in_price", "lines", "source"})
 TAX_LINE_FIELDS = frozenset({"code", "name", "rate"})
 TAX_CODE = re.compile(r"^[A-Z0-9_-]{1,32}$")
 COMPANY_WORD = re.compile(r"^[a-z0-9_-]{1,40}$")
 MOST_TAX_LINES = 10
+PRICE_FIELDS = frozenset({"id", "variant_id", "currency_code", "amount", "min_quantity", "max_quantity"})
 RATE_FIELDS = frozenset({"from", "to", "rate", "date", "valid_until", "source"})
 RATE_NUMBER = re.compile(r"^[0-9]{1,6}(\.[0-9]{1,9})?$")
 # What a product's change may carry. `variants` is left out on purpose: Medusa replaces a
@@ -353,6 +366,13 @@ class MedusaClient:
 					found.setdefault(row.get("id"), row)
 		return list(found.values())
 
+	def price_list_prices(self, price_list_id):
+		"""The prices a price list holds: ``[{id, variant_id, currency_code, amount, min_quantity, max_quantity}]``."""
+		_check_id(price_list_id)
+		answer = self.get(f"price-lists/{price_list_id}", {"fields": "id,*prices"})
+		data = answer.data if isinstance(answer.data, dict) else {}
+		return (data.get("price_list") or {}).get("prices") or []
+
 	def all_products(self):
 		"""Every product at the store, as customers would see it: for the comparison (medusa/comparison.py)."""
 		return self.all_pages("products", "products", {"fields": COMPARED_FIELDS})
@@ -593,6 +613,54 @@ class MedusaWriter(MedusaClient):
 			"POST", path, params={"fields": PRODUCT_READ_FIELDS}, body={"title": title, "values": values}
 		)
 		return (answer.data or {}).get("product") or {}
+
+	def create_customer_group(self, name, metadata):
+		"""Make a customer group. Returns its id."""
+		body = {"name": str(name)[:140], "metadata": dict(metadata or {})}
+		answer = self._call("POST", "customer-groups", body=body)
+		return ((answer.data or {}).get("customer_group") or {}).get("id")
+
+	def create_price_list(self, title, description, group_id, metadata):
+		"""Make a price list that replaces the price everyone pays, for one customer group only. Returns its id."""
+		_check_id(group_id)
+		body = {
+			"title": str(title)[:140],
+			"description": str(description)[:500],
+			"type": "override",
+			"status": "active",
+			"rules": {"customer.groups.id": [group_id]},
+			"metadata": dict(metadata or {}),
+		}
+		answer = self._call("POST", "price-lists", body=body)
+		return ((answer.data or {}).get("price_list") or {}).get("id")
+
+	def change_price_list_prices(self, price_list_id, create=(), update=(), delete=()):
+		"""Add, change and take off prices of one price list in one request. Returns Medusa's answer."""
+		_check_id(price_list_id)
+		path = f"price-lists/{price_list_id}/prices/batch"
+		if not PRICE_LIST_PRICES_PATH.match(path):
+			raise ValueError("a Medusa price list is expected")
+		for row in [*create, *update]:
+			if set(row) - PRICE_FIELDS or not row.get("variant_id"):
+				raise ValueError(
+					"a price list price has a variant, a currency, an amount and quantities only"
+				)
+		for price_id in delete:
+			_check_id(price_id)
+		body = {"create": list(create), "update": list(update), "delete": list(delete)}
+		answer = self._call("POST", path, body=body)
+		return answer.data or {}
+
+	def change_group_customers(self, group_id, add=(), remove=()):
+		"""Put customers in a customer group and take others out. Returns Medusa's answer."""
+		_check_id(group_id)
+		path = f"customer-groups/{group_id}/customers"
+		if not GROUP_CUSTOMERS_PATH.match(path):
+			raise ValueError("a Medusa customer group is expected")
+		for customer in [*add, *remove]:
+			_check_id(customer)
+		answer = self._call("POST", path, body={"add": list(add), "remove": list(remove)})
+		return answer.data or {}
 
 	def save_category(self, category_id, body):
 		"""Make a product category (no ``category_id``), or change one. Returns it as Medusa shows it."""

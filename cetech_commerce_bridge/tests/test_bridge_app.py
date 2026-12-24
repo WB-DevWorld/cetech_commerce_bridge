@@ -227,6 +227,14 @@ class TestBridgeApp(PIMTestCase):
 				medusa.TAX_LINES_PATH,
 				medusa.CATEGORY_PATH,
 				medusa.RATE_PATH,
+				# From 24 Dec 2026 (trade prices, docs/TRADE_PRICES.md): a customer group and a price
+				# list for it, which the store app makes, and that list's prices. The batch takes off
+				# only prices of a list the Bridge made: it is sent only to the number kept on its row.
+				medusa.CUSTOMER_GROUP_PATH,
+				medusa.PRICE_LIST_PATH,
+				medusa.PRICE_LIST_PRICES_PATH,
+				# A trade customer in or out of such a group (T4). A customer's own record stays closed.
+				medusa.GROUP_CUSTOMERS_PATH,
 			),
 		)
 		for allowed in (
@@ -242,6 +250,10 @@ class TestBridgeApp(PIMTestCase):
 			"bridge/exchange-rate",
 			"orders/order_A1/fulfillments/ful_B2/shipments",
 			"orders/order_A1/fulfillments/ful_B2/mark-as-delivered",
+			"customer-groups",
+			"price-lists",
+			"price-lists/plist_A1/prices/batch",
+			"customer-groups/cusgroup_A1/customers",
 			# From 24 Dec 2026: the PIM's categories, made or changed, never deleted.
 			"product-categories",
 			"product-categories/pcat_A1",
@@ -274,6 +286,13 @@ class TestBridgeApp(PIMTestCase):
 			"product-categories/pcat_A1/products",
 			"product-categories/batch",
 			"bridge/exchange-rate/delete",
+			# A price list and a group are never changed or deleted whole, and no customer is touched here.
+			"price-lists/plist_A1",
+			"price-lists/plist_A1/delete",
+			"price-lists/plist_A1/products",
+			"customer-groups/cusgroup_A1",
+			"customers",
+			"customers/cus_A1",
 		):
 			self.assertFalse(any(shape.match(refused) for shape in medusa.WRITE_PATHS), refused)
 		# A product's change never carries its variants (Medusa would delete those left out) or a status.
