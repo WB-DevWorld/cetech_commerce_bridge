@@ -46,6 +46,7 @@ from cetech_commerce_bridge.sending.outbox import (
 )
 from cetech_commerce_bridge.sending.senders import SendResult, get_sender, registered_senders
 from cetech_commerce_bridge.sending.worker import (
+	BATCH,
 	process_change,
 	process_due,
 	recover_stuck,
@@ -480,6 +481,46 @@ class TestSending(SendListCase):
 		for name in held:
 			self.assertEqual(self.value(name, "status"), WAITING)
 			self.assertEqual(self.value(name, "held_for"), HELD_STORE_NOT_LIVE)
+
+	def test_waiting_changes_do_not_keep_another_store_from_its_turn(self):
+		# One product with many versions, refused by its shop: every version waits for it.
+		waits = {"doctype": "PIM Product Model", "name": "not-at-the-store", "entity_type": "Product"}
+		held = [
+			self.list_change(key=f"version:{number}", payload={"title": str(number), "waits_for": waits})
+			for number in range(BATCH + 5)
+		]
+		other = make_instance("sendlist_other", "Other Store", self.system.name, outbound_mode="Live")
+		live = enqueue_change(
+			external_instance=other.name,
+			operation="stock.level.set",
+			business_key="stock:one",
+			payload={"quantity": 3},
+		)["name"]
+		counts = process_due(commit=False)
+		self.assertEqual(counts.get("sent"), 1)
+		self.assertEqual(counts.get("held"), len(held))
+		self.assertEqual(self.value(live, "status"), SENT)
+		self.assertEqual({self.value(name, "status") for name in held}, {WAITING})
+		# Once what they wait for is at the store, they go by themselves: a round's worth, oldest first.
+		with patch("cetech_commerce_bridge.sending.outbox.store_ids.reference_of", return_value="77"):
+			self.assertEqual(process_due(commit=False).get("sent"), BATCH)
+			self.assertEqual([c["name"] for c in StandInSender.received[1:]], held[:BATCH])
+			self.assertEqual(process_due(commit=False).get("sent"), 5)
+
+	def test_a_round_never_sends_a_later_change_before_an_earlier_one(self):
+		StandInSender.answers = [SendResult(OUTCOME_NOT_CONFIRMED)]
+		steps = [
+			self.list_change(payload={"step": step}, operation="order.status.tell", replaces_older=False)
+			for step in ("packed", "dispatched", "delivered")
+		]
+		counts = process_due(limit=1, commit=False)
+		self.assertEqual((counts.get("not_confirmed"), counts.get("held")), (1, None))
+		self.assertEqual(process_due(commit=False).get("held"), 2)
+		confirm_arrival(steps[0], 1, note="Seen at the store.")
+		self.assertEqual(process_due(commit=False).get("sent"), 2)
+		self.assertEqual(
+			[c["payload"]["step"] for c in StandInSender.received], ["packed", "dispatched", "delivered"]
+		)
 
 	def test_the_waits_between_attempts(self):
 		self.assertEqual([retry_wait_minutes(n) for n in (1, 2, 3, 4, 5, 9)], [1, 5, 15, 60, 240, 240])
