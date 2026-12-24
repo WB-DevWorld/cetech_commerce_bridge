@@ -33,7 +33,7 @@
 			none: "No shop found",
 			add: "Connect a shop",
 			first: ["Test the connection"],
-			keep: ["key_access", "sending_allowed", "send_products", "send_tax_lines", "send_package_sizes", "send_local_words", "publish_new_products", "send_stock", "send_prices", "send_group_prices", "make_payment_entries", "tell_store_completed", "webhook_secret"],
+			keep: ["key_access", "sending_allowed", "send_products", "several_sellers", "send_tax_lines", "send_package_sizes", "send_local_words", "publish_new_products", "send_stock", "send_prices", "send_group_prices", "make_payment_entries", "tell_store_completed", "webhook_secret"],
 		},
 		"Bridge Market": {
 			title: "Markets",

@@ -20,6 +20,9 @@ the warehouse the stock location names in its metadata (``medusa/locations.py``)
 So what a customer can buy at Medusa (its ``available_quantity``: stocked less its reservations)
 is what ERPNext has free, less the buffer, and no order is counted twice.
 
+With **Several Companies May Sell the Same Product** ticked, an item that a company sells there has one
+figure at one location: what all its sellers have free together (``medusa/sellers.py``).
+
 Which items: every Medusa inventory item whose SKU is the code of an ERPNext Item, or the PIM
 code of a PIM SKU that has an ERPNext Item. An item Medusa has no stock level for at a location is
 left alone there: nothing is created at Medusa.
@@ -51,6 +54,12 @@ from cetech_commerce_bridge.medusa.client import (
 	why_unreachable,
 )
 from cetech_commerce_bridge.medusa.locations import location_map
+from cetech_commerce_bridge.medusa.sellers import (
+	between_sellers,
+	companies_of,
+	keep_warehouses,
+	shared_stock,
+)
 from cetech_commerce_bridge.sending import CHANGE, MANAGER_ROLES, UNFINISHED_STATUSES, WITHDRAWN_STATUSES
 from cetech_commerce_bridge.sending.outbox import enqueue_change
 from cetech_commerce_bridge.store_kinds import MEDUSA, stores
@@ -155,6 +164,10 @@ def queue_stock(store, client=None, commit=True, only_items=None):
 		warehouse: not_yet_booked([warehouse], {item for item in known.values() if item})
 		for warehouse in warehouses
 	}
+	sold_by = companies_of(store, known.values())
+	if sold_by:
+		keep_warehouses(store, locations)
+	shared = _shared(items, known, sold_by, locations)
 	for row in items:
 		sku = str(row.get("sku") or "").strip()
 		for level in row.get("location_levels") or []:
@@ -174,6 +187,18 @@ def queue_stock(store, client=None, commit=True, only_items=None):
 				kept_back=buffer_for(item, kept_back),
 				added_back=flt(level.get("reserved_quantity")),
 			)
+			if item in shared:
+				# One figure for all who sell it, at one location; elsewhere only what the store
+				# already holds there for its orders, so nothing is sold twice.
+				quantity = int(flt(level.get("reserved_quantity")))
+				if location.id == shared[item].shown_at:
+					quantity = may_be_sold(
+						item,
+						shared[item].warehouses,
+						not_booked=shared[item].not_booked,
+						kept_back=buffer_for(item, kept_back),
+						added_back=flt(level.get("reserved_quantity")),
+					)
 			key = f"stock:{row.get('id')}:{location.id}"
 			if last_figure(store, key) == quantity and (
 				flt(level.get("stocked_quantity")) == quantity or _on_its_way(store, key)
@@ -214,6 +239,28 @@ def queue_stock(store, client=None, commit=True, only_items=None):
 		commit,
 	)
 	return counts
+
+
+def _shared(items, known, sold_by, locations):
+	"""``{Item: its warehouses, where its figure is shown, what is sold and not yet booked}`` for the
+	items several companies may sell. An Item none of them sells is not in it: counted as before."""
+	found, groups = {}, {}
+	for row in items:
+		item = known.get(row.get("id"))
+		if item not in sold_by:
+			continue
+		levels = {level.get("location_id") for level in row.get("location_levels") or []}
+		warehouses, shown_at = shared_stock(sold_by[item], locations, levels)
+		if not warehouses or not shown_at:
+			continue
+		found[item] = frappe._dict(warehouses=warehouses, shown_at=shown_at, not_booked=0)
+		groups.setdefault(tuple(warehouses), set()).add(item)
+	for warehouses, group in groups.items():
+		held = not_yet_booked(list(warehouses), group)
+		inside = between_sellers(warehouses, group)
+		for item in group:
+			found[item].not_booked = held.get(item, 0) - inside.get(item, 0)
+	return found
 
 
 def _known_ids(store, only_items):

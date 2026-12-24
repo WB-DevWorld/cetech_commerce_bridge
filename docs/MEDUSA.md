@@ -144,9 +144,50 @@ The storefront fills each box on its own, in the customer's language only: the r
 
 **No longer listed.** A product that was sent, and that the PIM lists on no sales surface of this store any more, is taken out of every sales channel at the next round, so no one can put it in a cart (Frank, 21 Dec 2026: only upstream can say yes). It stays at the store, and goes back in its channels once it is listed again. A sales surface switched off, or a listing only out of date, takes nothing down.
 
-**Left out, and said:** a listing with no current prepared copy, an item with no price (or a price of nought), a pack of several units, a product listed on surfaces of two companies (one Medusa product sells for one company), a surface whose company has no usable stock location or no sales channel. A new kind of choice on a product the store already has stops for a person.
+**Left out, and said:** a listing with no current prepared copy, an item with no price (or a price of nought), a pack of several units, a product listed on surfaces of two companies (unless several sellers are switched on, below), a surface whose company has no usable stock location or no sales channel. A new kind of choice on a product the store already has stops for a person.
 
 **Not yet:** categories, packs, prices per customer group, text in a second language.
+
+## Several companies selling the same product
+
+Frank, 24 December 2026 (CETECH-ERPNext ADR-0013; `medusa/sellers.py`). Off until a System Manager ticks **Several Companies May Sell the Same Product** under Products on the connection. While it is off, nothing sent, read or counted is any different. **Not yet tried on a real Medusa: try it on the staging store first, and not before the Matlao launch is over.**
+
+**Who Sells in Each Shop** has one line for each shop, seller and currency: the Medusa sales channel, the company, the PIM sales surface whose products it sells there, and its price list. The price list's currency is the currency it sells in. When two companies could sell the same item in one shop and currency, **the line nearest the top sells it**. Example (names of channels and price lists are yours):
+
+| Shop | Seller | Sells what is listed on | Price list |
+|---|---|---|---|
+| Matlao | CETECH Ghana | CETECH Ghana on Matlao | cedis |
+| Matlao | Consolidated Businesses | Matlao | cedis |
+| Matlao | Intl Buyers Company | Matlao | US dollars |
+| CETECH shop | CETECH Ghana | CETECH shop | cedis |
+| CETECH shop | Intl Buyers Company | CETECH shop | US dollars |
+
+So CETECH Ghana sells a product on Matlao itself once the product is listed on its own surface there, and Consolidated Businesses sells the rest. To give it back, take the product off that surface. A product only on CETECH Ghana's surface has no dollar seller in this example: list it on Matlao too, or add a line for Intl Buyers Company and that surface.
+
+**Setting it up.** Each surface also needs its line under Which Company Each Sales Surface Sells For, and each seller needs its own stock location at Medusa (company, warehouse, cost centre and accounts in its metadata) and its short word in the store's `channel_companies` for each channel it sells in. What Was Found names a line that cannot be used, and why.
+
+**One price in each currency.** Medusa keeps one price in a currency for a variant, for every sales channel. If two sellers ask different prices in one currency, the line nearest the top keeps its price and the product stays out of the other shop. It also stays out of a shop where nobody sells it in a currency it has a price in. What Was Found counts both.
+
+**What the store gets.** `metadata.cetech_sellers` on each variant, and on the product (its first variant's; use the variant's):
+
+```json
+{"sc_...": {"ghs": {"company": "cetech", "company_name": "CETECH Ghana"},
+            "usd": {"company": "intl", "company_name": "Intl Buyers Company"}}}
+```
+
+`metadata.company` stays one company, that of the first surface listing the product, for a shop that does not know the new field.
+
+**One stock figure.** Medusa adds up the stock of every location a shop may sell from. So an item gets its figure at one location only: what all its sellers have free together, less the buffer. At any other location it gets only what Medusa already holds there for orders. A WooCommerce shop that sells from one of those warehouses leaves out what another seller sold from it. A supply order between two sellers is not counted as a second sale. While goods travel from one seller to another the figure is too low, never too high.
+
+**Orders.** A line belongs to the seller named on its variant for the order's sales channel and currency. The Sales Order is in that company's books; the fulfilment is told to the location that holds the goods. An order once kept stays with its company, whatever changes later, also after the switch is off. A line with no seller in that currency, or whose product is gone from the store, waits for a person. A basket with goods of two sellers becomes two Sales Orders, and its payment waits for a person, as before.
+
+**What the shop's side has to do** (the Medusa team and each storefront), before the switch goes on:
+
+1. Show the seller from `cetech_sellers` for the shop's sales channel and the basket's currency.
+2. Write that company's short word on each order line as `metadata.cetech_seller`, on the server, since a browser can change a line's metadata. It is optional. When it differs from what the store app finds, the order waits for a person.
+3. Work out each line's tax for its seller, not for the product's `metadata.company`.
+4. Link the location that holds an item's stock to every sales channel that sells it, whoever the seller. The sellers' other locations need no stock.
+5. Let a customer choose the currency where a shop offers both to everyone (Matlao). Medusa 2.24 takes the currency from the region, allows a country in one region only, and refuses a delivery address outside the basket's region (read in its code, `core-flows` 2.24.0 `update-cart`, and `region` 2.24.0). A shop where the country sets the currency needs nothing here.
 
 ## Comparing with the store
 

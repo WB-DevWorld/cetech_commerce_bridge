@@ -25,6 +25,7 @@ product, each variant's against its PIM SKU.
 """
 
 from cetech_commerce_bridge.medusa.client import AnswerLost, StoreRefused, StoreUnreachable
+from cetech_commerce_bridge.medusa.sellers import SELLERS
 from cetech_commerce_bridge.sending import (
 	OUTCOME_FAILED,
 	OUTCOME_NOT_CONFIRMED,
@@ -184,6 +185,8 @@ def _variant_body(variant, new):
 			# Whose goods it is (medusa/owners.py); a change put on the list before 21 Dec 2026 has none.
 			**{key: variant[key] for key in ("owner", "owner_name") if variant.get(key)},
 			**({VERSION_PICTURES: variant["pictures"]} if "pictures" in variant else {}),
+			# Who sells it in each shop and currency (medusa/sellers.py), only with several sellers on.
+			**({SELLERS: variant[SELLERS]} if SELLERS in variant else {}),
 		},
 	}
 	if "pictures" in variant and not new:
