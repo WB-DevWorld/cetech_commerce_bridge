@@ -24,19 +24,24 @@ product's change says which (``search_fields``; never sent to the store). The se
 connection's choice again at the moment of sending; this only makes a new choice list the
 product again, so that a product already at the store gets them too (`woocommerce/search_fields.py`).
 
+When the connection sends words for places, a product's change carries its approved ones
+(`woocommerce/local_words.py`).
+
 Putting a change on the list sends nothing. The send list's worker sends it, when the store
 allows it (see `woocommerce/sender.py`).
 """
 
 import frappe
-from cetech_pim.api import latest_snapshot
+from cetech_pim.api import canonical_json, latest_snapshot, payload_hash
 from frappe import _
 
+from cetech_commerce_bridge.package_sizes import package_of, sends_sizes
 from cetech_commerce_bridge.picture_store import copies
 from cetech_commerce_bridge.picture_store.shop_choice import keeps_documents
 from cetech_commerce_bridge.picture_store.words import picture_words
-from cetech_commerce_bridge.sending import store_ids
+from cetech_commerce_bridge.sending import CHANGE, WITHDRAWN_STATUSES, store_ids
 from cetech_commerce_bridge.sending.outbox import enqueue_change
+from cetech_commerce_bridge.woocommerce import local_words
 from cetech_commerce_bridge.woocommerce.client import CONNECTION
 from cetech_commerce_bridge.woocommerce.picture_links import linkable_picture
 from cetech_commerce_bridge.woocommerce.plan import preflight_woocommerce_plan
@@ -64,6 +69,10 @@ def send_to_store(profile_name):
 	if copies.is_on():
 		_with_shared_files(plan)
 	instance = profile.external_instance
+	if sends_sizes(instance):
+		_with_package_sizes(plan)
+	if local_words.is_on(instance):
+		_with_local_words(plan, profile.product_model)
 	common = {"profile": profile.name, "plan_hash": plan.get("provider_document_hash")}
 	# Only on a product's change, and only when a plugin is chosen: a store that sends none lists
 	# exactly what it listed before.
@@ -205,6 +214,27 @@ def _with_shared_files(plan):
 	}
 
 
+def _with_package_sizes(plan):
+	"""Name the packed size and weight of what is sold, for the sender (``pim_package``, never sent as such)."""
+	for part in (plan.get("simple_product"), *(plan.get("variations") or [])):
+		if not part:
+			continue
+		package = package_of(frappe.parse_json(latest_snapshot(part["listing"]).canonical_payload))
+		if package:
+			part["document"] = {**part["document"], "pim_package": package}
+
+
+def _with_local_words(plan, product_model):
+	"""Name the product's words for places and for this shop alone (``pim_local_words``, never sent as such)."""
+	simple, parent = plan.get("simple_product"), plan.get("variable_parent")
+	listing = simple["listing"] if simple else plan["variations"][0]["listing"]
+	part = simple or parent
+	part["document"] = {
+		**part["document"],
+		local_words.PLAN_KEY: local_words.words_of(product_model, listing),
+	}
+
+
 def _with_private_pictures(plan, words=None):
 	"""The plan, with each picture the store lacks given as a placeholder the sender links to.
 
@@ -278,16 +308,40 @@ def _list(instance, operation, subject, entity_type, document, common, waits=Non
 		# The one PIM listing the change is about, for the PIM's Sync Log line once the store has
 		# confirmed it (`sending/sync_log_line.py`). Never sent to the store.
 		payload["listing"] = listing
+	key = f"{entity_type}:{doctype}:{name}"
 	return enqueue_change(
 		external_instance=instance,
 		operation=operation,
-		business_key=f"{entity_type}:{doctype}:{name}",
+		business_key=key,
 		payload=payload,
+		revision=_revision(instance, operation, key, payload),
 		title=title,
 		subject_doctype=doctype,
 		subject_name=name,
 		store_entity_type=entity_type,
 	)
+
+
+def _revision(instance, operation, key, payload):
+	"""The number of this change among those about the same thing at the store.
+
+	The same content as the newest one keeps its number, so pressing twice lists nothing twice. Content
+	that differs from it gets the next number, also when it was sent before that: a product changed and
+	then changed back has to go again.
+	"""
+	scope = {"external_instance": instance, "operation": operation, "business_key": key}
+	order = "revision desc, creation desc"
+	newest = frappe.db.get_value(
+		CHANGE,
+		{**scope, "status": ("not in", WITHDRAWN_STATUSES)},
+		["revision", "payload_hash"],
+		as_dict=True,
+		order_by=order,
+	)
+	if newest and newest.payload_hash == payload_hash(canonical_json(payload)):
+		return newest.revision
+	last = frappe.db.get_value(CHANGE, scope, "revision", order_by=order)
+	return 0 if last is None else last + 1
 
 
 def _product_subject(instance, listing, model):

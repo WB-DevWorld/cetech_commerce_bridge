@@ -24,7 +24,7 @@ from frappe.utils import cint, now_datetime
 SETTINGS = "Bridge Alerts"
 MANAGERS = ("PIM Manager",)
 ORDER_PEOPLE = ("PIM Manager", "Sales Manager")
-OVERVIEW = "/desk/store-app-overview"
+HOME = "/desk/store-home"
 ORDERS_LIST = "/desk/bridge-store-order?intake_state=Needs%20a%20Person"
 
 # What is counted: a label, a record type, the filters of the count, and who is told.
@@ -117,7 +117,7 @@ def _notify(people, risen, by_email=False):
 	subject = _("The store app has something for you: {0}").format(
 		", ".join(_(label).lower() for label in risen)
 	)
-	link = ORDERS_LIST if only_orders else OVERVIEW
+	link = ORDERS_LIST if only_orders else HOME
 	enqueue_create_notification(
 		people,
 		{

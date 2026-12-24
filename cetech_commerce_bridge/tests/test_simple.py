@@ -1,0 +1,225 @@
+# Copyright (c) 2026, CETECH Ghana
+# License: MIT. See license.txt
+
+"""The simple pages (`store-home`): what needs each person, an order's next step, and where a product
+stands at each shop. The orders are made up; no store is reached.
+"""
+
+import json
+from pathlib import Path
+from unittest.mock import patch
+
+import frappe
+from cetech_pim.tests.factories import make_user
+
+from cetech_commerce_bridge import simple
+from cetech_commerce_bridge.sending import CHANGE, NEEDS_ATTENTION, NOT_CONFIRMED, SENT
+from cetech_commerce_bridge.sending.outbox import enqueue_change
+from cetech_commerce_bridge.tests.test_orders import OrdersCase, order
+from cetech_commerce_bridge.woocommerce.orders import ORDER, accept_payment, deal_with, make_sales_orders
+
+PAGE = Path(simple.__file__).parent / "commerce_bridge" / "page" / "store_home" / "store_home.json"
+UNKNOWN = [
+	{
+		"name": "Paint Roller 9in",
+		"product_id": 555,
+		"variation_id": 0,
+		"quantity": 1,
+		"total": "250.00",
+		"sku": "NOPE",
+	}
+]
+
+
+def as_user(user, work, *args, **kwargs):
+	frappe.set_user(user.name)
+	try:
+		return work(*args, **kwargs)
+	finally:
+		frappe.set_user("Administrator")
+
+
+class SimpleCase(OrdersCase):
+	def setUp(self):
+		super().setUp()
+		self.sales_manager = make_user("simple.salesmgr@example.com", "Sales Manager")
+		self.sales_manager.add_roles("Sales User")
+		self.sales = make_user("simple.sales@example.com", "Sales User")
+		self.manager = make_user("simple.manager@example.com", "PIM Manager")
+		self.editor = make_user("simple.editor@example.com", "PIM Editor")
+
+	def name(self, number):
+		return f"{self.store}-o-{number}"
+
+	def step(self, number, user=None):
+		return as_user(user or self.sales_manager, simple.order, self.name(number))["next"]
+
+	def actions(self, number, user=None):
+		return [button["action"] for button in self.step(number, user)["buttons"]]
+
+
+class TestWhatNeedsThisPerson(SimpleCase):
+	def groups(self, user):
+		return {group["key"]: group for group in as_user(user, simple.home)["groups"]}
+
+	def rows(self, group):
+		return [row["name"] for row in group["rows"]]
+
+	def test_each_order_is_in_the_group_of_what_it_waits_for(self):
+		self.read(
+			order(9101),
+			order(9102, lines=UNKNOWN),
+			order(9103, transaction_id="P1"),
+			order(9104, transaction_id="P1"),
+			order(9105, status="pending", date_paid_gmt=None),
+		)
+		for number in (9102, 9103):
+			make_sales_orders(names=json.dumps([self.name(number)]))
+		groups = self.groups(self.sales_manager)
+		self.assertIn(self.name(9101), self.rows(groups["paid"]))
+		self.assertIn(self.name(9102), self.rows(groups["stopped"]))
+		self.assertIn(self.name(9103), self.rows(groups["payments"]))
+		everywhere = [name for group in groups.values() for name in self.rows(group)]
+		self.assertNotIn(self.name(9105), everywhere)
+		self.assertEqual(len(everywhere), len(set(everywhere)))
+
+	def test_what_a_sales_manager_does_is_not_a_sales_users_to_do(self):
+		self.read(order(9111))
+		self.assertTrue(self.groups(self.sales_manager)["paid"]["mine"])
+		self.assertFalse(self.groups(self.sales)["paid"]["mine"])
+
+	def test_an_editor_sees_no_order_and_no_shop(self):
+		self.read(order(9121))
+		page = as_user(self.editor, simple.home)
+		self.assertFalse(page["sees_orders"])
+		self.assertNotIn("paid", [group["key"] for group in page["groups"]])
+		for work in (simple.orders, simple.order):
+			with self.assertRaises(frappe.PermissionError):
+				as_user(self.editor, work, self.name(9121))
+
+	def test_someone_without_the_store_app_is_turned_away(self):
+		stock = make_user("simple.stock@example.com", "Stock User")
+		with self.assertRaises(frappe.PermissionError):
+			as_user(stock, simple.home)
+
+	def test_the_page_is_for_the_roles_the_menu_is_for(self):
+		roles = {row["role"] for row in json.loads(PAGE.read_text(encoding="utf-8"))["roles"]}
+		self.assertEqual(
+			roles,
+			{
+				"PIM Viewer",
+				"PIM Editor",
+				"PIM Reviewer",
+				"PIM Manager",
+				"System Manager",
+				"Sales Manager",
+				"Sales User",
+			},
+		)
+
+	def test_a_shop_that_is_not_switched_on_says_so_in_words(self):
+		shop = next(row for row in as_user(self.manager, simple.home)["shops"] if row["name"] == self.store)
+		self.assertNotEqual(shop["tone"], "green")
+		self.assertIn("wait", shop["line"])
+
+
+class TestAnOrdersNextStep(SimpleCase):
+	def test_a_paid_order_is_ready_and_then_its_draft_is_checked(self):
+		self.read(order(9201))
+		self.assertEqual(self.actions(9201), ["make"])
+		make_sales_orders(names=json.dumps([self.name(9201)]))
+		step = self.step(9201)
+		self.assertEqual(step["title"], "Check the Sales Order")
+		self.assertEqual([button["action"] for button in step["buttons"]], ["open"])
+
+	def test_a_product_erpnext_does_not_know_is_named_with_what_to_do(self):
+		self.read(order(9211, lines=UNKNOWN))
+		make_sales_orders(names=json.dumps([self.name(9211)]))
+		page = as_user(self.sales_manager, simple.order, self.name(9211))
+		self.assertFalse(page["lines"][0]["known"])
+		self.assertIn("Paint Roller 9in", page["next"]["why"])
+		self.assertTrue(page["next"]["tip"])
+		self.assertEqual([button["action"] for button in page["next"]["buttons"]], ["make", "deal_with"])
+
+	def test_a_payment_is_never_started_before_a_person_checked_it(self):
+		self.read(order(9221, transaction_id="P2"), order(9222, transaction_id="P2"))
+		make_sales_orders(store=self.store)
+		self.assertEqual(self.actions(9221)[0], "accept_payment")
+		self.assertNotIn("make", self.actions(9221))
+		accept_payment(self.name(9221), "Seen in the bank")
+		self.assertNotIn("accept_payment", self.actions(9221))
+
+	def test_a_sales_user_is_told_who_does_it_and_gets_no_button(self):
+		self.read(order(9231))
+		step = self.step(9231, self.sales)
+		self.assertEqual(step["buttons"], [])
+		self.assertEqual(step["who"], "A Sales Manager does this.")
+
+	def test_nothing_to_do_says_so(self):
+		self.read(order(9241, status="pending", date_paid_gmt=None), order(9242, status="cancelled"))
+		make_sales_orders(store=self.store)
+		for number in (9241, 9242):
+			self.assertEqual(self.actions(9241 if number == 9241 else number), [])
+			self.assertTrue(self.step(number)["why"])
+
+	def test_an_order_dealt_with_by_hand_shows_what_was_done(self):
+		self.read(order(9251, lines=UNKNOWN))
+		make_sales_orders(store=self.store)
+		deal_with(self.name(9251), "Sold at the till.")
+		self.assertEqual(self.step(9251)["why"], "Sold at the till.")
+
+	def test_every_state_an_order_can_be_in_has_a_step(self):
+		self.read(order(9261))
+		states = frappe.get_meta(ORDER).get_field("intake_state").options.split("\n")
+		for state in filter(None, states):
+			frappe.db.set_value(ORDER, self.name(9261), "intake_state", state)
+			step = self.step(9261)
+			self.assertTrue(step["title"], state)
+			self.assertTrue(step["why"] or step["buttons"], state)
+
+
+class TestIsItInTheShops(SimpleCase):
+	def standing(self):
+		return next(row for row in simple.product_in_shops(self.model) if row["shop"] == self.store)
+
+	def setUp(self):
+		super().setUp()
+		self.model = frappe.db.get_value("PIM Product Model", {"product_name": "Order Drill"})
+
+	def send(self, status, key="p"):
+		name = enqueue_change(
+			external_instance=self.store,
+			operation="product.update",
+			business_key=f"simple:{key}",
+			payload={"id": 1},
+			subject_doctype="PIM Product Model",
+			subject_name=self.model,
+		)
+		name = name["name"]
+		frappe.db.set_value(CHANGE, name, "status", status)
+		return name
+
+	def test_it_says_what_became_of_the_last_update_and_never_more(self):
+		with patch.object(simple, "_listed_at", return_value=True):
+			change = self.send(SENT)
+			self.assertEqual(self.standing()["key"], "sent")
+			for status, key in (
+				(NEEDS_ATTENTION, "stopped"),
+				(NOT_CONFIRMED, "unsure"),
+				("Waiting", "waiting"),
+			):
+				frappe.db.set_value(CHANGE, change, "status", status)
+				self.assertEqual(self.standing()["key"], key, status)
+
+	def test_a_product_taken_off_the_list_is_not_said_to_be_there(self):
+		self.send(SENT)
+		with patch.object(simple, "_listed_at", return_value=False):
+			self.assertEqual(self.standing()["key"], "off")
+
+	def test_the_pim_may_ask_and_gets_an_answer_only_for_a_product_the_person_may_read(self):
+		self.assertIn(
+			"cetech_commerce_bridge.simple.product_in_shops", frappe.get_hooks("pim_product_in_shops")
+		)
+		answer = as_user(self.editor, simple.product_in_shops, self.model)
+		self.assertEqual(set(answer[0]), {"shop", "title", "key", "label", "tone", "note"})
+		self.assertEqual(as_user(self.sales, simple.product_in_shops, self.model), [])

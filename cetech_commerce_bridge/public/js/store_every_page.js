@@ -1,0 +1,167 @@
+// What each list of the store app is for, in one sentence, and the words of its empty list. The PIM
+// draws them, with short help on the forms and the forms' buttons in sight on a phone
+// (cetech_pim public/js/pim_every_page.js, whose head says what each word does).
+(function (root, factory) {
+	const pages = factory();
+	if (typeof module === "object" && module.exports) {
+		module.exports = pages;
+	}
+	if (root.pimEveryPage) {
+		Object.keys(pages).forEach(function (name) {
+			root.pimEveryPage.describe(name, pages[name]);
+		});
+	}
+})(typeof globalThis !== "undefined" ? globalThis : this, function () {
+	return {
+		"Bridge Store Order": {
+			title: "Store Orders",
+			about: "Every order customers placed in the shops. Open one to see where it stands and what to do.",
+			empty: "No order yet",
+			none: "No order found",
+			first: ["Make its draft Sales Order", "The payment is right", "Make its draft Delivery Note"],
+		},
+		"Bridge Store Customer": {
+			title: "Store Customers",
+			about: "Which ERPNext Customer each customer of a shop is. The store app fills this in.",
+			empty: "No customer yet",
+			none: "No customer found",
+		},
+		"Bridge Store Connection": {
+			title: "Store Connections",
+			about: "Each shop we are connected to, and whether it answers. Open one to test it or to choose what goes to it.",
+			empty: "No shop is connected yet",
+			none: "No shop found",
+			add: "Connect a shop",
+			first: ["Test the connection"],
+			keep: ["key_access", "sending_allowed", "send_products", "send_tax_lines", "send_package_sizes", "send_local_words", "publish_new_products", "send_stock", "send_prices", "send_group_prices", "make_payment_entries", "tell_store_completed", "webhook_secret"],
+		},
+		"Bridge Market": {
+			title: "Markets",
+			about: "Each country we sell in, with its currency, company, warehouses, price lists and tax.",
+			empty: "No market yet",
+			none: "No market found",
+			add: "Add a market",
+		},
+		"Sales Region": {
+			title: "Sales Regions",
+			about: "The places sales are made, such as Ghana or Togo, so that the accounts show each one.",
+			empty: "No sales region yet",
+			none: "No sales region found",
+			add: "Add a sales region",
+		},
+		"Sales Channel": {
+			title: "Sales Channels",
+			about: "Where customers place their orders: the shop till, the desk, the web store or the app.",
+			empty: "No sales channel yet",
+			none: "No sales channel found",
+			add: "Add a sales channel",
+		},
+		"Bridge Outgoing Change": {
+			title: "Outgoing Changes",
+			about: "Every update meant for a shop. Those marked Needs Attention or Not Confirmed wait for a person.",
+			empty: "Nothing has been sent to a shop yet",
+			none: "No update found",
+			first: ["Try again now"],
+		},
+		"Bridge Send Attempt": {
+			title: "Send Attempts",
+			about: "Each time an update was tried, and what the shop answered. Nothing here needs doing.",
+			empty: "Nothing has been tried yet",
+			none: "No attempt found",
+		},
+		"Bridge Incoming Message": {
+			title: "Incoming Messages",
+			about: "What the shops told us, such as a new order. Those marked Needs Attention wait for a person.",
+			empty: "No message from a shop yet",
+			none: "No message found",
+			first: ["Try again now"],
+		},
+		"Bridge Handling Attempt": {
+			title: "Handling Attempts",
+			about: "Each time a shop's message was dealt with, and how it went. Nothing here needs doing.",
+			empty: "No message has been dealt with yet",
+			none: "No attempt found",
+		},
+		"Bridge Store Product": {
+			title: "Store Products",
+			about: "The shops' own products, as last read. Match each one to our product, or leave it for later.",
+			empty: "No shop's products have been read yet",
+			none: "No product found",
+		},
+		"Bridge Import Run": {
+			title: "Import Runs",
+			about: "Each time a shop's products were read, and what was found. Reading changes nothing.",
+			empty: "No shop's products have been read yet",
+			none: "No reading found",
+		},
+		"Bridge Map Line": {
+			title: "The Map",
+			about: "What each category, attribute and brand of a shop is called in the PIM. Confirm the suggestions first.",
+			empty: "Nothing to map yet",
+			none: "Nothing found",
+		},
+		"Bridge Intake Batch": {
+			title: "Intake Batches",
+			about: "Each step that matched or took in products. Open one to see what it did, or to undo it.",
+			empty: "Nothing has been taken in yet",
+			none: "No batch found",
+		},
+		"Bridge Take-In Run": {
+			title: "Take-In Runs",
+			about: "Each time a shop's products were made into draft PIM products, with what was held back.",
+			empty: "Nothing has been taken in yet",
+			none: "No run found",
+			first: ["Go on"],
+		},
+		"Bridge Intake Exception": {
+			title: "Intake Exceptions",
+			about: "What could not be read when a shop's products were taken in. Each one says why.",
+			empty: "Nothing to look at",
+			none: "Nothing found",
+		},
+		"Bridge Difference": {
+			title: "Differences",
+			about: "Where a shop shows something other than what we sent. Put it right, then mark it.",
+			empty: "No difference found",
+			none: "No difference found",
+		},
+		"Bridge Store Price Line": {
+			title: "Store Price Lines",
+			about: "The shops' wholesale and quantity prices beside ERPNext's. Nothing here changes a price.",
+			empty: "No price has been read yet",
+			none: "No price found",
+		},
+		"Bridge Product Feed": {
+			title: "Product Feeds",
+			about: "Product files for Google. A file is made here and downloaded: nothing is sent to Google.",
+			empty: "No product file yet",
+			none: "No product file found",
+			add: "Add a product file",
+			first: ["Make the file"],
+		},
+		"Bridge Picture Copy": {
+			title: "Picture Copies",
+			about: "The pictures and documents copied for the shops. One that could not be copied says why.",
+			empty: "Nothing has been copied yet",
+			none: "Nothing found",
+		},
+		"PIM WooCommerce Publication Profile": {
+			title: "Store Profiles",
+			about: "How each product is listed on a WooCommerce shop: on its own, or with choices.",
+			empty: "No store profile yet",
+			none: "No store profile found",
+			add: "Add a store profile",
+		},
+		"PIM WooCommerce Plan Snapshot": {
+			title: "Captured Plans",
+			about: "What a shop would be given for a product, kept as it was on the day, so that it can be checked.",
+			empty: "No plan has been captured yet",
+			none: "No plan found",
+		},
+		"Bridge Picture Store": { first: ["Test the store"], keep: ["enabled", "clean_up", "secret_access_key"] },
+		"Bridge Alerts": {},
+		"Shop Sales of Our Goods": {
+			about: "What the shop sold of your company's goods, and what is due to you. Choose your company and the days.",
+		},
+	};
+});

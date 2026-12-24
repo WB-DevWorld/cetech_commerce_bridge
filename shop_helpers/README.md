@@ -4,6 +4,18 @@ Small files a WooCommerce shop would need so that the store app can read somethi
 
 **One of the two files of this folder is on one shop:** `cetech-quantity-discounts-read.php`, on the staging shop since 5 December 2026, 09:24 (Frank's answer to question 12 of the questions for Frank; `docs/QUANTITY_PRICES.md`). Nothing is on any other shop. Putting a file on a shop is Frank's decision, each time.
 
+
+## CETECH Store Connector: one plugin for every shop
+
+The helpers below in one ordinary plugin, for any WooCommerce shop connected to the store app (Frank, 23 December 2026). It holds no shop's address, key or setting, so the same zip fits every shop; the store app reaches it with the WooCommerce key of the shop's Store Connection.
+
+- **Build it:** `python3 shop_helpers/build_connector.py <folder>` writes `cetech-store-connector-<version>.zip`. The helper files stay here once; raise `Version` in `cetech-store-connector/cetech-store-connector.php` whenever one of them changes.
+- **Put it on a shop** (only on Frank's word, each shop): Plugins > Add New Plugin > Upload Plugin, choose the zip, Install Now, Activate. A newer version goes on the same way. It needs WordPress 6.5 or later and WooCommerce.
+- **A shop that already has a helper in `wp-content/mu-plugins/`** keeps using that copy, and the plugin's own does nothing. Delete the old file so that the plugin's newer versions count.
+- **Before switching it off:** a picture the shop never had a copy of then shows nothing until its product is sent again.
+
+Run on 23 December 2026 on WordPress 7.2 with WooCommerce 11.3.1 in a throwaway shop: installed from the zip, switched on, with and without the single file beside it, switched off. On no shop of ours yet.
+
 ## cetech-quantity-discounts-read.php
 
 A must-use plugin of one file. It lets the store app read WoodMart's quantity discounts ("Dynamic discounts") with the shop's own WooCommerce key. Without it nothing outside the shop can read them, not even with a key (`docs/QUANTITY_PRICES.md` says why).
@@ -64,3 +76,17 @@ A must-use plugin of one file. It lets the shop show product pictures and manual
 **Taking it out:** delete the file. A picture the shop had a copy of shows that copy again. One it never had shows nothing until its product is sent again, so do that first for the products on sale.
 
 **Beside an offload plugin** (for what staff upload in the shop itself): leave the shared entries out of it, as they have no file. Not tried together yet.
+
+## cetech-local-words.php
+
+A must-use plugin of one file. On a product's own page it shows the customer the product's approved words for where they are, which the store app sends when **Send Words for Places and for This Shop** is ticked on the Store Connection (`docs/SENDING_PRODUCTS.md`). **On no shop yet.** Run on 23 December 2026 against WooCommerce 11.3.1 on WordPress 7.2 in a throwaway shop, with a classic and a block theme; not with WoodMart, Yoast SEO, Rank Math or a page cache.
+
+- Each box is filled on its own: the city's words, then the region's, the country's, those for this shop alone, and otherwise the product's own text. Only words in the language of the page are used.
+- Where the customer is, is what WooCommerce holds: the delivery address they gave, or else its **Default customer location** (WooCommerce > Settings > General). With "Shop base address" there, a new visitor counts as being in the shop's own country.
+- A product with words for places is kept out of page caches; other products are cached as before.
+- A page built with a page builder shows its own text blocks: only WordPress's and WooCommerce's own title, short description and description are replaced.
+- Lists, the cart, orders and emails keep the product's own title. It writes nothing and sends nothing.
+
+**Putting it on a shop** (only on Frank's word, the staging shop first): it is part of the CETECH Store Connector from version 1.1.0 (above). Or copy the file into `wp-content/mu-plugins/`, as above. Open a product with words for your country and look at its page.
+
+**Taking it out:** delete the file. Every page shows the product's own text again.
