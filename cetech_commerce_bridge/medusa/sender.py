@@ -75,7 +75,19 @@ DELIVER = "order.fulfillment.deliver"
 RATE = "exchange.rate.save"
 TRADE_PRICES = "trade.prices.save"
 TRADE_CUSTOMER = "trade.customer.groups"
-OPERATIONS = (STOCK, FULFIL, PRODUCT, TAX_LINES, SHIP, DELIVER, RATE, TRADE_PRICES, TRADE_CUSTOMER)
+SALE_PRICES = "sale.prices.save"
+OPERATIONS = (
+	STOCK,
+	FULFIL,
+	PRODUCT,
+	TAX_LINES,
+	SHIP,
+	DELIVER,
+	RATE,
+	TRADE_PRICES,
+	TRADE_CUSTOMER,
+	SALE_PRICES,
+)
 # A store that says it is busy or down for a moment: nothing was done, try later.
 BUSY = (429, 503)
 # A store that broke while it may have been acting on the request.
@@ -127,6 +139,10 @@ class Sender:
 			from cetech_commerce_bridge.medusa.trade_prices import send_trade_prices
 
 			return send_trade_prices(writer, change.get("payload") or {})
+		if operation == SALE_PRICES:
+			from cetech_commerce_bridge.medusa.sale_prices import send_sale_prices
+
+			return send_sale_prices(writer, change.get("payload") or {})
 		if operation == TRADE_CUSTOMER:
 			from cetech_commerce_bridge.medusa.trade_customers import send_membership
 

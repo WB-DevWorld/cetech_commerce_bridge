@@ -25,7 +25,8 @@ person.
   everyone). An item whose group price is above it anywhere gets no group price at all, so the group
   pays what everyone pays, and it is listed on the row's Last Working-Out for a person to put right.
   Medusa charges an override list's price even where it is higher, so this check is what keeps a trade
-  customer from paying more.
+  customer from paying more. A sale that everyone is charged today (``sale_prices.running_sales``) counts as
+  everyone's price: while it is lower, the group has no price of its own on that item and pays the sale.
 - **Packs** of several units get no group price: ERPNext's rules count single units.
 - **What goes.** One change for each group, with every price the list should hold. The store app
   reads what the list holds and adds, changes and takes off prices to match, in one request, so a
@@ -49,6 +50,7 @@ from cetech_commerce_bridge.medusa.client import (
 	why_unreachable,
 )
 from cetech_commerce_bridge.medusa.quantity_prices import quantity_steps
+from cetech_commerce_bridge.medusa.sale_prices import running_sales
 from cetech_commerce_bridge.medusa.stock import erpnext_item
 from cetech_commerce_bridge.medusa.tax_lines import last_body, next_revision
 from cetech_commerce_bridge.sending.outbox import enqueue_change
@@ -106,7 +108,9 @@ def queue_trade_prices(store, client=None, commit=True):
 		)
 		return counts
 	try:
-		variants = _store_variants(client or MedusaClient(store))
+		client = client or MedusaClient(store)
+		variants = _store_variants(client)
+		sales = running_sales(store, client)
 	except NoKey:
 		_note(store, no_key_words(), commit)
 		return counts
@@ -142,6 +146,7 @@ def queue_trade_prices(store, client=None, commit=True):
 				company,
 				0 if group.prices_include_vat else vat,
 				everyone,
+				sales,
 			)
 			note = _held_words(held, len(prices))
 		counts.prices += len(prices)
@@ -173,9 +178,10 @@ def queue_trade_prices(store, client=None, commit=True):
 	return counts
 
 
-def group_prices(variants, group, public_list, currency, company, vat, everyone=None):
+def group_prices(variants, group, public_list, currency, company, vat, everyone=None, sales=None):
 	"""``(prices, held back)`` for one group: each price as a Medusa price list line with its variant,
-	and each item held back as ``{item, sku, quantity, group, everyone}``."""
+	and each item held back as ``{item, sku, quantity, group, everyone}``. ``sales``: today's sale line of
+	each variant that has one."""
 	everyone = {} if everyone is None else everyone
 	prices, held = [], []
 	for variant in variants:
@@ -198,7 +204,8 @@ def group_prices(variants, group, public_list, currency, company, vat, everyone=
 		lines = [{**line, "amount": with_tax(line["amount"], vat)} for line in lines]
 		if item not in everyone:
 			everyone[item] = _everyone_lines(item, public_list, currency, company)
-		above = first_above(lines, everyone[item])
+		sale = (sales or {}).get(variant["id"])
+		above = first_above(lines, everyone[item] + ([sale] if sale else []))
 		if above:
 			held.append({"item": item, "sku": variant["sku"], **above})
 			continue

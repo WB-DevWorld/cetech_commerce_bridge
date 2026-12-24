@@ -9,7 +9,8 @@
   "medusa_sales_channel",
   "sales_channel",
   "sales_surface",
-  "quantity_prices"
+  "quantity_prices",
+  "sale_prices"
  ],
  "fields": [
   {
@@ -44,6 +45,14 @@
    "default": "0",
    "in_list_view": 1,
    "description": "Off until ticked. Then this shop charges ERPNext's quantity prices for everyone: the selling Pricing Rules on the Item with a Min Qty, in the store's currency. A rule that gives a price or an amount off must name the store's price list. Medusa keeps quantity prices on the product, for every shop that sells it, so a product also sold in a shop that is not ticked gets none in either."
+  },
+  {
+   "fieldname": "sale_prices",
+   "fieldtype": "Check",
+   "label": "Sale Prices",
+   "default": "0",
+   "in_list_view": 1,
+   "description": "Off until ticked, and used only while Send Sale Prices to This Store is ticked. Medusa keeps a sale for every shop of the store, so a product also sold in a shop that is not ticked gets no sale in either."
   }
  ],
  "istable": 1,

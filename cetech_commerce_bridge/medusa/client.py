@@ -634,6 +634,20 @@ class MedusaWriter(MedusaClient):
 		answer = self._call("POST", "price-lists", body=body)
 		return ((answer.data or {}).get("price_list") or {}).get("id")
 
+	def create_sale_list(self, title, description, starts_at, ends_at, metadata):
+		"""Make a price list of type sale, for everyone, between two moments (either may be None). Returns its id."""
+		body = {
+			"title": str(title)[:140],
+			"description": str(description)[:500],
+			"type": "sale",
+			"status": "active",
+			"starts_at": starts_at,
+			"ends_at": ends_at,
+			"metadata": dict(metadata or {}),
+		}
+		answer = self._call("POST", "price-lists", body=body)
+		return ((answer.data or {}).get("price_list") or {}).get("id")
+
 	def change_price_list_prices(self, price_list_id, create=(), update=(), delete=()):
 		"""Add, change and take off prices of one price list in one request. Returns Medusa's answer."""
 		_check_id(price_list_id)
