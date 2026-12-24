@@ -66,6 +66,7 @@ from cetech_commerce_bridge.channels import line_cost_centres
 from cetech_commerce_bridge.channels import tag_draft as tag_channel
 from cetech_commerce_bridge.markets import market_tax, order_problem, store_values
 from cetech_commerce_bridge.order_tags import platform_for_kind, tag_order
+from cetech_commerce_bridge.paystack.check import stands_against
 from cetech_commerce_bridge.receiving.inbox import without_secrets
 from cetech_commerce_bridge.refused_drafts import make_or_hand_over
 from cetech_commerce_bridge.regions import tag_draft
@@ -661,6 +662,8 @@ def payment_problem(order):
 		return _(
 			"The payment reference {0} is also on store order {1}. One payment never counts for two orders: check it in Paystack, then press The payment is right."
 		).format(order.transaction_id, other)
+	if stands_against(order):
+		return _("{0} Check it in Paystack, then press The payment is right.").format(order.paystack_note)
 	return None
 
 

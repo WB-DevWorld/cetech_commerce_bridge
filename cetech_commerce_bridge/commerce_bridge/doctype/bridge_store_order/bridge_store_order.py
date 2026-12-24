@@ -37,6 +37,9 @@ class BridgeStoreOrder(Document):
 		# Make its draft Delivery Note is offered, and pressing it named, only to a login that may make
 		# one (the review of 0.13.1: a Sales Manager alone was told to press it, then refused).
 		self.set_onload("may_make_delivery_note", may_make_delivery_note())
+		from cetech_commerce_bridge.paystack.check import may_be_checked
+
+		self.set_onload("may_ask_paystack", may_be_checked(self))
 		from cetech_commerce_bridge.wording import full_names
 
 		self.set_onload("full_names", full_names(self, ("dealt_with_by", "payment_checked_by")))
@@ -47,6 +50,14 @@ class BridgeStoreOrder(Document):
 				_("A store order is filled by the store app and cannot be changed by hand."),
 				frappe.ValidationError,
 			)
+		from cetech_commerce_bridge.paystack.check import stands_against
+
+		if not self.is_new() and self.has_value_changed("transaction_id"):
+			# What Paystack said was about another payment.
+			self.paystack_result = self.paystack_checked_on = self.paystack_note = None
+		if stands_against(self):
+			# Reading the order again never takes this away: a person does.
+			self.payment_problem = 1
 
 	def on_trash(self):
 		frappe.throw(_("A store order is kept."), frappe.ValidationError)

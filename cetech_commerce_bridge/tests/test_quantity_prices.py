@@ -24,13 +24,14 @@ from cetech_pim.tests.factories import (
 	make_model,
 	make_sku,
 )
+from frappe.utils import add_days, nowdate
 
 from cetech_commerce_bridge.tests import erp
 from cetech_commerce_bridge.tests import test_orders as orders_base
 from cetech_commerce_bridge.woocommerce import woodmart
 from cetech_commerce_bridge.woocommerce.client import API_ROOT, Answer, StoreRefused
 from cetech_commerce_bridge.woocommerce.orders import MADE, make_sales_order
-from cetech_commerce_bridge.woocommerce.price_lines import erpnext_tiers
+from cetech_commerce_bridge.woocommerce.price_lines import erpnext_tiers, tiers_in_use
 from cetech_commerce_bridge.woocommerce.woodmart import UNKNOWN, fits_condition, parse_rule, quantity_lines
 
 CONNECTION = "Bridge Store Connection"
@@ -600,3 +601,107 @@ class TestEveryPageIsRead(QuantityCase):
 		enabled, rules = woodmart.read_rules(shop)
 		self.assertEqual((enabled, [rule["id"] for rule in rules]), (True, [50439, 49273]))
 		self.assertEqual(shop.asked, [(woodmart.HELPER_PATH, {"per_page": 100, "page": 1})])
+
+
+class TestAsErpnextUsesItsRules(QuantityCase):
+	"""24 Dec 2026: a rule for a Box, a rule's priority, and a sale's days at the store."""
+
+	def boxed(self, code, **values):
+		item = self.product(code, **values)
+		doc = frappe.get_doc("Item", item)
+		doc.append("uoms", {"uom": "Box", "conversion_factor": 100})
+		doc.save(ignore_permissions=True)
+		return item
+
+	def for_a_box(self, item, minimum, kind, value):
+		return pricing_rule(item, minimum, 0, kind, value, items=[{"item_code": item, "uom": "Box"}])
+
+	def line(self, item, *tiers):
+		lines, _note = self.lines([store_rule(*tiers)])
+		return next(line for line in lines if line.get("erpnext_item") == item)
+
+	def test_a_rule_for_a_box_is_counted_and_priced_for_one(self):
+		item = self.boxed("qty-box")
+		self.for_a_box(item, 2, "Rate", 900)
+		((tier,), unused) = tiers_in_use(item, None, erp.PRICE_LIST, erp.COMPANY)
+		self.assertEqual((tier["from"], tier["value"], unused), (200, 9, []))
+		line = self.line(item, (200, "", 1))
+		self.assertEqual(line["agreement"], "Agrees")
+		self.assertIn("set for a Box of 100", line["detail"])
+
+	def test_a_percentage_for_a_box_stays_a_percentage(self):
+		item = self.boxed("qty-box-percent")
+		self.for_a_box(item, 2, "Discount Percentage", 5)
+		((tier,), _unused) = tiers_in_use(item, None, erp.PRICE_LIST, erp.COMPANY)
+		self.assertEqual((tier["from"], tier["value"]), (200, 5))
+
+	def test_of_two_rules_erpnext_uses_the_one_with_the_higher_priority(self):
+		item = self.product("qty-priority")
+		low = pricing_rule(item, 10, 0, "Discount Amount", 3, has_priority=1, priority="1")
+		high = pricing_rule(item, 10, 0, "Discount Amount", 1, has_priority=1, priority="5")
+		line = self.line(item, (10, "", 1))
+		self.assertEqual(line["agreement"], "Agrees")
+		self.assertNotIn(low.name, line["erpnext_value"])
+		self.assertIn(high.name, line["detail"])
+		self.assertIn("ERPNext does not use", line["detail"])
+
+	def test_a_rule_without_a_quantity_can_come_before_too(self):
+		item = self.product("qty-plain")
+		pricing_rule(item, 10, 0, "Discount Amount", 1, has_priority=1, priority="1")
+		pricing_rule(item, 0, 0, "Discount Amount", 2, has_priority=1, priority="5")
+		used, unused = tiers_in_use(item, None, erp.PRICE_LIST, erp.COMPANY)
+		self.assertEqual((used, len(unused)), ([], 1))
+		self.assertEqual(self.line(item, (10, "", 1))["agreement"], "Only at the Store")
+
+	def test_a_higher_priority_that_does_not_always_apply_hides_nothing(self):
+		item = self.product("qty-sometimes")
+		pricing_rule(item, 10, 0, "Discount Amount", 1, has_priority=1, priority="1")
+		pricing_rule(item, 10, 20, "Discount Amount", 2, has_priority=1, priority="5")
+		pricing_rule(item, 10, 0, "Discount Amount", 3, has_priority=1, priority="6", min_amt=5000)
+		used, unused = tiers_in_use(item, None, erp.PRICE_LIST, erp.COMPANY)
+		self.assertEqual((len(used), unused), (3, []))
+
+	def test_a_sale_counts_only_on_its_days(self):
+		self.assertTrue(woodmart.sale_runs_now({}))
+
+		def day(days):
+			return f"{add_days(nowdate(), days)}T00:00:00"
+
+		for start, end, runs in (
+			(day(-3), day(3), True),
+			(None, day(3), True),
+			(day(3), None, False),
+			(day(-9), day(-3), False),
+		):
+			record = {"date_on_sale_from_gmt": start, "date_on_sale_to_gmt": end}
+			self.assertIs(woodmart.sale_runs_now(record), runs)
+
+	def test_a_sale_that_has_ended_is_not_the_price_a_discount_comes_off(self):
+		item = self.product("qty-old-sale")
+		pricing_rule(item, 10, 0, "Rate", 9)
+		name = frappe.db.get_value("Bridge Store Product", {"store_id": str(self.number)})
+		record = json.loads(frappe.db.get_value("Bridge Store Product", name, "store_record"))
+		record["date_on_sale_to_gmt"] = "2026-01-02T00:00:00"
+		values = {"sale_price": "6.00", "store_record": json.dumps(record)}
+		frappe.db.set_value("Bridge Store Product", name, values)
+		self.assertEqual(self.line(item, (10, "", 1))["agreement"], "Agrees")
+		record["date_on_sale_to_gmt"] = None
+		frappe.db.set_value("Bridge Store Product", name, "store_record", json.dumps(record))
+		self.assertEqual(self.line(item, (10, "", 1))["agreement"], "Differs")
+
+
+def store_rule(*tiers):
+	"""A WoodMart rule for every product, each tier (from, to, amount off each)."""
+	return dict(
+		FOR_ALL,
+		discount_rules=[
+			{
+				"_woodmart_discount_rules_from": str(start),
+				"_woodmart_discount_rules_to": str(end),
+				"_woodmart_discount_type": "amount",
+				"_woodmart_discount_amount_value": str(amount),
+				"_woodmart_discount_percentage_value": "",
+			}
+			for start, end, amount in tiers
+		],
+	)

@@ -38,17 +38,11 @@ import frappe
 from frappe.utils import cint, flt
 
 from cetech_commerce_bridge.amounts import in_currency
-from cetech_commerce_bridge.woocommerce.price_lines import AMOUNT_OFF, PERCENT_OFF, erpnext_tiers
-
-# Boxes of a Pricing Rule that ask for more than a quantity of this item.
-MORE_THAN_A_QUANTITY = (
-	"coupon_code_based",
-	"warehouse",
-	"min_amt",
-	"max_amt",
-	"condition",
-	"mixed_conditions",
-	"is_cumulative",
+from cetech_commerce_bridge.woocommerce.price_lines import (
+	AMOUNT_OFF,
+	MORE_THAN_A_QUANTITY,
+	PERCENT_OFF,
+	erpnext_tiers,
 )
 
 

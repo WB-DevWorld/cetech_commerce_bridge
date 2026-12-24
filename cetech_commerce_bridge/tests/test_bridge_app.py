@@ -123,7 +123,9 @@ class TestBridgeApp(PIMTestCase):
 		# AccessLobby, where staff sign in (Frank, 24 Dec 2026), is no shop either: its client asks who a
 		# person is and whether a session still stands, and changes nothing but the end of a session.
 		sign_in_client = root / "signin" / "client.py"
-		clients = (client, medusa_client, picture_client, sign_in_client)
+		# Paystack is no shop either: its client asks what became of one payment, and can do nothing else.
+		paystack_client = root / "paystack" / "client.py"
+		clients = (client, medusa_client, picture_client, sign_in_client, paystack_client)
 		connection = (
 			root / "commerce_bridge" / "doctype" / "bridge_store_connection" / "bridge_store_connection.py"
 		)
@@ -143,6 +145,9 @@ class TestBridgeApp(PIMTestCase):
 				self.assertNotIn("consumer_secret", text, path.name)
 			if path not in (medusa_client, connection):
 				self.assertNotIn("medusa_secret_key", text, path.name)
+			if path not in (paystack_client, connection):
+				self.assertNotIn("paystack_secret_key", text, path.name)
+				self.assertNotIn("api.paystack.co", text, path.name)
 		text = client.read_text(encoding="utf-8")
 		for writing in (
 			"requests.post",
@@ -166,6 +171,7 @@ class TestBridgeApp(PIMTestCase):
 					"consumer_secret",
 					"medusa_secret_key",
 					"webhook_secret",
+					"paystack_secret_key",
 				):
 					self.assertEqual(field.fieldtype, "Password")
 					continue
@@ -208,6 +214,25 @@ class TestBridgeApp(PIMTestCase):
 			"requests.put",
 			"requests.patch",
 			"requests.delete",
+		):
+			self.assertNotIn(writing, text)
+		# The Paystack client: its key could do anything there, so the file has one call, always a GET, to one
+		# address that only looks, and never follows a redirect.
+		text = paystack_client.read_text(encoding="utf-8")
+		self.assertEqual(text.count("requests.request("), 1)
+		self.assertEqual(text.count("allow_redirects=False"), 1)
+		self.assertEqual(text.count('"GET"'), 1)
+		self.assertEqual(text.count("https://api."), 1)
+		for writing in (
+			"requests.get(",
+			"requests.post",
+			"requests.put",
+			"requests.patch",
+			"requests.delete",
+			'"POST"',
+			'"PUT"',
+			'"PATCH"',
+			'"DELETE"',
 		):
 			self.assertNotIn(writing, text)
 		# The Medusa client: one way to call, GET and POST only, never a delete; its two writes are

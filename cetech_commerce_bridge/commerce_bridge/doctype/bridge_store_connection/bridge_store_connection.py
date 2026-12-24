@@ -102,6 +102,7 @@ class BridgeStoreConnection(Document):
 		from cetech_commerce_bridge.medusa.shared_payments import check_shared_payments
 
 		check_shared_payments(self)
+		self._check_paystack()
 
 	def on_update(self):
 		# Group prices still waiting to go are taken back when Send Group Prices is unticked,
@@ -237,6 +238,26 @@ class BridgeStoreConnection(Document):
 					).format(label, prefix),
 					frappe.ValidationError,
 				)
+
+	def _check_paystack(self):
+		value = str(self.get("paystack_secret_key") or "")
+		if value and set(value) != {"*"} and not value.startswith("sk_"):
+			frappe.throw(
+				_(
+					"A Paystack secret key starts with sk_. One that starts with pk_ is the public key, which is for the shop's own pages."
+				),
+				frappe.ValidationError,
+			)
+		if not self.check_paystack:
+			self.paystack_since = None
+			return
+		if not value:
+			frappe.throw(
+				_("Type the Paystack Secret Key, or untick Check Payments with Paystack."),
+				frappe.ValidationError,
+			)
+		if not self.paystack_since:
+			self.paystack_since = frappe.utils.now_datetime()
 
 	def _check_market(self):
 		"""A store in a market sells in the market's currency (docs/MARKETS.md)."""

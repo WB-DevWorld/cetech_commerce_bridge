@@ -88,6 +88,7 @@ class TestTheOverviewAsShipped(SendListCase):
 				"Sales Regions",
 				"Outgoing Changes",
 				"Send Attempts",
+				"How Fast Changes Reach the Shops",
 				"Incoming Messages",
 				"Handling Attempts",
 				"Store Orders",
