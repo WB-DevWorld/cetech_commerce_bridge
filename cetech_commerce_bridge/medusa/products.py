@@ -1015,7 +1015,7 @@ def _pictures(media, words=None):
 			by_code[row.get("asset_code")] = url
 			if url not in urls:
 				urls.append(url)
-				picture = {"url": url, "jpeg": copy.url, "sizes": copy.sizes}
+				picture = {"url": url, "jpeg": copy.url, "sizes": copy.sizes, "kind": row.get("media_role")}
 				if alt := (words or {}).get(row.get("asset_code")):
 					picture["alt"] = alt
 				sizes.append(picture)

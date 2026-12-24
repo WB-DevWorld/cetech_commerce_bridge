@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **The public picture store, before its first picture** (24 Dec 2026, from the discussion with the other teams in DonLoft issue 122). Nothing changes on a site whose picture store is off. No migration. Tests: `test_picture_store`. Docs: `docs/PICTURE_STORE.md`.
+  - The JPEG is at most 2000 pixels, not 2048, because one of the marketplaces takes no more.
+  - A picture whose file says it was made with AI says so in every size too; Google asks for it. Nothing else hidden in the file goes along.
+  - The clean-up keeps a picture that an order names, so that customers go on seeing what they bought. **Delete now** asks first when only past orders show it.
+  - Medusa is told what each picture is for (`kind` in `cetech_pictures`), so that a shop can put a size guide beside the size choice.
 - **How much is inside, by weight or by volume, in Google's file.** The PIM's ready-made kinds now have one detail for both (`net_amount`), beside `net_volume` and `net_weight`; the file's unit pricing reads it too. No migration. Code: `google_feed/entries.py`. Tests: `test_google_feed_entries`. Docs: `docs/GOOGLE_FEED.md`.
 
 ## 0.27.0 — 2026-12-24

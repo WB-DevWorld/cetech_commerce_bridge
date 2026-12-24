@@ -6,8 +6,11 @@
 A copy is asked for with a row from a listing's sealed copy, so only a file that was approved and
 prepared for a shop is ever made public. For each picture, once:
 
-- a JPEG of at most 2048 pixels on its longest side, for Google and WooCommerce;
+- a JPEG of at most 2000 pixels on its longest side, for Google, WooCommerce and marketplaces;
 - WebP files of 400, 800 and 1600 pixels, for pages: a phone loads the size it shows.
+
+Nothing hidden in the original goes with them (place, camera, names), except the one word that says
+a picture was made with AI (`made_with.py`), which Google asks shops to leave in.
 
 A picture is never enlarged: a small original gives fewer sizes. The files' names begin with a
 digest of the original, so an address always shows the same picture and can be kept for a year.
@@ -44,12 +47,14 @@ from cetech_commerce_bridge.picture_store.client import (
 	linked_address,
 	read_linked_picture,
 )
+from cetech_commerce_bridge.picture_store.made_with import mark_of
 from cetech_commerce_bridge.sending import MANAGER_ROLES
 
 COPY = "Bridge Picture Copy"
 ASSET = "PIM Media Asset"
 WAITING, READY, FAILED = "Waiting", "Ready", "Failed"
-JPEG_SIDE = 2048
+# Jumia's guide for international sellers takes at most 2000.
+JPEG_SIDE = 2000
 WEBP_SIDES = (400, 800, 1600)
 JPEG_QUALITY = 88
 WEBP_QUALITY = 80
@@ -379,6 +384,7 @@ def renditions(content):
 
 	image = Image.open(io.BytesIO(content))
 	image.seek(0)
+	mark = mark_of(image)
 	image = ImageOps.exif_transpose(image)
 	# A colour profile belongs to the colours it was made for: kept for RGB, dropped when converted.
 	profile = image.info.get("icc_profile") if image.mode in ("RGB", "RGBA") else None
@@ -387,11 +393,11 @@ def renditions(content):
 		image = Image.alpha_composite(Image.new("RGBA", image.size, (255, 255, 255, 255)), image)
 	image = image.convert("RGB")
 	longest = max(image.size)
-	files = [_rendition(image, min(longest, JPEG_SIDE), "jpg", profile)]
+	files = [_rendition(image, min(longest, JPEG_SIDE), "jpg", profile, mark)]
 	sides = [side for side in WEBP_SIDES if side < longest]
 	if longest <= WEBP_SIDES[-1]:
 		sides.append(longest)
-	return files + [_rendition(image, side, "webp", profile) for side in sides]
+	return files + [_rendition(image, side, "webp", profile, mark) for side in sides]
 
 
 def _document(content):
@@ -401,7 +407,7 @@ def _document(content):
 	return frappe._dict(ending="pdf", content_type="application/pdf", content=content)
 
 
-def _rendition(image, side, ending, profile):
+def _rendition(image, side, ending, profile, mark):
 	from PIL import Image
 
 	image = image.copy()
@@ -409,10 +415,17 @@ def _rendition(image, side, ending, profile):
 	out = io.BytesIO()
 	if ending == "jpg":
 		image.save(
-			out, "JPEG", quality=JPEG_QUALITY, optimize=True, progressive=True, icc_profile=profile, exif=b""
+			out,
+			"JPEG",
+			quality=JPEG_QUALITY,
+			optimize=True,
+			progressive=True,
+			icc_profile=profile,
+			exif=b"",
+			xmp=mark,
 		)
 	else:
-		image.save(out, "WEBP", quality=WEBP_QUALITY, method=4, icc_profile=profile, exif=b"")
+		image.save(out, "WEBP", quality=WEBP_QUALITY, method=4, icc_profile=profile, exif=b"", xmp=mark)
 	return frappe._dict(
 		side=side,
 		ending=ending,

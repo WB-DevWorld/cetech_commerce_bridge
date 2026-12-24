@@ -3,7 +3,7 @@
 
 """Takes out of the public picture store what nothing uses any more, so that nobody has to go there.
 
-Once a day, for each copy, two questions:
+Once a day, for each copy, three questions:
 
 - **Does the catalogue use it?** Yes while it is a picture or document of a product that is not
   archived or switched off, as it is now or in the latest prepared copy of a listing; or a linked
@@ -11,8 +11,12 @@ Once a day, for each copy, two questions:
 - **Does a shop still show it?** Asked of the send list, once a copy has been unused for the days
   given on Picture Store (30): the last change of a product that the shop took still names it. It
   then stays until that product is sent again.
+- **Does an order name it?** A store keeps, on each line of an order, the picture's address from the
+  day it was put in the basket, and shows it to the customer for as long as the order is there. For
+  used goods it is also what the customer was promised. So a picture named by an order the store app
+  has read stays, however long ago that was.
 
-When both say no, its files are deleted from the store and its record here. Files another record
+When all say no, its files are deleted from the store and its record here. Files another record
 shares stay. Once a week the store's own list is read too, and files no record knows are deleted.
 
 Three guards. Only the site whose mark is in the store deletes there, so that a practice site
@@ -47,6 +51,7 @@ from cetech_commerce_bridge.picture_store.copies import (
 from cetech_commerce_bridge.sending import CHANGE, MANAGER_ROLES, SENT, WITHDRAWN_STATUSES
 
 PRODUCT = "catalogue.product.save"
+ORDER = "Bridge Store Order"
 # A round that would delete more than this many copies, and more than this share of them, asks first.
 MANY = 20
 MANY_SHARE = 0.25
@@ -86,7 +91,7 @@ def _enqueue(**kwargs):
 
 def clean_up(strays=False, even_many=False, client=None, commit=True):
 	"""One round. Returns ``copies`` and ``files`` deleted, and ``bytes`` freed."""
-	gone = frappe._dict(copies=0, files=0, bytes=0, kept=0)
+	gone = frappe._dict(copies=0, files=0, bytes=0, kept=0, ordered=0)
 	if not is_on():
 		return gone
 	try:
@@ -122,6 +127,8 @@ def _result(gone):
 	)
 	if gone.kept:
 		text += " " + _("{0} are kept because a shop still shows them.").format(gone.kept)
+	if gone.ordered:
+		text += " " + _("{0} are kept because an order shows them.").format(gone.ordered)
 	return text
 
 
@@ -231,9 +238,19 @@ def _due(gone):
 	):
 		if row.original_digest and shops_showing(row.original_digest[:20]):
 			gone.kept += 1
+		elif row.original_digest and orders_showing(row.original_digest[:20]):
+			gone.ordered += 1
 		else:
 			due.append(row.name)
 	return due
+
+
+def orders_showing(folder):
+	"""Up to five orders, by their numbers at the store, whose lines name these files. No customer's
+	name: whoever looks after pictures may not read orders."""
+	return frappe.get_all(
+		ORDER, filters={"store_record": ("like", f"%/{folder}/%")}, pluck="order_number", limit=5
+	)
 
 
 def shops_showing(folder):
@@ -319,7 +336,8 @@ def _delete_strays(client, gone):
 		if put_on < before and OUR_FOLDER.match(key).group(1) not in known
 	]
 	for key, size in strays:
-		if shops_showing(OUR_FOLDER.match(key).group(1)):
+		folder = OUR_FOLDER.match(key).group(1)
+		if shops_showing(folder) or orders_showing(folder):
 			continue
 		client.delete(key)
 		gone.files += 1
@@ -327,8 +345,12 @@ def _delete_strays(client, gone):
 
 
 @frappe.whitelist(methods=["POST"])
-def delete_now(name):
-	"""The button on a copy: delete it now, without the waiting days, when nothing uses it."""
+def delete_now(name, also_ordered=0):
+	"""The button on a copy: delete it now, without the waiting days, when nothing uses it.
+
+	When only past orders still show it, nothing is deleted at first and ``orders`` names some: a person
+	may have to take a picture away for good, so the button asks, and calls again with ``also_ordered``.
+	"""
 	if frappe.session.user != "Administrator" and not (MANAGER_ROLES & set(frappe.get_roles())):
 		frappe.throw(_("Your login may not do this. Ask a PIM Manager."), frappe.PermissionError)
 	with filelock(LOCK, timeout=20):
@@ -350,6 +372,9 @@ def delete_now(name):
 				),
 				frappe.ValidationError,
 			)
+		if row.original_digest and not cint(also_ordered):
+			if orders := orders_showing(row.original_digest[:20]):
+				return {"orders": orders}
 		try:
 			client = PictureStoreClient()
 			_check_owner(client)

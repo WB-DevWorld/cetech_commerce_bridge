@@ -18,6 +18,7 @@ from cetech_pim.tests.base import PIMTestCase
 from cetech_pim.tests.factories import make_item, make_media_asset, make_private_file, make_user
 from frappe.utils import add_days, now_datetime
 from PIL import Image
+from PIL.PngImagePlugin import PngInfo
 from pypdf import PdfWriter
 
 from cetech_commerce_bridge.google_feed.feed import pictures_of
@@ -183,7 +184,7 @@ class TestTheSizes(PIMTestCase):
 	def test_a_large_photo_gives_one_jpeg_and_three_sizes_for_pages(self):
 		self.assertEqual(
 			self.sizes(photo(4000, 3000)),
-			[("jpg", 2048, 1536), ("webp", 400, 300), ("webp", 800, 600), ("webp", 1600, 1200)],
+			[("jpg", 2000, 1500), ("webp", 400, 300), ("webp", 800, 600), ("webp", 1600, 1200)],
 		)
 
 	def test_a_small_photo_is_never_enlarged(self):
@@ -201,6 +202,37 @@ class TestTheSizes(PIMTestCase):
 		self.assertEqual((files[0].width, files[0].height), (500, 1000))
 		for file in files:
 			self.assertNotIn(b"PhoneMaker", file.content)
+
+	def test_the_mark_made_with_ai_stays_and_nothing_else_of_its_text_does(self):
+		term = "http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia"
+		described = (
+			'<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
+			'<rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/"'
+			' xmlns:Iptc4xmpExt="http://iptc.org/std/Iptc4xmpExt/2008-02-29/"{}>'
+			"<dc:creator>Private Person</dc:creator>{}</rdf:Description></rdf:RDF></x:xmpmeta>"
+		)
+		attribute = described.format(f' Iptc4xmpExt:DigitalSourceType="{term}"', "")
+		element = described.format(
+			"", f"<Iptc4xmpExt:DigitalSourceType>{term}</Iptc4xmpExt:DigitalSourceType>"
+		)
+		linked = described.format("", f'<Iptc4xmpExt:DigitalSourceType rdf:resource="{term}"/>')
+		in_png = PngInfo()
+		in_png.add_itxt("XML:com.adobe.xmp", attribute)
+		for content in (
+			photo(1000, 800, xmp=attribute.encode()),
+			photo(1000, 800, xmp=element.encode()),
+			photo(1000, 800, "WEBP", xmp=linked.encode()),
+			photo(1000, 800, "PNG", mode="RGBA", colour=(9, 9, 9, 90), pnginfo=in_png),
+		):
+			for file in copies.renditions(content):
+				kept = Image.open(io.BytesIO(file.content)).info["xmp"]
+				self.assertIn(f"DigitalSourceType>{term}<".encode(), kept)
+				self.assertNotIn(b"Private", file.content)
+		other = described.format(' Iptc4xmpExt:DigitalSourceType="PrivatePerson"', "")
+		for content in (photo(1000, 800, xmp=other.encode()), photo(1000, 800)):
+			for file in copies.renditions(content):
+				self.assertNotIn("xmp", Image.open(io.BytesIO(file.content)).info)
+				self.assertNotIn(b"Private", file.content)
 
 	def test_a_clear_background_becomes_white(self):
 		for file in copies.renditions(photo(500, 500, "PNG", "RGBA", (0, 0, 0, 0))):
@@ -234,7 +266,7 @@ class TestCopying(WithStore, PIMTestCase):
 		self.assertEqual(copies.copy_waiting(commit=False), 1)
 		found = copies.copy_of(media)
 		self.assertEqual(found.state, copies.READY)
-		self.assertRegex(found.url, rf"^{PUBLIC}/p1/[0-9a-f]{{20}}/yellow-pump-2-2048\.jpg$")
+		self.assertRegex(found.url, rf"^{PUBLIC}/p1/[0-9a-f]{{20}}/yellow-pump-2-2000\.jpg$")
 		self.assertEqual([size["width"] for size in found.sizes], [400, 800, 1600])
 		self.assertEqual(copies.ready_jpeg(media.asset), found.url)
 		self.assertEqual(len(self.store_files.files), 4)
@@ -313,7 +345,7 @@ class TestCopying(WithStore, PIMTestCase):
 		with patch(
 			"cetech_commerce_bridge.picture_store.client.requests.request",
 			side_effect=lambda method, url, **kwargs: (
-				Answer(400) if "2048" in url else put(method, url, **kwargs)
+				Answer(400) if "2000.jpg" in url else put(method, url, **kwargs)
 			),
 		):
 			self.assertEqual(copies.copy_waiting(commit=False), 1)
@@ -424,6 +456,7 @@ class TestMedusa(WithStore, ProductCase):
 		picture = product["metadata"]["cetech_pictures"][0]
 		self.assertEqual(picture["url"], product["thumbnail"])
 		self.assertEqual([size["width"] for size in picture["sizes"]], [400, 800, 1600])
+		self.assertEqual(picture["kind"], "primary_image")
 		self.assertTrue(picture["jpeg"].endswith("-2000.jpg"))
 		self.assertEqual(queue_products(self.store.name, commit=False).unchanged, 1)
 
@@ -637,7 +670,7 @@ class TestTheShopHelper(WithStore, SenderCase):
 			self.sent()["images"], [{"id": 77, "name": "pump.jpg", "alt": "A pump", "position": 0}]
 		)
 		(entry,) = self.entries[0]
-		self.assertEqual((entry["width"], entry["height"]), (2048, 1024))
+		self.assertEqual((entry["width"], entry["height"]), (2000, 1000))
 		self.assertEqual(entry["url"], copies.ready_jpeg(self.photo.asset))
 		self.assertEqual(reference_of(self.store.name, "PIM Media Asset", self.photo.asset, "media"), "77")
 		self.assertEqual(frappe.db.get_value(CHANGE, name, "files_shown"), entry["url"])
@@ -788,6 +821,34 @@ class TestTheCleanUp(WithStore, ProductCase):
 		self.assertEqual(cleaning.shops_showing(folder), shown, "the shop never took it")
 		change(4, "Sent", images=[])
 		self.assertEqual(cleaning.shops_showing(folder), [])
+
+	def test_a_picture_an_order_names_stays_until_a_person_says_otherwise(self):
+		name, _media = self.old_copy()
+		sizes = frappe.parse_json(frappe.db.get_value(copies.COPY, name, "sizes"))
+		order = frappe.get_doc(
+			{
+				"doctype": cleaning.ORDER,
+				"title": "Order 41: Ama Example",
+				"external_instance": self.store.name,
+				"store_order_id": "order_ps41",
+				"order_number": "41",
+				"intake_state": "Waiting",
+				"store_record": json.dumps({"items": [{"title": "Pump", "thumbnail": sizes[-1]["url"]}]}),
+			}
+		)
+		order.flags.from_orders = True
+		order.insert(ignore_permissions=True, set_name="ps-order-41")
+		gone = self.round(strays=True)
+		self.assertEqual((gone.copies, gone.ordered, len(self.pictures())), (0, 1, 4))
+		self.assertIn("an order shows them", frappe.db.get_single_value(SETTINGS, "last_clean_up"))
+		self.assertEqual(cleaning.delete_now(name), {"orders": ["41"]})
+		self.assertEqual(len(self.pictures()), 4)
+		cleaning.delete_now(name, also_ordered=1)
+		self.assertEqual(self.pictures(), [])
+		again, _media = self.old_copy("ps_old_again", photo(700, 700))
+		frappe.db.delete(cleaning.ORDER, order.name)
+		self.assertEqual(self.round().copies, 1)
+		self.assertFalse(frappe.db.exists(copies.COPY, again))
 
 	def test_files_two_records_share_stay_while_one_is_used(self):
 		content = photo(900, 900)
