@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.27.1 — 2026-12-24
+
+Needs cetech_pim 0.29.0 or later, as 0.27.0. Upgrading: nothing to migrate.
+
 - **How much is inside, by weight or by volume, in Google's file.** The PIM's ready-made kinds now have one detail for both (`net_amount`), beside `net_volume` and `net_weight`; the file's unit pricing reads it too. No migration. Code: `google_feed/entries.py`. Tests: `test_google_feed_entries`. Docs: `docs/GOOGLE_FEED.md`.
 
 ## 0.27.0 — 2026-12-24
