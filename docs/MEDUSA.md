@@ -150,7 +150,7 @@ The storefront fills each box on its own, in the customer's language only: the r
 
 **Packed sizes and weights** (`package_sizes.py`; off until **Send Packed Sizes and Weights** is ticked). A variant's `weight`, `length`, `width` and `height` are set, in grams and millimetres, from what staff entered in the PIM. Medusa's own fields have no unit, so the variant's metadata holds them again with theirs: `cetech_package` = `{weight_g, length_mm, width_mm, height_mm}`. What nobody entered is left out.
 
-**Not yet:** categories, packs, prices per customer group, text in a second language.
+**Not yet:** categories, prices per customer group, text in a second language.
 
 ## Comparing with the store
 

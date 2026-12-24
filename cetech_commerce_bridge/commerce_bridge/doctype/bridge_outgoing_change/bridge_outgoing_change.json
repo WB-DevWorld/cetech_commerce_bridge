@@ -7,6 +7,7 @@
  "doctype": "DocType",
  "engine": "InnoDB",
  "field_order": [
+  "change_tab",
   "title",
   "status",
   "held_for",
@@ -29,6 +30,7 @@
   "decided_on",
   "column_break_decision",
   "decision_note",
+  "technical_tab",
   "about_section",
   "subject_doctype",
   "subject_name",
@@ -49,6 +51,11 @@
   "files_shown"
  ],
  "fields": [
+  {
+   "fieldname": "change_tab",
+   "fieldtype": "Tab Break",
+   "label": "Update"
+  },
   {
    "fieldname": "title",
    "fieldtype": "Data",
@@ -206,7 +213,11 @@
    "read_only": 1
   },
   {
-   "collapsible": 1,
+   "fieldname": "technical_tab",
+   "fieldtype": "Tab Break",
+   "label": "Technical"
+  },
+  {
    "fieldname": "about_section",
    "fieldtype": "Section Break",
    "label": "Where It Came From"
@@ -262,7 +273,6 @@
    "read_only": 1
   },
   {
-   "collapsible": 1,
    "fieldname": "technical_section",
    "fieldtype": "Section Break",
    "label": "Technical"
@@ -345,7 +355,7 @@
    "link_fieldname": "outgoing_change"
   }
  ],
- "modified": "2026-12-23 16:00:00.000000",
+ "modified": "2026-12-23 23:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Outgoing Change",

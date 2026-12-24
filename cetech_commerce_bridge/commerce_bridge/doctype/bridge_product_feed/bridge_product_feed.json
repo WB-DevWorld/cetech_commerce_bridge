@@ -7,6 +7,7 @@
  "doctype": "DocType",
  "engine": "InnoDB",
  "field_order": [
+  "setup_tab",
   "feed_name",
   "sales_surface",
   "language",
@@ -20,6 +21,7 @@
   "product_page",
   "column_break_shop",
   "only_products_the_shop_has",
+  "file_tab",
   "result_section",
   "check_result",
   "last_made_on",
@@ -38,6 +40,11 @@
   "lines"
  ],
  "fields": [
+  {
+   "fieldname": "setup_tab",
+   "fieldtype": "Tab Break",
+   "label": "What Goes In"
+  },
   {
    "fieldname": "feed_name",
    "fieldtype": "Data",
@@ -128,6 +135,11 @@
    "label": "Only Products the Shop Has",
    "default": "1",
    "description": "Ticked: a product goes in only when the PIM keeps the shop's own number for it, so its page is known to be there. A product the shop does not have yet is left out and listed. Untick only when every product's page is on the shop already."
+  },
+  {
+   "fieldname": "file_tab",
+   "fieldtype": "Tab Break",
+   "label": "The File"
   },
   {
    "fieldname": "result_section",
@@ -234,7 +246,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-06 17:00:00.000000",
+ "modified": "2026-12-23 23:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Product Feed",
