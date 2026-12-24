@@ -10,7 +10,7 @@ unless all of these hold, and the send list says which one is missing:
 - the store has a Bridge Store Connection whose What the Key May Do is Read and Write;
 - a System Manager ticked Sending to This Store Is Allowed on that connection.
 
-It knows three kinds of change:
+It knows five kinds of change:
 
 - **a stock figure** (``stock.level.save``, from ``medusa/stock.py``), set as the
   ``stocked_quantity`` of one inventory item at one stock location, read back from Medusa's answer;
@@ -30,7 +30,9 @@ It knows three kinds of change:
   tried again later, since the fulfilment goes out on its own;
 - **a company's tax lines** (``tax.lines.save``, from ``medusa/tax_lines.py``, off until the
   connection asks for it): the lines of its ERPNext template, or none when it charges no tax.
-  Sending the same lines twice changes nothing at Medusa, so a lost answer is simply tried again.
+  Sending the same lines twice changes nothing at Medusa, so a lost answer is simply tried again;
+- **the day's exchange rate** (``exchange.rate.save``, from ``medusa/exchange_rate.py``, off until
+  the connection asks for it), on the metadata of a region in another currency.
 
 It never deletes, cancels or refunds anything, and never makes a stock level for a product it did
 not make. It writes
@@ -64,7 +66,8 @@ PRODUCT = "catalogue.product.save"
 TAX_LINES = "tax.lines.save"
 SHIP = "order.fulfillment.ship"
 DELIVER = "order.fulfillment.deliver"
-OPERATIONS = (STOCK, FULFIL, PRODUCT, TAX_LINES, SHIP, DELIVER)
+RATE = "exchange.rate.save"
+OPERATIONS = (STOCK, FULFIL, PRODUCT, TAX_LINES, SHIP, DELIVER, RATE)
 # A store that says it is busy or down for a moment: nothing was done, try later.
 BUSY = (429, 503)
 # A store that broke while it may have been acting on the request.
@@ -110,6 +113,8 @@ class Sender:
 			return _tax_lines(writer, change.get("payload") or {})
 		if operation in (SHIP, DELIVER):
 			return _shipping_news(writer, operation, change.get("payload") or {})
+		if operation == RATE:
+			return _rate(writer, change.get("payload") or {})
 		return _stock(writer, change.get("payload") or {})
 
 
@@ -307,6 +312,47 @@ def _stock(writer, payload):
 		OUTCOME_SENT,
 		external_reference=reference,
 		message=f"The store holds {quantity} at this location; {available} can be bought online after its own reservations.",
+	)
+
+
+def _rate(writer, payload):
+	"""Put the day's exchange rate on one region. Read back from Medusa's answer."""
+	region, rate = payload.get("region_id"), payload.get("rate") or {}
+	try:
+		held = writer.set_region_rate(region, rate)
+	except ValueError as exc:
+		return SendResult(OUTCOME_REFUSED, error_code="bad_rate", message=f"The rate was not sent: {exc}.")
+	except (StoreUnreachable, AnswerLost) as exc:
+		# The same rate sent again changes nothing at Medusa: trying again is safe.
+		return SendResult(
+			OUTCOME_FAILED,
+			error_code="unreachable",
+			message=f"The store could not be reached, or its answer was lost ({exc}). Tried again later.",
+			retry_after_seconds=120,
+		)
+	except StoreRefused as exc:
+		status = exc.status or 0
+		if status in BUSY or status in UNSURE:
+			return SendResult(
+				OUTCOME_FAILED,
+				error_code=f"http_{status}",
+				message=f"The store was busy or broke: {exc}. Tried again later.",
+				retry_after_seconds=120,
+			)
+		words = f"The store said no: {exc}."
+		if status in (401, 403):
+			words = f"The store did not accept the key for regions ({exc}). The shop's administrator checks that the key may read and change /admin/regions."
+		return SendResult(OUTCOME_REFUSED, error_code=f"http_{status}", message=words)
+	if held != rate:
+		return SendResult(
+			OUTCOME_NOT_CONFIRMED,
+			error_code="not_shown",
+			message="The rate went out, and the store's answer does not show it. Look at the region in Medusa before going on.",
+		)
+	return SendResult(
+		OUTCOME_SENT,
+		external_reference=f"rate:{region}",
+		message=f"Medusa holds 1 {rate['from'].upper()} = {rate['rate']} {rate['to'].upper()} of {rate['date']}.",
 	)
 
 

@@ -123,7 +123,7 @@ def queue_tax_lines(store, client=None, commit=True, again=False):
 			continue
 		key = f"tax:{word}"
 		said.append(_describe(body, company))
-		if not again and _last_body(store, key) == body:
+		if not again and last_body(store, key) == body:
 			counts.unchanged += 1
 			continue
 		enqueue_change(
@@ -132,7 +132,7 @@ def queue_tax_lines(store, client=None, commit=True, again=False):
 			business_key=key,
 			payload=body,
 			title=_("Tax lines of {0}: {1}").format(company, _short(body)),
-			revision=_next_revision(store, key),
+			revision=next_revision(store, key),
 		)
 		counts.listed += 1
 	words = [
@@ -265,12 +265,13 @@ def _describe(body, company):
 	return _("{0} ({1} at Medusa): {2}.").format(company, body["company"], _short(body))
 
 
-def _last_body(store, key):
+def last_body(store, key, operation=TAX_LINES):
+	"""What was last put on the send list under this key and not taken back, or None."""
 	payload = frappe.db.get_value(
 		CHANGE,
 		{
 			"external_instance": store,
-			"operation": TAX_LINES,
+			"operation": operation,
 			"business_key": key,
 			"status": ("not in", WITHDRAWN_STATUSES),
 		},
@@ -280,11 +281,11 @@ def _last_body(store, key):
 	return frappe.parse_json(payload) if payload else None
 
 
-def _next_revision(store, key):
+def next_revision(store, key, operation=TAX_LINES):
 	newest = frappe.db.sql(
 		f"""select max(revision) from `tab{CHANGE}`
 		where external_instance = %s and operation = %s and business_key = %s""",
-		(store, TAX_LINES, key),
+		(store, operation, key),
 	)[0][0]
 	return int(newest or 0) + 1
 

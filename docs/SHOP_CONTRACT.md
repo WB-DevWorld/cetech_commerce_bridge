@@ -32,7 +32,7 @@ The Bridge reads orders and never writes them (code `cetech_commerce_bridge/medu
 - each line's SKU equal to an ERPNext Item code or a PIM code;
 - a payment Medusa holds: captured, or authorised with Medusa's manual payment; a Paystack payment carries its reference;
 - the amount captured covering the order total (less goes to a person);
-- the order's currency equal to the company's books currency, cedis (another goes to a person);
+- the order's currency equal to the currency its company keeps its books in (another goes to a person), and the payment recorded in the order's currency, also when the card is charged in cedis for a dollar order;
 - tax lines by code (VAT, NHIL, GETFund): code `cetech_commerce_bridge/medusa/tax_lines.py`;
 - a delivery choice named "Same-day ..." or "Next-day ..." when a day is promised: code `cetech_commerce_bridge/medusa/promise.py`;
 - the line's owner in `metadata.owner` where the shop keeps it: code `cetech_commerce_bridge/medusa/owners.py`;
