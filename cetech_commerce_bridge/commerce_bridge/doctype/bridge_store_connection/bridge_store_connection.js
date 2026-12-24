@@ -474,6 +474,29 @@
 				translate("Sending")
 			);
 		}
+		// Sale prices for everyone (24 Dec 2026, docs/MEDUSA.md).
+		if (is_medusa(frm.doc) && frm.doc.send_sale_prices) {
+			frm.add_custom_button(
+				translate("Send sale prices now"),
+				function () {
+					frappe.call({
+						method: "cetech_commerce_bridge.medusa.sale_prices.send_sale_prices_now",
+						args: { store: store },
+						freeze: true,
+						callback(r) {
+							if (r.message) {
+								frm.reload_doc();
+								frappe.show_alert({
+									message: listedWords("sale_prices", r.message.listed),
+									indicator: "blue",
+								});
+							}
+						},
+					});
+				},
+				translate("Sending")
+			);
+		}
 		// Each company's tax lines, from its ERPNext template (18 Dec 2026).
 		if (is_medusa(frm.doc) && frm.doc.send_tax_lines) {
 			frm.add_custom_button(
@@ -581,6 +604,7 @@
 		products: ["1 product put on the send list.", "{0} products put on the send list."],
 		tax_lines: ["1 company's tax lines put on the send list.", "{0} companies' tax lines put on the send list."],
 		trade_prices: ["1 trade group's prices put on the send list.", "{0} trade groups' prices put on the send list."],
+		sale_prices: ["1 sale put on the send list.", "{0} sales put on the send list."],
 	};
 
 	// How many waiting prices and sale prices were taken back, said with the count put on the list.

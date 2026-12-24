@@ -224,6 +224,10 @@ class Answer:
 	count: int | None
 
 
+def _variant_of(price_set):
+	return ((price_set or {}).get("variant") or {}).get("id")
+
+
 class MedusaClient:
 	"""Reads from one Medusa store's admin API."""
 
@@ -369,9 +373,16 @@ class MedusaClient:
 	def price_list_prices(self, price_list_id):
 		"""The prices a price list holds: ``[{id, variant_id, currency_code, amount, min_quantity, max_quantity}]``."""
 		_check_id(price_list_id)
-		answer = self.get(f"price-lists/{price_list_id}", {"fields": "id,*prices"})
+		# Medusa names a price's variant only when it is asked for it by this longer way.
+		answer = self.get(
+			f"price-lists/{price_list_id}", {"fields": "id,*prices,prices.price_set.variant.id"}
+		)
 		data = answer.data if isinstance(answer.data, dict) else {}
-		return (data.get("price_list") or {}).get("prices") or []
+		prices = (data.get("price_list") or {}).get("prices") or []
+		return [
+			{**price, "variant_id": price.get("variant_id") or _variant_of(price.get("price_set"))}
+			for price in prices
+		]
 
 	def all_products(self):
 		"""Every product at the store, as customers would see it: for the comparison (medusa/comparison.py)."""
@@ -629,6 +640,22 @@ class MedusaWriter(MedusaClient):
 			"type": "override",
 			"status": "active",
 			"rules": {"customer.groups.id": [group_id]},
+			"metadata": dict(metadata or {}),
+		}
+		answer = self._call("POST", "price-lists", body=body)
+		return ((answer.data or {}).get("price_list") or {}).get("id")
+
+	def create_sale_list(self, title, description, starts_at, ends_at, channel, metadata):
+		"""Make a price list of type sale for one sales channel, between two moments. Returns its id."""
+		_check_id(channel)
+		body = {
+			"title": str(title)[:140],
+			"description": str(description)[:500],
+			"type": "sale",
+			"status": "active",
+			"starts_at": starts_at,
+			"ends_at": ends_at,
+			"rules": {"sales_channel_id": [channel]},
 			"metadata": dict(metadata or {}),
 		}
 		answer = self._call("POST", "price-lists", body=body)

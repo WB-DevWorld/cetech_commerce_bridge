@@ -30,6 +30,7 @@ product, each variant's against its PIM SKU.
 from cetech_commerce_bridge.medusa.categories import at_the_store
 from cetech_commerce_bridge.medusa.client import AnswerLost, StoreRefused, StoreUnreachable
 from cetech_commerce_bridge.medusa.packs import PACK_CHOICE
+from cetech_commerce_bridge.medusa.sale_prices import SALE_ENDS
 from cetech_commerce_bridge.medusa.sellers import SELLERS
 from cetech_commerce_bridge.sending import (
 	OUTCOME_FAILED,
@@ -277,6 +278,7 @@ def _variant_body(variant, new):
 			**({SELLERS: variant[SELLERS]} if SELLERS in variant else {}),
 			**({"cetech_units_in_pack": variant["pack"]["units"]} if variant.get("pack") else {}),
 			**({PACKAGE: variant["package"]} if variant.get("package") else {}),
+			**({SALE_ENDS: variant[SALE_ENDS]} if SALE_ENDS in variant else {}),
 		},
 	}
 	for field, measure in MEASURES.items():
