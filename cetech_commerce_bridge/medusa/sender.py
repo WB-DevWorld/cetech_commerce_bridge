@@ -32,7 +32,13 @@ It knows five kinds of change:
   connection asks for it): the lines of its ERPNext template, or none when it charges no tax.
   Sending the same lines twice changes nothing at Medusa, so a lost answer is simply tried again;
 - **the day's exchange rate** (``exchange.rate.save``, from ``medusa/exchange_rate.py``, off until
-  the connection asks for it), at CETECH_Medusa's own address for it.
+  the connection asks for it), at CETECH_Medusa's own address for it;
+- **a trade group's prices** (``trade.prices.save``, from ``medusa/trade_prices.py``, off until the
+  connection asks for it): the group's price list at the store made to hold them. It keeps the
+  store's numbers for the group and its list on the trade group's row;
+- **a trade customer's groups** (``trade.customer.groups``, from ``medusa/trade_customers.py``, off
+  until the connection asks for it): put in, or taken out of, the groups made for trade prices. It
+  keeps which groups they are in on the Trade Customer row. These two are the only things a sender writes.
 
 It never deletes, cancels or refunds anything, and never makes a stock level for a product it did
 not make. It writes
@@ -67,7 +73,9 @@ TAX_LINES = "tax.lines.save"
 SHIP = "order.fulfillment.ship"
 DELIVER = "order.fulfillment.deliver"
 RATE = "exchange.rate.save"
-OPERATIONS = (STOCK, FULFIL, PRODUCT, TAX_LINES, SHIP, DELIVER, RATE)
+TRADE_PRICES = "trade.prices.save"
+TRADE_CUSTOMER = "trade.customer.groups"
+OPERATIONS = (STOCK, FULFIL, PRODUCT, TAX_LINES, SHIP, DELIVER, RATE, TRADE_PRICES, TRADE_CUSTOMER)
 # A store that says it is busy or down for a moment: nothing was done, try later.
 BUSY = (429, 503)
 # A store that broke while it may have been acting on the request.
@@ -115,6 +123,14 @@ class Sender:
 			return _shipping_news(writer, operation, change.get("payload") or {})
 		if operation == RATE:
 			return _rate(writer, change.get("payload") or {})
+		if operation == TRADE_PRICES:
+			from cetech_commerce_bridge.medusa.trade_prices import send_trade_prices
+
+			return send_trade_prices(writer, change.get("payload") or {})
+		if operation == TRADE_CUSTOMER:
+			from cetech_commerce_bridge.medusa.trade_customers import send_membership
+
+			return send_membership(writer, change.get("payload") or {})
 		return _stock(writer, change.get("payload") or {})
 
 
@@ -198,11 +214,11 @@ def _fulfil_part(writer, order, location_id, lines, note, refusal):
 		try:
 			for item, (stocked, sent) in short.items():
 				writer.set_stocked_quantity(item, location_id, stocked + sent)
-		except (StoreRefused, StoreUnreachable, AnswerLost):
+		except StoreRefused, StoreUnreachable, AnswerLost:
 			raise refusal from None
 		try:
 			after = writer.create_fulfilment(order.get("id"), location_id, lines, note)
-		except (StoreRefused, StoreUnreachable):
+		except StoreRefused, StoreUnreachable:
 			raise refusal from None
 		except AnswerLost:
 			# Not known yet whether it was fulfilled: the lower figure, so that nothing is oversold.
@@ -250,7 +266,7 @@ def _set_levels(writer, location_id, figures):
 	for item, quantity in figures.items():
 		try:
 			writer.set_stocked_quantity(item, location_id, quantity)
-		except (StoreRefused, StoreUnreachable, AnswerLost):
+		except StoreRefused, StoreUnreachable, AnswerLost:
 			continue
 
 
