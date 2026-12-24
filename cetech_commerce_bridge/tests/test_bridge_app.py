@@ -225,6 +225,7 @@ class TestBridgeApp(PIMTestCase):
 				medusa.OPTION_PATH,
 				medusa.NEW_LEVEL_PATH,
 				medusa.TAX_LINES_PATH,
+				medusa.CATEGORY_PATH,
 				medusa.RATE_PATH,
 			),
 		)
@@ -241,6 +242,9 @@ class TestBridgeApp(PIMTestCase):
 			"bridge/exchange-rate",
 			"orders/order_A1/fulfillments/ful_B2/shipments",
 			"orders/order_A1/fulfillments/ful_B2/mark-as-delivered",
+			# From 24 Dec 2026: the PIM's categories, made or changed, never deleted.
+			"product-categories",
+			"product-categories/pcat_A1",
 		):
 			self.assertTrue(any(shape.match(allowed) for shape in medusa.WRITE_PATHS), allowed)
 		for refused in (
@@ -267,6 +271,8 @@ class TestBridgeApp(PIMTestCase):
 			"tax-rates",
 			"tax-rates/txr_A1",
 			"bridge/tax-lines/delete",
+			"product-categories/pcat_A1/products",
+			"product-categories/batch",
 			"bridge/exchange-rate/delete",
 		):
 			self.assertFalse(any(shape.match(refused) for shape in medusa.WRITE_PATHS), refused)

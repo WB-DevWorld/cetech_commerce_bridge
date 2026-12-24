@@ -54,8 +54,10 @@ Where each part comes from (the contract of CETECH_Medusa, ``docs/handover/``):
   market's, or its own), for the item's own unit, as for WooCommerce. A variant with no price is
   left out: Matlao hides one anyway. With **Send Quantity Prices to This Store** ticked, ERPNext's
   quantity prices for everyone follow it as steps (``medusa/quantity_prices.py``).
-- **What is never sent:** a deletion, a status after the product is made, a category, a price of
-  nought, a pack of several units (its stock is the item's, counted differently: left out, and
+- **Categories.** With Send Categories ticked, the PIM's categories the product is in, as Medusa's
+  own (``medusa/categories.py``).
+- **What is never sent:** a deletion, a status after the product is made, a price of nought, a pack
+  of several units (its stock is the item's, counted differently: left out, and
   said), stock (``medusa/stock.py`` sends that).
 
 A product the PIM no longer lists on any surface of this store is taken out of every sales channel, so
@@ -81,6 +83,7 @@ from frappe import _
 from frappe.utils import cint, get_url, now_datetime
 
 from cetech_commerce_bridge.markets import market_problem, store_values
+from cetech_commerce_bridge.medusa.categories import MAIN_CATEGORY, categories_of
 from cetech_commerce_bridge.medusa.client import (
 	CONNECTION,
 	MedusaClient,
@@ -240,10 +243,12 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 	except StoreRefused as exc:
 		_note(store, _("The store refused the reading ({0}). No product was worked out.").format(exc), commit)
 		return counts
-	publish, packs, sizes, facts = (
+	publish, packs, sizes, facts, categories = (
 		cint(value)
 		for value in frappe.db.get_value(
-			CONNECTION, store, ["publish_new_products", "send_packs", "send_package_sizes", PRODUCT_FACTS]
+			CONNECTION,
+			store,
+			["publish_new_products", "send_packs", "send_package_sizes", PRODUCT_FACTS, "send_categories"],
 		)
 	)
 	quantity_shops = _quantity_shops(store)
@@ -350,6 +355,14 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 		if words or _sent_field(store, key, LOCAL_TEXTS):
 			body["product"]["metadata"][LOCAL_TEXTS] = words
 		sealed = found[0].payload
+		if categories:
+			if of_product := categories_of(sealed):
+				body["categories"] = of_product
+				body["product"]["metadata"][MAIN_CATEGORY] = of_product["in"][0]
+			elif _sent_field(store, key, "categories"):
+				# In no category any more: it leaves the ones it was put in.
+				body["categories"] = {"tree": [], "in": []}
+				body["product"]["metadata"][MAIN_CATEGORY] = None
 		taken_back = [] if keeps_documents(sealed) else [DOCUMENTS, VIDEOS]
 		if keeps_pictures(sealed):
 			# The shop's own pictures stay, and must not stand beside a list of ours.
