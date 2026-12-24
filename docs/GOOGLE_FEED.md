@@ -39,7 +39,7 @@ In the store app's menu, **Channels > Product Feeds > Add** (a PIM Manager or a 
 | `identifier_exists` | `no` when there is no GTIN and not both a brand and an MPN |
 | `condition` | The product's **Condition** in the PIM: new, refurbished or used. Open box counts as used, as Google says. Without one, `new`. |
 | `gender`, `age_group`, `size_system`, `size_type` | The product's **For**, **Age**, **Whose sizes these are** and **Cut**, when the choice is one Google has a word for |
-| `unit_pricing_measure` | The **Net volume**, else the **Net weight**, times the pack's quantity: "4l", "7920ml" |
+| `unit_pricing_measure` | The **Amount inside**, else the **Net volume**, else the **Net weight**, times the pack's quantity: "4l", "7920ml" |
 | `product_highlight` | The product's key features, from two to ten, each of at most 150 characters |
 | `product_detail` | The product's other specifications, name and value, each of at most 150 characters |
 | `google_product_category` | Google's category number from the sealed copy (contract 1.4); a 1.3 copy has none, and the file then has none |

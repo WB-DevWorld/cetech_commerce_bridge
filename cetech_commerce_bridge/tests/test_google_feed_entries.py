@@ -142,6 +142,14 @@ class TestDetailsOfTheKind(UnitTestCase):
 		self.assertEqual(pack["unit_pricing_measure"], "7920ml")
 		self.assertEqual(self.attributes(attributes=[{**drink, "unit": "Nos"}])["unit_pricing_measure"], "")
 
+	def test_an_amount_may_be_a_weight_or_a_volume(self):
+		amount = {"attribute_code": "net_amount", "attribute_name": "Amount inside", "value": 200.0}
+		amount = {**amount, "data_type": "Measurement"}
+		for unit, said in (("Gram", "200g"), ("Millilitre", "200ml")):
+			found = self.attributes(attributes=[{**amount, "unit": unit}])
+			self.assertEqual(found["unit_pricing_measure"], said)
+			self.assertEqual(found["product_detail"], [])
+
 	def test_one_highlight_alone_is_not_given(self):
 		content = {"title": "T", "short_description": "D"}
 		self.assertEqual(
