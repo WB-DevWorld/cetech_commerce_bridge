@@ -122,7 +122,7 @@ Once the session may read orders there (it reads with the key; nothing is writte
 
 The engine team's description, not yet read in its code: on branch `batch/m3-m8-2026-11` (77e9b42), not on `master`, switches `enable_rest_api` and `enable_webhooks` off, WooCommerce keys on its routes not proven, staging runs dev.7 with both off. Routes `cetech-de/v1`: `GET /orders/{id}/delivery`, `GET /shipments?changed_since=`, `GET /shipments/{id}`, `POST /shipments/{id}/status` (with `Idempotency-Key`, `expected_status`, `reason`), `POST /orders/{id}/shipments` (pay on delivery). Events: `shipment.created`, `shipment.status_changed`, `shipment.tracking_updated`, `shipment.estimate_updated`, `order.delivery_frozen`; Standard Webhooks signatures, keep the highest `sequence`.
 
-What ERPNext and the Bridge record (Bridge 0.24 and later, all off until ticked; `docs/DISPATCH.md`):
+What ERPNext and the Bridge record (Bridge main since 24 Dec 2026, PRs 79 and 87, all off until ticked; `docs/DISPATCH.md`):
 
 | What | Where | |
 |---|---|---|
