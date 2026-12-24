@@ -31,7 +31,7 @@ DBP="$(openssl rand -hex 16)"
 ADM="$(openssl rand -hex 16)"
 
 cleanup() {
-	docker rm -f pimrehearse-db pimrehearse-redis >/dev/null 2>&1
+	docker rm -fv pimrehearse-db pimrehearse-redis >/dev/null 2>&1
 	docker volume rm pimrehearse-sites >/dev/null 2>&1
 	docker network rm pimrehearse-net >/dev/null 2>&1
 	echo "== cleaned up: $(docker ps -a --format '{{.Names}}' | grep -c pimrehearse) containers, $(docker volume ls --format '{{.Name}}' | grep -c pimrehearse) volumes, $(docker network ls --format '{{.Name}}' | grep -c pimrehearse) networks left"
