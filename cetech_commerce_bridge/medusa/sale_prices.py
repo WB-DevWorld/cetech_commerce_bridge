@@ -5,29 +5,30 @@
 
 The sales are the item prices in the connection's **Price List for Sale Prices** (Frank's choice of
 23 Nov 2026, "a second price list"), read as for WooCommerce (``woocommerce/prices.py``, ``store_sale``):
-the one that runs today, else the next to start. At Medusa each pair of dates is one price list of
-type ``sale`` with those dates, for everyone. Medusa then answers ``calculated_price`` with
+the one that runs today, else the next to start. At Medusa each shop and pair of dates is one price list
+of type ``sale`` with those dates and one rule, the shop's sales channel. Medusa then answers ``calculated_price`` with
 ``original_amount`` (was), ``calculated_amount`` (now) and ``price_list_type`` "sale", and charges the
 lower of the sale price and the normal one, quantity prices included.
 
 Off until a System Manager ticks **Send Sale Prices to This Store**, and **Sale Prices** on a shop's line
 under Sales Channel for Each Medusa Sales Channel. Nothing leaves until sending to the store is
-allowed. Medusa's team must also let the key make such a list (CETECH_Medusa issue 64).
+allowed. Medusa's team must also let the key make such a list, and have product pages look at the sales
+channel, or a page shows the normal price and only the basket the sale (CETECH_Medusa issue 64).
 
-- **Shop by shop.** A Medusa price list counts in every shop of the server, so a product gets its sale
-  only when every shop it is in has the tick, as for quantity prices.
+- **Shop by shop.** A list without a rule would lower the price in every shop of the server, so each list
+  names one sales channel. The storefront asked for one price for each variant and no quantity steps.
+- **Trade customers** pay the lower of their group's price and the sale: where two lists have the same
+  number of rules, Medusa 2.24.0 takes the lowest price. Keep it one rule on each.
 - **Left out**, and said in the note: a sale not below the normal price; one below the item's price floor
   in the PIM that no approved Price Floor Exception allows on its first day (or today).
 - **Packs** of several units cost the sale price times their units.
-- **One currency**, the store price list's. When Who Sells in Each Shop has another price list in that
-  currency, nobody can say whose price a sale would lower, so no sale goes.
+- **One currency**, the store price list's. A shop where Who Sells in Each Shop has another price list in
+  that currency gets no sale: it would lower that price too.
 - **Taken off.** A sale no longer in ERPNext, or whose shop lost its tick, leaves the list at the store
   with the next run. A list whose last day has passed is over at Medusa by itself and is left there.
   Unticking Send Sale Prices only stops the work: untick the shops' lines first to take the sales off.
 - The hours: a sale starts and ends with the day of the ERPNext site. Work is done every hour, so a sale
   that follows another on the same item may start up to an hour late.
-
-``running_sales`` tells the trade prices what everyone pays today (``medusa/trade_prices.py``).
 """
 
 from datetime import UTC, datetime, time
@@ -92,7 +93,7 @@ def queue_sale_prices(store, client=None, commit=True):
 	if not frappe.db.get_value(CONNECTION, store, SWITCH):
 		return counts
 	setting = _setting(store)
-	found = frappe._dict(sales={}, not_lower=[], below_floor=[], not_every_shop=[])
+	found = frappe._dict(sales={}, not_lower=[], below_floor=[])
 	if not setting.problem:
 		try:
 			found = work_out(setting, _products(client or MedusaClient(store)))
@@ -106,20 +107,24 @@ def queue_sale_prices(store, client=None, commit=True):
 			_note(store, _("The store refused the reading ({0}).").format(exc), commit)
 			return counts
 	kept = {
-		(str(row.starts_on or ""), str(row.ends_on or "")): row.name
+		(row.medusa_sales_channel, str(row.starts_on or ""), str(row.ends_on or "")): row.name
 		for row in frappe.get_all(
-			SALE, filters={"external_instance": store}, fields=["name", "starts_on", "ends_on"]
+			SALE,
+			filters={"external_instance": store},
+			fields=["name", "medusa_sales_channel", "starts_on", "ends_on"],
 		)
 	}
 	today = str(getdate(nowdate()))
 	# A list whose sale is gone from ERPNext is emptied; one that has ended is over at Medusa by itself.
-	gone = [dates for dates in kept if dates not in found.sales and (not dates[1] or dates[1] >= today)]
-	for dates in [*sorted(found.sales), *sorted(gone)]:
-		prices = found.sales.get(dates) or []
+	gone = [key for key in kept if key not in found.sales and (not key[2] or key[2] >= today)]
+	for key in [*sorted(found.sales), *sorted(gone)]:
+		channel, *dates = key
+		prices = found.sales.get(key) or []
 		counts.prices += len(prices)
-		row = kept.get(dates) or _keep(store, dates)
+		row = kept.get(key) or _keep(store, channel, dates)
 		body = {
 			"sale": row,
+			"sales_channel": channel,
 			"starts_at": _moment(dates[0], time.min),
 			"ends_at": _moment(dates[1], time(23, 59, 59)),
 			"prices": prices,
@@ -141,18 +146,17 @@ def queue_sale_prices(store, client=None, commit=True):
 
 
 def work_out(setting, products):
-	"""The sales of these Medusa products: ``{sales: {(first day, last day): [price line]}, ...}`` with the
-	items left out and why. A day is "" where the item price gives none."""
-	found = frappe._dict(sales={}, not_lower=[], below_floor=[], not_every_shop=[])
+	"""The sales of these Medusa products: ``{sales: {(sales channel, first day, last day): [price line]}, ...}``
+	with the items left out and why. A day is "" where the item price gives none."""
+	found = frappe._dict(sales={}, not_lower=[], below_floor=[])
 	for product in products:
-		shops = {channel.get("id") for channel in product.get("sales_channels") or []}
+		shops = {channel.get("id") for channel in product.get("sales_channels") or []} & setting.shops
+		if not shops:
+			continue
 		for variant in product.get("variants") or []:
 			item, units = sold_item(variant.get("sku"))
 			sale = store_sale(item, setting.sale_list, units) if item and variant.get("id") else None
 			if not sale:
-				continue
-			if not shops or not shops <= setting.shops:
-				found.not_every_shop.append(item)
 				continue
 			amount = flt(sale["sale_price"])
 			normal = store_price(item, setting.price_list, units)
@@ -164,34 +168,18 @@ def work_out(setting, products):
 			if below_floor(item, setting, amount / units, day):
 				found.below_floor.append(item)
 				continue
-			found.sales.setdefault(dates, []).append(
-				{
-					"variant_id": variant["id"],
-					"currency_code": setting.currency.lower(),
-					"amount": amount,
-					"min_quantity": None,
-					"max_quantity": None,
-				}
-			)
+			line = {
+				"variant_id": variant["id"],
+				"currency_code": setting.currency.lower(),
+				"amount": amount,
+				"min_quantity": None,
+				"max_quantity": None,
+			}
+			for channel in shops:
+				found.sales.setdefault((channel, *dates), []).append(line)
 	for lines in found.sales.values():
 		lines.sort(key=lambda line: line["variant_id"])
 	return found
-
-
-def running_sales(store, client):
-	"""``{variant id: price line}`` of the sales everyone is charged at this store today."""
-	if not frappe.db.get_value(CONNECTION, store, SWITCH):
-		return {}
-	setting = _setting(store)
-	if setting.problem:
-		return {}
-	today = str(getdate(nowdate()))
-	return {
-		line["variant_id"]: line
-		for (first, _last), lines in work_out(setting, _products(client)).sales.items()
-		if first <= today
-		for line in lines
-	}
 
 
 def below_floor(item, setting, price, day):
@@ -255,18 +243,17 @@ def _setting(store):
 		setting.problem = _(
 			"Sale Prices is ticked on no shop's line under Sales Channel for Each Medusa Sales Channel."
 		)
-	elif frappe.db.get_value(CONNECTION, store, "several_sellers") and (
-		others := sorted(
-			{
-				line.price_list
-				for line in seller_lines(store)
-				if line.currency == currency and line.price_list != price_list
-			}
-		)
-	):
-		setting.problem = _(
-			"Who Sells in Each Shop also sells in {0} from {1}, and a sale at Medusa would lower that price too."
-		).format(currency, ", ".join(others))
+	elif frappe.db.get_value(CONNECTION, store, "several_sellers"):
+		others = {
+			line.channel
+			for line in seller_lines(store)
+			if line.currency == currency and line.price_list != price_list
+		} & setting.shops
+		if others:
+			setting.shops -= others
+			setting.left_shops = _(
+				"No sale goes to {0}: another price list in {1} is used there under Who Sells in Each Shop, and a sale would lower its prices too."
+			).format(", ".join(sorted(others)), currency)
 	return setting
 
 
@@ -296,12 +283,13 @@ def _products(client):
 	return client.all_pages("products", "products", {"fields": "id,*sales_channels,variants.id,variants.sku"})
 
 
-def _keep(store, dates):
+def _keep(store, channel, dates):
 	return (
 		frappe.get_doc(
 			{
 				"doctype": SALE,
 				"external_instance": store,
+				"medusa_sales_channel": channel,
 				"starts_on": dates[0] or None,
 				"ends_on": dates[1] or None,
 			}
@@ -332,7 +320,7 @@ def _dates(dates):
 
 def _words(setting, found, counts):
 	words = [
-		setting.problem,
+		setting.problem or setting.left_shops,
 		_("Sale prices: {0}. Price lists put on the send list: {1}; unchanged: {2}.").format(
 			counts.prices, counts.listed, counts.unchanged
 		),
@@ -345,7 +333,6 @@ def _words(setting, found, counts):
 				"Left out, as below the price floor: {0}. A Pricing Approver can allow one with a Price Floor Exception."
 			),
 		),
-		(found.not_every_shop, _("Left out, as also in a shop without Sale Prices ticked: {0}.")),
 	):
 		if items := sorted(set(items)):
 			more = _(" and {0} more").format(len(items) - MOST_NAMED) if len(items) > MOST_NAMED else ""
@@ -402,6 +389,7 @@ def send_sale_prices(writer, payload):
 				"Sale prices from ERPNext. Kept by the Commerce Bridge: change them in ERPNext.",
 				payload.get("starts_at"),
 				payload.get("ends_at"),
+				payload.get("sales_channel"),
 				{"cetech_sale": name, "source": "ERPNext"},
 			)
 			if not number:

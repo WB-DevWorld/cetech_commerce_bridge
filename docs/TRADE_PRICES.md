@@ -25,9 +25,7 @@ trade prices now**:
    is held against the price everyone pays (the store's price list and everyone's quantity prices).
    An item where the group would pay more gets no group price at all, and is named on the row's
    **Last Working-Out**. Medusa charges an override list's price even where it is higher, so this
-   check is what protects the trade customer. A sale everyone is charged today counts too (docs/MEDUSA.md,
-   Sale prices). It is worked out every hour, so for up to an hour after a sale starts the group may still
-   pay its own price.
+   check is what protects the trade customer.
 4. Puts one change for the group on the send list when anything differs from the last.
 
 The sender (`trade.prices.save`) makes, the first time, a Medusa **customer group** with the

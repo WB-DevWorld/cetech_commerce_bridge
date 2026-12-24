@@ -2,7 +2,7 @@
 # License: MIT. See license.txt
 
 """Sale prices from ERPNext to a Medusa store: off until ticked, only below the normal price and the
-floor, only where every shop has the tick, and what a trade customer pays meanwhile. No store is reached."""
+floor, and only for a ticked shop. No store is reached."""
 
 from unittest.mock import patch
 
@@ -36,9 +36,9 @@ class TestSalePrices(TradeCase):
 		self.medusa.catalogue[0]["sales_channels"] = [{"id": SHOP}]
 		self.today = nowdate()
 
-	def connect_sales(self, send=1, ticked=(SHOP,), trade=0):
+	def connect_sales(self, send=1, ticked=(SHOP,)):
 		return self.connect_trade(
-			send=trade,
+			send=0,
 			sale_price_list=SALE_LIST,
 			send_sale_prices=send,
 			medusa_channels=[
@@ -129,7 +129,7 @@ class TestSalePrices(TradeCase):
 			(there["status"], there["starts_at"], there["ends_at"]),
 			("active", f"{add_days(self.today, -1)}T23:00:00.000Z", f"{last}T22:59:59.000Z"),
 		)
-		self.assertNotIn("rules", there)
+		self.assertEqual(there["rules"], {"sales_channel_id": [SHOP]})
 		self.assertEqual(
 			frappe.db.get_value(
 				sale_prices.SALE, {"external_instance": self.store.name}, "medusa_price_list_id"
@@ -170,20 +170,23 @@ class TestSalePrices(TradeCase):
 		self.assertEqual(self.work(connection).listed, 0)
 		self.assertIn("not below the normal price: TP_NAIL", self.note(connection))
 
-	def test_a_product_also_in_a_shop_without_the_tick_gets_no_sale(self):
+	def test_only_a_ticked_shop_gets_the_sale_and_it_leaves_with_the_tick(self):
 		self.sale("TP_ROPE", 100)
 		self.medusa.catalogue[0]["sales_channels"].append({"id": OTHER_SHOP})
 		connection = self.connect_sales()
-		self.assertEqual(self.work(connection).listed, 0)
-		self.assertIn("without Sale Prices ticked: TP_ROPE", self.note(connection))
+		self.assertEqual(self.work(connection).listed, 1)
+		self.go()
+		[there] = self.medusa.price_lists.values()
+		self.assertEqual(there["rules"], {"sales_channel_id": [SHOP]})
 		frappe.db.set_value("Bridge Medusa Channel", {"parent": connection}, "sale_prices", 1)
-		self.assertEqual(self.work(connection).listed, 1)
+		counts = self.work(connection)
+		self.assertEqual((counts.listed, counts.unchanged), (1, 1))
 		self.go()
-		# The tick taken away: the sale leaves the store with the next run.
+		self.assertEqual(len(self.medusa.price_lists), 2)
 		frappe.db.set_value("Bridge Medusa Channel", {"parent": connection}, "sale_prices", 0)
-		self.assertEqual(self.work(connection).listed, 1)
+		self.assertEqual(self.work(connection).listed, 2)
 		self.go()
-		self.assertEqual(self.at_store(), [("sale", {})])
+		self.assertEqual(self.at_store(), [("sale", {}), ("sale", {})])
 
 	def test_a_sale_below_the_floor_needs_an_exception(self):
 		self.sale("TP_ROPE", 108)
@@ -209,14 +212,14 @@ class TestSalePrices(TradeCase):
 			allowed.db_insert()
 			self.assertEqual(self.work(connection).listed, 1)
 
-	def test_another_seller_s_price_list_in_the_currency_stops_every_sale(self):
+	def test_a_shop_with_another_seller_s_price_list_in_the_currency_gets_no_sale(self):
 		self.sale("TP_ROPE", 100)
 		connection = self.connect_sales()
 		frappe.db.set_value(CONNECTION, connection, "several_sellers", 1)
-		line = frappe._dict(currency=erp.currency(), price_list="Another list")
+		line = frappe._dict(channel=SHOP, currency=erp.currency(), price_list="Another list")
 		with patch.object(sale_prices, "seller_lines", return_value=[line]):
 			self.assertEqual(self.work(connection).listed, 0)
-		self.assertIn("Another list", self.note(connection))
+		self.assertIn(f"No sale goes to {SHOP}", self.note(connection))
 
 	def test_a_lost_answer_waits_for_a_person_and_a_refused_key_says_why(self):
 		self.sale("TP_ROPE", 100)
@@ -229,14 +232,3 @@ class TestSalePrices(TradeCase):
 		self.medusa.trouble = 403
 		self.assertIn("issue 64", sale_prices.send_sale_prices(self.writer(connection), self.body()).message)
 		self.assertEqual(self.medusa.price_lists, {})
-
-	def test_a_trade_price_above_today_s_sale_is_held_back(self):
-		# Everyone's 120 is on sale at 100; the group's 90 is 108 with tax.
-		self.sale("TP_ROPE", 100)
-		self.sale("TP_NAIL", 1, first=add_days(self.today, 2))
-		connection = self.connect_sales(trade=1)
-		counts = self.queue(connection)
-		self.assertEqual((counts.prices, counts.held_back), (1, 1))
-		self.assertIn("TP_ROPE at 1: 108.0 against 100.0", self.row(connection).last_note)
-		frappe.db.set_value(CONNECTION, connection, "send_sale_prices", 0)
-		self.assertEqual(self.queue(connection).held_back, 0)

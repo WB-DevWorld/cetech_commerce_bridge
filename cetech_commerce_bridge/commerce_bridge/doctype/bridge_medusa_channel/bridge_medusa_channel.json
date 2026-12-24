@@ -52,7 +52,7 @@
    "label": "Sale Prices",
    "default": "0",
    "in_list_view": 1,
-   "description": "Off until ticked, and used only while Send Sale Prices to This Store is ticked. Medusa keeps a sale for every shop of the store, so a product also sold in a shop that is not ticked gets no sale in either."
+   "description": "Off until ticked, and used only while Send Sale Prices to This Store is ticked. Then this shop charges the prices in the Price List for Sale Prices; the store's other shops do not."
   }
  ],
  "istable": 1,

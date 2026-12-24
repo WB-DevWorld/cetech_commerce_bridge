@@ -926,7 +926,7 @@
    "fieldtype": "Check",
    "label": "Send Sale Prices to This Store",
    "default": "0",
-   "description": "Off until ticked. Every hour, the prices in the Price List for Sale Prices go to the store with their first and last day, for products whose shops all have Sale Prices ticked under Sales Channel for Each Medusa Sales Channel. The shop then shows the price before and the price now. A sale not below the normal price, or below the price floor, is left out and named here. To take the sales off the store, untick the shops' lines and leave this ticked until they have gone."
+   "description": "Off until ticked. Every hour, the prices in the Price List for Sale Prices go to the store with their first and last day, for each shop that has Sale Prices ticked under Sales Channel for Each Medusa Sales Channel. The shop then shows the price before and the price now. A sale not below the normal price, or below the price floor, is left out and named here. To take the sales off the store, untick the shops' lines and leave this ticked until they have gone."
   },
   {
    "fieldname": "sale_prices_column",
