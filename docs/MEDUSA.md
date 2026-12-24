@@ -173,7 +173,7 @@ The storefront fills each box on its own, in the customer's language only: the r
 
 ## Several companies selling the same product
 
-Frank, 24 December 2026 (CETECH-ERPNext ADR-0013; `medusa/sellers.py`). Off until a System Manager ticks **Several Companies May Sell the Same Product** under Products on the connection. While it is off, nothing sent, read or counted is any different. **Not yet tried on a real Medusa: try it on the staging store first, and not before the Matlao launch is over.**
+Frank, 24 December 2026 (CETECH-ERPNext ADR-0014; `medusa/sellers.py`). Off until a System Manager ticks **Several Companies May Sell the Same Product** under Products on the connection. While it is off, nothing sent, read or counted is any different. **Not yet tried on a real Medusa: try it on the staging store first, and not before the Matlao launch is over.**
 
 **Who Sells in Each Shop** has one line for each shop, seller and currency: the Medusa sales channel, the company, the PIM sales surface whose products it sells there, and its price list. The price list's currency is the currency it sells in. When two companies could sell the same item in one shop and currency, **the line nearest the top sells it**. Example (names of channels and price lists are yours):
 

@@ -6,7 +6,7 @@
 Frank, 24 Dec 2026: CETECH Ghana sells its goods itself, on Matlao and in its own shop, and also
 through Consolidated Businesses and Intl Buyers Company; Consolidated Businesses sells in cedis and
 Intl Buyers Company in US dollars, to a customer anywhere. So one product may have several sellers,
-in one shop too (CETECH-ERPNext ADR-0013).
+in one shop too (CETECH-ERPNext ADR-0014).
 
 Off until **Several Companies May Sell the Same Product** is ticked on the Store Connection. While
 it is off, a product listed for two companies is left out, and nothing here is asked.

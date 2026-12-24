@@ -13,7 +13,7 @@ A change to anything below is a pull request that changes this page, the code an
 | Prices, price lists, quotations, customer contracts, price floors (D34) | ERPNext, with the PIM's pricing module | Shows the price it was sent; never decides a price |
 | Stock | ERPNext | Shows the figure it was sent |
 | Tax (VAT, NHIL, GETFund) | ERPNext company tax | Sends tax lines by code |
-| Seller of record online | Consolidated Businesses (ADR-0011). Once several sellers are switched on (ADR-0013): the seller named for the shop and currency | Every order line belongs to its seller |
+| Seller of record online | Consolidated Businesses (ADR-0011). Once several sellers are switched on (ADR-0014): the seller named for the shop and currency | Every order line belongs to its seller |
 | Delivery price | The delivery engine (planned) | Shows the engine's quote |
 | Layout, design, cart, checkout, payment page, accounts, editorial pages | The shop team | Owns them |
 
