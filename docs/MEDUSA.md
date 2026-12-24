@@ -153,9 +153,13 @@ The storefront fills each box on its own, in the customer's language only: the r
 
 **No longer listed.** A product that was sent, and that the PIM lists on no sales surface of this store any more, is taken out of every sales channel at the next round, so no one can put it in a cart (Frank, 21 Dec 2026: only upstream can say yes). It stays at the store, and goes back in its channels once it is listed again. A sales surface switched off, or a listing only out of date, takes nothing down.
 
-**Left out, and said:** a listing with no current prepared copy, an item with no price (or a price of nought), a pack of several units, a product listed on surfaces of two companies (one Medusa product sells for one company), a surface whose company has no usable stock location or no sales channel. A new kind of choice on a product the store already has stops for a person.
+**Left out, and said:** a listing with no current prepared copy, an item with no price (or a price of nought), a pack of several units (unless **Send Packs of Several Units** is ticked, below), a product listed on surfaces of two companies (one Medusa product sells for one company), a surface whose company has no usable stock location or no sales channel. A new kind of choice on a product the store already has stops for a person.
 
-**Not yet:** categories, packs, prices per customer group, text in a second language.
+**Packs of several units** (`medusa/packs.py`; off until **Send Packs of Several Units** is ticked). A box of 50 goes as a choice, **Pack size**, of the product its single unit is sold as, with the pack's own code and so many times the unit's price. It has no stock of its own: Medusa counts it from the unit's stock (an inventory kit: the unit's inventory item, 50 required). A pack goes only beside its own single unit, and only with a whole number of units. An order line of a pack becomes its units on the Sales Order, at the line's own total; a Delivery Note is told back in whole packs first, then units. Where the store counts a pack from anything else, the change stops for a person. A product the store already has without the choice Pack size keeps going without its packs, and the attempt says so: the store app adds no new kind of choice, so the shop's administrator adds Pack size in Medusa, and the product is sent again with Send Even If Nothing Changed.
+
+**Packed sizes and weights** (`package_sizes.py`; off until **Send Packed Sizes and Weights** is ticked). A variant's `weight`, `length`, `width` and `height` are set, in grams and millimetres, from what staff entered in the PIM. Medusa's own fields have no unit, so the variant's metadata holds them again with theirs: `cetech_package` = `{weight_g, length_mm, width_mm, height_mm}`. What nobody entered is left out.
+
+**Not yet:** categories, prices per customer group, text in a second language.
 
 ## Comparing with the store
 
