@@ -7,6 +7,7 @@
  "doctype": "DocType",
  "engine": "InnoDB",
  "field_order": [
+  "message_tab",
   "title",
   "status",
   "held_for",
@@ -15,14 +16,6 @@
   "topic",
   "business_key",
   "event_id",
-  "arrival_section",
-  "how",
-  "genuine",
-  "occurred_on",
-  "column_break_arrival",
-  "received_on",
-  "last_received_on",
-  "times_received",
   "handling_section",
   "attempts",
   "max_attempts",
@@ -37,6 +30,15 @@
   "decided_on",
   "column_break_decision",
   "decision_note",
+  "technical_tab",
+  "arrival_section",
+  "how",
+  "genuine",
+  "occurred_on",
+  "column_break_arrival",
+  "received_on",
+  "last_received_on",
+  "times_received",
   "technical_section",
   "idempotency_key",
   "payload_hash",
@@ -47,6 +49,11 @@
   "payload"
  ],
  "fields": [
+  {
+   "fieldname": "message_tab",
+   "fieldtype": "Tab Break",
+   "label": "Message"
+  },
   {
    "fieldname": "title",
    "fieldtype": "Data",
@@ -113,59 +120,6 @@
    "label": "Store's Message Number",
    "read_only": 1,
    "description": "The store's own number for this message. The same number from the same store is the same message."
-  },
-  {
-   "fieldname": "arrival_section",
-   "fieldtype": "Section Break",
-   "label": "Arrival"
-  },
-  {
-   "fieldname": "how",
-   "fieldtype": "Select",
-   "label": "How It Came",
-   "read_only": 1,
-   "options": "Sent by the Store\nFetched from the Store",
-   "reqd": 1
-  },
-  {
-   "fieldname": "genuine",
-   "fieldtype": "Check",
-   "label": "Checked as Genuine",
-   "read_only": 1,
-   "default": "0",
-   "description": "Ticked when the store's signature on the message was checked and matched."
-  },
-  {
-   "fieldname": "occurred_on",
-   "fieldtype": "Datetime",
-   "label": "Happened On",
-   "read_only": 1,
-   "description": "When the store says it happened."
-  },
-  {
-   "fieldname": "column_break_arrival",
-   "fieldtype": "Column Break"
-  },
-  {
-   "fieldname": "received_on",
-   "fieldtype": "Datetime",
-   "label": "First Received On",
-   "read_only": 1
-  },
-  {
-   "fieldname": "last_received_on",
-   "fieldtype": "Datetime",
-   "label": "Last Received On",
-   "read_only": 1
-  },
-  {
-   "fieldname": "times_received",
-   "fieldtype": "Int",
-   "label": "Times Received",
-   "read_only": 1,
-   "default": "1",
-   "non_negative": 1,
-   "description": "A store may send the same message more than once. It is kept once and counted here."
   },
   {
    "fieldname": "handling_section",
@@ -254,10 +208,67 @@
    "read_only": 1
   },
   {
+   "fieldname": "technical_tab",
+   "fieldtype": "Tab Break",
+   "label": "Technical"
+  },
+  {
+   "fieldname": "arrival_section",
+   "fieldtype": "Section Break",
+   "label": "Arrival"
+  },
+  {
+   "fieldname": "how",
+   "fieldtype": "Select",
+   "label": "How It Came",
+   "read_only": 1,
+   "options": "Sent by the Store\nFetched from the Store",
+   "reqd": 1
+  },
+  {
+   "fieldname": "genuine",
+   "fieldtype": "Check",
+   "label": "Checked as Genuine",
+   "read_only": 1,
+   "default": "0",
+   "description": "Ticked when the store's signature on the message was checked and matched."
+  },
+  {
+   "fieldname": "occurred_on",
+   "fieldtype": "Datetime",
+   "label": "Happened On",
+   "read_only": 1,
+   "description": "When the store says it happened."
+  },
+  {
+   "fieldname": "column_break_arrival",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "received_on",
+   "fieldtype": "Datetime",
+   "label": "First Received On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_received_on",
+   "fieldtype": "Datetime",
+   "label": "Last Received On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "times_received",
+   "fieldtype": "Int",
+   "label": "Times Received",
+   "read_only": 1,
+   "default": "1",
+   "non_negative": 1,
+   "description": "A store may send the same message more than once. It is kept once and counted here."
+  },
+  {
    "fieldname": "technical_section",
    "fieldtype": "Section Break",
-   "label": "Technical",
-   "collapsible": 1
+   "label": "Technical"
   },
   {
    "fieldname": "idempotency_key",
@@ -319,7 +330,7 @@
    "link_fieldname": "incoming_message"
   }
  ],
- "modified": "2026-12-06 13:00:00.000000",
+ "modified": "2026-12-23 23:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Incoming Message",
