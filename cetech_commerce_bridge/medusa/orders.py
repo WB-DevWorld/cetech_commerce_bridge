@@ -744,7 +744,7 @@ def make_sales_order(name):
 		frappe.db.get_value(
 			CONNECTION,
 			order.external_instance,
-			["order_price_list", "tax_account", "delivery_account", "sales_channel"],
+			["order_price_list", "tax_account", "delivery_account", "sales_channel", "delivery_cost_center"],
 			as_dict=True,
 		)
 		or frappe._dict()
@@ -805,7 +805,10 @@ def make_sales_order(name):
 					_("{0}, as charged by the store").format(TAX_NAMES.get(code) or code),
 				)
 			)
-	for amount, account, label in charges:
+	# The delivery charge's cost centre: the connection's Delivery Cost Centre when it names one of
+	# this company's (fulfilment blueprint, 20 Dec 2026); else the location's, as before.
+	delivery_centre = _company_cost_center(connection.get("delivery_cost_center"), company)
+	for index, (amount, account, label) in enumerate(charges):
 		if flt(amount) == 0:
 			continue
 		if not account:
@@ -821,7 +824,9 @@ def make_sales_order(name):
 				"account_head": account,
 				"description": label,
 				"tax_amount": flt(amount),
-				"cost_center": order.order_cost_center,
+				"cost_center": (
+					delivery_centre if index == 0 and delivery_centre else order.order_cost_center
+				),
 			}
 		)
 	if problems or not lines:
@@ -1000,6 +1005,16 @@ def _round_to_the_total(sales_order, order):
 		},
 	)
 	sales_order.save()
+
+
+def _company_cost_center(cost_center, company):
+	"""This cost centre when it is one of the company's, not a group and not switched off; else None."""
+	if not cost_center:
+		return None
+	row = frappe.db.get_value("Cost Center", cost_center, ["company", "is_group", "disabled"], as_dict=True)
+	if row and row.company == company and not row.is_group and not row.disabled:
+		return cost_center
+	return None
 
 
 def _account(location, connection, field, company):
