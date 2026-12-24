@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **How much is inside, by weight or by volume, in Google's file.** The PIM's ready-made kinds now have one detail for both (`net_amount`), beside `net_volume` and `net_weight`; the file's unit pricing reads it too. No migration. Code: `google_feed/entries.py`. Tests: `test_google_feed_entries`. Docs: `docs/GOOGLE_FEED.md`.
+
 ## 0.27.0 — 2026-12-24
 
 Needs cetech_pim 0.29.0 or later; the groups of specifications and the products that go with a product need cetech_pim 0.32.0. Upgrading: `bench migrate` (one new record type and new fields, no patch). New functions start switched off, except two changes for everyone: the draft Payment Entry of a store order carries its Sales Channel and Sales Region, and Google's file says more about each product.

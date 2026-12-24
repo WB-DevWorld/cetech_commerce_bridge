@@ -117,7 +117,7 @@ CHOICES = {
 	},
 }
 # What the price is compared by, the first one given; and Google's names for ERPNext's units.
-MEASURES = ("net_volume", "net_weight")
+MEASURES = ("net_amount", "net_volume", "net_weight")
 MEASURE_UNITS = {
 	"Millilitre": "ml",
 	"Centilitre": "cl",
