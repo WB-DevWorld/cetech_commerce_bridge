@@ -1,0 +1,99 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-12-24 12:30:00",
+ "description": "Lets staff sign in with AccessLobby, the companies' own sign-in service, beside their password. Off until ticked. How to set it up: docs/SIGN_IN.md.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "enabled",
+  "service_section",
+  "issuer",
+  "api_url",
+  "service_column",
+  "client_id",
+  "client_secret",
+  "addresses_section",
+  "addresses"
+ ],
+ "fields": [
+  {
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "label": "Let Staff Sign In with AccessLobby",
+   "default": "0",
+   "description": "Adds the button to the sign-in page. Passwords go on working. Taking the tick away ends every session that was opened with AccessLobby."
+  },
+  {
+   "fieldname": "service_section",
+   "fieldtype": "Section Break",
+   "label": "AccessLobby"
+  },
+  {
+   "fieldname": "issuer",
+   "fieldtype": "Data",
+   "label": "Sign-In Service",
+   "description": "The address AccessLobby gives as its issuer, ending in /realms/ and a name. Staging and production have different ones.",
+   "mandatory_depends_on": "eval:doc.enabled"
+  },
+  {
+   "fieldname": "api_url",
+   "fieldtype": "Data",
+   "label": "AccessLobby API",
+   "description": "The address of AccessLobby's API, such as https://api.example.com, with nothing after it.",
+   "mandatory_depends_on": "eval:doc.enabled"
+  },
+  {
+   "fieldname": "service_column",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "client_id",
+   "fieldtype": "Data",
+   "label": "Client ID",
+   "description": "The name this site is registered under at AccessLobby. Each site has its own.",
+   "mandatory_depends_on": "eval:doc.enabled"
+  },
+  {
+   "fieldname": "client_secret",
+   "fieldtype": "Password",
+   "label": "Client Secret",
+   "description": "Leave empty until AccessLobby asks this site for one. Type it here only, never in a message."
+  },
+  {
+   "fieldname": "addresses_section",
+   "fieldtype": "Section Break",
+   "label": "Addresses to Register at AccessLobby"
+  },
+  {
+   "fieldname": "addresses",
+   "fieldtype": "HTML",
+   "label": "Addresses"
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-24 12:30:00.000000",
+ "modified_by": "Administrator",
+ "module": "Commerce Bridge",
+ "name": "AccessLobby Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "permlevel": 0,
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "report": 0,
+   "email": 0,
+   "export": 0,
+   "print": 0
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "issingle": 1,
+ "track_changes": 1
+}

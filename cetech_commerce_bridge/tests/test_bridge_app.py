@@ -42,6 +42,9 @@ OWNED = (
 	"Bridge Picture Store",
 	"Bridge Picture Copy",
 	"Sales Region",
+	"AccessLobby Settings",
+	"AccessLobby Link",
+	"AccessLobby Session",
 )
 
 
@@ -117,7 +120,10 @@ class TestBridgeApp(PIMTestCase):
 		# The public picture store (Frank, 22 Dec 2026: "Cloudflare R2, start building") is no shop: its
 		# client puts copies of approved pictures there, and reads one test file back.
 		picture_client = root / "picture_store" / "client.py"
-		clients = (client, medusa_client, picture_client)
+		# AccessLobby, where staff sign in (Frank, 24 Dec 2026), is no shop either: its client asks who a
+		# person is and whether a session still stands, and changes nothing but the end of a session.
+		sign_in_client = root / "signin" / "client.py"
+		clients = (client, medusa_client, picture_client, sign_in_client)
 		connection = (
 			root / "commerce_bridge" / "doctype" / "bridge_store_connection" / "bridge_store_connection.py"
 		)
@@ -166,6 +172,9 @@ class TestBridgeApp(PIMTestCase):
 				if doctype == "Bridge Picture Store" and field.fieldname == "secret_access_key":
 					self.assertEqual(field.fieldtype, "Password")
 					continue
+				if doctype == "AccessLobby Settings" and field.fieldname == "client_secret":
+					self.assertEqual(field.fieldtype, "Password")
+					continue
 				self.assertNotEqual(field.fieldtype, "Password", f"{doctype}.{field.fieldname}")
 		# The picture store's client: one signed way to call the store, a plain reading of the public
 		# address and one of a picture on a named website. It never follows a redirect. It deletes, since
@@ -188,6 +197,19 @@ class TestBridgeApp(PIMTestCase):
 			"p1/0123456789abcdef0123/a/b",
 		):
 			self.assertNotRegex(other, picture_store.OUR_FOLDER)
+		# The sign-in client: one way to call, which never follows a redirect, so that a token goes
+		# only to the addresses in the settings. The client secret is a Password field.
+		text = sign_in_client.read_text(encoding="utf-8")
+		self.assertEqual(text.count("requests.request("), 1)
+		self.assertEqual(text.count("allow_redirects=False"), 1)
+		for writing in (
+			"requests.get(",
+			"requests.post",
+			"requests.put",
+			"requests.patch",
+			"requests.delete",
+		):
+			self.assertNotIn(writing, text)
 		# The Medusa client: one way to call, GET and POST only, never a delete; its two writes are
 		# a stock level and an order's fulfilment (17 Dec 2026), each checked against one address
 		# shape before it leaves.

@@ -88,7 +88,17 @@ commerce_bridge_handlers = {
 }
 
 # The short-lived links through which a store fetches a product's pictures (woocommerce/picture_links.py).
-page_renderer = ["cetech_commerce_bridge.woocommerce.picture_links.PictureLink"]
+page_renderer = [
+	"cetech_commerce_bridge.woocommerce.picture_links.PictureLink",
+	"cetech_commerce_bridge.signin.pages.SignInPage",
+]
+
+# Staff sign in with AccessLobby (signin/__init__.py, docs/SIGN_IN.md): the button on Frappe's own
+# sign-in page, and the watch over sessions opened that way. All off until AccessLobby Settings is on.
+update_website_context = ["cetech_commerce_bridge.signin.pages.login_button"]
+before_request = ["cetech_commerce_bridge.signin.sessions.check"]
+on_logout = ["cetech_commerce_bridge.signin.sessions.on_logout"]
+default_log_clearing_doctypes = {"AccessLobby Session": 30}
 
 # Installation
 # ------------

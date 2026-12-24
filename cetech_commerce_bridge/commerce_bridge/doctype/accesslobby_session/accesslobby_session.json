@@ -1,0 +1,132 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-12-24 12:30:00",
+ "description": "Each sign-in made with AccessLobby, open or ended. The store app fills this in. Ended ones are removed after 30 days.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "user",
+  "status",
+  "end_reason",
+  "about_column",
+  "expires_at",
+  "checked_at",
+  "check_after",
+  "grace",
+  "subject",
+  "accesslobby_sid",
+  "receipt"
+ ],
+ "fields": [
+  {
+   "fieldname": "user",
+   "fieldtype": "Link",
+   "label": "User",
+   "options": "User",
+   "reqd": 1,
+   "read_only": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "label": "Status",
+   "options": "Open\nEnded",
+   "default": "Open",
+   "read_only": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "end_reason",
+   "fieldtype": "Data",
+   "label": "Why It Ended",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "about_column",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "expires_at",
+   "fieldtype": "Int",
+   "label": "Ends At the Latest",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "checked_at",
+   "fieldtype": "Int",
+   "label": "First Checked",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "check_after",
+   "fieldtype": "Int",
+   "label": "Check After",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "grace",
+   "fieldtype": "Int",
+   "label": "Grace",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "subject",
+   "fieldtype": "Data",
+   "label": "Sign-In Number",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "accesslobby_sid",
+   "fieldtype": "Data",
+   "label": "AccessLobby Session",
+   "read_only": 1,
+   "hidden": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "receipt",
+   "fieldtype": "Small Text",
+   "label": "Receipt",
+   "read_only": 1,
+   "hidden": 1,
+   "no_copy": 1,
+   "print_hide": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-24 12:30:00.000000",
+ "modified_by": "Administrator",
+ "module": "Commerce Bridge",
+ "name": "AccessLobby Session",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "permlevel": 0,
+   "read": 1,
+   "report": 1,
+   "email": 0,
+   "export": 0,
+   "print": 0,
+   "share": 0
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "naming_rule": "Random",
+ "autoname": "hash",
+ "title_field": "user",
+ "show_title_field_in_link": 0
+}

@@ -159,6 +159,19 @@
 			none: "No plan found",
 		},
 		"Bridge Picture Store": { first: ["Test the store"], keep: ["enabled", "clean_up", "secret_access_key"] },
+		"AccessLobby Settings": { first: ["Test the connection"], keep: ["enabled", "client_secret"] },
+		"AccessLobby Link": {
+			title: "AccessLobby Links",
+			about: "Which AccessLobby account opens which user here. Each person connects their own; deleting a line disconnects them.",
+			empty: "Nobody has connected an account yet",
+			none: "No link found",
+		},
+		"AccessLobby Session": {
+			title: "AccessLobby Sessions",
+			about: "Sign-ins made with AccessLobby in the last 30 days, and why each one ended.",
+			empty: "Nobody has signed in with AccessLobby yet",
+			none: "No session found",
+		},
 		"Bridge Alerts": {},
 		"Shop Sales of Our Goods": {
 			about: "What the shop sold of your company's goods, and what is due to you. Choose your company and the days.",

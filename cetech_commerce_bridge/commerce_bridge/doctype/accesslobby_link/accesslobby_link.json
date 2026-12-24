@@ -1,0 +1,99 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-12-24 12:30:00",
+ "description": "Which AccessLobby person opens which ERPNext user. Each member of staff makes their own; delete one to take the connection away.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "user",
+  "connected_on",
+  "last_sign_in",
+  "about_column",
+  "person_id",
+  "issuer",
+  "subject"
+ ],
+ "fields": [
+  {
+   "fieldname": "user",
+   "fieldtype": "Link",
+   "label": "User",
+   "options": "User",
+   "reqd": 1,
+   "unique": 1,
+   "read_only": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "connected_on",
+   "fieldtype": "Datetime",
+   "label": "Connected On",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "last_sign_in",
+   "fieldtype": "Datetime",
+   "label": "Last Sign-In",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "about_column",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "person_id",
+   "fieldtype": "Data",
+   "label": "AccessLobby Person",
+   "reqd": 1,
+   "unique": 1,
+   "read_only": 1,
+   "description": "AccessLobby's own lasting number for the person. It is not an email address."
+  },
+  {
+   "fieldname": "issuer",
+   "fieldtype": "Data",
+   "label": "Sign-In Service",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "subject",
+   "fieldtype": "Data",
+   "label": "Sign-In Number",
+   "reqd": 1,
+   "read_only": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-24 12:30:00.000000",
+ "modified_by": "Administrator",
+ "module": "Commerce Bridge",
+ "name": "AccessLobby Link",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "permlevel": 0,
+   "read": 1,
+   "report": 1,
+   "email": 0,
+   "export": 0,
+   "print": 0,
+   "share": 0,
+   "delete": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "naming_rule": "Random",
+ "autoname": "hash",
+ "title_field": "user",
+ "show_title_field_in_link": 0,
+ "track_changes": 1
+}
