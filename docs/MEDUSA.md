@@ -161,7 +161,9 @@ The storefront fills each box on its own, in the customer's language only: the r
 
 **Packed sizes and weights** (`package_sizes.py`; off until **Send Packed Sizes and Weights** is ticked). A variant's `weight`, `length`, `width` and `height` are set, in grams and millimetres, from what staff entered in the PIM. Medusa's own fields have no unit, so the variant's metadata holds them again with theirs: `cetech_package` = `{weight_g, length_mm, width_mm, height_mm}`. What nobody entered is left out.
 
-**Not yet:** categories, prices per customer group, text in a second language.
+**Categories** (`medusa/categories.py`; off until **Send Categories** is ticked). A product goes in Medusa's own product categories, which follow the PIM's tree: its main category and any others, not the headings above them, so a storefront that shows a heading asks for the categories below it as well. A category is known by its `external_id`, the PIM's category code. One the store lacks is made, the heading first, and customers can see it; a category made by hand with the same web path, at the same place and with no `external_id`, is taken over. Its name, description and place follow the PIM; its web path and whether customers see it are never changed after it is made. Nothing is deleted. The product's `metadata.cetech_category` holds the code of its main category, because Medusa's list has no first one. The store's key must be allowed to read and write `product-categories` (asked of the Medusa team, CETECH_Medusa issue 53); until then a product goes without them, and its attempt says so.
+
+**Not yet:** prices per customer group, text in a second language.
 
 ## Comparing with the store
 

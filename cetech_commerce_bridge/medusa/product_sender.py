@@ -20,10 +20,14 @@ The change comes from ``medusa/products.py``. What happens at the store:
 - **Stock levels.** Each variant the change carries gets a stock level of nought at its company's
   stock location when it has none there; ``medusa/stock.py`` then sends its figure.
 
+- **Categories**, when the change names them (``medusa/categories.py``): those the store lacks are
+  made first, and the product is put in its own.
+
 The store's numbers are kept in the PIM when the change is Sent: the product's against the PIM
 product, each variant's against its PIM SKU.
 """
 
+from cetech_commerce_bridge.medusa.categories import at_the_store
 from cetech_commerce_bridge.medusa.client import AnswerLost, StoreRefused, StoreUnreachable
 from cetech_commerce_bridge.medusa.packs import PACK_CHOICE
 from cetech_commerce_bridge.sending import (
@@ -60,12 +64,16 @@ def send_product(writer, change):
 		return SendResult(
 			OUTCOME_REFUSED, error_code="bad_product", message="The product's change is not complete."
 		)
-	made, left_out = False, 0
+	made, left_out, categories = False, 0, []
 	try:
 		product = _find(writer, known, code, variants)
 		if product is not None:
 			options, variants, left_out = _without_packs(product, payload.get("options") or [], variants)
 			payload = {**payload, "options": options}
+		if payload.get("categories") is not None:
+			categories = at_the_store(writer, payload["categories"])
+			if categories is not None:
+				body["categories"] = categories
 		if product is None:
 			product = writer.create_product(
 				{
@@ -112,7 +120,7 @@ def send_product(writer, change):
 		)
 	except StoreRefused as exc:
 		return _refused(exc)
-	return _sent(product, variants, made, levels, left_out)
+	return _sent(product, variants, made, levels, left_out, no_categories=categories is None)
 
 
 def _find(writer, known, code, variants):
@@ -298,7 +306,7 @@ def _levels(writer, product, variants, location_id):
 	return made
 
 
-def _sent(product, variants, made, levels, left_out=0):
+def _sent(product, variants, made, levels, left_out=0, no_categories=False):
 	by_sku = {variant.get("sku"): variant.get("id") for variant in product.get("variants") or []}
 	references = tuple(
 		{
@@ -326,6 +334,11 @@ def _sent(product, variants, made, levels, left_out=0):
 		message += (
 			f" {left_out} pack(s) left out: the product has no choice called {PACK_CHOICE} at the store. The shop's "
 			"administrator adds it there, then the product is sent again with Send Even If Nothing Changed."
+		)
+	if no_categories:
+		message += (
+			" Its categories were not sent: the store's key may not reach them. The people who look after the Medusa "
+			"server open them, then the product is sent again with Send Even If Nothing Changed."
 		)
 	return SendResult(
 		OUTCOME_SENT, external_reference=product.get("id"), message=message, more_references=references
