@@ -149,6 +149,22 @@
   },
   {
    "added": 0,
+   "child": 1,
+   "collapsible": 1,
+   "hidden": 0,
+   "indent": 0,
+   "is_default_module": 1,
+   "keep_closed": 0,
+   "label": "How Fast Changes Reach the Shops",
+   "link_type": "Report",
+   "open_in_new_tab": 0,
+   "show_arrow": 0,
+   "type": "Link",
+   "link_to": "How Fast Changes Reach the Shops",
+   "icon": "file-text"
+  },
+  {
+   "added": 0,
    "child": 0,
    "collapsible": 1,
    "hidden": 0,
@@ -558,7 +574,7 @@
    "icon": "upload"
   }
  ],
- "modified": "2026-12-23 22:31:00.000000",
+ "modified": "2026-12-24 22:30:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Commerce Bridge",

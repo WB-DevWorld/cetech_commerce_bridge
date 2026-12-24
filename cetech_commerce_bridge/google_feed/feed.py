@@ -279,6 +279,7 @@ def facts_of(doc, row, payload, context):
 	item = (payload.get("erp_reference") or {}).get("item_code")
 	pack = flt(offer.get("quantity")) or 1
 	facts = {"item": item, "currency": doc.currency, "price_list": doc.price_list}
+	facts["no_condition_is_new"] = bool(int(doc.no_condition_is_new or 0))
 	if item:
 		facts["price"] = store_price(item, doc.price_list, pack)
 		facts["in_stock"] = may_be_sold(item, context["warehouses"], pack) >= 1
@@ -288,7 +289,22 @@ def facts_of(doc, row, payload, context):
 	facts.update(link_of(doc, row, payload, context))
 	facts.update(pictures_of(payload))
 	facts["written_with_ai"] = written_with_ai(row.product_model, payload)
+	facts["broad_google_category"] = is_broad_google_category(payload)
 	return facts
+
+
+def is_broad_google_category(payload):
+	"""True when Google's list has more exact categories below the one in the sealed copy (PIM D58).
+
+	Under a PIM that cannot say so yet, the category goes into the file as before.
+	"""
+	try:
+		from cetech_pim.api import broad_google_categories
+	except ImportError:
+		return False
+	category = (payload.get("product") or {}).get("google_product_category")
+	number = category.get("id") if isinstance(category, dict) else None
+	return bool(number and broad_google_categories([number]))
 
 
 def written_with_ai(model, payload):
@@ -364,6 +380,14 @@ def pictures_of(payload):
 			),
 			"more_pictures": more[:10],
 		}
+	if copy and copy.state == copies.TAKEN_DOWN:
+		return {
+			"main_picture": None,
+			"picture_missing": _(
+				"Its main picture was taken down from the public picture store. Give the product another one (Pictures), have it approved again, then prepare the listing again."
+			),
+			"more_pictures": more[:10],
+		}
 	if copy:
 		return {
 			"main_picture": None,
@@ -390,6 +414,8 @@ def public_address(media):
 		copy = copies.copy_of(media)
 		if copy and copy.state == copies.READY:
 			return copy.url
+		if copy and copy.state == copies.TAKEN_DOWN:
+			return None
 		url = (media.get("external_url") or "").strip()
 		if url.lower().startswith(("https://", "http://")):
 			return quote(url, safe=":/?#[]@!$&'()*+,;=%-._~")
@@ -400,6 +426,8 @@ def public_address(media):
 	copy = copies.copy_of(media)
 	if copy and copy.state == copies.READY:
 		return copy.url
+	if copy and copy.state == copies.TAKEN_DOWN:
+		return None
 	row = frappe.db.get_value("File", name, ["file_url", "is_private"], as_dict=True)
 	if not row or int(row.is_private or 0) or not (row.file_url or "").startswith("/files/"):
 		return None

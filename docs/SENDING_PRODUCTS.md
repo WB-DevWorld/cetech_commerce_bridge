@@ -38,6 +38,18 @@ Never sent with a product: a price, a stock figure. The plan holds no price or s
 
 The store's number is kept in the PIM against the record that already holds one, so both sides agree: a new simple product and a main product against the PIM product (as Store Products matches them), a new choice against its SKU (as Take in as new records it).
 
+## A product the PIM keeps back
+
+A product marked **Not Sold Online** or **Not Sold On** in the PIM, or of a business whose goods the sales surface does not take, stays on sale at a WooCommerce shop that already has it, because a product's sending never says its status. Off by default: **Take Stopped Products off Sale**, under **Products the PIM Keeps Back** on the Store Connection, takes it off.
+
+- **What happens.** The shop is asked whether it still shows the product. If so, a change of its own goes on the send list (`catalogue.product.stop`) and makes the product **private**: customers no longer see its page or its choices. Nothing is deleted.
+- **When.** Soon after the product is saved in the PIM, and every hour for all of them. Someone who publishes it at the shop while the PIM keeps it back finds it taken off again.
+- **Back on sale.** Never by the store app. Untick it in the PIM, then publish it at the shop. If the PIM allows it again before the change went out, nothing is changed.
+- **Many at once.** More than 20 in one go is more likely a wrong tick than a wish: none goes, and the note asks a PIM Manager to press **Take stopped products off sale now**.
+- **A shop with several sales surfaces** (retail and trade) has one page for the product. It is taken off only when every sales surface of the shop that is switched on keeps it back; the note counts the others.
+
+`woocommerce/stops.py`; tests: `tests/test_stops.py`.
+
 ## Words for places, and for this shop alone
 
 The PIM can hold approved words of a product for a country, a region or a city, and for one sales surface alone (PIM D37). WooCommerce has one text for a product, so they go beside it. Off by default: **Send Words for Places and for This Shop**, under **Words for Places** on the Store Connection, set by a System Manager.

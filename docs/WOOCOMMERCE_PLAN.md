@@ -61,7 +61,7 @@ Official WooCommerce REST API `wc/v3` product and variation fields used here:
 | `name` | `content.title` |
 | `slug` | `content.slug` |
 | `description` | `content.long_description` |
-| `short_description` | `content.short_description` |
+| `short_description` | `content.short_description_html` where the text has bold or italic (PIM D59), else `content.short_description` |
 | `type` | Profile topology, `simple` or `variable` |
 | `status` | Always `draft` |
 | `catalog_visibility` | Always `hidden` |

@@ -24,7 +24,8 @@ How each attribute is chosen (Google's names; docs/GOOGLE_FEED.md says the same 
   shop made up carries its single item's GTIN, as Google's gtin page asks.
 - ``mpn``: the product's manufacturer model, for a product without items that differ.
 - ``identifier_exists``: ``no`` when there is no GTIN and not both a brand and an MPN.
-- ``google_product_category``: the Google category's number, from a 1.4 sealed copy.
+- ``google_product_category``: the Google category's number, from a 1.4 sealed copy. None when Google's
+  list has more exact ones below it (``broad_google_category`` in the facts); ``product_type`` stays.
 - ``product_type``: the PIM's category path, "Tools > Power tools > Drills".
 - ``color``, ``size``, ``material``, ``pattern``: from the item's variant values whose attribute
   is called so (Colour or Color, Size, Material, Pattern), else from the product's own values.
@@ -263,8 +264,20 @@ def build_entry(listing, payload, facts, translate=None):
 		attributes["identifier_exists"] = ""
 	details = [*values, *(payload.get("attributes") or [])]
 	attributes.update(chosen_words(details))
-	attributes["condition"] = attributes.get("condition") or NEW
-	attributes["google_product_category"] = google_category(product.get("google_product_category"), payload)
+	attributes["condition"] = attributes.get("condition") or (NEW if facts.get("no_condition_is_new") else "")
+	if not attributes["condition"]:
+		# Google reads a missing condition as new, so leaving the word out would say it too.
+		reasons.append(
+			_(
+				"Nobody has said whether it is new or used. Fill in the product's Condition in the PIM, or tick Products With No Condition Are New on this feed when all of them are new."
+			)
+		)
+	# Google works a category out by itself and is better told nothing than something broad.
+	attributes["google_product_category"] = (
+		""
+		if facts.get("broad_google_category")
+		else google_category(product.get("google_product_category"), payload)
+	)
 	attributes["product_type"] = category_path(payload)
 	attributes["item_group_id"] = ""
 	attributes.update(variant_attributes(values, payload.get("attributes") or []))
@@ -446,12 +459,20 @@ class _PlainText(HTMLParser):
 	def __init__(self):
 		super().__init__(convert_charrefs=True)
 		self.parts = []
+		self.cells = 0
 
 	def handle_starttag(self, tag, attrs):
 		if tag in self.BREAKS:
 			self.parts.append("\n")
 		if tag == "li":
 			self.parts.append("- ")
+		if tag == "tr":
+			self.cells = 0
+		if tag in ("td", "th"):
+			# A table's cells stand apart: "Power, 750 W" and not "Power750 W".
+			if self.cells:
+				self.parts.append(", ")
+			self.cells += 1
 
 	def handle_endtag(self, tag):
 		if tag in self.BREAKS:

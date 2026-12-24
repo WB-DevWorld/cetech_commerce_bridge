@@ -52,6 +52,7 @@ def payload(**parts):
 
 
 FACTS = {
+	"no_condition_is_new": True,
 	"item": "CT-000002",
 	"price": "55.00",
 	"currency": "GHS",
@@ -125,6 +126,13 @@ class TestDetailsOfTheKind(UnitTestCase):
 		for said, google in (("used", "used"), ("open_box", "used"), ("refurbished", "refurbished")):
 			self.assertEqual(self.attributes(attributes=[choice("condition", said)])["condition"], google)
 		self.assertEqual(self.attributes()["condition"], "new")
+
+	def test_nobody_said_new_or_used_so_it_is_left_out(self):
+		facts = {**FACTS, "no_condition_is_new": False}
+		[reason] = build_entry("L", payload(), facts).left_out
+		self.assertIn("new or used", reason)
+		said = build_entry("L", payload(attributes=[choice("condition", "new")]), facts)
+		self.assertEqual((said.left_out, said.attributes["condition"]), ([], "new"))
 
 	def test_a_choice_google_has_no_word_for_is_left_out(self):
 		a = self.attributes(attributes=[choice("size_system", "maker_s_own"), choice("gender", "other")])
@@ -259,6 +267,9 @@ class TestOneProduct(UnitTestCase):
 		self.assertEqual(
 			build_entry("L", payload(product=product), FACTS).attributes["google_product_category"], "2277"
 		)
+		broad = build_entry("L", payload(product=product), {**FACTS, "broad_google_category": True})
+		self.assertEqual(broad.attributes["google_product_category"], "")
+		self.assertTrue(broad.attributes["product_type"])
 		no_number = {
 			**product,
 			"google_product_category": {
@@ -306,6 +317,8 @@ class TestOneProduct(UnitTestCase):
 	def test_text_and_values_as_a_customer_reads_them(self):
 		self.assertEqual(plain_text("<p>One &amp; two</p><ul><li>Fast</li></ul><br>  "), "One & two\n- Fast")
 		self.assertEqual(plain_text(None), "")
+		table = "<table><thead><tr><th>Power</th><th>Weight</th></tr></thead><tbody><tr><td>750 W</td><td>2 kg</td></tr></tbody></table>"
+		self.assertEqual(plain_text(f"<p>In short</p>{table}"), "In short\nPower, Weight\n750 W, 2 kg")
 		self.assertEqual(value_text(VOLUME), "4 Litre")
 		self.assertEqual(value_text({**VOLUME, "value": 2.5}), "2.5 Litre")
 		self.assertEqual(value_text(COLOUR), "Cream")

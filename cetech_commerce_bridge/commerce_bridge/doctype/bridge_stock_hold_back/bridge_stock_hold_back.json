@@ -25,11 +25,11 @@
    "in_list_view": 1,
    "non_negative": 1,
    "default": "0",
-   "description": "In the item's stock unit, for each item of the family, before whole packs are counted."
+   "description": "In the item's stock unit, for each item of the family, before whole packs are counted. 0 keeps none back."
   }
  ],
  "istable": 1,
- "modified": "2026-12-17 01:00:00.000000",
+ "modified": "2026-12-24 23:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Stock Hold Back",

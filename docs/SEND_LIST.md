@@ -69,6 +69,10 @@ Not kept here yet: the store's references for orders, customers, payments and de
 
 PIM Manager and System Manager may read the list and the attempts, and use the buttons. Nobody may create, change or delete a line by hand. PIM Editor, Reviewer and Viewer do not see the list.
 
+## How long it takes
+
+**How Fast Changes Reach the Shops** (menu, Sending) gives, for each shop and kind of change, the usual time from the send list to the shop's yes, the time 9 of 10 went within, the longest, and what still waits. Products and prices are looked at once an hour before they reach the list, so add up to an hour from the approval. What the shop itself takes to show a change, such as a page cache, is not in it.
+
 ## The overview
 
 The store app's tile opens the overview (`Store App Overview`, from 0.3.0). It counts what needs a person; clicking a number opens exactly those changes.
@@ -82,7 +86,7 @@ The store app's tile opens the overview (`Store App Overview`, from 0.3.0). It c
 | Changes Sent Today | Changes that reached the store today |
 | Store Profiles | Store plan profiles; the one count every catalogue role sees |
 
-A count is shown only to someone who may read what it counts, so an Editor sees Store Profiles alone. The menu names things in words: Store App (Overview); Sending (Outgoing Changes, Send Attempts); Store plans (Store Profiles, Captured Plans).
+A count is shown only to someone who may read what it counts, so an Editor sees Store Profiles alone. The menu names things in words: Store App (Overview); Sending (Outgoing Changes, Send Attempts, How Fast Changes Reach the Shops); Store plans (Store Profiles, Captured Plans).
 
 ## For whoever builds on it
 

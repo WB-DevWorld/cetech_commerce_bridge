@@ -37,6 +37,7 @@ import frappe
 from frappe import _
 from frappe.utils import flt, now_datetime
 
+from cetech_commerce_bridge.amounts import in_currency
 from cetech_commerce_bridge.markets import store_values
 from cetech_commerce_bridge.medusa.client import (
 	CONNECTION,
@@ -79,6 +80,56 @@ def send_trade_prices_now(store):
 	if not frappe.db.get_value(CONNECTION, store, "send_trade_prices"):
 		frappe.throw(_("Tick Send Trade Prices to This Store first."))
 	return queue_trade_prices(store)
+
+
+@frappe.whitelist()
+def preview_trade_prices(store, client=None):
+	"""What each trade group would get, worked out now and sent nowhere: for the staging trial.
+
+	Reads the store's products (a reading only) and ERPNext; writes nothing, lists nothing and works
+	with Send Trade Prices ticked or not. Returns ``{currency, vat_percent, groups: [{customer_group,
+	price_list, prices, held_back, lines}]}``, each line with its SKU, quantities and amount.
+	"""
+	_check_manager()
+	public_list = store_values(store, "store_price_list")
+	company = store_values(store, "order_company")
+	currency = frappe.db.get_value("Price List", public_list, "currency") if public_list else None
+	if not public_list or not currency:
+		frappe.throw(
+			_("No price list is chosen for this store, so there is no price to hold a group's against.")
+		)
+	variants = _store_variants(client or MedusaClient(store))
+	sku_of = {variant["id"]: variant["sku"] for variant in variants}
+	vat = vat_percent(company)
+	everyone, found = {}, []
+	for group in frappe.get_all(
+		TRADE_GROUP,
+		filters={"parent": store, "parenttype": CONNECTION, "parentfield": "trade_groups"},
+		fields=["name", "customer_group", "price_list", "prices_include_vat", "take_off_store"],
+		order_by="idx",
+	):
+		prices, held = group_prices(
+			variants, group, public_list, currency, company, 0 if group.prices_include_vat else vat, everyone
+		)
+		found.append(
+			{
+				"customer_group": group.customer_group,
+				"price_list": group.price_list,
+				"taken_off": bool(group.take_off_store),
+				"prices": len(prices),
+				"held_back": held,
+				"lines": [
+					{
+						"sku": sku_of.get(line["variant_id"]),
+						"min_quantity": line["min_quantity"],
+						"max_quantity": line["max_quantity"],
+						"amount": line["amount"],
+					}
+					for line in prices
+				],
+			}
+		)
+	return {"currency": currency, "vat_percent": vat, "variants": len(variants), "groups": found}
 
 
 def queue_trade_prices(store, client=None, commit=True):
@@ -195,7 +246,7 @@ def group_prices(variants, group, public_list, currency, company, vat, everyone=
 			}
 		]
 		lines += steps
-		lines = [{**line, "amount": with_tax(line["amount"], vat)} for line in lines]
+		lines = [{**line, "amount": with_tax(line["amount"], vat, currency)} for line in lines]
 		if item not in everyone:
 			everyone[item] = _everyone_lines(item, public_list, currency, company)
 		above = first_above(lines, everyone[item])
@@ -252,8 +303,8 @@ def vat_percent(company):
 	return sum(flt(r.rate) for r in rows if r.charge_type == "On Net Total" and not r.included_in_print_rate)
 
 
-def with_tax(amount, percent):
-	return flt(flt(amount) * (1 + flt(percent) / 100), 2)
+def with_tax(amount, percent, currency):
+	return in_currency(flt(amount) * (1 + flt(percent) / 100), currency)
 
 
 def _everyone_lines(item, public_list, currency, company):

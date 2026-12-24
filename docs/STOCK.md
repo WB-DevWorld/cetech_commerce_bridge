@@ -49,3 +49,9 @@ The figures go only while sending to the store is allowed, like a product: the s
 ## Units kept back by family (from 17 Dec 2026)
 
 Section 6 of the plan of 11 Dec 2026: an optional hold-back for each family, none by default. Under Stock on the Store Connection, **Units Kept Back by Family** names a PIM family and a number of units. For every item of that family, those units are left out of the figure, after what is reserved and not yet booked and before whole packs are counted, and never below nought. A family may be named once. A family not named keeps nothing back. `woocommerce/stock.py`: `units_kept_back`, `kept_back_for`, `may_be_sold(..., kept_back=)`. Tests: `tests/test_stock.py`, `TestUnitsKeptBack`.
+
+## The till says when an order waits for the goods (24 Dec 2026)
+
+The till counts the shelf and does not look at orders, so the last piece could be sold while an online order waits for it. Off by default: **Say at the Till When an Order Waits for the Goods**, in **Bridge Dispatch Settings**. Then, when the cashier goes to payment, a message names each product of the sale of which the shelf does not hold enough for the sale and for the orders that wait: submitted Sales Orders, and online orders whose Sales Order is a draft or not made yet. It is only said. The sale can go on, because the customer has the goods in hand, and a fault in the check never stops a sale.
+
+`till_warning.py`; tests: `TestTheTillSaysWhatOrdersWaitFor` in `tests/test_stock.py`.

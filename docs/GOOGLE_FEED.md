@@ -26,7 +26,7 @@ In the store app's menu, **Channels > Product Feeds > Add** (a PIM Manager or a 
 | --- | --- |
 | `id` | The offer's Store SKU (the PIM's plain code) |
 | `title` | The product's title; for an item that differs from the product's others, its label after a comma ("Vinyl Matt Paint, 4 L / Cream"); for a pack, the offer's name |
-| `description` | The long description as plain text (paragraphs and list lines kept), else the short one |
+| `description` | The long description as plain text (paragraphs and list lines kept, the cells of a table with a comma between), else the short one |
 | `structured_title`, `structured_description` | In place of the two above when the text was written with AI and accepted in the PIM (`cetech_pim.api.written_with_ai`), marked `trained_algorithmic_media`. Google asks for this; its pages do not say that a person's check changes it, so checked text is marked too. A text a person wrote afresh later is a plain one again. |
 | `link` | Shop address + the product's page, from its web path |
 | `image_link`, `additional_image_link` | The main picture, and up to ten others, when anyone may open them: a public file of this site, a picture given by its web address, or its JPEG copy in the public picture store when that is on (`docs/PICTURE_STORE.md`). A private picture with no copy is not used. |
@@ -37,12 +37,12 @@ In the store app's menu, **Channels > Product Feeds > Add** (a PIM Manager or a 
 | `gtin` | A barcode on the ERPNext Item that is a real GTIN. A pack: a barcode of the pack's own ERPNext unit (a pack the maker made has a GTIN of its own), else the single item's: Google's gtin page says a pack the shop made up carries the GTIN, MPN and brand of its single product |
 | `mpn` | The product's manufacturer model, for a product whose items do not differ |
 | `identifier_exists` | `no` when there is no GTIN and not both a brand and an MPN |
-| `condition` | The product's **Condition** in the PIM: new, refurbished or used. Open box counts as used, as Google says. Without one, `new`. |
+| `condition` | The product's **Condition** in the PIM: new, refurbished or used. Open box counts as used, as Google says. Without one: `new` where the feed has **Products With No Condition Are New** ticked, else the product is left out and listed, because Google reads a missing condition as new. |
 | `gender`, `age_group`, `size_system`, `size_type` | The product's **For**, **Age**, **Whose sizes these are** and **Cut**, when the choice is one Google has a word for |
 | `unit_pricing_measure` | The **Amount inside**, else the **Net volume**, else the **Net weight**, times the pack's quantity: "4l", "7920ml" |
 | `product_highlight` | The product's key features, from two to ten, each of at most 150 characters |
 | `product_detail` | The product's other specifications, name and value, each of at most 150 characters |
-| `google_product_category` | Google's category number from the sealed copy (contract 1.4); a 1.3 copy has none, and the file then has none |
+| `google_product_category` | Google's category number from the sealed copy (contract 1.4); a 1.3 copy has none, and the file then has none. A category with more exact ones below it is left out too (PIM decision D58): Google works one out by itself, and `product_type` still tells it our own |
 | `product_type` | The PIM's category path, "Building > Paint" |
 | `item_group_id` | The product's code, for two or more items of one product that differ, each sold one at a time |
 | `color`, `size`, `material`, `pattern` | The item's variant values whose attribute is called so (Colour or Color, Size, Material, Pattern), else the product's own. With no size among them and one other variant value left, that is the size (a paint's Volume, "4 Litre"). Units in full (D23). An attribute called exactly so comes first (Material before Sole Material). |

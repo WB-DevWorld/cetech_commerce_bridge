@@ -75,6 +75,7 @@
 	// words (the re-run of 4 Dec 2026, D.29). A code not known here is shown as it is.
 	const KIND = {
 		"catalogue.product.save": "Product",
+		"catalogue.product.stop": "Off sale",
 		"catalogue.variation.save": "Choice of a product",
 		"catalogue.category.create": "New category",
 		"catalogue.category.save": "Category",
