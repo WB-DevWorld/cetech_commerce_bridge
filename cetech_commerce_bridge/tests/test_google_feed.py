@@ -12,6 +12,7 @@ import socket
 import urllib.request
 from xml.etree import ElementTree
 
+import cetech_pim.api
 import frappe
 from cetech_pim.publication.snapshots import prepare_publication_snapshot
 from cetech_pim.tests.base import PIMTestCase
@@ -520,15 +521,23 @@ class TestSealedCopiesOfBothContracts(FeedCase):
 		self.assertNotIn("google_product_category", {k for k, v in payload["product"].items() if v})
 		# Contract 1.4 adds the product's Google category: {"id", "path", "path_fr"} or null.
 		payload["product"]["google_product_category"] = {
-			"id": 1167,
-			"path": "Hardware > Tools > Drills",
-			"path_fr": "Quincaillerie > Outils > Perceuses",
+			"id": 1169,
+			"path": "Hardware > Tools > Anvils",
+			"path_fr": "Quincaillerie > Outils > Enclumes",
 		}
 		frappe.db.set_value(
 			SNAPSHOT, snapshot, "canonical_payload", json.dumps(payload), update_modified=False
 		)
 		feed = self.make(feed)
-		self.assertEqual(products_in(read_file(feed.xml_file))[0]["google_product_category"], "1167")
+		self.assertEqual(products_in(read_file(feed.xml_file))[0]["google_product_category"], "1169")
+		# One with more exact categories below it is left out (PIM D58).
+		if hasattr(cetech_pim.api, "broad_google_categories"):
+			payload["product"]["google_product_category"]["id"] = 1167
+			frappe.db.set_value(
+				SNAPSHOT, snapshot, "canonical_payload", json.dumps(payload), update_modified=False
+			)
+			feed = self.make(feed)
+			self.assertNotIn("google_product_category", products_in(read_file(feed.xml_file))[0])
 		payload["product"]["google_product_category"] = None
 		frappe.db.set_value(
 			SNAPSHOT, snapshot, "canonical_payload", json.dumps(payload), update_modified=False

@@ -42,7 +42,7 @@ In the store app's menu, **Channels > Product Feeds > Add** (a PIM Manager or a 
 | `unit_pricing_measure` | The **Amount inside**, else the **Net volume**, else the **Net weight**, times the pack's quantity: "4l", "7920ml" |
 | `product_highlight` | The product's key features, from two to ten, each of at most 150 characters |
 | `product_detail` | The product's other specifications, name and value, each of at most 150 characters |
-| `google_product_category` | Google's category number from the sealed copy (contract 1.4); a 1.3 copy has none, and the file then has none |
+| `google_product_category` | Google's category number from the sealed copy (contract 1.4); a 1.3 copy has none, and the file then has none. A category with more exact ones below it is left out too (PIM decision D58): Google works one out by itself, and `product_type` still tells it our own |
 | `product_type` | The PIM's category path, "Building > Paint" |
 | `item_group_id` | The product's code, for two or more items of one product that differ, each sold one at a time |
 | `color`, `size`, `material`, `pattern` | The item's variant values whose attribute is called so (Colour or Color, Size, Material, Pattern), else the product's own. With no size among them and one other variant value left, that is the size (a paint's Volume, "4 Litre"). Units in full (D23). An attribute called exactly so comes first (Material before Sole Material). |

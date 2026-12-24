@@ -289,7 +289,22 @@ def facts_of(doc, row, payload, context):
 	facts.update(link_of(doc, row, payload, context))
 	facts.update(pictures_of(payload))
 	facts["written_with_ai"] = written_with_ai(row.product_model, payload)
+	facts["broad_google_category"] = is_broad_google_category(payload)
 	return facts
+
+
+def is_broad_google_category(payload):
+	"""True when Google's list has more exact categories below the one in the sealed copy (PIM D58).
+
+	Under a PIM that cannot say so yet, the category goes into the file as before.
+	"""
+	try:
+		from cetech_pim.api import broad_google_categories
+	except ImportError:
+		return False
+	category = (payload.get("product") or {}).get("google_product_category")
+	number = category.get("id") if isinstance(category, dict) else None
+	return bool(number and broad_google_categories([number]))
 
 
 def written_with_ai(model, payload):
