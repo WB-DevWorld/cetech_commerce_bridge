@@ -1,5 +1,6 @@
 {% extends "templates/web.html" %}
 {% block title %}Your run{% endblock %}
+{% block head_include %}<meta name="referrer" content="no-referrer">{% endblock %}
 {% block page_content %}
 <div id="rider" style="max-width:34rem;margin:0 auto;font-size:1.1rem">
 	<h1 style="font-size:1.5rem">Your run</h1>
@@ -55,7 +56,14 @@
 			button.addEventListener("click", function () {
 				button.disabled = true;
 				call("delivered", { run: secret, delivery_note: drop.delivery_note, code: code.value, cash: cash.value })
-					.then(function (answer) { said.textContent = answer.message; return call("view", { run: secret }).then(show); })
+					.then(function (answer) {
+						said.textContent = answer.message;
+						if (!answer.delivered) { button.disabled = false; return; }
+						return call("view", { run: secret }).then(show, function (ended) {
+							list.textContent = "";
+							note.textContent = ended.message;
+						});
+					})
 					.catch(function (error) { said.textContent = error.message; button.disabled = false; });
 			});
 			item.appendChild(button);

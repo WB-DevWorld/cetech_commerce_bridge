@@ -174,8 +174,21 @@ def new_link(delivery_trip):
 	secret = secrets.token_urlsafe(32)
 	run.token_hash = secret_hash(secret)
 	run.link_expires_on = add_to_date(now_datetime(), hours=cint(config.link_hours) or 18)
+	for stop in run.stops:
+		stop.wrong_codes = 0
 	run.save(ignore_permissions=True)
 	return _shown(run, secret)
+
+
+@frappe.whitelist(methods=["POST"])
+def stop_link(delivery_trip):
+	"""The run's link stops working now, such as when a phone is lost. New Link makes another."""
+	_allowed()
+	run = frappe.get_doc(RUN, delivery_trip)
+	run.token_hash = None
+	run.link_expires_on = None
+	run.save(ignore_permissions=True)
+	return {"delivery_trip": run.delivery_trip, "stopped": True}
 
 
 def _shown(run, secret):

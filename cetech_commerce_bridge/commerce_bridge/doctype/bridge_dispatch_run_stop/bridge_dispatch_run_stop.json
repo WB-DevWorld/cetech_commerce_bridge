@@ -26,6 +26,14 @@
    "in_list_view": 1
   },
   {
+   "fieldname": "wrong_codes",
+   "fieldtype": "Int",
+   "label": "Wrong Codes Tried",
+   "default": "0",
+   "read_only": 1,
+   "description": "After 5 wrong codes this drop cannot be marked delivered until the shop makes a new link."
+  },
+  {
    "fieldname": "to_collect",
    "fieldtype": "Currency",
    "label": "To Collect",
@@ -70,6 +78,7 @@
   "delivery_note",
   "customer",
   "delivery_code",
+  "wrong_codes",
   "to_collect",
   "delivered_on",
   "cash_collected",

@@ -17,6 +17,8 @@ Marking a drop delivered ticks its Delivery Trip stop Visited, ERPNext's own rec
 tells a Medusa store the order arrived when its connection asks (``medusa/shipping_news.py``).
 """
 
+import hmac
+
 import frappe
 from frappe import _
 from frappe.rate_limiter import rate_limit
@@ -26,6 +28,10 @@ from cetech_commerce_bridge.dispatch import RUN, settings
 from cetech_commerce_bridge.dispatch.board import secret_hash
 
 NOT_FOUND = "This link does not work. Ask the shop for a new one."
+FINISHED = "This run is finished. Thank you."
+# Wrong delivery codes one drop may take before only a new link from the shop lets it be marked
+# delivered: with 4-digit codes, 5 tries guess right 1 time in 2,000.
+MOST_WRONG_CODES = 5
 
 
 def cash_allowed(already_today, cash, limit):
@@ -55,6 +61,9 @@ def _run(secret):
 		frappe.throw(
 			_("This run is not ready yet. Ask the shop to submit its Delivery Trip."), frappe.PermissionError
 		)
+	# The link ends with the run: once every drop is delivered it shows nothing more.
+	if trip.delivery_stops and all(cint(stop.visited) for stop in trip.delivery_stops):
+		frappe.throw(_(FINISHED), frappe.PermissionError)
 	return config, run, trip
 
 
@@ -74,14 +83,16 @@ def view(run):
 			)
 			or frappe._dict()
 		)
+		done = bool(cint(stop.visited))
+		# A delivered drop keeps only the customer's name: no address, phone or money.
 		drops.append(
 			{
 				"delivery_note": row.delivery_note,
 				"customer": note.customer_name or row.customer,
-				"address": (stop.customer_address or "").replace("<br>", ", "),
-				"phone": note.contact_mobile or "",
-				"to_collect": flt(row.to_collect) if cint(config.riders_collect_cash) else 0,
-				"delivered": bool(cint(stop.visited)),
+				"address": "" if done else (stop.customer_address or "").replace("<br>", ", "),
+				"phone": "" if done else note.contact_mobile or "",
+				"to_collect": flt(row.to_collect) if cint(config.riders_collect_cash) and not done else 0,
+				"delivered": done,
 			}
 		)
 	return {
@@ -102,9 +113,23 @@ def delivered(run, delivery_note, code=None, cash=None):
 		frappe.throw(_("That order is not on this run."))
 	if cint(stop.visited):
 		return {"delivered": True, "message": _("Already marked delivered.")}
-	if cint(config.require_delivery_code) and str(code or "").strip() != str(row.delivery_code or ""):
-		frappe.throw(_("That is not this order's delivery code. Ask the customer again."))
+	if cint(config.require_delivery_code):
+		if cint(row.wrong_codes) >= MOST_WRONG_CODES:
+			return {"delivered": False, "message": _("Too many wrong codes. Call the shop.")}
+		if not row.delivery_code or not hmac.compare_digest(
+			str(code or "").strip().encode(), str(row.delivery_code).encode()
+		):
+			# Kept, not thrown: a thrown error would undo the count.
+			row.wrong_codes = cint(row.wrong_codes) + 1
+			record.flags.ignore_permissions = True
+			record.save()
+			return {
+				"delivered": False,
+				"message": _("That is not this order's delivery code. Ask the customer again."),
+			}
 	cash = flt(cash) if cint(config.riders_collect_cash) else 0
+	if cash > flt(row.to_collect) + 0.005:
+		frappe.throw(_("This order has {0} left to pay.").format(f"{flt(row.to_collect):,.2f}"))
 	if cash:
 		problem = cash_allowed(_held_today(record.driver), cash, config.rider_cash_limit)
 		if problem:

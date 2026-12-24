@@ -19,3 +19,7 @@ class BridgeDispatchSettings(Document):
 				frappe.throw(_("{0} belongs to another company than {1}.").format(value, self.company))
 		if self.riders_collect_cash and not self.rider_cash_account:
 			frappe.throw(_("Choose the Account for Riders' Cash before ticking Riders Collect Cash."))
+		if self.riders_collect_cash and not (self.rider_cash_limit or 0) > 0:
+			frappe.throw(
+				_("Set the Most Cash One Rider May Hold in a Day before ticking Riders Collect Cash.")
+			)

@@ -30,6 +30,17 @@ Stock Users, Stock Managers and System Managers. It lists the submitted Delivery
 
 No login: the link is the key. It works only while the board is on, until the link's time, and only once the Delivery Trip is submitted; only a hash of the link is kept. The rider sees each drop's customer, address, phone (tap to call) and, when riders collect cash, what is left to pay. **Delivered** ticks the stop Visited (ERPNext's own record), with the code when asked for, and the cash when riders collect it: a draft Payment Entry into the Account for Riders' Cash against the order, for a person to check against what the rider hands in. Visited also tells a Medusa store the order arrived when its connection asks (`medusa/shipping_news.py`). Both calls are limited to 60 and 30 a minute.
 
+## Safety of the rider page
+
+Reviewed 24 Dec 2026, because the page has no login and shows customers' details and cash.
+
+- **Cannot be guessed:** the link is 32 random bytes (`secrets.token_urlsafe`); only its SHA-256 is kept; every wrong or old link gets the same answer; calls are limited per address.
+- **Ends with the run:** it stops at its time (1 to 72 hours), when the Delivery Trip is cancelled, and once every drop is delivered. **Stop Link** on the Bridge Dispatch Run ends it at once (a lost phone); **New Link** replaces it.
+- **Only its own drops:** a drop is read and marked only when it is on both this run and its Delivery Trip. A delivered drop keeps only the customer's name: no address, phone or money.
+- **Wrong delivery codes:** five per drop, then only a new link from the shop opens it again (with four digits, five tries guess right 1 time in 2,000). Codes are compared in constant time and never sent to the page.
+- **Cash:** never more than the order has left to pay, never above the daily limit, which must be set before Riders Collect Cash can be ticked; only a draft Payment Entry.
+- **The link stays out of other sites:** the page asks browsers to send no referrer, is not cached and is not indexed.
+
 ## Not yet
 
 Couriers (Yango first, Bolt backup, Uber; Frank, 5 Dec 2026) as Shipments; the hand-in of riders' cash as one transfer; a menu entry (the menu is being reworked by the page work of 23 to 25 Dec).

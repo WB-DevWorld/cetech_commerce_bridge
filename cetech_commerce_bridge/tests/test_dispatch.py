@@ -247,8 +247,9 @@ class TestTheBoardAndTheRider(DispatchCase):
 		rider.delivered(secret, note.name)
 		trip = frappe.get_doc("Delivery Trip", made["delivery_trip"])
 		self.assertEqual(trip.delivery_stops[0].visited, 1)
-		self.assertTrue(rider.view(secret)["drops"][0]["delivered"])
-		self.assertIn("Already", rider.delivered(secret, note.name)["message"])
+		# Its only drop is delivered, so the run is finished and its link shows nothing more.
+		with self.assertRaises(frappe.PermissionError):
+			rider.view(secret)
 
 	def test_a_draft_trip_wrong_link_or_old_link_does_not_work(self):
 		_order, note = self.packed()
@@ -273,10 +274,53 @@ class TestTheBoardAndTheRider(DispatchCase):
 		_order, note = self.packed()
 		made, secret = self.on_a_run([note])
 		code = made["codes"][note.name]
-		with self.assertRaises(frappe.ValidationError):
-			rider.delivered(secret, note.name, code="xxxx" if code != "xxxx" else "yyyy")
+		wrong = "xxxx"
+		self.assertFalse(rider.delivered(secret, note.name, code=wrong)["delivered"])
 		rider.delivered(secret, note.name, code=code)
 		self.assertEqual(frappe.db.get_value("Delivery Stop", {"delivery_note": note.name}, "visited"), 1)
+
+	def test_wrong_codes_stop_after_five_until_a_new_link(self):
+		self.configure(require_delivery_code=1)
+		_order, note = self.packed()
+		_order, other = self.packed()
+		made, secret = self.on_a_run([note, other])
+		code = made["codes"][note.name]
+		for _ in range(rider.MOST_WRONG_CODES):
+			self.assertFalse(rider.delivered(secret, note.name, code="xxxx")["delivered"])
+		self.assertEqual(
+			frappe.db.get_value("Bridge Dispatch Run Stop", {"delivery_note": note.name}, "wrong_codes"), 5
+		)
+		self.assertFalse(rider.delivered(secret, note.name, code=code)["delivered"])
+		self.assertEqual(frappe.db.get_value("Delivery Stop", {"delivery_note": note.name}, "visited"), 0)
+		fresh = board.new_link(made["delivery_trip"])["link"].split("run=", 1)[1]
+		self.assertTrue(rider.delivered(fresh, note.name, code=code)["delivered"])
+
+	def test_a_stopped_link_and_a_finished_run_show_nothing(self):
+		_order, note = self.packed()
+		_order, other = self.packed()
+		made, secret = self.on_a_run([note, other])
+		board.stop_link(made["delivery_trip"])
+		with self.assertRaises(frappe.PermissionError):
+			rider.view(secret)
+		secret = board.new_link(made["delivery_trip"])["link"].split("run=", 1)[1]
+		rider.delivered(secret, note.name)
+		done = next(d for d in rider.view(secret)["drops"] if d["delivery_note"] == note.name)
+		self.assertEqual((done["address"], done["phone"], done["to_collect"]), ("", "", 0))
+		rider.delivered(secret, other.name)
+		with self.assertRaises(frappe.PermissionError):
+			rider.view(secret)
+
+	def test_a_link_shows_only_its_own_run(self):
+		_order, note = self.packed()
+		_order, elsewhere = self.packed()
+		_made, secret = self.on_a_run([note])
+		self.on_a_run([elsewhere])
+		self.assertEqual([d["delivery_note"] for d in rider.view(secret)["drops"]], [note.name])
+		with self.assertRaises(frappe.ValidationError):
+			rider.delivered(secret, elsewhere.name)
+		self.assertEqual(
+			frappe.db.get_value("Delivery Stop", {"delivery_note": elsewhere.name}, "visited"), 0
+		)
 
 	def test_cash_only_when_riders_collect_it_and_within_the_limit(self):
 		_order, note = self.packed()
@@ -300,6 +344,8 @@ class TestTheBoardAndTheRider(DispatchCase):
 		with self.assertRaises(frappe.ValidationError):
 			rider.delivered(secret, third.name, cash=100)
 		self.assertEqual(frappe.db.get_value("Delivery Stop", {"delivery_note": third.name}, "visited"), 0)
+		with self.assertRaises(frappe.ValidationError):
+			rider.delivered(secret, third.name, cash=100.5)
 
 	def test_staff_without_stock_roles_cannot_use_the_board(self):
 		with patch("frappe.get_roles", return_value=["Guest"]):
