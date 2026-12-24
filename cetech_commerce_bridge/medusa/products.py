@@ -489,6 +489,9 @@ def product_change(
 	)
 	if channels and set(channels) <= set(quantity_shops):
 		for variant in variants:
+			if variant.get("pack"):
+				# ERPNext's rule counts single units; Medusa would count packs, and charge a unit's price for one.
+				continue
 			one = variant["prices"][0]["amount"]
 			steps, left_out = quantity_steps(variant["item"], one, price_list, currency, place.company)
 			variant["prices"].extend(steps)
