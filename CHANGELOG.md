@@ -3,6 +3,12 @@
 ## Unreleased
 
 - **New report: Daily Sales and Profit** (storefront team's request E7, CETECH-ERPNext issue 116). A day's sales before VAT, cost of goods, gross profit and margin, by company, shop and storefront (Sales Channel), read from ERPNext's ledger; and **Low stock**: Items at or below their reorder level per warehouse, or sold out after selling in the dates chosen. Read only, nothing written; Accounts Users, Accounts Managers and System Managers, each for the companies they may open. No upgrade step beyond `bench migrate`. Tests: `test_daily_sales_and_profit` (new). Docs: `docs/DAILY_SALES_AND_PROFIT.md`.
+- **The public picture store, before its first picture** (24 Dec 2026, from the discussion with the other teams in DonLoft issue 122). Nothing changes on a site whose picture store is off. No migration. Tests: `test_picture_store`. Docs: `docs/PICTURE_STORE.md`.
+  - The JPEG is at most 2000 pixels, not 2048, because one of the marketplaces takes no more.
+  - A picture whose file says it was made with AI says so in every size too; Google asks for it. Nothing else hidden in the file goes along.
+  - The clean-up keeps a picture that an order names, so that customers go on seeing what they bought. **Delete now** asks first when only past orders show it.
+  - Medusa is told what each picture is for (`kind` in `cetech_pictures`), so that a shop can put a size guide beside the size choice.
+- **Take down now**, for a file published by mistake (DonLoft issue 122, PF11). A PIM Manager presses it on a picture copy: the files are deleted from the public picture store at once, whatever still uses them, the file is not copied again, and the person is told which products, Items, shops and Cloudflare addresses are left to put right. **Allow it again** undoes a wrong press. Nothing changes on a site whose picture store is off. Upgrading: `bench migrate` (two new fields, no patch). Code: `picture_store/take_down.py`. Tests: `test_picture_store`. Docs: `docs/PICTURE_STORE.md`.
 
 ## 0.27.2 — 2026-12-24
 

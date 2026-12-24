@@ -8,12 +8,13 @@ The PIM keeps each original picture, private, on the ERPNext site. When a produc
 
 | File | Longest side | For |
 | --- | --- | --- |
-| JPEG, quality 88 | at most 2048 | Google, WooCommerce |
+| JPEG, quality 88 | at most 2000 | Google, WooCommerce, marketplaces ([Jumia's guide for international sellers](https://vendor.jumia.com/?p=1560) takes no more) |
 | WebP, quality 80 | 400, 800 and 1600 | web pages, each device the size it shows |
 
 - A picture is never enlarged: a small original gives fewer sizes, the largest being its own.
 - A photo lying on its side is turned, details of the camera are left out, and a clear background becomes white.
-- An address looks like `https://media.example.com/p1/<20 letters>/yellow-pump-2048.jpg`. The letters come from the picture itself, so an address always shows the same picture and may be kept for a year (`Cache-Control: public, max-age=31536000, immutable`). A changed picture gets new addresses.
+- **Made with AI:** a picture whose file says so (IPTC `DigitalSourceType`) says so in every size, because [Google asks for it](https://support.google.com/merchants/answer/6324350?hl=en). Only that one word goes along, never a name, a place or a camera (`picture_store/made_with.py`). Read from the file's XMP or from its Content Credentials (C2PA), whose signature does not outlive a new size.
+- An address looks like `https://media.example.com/p1/<20 letters>/yellow-pump-2000.jpg`. The letters come from the picture itself, so an address always shows the same picture and may be kept for a year (`Cache-Control: public, max-age=31536000, immutable`). A changed picture gets new addresses.
 - `p1` is the recipe. Raise `RECIPE` in `copies.py` when the sizes or quality change, and clear the Picture Copies records so that all are made again; the clean-up deletes the old files once no shop shows them.
 
 - **A PDF** (manual, datasheet, certificate) is copied as it is, under `d1/`. A file that only calls itself a PDF is refused. **A video** stays on YouTube; shops get its link.
@@ -22,7 +23,7 @@ The PIM keeps each original picture, private, on the ERPNext site. When a produc
 
 ## Who gets what
 
-- **Medusa:** the largest WebP as picture and thumbnail; every size in `metadata.cetech_pictures`: `[{"url", "jpeg", "sizes": [{"url", "width", "height"}]}]`. A product whose pictures are being copied waits, for an hour at most, then goes without saying anything about pictures, so the shop keeps those it has. `alt` is there when the PIM describes the picture. `metadata.cetech_documents` and `metadata.cetech_videos` are lists of `{"title", "kind", "url"}`. A product the PIM keeps out of a sales channel never waits.
+- **Medusa:** the largest WebP as picture and thumbnail; every size in `metadata.cetech_pictures`: `[{"url", "jpeg", "sizes": [{"url", "width", "height"}], "kind"}]`. `kind` is what the picture is for in the PIM, such as `primary_image`, `dimension_diagram` or `size_guide`, for a shop that gives one a place of its own. A product whose pictures are being copied waits, for an hour at most, then goes without saying anything about pictures, so the shop keeps those it has. `alt` is there when the PIM describes the picture. `metadata.cetech_documents` and `metadata.cetech_videos` are lists of `{"title", "kind", "url"}`. A product the PIM keeps out of a sales channel never waits.
 - **Google file:** the JPEG. While it is being copied, the product's line says to make the file again in a few minutes.
 - **WooCommerce, with the shop helper** (`shop_helpers/cetech-shared-pictures.php`, inside the CETECH Store Connector plugin that any shop can upload: `shop_helpers/README.md`): the shop shows the shared picture itself, in the size each device needs, and keeps no file. A picture the shop already has its own copy of switches to the shared one the next time its product is sent; the old file stays on the shop. Manuals and videos show in a **Downloads** tab. A product whose pictures are being copied waits for them, about an hour at most.
 - **WooCommerce, without the helper:** the shop fetches the JPEG once and keeps a copy of its own.
@@ -66,13 +67,33 @@ Once a day (**Delete What Is No Longer Used**, on unless unticked), so that nobo
 
 - A copy is **in use** while it is on a product that is not archived or switched off, in the latest prepared copy of a listing, or shown by an Item or a PIM picture as a link.
 - A copy not in use is marked **Not Used Since**. After 30 days (**After This Many Days**) its files are deleted, unless **a shop still shows it**: the last change of a product that shop took names it. Send that product again and it goes too.
+- A picture that **an order names** stays, however old the order: a store keeps on each line of an order the address the picture had when it went into the basket, and shows it to the customer. This counts the orders the store app has read. A basket that was never ordered does not count.
 - On Sundays the bucket's own list is read, and files no record knows are deleted once they are two days old. Only files with the store app's own kind of name are ever touched.
-- **Delete now**, on a copy, does it at once, and is refused while something uses it. **Clean-up > Clean up now** does a whole round.
+- **Delete now**, on a copy, does it at once, and is refused while something uses it. When only past orders still show it, it asks first: a picture may have to go for good. **Clean-up > Clean up now** does a whole round.
 - **What It Did** says how many files went and how much room that made.
 
 Three guards: only the site whose mark (`owner.txt`) is in the bucket deletes there, so that a practice site made from a backup never does; a round that would delete more than 20 copies and more than a quarter of all of them deletes nothing and asks for **Clean up now**; and the originals in the PIM are never touched.
 
 Cloudflare's network may go on showing a deleted file for a while to someone who has its address. To stop that at once, purge the address in Cloudflare's cache.
+
+## Take down now
+
+For a file that should never have been public: a supplier's invoice, a paper with somebody's name on it, a picture we may not use. Asked for by the POII team in DonLoft issue 122 (PF11). A PIM Manager opens the copy in **Picture Copies** and presses **Take down now**:
+
+1. Its files are deleted at once, whatever still uses them: products, Items, shops, past orders. Those show a gap until they are repaired.
+2. It is held back: neither this record nor another with the very same file is copied again, and no shop, Google's file or temporary link gets another address of it instead. Medusa stores that take products are told at their next round; a WooCommerce shop when the product is sent again.
+3. The person sees what is left: products to repair, Items that show it, shops that still name it, the addresses to clear in Cloudflare by hand (**Caching > Configuration > Custom Purge > URL**), and where it is still open outside the store: the website it was linked from, or its original when that is a public file of this site.
+
+If the picture store does not answer, the file is held back all the same, and **Delete its files again** finishes the work. **Allow it again** is the way back after a wrong press; the file gets the same addresses.
+
+What it cannot reach: a copy in somebody's browser (kept up to a year), a copy a WooCommerce shop or a customer made, and the same picture saved anew, which is another file. It holds only while the picture store is on. The original in the PIM is not touched: take it off the product there, and have the product approved again.
+
+## Known gaps
+
+Neither matters while the store is off. Both are to be closed before a shop that uses it sells goods with a safety sheet.
+
+- **An order names its pictures, not its documents.** So the clean-up cannot know that a customer was given an older edition of a safety sheet, and deletes it like any file no longer used. Record 0033 (CETECH-ERPNext PR 170) says that edition is kept as long as the order. The simplest guard: never delete a safety sheet of a product that was ever sold.
+- **What was taken down is known only to the database.** After a restore of a backup from before the press, the file would be copied again (record 0039). The list has to be kept outside the database too.
 
 ## What is made public
 
@@ -102,7 +123,8 @@ Failed pictures are counted by the hourly alerts.
 
 - `picture_store/client.py`: the only code that talks to the store. One signed way in (put, get, list, delete), and a plain reading of a public address or a named website, never following a redirect; Signature Version 4 checked against Amazon's published example and against botocore.
 - `picture_store/copies.py`: `copy_of` (what a shop's code asks), `ready_jpeg`, `copy_waiting` (the round, on the long queue, up to 20 minutes), `renditions` (the sizes), `test_picture_store` and `try_again` (the buttons).
-- `picture_store/cleaning.py`: `in_use`, `shops_showing`, `clean_up` (daily), `delete_now` and `clean_up_now` (the buttons).
+- `picture_store/take_down.py`: `take_down` and `allow_again` (the buttons).
+- `picture_store/cleaning.py`: `in_use`, `shops_showing`, `orders_showing`, `clean_up` (daily), `delete_now` and `clean_up_now` (the buttons).
 - `picture_store/documents.py`: a listing's documents and videos as links. `picture_store/words.py`: what a picture shows, from the PIM. `picture_store/shop_choice.py`: what a shop keeps for itself. `picture_store/items.py`: the main picture on ERPNext Items.
 - Record types: `Bridge Picture Store` (settings), `Bridge Picture Copy` (one for each picture as approved).
 - Tests: `tests/test_picture_store.py`, `tests/test_shop_choice.py`.

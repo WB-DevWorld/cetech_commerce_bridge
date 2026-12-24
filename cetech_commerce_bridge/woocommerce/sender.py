@@ -66,7 +66,7 @@ import re
 import frappe
 
 from cetech_commerce_bridge.package_sizes import GRAMS, MILLIMETRES, SIZES, in_unit
-from cetech_commerce_bridge.picture_store.copies import READY, WAITING, current_copy, ready_jpeg
+from cetech_commerce_bridge.picture_store.copies import READY, TAKEN_DOWN, WAITING, current_copy, ready_jpeg
 from cetech_commerce_bridge.picture_store.documents import documents_of
 from cetech_commerce_bridge.sending import (
 	HELD_NO_CONNECTION,
@@ -714,6 +714,9 @@ def _with_files(writer, document):
 			{"key": DOCUMENTS_META, "value": json.dumps(lines)},
 		]
 		shown += [line["url"] for line in files.documents]
+	down = {code for code, copy in found.items() if copy and copy.state == TAKEN_DOWN}
+	if down:
+		images = document["images"] = [image for image in images if _asset_of(image) not in down]
 	ready = {code: copy for code, copy in found.items() if copy and copy.state == READY}
 	shared = {}
 	if ready:
@@ -744,6 +747,8 @@ def _version_pictures(instance, codes):
 	list of further pictures of a choice; a shop too old to know it leaves it aside. None while the shop
 	has given one of them no number: the main product, sent first, brings it.
 	"""
+	copies = {code: current_copy(code) for code in codes}
+	codes = [code for code in codes if not (copies[code] and copies[code].state == TAKEN_DOWN)]
 	numbers = [reference_of(instance, "PIM Media Asset", code, "media") for code in codes]
 	if not all(str(number or "").isdigit() for number in numbers):
 		return None

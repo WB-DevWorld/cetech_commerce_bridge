@@ -11,6 +11,8 @@
   "source_url",
   "state",
   "copied_on",
+  "taken_down_on",
+  "taken_down_by",
   "column_break_file",
   "file",
   "content_hash",
@@ -58,7 +60,7 @@
    "fieldname": "state",
    "fieldtype": "Select",
    "label": "State",
-   "options": "Waiting\nReady\nFailed",
+   "options": "Waiting\nReady\nFailed\nTaken Down",
    "default": "Waiting",
    "read_only": 1,
    "reqd": 1,
@@ -72,6 +74,22 @@
    "label": "Copied On",
    "read_only": 1,
    "in_list_view": 1
+  },
+  {
+   "fieldname": "taken_down_on",
+   "fieldtype": "Datetime",
+   "label": "Taken Down On",
+   "read_only": 1,
+   "depends_on": "taken_down_on",
+   "description": "Held back since then: no shop is given it, and it is not copied again."
+  },
+  {
+   "fieldname": "taken_down_by",
+   "fieldtype": "Link",
+   "label": "Taken Down By",
+   "options": "User",
+   "read_only": 1,
+   "depends_on": "taken_down_on"
   },
   {
    "fieldname": "column_break_file",
@@ -167,7 +185,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-23 16:00:00.000000",
+ "modified": "2026-12-24 20:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Picture Copy",

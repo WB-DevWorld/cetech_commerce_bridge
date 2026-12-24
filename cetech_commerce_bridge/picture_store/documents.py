@@ -28,6 +28,8 @@ def documents_of(media):
 			found.waiting = True
 			found.patient = found.patient or copy.patient
 			continue
+		if copy and copy.state == copies.TAKEN_DOWN:
+			continue
 		url = copy.url if copy and copy.state == copies.READY else _own_address(row)
 		if url:
 			title = frappe.db.get_value(ASSET, {"asset_code": row.get("asset_code")}, "asset_name")
