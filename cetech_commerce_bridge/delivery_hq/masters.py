@@ -1,51 +1,43 @@
 # Copyright (c) 2026, CETECH Ghana
 # License: MIT. See license.txt
 
-"""The four master sets HQ reads but does not own (contract 0.1, ``PUT /masters/{kind}``).
+"""The four master sets HQ reads but does not own (contract 0.2, ``PUT /masters/{kind}``).
+
+Contract 0.2 is the Delivery Engine team's file (``hq/contract/delivery-hq-v1.openapi.json`` in their
+repository); CETECH-ERPNext ``docs/contracts/delivery-hq/`` points at it.
 
 - ``origins`` and ``pickup_points``: the warehouses listed on Delivery HQ Settings, with their
   company, address, opening hours and GPS point.
 - ``holidays``: the days in each listed warehouse's company Default Holiday List, from today on.
-- ``products``: each enabled stock Item's code and weight in kilograms. Packed size, delivery class
-  and handling flags come from the PIM in a later part, through ``cetech_pim.api``.
+- ``products``: each Item with an enabled, approved PIM listing, with what its listing's sealed copy
+  says about the pack (PIM D40): packed weight and size, the family's logistics profile as its
+  delivery class, and the battery, flammable and fragile flags. Where it leaves from (``origin_id``)
+  is the Item's default warehouse for a company, when that warehouse is listed on Delivery HQ
+  Settings. A fact nobody entered is left out, never sent as nought.
 
 Every builder only reads. None of them writes, sends or logs a value.
 """
 
-from decimal import ROUND_HALF_UP, Decimal
+from datetime import UTC, datetime
 
 import frappe
-from frappe.utils import cint, flt, getdate, now_datetime, nowdate
+from cetech_pim.api import latest_snapshot
+from frappe.utils import cint, flt, getdate, nowdate
 
 from cetech_commerce_bridge.delivery_hq import ORIGIN_ROW, SETTINGS
+from cetech_commerce_bridge.package_sizes import package_of
 
 KINDS = ("origins", "pickup_points", "holidays", "products")
-# Kilograms in one of each weight unit ERPNext ships with (its UOM list), matched without case.
-KILOGRAMS_PER_UNIT = {
-	"kg": Decimal("1"),
-	"kilogram": Decimal("1"),
-	"gram": Decimal("0.001"),
-	"g": Decimal("0.001"),
-	"gm": Decimal("0.001"),
-	"tonne": Decimal("1000"),
-	"ton": Decimal("1000"),
-	"pound": Decimal("0.45359237"),
-	"lb": Decimal("0.45359237"),
-	"ounce": Decimal("0.028349523125"),
-	"oz": Decimal("0.028349523125"),
-}
 PRODUCT_PAGE = 500
-
-
-def weight_in_kg(weight, unit):
-	"""``weight`` in ``unit`` as kilograms with 3 decimals, or None when either is unknown."""
-	if not weight or flt(weight) <= 0 or not unit:
-		return None
-	factor = KILOGRAMS_PER_UNIT.get(str(unit).strip().lower())
-	if factor is None:
-		return None
-	kilograms = Decimal(str(weight)) * factor
-	return float(kilograms.quantize(Decimal("0.001"), rounding=ROUND_HALF_UP))
+LISTING = "PIM Listing"
+# The family's logistics profile in the PIM, as HQ's delivery class (a code HQ's rule set prices).
+DELIVERY_CLASSES = {
+	"Motorbike Parcel": "motorbike_parcel",
+	"Car": "car",
+	"Bulky Truck Load": "bulky_truck_load",
+}
+# The PIM's handling flags in the sealed copy, as HQ's flags.
+FLAGS = (("contains_battery", "battery"), ("flammable", "flammable"), ("fragile", "fragile"))
 
 
 def build(kind, limit=None):
@@ -60,7 +52,7 @@ def build(kind, limit=None):
 	}[kind]()
 	return {
 		"source": "erpnext",
-		"generated_at": now_datetime().strftime("%Y-%m-%dT%H:%M:%S"),
+		"generated_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
 		"items": items,
 	}
 
@@ -141,28 +133,66 @@ def _holidays():
 
 
 def _products(limit=None):
+	origins = {row.warehouse for row in _rows()}
 	items = []
 	start = 0
 	while True:
 		page = frappe.get_all(
-			"Item",
-			filters={"disabled": 0, "is_stock_item": 1, "has_variants": 0},
-			fields=["name", "weight_per_unit", "weight_uom"],
-			order_by="name asc",
+			LISTING,
+			filters={"enabled": 1, "approval_current": 1, "item_code": ["is", "set"]},
+			fields=["name", "item_code"],
+			order_by="item_code asc, modified desc",
 			start=start,
 			page_length=PRODUCT_PAGE,
 		)
-		for item in page:
-			facts = {"product_code": item.name}
-			kilograms = weight_in_kg(item.weight_per_unit, item.weight_uom)
-			if kilograms is not None:
-				facts["packed_weight_kg"] = kilograms
-			items.append(facts)
+		for listing in page:
+			if items and items[-1]["product_code"] == listing.item_code:
+				continue
+			items.append(product_facts(listing.item_code, _sealed(listing.name), origins))
 			if limit and len(items) >= limit:
 				return items
 		if len(page) < PRODUCT_PAGE:
 			return items
 		start += PRODUCT_PAGE
+
+
+def product_facts(item_code, sealed, origins=()):
+	"""One product's facts in the contract's ``ProductFacts`` shape: only what is known."""
+	facts = {"product_code": item_code}
+	pack = package_of(sealed)
+	if pack.get("weight_g"):
+		facts["packed_weight_kg"] = round(pack["weight_g"] / 1000, 3)
+	for size in ("length", "width", "height"):
+		if pack.get(f"{size}_mm"):
+			facts[f"packed_{size}_cm"] = round(pack[f"{size}_mm"] / 10, 2)
+	handling = ((sealed or {}).get("logistics") or {}).get("handling") or {}
+	if delivery_class := DELIVERY_CLASSES.get(handling.get("logistics_profile") or ""):
+		facts["delivery_class"] = delivery_class
+	flags = [flag for field, flag in FLAGS if handling.get(field)]
+	if flags:
+		facts["flags"] = flags
+	if origin := _origin_of(item_code, origins):
+		facts["origin_id"] = origin
+	return facts
+
+
+def _sealed(listing):
+	snapshot = latest_snapshot(listing)
+	return frappe.parse_json(snapshot.canonical_payload) if snapshot else {}
+
+
+def _origin_of(item_code, origins):
+	if not origins:
+		return None
+	for warehouse in frappe.get_all(
+		"Item Default",
+		filters={"parent": item_code, "parenttype": "Item", "default_warehouse": ["is", "set"]},
+		pluck="default_warehouse",
+		order_by="idx asc",
+	):
+		if warehouse in origins:
+			return warehouse
+	return None
 
 
 def _country_code(country):
