@@ -121,6 +121,8 @@ TAX_NAMES = {"VAT": "VAT", "NHIL": "NHIL", "GETFUND": "GETFund"}
 DROPPED = ("customer_ip_address", "metadata_ip")
 # Of a payment, only these are kept: its provider's data (Paystack's card and IP details) is not.
 PAYMENT_KEPT = ("id", "amount", "currency_code", "provider_id", "captured_at", "canceled_at", "created_at")
+# What a payment's data says when the card was charged in another currency than the order's.
+CHARGE = "cetech_charge"
 MANUAL_PAYMENT = "pp_system_default"
 
 
@@ -546,20 +548,33 @@ def payment_values(record, number, several_companies=False, kept_since=None):
 	owed = flt(record.get("total")) or sum(
 		flt(row.get("total")) for row in (record.get("items") or []) + (record.get("shipping_methods") or [])
 	)
-	covered = bool(captured) and paid >= owed - 0.005
+	ordered_in = str(record.get("currency_code") or "").upper()
+	paid_in = {str(payment.get("currency_code") or "").upper() for payment in captured} - {"", ordered_in}
+	# 100 cedis never cover 12 dollars: an amount in another currency is for a person.
+	other_currency = bool(ordered_in and paid_in)
+	covered = bool(captured) and not other_currency and paid >= owed - 0.005
 	refunds = [refund for payment in payments for refund in payment.get("refunds") or []]
+	charge, charge_problem = _charge(captured, ordered_in)
+	covered = covered and not charge_problem
 	values = {
 		"date_paid": min(_when(payment.get("captured_at")) for payment in captured) if covered else None,
 		"payment_method": provider,
 		"payment_method_title": provider_title(provider),
 		"transaction_id": (reference or first.get("id") or "")[:140] or None,
 		"refunded_total": round(sum(abs(flt(refund.get("amount"))) for refund in refunds), 2),
+		**charge,
 	}
 	problem = None
 	if captured and values["refunded_total"] > 0.005:
 		problem = _(
 			"Medusa refunded {0} of this order. Check what is still to be sent, then press The payment is right."
 		).format(money(values["refunded_total"]))
+	elif other_currency:
+		problem = _(
+			"This order is in {0}, but Medusa captured its payment in {1}. Check in Medusa and Paystack that the whole order was paid, then press The payment is right."
+		).format(ordered_in, ", ".join(sorted(paid_in)))
+	elif charge_problem:
+		problem = charge_problem
 	elif captured and not covered:
 		problem = _(
 			"Medusa captured {0} of this order's {1}. Check the payment in Medusa and Paystack, then press The payment is right."
@@ -589,6 +604,36 @@ def payment_values(record, number, several_companies=False, kept_since=None):
 		)
 	values["payment_problem"] = 1 if problem else 0
 	return values, problem
+
+
+def _charge(captured, ordered_in):
+	"""What the card was charged when that was another currency than the order's, and why a person has to
+	look, or None: a dollar order may be charged in cedis at the day's rate. Medusa's payment then stays in
+	dollars and its data says what was charged: ``cetech_charge``: ``{"currency", "amount", "rate",
+	"rate_date"}``, the rate being how much of the charged currency one of the order's costs."""
+	none = {"charged_currency": None, "charged_amount": 0}
+	charges = [charge for payment in captured if (charge := (payment.get("data") or {}).get(CHARGE))]
+	if not charges:
+		return none, None
+	charge = charges[0] if isinstance(charges[0], dict) else {}
+	currency = str(charge.get("currency") or "").upper()
+	amount, rate = flt(charge.get("amount")), flt(charge.get("rate"))
+	if len(captured) > 1 or not currency or currency == ordered_in or amount <= 0 or rate <= 0:
+		return none, _(
+			"Medusa does not say clearly what the card was charged for this order. Check the payment in Medusa and Paystack, then press The payment is right."
+		)
+	values = {"charged_currency": currency, "charged_amount": amount}
+	wanted = flt(captured[0].get("amount")) * rate
+	if abs(wanted - amount) > 0.011:
+		return values, _(
+			"The card was charged {0}, but this payment of {1} at the rate {2} comes to {3}. Check the payment in Medusa and Paystack, then press The payment is right."
+		).format(
+			f"{currency} {amount:.2f}",
+			f"{ordered_in} {flt(captured[0].get('amount')):.2f}",
+			charge.get("rate"),
+			f"{currency} {wanted:.2f}",
+		)
+	return values, None
 
 
 def provider_title(provider):
@@ -625,6 +670,8 @@ def _collections_kept(record):
 			row = {key: payment.get(key) for key in PAYMENT_KEPT if payment.get(key) is not None}
 			if reference := _reference(payment):
 				row["reference"] = reference
+			if (payment.get("data") or {}).get(CHARGE):
+				row["data"] = {CHARGE: payment["data"][CHARGE]}
 			row["refunds"] = [
 				{key: refund.get(key) for key in ("id", "amount", "created_at")}
 				for refund in payment.get("refunds") or []
@@ -801,6 +848,16 @@ def make_sales_order(name):
 				),
 			}
 		)
+	default_list = connection.order_price_list or frappe.db.get_single_value(
+		"Selling Settings", "selling_price_list"
+	)
+	price_list = _price_list(order.currency, default_list)
+	if default_list and not price_list:
+		problems.append(
+			_(
+				"This order is in {0}, but the connection's Selling Price List is not, and there is not exactly one enabled selling price list in {0} to use instead. A System Manager puts that right."
+			).format(order.currency)
+		)
 	if problems or not lines:
 		return _set(order, NEEDS_A_PERSON, " ".join(problems) or _("This part of the order has no lines."))
 
@@ -811,9 +868,6 @@ def make_sales_order(name):
 	# The day the delivery choice promises (medusa/promise.py); none promises the order's own day.
 	promised = promised_day(company, record.get("shipping_methods"), order.date_paid or order.date_created)
 	deliver_on = max(day, promised) if promised else day
-	price_list = connection.order_price_list or frappe.db.get_single_value(
-		"Selling Settings", "selling_price_list"
-	)
 	sales_order = frappe.get_doc(
 		{
 			"doctype": "Sales Order",
@@ -893,6 +947,20 @@ def make_sales_order(name):
 			).format(money(sales_order.grand_total, order.currency), money(order.total, order.currency)),
 		)
 	return _set(order, MADE, None)
+
+
+def _price_list(currency, default):
+	"""The selling price list for a draft in this currency: ``default`` when it is in it (or when either
+	is not known, as before), else the only enabled selling list that is. None when a person has to choose.
+
+	The lines keep the store's prices either way; but with a list in another currency ERPNext asks
+	for that day's rate between the two, which it cannot fetch for the cedi."""
+	if not default or not currency or frappe.db.get_value("Price List", default, "currency") == currency:
+		return default
+	found = frappe.get_all(
+		"Price List", filters={"currency": currency, "selling": 1, "enabled": 1}, pluck="name", limit=2
+	)
+	return found[0] if len(found) == 1 else None
 
 
 def _not_confirmed(record):

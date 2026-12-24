@@ -53,7 +53,8 @@ MORE_THAN_A_QUANTITY = (
 
 def quantity_steps(item, price, price_list, currency, company):
 	"""``(steps, left out)`` for an Item whose price of one is ``price``: each step as a Medusa price
-	line, lowest quantity first, and how many Pricing Rules were left out."""
+	line, lowest quantity first, and how many Pricing Rules were left out. ``price_list``, ``currency`` and
+	``company`` are the seller's: one item sold in two currencies is asked about once for each."""
 	tiers = erpnext_tiers(item, price_list=price_list, company=company)
 	if not tiers:
 		return [], 0

@@ -14,7 +14,9 @@ No Payment Entry is made, and a note on the Sales Order says why, when the store
 (cash on delivery), when the store refunded part of the order, when the order's payment still needs
 checking, when no account is chosen for its payment method, when the account's currency or the
 customer's account currency is not the order's, or when a Payment Entry against the Sales Order is
-already there. Nothing is converted. `docs/ORDERS.md`.
+already there. Nothing is converted, with one exception: a store that charged the card in another currency
+than the order's (a dollar order charged in cedis) says how much, and then an account in that currency takes
+exactly what was charged. `docs/ORDERS.md`.
 """
 
 import frappe
@@ -80,9 +82,16 @@ def make_draft_payment_entry(sales_order, order):
 	from erpnext.accounts.party import get_party_account
 
 	party_account = get_party_account("Customer", sales_order.customer, sales_order.company)
+	account_currency = frappe.db.get_value("Account", account.account, "account_currency")
+	# A dollar order charged in cedis: the account holds the cedis that came in, and nothing is guessed.
+	charged = flt(order.charged_amount) if order.charged_currency else 0
+	if charged and account_currency != order.charged_currency:
+		return None, _(
+			"the card was charged in {0}, and the account {1} is in {2}. Choose an account in {0} for this payment method on the Store Connection, or make the Payment Entry by hand."
+		).format(order.charged_currency, account.account, account_currency)
 	currencies = {
 		sales_order.currency,
-		frappe.db.get_value("Account", account.account, "account_currency"),
+		sales_order.currency if charged else account_currency,
 		frappe.db.get_value("Account", party_account, "account_currency"),
 		frappe.db.get_value("Company", sales_order.company, "default_currency"),
 	}
@@ -94,6 +103,8 @@ def make_draft_payment_entry(sales_order, order):
 	amount = min(flt(order.total), outstanding)
 	if amount <= 0:
 		return None, _("nothing is left to pay on it.")
+	if charged and amount < flt(order.total) - 0.05:
+		return None, _("less is left to pay on it than the card was charged for. Make it by hand.")
 	paid_on = getdate(order.date_paid)
 	entry = frappe.get_doc(
 		{
@@ -107,9 +118,9 @@ def make_draft_payment_entry(sales_order, order):
 			"paid_from": party_account,
 			"paid_to": account.account,
 			"paid_amount": amount,
-			"received_amount": amount,
+			"received_amount": charged or amount,
 			"source_exchange_rate": 1,
-			"target_exchange_rate": 1,
+			"target_exchange_rate": amount / charged if charged else 1,
 			"reference_no": (order.transaction_id or _("Store order {0}").format(order.order_number))[:140],
 			"reference_date": paid_on,
 			"cost_center": sales_order.get("cost_center"),
