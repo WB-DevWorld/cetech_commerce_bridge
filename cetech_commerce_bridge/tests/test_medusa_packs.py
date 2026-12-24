@@ -10,12 +10,14 @@ from cetech_pim.publication.snapshots import prepare_publication_snapshot
 from cetech_pim.tests.factories import make_listing, make_offer, make_offer_logistics
 
 from cetech_commerce_bridge.medusa import orders as medusa_orders
+from cetech_commerce_bridge.medusa.client import StoreRefused
 from cetech_commerce_bridge.medusa.fulfilment import lines_sent
 from cetech_commerce_bridge.medusa.packs import PACK_CHOICE, sold_item, units_in
 from cetech_commerce_bridge.medusa.product_sender import PACKAGE
 from cetech_commerce_bridge.medusa.products import queue_products
+from cetech_commerce_bridge.medusa.sender import _fulfil
 from cetech_commerce_bridge.medusa.stock import STOCK, erpnext_item, queue_stock
-from cetech_commerce_bridge.sending import CHANGE, NEEDS_ATTENTION, SENT
+from cetech_commerce_bridge.sending import CHANGE, NEEDS_ATTENTION, OUTCOME_REFUSED, OUTCOME_SENT, SENT
 from cetech_commerce_bridge.tests import erp
 from cetech_commerce_bridge.tests.test_medusa import FRONT, ORDER, OTHER, SECOND_ABBR, OrderCase
 from cetech_commerce_bridge.tests.test_medusa_products import ProductCase
@@ -76,6 +78,7 @@ class TestPacksToMedusa(PackCase):
 		unit, box = made["variants"]
 		self.assertEqual(box["sku"], pack.store_sku)
 		self.assertEqual(box["prices"][0]["amount"], 50.0)
+		self.assertEqual((unit["title"], box["title"]), ("1 piece", "Box of 10"))
 		self.assertEqual(unit["options"], {PACK_CHOICE: "1 piece"})
 		self.assertEqual(box["options"], {PACK_CHOICE: "Box of 10"})
 		self.assertEqual(
@@ -182,6 +185,88 @@ class TestOneCompanySells(ProductCase):
 				if row["sku"] == sku
 			}
 			self.assertEqual(figures, {FRONT: 18, OTHER: 3})
+
+
+class StandInWriter:
+	"""One order at a Medusa 2.24: it lowers the stock before it lets go of the order's hold."""
+
+	def __init__(self, stocked, quantity, units=1, other_holds=0):
+		self.level = {
+			"location_id": "sloc_A",
+			"stocked_quantity": stocked,
+			"reserved_quantity": quantity * units + other_holds,
+		}
+		self.units, self.quantity, self.done, self.told, self.always_refuses = units, quantity, 0, [], False
+		self.set_to = []
+
+	def order(self, order_id):
+		line = {"id": "ordli_A", "quantity": self.quantity, "detail": {"fulfilled_quantity": self.done}}
+		return {"id": order_id, "items": [line], "fulfillments": self.told}
+
+	def reservations(self, _lines):
+		return [
+			{
+				"line_item_id": "ordli_A",
+				"inventory_item_id": "iitem_A",
+				"location_id": "sloc_A",
+				"quantity": (self.quantity - self.done) * self.units,
+			}
+		]
+
+	def inventory_item(self, _item):
+		return {"location_levels": [self.level]}
+
+	def set_stocked_quantity(self, _item, _location, quantity):
+		self.level["stocked_quantity"] = quantity
+		self.set_to.append(quantity)
+
+	def create_fulfilment(self, order_id, _location, lines, note):
+		sent = lines["ordli_A"] * self.units
+		free = self.level["stocked_quantity"] - self.level["reserved_quantity"]
+		if self.always_refuses or (lines["ordli_A"] < self.quantity - self.done and free < sent):
+			raise StoreRefused(400, "HTTP 400: not_allowed")
+		self.level["stocked_quantity"] -= sent
+		self.level["reserved_quantity"] -= sent
+		self.done += lines["ordli_A"]
+		self.told.append({"id": f"ful_{self.done}", "metadata": {"erpnext_delivery_note": note}})
+		return self.order(order_id)
+
+
+class TestAPartDeliveryWithAllTheStockPromised(ProductCase):
+	def deliver(self, writer, quantity, note="DN-1"):
+		return _fulfil(
+			writer,
+			{
+				"order_id": "order_A",
+				"delivery_note": note,
+				"location_id": "sloc_A",
+				"lines": {"ordli_A": quantity},
+			},
+		)
+
+	def test_it_is_told_and_the_level_ends_at_what_is_left(self):
+		writer = StandInWriter(stocked=3, quantity=3)
+		self.assertEqual(self.deliver(writer, 1).outcome, OUTCOME_SENT)
+		self.assertEqual((writer.level["stocked_quantity"], writer.level["reserved_quantity"]), (2, 2))
+		self.assertEqual(self.deliver(writer, 2, "DN-2").outcome, OUTCOME_SENT)
+		self.assertEqual((writer.level["stocked_quantity"], writer.level["reserved_quantity"]), (0, 0))
+
+	def test_packs_are_counted_in_units(self):
+		writer = StandInWriter(stocked=33, quantity=3, units=10)
+		self.assertEqual(self.deliver(writer, 1).outcome, OUTCOME_SENT)
+		self.assertEqual((writer.level["stocked_quantity"], writer.level["reserved_quantity"]), (23, 20))
+
+	def test_with_stock_to_spare_no_level_is_touched(self):
+		writer = StandInWriter(stocked=9, quantity=3)
+		self.assertEqual(self.deliver(writer, 1).outcome, OUTCOME_SENT)
+		self.assertEqual(writer.set_to, [])
+
+	def test_a_refusal_for_another_reason_stops_for_a_person_and_the_level_is_as_it_was(self):
+		for stocked, touched in ((3, [4, 3]), (9, [])):
+			writer = StandInWriter(stocked=stocked, quantity=3)
+			writer.always_refuses = True
+			self.assertEqual(self.deliver(writer, 1).outcome, OUTCOME_REFUSED)
+			self.assertEqual((writer.level["stocked_quantity"], writer.set_to), (stocked, touched))
 
 
 class TestOrdersOfPacks(OrderCase):

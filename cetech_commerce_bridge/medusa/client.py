@@ -284,7 +284,7 @@ class MedusaClient:
 		return self.all_pages(
 			"reservations",
 			"reservations",
-			{"line_item_id[]": ids, "fields": "id,line_item_id,location_id,quantity"},
+			{"line_item_id[]": ids, "fields": "id,line_item_id,inventory_item_id,location_id,quantity"},
 		)
 
 	def store(self):
