@@ -423,7 +423,7 @@ def send_trade_prices(writer, payload):
 			)
 		words = f"The store said no: {exc}."
 		if status in (401, 403):
-			words = f"The store did not accept the key for trade prices ({exc}). The shop's administrator checks that the key may make customer groups and price lists (CETECH_Medusa issue 64)."
+			words = f"The store did not accept the key for trade prices ({exc}). Either the key may not yet make customer groups and price lists (CETECH_Medusa issue 64), or the group or price list numbered on the trade group's row was not made by the Bridge: Medusa lets the key reach only those it made, marked commerce_bridge in their metadata. A number typed by hand needs that mark added in Medusa by the shop's administrator first."
 		return SendResult(OUTCOME_REFUSED, error_code=f"http_{status}", message=words)
 	if any(held):
 		return SendResult(

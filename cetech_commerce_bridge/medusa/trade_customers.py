@@ -178,7 +178,7 @@ def send_membership(writer, payload):
 			)
 		words = f"The store said no: {exc}."
 		if status in (401, 403):
-			words = f"The store did not accept the key for customer groups ({exc}). The shop's administrator checks that the key may put customers in groups (CETECH_Medusa issue 64)."
+			words = f"The store did not accept the key for customer groups ({exc}). Either the key may not yet put customers in groups (CETECH_Medusa issue 64), or the group was not made by the Bridge: Medusa lets the key reach only groups it made, marked commerce_bridge in their metadata."
 		if status == 404:
 			words = f"The store has no such customer or group ({exc}). Check the customer number on the Trade Customer row."
 		return SendResult(OUTCOME_REFUSED, error_code=f"http_{status}", message=words)
