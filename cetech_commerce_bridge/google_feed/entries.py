@@ -30,6 +30,15 @@ How each attribute is chosen (Google's names; docs/GOOGLE_FEED.md says the same 
   is called so (Colour or Color, Size, Material, Pattern), else from the product's own values.
   When no variant value is a size and exactly one other variant value is left, it is the size
   (a paint's Volume, "4 Litre"). Units are written in full (decision D23).
+  A value whose attribute is called exactly so comes before one that only ends so (Material before
+  Sole Material).
+- ``condition``: the product's Condition (the PIM's detail ``condition``); without one, ``new``.
+  Google counts goods whose pack was opened as used.
+- ``gender``, ``age_group``, ``size_system``, ``size_type``: from the PIM's details of those codes,
+  when the choice is one Google has a word for.
+- ``unit_pricing_measure``: the net volume, else the net weight, times the pack's quantity.
+- ``product_highlight``: the product's key features, when there are two or more.
+- ``product_detail``: the product's other specifications, name and value.
 - ``multipack``: a pack offer's quantity.
 - ``item_group_id`` is given afterwards by the feed, to items of one product that differ.
 """
@@ -62,13 +71,20 @@ ATTRIBUTE_ORDER = (
 	"size",
 	"material",
 	"pattern",
+	"gender",
+	"age_group",
+	"size_system",
+	"size_type",
+	"unit_pricing_measure",
 	"multipack",
+	"product_highlight",
+	"product_detail",
 )
 
 # Google attribute <- the words a PIM attribute may be called by (its name or its code's last part).
 VARIANT_ATTRIBUTES = {
 	"color": ("colour", "color", "colours", "colors"),
-	"size": ("size", "sizes"),
+	"size": ("size", "sizes", "sizelabel"),
 	"material": ("material", "materials"),
 	"pattern": ("pattern", "patterns"),
 }
@@ -77,6 +93,44 @@ WRITTEN_WITH_AI = "written_with_ai"
 IN_STOCK = "in_stock"
 OUT_OF_STOCK = "out_of_stock"
 NEW = "new"
+
+# PIM detail -> {its choice: Google's word}. The codes are those of the PIM's ready-made kinds of
+# product; a detail or choice of another code is not guessed at.
+CHOICES = {
+	"condition": {"new": NEW, "refurbished": "refurbished", "used": "used", "open_box": "used"},
+	"gender": {"women": "female", "girls": "female", "men": "male", "boys": "male", "anyone": "unisex"},
+	"age_group": {
+		"newborn_up_to_3_months": "newborn",
+		"infant_3_to_12_months": "infant",
+		"toddler_1_to_5_years": "toddler",
+		"child_5_to_13_years": "kids",
+		"adult": "adult",
+	},
+	"size_system": {"eu": "EU", "uk": "UK", "us": "US", "china": "CN"},
+	"size_type": {
+		"regular": "regular",
+		"petite": "petite",
+		"plus_size": "plus",
+		"tall": "tall",
+		"big": "big",
+		"maternity": "maternity",
+	},
+}
+# What the price is compared by, the first one given; and Google's names for ERPNext's units.
+MEASURES = ("net_volume", "net_weight")
+MEASURE_UNITS = {
+	"Millilitre": "ml",
+	"Centilitre": "cl",
+	"Litre": "l",
+	"Gallon Liquid (US)": "gal",
+	"Milligram": "mg",
+	"Gram": "g",
+	"Kg": "kg",
+	"Ounce": "oz",
+	"Pound": "lb",
+}
+# Google takes 2 to 100 highlights and up to 100 details, each of 1 to 150 characters.
+HIGHLIGHTS_FEWEST, HIGHLIGHTS_MOST, DETAILS_MOST, LINE_LENGTH = 2, 10, 100, 150
 
 
 @dataclass
@@ -207,12 +261,17 @@ def build_entry(listing, payload, facts, translate=None):
 		attributes["identifier_exists"] = "no"
 	else:
 		attributes["identifier_exists"] = ""
-	attributes["condition"] = NEW
+	details = [*values, *(payload.get("attributes") or [])]
+	attributes.update(chosen_words(details))
+	attributes["condition"] = attributes.get("condition") or NEW
 	attributes["google_product_category"] = google_category(product.get("google_product_category"), payload)
 	attributes["product_type"] = category_path(payload)
 	attributes["item_group_id"] = ""
 	attributes.update(variant_attributes(values, payload.get("attributes") or []))
 	attributes["multipack"] = multipack(offer) if not single_unit else ""
+	attributes["unit_pricing_measure"] = measure(details, 1 if single_unit else offer.get("quantity"))
+	attributes["product_highlight"] = highlights(content)
+	attributes["product_detail"] = other_details(payload.get("attributes") or [])
 	entry.attributes = {name: attributes.get(name, "") for name in ATTRIBUTE_ORDER}
 	if by_ai:
 		entry.attributes[WRITTEN_WITH_AI] = by_ai
@@ -244,6 +303,8 @@ def variant_attributes(values, product_values):
 	"""color, size, material and pattern from the item's variant values, else the product's."""
 	found = {}
 	left = []
+	values = sorted(values, key=lambda row: not named_exactly(row))
+	product_values = sorted(product_values, key=lambda row: not named_exactly(row))
 	for row in values:
 		kind = google_kind(row)
 		text = value_text(row)
@@ -277,6 +338,57 @@ def google_kind(row):
 	return None
 
 
+def named_exactly(row):
+	"""Whether an attribute is called exactly as Google's, not only ending so."""
+	names = {name for names in VARIANT_ATTRIBUTES.values() for name in names}
+	return bool({_word(row.get("attribute_name")), _word(row.get("attribute_code"))} & names)
+
+
+def chosen_words(rows):
+	"""condition, gender, age_group, size_system and size_type in Google's words."""
+	found = {}
+	for row in rows:
+		words = CHOICES.get(row.get("attribute_code"))
+		if words and row.get("option_code") in words:
+			found.setdefault(row["attribute_code"], words[row["option_code"]])
+	return found
+
+
+def measure(rows, quantity):
+	"""What is inside, as Google's unit pricing measure: "4l", or "1980ml" for six of 330 ml."""
+	by_code = {row.get("attribute_code"): row for row in rows}
+	for code in MEASURES:
+		row = by_code.get(code) or {}
+		unit = MEASURE_UNITS.get(row.get("unit"))
+		try:
+			amount = float(row.get("value") or 0) * float(quantity or 0)
+		except TypeError, ValueError:
+			continue
+		if unit and amount > 0:
+			return f"{number_text(amount)}{unit}"
+	return ""
+
+
+def highlights(content):
+	"""The key features Google takes. None at all when fewer than two are left: it refuses one alone."""
+	lines = [plain_text(line).replace("\n", " ") for line in content.get("benefits") or []]
+	lines = list(dict.fromkeys(line for line in lines if 0 < len(line) <= LINE_LENGTH))
+	return lines[:HIGHLIGHTS_MOST] if len(lines) >= HIGHLIGHTS_FEWEST else []
+
+
+def other_details(rows):
+	"""``[(name, value)]``: the product's specifications that no other attribute of the file gives."""
+	found = []
+	for row in rows:
+		code = row.get("attribute_code")
+		if code in CHOICES or code in MEASURES or google_kind(row) or row.get("data_type") == "Long Text":
+			continue
+		name, value = clean_text(row.get("attribute_name")), value_text(row)
+		if name and value and len(name) + len(value) + 2 <= LINE_LENGTH:
+			found.append((name, value))
+	return found[:DETAILS_MOST]
+
+
 def _word(value):
 	return re.sub(r"[^a-z]", "", str(value or "").lower())
 
@@ -300,7 +412,7 @@ def number_text(value):
 	"""4.0 as "4", 2.50 as "2.5"."""
 	try:
 		number = float(value)
-	except (TypeError, ValueError):
+	except TypeError, ValueError:
 		return clean_text(value)
 	if number == int(number):
 		return str(int(number))
@@ -311,7 +423,7 @@ def multipack(offer):
 	"""A pack's quantity, when it is a whole number of two or more."""
 	try:
 		quantity = float(offer.get("quantity") or 0)
-	except (TypeError, ValueError):
+	except TypeError, ValueError:
 		return ""
 	if quantity >= 2 and quantity == int(quantity):
 		return str(int(quantity))

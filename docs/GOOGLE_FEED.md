@@ -37,11 +37,15 @@ In the store app's menu, **Channels > Product Feeds > Add** (a PIM Manager or a 
 | `gtin` | A barcode on the ERPNext Item that is a real GTIN. A pack: a barcode of the pack's own ERPNext unit (a pack the maker made has a GTIN of its own), else the single item's: Google's gtin page says a pack the shop made up carries the GTIN, MPN and brand of its single product |
 | `mpn` | The product's manufacturer model, for a product whose items do not differ |
 | `identifier_exists` | `no` when there is no GTIN and not both a brand and an MPN |
-| `condition` | `new` |
+| `condition` | The product's **Condition** in the PIM: new, refurbished or used. Open box counts as used, as Google says. Without one, `new`. |
+| `gender`, `age_group`, `size_system`, `size_type` | The product's **For**, **Age**, **Whose sizes these are** and **Cut**, when the choice is one Google has a word for |
+| `unit_pricing_measure` | The **Net volume**, else the **Net weight**, times the pack's quantity: "4l", "7920ml" |
+| `product_highlight` | The product's key features, from two to ten, each of at most 150 characters |
+| `product_detail` | The product's other specifications, name and value, each of at most 150 characters |
 | `google_product_category` | Google's category number from the sealed copy (contract 1.4); a 1.3 copy has none, and the file then has none |
 | `product_type` | The PIM's category path, "Building > Paint" |
 | `item_group_id` | The product's code, for two or more items of one product that differ, each sold one at a time |
-| `color`, `size`, `material`, `pattern` | The item's variant values whose attribute is called so (Colour or Color, Size, Material, Pattern), else the product's own. With no size among them and one other variant value left, that is the size (a paint's Volume, "4 Litre"). Units in full (D23). |
+| `color`, `size`, `material`, `pattern` | The item's variant values whose attribute is called so (Colour or Color, Size, Material, Pattern), else the product's own. With no size among them and one other variant value left, that is the size (a paint's Volume, "4 Litre"). Units in full (D23). An attribute called exactly so comes first (Material before Sole Material). |
 | `multipack` | A pack's quantity. A pack is its own product in the file and never in an item group. |
 
 Price and stock are worked out by the same code as a WooCommerce shop's (`woocommerce/prices.py` `store_price`, `woocommerce/stock.py` `may_be_sold`), so the file and the shop's page agree, as Google asks.
@@ -77,14 +81,14 @@ What it does **not** check, and why:
 
 - **Anything Google finds by fetching**: whether the page at the link exists, is on the verified domain, and shows the same price and availability; whether the pictures open, are at least 500 by 500 pixels (enforced from 31 January 2027), under 64 megapixels and 16 MB, and are not placeholders, watermarked or covered in text. The check reads nothing outside the file.
 - **Google's policies**: what may be sold, and the editorial rules on promotional words, the shop's name, comparisons or links in a title or description, beyond HTML and capitals.
-- **Category rules**: apparel's colour, size, gender and age group, required in some countries and for free listings; categories with set values (mobile phones, gift cards). The file writes no gender or age group.
+- **Category rules**: apparel's colour, size, gender and age group, required in some countries and for free listings; categories with set values (mobile phones, gift cards). The file gives them when the product has them, and does not say when they are missing.
 - **Shipping and tax**, which are set in the Merchant Center account. Ghana is not among the countries where `shipping` is required in the file.
 - **Whether a GTIN belongs to the product** (GS1's register), or an MPN is the maker's.
 - **Across Google's account**: whether an item group or id is used by another product outside this file; `item_group_title` is not written.
 - **That the currency suits the country** Google is told to sell in, and that the text is in the data source's language.
 - **A page of its own for each item that differs**: Google recommends one; all items of one product link to the product's page.
 - **Whether a text the PIM does not know of was written with AI**: text taken in from a shop, or pasted by a person from another tool, is written as a plain title and description.
-- **What the file does not write**: `availability_date`, `shipping`, `gender`, `age_group`, `item_group_title`, `variant_option`. A sale set at the shop by hand, which the store app never sent, is not known to the feed.
+- **What the file does not write**: `availability_date`, `shipping`, `item_group_title`, `variant_option`, energy labels and `adult`. A sale set at the shop by hand, which the store app never sent, is not known to the feed.
 - **File-level limits**: Google's limits on file size and number of items, and that the name matches the one registered in Merchant Center (the name stays the same; registering it is a person's step).
 
 ## Google's pages, read on 28 November 2026 (and on 30 November for sale prices and packs)
@@ -97,6 +101,8 @@ None shows a date of its own (the footer reads "©2026 Google"). Read with a web
 - Attributes with repeated fields, `.../answer/15001087`
 - Sale price `6324471` and sale price effective date `6324460` (30 Nov 2026): a sale price is written like the price, beside it, and lower; its dates are "start/end", each `YYYY-MM-DDThh:mm` with a zone, at most 51 characters. The gtin page again (30 Nov): a pack the shop made up carries its single product's GTIN, MPN and brand; a maker's pack its own.
 - The attribute pages: id `6324405`, title `6324415`, description `6324468`, link `6324416`, image_link `6324350`, additional_image_link `6324370`, price `6324371`, brand `6324351`, gtin `6324461`, identifier_exists `6324478`, item_group_id `6324507`
+
+The attributes condition, gender, age_group, size_system, size_type, unit_pricing_measure, product_highlight and product_detail were read on 24 December 2026 (product data specification; answers `9216100`, `9218260`). The PIM codes they come from are those of its ready-made kinds of product (PIM decision D52, `cetech_pim/data/product_kinds/details.json`).
 
 ## For whoever builds on it
 
