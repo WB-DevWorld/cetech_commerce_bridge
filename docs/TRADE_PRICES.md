@@ -96,3 +96,32 @@ Who This Is**, and so is a Lead with requests from two customers at the store: a
 type someone else's email. Such a request links nothing by itself; staff check, then type the link
 under Trade Customers. **Approving** is the sales team's: make a
 Customer from the Lead and put it in a trade group. That links the store's customer number (T4).
+
+## Staging trial (after the launch; the launch thread gives the time)
+
+Needs a release with Bridge PR 93, 103 and 111 on staging (0.27.0 or later), and Medusa staging with
+the five addresses from CETECH_Medusa issue 64. Every switch stays off until its step. Take a staging
+backup first.
+
+1. **T1, an example in ERPNext.** One trade Customer Group (e.g. "Wholesale Trial") under
+   "Wholesale", with its own selling price list "Wholesale Trial (before VAT)". Two launch items:
+   one price below the public price before VAT, and one Pricing Rule for that group, from 10, lower
+   again. One more item on purpose above the public price once VAT is added, to see it held back.
+2. **Preview, nothing sent.** On the CETECH Medusa Store Connection, add the row under Trade Groups.
+   Then `bench --site <staging> execute cetech_commerce_bridge.medusa.trade_prices.preview_trade_prices --kwargs "{'store': '<store>'}"`.
+   Check that the prices have VAT added, the quantity step is there, and the third item is under
+   `held_back`. It writes nothing and sends nothing, with the switch on or off.
+3. **Send Trade Prices on.** Click Send trade prices now, then let the send list run. The change
+   ends as Sent; the row shows the Medusa customer group and price list numbers. In Medusa, the
+   list is type override, its only rule is that group, and it has the prices from step 2.
+4. **A customer in the group.** Make a test customer at the shop. Type a Bridge Trade Customer
+   row for them (store, `cus_` number, ERPNext Customer in the trial group), tick Put Trade
+   Customers in Their Group. After the send list runs, Medusa shows them in the group; signed in,
+   they see the trade price, and 10 or more the step price. A guest sees the public price.
+5. **Sale against trade.** If a sale runs on the same item, the member pays the lower of the two.
+6. **Out again.** Move the Customer to another group: they leave the Medusa group. Tick Take
+   These Prices Off the Store: the list is emptied.
+7. **Trade request.** With Receive Trade Account Requests ticked and a login with only Trade Request
+   Sender, POST a request with a test body. A Lead and a Bridge Trade Request appear; the same
+   `request_id` again makes nothing new; a known email is marked for staff to check.
+8. Untick every switch again unless the trial is to stay on. Write the result in the launch thread.
