@@ -95,7 +95,7 @@ from cetech_commerce_bridge.medusa.client import (
 )
 from cetech_commerce_bridge.medusa.locations import location_map
 from cetech_commerce_bridge.medusa.owners import item_owners, owner_values
-from cetech_commerce_bridge.medusa.packs import PACK_CHOICE, pack_of, singles_of, size_words
+from cetech_commerce_bridge.medusa.packs import PACK_CHOICE, pack_of, pack_prices, singles_of, size_words
 from cetech_commerce_bridge.medusa.product_facts import SWITCH as PRODUCT_FACTS
 from cetech_commerce_bridge.medusa.product_facts import product_facts
 from cetech_commerce_bridge.medusa.quantity_prices import quantity_steps
@@ -609,14 +609,16 @@ def product_change(
 		)
 	if channels and set(channels) <= set(quantity_shops):
 		for variant in variants:
-			if variant.get("pack"):
-				# ERPNext's rule counts single units; Medusa would count packs, and charge a unit's price for one.
-				continue
+			units = variant["pack"]["units"] if variant.get("pack") else 1
 			if sellers:
-				steps, left_out = steps_of_all(variant["item"], sold[variant["sku"]], channels)
+				steps, left_out = steps_of_all(variant["item"], sold[variant["sku"]], channels, units)
 			else:
-				one = variant["prices"][0]["amount"]
+				one = variant["prices"][0]["amount"] / units
 				steps, left_out = quantity_steps(variant["item"], one, price_list, currency, place.company)
+			if variant.get("pack"):
+				# ERPNext's rules count single units, and Medusa counts packs. Its single unit is counted in the note.
+				variant["prices"] = _pack_prices(variant["prices"], steps, units)
+				continue
 			variant["prices"].extend(steps)
 			counts.quantity_prices += bool(steps)
 			counts.quantity_rules_left_out += left_out
@@ -691,6 +693,17 @@ def product_change(
 		for variant in variants:
 			variant.pop("pictures", None)
 	return body
+
+
+def _pack_prices(prices, steps, units):
+	"""A pack's price lines in every currency, from the quantity prices of its single unit."""
+	found, more = [], []
+	for price in prices:
+		mine = [step for step in steps if step["currency_code"] == price["currency_code"]]
+		amount, of_packs = pack_prices(price["amount"] / units, mine, units)
+		found.append({**price, "amount": amount})
+		more += of_packs
+	return found + more
 
 
 def _with_pack_choice(variants, words, choices, counts, title):

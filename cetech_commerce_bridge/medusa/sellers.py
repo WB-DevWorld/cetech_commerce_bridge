@@ -221,17 +221,19 @@ def _prices(by_channel, channels):
 	return first
 
 
-def steps_of_all(item, by_channel, channels):
+def steps_of_all(item, by_channel, channels, units=1):
 	"""``(steps, left out)``: the quantity prices of one item (``medusa/quantity_prices.py``) in every
 	currency. A step holds in every shop, like the price itself, so those of a currency go only when
-	all its sellers have the same; otherwise none do, and they are counted as left out."""
+	all its sellers have the same; otherwise none do, and they are counted as left out.
+
+	The steps are those of one unit; ``units``: how many the prices in ``by_channel`` are for."""
 	asked, steps, left_out = {}, [], 0
 	for channel in channels:
 		for currency, line in by_channel.get(channel, {}).items():
 			seller = (line.company, line.price_list)
 			if seller not in asked.setdefault(currency, {}):
 				asked[currency][seller] = quantity_steps(
-					item, line.price, line.price_list, currency, line.company
+					item, flt(line.price) / units, line.price_list, currency, line.company
 				)
 	for _currency, answers in sorted(asked.items()):
 		found = [answer[0] for answer in answers.values()]

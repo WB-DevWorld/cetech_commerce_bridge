@@ -11,7 +11,7 @@ from unittest.mock import patch as unittest_patch
 
 import frappe
 from cetech_pim.publication.snapshots import prepare_publication_snapshot
-from cetech_pim.tests.factories import make_item, make_listing
+from cetech_pim.tests.factories import make_item, make_listing, make_offer
 
 from cetech_commerce_bridge.medusa import orders as medusa_orders
 from cetech_commerce_bridge.medusa.orders import split_by_company
@@ -30,6 +30,7 @@ from cetech_commerce_bridge.tests.test_medusa import (
 	OrderCase,
 )
 from cetech_commerce_bridge.tests.test_medusa_products import MATLAO, NEXTJS, ProductCase
+from cetech_commerce_bridge.tests.test_quantity_prices import pricing_rule
 from cetech_commerce_bridge.tests.test_sales_channel import APP, WEB, sales_channel
 from cetech_commerce_bridge.woocommerce.stock import may_be_sold, not_yet_booked
 
@@ -238,6 +239,44 @@ class TestWhoSells(SellersCase):
 			counts = queue_products(connection, commit=False)
 		self.assertEqual(len(self.body()["variants"][0]["prices"]), 1)
 		self.assertEqual(counts.quantity_rules_left_out, 1)
+
+	def test_a_pack_takes_its_units_quantity_price_in_each_currency(self):
+		model, [listing] = self.product("ms_pack", "Screw", rate=5)
+		self.also_list(listing, self.second_surface)
+		self.dollars("MS_PACK", 2)
+		sku = frappe.db.get_value("PIM SKU", {"product_model": model.name}, "name")
+		pack = make_offer("ms_pack-box", sku, "Box of 10", quantity=10)
+		boxed = make_listing(pack.name, self.first_surface.name, locale="en-GH", audiences=["retail"])
+		self.approve(boxed)
+		prepare_publication_snapshot(boxed.name)
+		self.also_list(boxed, self.second_surface)
+		pricing_rule("MS_PACK", 10, 0, "Rate", 4, for_price_list=erp.PRICE_LIST)
+		pricing_rule(
+			"MS_PACK", 50, 0, "Rate", 1, for_price_list=DOLLARS, currency=OTHER_CURRENCY, company=SECOND
+		)
+		lines = [
+			line(channel, company, surface.name, prices)
+			for channel in (MATLAO, NEXTJS)
+			for company, surface, prices in (
+				(erp.COMPANY, self.first_surface, erp.PRICE_LIST),
+				(SECOND, self.second_surface, DOLLARS),
+			)
+		]
+		ticked = [
+			{"medusa_sales_channel": channel, "sales_channel": sales_channel(name), "quantity_prices": 1}
+			for channel, name in ((MATLAO, APP), (NEXTJS, WEB))
+		]
+		queue_products(self.sell(lines, medusa_channels=ticked, send_packs=1), commit=False)
+		_unit, box = self.body()["variants"]
+		dollars = OTHER_CURRENCY.lower()
+		self.assertCountEqual(
+			box["prices"],
+			[
+				{"currency_code": self.here, "amount": 40.0},
+				{"currency_code": dollars, "amount": 20.0},
+				{"currency_code": dollars, "amount": 10.0, "min_quantity": 5, "max_quantity": None},
+			],
+		)
 
 	def test_off_nothing_sent_names_sellers(self):
 		self.product("ms_cap", "Cap", rate=60)

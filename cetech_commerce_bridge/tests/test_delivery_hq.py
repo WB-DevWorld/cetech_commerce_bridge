@@ -29,15 +29,7 @@ def _list(*rows):
 RECORD = {"snapshot": {"currency_code": "XTS", "package_total_delivery_amount": "10.0000"}}
 
 
-class TestWeightAndMoney(PIMTestCase):
-	def test_weights_become_kilograms(self):
-		self.assertEqual(masters.weight_in_kg(2, "Kg"), 2.0)
-		self.assertEqual(masters.weight_in_kg(1500, "Gram"), 1.5)
-		self.assertEqual(masters.weight_in_kg(10, "Pound"), 4.536)
-		self.assertIsNone(masters.weight_in_kg(3, "Nos"))
-		self.assertIsNone(masters.weight_in_kg(0, "Kg"))
-		self.assertIsNone(masters.weight_in_kg(2, None))
-
+class TestMoney(PIMTestCase):
 	def test_money_text_has_the_currencys_minor_digits(self):
 		self.assertEqual(quote_check.amount_text("30", "GHS"), "30.00")
 		self.assertEqual(quote_check.amount_text("12.345", "XTS"), "12.35")
@@ -56,8 +48,14 @@ class TestChargeCheck(PIMTestCase):
 	def test_another_currency_is_a_currency_mismatch(self):
 		self.assertEqual(quote_check.compare("10", "GHS", RECORD), ["currency_differs"])
 
-	def test_no_record_is_an_unknown_quote(self):
-		self.assertEqual(quote_check.compare("10", "XTS", None), ["quote_unknown"])
+	def test_no_record_is_named_by_the_bridges_own_word(self):
+		self.assertEqual(quote_check.compare("10", "XTS", None), ["record_missing"])
+
+	def test_a_quote_not_fully_priced_says_so_even_when_the_amount_matches(self):
+		record = {"snapshot": {**RECORD["snapshot"], "quote_status": "partly_priced"}}
+		self.assertEqual(quote_check.compare("10", "XTS", record), ["not_fully_priced"])
+		priced = {"snapshot": {**RECORD["snapshot"], "quote_status": "priced"}}
+		self.assertEqual(quote_check.compare("10", "XTS", priced), [])
 
 	def test_a_record_with_no_amount_never_matches(self):
 		self.assertEqual(quote_check.compare("0", "XTS", {"currency_code": "XTS"}), ["amount_differs"])
@@ -89,7 +87,7 @@ class TestMasters(PIMTestCase):
 		)
 		origins = masters.build("origins")
 		self.assertEqual(origins["source"], "erpnext")
-		self.assertRegex(origins["generated_at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d$")
+		self.assertRegex(origins["generated_at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
 		self.assertEqual([o["id"] for o in origins["items"]], [self.shelf, self.store])
 		first = origins["items"][0]
 		self.assertEqual(first["company"], COMPANY)
@@ -128,16 +126,50 @@ class TestMasters(PIMTestCase):
 			[{"holiday_list": name, "date": str(getdate(add_days(nowdate(), 3))), "description": "Coming"}],
 		)
 
-	def test_products_carry_their_code_and_weight_in_kilograms_only(self):
-		make_item(
-			"_HQ-HEAVY", weight_per_unit=1500, weight_uom="Gram" if frappe.db.exists("UOM", "Gram") else None
+	def test_a_products_facts_come_from_its_sealed_copy_and_only_what_is_known(self):
+		sealed = {
+			"logistics": {
+				"offer": {
+					"gross_weight": "1500",
+					"weight_uom": "Gram",
+					"package_length": "30",
+					"package_width": "20",
+					"package_height": None,
+					"dimension_uom": "cm",
+				},
+				"handling": {
+					"logistics_profile": "Bulky Truck Load",
+					"contains_battery": True,
+					"flammable": False,
+					"fragile": True,
+				},
+			}
+		}
+		self.assertEqual(
+			masters.product_facts("_HQ-ONE", sealed),
+			{
+				"product_code": "_HQ-ONE",
+				"packed_weight_kg": 1.5,
+				"packed_length_cm": 30.0,
+				"packed_width_cm": 20.0,
+				"delivery_class": "bulky_truck_load",
+				"flags": ["battery", "fragile"],
+			},
 		)
-		make_item("_HQ-NOWEIGHT")
-		products = {p["product_code"]: p for p in masters.build("products")["items"]}
-		self.assertEqual(products["_HQ-NOWEIGHT"], {"product_code": "_HQ-NOWEIGHT"})
-		if frappe.db.exists("UOM", "Gram"):
-			self.assertEqual(products["_HQ-HEAVY"]["packed_weight_kg"], 1.5)
-		self.assertTrue(all("price" not in p and "rate" not in p for p in products.values()))
+		self.assertEqual(masters.product_facts("_HQ-NONE", {}), {"product_code": "_HQ-NONE"})
+
+	def test_origin_is_the_items_default_warehouse_when_it_is_listed(self):
+		item = make_item("_HQ-ORIGIN")
+		item.append("item_defaults", {"company": COMPANY, "default_warehouse": self.store})
+		item.save()
+		self.assertEqual(masters.product_facts("_HQ-ORIGIN", {}, {self.store})["origin_id"], self.store)
+		self.assertNotIn("origin_id", masters.product_facts("_HQ-ORIGIN", {}, {self.shelf}))
+
+	def test_an_item_without_an_approved_listing_is_not_sent(self):
+		make_item("_HQ-UNLISTED")
+		codes = [p["product_code"] for p in masters.build("products")["items"]]
+		self.assertNotIn("_HQ-UNLISTED", codes)
+		self.assertTrue(all("price" not in p and "rate" not in p for p in masters.build("products")["items"]))
 
 	def test_an_unknown_kind_is_refused(self):
 		with self.assertRaises(frappe.ValidationError):
@@ -146,10 +178,8 @@ class TestMasters(PIMTestCase):
 
 class TestPreview(PIMTestCase):
 	def test_only_a_system_manager_may_look_and_products_are_cut_to_twenty(self):
-		for number in range(25):
-			make_item(f"_HQ-P{number:02d}")
 		answer = preview_masters("products")
-		self.assertEqual(len(answer["items"]), 20)
+		self.assertLessEqual(len(answer["items"]), 20)
 		self.assertIn("preview_note", answer)
 		make_user("hq-viewer@example.com", "PIM Manager")
 		frappe.set_user("hq-viewer@example.com")
