@@ -110,7 +110,18 @@ STOP = "catalogue.product.stop"
 ORDER_STATUS = "order.status.save"
 # A Delivery Engine shipment's tracking and status (woocommerce/engine_progress.py).
 ENGINE_SHIPMENT = "delivery_engine.shipment.advance"
-OPERATIONS = (PRODUCT, VARIATION, CATEGORY, STOCK, PRICE, SALE, ORDER_STATUS, GROUP_PRICE, STOP, ENGINE_SHIPMENT)
+OPERATIONS = (
+	PRODUCT,
+	VARIATION,
+	CATEGORY,
+	STOCK,
+	PRICE,
+	SALE,
+	ORDER_STATUS,
+	GROUP_PRICE,
+	STOP,
+	ENGINE_SHIPMENT,
+)
 # Changes whose payload is not a document of the store's.
 NO_DOCUMENT = (STOCK, PRICE, SALE, ORDER_STATUS, GROUP_PRICE, STOP, ENGINE_SHIPMENT)
 # The only status the store app gives an order, and the only ones it changes an order from.
