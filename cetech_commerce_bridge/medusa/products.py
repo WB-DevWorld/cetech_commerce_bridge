@@ -52,7 +52,8 @@ Where each part comes from (the contract of CETECH_Medusa, ``docs/handover/``):
   main words as before.
 - **Prices.** The variant's price in cedis (the store's currency) from the store's price list (its
   market's, or its own), for the item's own unit, as for WooCommerce. A variant with no price is
-  left out: Matlao hides one anyway.
+  left out: Matlao hides one anyway. With **Send Quantity Prices to This Store** ticked, ERPNext's
+  quantity prices for everyone follow it as steps (``medusa/quantity_prices.py``).
 - **What is never sent:** a deletion, a status after the product is made, a category, a price of
   nought, a pack of several units (its stock is the item's, counted differently: left out, and
   said), stock (``medusa/stock.py`` sends that).
@@ -92,7 +93,17 @@ from cetech_commerce_bridge.medusa.client import (
 from cetech_commerce_bridge.medusa.locations import location_map
 from cetech_commerce_bridge.medusa.owners import item_owners, owner_values
 from cetech_commerce_bridge.medusa.packs import PACK_CHOICE, pack_of, singles_of, size_words
-from cetech_commerce_bridge.medusa.sellers import SELLERS, agree, is_on, offers, told, usable_lines
+from cetech_commerce_bridge.medusa.quantity_prices import SWITCH as QUANTITY_PRICES
+from cetech_commerce_bridge.medusa.quantity_prices import quantity_steps
+from cetech_commerce_bridge.medusa.sellers import (
+	SELLERS,
+	agree,
+	is_on,
+	offers,
+	steps_of_all,
+	told,
+	usable_lines,
+)
 from cetech_commerce_bridge.package_sizes import package_of
 from cetech_commerce_bridge.picture_store import copies
 from cetech_commerce_bridge.picture_store.documents import documents_of
@@ -174,6 +185,8 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 		kept_out=0,
 		kept_out_of_all=0,
 		taken_off=0,
+		quantity_prices=0,
+		quantity_rules_left_out=0,
 	)
 	problems = []
 	if problem := market_problem(store):
@@ -224,10 +237,10 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 	except StoreRefused as exc:
 		_note(store, _("The store refused the reading ({0}). No product was worked out.").format(exc), commit)
 		return counts
-	publish, packs, sizes = (
+	publish, packs, sizes, quantity_prices = (
 		cint(value)
 		for value in frappe.db.get_value(
-			CONNECTION, store, ["publish_new_products", "send_packs", "send_package_sizes"]
+			CONNECTION, store, ["publish_new_products", "send_packs", "send_package_sizes", QUANTITY_PRICES]
 		)
 	)
 	gates = channel_gates(store)
@@ -300,6 +313,7 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 			sellers=None if lines is None else _listed_lines(lines, found, packs),
 			with_packs=packs,
 			with_sizes=sizes,
+			quantity_prices=quantity_prices,
 		)
 		if not body:
 			continue
@@ -464,6 +478,7 @@ def product_change(
 	sellers=None,
 	with_packs=False,
 	with_sizes=False,
+	quantity_prices=False,
 ):
 	"""What one product's change carries: the product, and each variant it may have. None when none may go.
 
@@ -471,7 +486,8 @@ def product_change(
 	the PIM keeps it off; ``model`` is the PIM product's name, for asking the PIM. ``barred``: the
 	PIM keeps the product off the company's own surface, so it goes in no channel at all.
 	``sellers`` (from ``_listed_lines``): several companies may sell it, so its channels and its price
-	in each currency come from who sells it there (``medusa/sellers.py``)."""
+	in each currency come from who sells it there (``medusa/sellers.py``).
+	``quantity_prices``: each variant's price of one is followed by ERPNext's quantity prices."""
 	# In the order they came in for one Store SKU: the surface named first on the connection leads.
 	listings = sorted(listings, key=lambda pair: (pair[1].get("identity") or {}).get("store_sku") or "")
 	first = listings[0][1]
@@ -520,13 +536,22 @@ def product_change(
 		if not sku or not prices:
 			counts.no_price += 1
 			continue
+		steps = []
+		# A rule counts single units, so a pack has none.
+		if quantity_prices and not pack:
+			if sellers:
+				steps, left_out = steps_of_all(item, sold[sku], open_to)
+			else:
+				steps, left_out = quantity_steps(item, price, price_list, currency, place.company)
+			counts.quantity_prices += bool(steps)
+			counts.quantity_rules_left_out += left_out
 		options = _variant_choices(payload, choices)
 		variants.append(
 			{
 				"sku": sku,
 				"title": _variant_title(payload, title),
 				"options": options,
-				"prices": prices,
+				"prices": [*prices, *steps],
 				"item": item,
 				"listing": listing,
 				"pim_sku": frappe.db.get_value(PIM_SKU, {"sku_code": identity.get("sku_code")}, "name")
@@ -1002,6 +1027,21 @@ def _words(counts, problems):
 			_(
 				"{0} products were kept out of a shop, because two companies ask different prices for them in one currency, or nobody sells them there in a currency they have a price in. Make the prices the same on both price lists, or add the missing price or line under Who Sells in Each Shop."
 			),
+		)
+	if counts.quantity_prices:
+		text += " " + in_words(
+			counts.quantity_prices,
+			_("1 item has quantity prices."),
+			_("{0} items have quantity prices."),
+		)
+	if counts.quantity_rules_left_out:
+		text += " " + in_words(
+			counts.quantity_rules_left_out,
+			_("1 Pricing Rule was left out because the store cannot charge it the same way."),
+			_("{0} Pricing Rules were left out because the store cannot charge them the same way."),
+		)
+		text += " " + _(
+			"Check that each names the store's price list, its currency and the item's own unit, asks for nothing but a quantity, is below the price of one, and does not start where another one does."
 		)
 	if counts.kept_out:
 		text += " " + _(

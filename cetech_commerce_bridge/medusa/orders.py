@@ -575,7 +575,11 @@ def payment_values(record, number, several_companies=False, kept_since=None):
 	owed = flt(record.get("total")) or sum(
 		flt(row.get("total")) for row in (record.get("items") or []) + (record.get("shipping_methods") or [])
 	)
-	covered = bool(captured) and paid >= owed - 0.005
+	ordered_in = str(record.get("currency_code") or "").upper()
+	paid_in = {str(payment.get("currency_code") or "").upper() for payment in captured} - {"", ordered_in}
+	# 100 cedis never cover 12 dollars: an amount in another currency is for a person.
+	other_currency = bool(ordered_in and paid_in)
+	covered = bool(captured) and not other_currency and paid >= owed - 0.005
 	refunds = [refund for payment in payments for refund in payment.get("refunds") or []]
 	values = {
 		"date_paid": min(_when(payment.get("captured_at")) for payment in captured) if covered else None,
@@ -589,6 +593,10 @@ def payment_values(record, number, several_companies=False, kept_since=None):
 		problem = _(
 			"Medusa refunded {0} of this order. Check what is still to be sent, then press The payment is right."
 		).format(money(values["refunded_total"]))
+	elif other_currency:
+		problem = _(
+			"This order is in {0}, but Medusa captured its payment in {1}. Check in Medusa and Paystack that the whole order was paid, then press The payment is right."
+		).format(ordered_in, ", ".join(sorted(paid_in)))
 	elif captured and not covered:
 		problem = _(
 			"Medusa captured {0} of this order's {1}. Check the payment in Medusa and Paystack, then press The payment is right."
@@ -830,6 +838,21 @@ def make_sales_order(name):
 				),
 			}
 		)
+	default_list = connection.order_price_list or frappe.db.get_single_value(
+		"Selling Settings", "selling_price_list"
+	)
+	# With several sellers, the list its seller sells from in that shop and currency.
+	price_list = (
+		price_list_of(order.external_instance, record.get("sales_channel_id"), order.currency, company)
+		if part.get("by_seller")
+		else None
+	) or _price_list(order.currency, default_list)
+	if default_list and not price_list:
+		problems.append(
+			_(
+				"This order is in {0}, but the connection's Selling Price List is not, and there is not exactly one enabled selling price list in {0} to use instead. A System Manager puts that right."
+			).format(order.currency)
+		)
 	if problems or not lines:
 		return _set(order, NEEDS_A_PERSON, " ".join(problems) or _("This part of the order has no lines."))
 
@@ -840,13 +863,6 @@ def make_sales_order(name):
 	# The day the delivery choice promises (medusa/promise.py); none promises the order's own day.
 	promised = promised_day(company, record.get("shipping_methods"), order.date_paid or order.date_created)
 	deliver_on = max(day, promised) if promised else day
-	price_list = connection.order_price_list or frappe.db.get_single_value(
-		"Selling Settings", "selling_price_list"
-	)
-	if part.get("by_seller"):
-		# The list its seller sells from in that shop, in the order's currency.
-		channel_id = record.get("sales_channel_id")
-		price_list = price_list_of(order.external_instance, channel_id, order.currency, company) or price_list
 	sales_order = frappe.get_doc(
 		{
 			"doctype": "Sales Order",
@@ -926,6 +942,20 @@ def make_sales_order(name):
 			).format(money(sales_order.grand_total, order.currency), money(order.total, order.currency)),
 		)
 	return _set(order, MADE, None)
+
+
+def _price_list(currency, default):
+	"""The selling price list for a draft in this currency: ``default`` when it is in it (or when either
+	is not known, as before), else the only enabled selling list that is. None when a person has to choose.
+
+	The lines keep the store's prices either way; but with a list in another currency ERPNext asks
+	for that day's rate between the two, which it cannot fetch for the cedi."""
+	if not default or not currency or frappe.db.get_value("Price List", default, "currency") == currency:
+		return default
+	found = frappe.get_all(
+		"Price List", filters={"currency": currency, "selling": 1, "enabled": 1}, pluck="name", limit=2
+	)
+	return found[0] if len(found) == 1 else None
 
 
 def _not_confirmed(record):

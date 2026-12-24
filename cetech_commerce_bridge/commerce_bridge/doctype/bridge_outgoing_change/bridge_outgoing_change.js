@@ -85,6 +85,7 @@
 		"order.status.save": "Order status",
 		"order.fulfillment.create": "Delivery of an order",
 		"tax.lines.save": "Tax lines",
+		"exchange.rate.save": "Exchange rate",
 	};
 
 	function kindWords(code) {

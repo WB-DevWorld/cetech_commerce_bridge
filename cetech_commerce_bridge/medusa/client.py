@@ -16,7 +16,9 @@ against one address shape before it leaves (``WRITE_PATHS``):
 - what ERPNext delivered of an order, as a fulfilment (17 Dec 2026);
 - a product from the PIM's approved listings: made, or its words, pictures, channels and company
   changed; its variants made or changed one at a time, with their prices; a new value of one of
-  its choices; and the stock level of a variant it made, at its company's location (18 Dec 2026).
+  its choices; and the stock level of a variant it made, at its company's location (18 Dec 2026);
+- one company's tax lines (18 Dec 2026), and the day's exchange rate on a region's metadata, with
+  nothing else of the region (24 Dec 2026).
 
 A writer is refused for a store whose connection does not allow sending. Nothing here can delete
 anything, cancel or refund an order, change a product's status after it is made, or replace a
@@ -74,6 +76,9 @@ SHIPMENT_PATH = re.compile(r"^orders/order_[A-Za-z0-9]{1,60}/fulfillments/ful_[A
 DELIVERED_PATH = re.compile(
 	r"^orders/order_[A-Za-z0-9]{1,60}/fulfillments/ful_[A-Za-z0-9]{1,60}/mark-as-delivered$"
 )
+# From 24 Dec 2026 (Frank's word to sell in dollars; off until the connection asks for it): the day's
+# exchange rate, on a region's metadata. Nothing else of a region is ever written.
+REGION_PATH = re.compile(r"^regions/reg_[A-Za-z0-9]{1,60}$")
 WRITE_PATHS = (
 	STOCK_LEVEL_PATH,
 	FULFILMENT_PATH,
@@ -84,12 +89,16 @@ WRITE_PATHS = (
 	OPTION_PATH,
 	NEW_LEVEL_PATH,
 	TAX_LINES_PATH,
+	REGION_PATH,
 )
 TAX_LINES_FIELDS = frozenset({"company", "enabled", "included_in_price", "lines", "source"})
 TAX_LINE_FIELDS = frozenset({"code", "name", "rate"})
 TAX_CODE = re.compile(r"^[A-Z0-9_-]{1,32}$")
 COMPANY_WORD = re.compile(r"^[a-z0-9_-]{1,40}$")
 MOST_TAX_LINES = 10
+REGION_RATE = "cetech_rate"
+RATE_FIELDS = frozenset({"from", "to", "rate", "date", "source"})
+RATE_NUMBER = re.compile(r"^[0-9]{1,9}(\.[0-9]{1,9})?$")
 # What a product's change may carry. `variants` is left out on purpose: Medusa replaces a
 # product's whole list of variants with it, and deletes the ones left out. `status` goes only
 # when a product is made.
@@ -286,6 +295,9 @@ class MedusaClient:
 	def sales_channels(self):
 		return self.all_pages("sales-channels", "sales_channels", {"fields": "id,name,is_disabled"})
 
+	def regions(self):
+		return self.all_pages("regions", "regions", {"fields": "id,name,currency_code,metadata"})
+
 	def shipping_profiles(self):
 		return self.all_pages("shipping-profiles", "shipping_profiles", {"fields": "id,name,type"})
 
@@ -359,7 +371,7 @@ class MedusaClient:
 			method == "POST" and not any(shape.match(str(path)) for shape in WRITE_PATHS)
 		):
 			raise ValueError(
-				"the store app only reads, sets stock levels, fulfils orders, marks them shipped and delivered, sends products and sends tax lines to a Medusa store"
+				"the store app only reads, sets stock levels, fulfils orders, marks them shipped and delivered, sends products, tax lines and the exchange rate to a Medusa store"
 			)
 		url = self._url(path)
 		auth = self._auth()
@@ -563,6 +575,20 @@ class MedusaWriter(MedusaClient):
 		answer = self._call("POST", "bridge/tax-lines", body=body)
 		return (answer.data or {}).get("tax_lines") or {}, bool((answer.data or {}).get("changed"))
 
+	def set_region_rate(self, region_id, rate):
+		"""Put the day's exchange rate on a region, beside its other metadata. Returns the rate it then holds."""
+		path = f"regions/{region_id}"
+		if not REGION_PATH.match(path):
+			raise ValueError("a region of Medusa is expected")
+		_check_rate(rate)
+		fields = {"fields": "id,currency_code,metadata"}
+		region = (self.get(path, fields).data or {}).get("region") or {}
+		if str(region.get("currency_code") or "").lower() != rate["from"]:
+			raise ValueError("the region is not in the currency of this rate")
+		body = {"metadata": {**(region.get("metadata") or {}), REGION_RATE: rate}}
+		answer = self._call("POST", path, params=fields, body=body)
+		return (((answer.data or {}).get("region") or {}).get("metadata") or {}).get(REGION_RATE)
+
 	def create_stock_level(self, item_id, location_id):
 		"""Give an inventory item a stock level of nought at a location. Returns the item's levels."""
 		_check_id(item_id)
@@ -578,6 +604,14 @@ class MedusaWriter(MedusaClient):
 		)
 		item = (answer.data or {}).get("inventory_item") or {}
 		return item.get("location_levels") or []
+
+
+def _check_rate(rate):
+	_check_body(rate, RATE_FIELDS, "an exchange rate")
+	if set(rate) != RATE_FIELDS or not all(isinstance(value, str) and value for value in rate.values()):
+		raise ValueError("an exchange rate says from, to, rate, date and source, each as text")
+	if not RATE_NUMBER.match(rate["rate"]) or float(rate["rate"]) <= 0:
+		raise ValueError("an exchange rate is a number above nought")
 
 
 def _check_tax_lines(body):

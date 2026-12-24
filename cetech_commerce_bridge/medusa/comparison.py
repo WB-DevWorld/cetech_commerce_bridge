@@ -264,6 +264,9 @@ def _differences(code, title, sent, product, names):
 			continue
 		for price in variant.get("prices") or []:
 			currency = str(price.get("currency_code") or "").lower()
+			if price.get("min_quantity"):
+				# Quantity prices are compared together, below.
+				continue
 			shown = _base_prices(found, currency)
 			if not any(abs(flt(amount) - flt(price.get("amount"))) < 0.005 for amount in shown):
 				yield (
@@ -276,6 +279,15 @@ def _differences(code, title, sent, product, names):
 						f"{flt(price.get('amount')):.2f} {currency.upper()}",
 					),
 				)
+		steps = _steps(variant.get("prices"))
+		if steps and _steps(found.get("prices")) != steps:
+			yield (
+				PRICE,
+				f"{code}|{sku}|quantity",
+				_(
+					"The quantity prices of {0} (SKU {1}) at the store are not the ones sent. Send the product again, with Send Even If Nothing Changed ticked, to put them back."
+				).format(title, sku),
+			)
 		if found.get("manage_inventory") is False or found.get("allow_backorder") is True:
 			yield (
 				UNCOUNTED,
@@ -301,6 +313,20 @@ def _base_prices(variant, currency):
 		and not cint(price.get("rules_count"))
 		and not price.get("min_quantity")
 	]
+
+
+def _steps(prices):
+	"""The quantity prices in a variant's price lines, for everyone and in no promotion, in one shape."""
+	return sorted(
+		(
+			str(price.get("currency_code") or "").lower(),
+			flt(price.get("min_quantity")),
+			flt(price.get("max_quantity")),
+			flt(price.get("amount"), 2),
+		)
+		for price in prices or []
+		if price.get("min_quantity") and not price.get("price_list_id") and not cint(price.get("rules_count"))
+	)
 
 
 def _plain(value):

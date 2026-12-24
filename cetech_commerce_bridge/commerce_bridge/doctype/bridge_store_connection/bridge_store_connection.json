@@ -64,16 +64,20 @@
   "products_section",
   "send_products",
   "publish_new_products",
+  "send_quantity_prices",
   "send_packs",
   "medusa_surfaces",
   "several_sellers",
   "medusa_sellers",
   "send_tax_lines",
+  "send_exchange_rate",
   "column_break_products",
   "last_products_on",
   "last_products_note",
   "last_tax_lines_on",
   "last_tax_lines_note",
+  "last_rate_on",
+  "last_rate_note",
   "seo_section",
   "seo_fields",
   "send_package_sizes",
@@ -489,6 +493,13 @@
    "description": "Off: a product the store app makes at Medusa is a draft, and the shop's administrator publishes it there. On: it is made published. A product the store has keeps its status either way."
   },
   {
+   "fieldname": "send_quantity_prices",
+   "fieldtype": "Check",
+   "label": "Send Quantity Prices to This Store",
+   "default": "0",
+   "description": "Off until ticked. Then each variant also carries ERPNext's quantity prices for everyone: the selling Pricing Rules on its Item with a Min Qty, in the store's currency. A rule that gives a price or an amount off must name the store's price list. Medusa charges them in the basket. A rule Medusa cannot charge the same way is left out, and What Was Found says how many. Untick it, and the next round takes the quantity prices back from the store."
+  },
+  {
    "fieldname": "send_packs",
    "fieldtype": "Check",
    "label": "Send Packs of Several Units",
@@ -526,6 +537,13 @@
    "description": "Every hour, with Send tax lines now, and soon after a sales template is saved: tell the store, for each company of its stock locations, the tax lines of that company's sales template with the tax inside the price (VAT, NHIL, GETFund and their rates), or that it charges no tax when that template is switched off. The store shows them inside the price and keeps no rates of its own. Only while sending to this store is allowed. Nothing is changed in ERPNext."
   },
   {
+   "fieldname": "send_exchange_rate",
+   "fieldtype": "Check",
+   "label": "Send the Day's Exchange Rate to This Store",
+   "default": "0",
+   "description": "Off until ticked. Then every hour, and soon after a Currency Exchange is saved: tell the store ERPNext's newest selling rate for each of its regions in another currency, such as dollars, with the day it is for. A person enters the rate each day under Currency Exchange. The shop may use it to charge a dollar order in cedis. Nothing else of the region is changed."
+  },
+  {
    "fieldname": "column_break_products",
    "fieldtype": "Column Break"
   },
@@ -551,6 +569,18 @@
    "fieldname": "last_tax_lines_note",
    "fieldtype": "Small Text",
    "label": "Tax Lines Found",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_rate_on",
+   "fieldtype": "Datetime",
+   "label": "Exchange Rate Last Looked At On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_rate_note",
+   "fieldtype": "Small Text",
+   "label": "Exchange Rate Found",
    "read_only": 1
   },
   {
@@ -807,7 +837,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-24 10:00:00.000000",
+ "modified": "2026-12-24 13:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Connection",

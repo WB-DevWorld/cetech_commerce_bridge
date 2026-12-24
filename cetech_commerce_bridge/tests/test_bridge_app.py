@@ -225,6 +225,7 @@ class TestBridgeApp(PIMTestCase):
 				medusa.OPTION_PATH,
 				medusa.NEW_LEVEL_PATH,
 				medusa.TAX_LINES_PATH,
+				medusa.REGION_PATH,
 			),
 		)
 		for allowed in (
@@ -238,6 +239,8 @@ class TestBridgeApp(PIMTestCase):
 			"bridge/tax-lines",
 			"orders/order_A1/fulfillments/ful_B2/shipments",
 			"orders/order_A1/fulfillments/ful_B2/mark-as-delivered",
+			# From 24 Dec 2026: the day's exchange rate, on one region's metadata and nothing else of it.
+			"regions/reg_A1",
 		):
 			self.assertTrue(any(shape.match(allowed) for shape in medusa.WRITE_PATHS), allowed)
 		for refused in (
@@ -250,6 +253,8 @@ class TestBridgeApp(PIMTestCase):
 			"inventory-items/iitem_A1/location-levels/batch",
 			"inventory-items/location-levels/batch",
 			"stores/store_A1",
+			"regions",
+			"regions/reg_A1/countries",
 			"sales-channels/sc_A1/products",
 			"orders/order_A1/cancel",
 			"orders/order_A1/refunds",

@@ -22,7 +22,8 @@ means: what is listed there it sells itself, and the shop company sells the rest
 sales channel. Where the sellers of two shops differ on it, the line nearest the top keeps its
 price, and the product is kept out of the other shop, never sold there at the wrong price. It is
 also kept out of a shop where nobody sells it in a currency it has a price in, because a customer
-could pay there and nobody would be the seller.
+could pay there and nobody would be the seller. Quantity prices go only where every seller in that
+currency has the same ones.
 
 **What the store is told.** ``metadata.cetech_sellers`` on the product and on each variant:
 ``{sales channel id: {currency: {"company": short word, "company_name": Company}}}``.
@@ -46,6 +47,7 @@ from frappe import _
 from frappe.utils import cint, flt
 
 from cetech_commerce_bridge.medusa.client import CONNECTION, StoreRefused
+from cetech_commerce_bridge.medusa.quantity_prices import quantity_steps
 from cetech_commerce_bridge.woocommerce.prices import store_price
 
 SWITCH = "several_sellers"
@@ -217,6 +219,28 @@ def _prices(by_channel, channels):
 			if currency not in first or line.rank < first[currency].rank:
 				first[currency] = line
 	return first
+
+
+def steps_of_all(item, by_channel, channels):
+	"""``(steps, left out)``: the quantity prices of one item (``medusa/quantity_prices.py``) in every
+	currency. A step holds in every shop, like the price itself, so those of a currency go only when
+	all its sellers have the same; otherwise none do, and they are counted as left out."""
+	asked, steps, left_out = {}, [], 0
+	for channel in channels:
+		for currency, line in by_channel.get(channel, {}).items():
+			seller = (line.company, line.price_list)
+			if seller not in asked.setdefault(currency, {}):
+				asked[currency][seller] = quantity_steps(
+					item, line.price, line.price_list, currency, line.company
+				)
+	for _currency, answers in sorted(asked.items()):
+		found = [answer[0] for answer in answers.values()]
+		left_out += sum(answer[1] for answer in answers.values())
+		if all(answer == found[0] for answer in found):
+			steps += found[0]
+		else:
+			left_out += max(len(answer) for answer in found)
+	return steps, left_out
 
 
 def told(by_channel, channels):

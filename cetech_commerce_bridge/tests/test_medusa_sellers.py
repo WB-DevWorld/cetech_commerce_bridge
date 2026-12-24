@@ -196,6 +196,27 @@ class TestWhoSells(SellersCase):
 		self.assertEqual(body["product"]["metadata"][SELLERS], {})
 		self.assertEqual(body["variants"][0][SELLERS], {})
 
+	def test_quantity_prices_go_only_when_all_sellers_in_the_currency_have_the_same(self):
+		_model, [listing] = self.product("ms_box", "Box", rate=60)
+		self.also_list(listing, self.second_surface)
+		lines = [
+			line(MATLAO, erp.COMPANY, self.first_surface.name, erp.PRICE_LIST),
+			line(NEXTJS, SECOND, self.second_surface.name, erp.PRICE_LIST),
+		]
+		connection = self.sell(lines, send_quantity_prices=1)
+		step = {"currency_code": self.here, "amount": 50.0, "min_quantity": 10, "max_quantity": None}
+		steps = {erp.COMPANY: [step], SECOND: [step]}
+		with unittest_patch(
+			"cetech_commerce_bridge.medusa.sellers.quantity_steps",
+			side_effect=lambda item, price, prices, currency, company: (steps[company], 0),
+		):
+			queue_products(connection, commit=False)
+			self.assertEqual(self.body()["variants"][0]["prices"][1:], [step])
+			steps[SECOND] = []
+			counts = queue_products(connection, commit=False)
+		self.assertEqual(len(self.body()["variants"][0]["prices"]), 1)
+		self.assertEqual(counts.quantity_rules_left_out, 1)
+
 	def test_off_nothing_sent_names_sellers(self):
 		self.product("ms_cap", "Cap", rate=60)
 		queue_products(self.connect_products(self.surfaces, medusa_sellers=self.lines), commit=False)

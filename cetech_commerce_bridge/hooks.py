@@ -177,6 +177,8 @@ doc_events = {
 	"Sales Taxes and Charges Template": {
 		"on_update": "cetech_commerce_bridge.medusa.tax_lines.on_template_change"
 	},
+	# A day's rate entered: a Medusa store that asks for it is told soon. Only a note: it stops no save.
+	"Currency Exchange": {"on_update": "cetech_commerce_bridge.medusa.exchange_rate.on_rate_change"},
 }
 
 after_install = "cetech_commerce_bridge.install.after_install"
@@ -239,6 +241,8 @@ scheduler_events = {
 		"cetech_commerce_bridge.medusa.products.queue_due_stores",
 		# Each company's tax lines from its ERPNext template, under Send Tax Lines to This Store.
 		"cetech_commerce_bridge.medusa.tax_lines.queue_due_stores",
+		# The day's exchange rate, under Send the Day's Exchange Rate to This Store.
+		"cetech_commerce_bridge.medusa.exchange_rate.queue_due_stores",
 	],
 	"daily": [
 		# The PIM's main picture on ERPNext Items, where Picture Store asks for it.
