@@ -30,6 +30,8 @@ its order, as plain text, one entry for each language that has them.
   public picture store: with it, ``cetech_pictures`` already carries them as ``alt``.
 - the variant's own ``barcode`` at Medusa: ERPNext's, when it is a GTIN. A pack only has one of its own unit,
   because Medusa takes a barcode once. One the store has on another variant is left out and named.
+- ``cetech_related``: ``{"needs": ["PRODUCT-CODE"]}``, the products a person said go with it, in their order, by
+  the ``external_id`` they have at the store. A shop leaves out what it does not have.
 - the variant's ``cetech_unit``: the unit it is sold in, as ERPNext names it ("Yard").
 
 With its box ticked each entry is always there, empty when the PIM has nothing, so that a value taken away
@@ -41,6 +43,10 @@ try:
 except ImportError:  # a PIM before the question (D49): nobody has answered it
 	sent_abroad = None
 try:
+	from cetech_pim.api import goes_with
+except ImportError:  # a PIM before the list (D51): nothing is said to go with a product
+	goes_with = None
+try:
 	from cetech_pim.api import specification_groups
 except ImportError:  # a PIM before the groups could be asked for (D50): no entry names one
 	specification_groups = None
@@ -51,6 +57,7 @@ KEY_FEATURES = "cetech_key_features"
 PAGE_DETAILS_SWITCH = "send_page_details"
 MODEL_NUMBER = "cetech_model"
 APPLICATIONS = "cetech_applications"
+RELATED = "cetech_related"
 PICTURE_WORDS = "cetech_picture_words"
 SPECIFICATIONS = "cetech_specifications"
 SEARCH = "cetech_search"
@@ -122,6 +129,12 @@ def page_details(payload):
 		MODEL_NUMBER: _text((payload.get("product") or {}).get("manufacturer_model")),
 		APPLICATIONS: [name for row in uses if (name := _text(row.get("application_name")))],
 	}
+
+
+def related(model):
+	"""The metadata of the products that go with this PIM product; empty when nobody has picked any."""
+	picked = goes_with([model]).get(model) if goes_with and model else None
+	return {RELATED: {"needs": picked or []}}
 
 
 def handling(payloads):

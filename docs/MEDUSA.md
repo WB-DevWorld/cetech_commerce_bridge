@@ -148,6 +148,7 @@ An item listed on two surfaces of one company (the web store's and the app's) is
 - Medusa's own `subtitle`: the short description, in the leading language; the description stays the long one. Empty when the product has only a short text, which is its description already;
 - `cetech_model`: the manufacturer's model number, or null;
 - `cetech_applications`: `["...", "..."]`, the names of what it is used for, in the leading language;
+- `cetech_related`: `{"needs": ["PIM-PM-00005"]}`, the products a person picked in the PIM as going with it (PIM D51), in their order, by `external_id`. A code may name a product the shop does not have: leave it out;
 - `cetech_picture_words`: `{picture address: words}`, only while the public picture store is off (with it, `cetech_pictures` has them as `alt`);
 - each variant's own `barcode`: the GTIN from ERPNext's Item Barcode, or null, in place of one typed at the store. Medusa takes a barcode once in the whole store, so a pack has one only when its own unit has one in ERPNext. A barcode another variant at the store holds is left out, and the change says which; everything else goes;
 - each variant's `metadata.cetech_unit`: the unit it is sold in, as ERPNext names it ("Yard", "Pair"), or null. How many are in a pack stays in `cetech_units_in_pack`.

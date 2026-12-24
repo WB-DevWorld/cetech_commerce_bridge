@@ -90,6 +90,7 @@ class TestProductFacts(ProductCase):
 				**before["product"]["metadata"],
 				"cetech_model": "MF_PAGE",
 				"cetech_applications": [],
+				"cetech_related": {"needs": []},
 				"cetech_picture_words": {address: "A red kettle"},
 			},
 		)
@@ -183,6 +184,22 @@ class TestProductFacts(ProductCase):
 			facts["cetech_handling"],
 			{"fragile": False, "contains_battery": False, "flammable": True, "sent_abroad": None},
 		)
+
+	def test_what_goes_with_a_product_is_told_by_the_codes_the_store_knows(self):
+		self.product("mf_hose", "Hose")
+		model, _listings = self.product("mf_gas", "Regulator")
+		model = frappe.get_doc("PIM Product Model", model.name)
+		model.append("goes_with", {"goes_with": "mf_hose"})
+		model.save(ignore_permissions=True)
+		queue_products(self.connect_products(send_page_details=1), commit=False)
+		told = {
+			product["external_id"]: product["metadata"]["cetech_related"]
+			for change in self.changes()
+			for product in [frappe.parse_json(change.payload)["product"]]
+		}
+		self.assertEqual(told, {"mf_hose": {"needs": []}, "mf_gas": {"needs": ["mf_hose"]}})
+		with patch.object(product_facts, "goes_with", None):
+			self.assertEqual(product_facts.related("mf_gas"), {"cetech_related": {"needs": []}})
 
 	def test_a_group_is_asked_for_in_the_listing_s_language_and_an_older_pim_has_none(self):
 		payload = {

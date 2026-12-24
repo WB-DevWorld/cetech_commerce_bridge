@@ -105,6 +105,7 @@ from cetech_commerce_bridge.medusa.product_facts import (
 	key_features,
 	page_details,
 	product_facts,
+	related,
 )
 from cetech_commerce_bridge.medusa.product_facts import SWITCH as PRODUCT_FACTS
 from cetech_commerce_bridge.medusa.quantity_prices import quantity_steps
@@ -723,7 +724,7 @@ def product_change(
 		# Without a long text the short one is the description already. Empty, not None, which is never sent.
 		short = content.get("short_description") if content.get("long_description") else None
 		body["product"]["subtitle"] = short or ""
-		body["product"]["metadata"].update(page_details(first))
+		body["product"]["metadata"].update({**page_details(first), **related(model)})
 		body["product"]["metadata"][PICTURE_WORDS] = (
 			{} if pictures.sizes or keeps_pictures(first) else pictures.words
 		)
