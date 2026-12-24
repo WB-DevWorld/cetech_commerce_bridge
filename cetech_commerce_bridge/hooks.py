@@ -133,6 +133,16 @@ doc_events = {
 		"validate": "cetech_commerce_bridge.order_tags.fill_platform",
 		"before_validate": "cetech_commerce_bridge.internal_rounding.exact_between_own_companies",
 	},
+	# A Medusa store is told when an order ships and when it arrives, when its connection asks for
+	# it (medusa/shipping_news.py, fulfilment blueprint). Nothing here can stop a Shipment or a trip.
+	"Shipment": {
+		"on_submit": "cetech_commerce_bridge.medusa.shipping_news.on_shipment_submit",
+		"on_update_after_submit": "cetech_commerce_bridge.medusa.shipping_news.on_shipment_update",
+	},
+	"Delivery Trip": {
+		event: "cetech_commerce_bridge.medusa.shipping_news.on_delivery_trip_update"
+		for event in ("on_submit", "on_update_after_submit")
+	},
 	# A draft Payment Entry the store app made can be deleted as usual: its store order forgets it.
 	"Payment Entry": {
 		"on_trash": "cetech_commerce_bridge.payments.forget_payment_entry",

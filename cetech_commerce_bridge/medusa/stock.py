@@ -33,7 +33,9 @@ read from Medusa, one by one, at most ``MINUTE_LIMIT`` a minute; the rest wait f
 Which inventory item stands for which ERPNext Item is kept for half an hour from the last full
 read. Should a minute's note be lost, the hourly round finds the change anyway. The send list sends it only while
 the store is Live and its connection allows sending, as for every store; a newer figure takes the
-place of one that has not gone yet. Reading the store's items and locations only reads.
+place of one that has not gone yet. A product sells for one company: at another company's location it
+gets no stock to sell, so that a product that moved to another company is not sold from its old one
+(staging, 23 Dec 2026: one order was split in two). Reading the store's items and locations only reads.
 """
 
 import frappe
@@ -51,7 +53,13 @@ from cetech_commerce_bridge.medusa.client import (
 	why_unreachable,
 )
 from cetech_commerce_bridge.medusa.locations import location_map
-from cetech_commerce_bridge.sending import CHANGE, MANAGER_ROLES, UNFINISHED_STATUSES, WITHDRAWN_STATUSES
+from cetech_commerce_bridge.sending import (
+	CHANGE,
+	MANAGER_ROLES,
+	SENT,
+	UNFINISHED_STATUSES,
+	WITHDRAWN_STATUSES,
+)
 from cetech_commerce_bridge.sending.outbox import enqueue_change
 from cetech_commerce_bridge.store_kinds import MEDUSA, stores
 from cetech_commerce_bridge.woocommerce.stock import (
@@ -69,6 +77,9 @@ BUFFER = 2
 # Which inventory item is which ERPNext Item, per store, from the last full read.
 ITEMS_KEY = "bridge_medusa_stock_items"
 ITEMS_SECONDS = 30 * 60
+# Which company sells which SKU, per store (_sellers).
+SELLERS_KEY = "bridge_medusa_sellers"
+PRODUCT = "catalogue.product.save"
 # At most this many inventory items are read from Medusa in one minute, per store.
 MINUTE_LIMIT = 100
 
@@ -151,6 +162,7 @@ def queue_stock(store, client=None, commit=True, only_items=None):
 		if not items:
 			return counts
 	warehouses = sorted({location.warehouse for location in locations.values() if not location.problem})
+	sellers = _sellers(store, locations, fresh=only_items is None)
 	booked = {
 		warehouse: not_yet_booked([warehouse], {item for item in known.values() if item})
 		for warehouse in warehouses
@@ -174,6 +186,10 @@ def queue_stock(store, client=None, commit=True, only_items=None):
 				kept_back=buffer_for(item, kept_back),
 				added_back=flt(level.get("reserved_quantity")),
 			)
+			if sellers.get(sku, location.company) != location.company:
+				# Another company sells this product at the store now. Its stock here must not be sold: only
+				# what the store already promised to orders stays, so that those can still be fulfilled.
+				quantity = int(flt(level.get("reserved_quantity")))
 			key = f"stock:{row.get('id')}:{location.id}"
 			if last_figure(store, key) == quantity and (
 				flt(level.get("stocked_quantity")) == quantity or _on_its_way(store, key)
@@ -214,6 +230,30 @@ def queue_stock(store, client=None, commit=True, only_items=None):
 		commit,
 	)
 	return counts
+
+
+def _sellers(store, locations, fresh):
+	"""``{SKU: the company that sells it}``, from the last product change of each product sent to this
+	store. Worked out in the hourly round and kept for the rounds of each minute. A SKU the store app
+	never sent is not in it, and keeps a figure at every location."""
+	key = f"{SELLERS_KEY}:{store}"
+	if not fresh and (kept := frappe.cache.get_value(key)) is not None:
+		return kept
+	found = {}
+	for payload in frappe.get_all(
+		CHANGE,
+		filters={"external_instance": store, "operation": PRODUCT, "status": SENT},
+		pluck="payload",
+		order_by="revision asc, modified asc",
+		limit=0,
+	):
+		body = frappe.parse_json(payload)
+		location = locations.get(body.get("location_id"))
+		if location and not location.problem:
+			for variant in body.get("variants") or []:
+				found[variant.get("sku")] = location.company
+	frappe.cache.set_value(key, found, expires_in_sec=ITEMS_SECONDS * 3)
+	return found
 
 
 def _known_ids(store, only_items):
