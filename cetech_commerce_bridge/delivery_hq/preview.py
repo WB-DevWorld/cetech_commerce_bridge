@@ -19,7 +19,14 @@ def preview_masters(kind):
 		frappe.throw(_("Unknown kind of master data: {0}").format(kind))
 	if kind == "products":
 		answer = masters.build("products", limit=PREVIEW_PRODUCTS)
-		total = frappe.db.count("Item", {"disabled": 0, "is_stock_item": 1, "has_variants": 0})
+		total = len(
+			frappe.get_all(
+				masters.LISTING,
+				filters={"enabled": 1, "approval_current": 1, "item_code": ["is", "set"]},
+				pluck="item_code",
+				distinct=True,
+			)
+		)
 		answer["preview_note"] = _("First {0} of {1} products.").format(min(total, PREVIEW_PRODUCTS), total)
 		return answer
 	return masters.build(kind)
