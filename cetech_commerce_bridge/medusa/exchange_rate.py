@@ -11,10 +11,12 @@ Off until a System Manager ticks Send the Day's Exchange Rate to This Store; and
 sent, nothing leaves until the store is Live, its key is Read and Write and Sending to This Store Is
 Allowed is ticked.
 
-- **Where it goes.** On each Medusa region whose currency is not that of the connection's Selling Price
-  List, as ``metadata.cetech_rate``: ``{"from": "usd", "to": "ghs", "rate": "11.25", "date":
-  "2026-12-24", "valid_until": "2026-12-27", "source": "ERPNext"}``. The rate is text, so that nobody rounds it. The Store API gives a
-  region's metadata to the shop. The region's other metadata stays, and nothing else of it is written.
+- **Where it goes.** To CETECH_Medusa's own address for it, ``POST /admin/bridge/rate`` (its PR 54):
+  ``{"from": "usd", "to": "ghs", "rate": "11.25", "date": "2026-12-24", "valid_until": "2026-12-27",
+  "source": "ERPNext"}``, once for each currency of its regions that is not that of the connection's
+  Selling Price List. The rate is text, so that nobody rounds it. Medusa keeps it as
+  ``metadata.cetech_rate`` of the dollar region, where the shop reads it. **Not to be switched on before
+  the Medusa team takes ``valid_until``**: until then their address refuses the whole rate.
 - **When.** Every hour, and soon after a Currency Exchange is saved, when it differs from the last sent.
 - **An old rate** stays at the store with its own day, and the connection says that today's is missing.
   ``valid_until`` is the last day it may be used: its day and the connection's Days a Rate May Be Used
@@ -65,8 +67,8 @@ def on_rate_change(doc, method=None):
 
 
 def queue_rates(store, client=None, commit=True):
-	"""Put the newest rate of each foreign region of one store on the send list, if it changed. Returns counts."""
-	counts = frappe._dict(regions=0, listed=0, unchanged=0, without_a_rate=0)
+	"""Put the newest rate of each foreign currency of one store on the send list, if it changed. Returns counts."""
+	counts = frappe._dict(currencies=0, listed=0, unchanged=0, without_a_rate=0)
 	home = _home_currency(store)
 	if not home:
 		_note(
@@ -88,11 +90,9 @@ def queue_rates(store, client=None, commit=True):
 		return counts
 	days = cint(frappe.db.get_value(CONNECTION, store, "rate_valid_days"))
 	words = []
-	for region in regions:
-		currency = str(region.get("currency_code") or "").upper()
-		if not currency or currency == home:
-			continue
-		counts.regions += 1
+	currencies = {str(region.get("currency_code") or "").upper() for region in regions}
+	for currency in sorted(currencies - {"", home}):
+		counts.currencies += 1
 		rate = newest_rate(currency, home, days)
 		if not rate:
 			counts.without_a_rate += 1
@@ -105,16 +105,15 @@ def queue_rates(store, client=None, commit=True):
 		words.append(_("1 {0} = {1} {2} of {3}.").format(currency, rate["rate"], home, rate["date"]))
 		if rate["date"] != nowdate():
 			words.append(_("Today's rate from {0} is not entered yet.").format(currency))
-		body = {"region_id": region["id"], "rate": rate}
-		key = f"rate:{region['id']}"
-		if last_body(store, key, RATE) == body:
+		key = f"rate:{currency.lower()}"
+		if last_body(store, key, RATE) == rate:
 			counts.unchanged += 1
 			continue
 		enqueue_change(
 			external_instance=store,
 			operation=RATE,
 			business_key=key,
-			payload=body,
+			payload=rate,
 			title=_("Exchange rate: 1 {0} = {1} {2}").format(currency, rate["rate"], home),
 			revision=next_revision(store, key, RATE),
 		)

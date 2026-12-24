@@ -32,7 +32,7 @@ It knows five kinds of change:
   connection asks for it): the lines of its ERPNext template, or none when it charges no tax.
   Sending the same lines twice changes nothing at Medusa, so a lost answer is simply tried again;
 - **the day's exchange rate** (``exchange.rate.save``, from ``medusa/exchange_rate.py``, off until
-  the connection asks for it), on the metadata of a region in another currency.
+  the connection asks for it), at CETECH_Medusa's own address for it.
 
 It never deletes, cancels or refunds anything, and never makes a stock level for a product it did
 not make. It writes
@@ -383,11 +383,10 @@ def _stock(writer, payload):
 	)
 
 
-def _rate(writer, payload):
-	"""Put the day's exchange rate on one region. Read back from Medusa's answer."""
-	region, rate = payload.get("region_id"), payload.get("rate") or {}
+def _rate(writer, rate):
+	"""Give Medusa the day's exchange rate. Read back from Medusa's answer."""
 	try:
-		held = writer.set_region_rate(region, rate)
+		held, changed = writer.set_rate(rate)
 	except ValueError as exc:
 		return SendResult(OUTCOME_REFUSED, error_code="bad_rate", message=f"The rate was not sent: {exc}.")
 	except (StoreUnreachable, AnswerLost) as exc:
@@ -409,18 +408,19 @@ def _rate(writer, payload):
 			)
 		words = f"The store said no: {exc}."
 		if status in (401, 403):
-			words = f"The store did not accept the key for regions ({exc}). The shop's administrator checks that the key may read and change /admin/regions."
+			words = f"The store did not accept the key for the exchange rate ({exc}). The shop's administrator checks that the key may use /admin/bridge/rate."
 		return SendResult(OUTCOME_REFUSED, error_code=f"http_{status}", message=words)
 	if held != rate:
 		return SendResult(
 			OUTCOME_NOT_CONFIRMED,
 			error_code="not_shown",
-			message="The rate went out, and the store's answer does not show it. Look at the region in Medusa before going on.",
+			message="The rate went out, and the store's answer does not show it. Look at the rate in Medusa before going on.",
 		)
 	return SendResult(
 		OUTCOME_SENT,
-		external_reference=f"rate:{region}",
-		message=f"Medusa holds 1 {rate['from'].upper()} = {rate['rate']} {rate['to'].upper()} of {rate['date']}.",
+		external_reference=f"rate:{rate['from']}",
+		message=f"Medusa holds 1 {rate['from'].upper()} = {rate['rate']} {rate['to'].upper()} of {rate['date']}"
+		+ ("." if changed else " (it already did)."),
 	)
 
 

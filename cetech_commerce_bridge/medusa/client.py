@@ -17,8 +17,8 @@ against one address shape before it leaves (``WRITE_PATHS``):
 - a product from the PIM's approved listings: made, or its words, pictures, channels and company
   changed; its variants made or changed one at a time, with their prices; a new value of one of
   its choices; and the stock level of a variant it made, at its company's location (18 Dec 2026);
-- one company's tax lines (18 Dec 2026), and the day's exchange rate on a region's metadata, with
-  nothing else of the region (24 Dec 2026).
+- one company's tax lines (18 Dec 2026), and the day's exchange rate (24 Dec 2026), each at an address
+  CETECH_Medusa made for the Bridge.
 
 A writer is refused for a store whose connection does not allow sending. Nothing here can delete
 anything, cancel or refund an order, change a product's status after it is made, or replace a
@@ -77,8 +77,8 @@ DELIVERED_PATH = re.compile(
 	r"^orders/order_[A-Za-z0-9]{1,60}/fulfillments/ful_[A-Za-z0-9]{1,60}/mark-as-delivered$"
 )
 # From 24 Dec 2026 (Frank's word to sell in dollars; off until the connection asks for it): the day's
-# exchange rate, on a region's metadata. Nothing else of a region is ever written.
-REGION_PATH = re.compile(r"^regions/reg_[A-Za-z0-9]{1,60}$")
+# exchange rate, at CETECH_Medusa's own address for the Bridge. Regions stay closed to the Bridge's key.
+RATE_PATH = re.compile(r"^bridge/rate$")
 WRITE_PATHS = (
 	STOCK_LEVEL_PATH,
 	FULFILMENT_PATH,
@@ -89,16 +89,15 @@ WRITE_PATHS = (
 	OPTION_PATH,
 	NEW_LEVEL_PATH,
 	TAX_LINES_PATH,
-	REGION_PATH,
+	RATE_PATH,
 )
 TAX_LINES_FIELDS = frozenset({"company", "enabled", "included_in_price", "lines", "source"})
 TAX_LINE_FIELDS = frozenset({"code", "name", "rate"})
 TAX_CODE = re.compile(r"^[A-Z0-9_-]{1,32}$")
 COMPANY_WORD = re.compile(r"^[a-z0-9_-]{1,40}$")
 MOST_TAX_LINES = 10
-REGION_RATE = "cetech_rate"
 RATE_FIELDS = frozenset({"from", "to", "rate", "date", "valid_until", "source"})
-RATE_NUMBER = re.compile(r"^[0-9]{1,9}(\.[0-9]{1,9})?$")
+RATE_NUMBER = re.compile(r"^[0-9]{1,6}(\.[0-9]{1,9})?$")
 # What a product's change may carry. `variants` is left out on purpose: Medusa replaces a
 # product's whole list of variants with it, and deletes the ones left out. `status` goes only
 # when a product is made.
@@ -296,7 +295,7 @@ class MedusaClient:
 		return self.all_pages("sales-channels", "sales_channels", {"fields": "id,name,is_disabled"})
 
 	def regions(self):
-		return self.all_pages("regions", "regions", {"fields": "id,name,currency_code,metadata"})
+		return self.all_pages("regions", "regions", {"fields": "id,name,currency_code"})
 
 	def shipping_profiles(self):
 		return self.all_pages("shipping-profiles", "shipping_profiles", {"fields": "id,name,type"})
@@ -575,19 +574,11 @@ class MedusaWriter(MedusaClient):
 		answer = self._call("POST", "bridge/tax-lines", body=body)
 		return (answer.data or {}).get("tax_lines") or {}, bool((answer.data or {}).get("changed"))
 
-	def set_region_rate(self, region_id, rate):
-		"""Put the day's exchange rate on a region, beside its other metadata. Returns the rate it then holds."""
-		path = f"regions/{region_id}"
-		if not REGION_PATH.match(path):
-			raise ValueError("a region of Medusa is expected")
+	def set_rate(self, rate):
+		"""Give Medusa the day's exchange rate. Returns it as Medusa holds it, and whether that is new."""
 		_check_rate(rate)
-		fields = {"fields": "id,currency_code,metadata"}
-		region = (self.get(path, fields).data or {}).get("region") or {}
-		if str(region.get("currency_code") or "").lower() != rate["from"]:
-			raise ValueError("the region is not in the currency of this rate")
-		body = {"metadata": {**(region.get("metadata") or {}), REGION_RATE: rate}}
-		answer = self._call("POST", path, params=fields, body=body)
-		return (((answer.data or {}).get("region") or {}).get("metadata") or {}).get(REGION_RATE)
+		answer = self._call("POST", "bridge/rate", body=rate)
+		return (answer.data or {}).get("rate"), bool((answer.data or {}).get("changed"))
 
 	def create_stock_level(self, item_id, location_id):
 		"""Give an inventory item a stock level of nought at a location. Returns the item's levels."""

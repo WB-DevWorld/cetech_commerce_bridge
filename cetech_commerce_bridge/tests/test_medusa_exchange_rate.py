@@ -1,9 +1,9 @@
 # Copyright (c) 2026, CETECH Ghana
 # License: MIT. See license.txt
 
-"""The day's exchange rate, from ERPNext's Currency Exchange to a Medusa region in another currency
+"""The day's exchange rate, from ERPNext's Currency Exchange to Medusa's own address for it
 (Frank, 24 Dec 2026: selling in dollars). No store is reached: the stand-in of ``test_medusa``
-answers, with its regions kept and changed as Medusa does."""
+answers, and keeps the rate as CETECH_Medusa does."""
 
 from unittest.mock import patch
 
@@ -23,18 +23,21 @@ class StandInWithRegions(StandInMedusa):
 	def __init__(self, regions):
 		super().__init__()
 		self.regions = regions
+		self.rate = None
 
 	def request(self, method, url, params=None, json=None, auth=None, **kwargs):
 		path = url.split("/admin/", 1)[1]
-		if not path.startswith("regions") or self.trouble:
+		if path not in ("regions", "bridge/rate") or self.trouble:
 			return super().request(method, url, params=params, json=json, auth=auth, **kwargs)
 		self.calls.append((method, path, dict(params or {}), json, auth))
 		if path == "regions":
 			return self._page("regions", list(self.regions.values()), params)
-		region = self.regions[path.split("/")[1]]
-		if method == "POST":
-			region.update(json)
-		return Answer(200, {"region": region})
+		if self.rate and json["date"] < self.rate["date"]:
+			return Answer(
+				409, {"type": "conflict", "message": "Medusa already holds the rate of a later day."}
+			)
+		changed, self.rate = json != self.rate, json
+		return Answer(200, {"changed": changed, "rate": json})
 
 
 class TestExchangeRate(MedusaCase):
@@ -45,12 +48,9 @@ class TestExchangeRate(MedusaCase):
 		locations = self.medusa.locations
 		self.medusa = StandInWithRegions(
 			{
-				"reg_GH": {"id": "reg_GH", "currency_code": erp.currency().lower(), "metadata": None},
-				"reg_ABROAD": {
-					"id": "reg_ABROAD",
-					"currency_code": self.currency.lower(),
-					"metadata": {"kept": "yes"},
-				},
+				"reg_GH": {"id": "reg_GH", "currency_code": erp.currency().lower()},
+				"reg_ABROAD": {"id": "reg_ABROAD", "currency_code": self.currency.lower()},
+				"reg_ABROAD2": {"id": "reg_ABROAD2", "currency_code": self.currency.lower()},
 			}
 		)
 		self.medusa.locations = locations
@@ -86,10 +86,10 @@ class TestExchangeRate(MedusaCase):
 	def queue(self):
 		return exchange_rate.queue_rates(self.store.name, commit=False)
 
-	def test_the_rate_reaches_the_region_in_the_other_currency_and_the_rest_stays(self):
+	def test_the_rate_goes_once_to_medusa_s_own_address(self):
 		self.rate(11.25)
 		counts = self.queue()
-		self.assertEqual((counts.regions, counts.listed), (1, 1))
+		self.assertEqual((counts.currencies, counts.listed), (1, 1))
 		[change] = self.changes()
 		self.assertEqual(process_change(change.name, commit=False), "sent")
 		told = {
@@ -100,10 +100,9 @@ class TestExchangeRate(MedusaCase):
 			"valid_until": add_days(nowdate(), 3),
 			"source": "ERPNext",
 		}
-		self.assertEqual(self.medusa.regions["reg_ABROAD"]["metadata"], {"kept": "yes", "cetech_rate": told})
-		self.assertIsNone(self.medusa.regions["reg_GH"]["metadata"])
+		self.assertEqual(self.medusa.rate, told)
 		self.assertEqual(
-			[call[3] for call in self.medusa.writes()], [{"metadata": {"kept": "yes", "cetech_rate": told}}]
+			[(call[0], call[1], call[3]) for call in self.medusa.writes()], [("POST", "bridge/rate", told)]
 		)
 		self.assertEqual(self.queue().unchanged, 1)
 
@@ -114,6 +113,14 @@ class TestExchangeRate(MedusaCase):
 		self.assertEqual(exchange_rate.newest_rate(self.currency, erp.currency(), 3)["date"], yesterday)
 		self.queue()
 		self.assertIn("is not entered yet", self.note())
+
+	def test_a_later_day_at_the_store_stops_for_a_person(self):
+		self.rate(11)
+		self.medusa.rate = {"date": add_days(nowdate(), 1)}
+		self.queue()
+		[change] = self.changes()
+		process_change(change.name, commit=False)
+		self.assertEqual(self.changes()[0].status, "Needs Attention")
 
 	def test_without_a_rate_nothing_is_sent(self):
 		counts = self.queue()
@@ -127,7 +134,7 @@ class TestExchangeRate(MedusaCase):
 		exchange_rate.queue_due_stores()
 		self.assertEqual((self.medusa.calls, self.changes()), ([], []))
 
-	def test_the_writer_refuses_a_wrong_rate_or_region(self):
+	def test_the_writer_refuses_a_wrong_rate(self):
 		writer = MedusaWriter(self.store.name)
 		good = {
 			"from": self.currency.lower(),
@@ -137,13 +144,13 @@ class TestExchangeRate(MedusaCase):
 			"valid_until": add_days(nowdate(), 3),
 			"source": "ERPNext",
 		}
-		for region, rate in (
-			("reg_ABROAD", {**good, "rate": "0"}),
-			("reg_ABROAD", {**good, "rate": 11}),
-			("reg_ABROAD", {**good, "name": "x"}),
-			("reg_GH", good),
-			("reg_ABROAD/countries", good),
+		without_its_last_day = {key: value for key, value in good.items() if key != "valid_until"}
+		for rate in (
+			{**good, "rate": "0"},
+			{**good, "rate": 11},
+			{**good, "name": "x"},
+			without_its_last_day,
 		):
 			with self.assertRaises(ValueError):
-				writer.set_region_rate(region, rate)
+				writer.set_rate(rate)
 		self.assertEqual(self.medusa.writes(), [])
