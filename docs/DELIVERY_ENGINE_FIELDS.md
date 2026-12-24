@@ -134,12 +134,11 @@ What ERPNext and the Bridge record (Bridge main since 24 Dec 2026, PRs 79 and 87
 | Photo, signature, receiver's name | **not recorded** | |
 | Failed attempt | **not recorded** (the rider page has no button for it yet) | |
 
-What the Bridge needs, and which way:
+What the Bridge needs, and which way (most needed first; posted on issue 96, 24 Dec 2026):
 
-1. **Shop to Bridge: which shipment is which Delivery Note.** The shipment id for each delivery group, from `GET /orders/{id}/delivery` or `shipment.created`, with the group id the order's lines carry.
-2. **Bridge to shop: status.** `POST /shipments/{id}/status` is enough: Shipment submitted or the Delivery Trip submitted gives `dispatched`, then `out_for_delivery`; a stop Visited gives `delivered` with `delivered_at`. `failed_attempt` once the rider page has it. `ready_for_collection` and `collected` stay with the shop.
-3. **Bridge to shop: tracking (missing).** A call to set carrier, tracking number and link, with `Idempotency-Key`, for courier deliveries (Yango, Bolt, Uber). Confirmed: there is none.
-4. **Bridge to shop: proof of delivery (missing).** Only `proof_method` (`delivery_code` or `none`) and `delivered_at` on the `delivered` status, room for a receiver's name later; no photo or signature for now. The code itself and cash never go to the shop.
-5. **Bridge to shop: the customer's delivery code (missing).** When codes are asked for, the customer must see their code: a field on the shipment shown only to the customer (order page and email), never in the REST answer.
+1. **Bridge to shop: tracking (missing).** A call to set carrier, tracking number and link, with `Idempotency-Key`, for courier deliveries (Yango, Bolt, Uber). Confirmed: there is none.
+2. **Shop to Bridge: which shipment is which Delivery Note.** The shipment id for each delivery group, from `GET /orders/{id}/delivery` or `shipment.created`, with the group id the order's lines carry.
+3. **Bridge to shop: status.** `POST /shipments/{id}/status` (it takes `status`, `expected_status` and `reason`; the Bridge always sends `expected_status`): Shipment submitted or the Delivery Trip submitted gives `dispatched`, then `out_for_delivery`; a stop Visited gives `delivered`. Asked for: an optional time on the call, such as `occurred_at`, so `delivered_at` is when the rider marked it, not when the call arrived. `failed_attempt` once the rider page has it. `ready_for_collection` and `collected` stay with the shop.
+4. **Bridge to shop: proof of delivery (missing).** Only `proof_method` (`delivery_code` or `none`) on the `delivered` status, room for a receiver's name later; no photo or signature for now. The code itself and cash never go to the shop as proof.
+5. **Bridge to shop: the customer's delivery code (missing).** When codes are asked for, the customer must see their code: a field on the shipment that is **write-only** at the shop, shown only to the customer (order page and email), never in a REST answer or event.
 6. **Shop to Bridge: events** `shipment.status_changed` and `shipment.tracking_updated` for what staff change in WordPress; one writer each: when ERPNext dispatches an order, staff do not change it in WordPress.
-
