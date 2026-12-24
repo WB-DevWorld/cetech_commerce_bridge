@@ -11,12 +11,12 @@ Off until a System Manager ticks Send the Day's Exchange Rate to This Store; and
 sent, nothing leaves until the store is Live, its key is Read and Write and Sending to This Store Is
 Allowed is ticked.
 
-- **Where it goes.** To CETECH_Medusa's own address for it, ``POST /admin/bridge/rate`` (its PR 54):
+- **Where it goes.** To CETECH_Medusa's own address for it, ``POST /admin/bridge/exchange-rate`` (its PR 54):
   ``{"from": "usd", "to": "ghs", "rate": "11.25", "date": "2026-12-24", "valid_until": "2026-12-27",
   "source": "ERPNext"}``, once for each currency of its regions that is not that of the connection's
   Selling Price List. The rate is text, so that nobody rounds it. Medusa keeps it as
-  ``metadata.cetech_rate`` of the dollar region, where the shop reads it. **Not to be switched on before
-  the Medusa team takes ``valid_until``**: until then their address refuses the whole rate.
+  ``metadata.cetech_rate`` of the dollar region, where the shop reads it. Until their release has the
+  address and the store has a dollar region, it answers 404 and the change stops for a person.
 - **When.** Every hour, and soon after a Currency Exchange is saved, when it differs from the last sent.
 - **An old rate** stays at the store with its own day, and the connection says that today's is missing.
   ``valid_until`` is the last day it may be used: its day and the connection's Days a Rate May Be Used

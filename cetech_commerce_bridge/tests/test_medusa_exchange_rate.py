@@ -27,7 +27,7 @@ class StandInWithRegions(StandInMedusa):
 
 	def request(self, method, url, params=None, json=None, auth=None, **kwargs):
 		path = url.split("/admin/", 1)[1]
-		if path not in ("regions", "bridge/rate") or self.trouble:
+		if path not in ("regions", "bridge/exchange-rate") or self.trouble:
 			return super().request(method, url, params=params, json=json, auth=auth, **kwargs)
 		self.calls.append((method, path, dict(params or {}), json, auth))
 		if path == "regions":
@@ -37,7 +37,7 @@ class StandInWithRegions(StandInMedusa):
 				409, {"type": "conflict", "message": "Medusa already holds the rate of a later day."}
 			)
 		changed, self.rate = json != self.rate, json
-		return Answer(200, {"changed": changed, "rate": json})
+		return Answer(200, {"exchange_rate": json, "changed": changed})
 
 
 class TestExchangeRate(MedusaCase):
@@ -102,7 +102,8 @@ class TestExchangeRate(MedusaCase):
 		}
 		self.assertEqual(self.medusa.rate, told)
 		self.assertEqual(
-			[(call[0], call[1], call[3]) for call in self.medusa.writes()], [("POST", "bridge/rate", told)]
+			[(call[0], call[1], call[3]) for call in self.medusa.writes()],
+			[("POST", "bridge/exchange-rate", told)],
 		)
 		self.assertEqual(self.queue().unchanged, 1)
 

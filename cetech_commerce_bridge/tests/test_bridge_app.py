@@ -240,7 +240,7 @@ class TestBridgeApp(PIMTestCase):
 			"orders/order_A1/fulfillments/ful_B2/shipments",
 			"orders/order_A1/fulfillments/ful_B2/mark-as-delivered",
 			# From 24 Dec 2026: the day's exchange rate, at CETECH_Medusa's own address for the Bridge.
-			"bridge/rate",
+			"bridge/exchange-rate",
 		):
 			self.assertTrue(any(shape.match(allowed) for shape in medusa.WRITE_PATHS), allowed)
 		for refused in (
@@ -267,7 +267,7 @@ class TestBridgeApp(PIMTestCase):
 			"tax-rates",
 			"tax-rates/txr_A1",
 			"bridge/tax-lines/delete",
-			"bridge/rate/delete",
+			"bridge/exchange-rate/delete",
 		):
 			self.assertFalse(any(shape.match(refused) for shape in medusa.WRITE_PATHS), refused)
 		# A product's change never carries its variants (Medusa would delete those left out) or a status.

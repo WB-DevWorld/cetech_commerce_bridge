@@ -78,7 +78,7 @@ DELIVERED_PATH = re.compile(
 )
 # From 24 Dec 2026 (Frank's word to sell in dollars; off until the connection asks for it): the day's
 # exchange rate, at CETECH_Medusa's own address for the Bridge. Regions stay closed to the Bridge's key.
-RATE_PATH = re.compile(r"^bridge/rate$")
+RATE_PATH = re.compile(r"^bridge/exchange-rate$")
 WRITE_PATHS = (
 	STOCK_LEVEL_PATH,
 	FULFILMENT_PATH,
@@ -585,8 +585,8 @@ class MedusaWriter(MedusaClient):
 	def set_rate(self, rate):
 		"""Give Medusa the day's exchange rate. Returns it as Medusa holds it, and whether that is new."""
 		_check_rate(rate)
-		answer = self._call("POST", "bridge/rate", body=rate)
-		return (answer.data or {}).get("rate"), bool((answer.data or {}).get("changed"))
+		answer = self._call("POST", "bridge/exchange-rate", body=rate)
+		return (answer.data or {}).get("exchange_rate"), bool((answer.data or {}).get("changed"))
 
 	def create_stock_level(self, item_id, location_id):
 		"""Give an inventory item a stock level of nought at a location. Returns the item's levels."""
