@@ -70,15 +70,15 @@ NEW_LEVEL_PATH = re.compile(r"^inventory-items/iitem_[A-Za-z0-9]{1,60}/location-
 # CETECH_Medusa's own address for the Bridge (docs/handover/GHANA-TAX.md); Medusa's tax regions and
 # rates stay closed to the Bridge's key.
 TAX_LINES_PATH = re.compile(r"^bridge/tax-lines$")
+# From 24 Dec 2026 (Frank's word to sell in dollars; off until the connection asks for it): the day's
+# exchange rate, at CETECH_Medusa's own address for the Bridge. Regions stay closed to the Bridge's key.
+RATE_PATH = re.compile(r"^bridge/exchange-rate$")
 # Fulfilment blueprint (20 Dec 2026, off until the connection asks for it): a fulfilment the store
 # app made is marked shipped, with the courier's tracking, and then delivered.
 SHIPMENT_PATH = re.compile(r"^orders/order_[A-Za-z0-9]{1,60}/fulfillments/ful_[A-Za-z0-9]{1,60}/shipments$")
 DELIVERED_PATH = re.compile(
 	r"^orders/order_[A-Za-z0-9]{1,60}/fulfillments/ful_[A-Za-z0-9]{1,60}/mark-as-delivered$"
 )
-# From 24 Dec 2026 (Frank's word to sell in dollars; off until the connection asks for it): the day's
-# exchange rate, at CETECH_Medusa's own address for the Bridge. Regions stay closed to the Bridge's key.
-RATE_PATH = re.compile(r"^bridge/exchange-rate$")
 WRITE_PATHS = (
 	STOCK_LEVEL_PATH,
 	FULFILMENT_PATH,

@@ -237,10 +237,10 @@ class TestBridgeApp(PIMTestCase):
 			"inventory-items/iitem_A1/location-levels",
 			# From 18 Dec 2026: a company's tax lines, at CETECH_Medusa's own address for the Bridge.
 			"bridge/tax-lines",
-			"orders/order_A1/fulfillments/ful_B2/shipments",
-			"orders/order_A1/fulfillments/ful_B2/mark-as-delivered",
 			# From 24 Dec 2026: the day's exchange rate, at CETECH_Medusa's own address for the Bridge.
 			"bridge/exchange-rate",
+			"orders/order_A1/fulfillments/ful_B2/shipments",
+			"orders/order_A1/fulfillments/ful_B2/mark-as-delivered",
 		):
 			self.assertTrue(any(shape.match(allowed) for shape in medusa.WRITE_PATHS), allowed)
 		for refused in (
