@@ -90,6 +90,8 @@ class StandInMedusa:
 			return Answer(trouble, {"type": "trouble", "message": "secret details " + KEY})
 		if method == "POST" and path.endswith("/fulfillments"):
 			return self._fulfil(path, json)
+		if method == "POST" and (path.endswith("/shipments") or path.endswith("/mark-as-delivered")):
+			return self._shipping_news(path, json)
 		if method == "POST":
 			return self._set_level(path, json)
 		if path.startswith("inventory-items/") and path.count("/") == 1:
@@ -160,6 +162,20 @@ class StandInMedusa:
 			)
 			order["fulfillment_status"] = "fulfilled" if done else "partially_fulfilled"
 			return Answer(200, {"order": order})
+		return Answer(404, {"type": "not_found"})
+
+	def _shipping_news(self, path, body):
+		_orders, order_id, _fulfilments, fulfilment_id, what = path.split("/")
+		for order in self.orders:
+			for fulfilment in order.get("fulfillments") or [] if order["id"] == order_id else []:
+				if fulfilment["id"] != fulfilment_id:
+					continue
+				if what == "shipments":
+					fulfilment["shipped_at"] = "2026-12-24T10:00:00Z"
+					fulfilment["labels"] = body.get("labels") or []
+				else:
+					fulfilment["delivered_at"] = "2026-12-24T12:00:00Z"
+				return Answer(200, {"order": order})
 		return Answer(404, {"type": "not_found"})
 
 	def _set_level(self, path, body):
