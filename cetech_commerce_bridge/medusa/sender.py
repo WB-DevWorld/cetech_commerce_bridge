@@ -245,7 +245,7 @@ def _rate(writer, rate):
 			)
 		words = f"The store said no: {exc}."
 		if status in (401, 403):
-			words = f"The store did not accept the key for the exchange rate ({exc}). The shop's administrator checks that the key may use /admin/bridge/rate."
+			words = f"The store did not accept the key for the exchange rate ({exc}). The shop's administrator checks that the key may use /admin/bridge/exchange-rate."
 		return SendResult(OUTCOME_REFUSED, error_code=f"http_{status}", message=words)
 	if held != rate:
 		return SendResult(
