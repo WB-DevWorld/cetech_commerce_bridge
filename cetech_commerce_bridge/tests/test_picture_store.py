@@ -216,11 +216,19 @@ class TestTheSizes(PIMTestCase):
 			"", f"<Iptc4xmpExt:DigitalSourceType>{term}</Iptc4xmpExt:DigitalSourceType>"
 		)
 		linked = described.format("", f'<Iptc4xmpExt:DigitalSourceType rdf:resource="{term}"/>')
+		alone = described.format(" Iptc4xmpExt:DigitalSourceType='trainedAlgorithmicMedia'", "")
 		in_png = PngInfo()
-		in_png.add_itxt("XML:com.adobe.xmp", attribute)
+		in_png.add_itxt("XML:com.adobe.xmp", attribute, zip=True)
+		# As it stands in a Content Credentials block: the key, the length of what follows, the address.
+		signed = b"Private Person\x71digitalSourceType\x78\x45" + term.encode() + b"\x6bPrivate"
+		block = b"\xff\xeb" + (len(signed) + 2).to_bytes(2, "big") + signed
+		plain = photo(1000, 800)
 		for content in (
 			photo(1000, 800, xmp=attribute.encode()),
 			photo(1000, 800, xmp=element.encode()),
+			photo(1000, 800, xmp=alone.encode()),
+			photo(1000, 800, xmp=attribute.replace(f'"{term}"', f"'{term}'").encode()),
+			plain[:2] + block + plain[2:],
 			photo(1000, 800, "WEBP", xmp=linked.encode()),
 			photo(1000, 800, "PNG", mode="RGBA", colour=(9, 9, 9, 90), pnginfo=in_png),
 		):

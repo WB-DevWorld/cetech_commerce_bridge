@@ -13,7 +13,7 @@ The PIM keeps each original picture, private, on the ERPNext site. When a produc
 
 - A picture is never enlarged: a small original gives fewer sizes, the largest being its own.
 - A photo lying on its side is turned, details of the camera are left out, and a clear background becomes white.
-- **Made with AI:** a picture whose file says so (IPTC `DigitalSourceType`) says so in every size, because [Google asks for it](https://support.google.com/merchants/answer/6324350?hl=en). Only that one word goes along, never a name, a place or a camera (`picture_store/made_with.py`). A mark kept only as Content Credentials (C2PA) is not read.
+- **Made with AI:** a picture whose file says so (IPTC `DigitalSourceType`) says so in every size, because [Google asks for it](https://support.google.com/merchants/answer/6324350?hl=en). Only that one word goes along, never a name, a place or a camera (`picture_store/made_with.py`). Read from the file's XMP or from its Content Credentials (C2PA), whose signature does not outlive a new size.
 - An address looks like `https://media.example.com/p1/<20 letters>/yellow-pump-2000.jpg`. The letters come from the picture itself, so an address always shows the same picture and may be kept for a year (`Cache-Control: public, max-age=31536000, immutable`). A changed picture gets new addresses.
 - `p1` is the recipe. Raise `RECIPE` in `copies.py` when the sizes or quality change, and clear the Picture Copies records so that all are made again; the clean-up deletes the old files once no shop shows them.
 

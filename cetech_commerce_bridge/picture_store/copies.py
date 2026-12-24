@@ -384,7 +384,7 @@ def renditions(content):
 
 	image = Image.open(io.BytesIO(content))
 	image.seek(0)
-	mark = mark_of(image)
+	mark = mark_of(image, content)
 	image = ImageOps.exif_transpose(image)
 	# A colour profile belongs to the colours it was made for: kept for RGB, dropped when converted.
 	profile = image.info.get("icc_profile") if image.mode in ("RGB", "RGBA") else None
