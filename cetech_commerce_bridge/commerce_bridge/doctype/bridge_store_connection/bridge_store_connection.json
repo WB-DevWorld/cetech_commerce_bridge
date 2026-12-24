@@ -97,6 +97,7 @@
   "wholesale_section",
   "b2bking_groups",
   "send_group_prices",
+  "add_vat_to_group_prices",
   "read_customer_groups",
   "column_break_wholesale",
   "last_groups_on",
@@ -682,6 +683,14 @@
    "description": "Every hour, each group's price from its price list goes to the store's products, under B2BKing's own price for that group. Only products the store already has, only a price that changed, never an empty price or nought."
   },
   {
+   "fieldname": "add_vat_to_group_prices",
+   "fieldtype": "Check",
+   "label": "Add VAT to Group Prices",
+   "default": "0",
+   "depends_on": "eval:doc.send_group_prices",
+   "description": "Tick when the groups' price lists are written before VAT and the store shows prices with tax included. Each group price then goes with the company's VAT, NHIL and GETFund added (20% in Ghana), from the company's default sales template. When the company's VAT is switched off nothing is added. Unticked, the price goes as the list holds it."
+  },
+  {
    "fieldname": "read_customer_groups",
    "fieldtype": "Check",
    "label": "Set Customers' Groups from the Store",
@@ -754,7 +763,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-24 08:00:00.000000",
+ "modified": "2026-12-24 09:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Connection",
