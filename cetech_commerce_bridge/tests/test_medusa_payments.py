@@ -17,6 +17,7 @@ from cetech_pim.tests.factories import make_item
 from frappe.utils import add_to_date, now_datetime
 
 from cetech_commerce_bridge.medusa import orders as medusa_orders
+from cetech_commerce_bridge.medusa.shared_payments import KEPT_FIELDS, kept_of
 from cetech_commerce_bridge.tests import erp
 from cetech_commerce_bridge.tests.test_medusa import CONNECTION, ORDER, SECOND, OrderCase
 from cetech_commerce_bridge.woocommerce.orders import accept_payment
@@ -308,6 +309,57 @@ class TestOnePaymentForSeveralCompanies(MedusaPaymentCase):
 		# A person can submit both.
 		entry.submit()
 		owed.submit()
+
+	def kept(self):
+		"""3% of the goods is kept, and the seller bears a payment fee of 2%."""
+		income = self.account(erp.COMPANY, "Share of online sales", "Income", "")
+		fees = self.account(erp.COMPANY, "Payment fees", "Expense", "")
+		share, fee = (self.account(SECOND, name, "Expense", "") for name in ("Share kept", "Fees borne"))
+		return income, fees, share, fee
+
+	def test_a_share_kept_and_a_fee_come_off_what_is_owed(self):
+		income, fees, share, fee = self.kept()
+		self.share(
+			share_percent=3,
+			share_income_account=income,
+			share_cost_account=share,
+			fee_percent=2,
+			fee_recovered_account=fees,
+			fee_cost_account=fee,
+		)
+		self.basket()
+		parts, _states = self.made()
+		sales_order, order = self.submitted(self.second_part(parts))
+		entry = frappe.get_doc("Payment Entry", order.payment_entry)
+		# The customer paid 120: 3.60 is kept of the goods, 2.40 is the fee.
+		self.assertEqual((entry.paid_amount, entry.references[0].allocated_amount), (114, 120))
+		self.assertEqual([(row.account, row.amount) for row in entry.deductions], [(share, 3.6), (fee, 2.4)])
+		owed = frappe.get_doc("Journal Entry", order.owed_entry)
+		self.assertEqual(
+			[(row.account, row.debit, row.credit) for row in owed.accounts],
+			[(cash(erp.COMPANY), 120, 0), (self.owed, 0, 114), (income, 0, 3.6), (fees, 0, 2.4)],
+		)
+		entry.submit()
+		owed.submit()
+		sales_order.reload()
+		self.assertEqual(sales_order.advance_paid, 120)
+
+	def test_the_share_leaves_out_tax_and_delivery_and_the_fee_does_not(self):
+		order = frappe._dict(total=1000, total_tax=150, shipping_total=50)
+		line = frappe._dict(dict.fromkeys(KEPT_FIELDS), share_percent=3, fee_percent=2)
+		self.assertEqual([row[0] for row in kept_of(order, line, 1000)], [24, 20])
+		self.assertEqual([row[0] for row in kept_of(order, line, 500)], [12, 10])
+
+	def test_a_share_needs_its_accounts(self):
+		income, _fees, share, _fee = self.kept()
+		for line in (
+			{"share_percent": 3},
+			{"share_percent": 3, "share_income_account": share, "share_cost_account": share},
+			{"share_percent": -1, "share_income_account": income, "share_cost_account": share},
+			{"share_percent": 100, "share_income_account": income, "share_cost_account": share},
+		):
+			with self.subTest(line), self.assertRaises(frappe.ValidationError):
+				self.share(**line)
 
 	def test_goods_of_the_second_company_alone_are_owed_to_it_too(self):
 		self.share()

@@ -25,6 +25,7 @@ from frappe.utils import flt, getdate
 
 from cetech_commerce_bridge.markets import CONNECTION, store_values
 from cetech_commerce_bridge.medusa.shared_payments import (
+	kept_of,
 	line_for,
 	make_owed_entry,
 	owed_entry_there,
@@ -129,6 +130,12 @@ def make_draft_payment_entry(sales_order, order):
 		return None, _(
 			"the Journal Entry {0} at {1} is for another amount. Correct or cancel it, then make the Payment Entry by hand."
 		).format(owed.name, shared.collecting_company)
+	# What the company that took the payment keeps is the seller's cost, not money held for it.
+	kept = kept_of(order, shared, amount) if shared else []
+	held_back = sum(row[0] for row in kept)
+	cost_center = sales_order.get("cost_center") or frappe.db.get_value(
+		"Company", sales_order.company, "cost_center"
+	)
 	entry = frappe.get_doc(
 		{
 			"doctype": "Payment Entry",
@@ -140,8 +147,8 @@ def make_draft_payment_entry(sales_order, order):
 			"party": sales_order.customer,
 			"paid_from": party_account,
 			"paid_to": account.account,
-			"paid_amount": amount,
-			"received_amount": charged or amount,
+			"paid_amount": flt(amount - held_back, 2),
+			"received_amount": charged or flt(amount - held_back, 2),
 			"source_exchange_rate": 1,
 			"target_exchange_rate": amount / charged if charged else 1,
 			"reference_no": (order.transaction_id or _("Store order {0}").format(order.order_number))[:140],
@@ -157,19 +164,25 @@ def make_draft_payment_entry(sales_order, order):
 					"allocated_amount": amount,
 				}
 			],
+			"deductions": [
+				{"account": here, "cost_center": cost_center, "amount": value} for value, _there, here in kept
+			],
 		}
 	)
 	entry.flags.ignore_permissions = True
 	entry.insert()
 	if shared and not owed:
-		made = make_owed_entry(order, shared, paid_into.account, amount, paid_on)
+		made = make_owed_entry(order, shared, paid_into.account, amount, paid_on, kept)
 		frappe.db.set_value(order.doctype, order.name, "owed_entry", made, update_modified=False)
 		_note(
 			sales_order,
 			_(
 				"{0} took this payment. The store app made the draft Journal Entry {1} in its books: it owes {2} to {3}. Check it and submit it together with the Payment Entry."
 			).format(
-				shared.collecting_company, made, f"{sales_order.currency} {amount:,.2f}", sales_order.company
+				shared.collecting_company,
+				made,
+				f"{sales_order.currency} {amount - held_back:,.2f}",
+				sales_order.company,
 			),
 		)
 	return entry.name, None

@@ -17,7 +17,9 @@ What is booked when a person submits a seller's Sales Order, each a draft for a 
   method, and is owed to the seller.
 
 So the two accounts always show the same figure, one in each company's books, until the money is sent
-over. The part of the company that is paid is booked as before. An order in another currency than the
+over. The company that is paid may keep a share of the seller's goods, and the seller may bear the
+payment fee: two percentages on the line, both 0 unless a person fills them in. What is kept is never
+owed; each company books it on its own account. The part of the company that is paid is booked as before. An order in another currency than the
 two companies keep their books in is for a person: nothing is converted.
 """
 
@@ -29,6 +31,12 @@ CONNECTION = "Bridge Store Connection"
 ORDER = "Bridge Store Order"
 ROW = "Bridge Shared Payment"
 CASH_OR_BANK = ("Bank", "Cash")
+# What the company that is paid keeps: (its percentage, its account there, the seller's account).
+KEPT = (
+	("share_percent", "share_income_account", "share_cost_account"),
+	("fee_percent", "fee_recovered_account", "fee_cost_account"),
+)
+KEPT_FIELDS = [field for row in KEPT for field in row]
 
 
 def lines_of(store, channel):
@@ -41,7 +49,7 @@ def lines_of(store, channel):
 		for row in frappe.get_all(
 			ROW,
 			filters={"parent": store, "parenttype": CONNECTION, "medusa_sales_channel": channel},
-			fields=["collecting_company", "company", "held_account", "owed_account"],
+			fields=["collecting_company", "company", "held_account", "owed_account", *KEPT_FIELDS],
 			order_by="idx",
 		)
 	}
@@ -72,8 +80,22 @@ def owed_entry_there(order):
 	)
 
 
-def make_owed_entry(order, line, paid_into, amount, paid_on):
-	"""The draft at the company that was paid: ``amount`` came into ``paid_into`` and is owed to the seller."""
+def kept_of(order, line, amount):
+	"""``[(what is kept, the account at the company that is paid, the seller's account)]`` of ``amount``."""
+	paid = flt(order.total)
+	part = amount / paid if paid else 0
+	goods = paid - flt(order.total_tax) - flt(order.shipping_total)
+	kept = []
+	for (percent, there, here), base in zip(KEPT, (goods, paid), strict=True):
+		if (value := flt(base * part * flt(line[percent]) / 100, 2)) > 0:
+			kept.append((value, line[there], line[here]))
+	return kept
+
+
+def make_owed_entry(order, line, paid_into, amount, paid_on, kept=()):
+	"""The draft at the company that was paid: ``amount`` came into ``paid_into`` and is owed to the
+	seller, less what is ``kept``."""
+	cost_center = frappe.db.get_value("Company", line.collecting_company, "cost_center")
 	entry = frappe.get_doc(
 		{
 			"doctype": "Journal Entry",
@@ -87,7 +109,14 @@ def make_owed_entry(order, line, paid_into, amount, paid_on):
 			),
 			"accounts": [
 				{"account": paid_into, "debit_in_account_currency": amount},
-				{"account": line.owed_account, "credit_in_account_currency": amount},
+				{
+					"account": line.owed_account,
+					"credit_in_account_currency": flt(amount - sum(row[0] for row in kept), 2),
+				},
+				*(
+					{"account": there, "credit_in_account_currency": value, "cost_center": cost_center}
+					for value, there, _here in kept
+				),
 			],
 		}
 	)
@@ -114,7 +143,12 @@ def why_not(order, line, paid_into):
 		frappe.db.get_value("Company", line.collecting_company, "default_currency"),
 		*(
 			frappe.db.get_value("Account", account, "account_currency")
-			for account in (paid_into.account, line.held_account, line.owed_account)
+			for account in (
+				paid_into.account,
+				line.held_account,
+				line.owed_account,
+				*(line[field] for row in KEPT if flt(line[row[0]]) for field in row[1:]),
+			)
 		),
 	}
 	if len(currencies) != 1:
@@ -167,6 +201,7 @@ def check_shared_payments(connection):
 					row.owed_account, row.collecting_company
 				),
 			)
+		_check_kept(row)
 	for channel, company in paid.items():
 		if (channel, company) in seen:
 			frappe.throw(
@@ -175,6 +210,28 @@ def check_shared_payments(connection):
 				).format(company, channel),
 				frappe.ValidationError,
 			)
+
+
+def _check_kept(row):
+	if any(flt(row.get(percent)) < 0 for percent, _there, _here in KEPT) or (
+		sum(flt(row.get(percent)) for percent, _there, _here in KEPT) >= 100
+	):
+		_refuse(row, _("the two percentages have to be 0 or more, and less than 100 together."))
+	for percent, there, here in KEPT:
+		if not flt(row.get(percent)):
+			continue
+		for field, company, roots in (
+			(there, row.collecting_company, ("Income", "Expense")),
+			(here, row.company, ("Expense",)),
+		):
+			account = _account(row.get(field))
+			if account.company != company or account.is_group or account.root_type not in roots:
+				_refuse(
+					row,
+					_("choose an account of {0} under {1}: {2}.").format(
+						company, _(row.meta.get_label(field)), " / ".join(_(root) for root in roots)
+					),
+				)
 
 
 def _account(name):
