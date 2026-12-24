@@ -25,7 +25,7 @@ No order placed on staging since 15:31 UTC has been read, so it is not yet seen 
 
 1. The Delivery Engine writes its record into **hidden fields on the order** (their names start `_cetech_de_`), into a hidden field on **each order line**, and onto the order's **delivery line**. The record is written once, at checkout, and not changed afterwards.
 2. **WooCommerce's REST answer for an order carries all of them.** WooCommerce leaves out only its own internal fields; a hidden name (starting `_`) is not left out. Read in WooCommerce 11.3.1's code: the order's `meta_data` is everything the order holds less WooCommerce's internal keys (`filter_raw_meta_data`, `exclude_internal_meta_keys`, and `filter_internal_meta_keys` in the orders controller); each line's `meta_data` comes from `get_data()['meta_data']`, which is all of the line's fields. The Delivery Engine hides its fields only from screens and emails (`woocommerce_hidden_order_itemmeta`, `woocommerce_order_item_get_formatted_meta_data`); those filters change only `display_key` and `display_value`, not what `meta_data` holds. It adds no filter of its own on the REST answer. **So the read-only key the store app already uses gets them, with nothing installed.** This still has to be seen on a real staging order (the list at the end).
-3. Its **shipments** (made, dispatched, in transit, delivered, tracking number, dates) are kept in **tables of its own** and have **no REST route** (the plugin registers none; its own health check says so). The store app cannot read them.
+3. **Out of date for later versions (24 Dec 2026, issue 96):** the engine team has since built REST routes `cetech-de/v1` (read shipments, change a shipment's status) and signed events, on branch `batch/m3-m8-2026-11`, off by default; see "Dispatch, tracking and proof of delivery" below. In the version read here, its **shipments** (made, dispatched, in transit, delivered, tracking number, dates) are kept in **tables of its own** and have **no REST route** (the plugin registers none; its own health check says so). The store app cannot read them.
 4. It **registers no order states and never changes an order's status.** The states `wc-driver-assigned`, `wc-out-for-delivery` and `wc-failed-delivery` seen on training come from a different plugin, **Local Delivery Drivers for WooCommerce 3.0.2**: active on training, installed but not active on staging.
 
 ## Fields on the order
@@ -117,3 +117,29 @@ Once the session may read orders there (it reads with the key; nothing is writte
 2. That the shapes match the tables above, for 1.0.0-m3.0-dev.2 as now installed (its records may carry the `delivery_quote` part).
 3. A pickup order and a cash-on-delivery order, for Delivery or Pickup, Pickup Location and Cash on Delivery.
 4. That Delivery Charge Quoted equals the order's delivery total.
+
+## Dispatch, tracking and proof of delivery (after the launch; issue 96, 24 Dec 2026)
+
+The engine team's description, not yet read in its code: on branch `batch/m3-m8-2026-11` (77e9b42), not on `master`, switches `enable_rest_api` and `enable_webhooks` off, WooCommerce keys on its routes not proven, staging runs dev.7 with both off. Routes `cetech-de/v1`: `GET /orders/{id}/delivery`, `GET /shipments?changed_since=`, `GET /shipments/{id}`, `POST /shipments/{id}/status` (with `Idempotency-Key`, `expected_status`, `reason`), `POST /orders/{id}/shipments` (pay on delivery). Events: `shipment.created`, `shipment.status_changed`, `shipment.tracking_updated`, `shipment.estimate_updated`, `order.delivery_frozen`; Standard Webhooks signatures, keep the highest `sequence`.
+
+What ERPNext and the Bridge record (Bridge 0.24 and later, all off until ticked; `docs/DISPATCH.md`):
+
+| What | Where | |
+|---|---|---|
+| Rider, vehicle, when the run leaves | Delivery Trip (`driver`, `vehicle`, `departure_time`), one stop per Delivery Note | |
+| Delivered, and when | Delivery Stop `visited`; Bridge Dispatch Run Stop `delivered_on` | |
+| Delivery code checked | Bridge Dispatch Run Stop `delivery_code` (4 digits, when asked for), 5 wrong tries per drop | the code never leaves ERPNext except to the customer |
+| Cash collected | `cash_collected`, a draft Payment Entry | stays in ERPNext |
+| Carrier, tracking number and link | Shipment (`carrier`, `awb_number`, `tracking_url`, `tracking_status`) | sent to Medusa since PR 79 |
+| Photo, signature, receiver's name | **not recorded** | |
+| Failed attempt | **not recorded** (the rider page has no button for it yet) | |
+
+What the Bridge needs, and which way:
+
+1. **Shop to Bridge: which shipment is which Delivery Note.** The shipment id for each delivery group, from `GET /orders/{id}/delivery` or `shipment.created`, with the group id the order's lines carry.
+2. **Bridge to shop: status.** `POST /shipments/{id}/status` is enough: Shipment submitted or the Delivery Trip submitted gives `dispatched`, then `out_for_delivery`; a stop Visited gives `delivered` with `delivered_at`. `failed_attempt` once the rider page has it. `ready_for_collection` and `collected` stay with the shop.
+3. **Bridge to shop: tracking (missing).** A call to set carrier, tracking number and link, with `Idempotency-Key`, for courier deliveries (Yango, Bolt, Uber). Confirmed: there is none.
+4. **Bridge to shop: proof of delivery (missing).** Only `proof_method` (`delivery_code` or `none`) and `delivered_at` on the `delivered` status, room for a receiver's name later; no photo or signature for now. The code itself and cash never go to the shop.
+5. **Bridge to shop: the customer's delivery code (missing).** When codes are asked for, the customer must see their code: a field on the shipment shown only to the customer (order page and email), never in the REST answer.
+6. **Shop to Bridge: events** `shipment.status_changed` and `shipment.tracking_updated` for what staff change in WordPress; one writer each: when ERPNext dispatches an order, staff do not change it in WordPress.
+
