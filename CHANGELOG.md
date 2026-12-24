@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **A broad Google category stays out of Google's file** (PIM decision D58, 24 Dec 2026). A category such as Hardware > Tools, which has more exact ones below it, tells Google little and can stop its own better choice. The file then has only our own category path (`product_type`). Needs the PIM release with D58; under an older one the file is as before. No migration. Code: `google_feed/feed.py`, `google_feed/entries.py`. Tests: `test_google_feed`, `test_google_feed_entries`.
+
 ## 0.27.2 — 2026-12-24
 
 Needs cetech_pim 0.29.0 or later, as 0.27.0. Upgrading: nothing to migrate.

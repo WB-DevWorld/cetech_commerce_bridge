@@ -259,6 +259,9 @@ class TestOneProduct(UnitTestCase):
 		self.assertEqual(
 			build_entry("L", payload(product=product), FACTS).attributes["google_product_category"], "2277"
 		)
+		broad = build_entry("L", payload(product=product), {**FACTS, "broad_google_category": True})
+		self.assertEqual(broad.attributes["google_product_category"], "")
+		self.assertTrue(broad.attributes["product_type"])
 		no_number = {
 			**product,
 			"google_product_category": {

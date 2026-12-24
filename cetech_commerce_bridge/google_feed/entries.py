@@ -24,7 +24,8 @@ How each attribute is chosen (Google's names; docs/GOOGLE_FEED.md says the same 
   shop made up carries its single item's GTIN, as Google's gtin page asks.
 - ``mpn``: the product's manufacturer model, for a product without items that differ.
 - ``identifier_exists``: ``no`` when there is no GTIN and not both a brand and an MPN.
-- ``google_product_category``: the Google category's number, from a 1.4 sealed copy.
+- ``google_product_category``: the Google category's number, from a 1.4 sealed copy. None when Google's
+  list has more exact ones below it (``broad_google_category`` in the facts); ``product_type`` stays.
 - ``product_type``: the PIM's category path, "Tools > Power tools > Drills".
 - ``color``, ``size``, ``material``, ``pattern``: from the item's variant values whose attribute
   is called so (Colour or Color, Size, Material, Pattern), else from the product's own values.
@@ -264,7 +265,12 @@ def build_entry(listing, payload, facts, translate=None):
 	details = [*values, *(payload.get("attributes") or [])]
 	attributes.update(chosen_words(details))
 	attributes["condition"] = attributes.get("condition") or NEW
-	attributes["google_product_category"] = google_category(product.get("google_product_category"), payload)
+	# Google works a category out by itself and is better told nothing than something broad.
+	attributes["google_product_category"] = (
+		""
+		if facts.get("broad_google_category")
+		else google_category(product.get("google_product_category"), payload)
+	)
 	attributes["product_type"] = category_path(payload)
 	attributes["item_group_id"] = ""
 	attributes.update(variant_attributes(values, payload.get("attributes") or []))
