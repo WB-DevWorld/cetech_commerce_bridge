@@ -1,11 +1,11 @@
 # AGENTS.md: CETECH_ERPNext_Commerce_Bridge (Frappe app `cetech_commerce_bridge`)
 
-Read this, then `docs/ARCHITECTURE.md` in CETECH-ERPNext (the rules below win over anything older; the old log is in `docs/history/`). Owner and only approver: Frank.
+Read this, then [`docs/ARCHITECTURE.md`](https://github.com/WB-DevWorld/CETECH-ERPNext/blob/main/docs/ARCHITECTURE.md) in CETECH-ERPNext; everything else is found from its [PROJECT_KNOWLEDGE_INDEX.md](https://github.com/WB-DevWorld/CETECH-ERPNext/blob/main/PROJECT_KNOWLEDGE_INDEX.md) (the rules below win over anything older; the old log is in `docs/history/`). Owner and only approver: Frank.
 
 Before you start: the [guide for agents](https://github.com/WB-DevWorld/CETECH-ERPNext/blob/main/docs/knowledge/AI_AGENT_GUIDE.md) and the [lessons](https://github.com/WB-DevWorld/CETECH-ERPNext/blob/main/docs/knowledge/LESSONS_LEARNED.md) of all three repositories say what went wrong before and how to avoid it. A new lesson goes there, not here.
 
 ## This app owns
-Everything about one kind of store: connections and keys (Password fields, System Manager only), the store's ids (written through the PIM's `record_external_identity`), take-in from a store, the send and incoming lists, store plans, stock, prices, orders, customers, delivery, Google feed, markets, comparisons and alerts. One folder per store kind (`woocommerce/`, later others). Shop-side helper plugins (`shop_helpers/`).
+Everything about one kind of store: connections and keys (Password fields, System Manager only), the store's ids (written through the PIM's `record_external_identity`), take-in from a store, the send and incoming lists, store plans, stock, prices, orders, customers, delivery, Google feed, markets, comparisons and alerts. One folder per store kind (`woocommerce/`, `medusa/`). Shop-side helper plugins (`shop_helpers/`).
 
 ## Never here
 - Rules true of every store: they go into the PIM's contract, by an issue.
@@ -15,7 +15,7 @@ Everything about one kind of store: connections and keys (Password fields, Syste
 
 ## Rules
 - This repository is public. No server addresses, keys, private emails, staff names or business figures in files, commit messages or pull requests; `scripts/check_public_safe.py` catches the first three in CI.
-1. Nothing is sent to any store unless its instance is Live and its connection allows sending with a read-write key. Frank types keys and flips each switch.
+1. Nothing is sent to any store unless its instance is Live and its connection allows sending with a read-write key. Frank types keys and flips each switch. The pull request also corrects every page it makes untrue ([which ones](https://github.com/WB-DevWorld/CETECH-ERPNext/blob/main/docs/knowledge/DOCUMENTATION_MAINTENANCE.md)).
 2. Never touch the live shop (cetechbpa.com) or the Delivery Engine plugin without Frank's word for that step.
 3. Every new connection gets a row in CETECH-ERPNext `docs/CONNECTIONS.md` before it is switched on.
 4. Branch `bridge/<topic>`, draft pull request, CI green. Merged automatically when every check is green and no gated path is touched (ARCHITECTURE.md §12); tags follow the changelog. Production and the gates of §12.3 stay with Frank.

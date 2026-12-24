@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Documents** (24 Dec 2026): the README is short and true again (it still described 0.18.0). `docs/DELIVERY.md` describes today's route; the route of November and the old status text are in `docs/history/`. New: `CONTRIBUTING.md` and `SECURITY.md`. No change to the app.
+
 ## 0.24.0 — 2026-12-24
 
 Needs cetech_pim 0.29.0 or later; the answer to Can It Be Sent Abroad? needs cetech_pim 0.31.0. Upgrading: `bench migrate` (new fields and record types, no patch). Every new function starts switched off.
