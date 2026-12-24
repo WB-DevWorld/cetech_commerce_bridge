@@ -40,6 +40,10 @@ try:
 	from cetech_pim.api import sent_abroad
 except ImportError:  # a PIM before the question (D49): nobody has answered it
 	sent_abroad = None
+try:
+	from cetech_pim.api import specification_groups
+except ImportError:  # a PIM before the groups could be asked for (D50): no entry names one
+	specification_groups = None
 
 SWITCH = "send_product_facts"
 KEY_FEATURES_SWITCH = "send_key_features"
@@ -75,6 +79,12 @@ def specifications(payload):
 		if value is None or not name:
 			continue
 		rows.append({"code": entry.get("attribute_code"), "name": name, "value": value, "unit": unit})
+	if specification_groups:
+		language = (payload.get("listing") or {}).get("locale")
+		groups = specification_groups([row["code"] for row in rows], language)
+		for row in rows:
+			group = groups.get(row["code"]) or {}
+			row.update(group=group.get("name"), group_order=group.get("order"))
 	return rows
 
 

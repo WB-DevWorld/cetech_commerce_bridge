@@ -40,6 +40,8 @@ class TestProductFacts(ProductCase):
 					"name": self.material.attribute_name,
 					"value": "Steel",
 					"unit": None,
+					"group": self.group.group_name,
+					"group_order": self.group.sort_order,
 				}
 			],
 		)
@@ -181,6 +183,17 @@ class TestProductFacts(ProductCase):
 			facts["cetech_handling"],
 			{"fragile": False, "contains_battery": False, "flammable": True, "sent_abroad": None},
 		)
+
+	def test_a_group_is_asked_for_in_the_listing_s_language_and_an_older_pim_has_none(self):
+		payload = {
+			"listing": {"locale": "fr-TG"},
+			"attributes": [{"attribute_code": "a", "attribute_name": "Nom", "value": "x"}],
+		}
+		with patch.object(product_facts, "specification_groups", return_value={"a": None}) as asked:
+			self.assertEqual(product_facts.specifications(payload)[0]["group"], None)
+		asked.assert_called_once_with(["a"], "fr-TG")
+		with patch.object(product_facts, "specification_groups", None):
+			self.assertNotIn("group", product_facts.specifications(payload)[0])
 
 	def test_a_product_takes_the_strictest_answer_of_its_packs(self):
 		answers = {"a": "yes", "b": "ask_first", "c": "no", "d": None}
