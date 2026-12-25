@@ -124,7 +124,7 @@ class TestPromisedDay(OrderCase):
 		# Missing, or not a list: ERPNext's list counts, as before.
 		self.assertEqual(self.day(NEXT, "2026-12-29 10:00:00"), "2026-12-31")
 		self.assertEqual(self.medusa_day(NEXT, "2026-12-29 10:00:00", None), "2026-12-31")
-		# A Sunday stays without delivery; a broken entry is passed over.
+		# A Sunday stays without delivery; a broken entry beside a good one is passed over.
 		self.assertEqual(
 			self.medusa_day(NEXT, "2026-12-26 10:00:00", [{"date": "nonsense"}, "x"]), "2026-12-28"
 		)
@@ -134,6 +134,8 @@ class TestPromisedDay(OrderCase):
 		self.assertIsNone(promise.closed_days({"metadata": None}))
 		self.assertIsNone(promise.closed_days({"metadata": {"cetech_delivery": {}}}))
 		self.assertEqual(promise.closed_days({"metadata": {"cetech_delivery": {"closed": []}}}), set())
+		# Medusa's staging once sent the weekly day off under the same name: not a holiday list.
+		self.assertIsNone(promise.closed_days({"metadata": {"cetech_delivery": {"closed": ["sunday"]}}}))
 
 	def test_other_choices_and_an_unpaid_order_promise_no_day(self):
 		for name in ("Pick up at the store", "Outside Greater Accra, by bus", "Delivery", "", None):

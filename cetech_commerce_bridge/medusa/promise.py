@@ -79,7 +79,9 @@ def closed_days(method):
 		except Exception:
 			continue
 	days.discard(None)
-	return days
+	# A list with entries but no day in them is not Medusa's holiday list (its staging once sent
+	# the weekly day off as closed: ["sunday"]), so it counts as missing.
+	return days if days or not closed else None
 
 
 def _next_working_day(company, day, closed=None):
