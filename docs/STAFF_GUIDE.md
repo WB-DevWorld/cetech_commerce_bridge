@@ -412,7 +412,7 @@ Afterwards the page lists the ERPNext records with this customer (Customer, Cont
 
 ### Stock and prices
 
-- **Stock**: choose **Warehouses Whose Stock the Store Shows**, then tick **Send Stock Figures to This Store**. Every hour the store is told what may be sold (on hand, less what Sales Orders hold). Once ticked, **Sending > Send stock figures now** works them out at once.
+- **Stock**: choose **Warehouses Whose Stock the Store Shows**, then tick **Send Stock Figures to This Store**. Every hour the store is told what may be sold (on hand, less what Sales Orders hold, less goods past their expiry date). Once ticked, **Sending > Send stock figures now** works them out at once.
 - **Prices**: choose **Price List for the Store's Prices** (a selling list in the store's currency) and, if wanted, **Price List for Sale Prices**; tick **Send Prices to This Store**. A product with no price in the list keeps the store's price; a price of nought is never sent. Once ticked, **Sending > Send prices now** works them out at once.
 
 Both go only while sending is allowed. Until then they wait on the send list, and only the newest for each product goes. The two Sending buttons answer how many went on the send list ("12 stock figures put on the send list.", "1 price put on the send list."); the connection's notes, What Was Found and What Was Found About Prices, say the rest.

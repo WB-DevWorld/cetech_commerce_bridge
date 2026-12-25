@@ -32,7 +32,7 @@ price and sale change still waiting. A change that has gone, or is going, is nev
 
 import frappe
 from frappe import _
-from frappe.utils import flt, getdate, now_datetime, nowdate
+from frappe.utils import create_batch, flt, getdate, now_datetime, nowdate
 
 from cetech_commerce_bridge.markets import market_problem, store_values
 from cetech_commerce_bridge.sending import (
@@ -48,7 +48,7 @@ from cetech_commerce_bridge.sending import (
 from cetech_commerce_bridge.sending.outbox import enqueue_change
 from cetech_commerce_bridge.store_kinds import stores
 from cetech_commerce_bridge.woocommerce.client import CONNECTION
-from cetech_commerce_bridge.woocommerce.stock import store_records
+from cetech_commerce_bridge.woocommerce.stock import AT_ONCE, NEVER, last_changes, store_records
 
 PRICE = "price.regular.save"
 SALE = "price.sale.save"
@@ -158,41 +158,59 @@ def queue_prices(store, commit=True):
 			pluck="business_key",
 		)
 	)
-	for record in store_records(store):
+	records = store_records(store)
+	items = {record["item"] for record in records if record["item"]}
+	rates = rates_of(items, price_list)
+	sales = sales_of(items, sale_list) if sale_list else {}
+	last_prices = last_changes(store, {_key(record, "price") for record in records if record["item"]}, PRICE)
+	last_sales = (
+		last_changes(store, {_key(record, "sale") for record in records if record["item"]}, SALE)
+		if sale_list
+		else {}
+	)
+	for record in records:
 		counts["products"] += 1
 		if not record["item"]:
 			counts["no_item"] += 1
 			continue
-		key = record["key"].replace("stock:", "price:", 1)
-		price = store_price(record["item"], price_list, record["pack"])
+		key = _key(record, "price")
+		price = _price_of(rates.get(record["item"]), record["pack"])
 		if price is None:
 			counts["no_price"] += 1
 			price_reasons[key] = _(
 				"Taken back: {0} has no price above nought in {1} any more, so this price is not sent. If it should have one, enter it there: it goes on the send list within the hour."
 			).format(record["item"], price_list)
-			sale_reasons[record["key"].replace("stock:", "sale:", 1)] = _(
+			sale_reasons[_key(record, "sale")] = _(
 				"Taken back: {0} has no price above nought in {1} any more, and a sale price goes only with one, so this sale price is not sent."
 			).format(record["item"], price_list)
 			continue
 		valid_prices.add(key)
 		if sale_list:
-			seen_sales.add(_queue_sale(store, record, price, sale_list, price_list, counts, waiting_sales))
-		if last_price(store, key) == price:
+			seen_sales.add(
+				_queue_sale(
+					store, record, price, sale_list, price_list, counts, waiting_sales, sales, last_sales
+				)
+			)
+		before = last_prices.get(key, NEVER)
+		if before.payload.get("regular_price") == price:
 			counts["unchanged"] += 1
 			continue
+		payload = {
+			"path": record["path"],
+			"regular_price": price,
+			"item": record["item"],
+			"price_list": price_list,
+		}
 		enqueue_change(
 			external_instance=store,
 			operation=PRICE,
 			business_key=key,
-			payload={
-				"path": record["path"],
-				"regular_price": price,
-				"item": record["item"],
-				"price_list": price_list,
-			},
+			payload=payload,
 			title=_("Price {0}: {1}").format(record["item"], price),
-			revision=_next_revision(store, key),
+			revision=before.revision + 1,
 		)
+		# One number at the store may be kept for two languages: the second then finds this one.
+		last_prices[key] = frappe._dict(revision=before.revision + 1, payload=payload)
 		counts["listed"] += 1
 	counts["taken_back"] += take_back(store, PRICE, keep=valid_prices, reasons=price_reasons)
 	counts["sales_taken_back"] += take_back(
@@ -224,14 +242,20 @@ def queue_prices(store, commit=True):
 	return counts
 
 
-def _queue_sale(store, record, price, sale_list, price_list, counts, waiting_sales=None):
+def _key(record, kind):
+	"""The business key of a product's price or sale: that of its stock figure, with its own first word."""
+	return record["key"].replace("stock:", f"{kind}:", 1)
+
+
+def _queue_sale(store, record, price, sale_list, price_list, counts, waiting_sales, sales, last_sales):
 	"""Put the product's sale on the send list when it changed, or a sale to end. Returns its key.
 
 	When the list gives no sale, a sale still waiting to go is taken back first, so that only a sale
-	the store app sent is ended. `waiting_sales`: the products with a sale change waiting, when known.
+	the store app sent is ended. `waiting_sales`: the products with a sale change waiting. `sales` and
+	`last_sales`: each Item's sale in the list, and each product's last sale change, read before.
 	"""
-	key = record["key"].replace("stock:", "sale:", 1)
-	wanted = store_sale(record["item"], sale_list, record["pack"])
+	key = _key(record, "sale")
+	wanted = _sale_of(sales.get(record["item"]), record["pack"])
 	reason = None
 	if wanted is None:
 		reason = _(
@@ -243,9 +267,12 @@ def _queue_sale(store, record, price, sale_list, price_list, counts, waiting_sal
 			"Taken back: the sale price of {0} in {1} is not lower than its normal price in {2} any more, so this sale price is not sent."
 		).format(record["item"], sale_list, price_list)
 		wanted = None
-	if wanted is None and (waiting_sales is None or key in waiting_sales):
+	before = last_sales.get(key, NEVER)
+	if wanted is None and key in waiting_sales:
 		counts["sales_taken_back"] += take_back(store, SALE, reasons={key: reason}, business_key=key)
-	last = last_sale(store, key)
+		# What was the last sale may just have been taken back.
+		before = last_changes(store, [key], SALE).get(key, NEVER)
+	last = _sale_in(before.payload)
 	if wanted is None:
 		# No sale in the list for it any more: taken out, or ended. Only a sale the store app sent,
 		# and that went to the store, is ended; the end says which sale it ends, so that the sender
@@ -255,18 +282,20 @@ def _queue_sale(store, record, price, sale_list, price_list, counts, waiting_sal
 		wanted = {**NO_SALE, "ends": last}
 	if last == wanted:
 		return key
+	payload = {"path": record["path"], **wanted, "item": record["item"], "price_list": sale_list}
 	enqueue_change(
 		external_instance=store,
 		operation=SALE,
 		business_key=key,
-		payload={"path": record["path"], **wanted, "item": record["item"], "price_list": sale_list},
+		payload=payload,
 		title=(
 			_("Sale price {0}: {1}").format(record["item"], wanted["sale_price"])
 			if wanted["sale_price"]
 			else _("Sale ended: {0}").format(record["item"])
 		),
-		revision=_next_revision(store, key, SALE),
+		revision=before.revision + 1,
 	)
+	last_sales[key] = frappe._dict(revision=before.revision + 1, payload=payload)
 	counts["sales_listed" if wanted["sale_price"] else "sales_ended"] += 1
 	return key
 
@@ -277,30 +306,16 @@ def store_sale(item, sale_list, pack=1):
 	The price for no customer, no supplier and no batch, in the item's own unit or with no unit
 	given, that runs today; else the next one to start. One that has ended is no sale.
 	"""
-	today = getdate(nowdate())
-	stock_uom = frappe.db.get_value("Item", item, "stock_uom")
-	where = """item_code = %(item)s and price_list = %(price_list)s
-		and ifnull(customer, '') = '' and ifnull(supplier, '') = '' and ifnull(batch_no, '') = ''
-		and (ifnull(uom, '') = '' or uom = %(uom)s)
-		and (valid_upto is null or valid_upto >= %(today)s)"""
-	values = {"item": item, "price_list": sale_list, "uom": stock_uom or "", "today": today}
-	rows = frappe.db.sql(
-		f"""select price_list_rate, valid_from, valid_upto from `tabItem Price`
-		where {where} and (valid_from is null or valid_from <= %(today)s)
-		order by valid_from desc, modified desc limit 1""",
-		values,
-	) or frappe.db.sql(
-		f"""select price_list_rate, valid_from, valid_upto from `tabItem Price`
-		where {where} and valid_from > %(today)s
-		order by valid_from asc, modified desc limit 1""",
-		values,
-	)
-	if not rows:
+	return _sale_of(sales_of([item], sale_list).get(item), pack)
+
+
+def _sale_of(row, pack):
+	if not row:
 		return None
-	rate, start, end = rows[0]
-	amount = flt(rate) * (flt(pack) or 1)
+	amount = flt(row.price_list_rate) * (flt(pack) or 1)
 	if amount <= 0:
 		return None
+	start, end = row.valid_from, row.valid_upto
 	return {
 		"sale_price": f"{amount:.2f}",
 		"date_on_sale_from": f"{getdate(start).isoformat()}T00:00:00" if start else None,
@@ -310,21 +325,12 @@ def store_sale(item, sale_list, pack=1):
 
 def last_sale(store, key):
 	"""The last sale put on the send list for this product (its price and dates), or None."""
-	payload = frappe.db.get_value(
-		CHANGE,
-		{
-			"external_instance": store,
-			"operation": SALE,
-			"business_key": key,
-			"status": ("not in", WITHDRAWN_STATUSES),
-		},
-		"payload",
-		order_by="revision desc, creation desc",
-	)
-	if not payload:
-		return None
-	payload = frappe.parse_json(payload)
-	return {field: payload.get(field) for field in NO_SALE}
+	return _sale_in(last_changes(store, [key], SALE).get(key, NEVER).payload)
+
+
+def _sale_in(payload):
+	"""The sale price and its dates in a change's payload, or None when there is no change."""
+	return {field: payload.get(field) for field in NO_SALE} if payload else None
 
 
 def store_price(item, price_list, pack=1):
@@ -333,43 +339,77 @@ def store_price(item, price_list, pack=1):
 	The item's price in the list for no customer, no supplier and no batch, valid today, in the
 	item's own unit or with no unit given. None when there is none, or it is nought or less.
 	"""
-	today = getdate(nowdate())
-	stock_uom = frappe.db.get_value("Item", item, "stock_uom")
-	rows = frappe.db.sql(
-		"""select price_list_rate from `tabItem Price`
-		where item_code = %(item)s and price_list = %(price_list)s
-			and ifnull(customer, '') = '' and ifnull(supplier, '') = '' and ifnull(batch_no, '') = ''
-			and (ifnull(uom, '') = '' or uom = %(uom)s)
-			and (valid_from is null or valid_from <= %(today)s)
-			and (valid_upto is null or valid_upto >= %(today)s)
-		order by valid_from desc, modified desc
-		limit 1""",
-		{"item": item, "price_list": price_list, "uom": stock_uom or "", "today": today},
+	return _price_of(rates_of([item], price_list).get(item), pack)
+
+
+def _price_of(rate, pack):
+	amount = flt(rate) * (flt(pack) or 1)
+	return f"{amount:.2f}" if amount > 0 else None
+
+
+def rates_of(items, price_list):
+	"""``{Item: its rate in this list today}``, for those that have one (see ``store_price``)."""
+	rows = _first_of_each(
+		items,
+		price_list,
+		"(price.valid_from is null or price.valid_from <= %(today)s)",
+		"price.valid_from desc, price.modified desc",
 	)
-	if not rows:
-		return None
-	amount = flt(rows[0][0]) * (flt(pack) or 1)
-	if amount <= 0:
-		return None
-	return f"{amount:.2f}"
+	return {item: row.price_list_rate for item, row in rows.items()}
+
+
+def sales_of(items, sale_list):
+	"""``{Item: its row in the sale list}``: the one that runs today, else the next one to start."""
+	running = _first_of_each(
+		items,
+		sale_list,
+		"(price.valid_from is null or price.valid_from <= %(today)s)",
+		"price.valid_from desc, price.modified desc",
+	)
+	coming = _first_of_each(
+		{item for item in items if item not in running},
+		sale_list,
+		"price.valid_from > %(today)s",
+		"price.valid_from asc, price.modified desc",
+	)
+	return running | coming
+
+
+def _first_of_each(items, price_list, when, order):
+	"""``{Item: the first of its prices in this list, in this order}``: for no customer, no supplier
+	and no batch, in the item's own unit or with no unit given, and not ended."""
+	found = {}
+	names = {item for item in items if item}
+	for some in create_batch(sorted(names), AT_ONCE):
+		for row in _price_rows(some, price_list, when, order):
+			found.setdefault(row.item_code, row)
+	if any(item not in names for item in found):
+		# The database reads two spellings of a code as one (capitals, accents): so does this.
+		for name in names - found.keys():
+			if rows := _price_rows([name], price_list, when, order):
+				found[name] = rows[0]
+	return found
+
+
+def _price_rows(items, price_list, when, order):
+	return frappe.db.sql(
+		f"""select price.item_code, price.price_list_rate, price.valid_from, price.valid_upto
+		from `tabItem Price` price
+		left join `tabItem` item on item.name = price.item_code
+		where price.item_code in %(items)s and price.price_list = %(price_list)s
+			and ifnull(price.customer, '') = '' and ifnull(price.supplier, '') = ''
+			and ifnull(price.batch_no, '') = ''
+			and (ifnull(price.uom, '') = '' or price.uom = ifnull(item.stock_uom, ''))
+			and (price.valid_upto is null or price.valid_upto >= %(today)s) and {when}
+		order by {order}""",
+		{"items": tuple(items), "price_list": price_list, "today": getdate(nowdate())},
+		as_dict=True,
+	)
 
 
 def last_price(store, key):
 	"""The last price put on the send list for this product, or None."""
-	payload = frappe.db.get_value(
-		CHANGE,
-		{
-			"external_instance": store,
-			"operation": PRICE,
-			"business_key": key,
-			"status": ("not in", WITHDRAWN_STATUSES),
-		},
-		"payload",
-		order_by="revision desc, creation desc",
-	)
-	if not payload:
-		return None
-	return frappe.parse_json(payload).get("regular_price")
+	return last_changes(store, [key], PRICE).get(key, NEVER).payload.get("regular_price")
 
 
 # Taken back
@@ -495,15 +535,6 @@ def _taken_back_words(counts):
 			"Waiting sale price changes taken back: {0} (each says why on the send list)."
 		).format(counts["sales_taken_back"])
 	return words
-
-
-def _next_revision(store, key, operation=PRICE):
-	newest = frappe.db.sql(
-		f"""select max(revision) from `tab{CHANGE}`
-		where external_instance = %s and operation = %s and business_key = %s""",
-		(store, operation, key),
-	)[0][0]
-	return int(newest or 0) + 1
 
 
 def _note(store, text, commit):

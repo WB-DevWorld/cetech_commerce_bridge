@@ -8,7 +8,7 @@ busy store. Where a store's connection has **Remove Old Stock and Price Records*
 start with), a daily round removes the old ones, a few hundred at a time.
 
 Later work reads the send list to know what a store was told last (``last_figure``, ``last_price``,
-``last_sale``, ``last_group_price``) and which number the next change gets (``_next_revision``). So a
+``last_sale``, ``last_group_price``) and which number the next change gets (``last_changes``, ``_next_revision``). So a
 change goes only when a newer one about the same thing at the same store has a higher number, was made
 later, and was itself sent (or, for a change that was replaced or cancelled, exists at all). By that
 rule the newest sent change and the highest number of every product always stay.
