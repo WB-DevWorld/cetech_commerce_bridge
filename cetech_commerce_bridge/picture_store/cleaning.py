@@ -328,6 +328,12 @@ def addresses_of(doc):
 	return list(dict.fromkeys(url for url in (doc.public_url, *sizes) if url))
 
 
+def addresses_taken_down():
+	"""Every public address of the files a person took down (``take_down.py``)."""
+	rows = frappe.get_all(COPY, filters={"state": TAKEN_DOWN}, fields=["public_url", "sizes"])
+	return [url for row in rows for url in addresses_of(row)]
+
+
 def delete_files(doc, client):
 	"""Delete the files of one copy from the store. Returns how many."""
 	addresses = addresses_of(doc)

@@ -10,7 +10,7 @@ import requests
 from cetech_pim.tests.factories import make_mapping, make_surface, make_user
 
 from cetech_commerce_bridge.sending import CHANGE
-from cetech_commerce_bridge.sending.worker import process_change
+from cetech_commerce_bridge.sending.worker import process_change, process_due
 from cetech_commerce_bridge.tests.test_sender import CONNECTION, MODEL, SenderCase
 from cetech_commerce_bridge.woocommerce import stops
 from cetech_commerce_bridge.woocommerce.sender import STOP
@@ -117,6 +117,19 @@ class TestStops(SenderCase):
 		calls = [call.kwargs for call in asked.call_args_list if call.kwargs.get("store") == self.store.name]
 		self.assertEqual([call["product"] for call in calls], [model])
 		self.assertEqual(self.queue(product=model).listed, 1)
+
+	def test_a_stop_goes_first_and_an_older_save_after_it_does_not_undo_it(self):
+		model, number = self.product(stopped=False)
+		document = {"name": "Stopped Hammer", "type": "simple", "status": "publish", "description": "New"}
+		save = self.product_change(model, document)
+		frappe.db.set_value(MODEL, model, "not_sold_online", 1)
+		self.queue()
+		process_due(commit=False)
+		self.assertEqual(self.shop.writes[0][2], {"status": "private"})
+		self.assertEqual(len(self.shop.writes), 2)
+		self.assertEqual(frappe.db.get_value(CHANGE, save, "status"), "Sent")
+		self.assertEqual(self.shop.products[number]["description"], "New")
+		self.assertEqual(self.shop.products[number]["status"], "private")
 
 	def test_a_lost_answer_is_tried_again_by_itself(self):
 		self.product()

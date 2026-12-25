@@ -14,3 +14,4 @@ cetech_commerce_bridge.patches.v0_13.variations_matched_after_undo
 cetech_commerce_bridge.patches.v0_14.run_started_by_name
 cetech_commerce_bridge.patches.v0_15.fill_store_kind
 cetech_commerce_bridge.patches.v0_28.feeds_that_said_new
+cetech_commerce_bridge.patches.v0_29.turn_on_the_send_list

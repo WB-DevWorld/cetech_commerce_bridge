@@ -8,6 +8,9 @@
  "engine": "InnoDB",
  "field_order": [
   "connection_tab",
+  "what_is_on_section",
+  "what_is_on",
+  "store_section",
   "external_instance",
   "store_name",
   "store_address",
@@ -101,6 +104,7 @@
   "column_break_stops",
   "last_stops_on",
   "last_stops_note",
+  "stops_wait",
   "compare_section",
   "compare_daily",
   "column_break_compare",
@@ -150,13 +154,33 @@
   "webhooks_section",
   "webhook_secret",
   "column_break_webhooks",
-  "webhook_address"
+  "webhook_address",
+  "old_records_section",
+  "remove_old_records",
+  "old_records_days",
+  "column_break_old_records",
+  "last_removed_on",
+  "last_removed_note"
  ],
  "fields": [
   {
    "fieldname": "connection_tab",
    "fieldtype": "Tab Break",
    "label": "Connection"
+  },
+  {
+   "fieldname": "what_is_on_section",
+   "fieldtype": "Section Break",
+   "label": "What Is On"
+  },
+  {
+   "fieldname": "what_is_on",
+   "fieldtype": "HTML"
+  },
+  {
+   "fieldname": "store_section",
+   "fieldtype": "Section Break",
+   "label": "The Store"
   },
   {
    "fieldname": "external_instance",
@@ -576,7 +600,7 @@
    "fieldtype": "Check",
    "label": "Send Products to This Store",
    "default": "0",
-   "description": "Every hour, and with Send products now, put on the send list each product the PIM approved for the sales surfaces below that changed since its last sending: its words, pictures and variants, each variant's price from the store's price list, its company and its sales channels. A new product is made at the store; one the store has is changed, never deleted. Only while sending to this store is allowed. Nothing is changed in the PIM or ERPNext."
+   "description": "Every hour, and with Send products now, put on the send list each product the PIM approved for the sales surfaces below that changed since its last sending: its words, pictures and variants, each variant's price from the store's price list, its company and its sales channels. A new product is made at the store; one the store has is changed, never deleted. A product that is open for changes in the PIM keeps the words and pictures it was last sent with, and still gets today's prices. Only while sending to this store is allowed. Nothing is changed in the PIM or ERPNext."
   },
   {
    "fieldname": "publish_new_products",
@@ -751,7 +775,7 @@
    "fieldtype": "Check",
    "label": "Take Stopped Products off Sale",
    "default": "0",
-   "description": "Off: a product marked Not Sold Online or Not Sold On in the PIM stays on sale at this store until a person hides it there. On: it is made private at the store, so customers no longer see it, within minutes. Nothing is deleted. To sell it again, publish it at the store. If more than 20 would go at once, none goes until a PIM Manager presses Take stopped products off sale now."
+   "description": "Off: a product marked Not Sold Online, Not Sold On, Discontinued or Archived in the PIM stays on sale at this store until a person hides it there. On: it is made private at the store, so customers no longer see it, within minutes. Nothing is deleted. To sell it again, publish it at the store. If more than 20 would go at once, none goes until a PIM Manager presses Take stopped products off sale now."
   },
   {
    "fieldname": "column_break_stops",
@@ -767,6 +791,15 @@
    "fieldname": "last_stops_note",
    "fieldtype": "Small Text",
    "label": "What Was Found",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "stops_wait",
+   "fieldtype": "Check",
+   "hidden": 1,
+   "label": "Stops Wait for a Person",
+   "no_copy": 1,
    "read_only": 1
   },
   {
@@ -813,7 +846,7 @@
    "fieldtype": "Check",
    "label": "Send Stock Figures to This Store",
    "default": "0",
-   "description": "Every five minutes, and within about a minute when stock moves or a sale is made, tell the store how many of each product can be sold: the stock on hand in the warehouses below, less what is promised to Sales Orders, less what is sold but not yet booked (web orders whose Sales Order is a draft or not made yet, and till sales not yet closed). Only for products the store has, and only while sending to this store is allowed. Nothing is changed in ERPNext."
+   "description": "Every five minutes, and within about two minutes when stock moves or a sale is made, tell the store how many of each product can be sold: the stock on hand in the warehouses below, less what is promised to Sales Orders, less what is sold but not yet booked (web orders whose Sales Order is a draft or not made yet, and till sales not yet closed). Only for products the store has, and only while sending to this store is allowed. Nothing is changed in ERPNext."
   },
   {
    "fieldname": "stock_warehouses",
@@ -1075,11 +1108,47 @@
    "read_only": 1,
    "is_virtual": 1,
    "description": "Give this address at the store as the Delivery URL of a webhook for Order created, Order updated and Order restored. Orders sent this way are kept as Bring in orders keeps them, only from the day in Only Orders Placed From."
+  },
+  {
+   "fieldname": "old_records_section",
+   "fieldtype": "Section Break",
+   "label": "Old Stock and Price Records"
+  },
+  {
+   "fieldname": "remove_old_records",
+   "fieldtype": "Check",
+   "default": "0",
+   "label": "Remove Old Stock and Price Records",
+   "description": "Each stock figure and price sent to this store leaves a record on the send list. When ticked, the store app removes the old ones every day. The newest of every product stays, and so does everything that is not finished, needs a person or was decided by one. Products, orders, messages and customers' details are never removed."
+  },
+  {
+   "fieldname": "old_records_days",
+   "fieldtype": "Int",
+   "default": "180",
+   "depends_on": "remove_old_records",
+   "label": "Keep Records for This Many Days",
+   "description": "At least 90 days are kept, also when a smaller number is typed: the report How Fast Changes Reach the Shops looks back that far."
+  },
+  {
+   "fieldname": "column_break_old_records",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "last_removed_on",
+   "fieldtype": "Datetime",
+   "label": "Old Records Last Removed On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_removed_note",
+   "fieldtype": "Small Text",
+   "label": "What Was Removed",
+   "read_only": 1
   }
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-24 23:30:00.000000",
+ "modified": "2026-12-25 16:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Connection",

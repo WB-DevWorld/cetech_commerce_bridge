@@ -482,3 +482,114 @@ class TestWithinAMinute(NotYetBookedCase):
 
 		with patch.object(frappe.cache, "sadd", side_effect=ConnectionError("no cache")):
 			note_changed_items([self.item])
+
+
+class TestExpiredBatches(StockCase):
+	"""ERPNext keeps goods past their expiry date in its stock figure, and refuses to sell them."""
+
+	def setUp(self):
+		super().setUp()
+		frappe.db.set_single_value("Stock Settings", "enable_serial_and_batch_no_for_item", 1)
+
+	def batched(self, code, number):
+		_model, item = self.simple(code, number)
+		frappe.db.set_value("Item", item, {"has_batch_no": 1, "has_expiry_date": 1, "is_stock_item": 1})
+		frappe.clear_document_cache("Item", item)
+		return item
+
+	def batch(self, item, name, days):
+		return (
+			frappe.get_doc(
+				{
+					"doctype": "Batch",
+					"batch_id": name,
+					"item": item,
+					"manufacturing_date": frappe.utils.add_days(frappe.utils.nowdate(), -400),
+					"expiry_date": frappe.utils.add_days(frappe.utils.nowdate(), days),
+				}
+			)
+			.insert(ignore_permissions=True)
+			.name
+		)
+
+	def move(self, item, batch, quantity, into=None, out_of=None):
+		"""A real stock entry, as ERPNext books it, with its batch."""
+		entry = frappe.get_doc(
+			{
+				"doctype": "Stock Entry",
+				"company": erp.COMPANY,
+				"stock_entry_type": "Material Receipt" if into else "Material Issue",
+				"purpose": "Material Receipt" if into else "Material Issue",
+				"items": [
+					{
+						"item_code": item,
+						"qty": quantity,
+						"t_warehouse": into,
+						"s_warehouse": out_of,
+						"batch_no": batch,
+						"use_serial_batch_fields": 1,
+						"basic_rate": 10,
+						"allow_zero_valuation_rate": 1,
+					}
+				],
+			}
+		)
+		entry.insert(ignore_permissions=True)
+		entry.submit()
+
+	def expire(self, batch, days):
+		frappe.db.set_value(
+			"Batch", batch, "expiry_date", frappe.utils.add_days(frappe.utils.nowdate(), days)
+		)
+
+	def test_goods_past_their_expiry_date_are_left_out(self):
+		item = self.batched("stk-exp", 751)
+		good, old = self.batch(item, "BTC-GOOD", 90), self.batch(item, "BTC-OLD", 90)
+		self.move(item, good, 30, into=self.main)
+		self.move(item, old, 12, into=self.main)
+		self.move(item, old, 5, into=self.shop_floor)
+		self.move(item, old, 2, out_of=self.main)
+		both = [self.main, self.shop_floor]
+		self.assertEqual(may_be_sold(item, both), 45)
+		self.expire(old, 0)
+		self.assertEqual(may_be_sold(item, both), 45, "On its last day ERPNext still sells it.")
+		self.expire(old, -1)
+		on_hand = frappe.get_all("Bin", filters={"item_code": item}, pluck="actual_qty")
+		self.assertEqual(sum(on_hand), 45, "ERPNext's own figure still counts them.")
+		self.assertEqual(may_be_sold(item, both), 30)
+		self.assertEqual(may_be_sold(item, [self.shop_floor]), 0)
+		self.assertEqual(may_be_sold(item, [self.main], pack=20), 1)
+		queue_stock(self.store.name, commit=False)
+		payload = json.loads(self.stock_changes()[0].payload)
+		self.assertEqual(payload["stock_quantity"], 30)
+		# Thrown away: nothing is left out twice.
+		self.expire(old, 1)
+		self.move(item, old, 10, out_of=self.main)
+		self.move(item, old, 5, out_of=self.shop_floor)
+		self.expire(old, -1)
+		self.assertEqual(may_be_sold(item, both), 30)
+
+	def test_orders_wait_for_the_goods_that_are_still_good(self):
+		item = self.batched("stk-exp-b", 752)
+		good, old = self.batch(item, "BTC-GOOD-B", 90), self.batch(item, "BTC-OLD-B", 90)
+		self.move(item, good, 10, into=self.main)
+		self.move(item, old, 10, into=self.main)
+		self.expire(old, -5)
+		frappe.db.set_value("Bin", {"item_code": item, "warehouse": self.main}, "reserved_qty", 4)
+		self.assertEqual(may_be_sold(item, [self.main]), 6)
+
+	def test_a_line_from_before_batch_bundles_counts_too(self):
+		"""Stock booked by an older ERPNext names its batch on the stock ledger line itself."""
+		item = self.batched("stk-exp-c", 753)
+		old = self.batch(item, "BTC-OLD-C", 90)
+		self.move(item, old, 8, into=self.main)
+		frappe.db.set_value(
+			"Stock Ledger Entry", {"item_code": item}, {"serial_and_batch_bundle": None, "batch_no": old}
+		)
+		self.expire(old, -1)
+		self.assertEqual(may_be_sold(item, [self.main]), 0)
+
+	def test_an_item_without_batches_is_counted_as_before(self):
+		_model, item = self.simple("stk-exp-d", 754)
+		erp.stock(item, self.main, 7)
+		self.assertEqual(may_be_sold(item, [self.main]), 7)

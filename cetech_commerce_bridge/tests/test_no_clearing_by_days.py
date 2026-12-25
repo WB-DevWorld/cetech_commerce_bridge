@@ -5,7 +5,7 @@
 
 Up to 0.13.3 a Store Connection had Clear Customers' Details After (Days), and a daily job cleared
 old orders and messages once a number was set. Both are taken out, so that no one can switch it on.
-Erasing a customer's details on a person's request comes later (docs/PERSONAL_DATA.md).
+A customer's details are erased on a person's request (erasing.py, tests/test_erasing.py).
 
 No store is reached: the orders are made up.
 """
@@ -23,10 +23,6 @@ from cetech_commerce_bridge.woocommerce.orders import MADE, ORDER, make_sales_or
 CLEARING_JOB = "cetech_commerce_bridge.keeping.clear_due_stores"
 # The app's other timed jobs, which stay as they were.
 KEPT_JOBS = {
-	"all": [
-		"cetech_commerce_bridge.sending.worker.process_due",
-		"cetech_commerce_bridge.receiving.worker.process_due",
-	],
 	"hourly": [
 		"cetech_commerce_bridge.monitoring.check",
 		"cetech_commerce_bridge.woocommerce.stock.refresh_due_stores",
@@ -36,6 +32,12 @@ KEPT_JOBS = {
 	],
 	"daily": ["cetech_commerce_bridge.woocommerce.comparison.compare_due_stores"],
 }
+
+# The send list and the incoming list, every minute since 25 Dec 2026.
+EVERY_MINUTE = (
+	"cetech_commerce_bridge.sending.worker.process_due",
+	"cetech_commerce_bridge.receiving.worker.process_due",
+)
 
 
 def every_job():
@@ -64,6 +66,8 @@ class TestNoJobClearsByDays(OrdersCase):
 		for frequency, jobs in KEPT_JOBS.items():
 			for job in jobs:
 				self.assertIn(job, hooks.scheduler_events[frequency])
+		for job in EVERY_MINUTE:
+			self.assertIn(job, hooks.scheduler_events["cron"]["* * * * *"])
 
 
 class TestTheBoxIsGone(OrdersCase):

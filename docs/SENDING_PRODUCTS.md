@@ -40,7 +40,7 @@ The store's number is kept in the PIM against the record that already holds one,
 
 ## A product the PIM keeps back
 
-A product marked **Not Sold Online** or **Not Sold On** in the PIM, or of a business whose goods the sales surface does not take, stays on sale at a WooCommerce shop that already has it, because a product's sending never says its status. Off by default: **Take Stopped Products off Sale**, under **Products the PIM Keeps Back** on the Store Connection, takes it off.
+A product marked **Not Sold Online** (**Stop selling this** on its page), **Not Sold On**, **Discontinued** or **Archived** in the PIM, or of a business whose goods the sales surface does not take, stays on sale at a WooCommerce shop that already has it, because a product's sending never says its status. Off by default: **Take Stopped Products off Sale**, under **Products the PIM Keeps Back** on the Store Connection, takes it off.
 
 - **What happens.** The shop is asked whether it still shows the product. If so, a change of its own goes on the send list (`catalogue.product.stop`) and makes the product **private**: customers no longer see its page or its choices. Nothing is deleted.
 - **When.** Soon after the product is saved in the PIM, and every hour for all of them. Someone who publishes it at the shop while the PIM keeps it back finds it taken off again.
@@ -48,7 +48,9 @@ A product marked **Not Sold Online** or **Not Sold On** in the PIM, or of a busi
 - **Many at once.** More than 20 in one go is more likely a wrong tick than a wish: none goes, and the note asks a PIM Manager to press **Take stopped products off sale now**.
 - **A shop with several sales surfaces** (retail and trade) has one page for the product. It is taken off only when every sales surface of the shop that is switched on keeps it back; the note counts the others.
 
-`woocommerce/stops.py`; tests: `tests/test_stops.py`.
+- **What staff see.** The product's page in the PIM has one line for each shop: Off sale since, Waiting to be sent, Not shown by the shop, or May still be on sale when this shop does not take stops and a person does it there by hand (`off_sale.py`).
+
+`woocommerce/stops.py`; tests: `tests/test_stops.py`, `tests/test_off_sale.py`.
 
 ## Words for places, and for this shop alone
 

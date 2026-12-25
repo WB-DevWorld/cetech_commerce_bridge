@@ -34,7 +34,15 @@ doctype_js = {
 	"PIM WooCommerce Publication Profile": "public/js/woocommerce_publication_profile.js",
 	"PIM WooCommerce Plan Snapshot": "public/js/woocommerce_plan_snapshot.js",
 	# Wholesale and quantity prices on a store's connection (woocommerce/b2bking.py, price_lines.py).
-	"Bridge Store Connection": "public/js/store_connection_prices.js",
+	"Bridge Store Connection": [
+		"public/js/store_connection_prices.js",
+		# What is on, in plain words, and the ready-made set-ups (D67).
+		"public/js/store_connection_set_ups.js",
+	],
+	# Erasing a customer's details when the customer asks (erasing.py).
+	"Bridge Store Order": "public/js/erase_customer.js",
+	"Bridge Store Customer": "public/js/erase_customer.js",
+	"Bridge Trade Request": "public/js/erase_customer.js",
 }
 
 # Kinds of store
@@ -45,6 +53,10 @@ pim_store_systems = {"woocommerce": "WooCommerce", "medusa": "Medusa"}
 # The PIM may offer Kept in the Shop for a shop's pictures: where it is chosen, this app sends nothing
 # about them and the shop's own stay (picture_store/shop_choice.py).
 pim_shops_may_keep_media = 1
+# The PIM counts how often this app's pages, reports and buttons are used, without names, and notes
+# once a day which switches are on: those of the settings pages and of these record types (its D67).
+pim_counts_use_of = ["cetech_commerce_bridge"]
+pim_switches_on = ["Bridge Store Connection"]
 # Where a product stands at each shop, for the PIM's own page of the product. It reads records only.
 pim_product_in_shops = ["cetech_commerce_bridge.simple.product_in_shops"]
 
@@ -111,7 +123,11 @@ doc_events = {
 	"PIM Product Model": {
 		"on_trash": "cetech_commerce_bridge.woocommerce.intake.forget_suggestions_of",
 		# One the PIM keeps back comes off sale at a WooCommerce shop that asks for it (woocommerce/stops.py).
-		"on_update": "cetech_commerce_bridge.woocommerce.stops.on_product_saved",
+		# In the same way a Medusa shop's sales channels follow it at once (medusa/stops.py).
+		"on_update": [
+			"cetech_commerce_bridge.woocommerce.stops.on_product_saved",
+			"cetech_commerce_bridge.medusa.stops.on_product_saved",
+		],
 	},
 	# A store order delivered in full is told to its store as completed, when its connection asks
 	# for it (woocommerce/order_progress.py). Nothing here can stop a Delivery Note.
@@ -240,7 +256,7 @@ has_permission = {
 
 # The send list
 # -------------
-# Every few minutes the worker looks for changes that are due (cetech_commerce_bridge.sending).
+# Every minute the worker looks for changes that are due (cetech_commerce_bridge.sending).
 # A change goes to the sender registered for its kind of store under `commerce_bridge_senders`.
 # No sender is registered: nothing is sent to any store until the owner names a staging store
 # (decision D13). Until then every change on the list waits and says why.
@@ -252,16 +268,17 @@ has_permission = {
 # Every hour, PIM Managers are told when a count of what needs a person has gone up
 # (cetech_commerce_bridge.monitoring). Every day, each store with Compare Every Day ticked is
 # compared with the holding list and the PIM (cetech_commerce_bridge.woocommerce.comparison).
-# Customers' details are never cleared by a clock (Frank, 5 Dec 2026): erasing them comes later, on
-# a person's request, and nothing here may run it by days (docs/PERSONAL_DATA.md).
+# Customers' details are never cleared by a clock (Frank, 5 Dec 2026): they are erased on a
+# person's request (erasing.py), and nothing here may run it by days (docs/PERSONAL_DATA.md).
 scheduler_events = {
-	"all": [
-		"cetech_commerce_bridge.sending.worker.process_due",
-		"cetech_commerce_bridge.receiving.worker.process_due",
-	],
 	"cron": {
-		# Stock to the store (0.14.1): the items noted since the last minute, then every figure.
-		"* * * * *": ["cetech_commerce_bridge.woocommerce.stock.queue_changed_items"],
+		"* * * * *": [
+			# Stock to the store (0.14.1): the items noted since the last minute, then every figure.
+			"cetech_commerce_bridge.woocommerce.stock.queue_changed_items",
+			# The send list and the incoming list. Frappe starts no second round while one is running.
+			"cetech_commerce_bridge.sending.worker.process_due",
+			"cetech_commerce_bridge.receiving.worker.process_due",
+		],
 		"*/5 * * * *": [
 			"cetech_commerce_bridge.woocommerce.stock.queue_due_stores",
 			# Orders every five minutes, for a store whose connection asks for it (plan of 11 Dec, 4.5).
@@ -299,6 +316,8 @@ scheduler_events = {
 		"cetech_commerce_bridge.picture_store.items.queue_items",
 		# Copies in the public picture store that nothing uses any more.
 		"cetech_commerce_bridge.picture_store.cleaning.queue_clean_up",
+		# Old records of stock figures and prices sent, for a store whose connection asks for it.
+		"cetech_commerce_bridge.old_send_records.queue_due_stores",
 		"cetech_commerce_bridge.woocommerce.comparison.compare_due_stores",
 		"cetech_commerce_bridge.medusa.comparison.compare_due_stores",
 	],

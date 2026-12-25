@@ -24,7 +24,7 @@ State is `verified`, `failed`, `unverified` or `n/a`, as in the quality gate (`Q
 | T14 | Reconciliation of currency, tax, fees, refunds | Bridge and ERPNext | Tax lines by code; other currency goes to a person once | unverified |
 | T15 | Split shipments from two warehouses | Bridge and delivery | Not yet: more than one address; lines by stock location work | unverified |
 | T16 | Late Mobile Money payment | Shop team and Bridge | Manual Mobile Money waits until captured | unverified |
-| T17 | Last unit, till against shop | Bridge | Stock within about a minute; 2 kept back | unverified |
+| T17 | Last unit, till against shop | Bridge | Stock within about two minutes; 2 kept back | unverified |
 | T18 | Delivery Note and carrier messages in any order | Bridge and delivery | Fulfilment sent once per Delivery Note | unverified |
 | T19 | Affiliates | Shop team | None | n/a |
 | T20 | New customer | Shop team and Bridge | Customer found by email, else made | unverified |
@@ -64,7 +64,7 @@ State is `verified`, `failed`, `unverified` or `n/a`, as in the quality gate (`Q
 | X03 | Company and account switch | Shop team and ERPNext | Not yet: group prices | unverified |
 | X04 | Quote expires during Mobile Money | Shop team and Bridge | Payment checked before the draft | unverified |
 | X05 | Duplicate events | Bridge | Reading is idempotent; fulfilment never twice | unverified |
-| X06 | Concurrent till sale | Bridge | Stock within about a minute | unverified |
+| X06 | Concurrent till sale | Bridge | Stock within about two minutes | unverified |
 | X07 | Policy and money | Bridge and ERPNext | Tax inside the price; rounding off; delivery as a charge | unverified |
 | X08 | Outage and offline shop | Shop team | None | n/a |
 | X09 | Freight and storage | Delivery | None | n/a |

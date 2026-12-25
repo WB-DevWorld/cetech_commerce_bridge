@@ -11,11 +11,14 @@ From 0.6.0 there is a sender for WooCommerce stores, and **Send to the store** o
 | A change is not lost | It is a saved record (`Bridge Outgoing Change`) before anything is tried |
 | The same change is not listed twice | Asking twice for the same content, for the same thing at the same store, gives the same record back (the Repeat Guard) |
 | A change is not sent twice by two workers | A worker takes a change in one statement and saves that before sending. Tried with six workers at once |
+| What matters most goes first | At one store: taking a product off sale, then sold-out figures, then other stock figures, then everything else in the order it was listed (box Turn, under Technical). The rest is never reordered: a product and a price can carry the same fact |
+| A figure that keeps changing does not lose its place | A newer stock figure, or a stop, takes over the place in line of the waiting one it replaces |
+| One store does not hold up another | The stores take turns of a few seconds in each round. The one that has had the least time comes next, and a store where ten attempts in a row came to nothing is left alone until the next round |
 | Changes to one thing arrive in order | A later change to the same thing waits until the earlier one has finished |
 | Old news never overwrites new | A newer change takes the place of older ones that have not gone out. An older one that turns up late is marked Replaced and never goes |
 | A failure is tried again, not for ever | After a failed attempt it waits 1, 5, 15, 60, then 240 minutes. After five failed attempts it stops and needs a person |
 | Nothing is sent twice on a guess | When it is not known whether the store received a change, it becomes Not Confirmed and waits for a person to look at the store |
-| Every attempt leaves a record | One `Bridge Send Attempt` for each attempt: when, how long, what came of it. Never changed, never deleted |
+| Every attempt leaves a record | One `Bridge Send Attempt` for each attempt: when, how long, what came of it. Never changed; an old one goes only with its own old record (Old records, below) |
 | No key or password is kept | A change that carries a credential is refused. An error text that looks like one is not stored |
 | The store's record is changed, not made twice | The sender is told the store's reference the PIM already holds for the record. When the store confirms a change and names its reference, that reference is kept in the PIM |
 | A reference is never written over | When the store's answer does not agree with what the PIM holds, both are left as they are and the change asks for a person |
@@ -47,7 +50,9 @@ What can hold a waiting change:
 | No Connection to This Store | A System Manager adds the store's Store Connection |
 | Sending Not Allowed for This Store | A System Manager enters a key made for Read and Write and ticks Sending to This Store Is Allowed |
 
-A change held for a store that is not live is not thrown away. It goes out when the store is set to Live. A PIM Manager who does not want that cancels it first.
+A held change comes after the changes that can go, so thousands of them do not use up a round. Each is still looked at in every round that gets through the others, and one page of held stops and stock figures comes before the rest.
+
+A change held for a store that is not live is not thrown away. It goes out when the store is set to Live, stops and stock figures first. A PIM Manager who does not want that cancels it first.
 
 ## The store's reference
 
@@ -70,6 +75,8 @@ Not kept here yet: the store's references for orders, customers, payments and de
 PIM Manager and System Manager may read the list and the attempts, and use the buttons. Nobody may create, change or delete a line by hand. PIM Editor, Reviewer and Viewer do not see the list.
 
 ## How long it takes
+
+A round starts every minute and goes on until nothing is due, for at most about 50 seconds; then the next one starts from the top. So a stock figure or a stop usually goes within a minute of being listed, also while thousands of other changes wait. On a test bench with 6,500 products waiting and a stand-in shop that answered in 0.05 seconds, 100 stock figures went within 14 seconds each, and about 600 changes went in a round (25 Dec 2026). A real shop answers more slowly: at half a second for each change it is fewer than 100 a round, so 6,500 products take more than an hour, with the stock going in between. These are bench figures, not a promise: the report below gives the real ones.
 
 **How Fast Changes Reach the Shops** (menu, Sending) gives, for each shop and kind of change, the usual time from the send list to the shop's yes, the time 9 of 10 went within, the longest, and what still waits. Products and prices are looked at once an hour before they reach the list, so add up to an hour from the approval. What the shop itself takes to show a change, such as a page cache, is not in it.
 
@@ -107,6 +114,7 @@ enqueue_change(
 	subject_doctype="PIM Product Model",     # with the next two: keep the store's reference
 	subject_name="PIM-PM-00012",             # for this PIM record when the change arrives
 	store_entity_type="product",             # the kind of record as the store has it
+	takes_off_sale=False,                    # true when it takes a product off sale: it goes first
 )
 ```
 
@@ -124,7 +132,7 @@ class Sender:
 
 and register it in `hooks.py` under `commerce_bridge_senders`, keyed by the System Code of the store's PIM External System. `sending/senders.py` says when to answer Sent, Failed, Refused or Not Confirmed. A sender writes nothing to the database; the worker records the result. Registering the first sender is the step that needs the owner's word and a named staging store, and the guard in `tests/test_bridge_app.py` has to be changed with it, on purpose.
 
-The worker (`sending/worker.py`, `process_due`) runs from the scheduler every few minutes. A site without a running scheduler works the list only when `process_due` is called.
+The worker (`sending/worker.py`, `process_due`) runs from the scheduler every minute (`TIME_BUDGET_SECONDS`, `STORE_TURN_SECONDS`, `MOST_WITHOUT_LUCK`). Frappe does not start a round while the last one is running, and the claim on each change keeps two rounds apart anyway. While the list is long one background worker is busy most of the time. A site without a running scheduler works the list only when `process_due` is called.
 
 ## Not built yet
 
@@ -132,4 +140,10 @@ The worker (`sending/worker.py`, `process_due`) runs from the scheduler every fe
 - Telling the PIM what became of a product's change (its Sync Log).
 
 Built since this list was first written: the incoming list (`docs/INCOMING_LIST.md`), the regular comparison and the alerts (`docs/WATCHING.md`), the WooCommerce sender (`docs/SENDING_PRODUCTS.md`).
-- Sending a change at once when it is listed; today it waits for the next round.
+- Sending a change at once when it is listed; today it waits for the next round, a minute at most.
+
+## Old records
+
+Every stock figure and price sent leaves a record. On a Store Connection, under Messages, **Remove Old Stock and Price Records** (off to start with) has the store app remove the old ones every day (`old_send_records.py`). **Keep Records for This Many Days** is 180 unless another number is typed, and never fewer than 90.
+
+A record goes only when a newer one about the same product at the same store was sent after it. So the last figure and price each product was sent, and the next change's number, are read as before (`tests/test_old_send_records.py` compares every reader before and after). What is not finished, has a reference problem or was decided by a person stays. Product changes stay, because the picture store's clean-up reads all of them; so do orders and incoming messages, which can hold customers' details (`docs/PERSONAL_DATA.md`).

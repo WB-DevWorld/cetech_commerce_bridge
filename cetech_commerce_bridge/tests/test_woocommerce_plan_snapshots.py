@@ -555,7 +555,7 @@ class TestWooCommercePlanSnapshots(PIMTestCase):
 		)
 		self._act_reopen(helper, built)
 		model = frappe.get_doc("PIM Product Model", built["model"].name)
-		model.lifecycle_status = "Discontinued"
+		model.lifecycle_status = "Draft"
 		model.save()
 		helper._approve(model, built["editor"], built["reviewer"], built["manager"])
 		later = prepare_publication_snapshot(built["listing"].name)

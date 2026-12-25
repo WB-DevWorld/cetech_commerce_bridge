@@ -27,22 +27,21 @@ What this receiver does:
 It reads only the connection and writes nothing; the door puts what it returns on the list.
 """
 
-import base64
-import hashlib
 import hmac
 import json
 import re
 
-import frappe
-from frappe.utils.password import get_decrypted_password
-
-from cetech_commerce_bridge.receiving.receivers import Arrival, NotGenuine
-from cetech_commerce_bridge.woocommerce.client import CONNECTION
+from cetech_commerce_bridge.receiving import receivers
+from cetech_commerce_bridge.receiving.receivers import (
+	NO_SECRET,
+	Arrival,
+	NotGenuine,
+	is_test_call,
+	webhook_secret,
+)
 from cetech_commerce_bridge.woocommerce.orders import DROPPED
 
-SECRET_FIELD = "webhook_secret"
 ORDER_TOPICS = ("order.created", "order.updated", "order.restored")
-PING = re.compile(rb"^webhook_id=\d+$")
 
 
 class Receiver:
@@ -52,11 +51,12 @@ class Receiver:
 		body = body or b""
 		topic = (headers.get("x-wc-webhook-topic") or "").strip().lower()
 		signature = (headers.get("x-wc-webhook-signature") or "").strip()
-		if not topic and not signature and PING.match(body.strip()):
+		if is_test_call(headers, body):
 			# WooCommerce's test call when a webhook is saved: answered, nothing kept.
 			return []
 		secret = webhook_secret(store)
-		if not secret or not signature or not is_signed(body, secret, signature):
+		signed = is_signed(body, secret or NO_SECRET, signature)
+		if not secret or not signed:
 			raise NotGenuine
 		if topic not in ORDER_TOPICS:
 			return []
@@ -81,21 +81,14 @@ class Receiver:
 		]
 
 
-def webhook_secret(store):
-	"""The secret typed on the store's connection, or None."""
-	if not frappe.db.exists(CONNECTION, store):
-		return None
-	return get_decrypted_password(CONNECTION, store, SECRET_FIELD, raise_exception=False) or None
-
-
 def signature_of(body, secret):
 	"""What WooCommerce puts in X-WC-Webhook-Signature for this body."""
-	digest = hmac.new(secret.encode("utf-8"), body, hashlib.sha256).digest()
-	return base64.b64encode(digest).decode("ascii")
+	return receivers.signature_of(secret, body)
 
 
 def is_signed(body, secret, signature):
-	return hmac.compare_digest(signature_of(body, secret), signature)
+	# As bytes: what a stranger sends may hold any character.
+	return hmac.compare_digest(signature_of(body, secret).encode(), signature.encode())
 
 
 def _when(value):

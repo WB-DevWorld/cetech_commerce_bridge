@@ -7,6 +7,7 @@ import json
 
 import frappe
 from cetech_pim.tests.base import PIMTestCase
+from cetech_pim.tests.factories import ensure_measured_uom
 
 from cetech_commerce_bridge.package_sizes import GRAMS, in_unit, package_of
 from cetech_commerce_bridge.sending import CHANGE
@@ -104,6 +105,12 @@ class TestTheBox(PIMTestCase):
 	for name in ("_catalogue", "_approved", "_act", "_profile", "ready"):
 		locals()[name] = getattr(test_sender.TestSendToTheStore, name)
 	del name
+
+	def setUp(self):
+		super().setUp()
+		# As ERPNext files them on every site its setup wizard has run on. A bare test site has none.
+		ensure_measured_uom("Centimeter", "Length")
+		ensure_measured_uom("Kg", "Mass")
 
 	def listed(self, code, on):
 		built, profile = self.ready(code)

@@ -9,7 +9,7 @@ The store app (CETECH Commerce Bridge) sits between ERPNext, the PIM and the web
 What it never does, whatever is switched on:
 
 - It never deletes anything at a store. It has no way to.
-- It never puts a product on sale. A product's sending leaves its status and visibility alone: one on sale stays on sale, a hidden draft stays a hidden draft. The one exception: with **Take Stopped Products off Sale** ticked on the Store Connection, a product marked Not Sold Online or Not Sold On in the PIM is made private at the shop. To sell it again, untick it in the PIM and publish it at the shop.
+- It never puts a product on sale. A product's sending leaves its status and visibility alone: one on sale stays on sale, a hidden draft stays a hidden draft. The one exception: with **Take Stopped Products off Sale** ticked on the Store Connection, a product marked Not Sold Online, Not Sold On, Discontinued or Archived in the PIM is made private at the shop. To sell it again, untick it in the PIM and publish it at the shop.
 - It never sends a change again on a guess. When nobody knows whether a change arrived, a person looks at the store first.
 - It never submits anything. It makes **draft** Sales Orders and **draft** Delivery Notes; a person checks each one and submits it.
 - It never writes ERPNext stock, a price or an accounts entry, and it makes no ERPNext Item itself (the PIM makes one for a new product taken in, when a PIM Manager has switched that on). Prices and stock are kept in ERPNext, as before.
@@ -47,7 +47,7 @@ On the apps screen, the tile **CETECH Commerce Bridge** (its name may show cut s
 - **The first page** lists what waits for you, most urgent first: payments to check, orders that need help, paid orders to start, Sales Orders to check, orders to deliver. A PIM Manager also sees what waits at the shops. What somebody else does is one line with its count. When nothing waits, the page says so.
 - **Find an order** by typing its number, the customer's name or their phone in the box at the top.
 - **An order's page** says at the top where the order stands, why, and what to do, with the buttons there. They are the same buttons as on the Store Order, with the same names. Below are what was bought, the customer and the delivery, and buttons that open its Sales Order and other records. **Every detail** opens the full Store Order.
-- **Is a product in the shops?** says for each shop whether it has the product: The shop has it, On its way, Not sent yet, The shop did not take it, Not sure it arrived, Taken off this shop's list, Not for this shop. "The shop has it" means the shop accepted it; look at the shop to see what customers see.
+- **Is a product in the shops?** says for each shop whether it has the product: The shop has it, On its way, Not sent yet, The shop did not take it, Not sure it arrived, Taken off this shop's list, Not for this shop. "The shop has it" means the shop accepted it; look at the shop to see what customers see. It also says when a newer version waits. For a product stopped in the PIM it says Off sale since, Waiting to be sent, Not shown by the shop, or May still be on sale: then take it off sale at that shop by hand.
 
 ### The full lists and counts
 
@@ -261,7 +261,7 @@ What can hold a waiting change, and what ends it:
 
 A held change is not thrown away: it goes when the store is switched on. If you no longer want it, cancel it first.
 
-- **Try again now** puts a change that stopped back on the list as Waiting, with more attempts allowed. It goes at the next round, within a few minutes, unless something holds it. Use it once the cause in Last Error is put right. After a longer outage, use the list: filter by **Store** and **Status**, tick the changes, then **Actions**, **Try again now** sends them all again.
+- **Try again now** puts a change that stopped back on the list as Waiting, with more attempts allowed. It goes at the next round, usually within a minute or two, unless something holds it or many changes wait before it. Use it once the cause in Last Error is put right. After a longer outage, use the list: filter by **Store** and **Status**, tick the changes, then **Actions**, **Try again now** sends them all again.
 - **Cancel this change** asks for a **Note**: what you saw and why. Press Cancel this change in the box. It is never sent.
 - **It arrived**: you looked at the store and the change is there. Type the store's number for it in **Store's Reference** if you can see it (leave it empty if you cannot), write a Note, press **Mark as sent**. The change becomes Sent.
 - **It did not arrive**: you looked and it is not there. Write a Note and press **Send it again**. The change goes back to Waiting and is sent again. Never press it without looking: the store could end up with the change twice.
@@ -356,7 +356,7 @@ As for the Sales Manager above. You read them again with **Read the store's pric
 
 ## System Manager
 
-You keep each store's key and its switches. Any switch that reads real orders or sends anything to a store waits for Frank's word.
+You keep each store's key and its switches. Any switch that reads real orders or sends anything to a store waits for Frank's word. **What Is On**, at the top of a Store Connection, says in plain words what is switched on. For a new shop, **Use a ready-made set-up** ticks the usual boxes for you; it shows them first, and never allows sending.
 
 ### The roles you also need
 
@@ -376,6 +376,8 @@ To stop the store app reaching the store at all, revoke the key in WooCommerce.
 Sending needs a key made for **Read/Write** at the store, **What the Key May Do** set to Read and Write, and **Sending to This Store Is Allowed** ticked, on Frank's word. Untick it to stop sending at once: changes then wait on the send list. A PIM Manager also sets the store's Outbound Mode to Live in the PIM.
 
 **Send the Search Title and Description To**, under Search Title and Description, starts at None: a product's search title and description are not sent. On Frank's word, choose the SEO plugin the store uses, Yoast SEO or Rank Math. Each product sent from then on carries its listing's approved Search Title and Search Description in that plugin's fields; an empty one is left out and never clears what the store holds. For a product already at the store, a PIM Manager presses **Send to the store** on it again. Choose None to stop at once.
+
+**Old records.** A busy store leaves thousands of records of sent stock figures and prices. On the Store Connection, under Messages, **Remove Old Stock and Price Records** removes those older than 180 days every day; the newest of every product stays. It is off until you tick it.
 
 ### The public picture store
 
@@ -402,9 +404,15 @@ Under **Orders** on the connection:
 
 Nothing clears customers' details by a clock: the store app keeps what it read (`docs/PERSONAL_DATA.md`).
 
+### A customer asks to be erased
+
+Open one of their Store Orders, their Store Customer or their Trade Account Request. In the menu (the three dots) choose **Erase this customer's details**. The page shows every order it found: check that they are all this customer's. Then type ERASE and press **Erase the details**. It cannot be undone. Orders that still wait for somebody are finished first; the page says which.
+
+Afterwards the page lists the ERPNext records with this customer (Customer, Contacts, Addresses, invoices and so on). Those you deal with by hand, with the accountant: tax law asks for some of them to be kept. Erase the customer at the shop too. **Erased Customers' Details** keeps who did it and when, and never whose.
+
 ### Stock and prices
 
-- **Stock**: choose **Warehouses Whose Stock the Store Shows**, then tick **Send Stock Figures to This Store**. Every hour the store is told what may be sold (on hand, less what Sales Orders hold). Once ticked, **Sending > Send stock figures now** works them out at once.
+- **Stock**: choose **Warehouses Whose Stock the Store Shows**, then tick **Send Stock Figures to This Store**. Every hour the store is told what may be sold (on hand, less what Sales Orders hold, less goods past their expiry date). Once ticked, **Sending > Send stock figures now** works them out at once.
 - **Prices**: choose **Price List for the Store's Prices** (a selling list in the store's currency) and, if wanted, **Price List for Sale Prices**; tick **Send Prices to This Store**. A product with no price in the list keeps the store's price; a price of nought is never sent. Once ticked, **Sending > Send prices now** works them out at once.
 
 Both go only while sending is allowed. Until then they wait on the send list, and only the newest for each product goes. The two Sending buttons answer how many went on the send list ("12 stock figures put on the send list.", "1 price put on the send list."); the connection's notes, What Was Found and What Was Found About Prices, say the rest.

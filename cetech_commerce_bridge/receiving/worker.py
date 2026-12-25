@@ -3,7 +3,8 @@
 
 """Work through the incoming list: hand each message that is due to its handler.
 
-Runs in the background from the scheduler, after the send list's round. For each message:
+Runs in the background from the scheduler, every minute; Frappe starts no second round while one is
+running. For each message:
 
 1. See whether it may be dealt with now (`inbox.held_reason`). If not, write down why.
 2. Take it, so that no second worker can: one statement moves it to Being Handled, saved at once.
@@ -43,13 +44,17 @@ from cetech_commerce_bridge.receiving import (
 from cetech_commerce_bridge.receiving.handlers import HandleResult
 from cetech_commerce_bridge.receiving.inbox import held_reason, store_is_on
 
-BATCH = 50
+# How many messages are read from the list at a time.
+PAGE = 50
 TIME_BUDGET_SECONDS = 120
 SAVEPOINT = "bridge_handle"
 
 
-def process_due(limit=BATCH, commit=True):
-	"""Scheduler entry. Returns how many messages ended in each way."""
+def process_due(limit=None, commit=True):
+	"""Scheduler entry, every minute. Returns how many messages ended in each way.
+
+	``limit``: at most this many messages, those that wait not counted. Without it, until nothing is
+	due or the time is used up."""
 	counts = {"recovered": recover_stuck(commit=commit)}
 	started = time.monotonic()
 	topics = set(handlers.registered_handlers())
@@ -58,17 +63,17 @@ def process_due(limit=BATCH, commit=True):
 		counts["held"] = _hold_all(commit)
 		return counts
 	closed = _set_aside_closed_stores(commit)
-	limit = cint(limit) or BATCH
+	limit = cint(limit)
 	looked_at, after = 0, None
-	# As in the send list: a message that waits is looked at in every round, and does not use up the
-	# round. Fifty of them would keep every newer order from being dealt with.
-	while looked_at < limit:
-		page = _due_page(closed, after, limit)
+	# As in the send list: a message that waits is looked at in every round, and does not use up a
+	# limit, which would keep every newer order from being dealt with.
+	while not limit or looked_at < limit:
+		page = _due_page(closed, after, PAGE)
 		if not page:
 			break
 		for row in page:
 			after = row
-			if looked_at >= limit or time.monotonic() - started > TIME_BUDGET_SECONDS:
+			if (limit and looked_at >= limit) or time.monotonic() - started > TIME_BUDGET_SECONDS:
 				return counts
 			try:
 				result = process_message(row.name, commit=commit)

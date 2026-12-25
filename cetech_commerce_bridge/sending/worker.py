@@ -3,7 +3,17 @@
 
 """Work through the send list: hand each change that is due to its sender, once.
 
-Runs in the background from the scheduler. For each change:
+Runs in the background from the scheduler, every minute. Frappe does not start a round while the
+last one is still running. A round goes on until nothing is due or its time is used up, so each new
+round starts again from what matters most. In a round:
+
+- the stores take turns, a few seconds each; the one that has had the least time comes next, and a
+  store that fails again and again is left alone until the next round;
+- at one store, stops go first, then sold-out figures, then stock, then the rest in the order it was
+  listed (`TURN_STOP` and on);
+- a change that is held comes after those that can go. It is still looked at in every round.
+
+For each change:
 
 1. See whether it may go at all (`outbox.held_reason`). If not, write down why and leave it.
 2. Take it, so that no second worker can: one statement moves it from Waiting to Sending, and
@@ -29,6 +39,7 @@ from cetech_commerce_bridge.sending import (
 	ATTEMPT,
 	CHANGE,
 	DUE_STATUSES,
+	HELD_BY_ANOTHER_CHANGE,
 	NEEDS_ATTENTION,
 	NOT_CONFIRMED,
 	OUTCOME_FAILED,
@@ -39,6 +50,7 @@ from cetech_commerce_bridge.sending import (
 	SENDING,
 	SENT,
 	STUCK_AFTER_MINUTES,
+	TURN_REST,
 	WILL_RETRY,
 	senders,
 	store_ids,
@@ -46,93 +58,252 @@ from cetech_commerce_bridge.sending import (
 )
 from cetech_commerce_bridge.sending.outbox import (
 	held_reason,
+	release_next,
+	still_held,
 	store_held_reason,
 	system_code_of,
 	waits_for,
 )
 from cetech_commerce_bridge.sending.senders import SendResult
 
-BATCH = 50
-TIME_BUDGET_SECONDS = 150
+# How many changes are read from the list at a time.
+PAGE = 50
+# A round stops here, and the next one starts from the top. Longer than this and a new round, with a
+# fresh look at which stores are open, would come late.
+TIME_BUDGET_SECONDS = 50
+# How long one store is served before the others get their turn.
+STORE_TURN_SECONDS = 5
+# A store where this many attempts in a row came to nothing is left alone until the next round: it is
+# down, or refuses the key, and every further attempt would only use up a change's attempts.
+MOST_WITHOUT_LUCK = 10
+# How much of a slow store's time counts against it in the next round, at most.
+MOST_CARRIED_SECONDS = TIME_BUDGET_SECONDS / 2
+CARRIED_KEY = "bridge_send_time_used"
 SAVEPOINT = "bridge_send"
 
 
-def process_due(limit=BATCH, commit=True):
-	"""Scheduler entry. Returns how many changes ended in each way."""
+def process_due(limit=None, commit=True):
+	"""Scheduler entry, every minute. Returns how many changes ended in each way.
+
+	``limit``: at most this many changes, held ones not counted. Without it, until nothing is due or
+	the time is used up.
+	"""
 	counts = {"recovered": recover_stuck(commit=commit)}
 	started = time.monotonic()
 	# A store that takes nothing now is set aside whole, so that its waiting changes do not
 	# fill the round and keep another store's changes from their turn.
 	closed = _set_aside_closed_stores(commit)
-	limit = cint(limit) or BATCH
-	looked_at, after = 0, None
-	# A change that waits for something stays among the oldest. It is looked at in every round, so
-	# that it goes once its reason is gone, but it does not use up the round: fifty of them would
-	# keep every store's changes from their turn.
-	while looked_at < limit:
-		page = _due_page(closed, after, limit)
-		if not page:
-			break
-		for row in page:
-			after = row
-			if looked_at >= limit or time.monotonic() - started > TIME_BUDGET_SECONDS:
+	limit = cint(limit)
+	rounds, held, looked_at = {}, set(), 0
+	carried = frappe.cache.get_value(CARRIED_KEY) or {}
+	while store := _next_store(closed, rounds, carried):
+		turn_started = time.monotonic()
+		if store_held_reason(store.name):
+			# Closed since the round began. The next round writes down why.
+			store.over = True
+			continue
+		page = _next_page(store)
+		waiting = still_held(store.name, tuple(change.name for change in page)) if store.reading_held else ()
+		for change in page:
+			now = time.monotonic()
+			if (limit and looked_at >= limit) or now - started > TIME_BUDGET_SECONDS:
+				store.used += now - turn_started
+				_carry(rounds)
+				if held:
+					counts["held"] = len(held)
 				return counts
+			if now - turn_started > STORE_TURN_SECONDS:
+				break
+			store.looked_at(change)
+			if change.name in waiting:
+				held.add(change.name)
+				continue
 			try:
-				result = process_change(row.name, commit=commit)
+				result = process_change(change.name, commit=commit)
 			except frappe.QueryDeadlockError:
 				# Someone else wrote to this change at the same moment. Leave it for the next round.
 				if not commit:
 					raise
 				frappe.db.rollback()
 				result = "skipped"
+			if result == "held":
+				held.add(change.name)
+				continue
+			held.discard(change.name)
 			counts[result] = counts.get(result, 0) + 1
-			if result != "held":
-				looked_at += 1
+			looked_at += 1
+			if store.had(result):
+				break
+		store.used += time.monotonic() - turn_started
+		# Even when nothing was written: what others listed since is seen from the next page on.
+		_save(commit)
+	_carry(rounds)
+	if held:
+		counts["held"] = len(held)
 	return counts
 
 
-def _due_page(closed, after, limit):
-	"""The next due changes, oldest first, after the one looked at last."""
-	return frappe.db.sql(
+class _StoreRound:
+	"""What one round knows of one store."""
+
+	def __init__(self, name, used):
+		self.name = name
+		# Seconds it has had, with what is carried over from the last round.
+		self.used = used
+		self.over = False
+		self.no_luck = 0
+		# Changes that can go and were looked at, and those of them that still stand on the list.
+		self.seen, self.passed_over = set(), set()
+		# Held changes: the last one looked at, and whether those with a turn before the rest, and
+		# then all of them, were looked at.
+		self.after = None
+		self.urgent_held_done = self.held_done = False
+		self.reading_held = False
+
+	def looked_at(self, change):
+		if self.reading_held:
+			self.after = change
+		else:
+			self.seen.add(change.name)
+
+	def had(self, result):
+		"""Count what came of an attempt. True when the store is to be left alone for this round."""
+		if result != "skipped":
+			self.no_luck = 0 if result == "sent" else self.no_luck + 1
+		self.over = self.no_luck >= MOST_WITHOUT_LUCK
+		return self.over
+
+
+def _next_store(closed, rounds, carried):
+	"""The store with something to look at that has had the least time, or None."""
+	open_now = []
+	for row in frappe.db.sql(
 		f"""
-		select name, creation
+		select external_instance as name, max(ifnull(held_for, '') = '') as can_go
 		from `tab{CHANGE}`
-		where status in %(due)s
-			and (next_attempt_after is null or next_attempt_after <= %(now)s)
+		where status in %(due)s and (next_attempt_after is null or next_attempt_after <= %(now)s)
 			{"and external_instance not in %(closed)s" if closed else ""}
-			{"and (creation, name) > (%(creation)s, %(name)s)" if after else ""}
-		order by creation asc, name asc
-		limit %(limit)s
+		group by external_instance
+		order by external_instance
 		""",
-		{"due": DUE_STATUSES, "now": now_datetime(), "closed": closed, "limit": limit, **(after or {})},
+		{"due": DUE_STATUSES, "now": now_datetime(), "closed": closed},
 		as_dict=True,
-	)
+	):
+		store = rounds.get(row.name)
+		if store is None:
+			store = rounds[row.name] = _StoreRound(row.name, carried.get(row.name, 0))
+		if not store.over and (cint(row.can_go) or not store.held_done):
+			open_now.append(store)
+	return min(open_now, key=lambda store: store.used, default=None)
+
+
+def _carry(rounds):
+	"""Keep for the next round which stores had more time than the others, so that they go last."""
+	least = min((store.used for store in rounds.values()), default=0)
+	carried = {
+		name: min(store.used - least, MOST_CARRIED_SECONDS)
+		for name, store in rounds.items()
+		if store.used > least
+	}
+	frappe.cache.set_value(CARRIED_KEY, carried, expires_in_sec=600)
+
+
+def _next_page(store):
+	"""The next changes of one store to look at, the most urgent first.
+
+	Read again from the top each time, so that a stop or a sold-out figure that comes in during the
+	round goes next. Then the held ones, each once in a round: first one page of held stops and stock
+	figures, and all others only when nothing else can go.
+	"""
+	store.reading_held = False
+	page = _read_page(store, "ifnull(held_for, '') = '' and turn < %(rest)s")
+	if page:
+		return page
+	if not store.urgent_held_done:
+		store.urgent_held_done = store.reading_held = True
+		if page := _read_page(store, "held_for != '' and turn < %(rest)s"):
+			return page
+		store.reading_held = False
+	if page := _read_page(store, "ifnull(held_for, '') = ''"):
+		return page
+	store.reading_held = True
+	page = _read_page(store, "held_for != ''")
+	if not page:
+		# Asked a second time, only changes that were passed over are left.
+		store.over = store.held_done
+		store.held_done = True
+	return page
+
+
+def _read_page(store, which):
+	"""Up to a page of due changes of one store, in the order they go."""
+	while True:
+		after = store.after if store.reading_held else None
+		page = frappe.db.sql(
+			f"""
+			select name, turn, ifnull(waiting_since, creation) as since
+			from `tab{CHANGE}`
+			where external_instance = %(store)s and status in %(due)s and {which}
+				and (next_attempt_after is null or next_attempt_after <= %(now)s)
+				{"and name not in %(passed_over)s" if store.passed_over else ""}
+				{
+				"and (turn, ifnull(waiting_since, creation), name) > (%(turn)s, %(since)s, %(name)s)"
+				if after
+				else ""
+			}
+			order by turn asc, since asc, name asc
+			limit {PAGE}
+			""",
+			{
+				"store": store.name,
+				"due": DUE_STATUSES,
+				"rest": TURN_REST,
+				"now": now_datetime(),
+				"passed_over": tuple(store.passed_over),
+				**(after or {}),
+			},
+			as_dict=True,
+		)
+		if store.reading_held:
+			return page
+		again = {change.name for change in page} & store.seen
+		if not again:
+			return page
+		# Looked at in this round and still there, as when another login holds the record: not twice.
+		store.passed_over |= again
 
 
 def _set_aside_closed_stores(commit):
-	"""Write down, for each store that takes nothing now, why its changes wait. Returns those stores."""
+	"""Write down, for each store that takes nothing now, why its changes wait. Returns those stores.
+
+	A store that is open again: the reason it was closed for is taken off its changes, so that they
+	stand in line by their turn once more."""
 	stores = frappe.get_all(
 		CHANGE, filters={"status": ("in", DUE_STATUSES)}, pluck="external_instance", distinct=True
 	)
 	closed = []
 	for store in stores:
 		held = store_held_reason(store)
-		if not held:
-			continue
-		closed.append(store)
+		if held:
+			closed.append(store)
 		try:
 			frappe.db.sql(
 				f"""
 				update `tab{CHANGE}`
 				set held_for = %(held)s
 				where external_instance = %(store)s and status in %(due)s
-					and (held_for is null or held_for != %(held)s)
+					and {"(held_for is null or held_for != %(held)s)" if held else "held_for not in %(others)s"}
 				""",
-				{"held": held, "store": store, "due": DUE_STATUSES},
+				{
+					"held": held or "",
+					"store": store,
+					"due": DUE_STATUSES,
+					"others": ("", *HELD_BY_ANOTHER_CHANGE),
+				},
 			)
 			_save(commit)
 		except frappe.QueryDeadlockError:
-			# Another round is writing the same reason. The store is set aside either way.
+			# Another round is writing the same. A closed store is set aside either way.
 			if not commit:
 				raise
 			frappe.db.rollback()
@@ -364,6 +535,7 @@ def _record(change, attempt_number, started_on, duration_ms, result):
 	if result.outcome == OUTCOME_SENT:
 		store_ids.keep_reference(change.name)
 		store_ids.keep_more_references(change.name, result.more_references)
+		release_next(change)
 
 
 def _save(commit):

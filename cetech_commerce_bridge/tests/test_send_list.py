@@ -46,7 +46,7 @@ from cetech_commerce_bridge.sending.outbox import (
 )
 from cetech_commerce_bridge.sending.senders import SendResult, get_sender, registered_senders
 from cetech_commerce_bridge.sending.worker import (
-	BATCH,
+	PAGE,
 	process_change,
 	process_due,
 	recover_stuck,
@@ -487,7 +487,7 @@ class TestSending(SendListCase):
 		waits = {"doctype": "PIM Product Model", "name": "not-at-the-store", "entity_type": "Product"}
 		held = [
 			self.list_change(key=f"version:{number}", payload={"title": str(number), "waits_for": waits})
-			for number in range(BATCH + 5)
+			for number in range(PAGE + 5)
 		]
 		other = make_instance("sendlist_other", "Other Store", self.system.name, outbound_mode="Live")
 		live = enqueue_change(
@@ -501,11 +501,10 @@ class TestSending(SendListCase):
 		self.assertEqual(counts.get("held"), len(held))
 		self.assertEqual(self.value(live, "status"), SENT)
 		self.assertEqual({self.value(name, "status") for name in held}, {WAITING})
-		# Once what they wait for is at the store, they go by themselves: a round's worth, oldest first.
+		# Once what they wait for is at the store, they go by themselves, oldest first.
 		with patch("cetech_commerce_bridge.sending.outbox.store_ids.reference_of", return_value="77"):
-			self.assertEqual(process_due(commit=False).get("sent"), BATCH)
-			self.assertEqual([c["name"] for c in StandInSender.received[1:]], held[:BATCH])
-			self.assertEqual(process_due(commit=False).get("sent"), 5)
+			self.assertEqual(process_due(commit=False).get("sent"), PAGE + 5)
+			self.assertEqual([c["name"] for c in StandInSender.received[1:]], held)
 
 	def test_a_round_never_sends_a_later_change_before_an_earlier_one(self):
 		StandInSender.answers = [SendResult(OUTCOME_NOT_CONFIRMED)]

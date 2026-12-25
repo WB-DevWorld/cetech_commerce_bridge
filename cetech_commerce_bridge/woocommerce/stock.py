@@ -19,6 +19,9 @@ booked in ERPNext, so that the shop never puts it on sale a second time:
 - **open till sales**: submitted POS Invoices not yet consolidated at the POS closing, which
   ERPNext puts into its stock figures only then.
 
+It leaves out the units of batches past their expiry date as well: ERPNext still counts them as
+stock, and refuses to sell them.
+
 Every five minutes, for each store with Send Stock Figures ticked and warehouses chosen, a figure
 that differs from the last one put on the send list goes on it (``stock.level.save``). When stock
 moves, or a till sale, a Sales Order or a store order changes, its items are noted, and the round
@@ -35,12 +38,11 @@ from collections import defaultdict
 
 import frappe
 from frappe import _
-from frappe.utils import flt, now_datetime
+from frappe.utils import cint, create_batch, flt, now_datetime, nowdate
 
 from cetech_commerce_bridge.markets import market_problem, store_values
-from cetech_commerce_bridge.sending import CHANGE, MANAGER_ROLES, WITHDRAWN_STATUSES
+from cetech_commerce_bridge.sending import CHANGE, MANAGER_ROLES, UNFINISHED_STATUSES, WITHDRAWN_STATUSES
 from cetech_commerce_bridge.sending.outbox import enqueue_change
-from cetech_commerce_bridge.sending.store_ids import reference_of
 from cetech_commerce_bridge.store_kinds import stores
 from cetech_commerce_bridge.woocommerce.client import CONNECTION
 from cetech_commerce_bridge.wording import in_words
@@ -60,9 +62,11 @@ SETTLED = ("Dealt With by Hand", "Not for ERPNext")
 
 # Items whose figure has to be worked out again soon (stock moved, a sale was made).
 CHANGED_ITEMS = "bridge_stock_changed_items"
-# Each store's products and their Items, kept a while: reading them all takes thousands of queries.
+# Each store's products and their Items, kept a while for the round of every minute.
 RECORDS_KEY = "bridge_stock_records"
 RECORDS_SECONDS = 30 * 60
+# How many records one query asks for.
+AT_ONCE = 1000
 
 
 def queue_due_stores():
@@ -182,8 +186,14 @@ def queue_stock(store, commit=True, only_items=None):
 		records = [record for record in records if record["item"] in only_items]
 		if not records:
 			return counts
-	held = not_yet_booked(warehouses, {record["item"] for record in records if record["item"]})
+	items = {record["item"] for record in records if record["item"]}
+	held = not_yet_booked(warehouses, items)
+	shelf = on_shelf(warehouses, items)
 	kept_back = units_kept_back(store)
+	families = (
+		rows_of(MODEL, {record.get("model") for record in records}, ["product_family"]) if kept_back else {}
+	)
+	last = last_changes(store, {record["key"] for record in records if record["item"]})
 	for record in records:
 		counts["products"] += 1
 		if not record["item"]:
@@ -194,9 +204,11 @@ def queue_stock(store, commit=True, only_items=None):
 			warehouses,
 			record["pack"],
 			held.get(record["item"], 0),
-			kept_back=kept_back_for(kept_back, record.get("model")),
+			kept_back=kept_back.get(families.get(record.get("model"), {}).get("product_family"), 0),
+			free=shelf.get(record["item"], 0),
 		)
-		if last_figure(store, record["key"]) == quantity:
+		before = last.get(record["key"], NEVER)
+		if before.payload.get("stock_quantity") == quantity:
 			counts["unchanged"] += 1
 			continue
 		enqueue_change(
@@ -212,7 +224,7 @@ def queue_stock(store, commit=True, only_items=None):
 			},
 			title=_("Stock {0}: {1}").format(record["item"], quantity),
 			# Each figure is newer than the last for this product, so that 5, 4 and 5 again send 5 again.
-			revision=_next_revision(store, record["key"]),
+			revision=before.revision + 1,
 		)
 		counts["listed"] += 1
 	if only_items is not None:
@@ -232,29 +244,72 @@ def queue_stock(store, commit=True, only_items=None):
 	return counts
 
 
-def may_be_sold(item, warehouses, pack=1, not_booked=None, kept_back=0, added_back=0):
+def may_be_sold(item, warehouses, pack=1, not_booked=None, kept_back=0, added_back=0, free=None):
 	"""Stock on hand in these warehouses, less what Sales Orders reserve, less what is sold but not
 	yet booked in ERPNext (open web orders and till sales), less the units kept back for the item's
 	family on the store's connection, in whole packs; at least 0.
 
-	`not_booked`: those units, when the caller has counted them already for many items at once.
+	`not_booked` and `free` (from ``on_shelf``): when the caller has read them for many items at once.
 	`added_back`: units the store takes off the figure by itself (a Medusa store's own reservations).
 	"""
-	rows = frappe.get_all(
-		"Bin",
-		filters={"item_code": item, "warehouse": ("in", warehouses)},
-		fields=["actual_qty", "reserved_qty"],
-	)
+	if free is None:
+		free = on_shelf(warehouses, [item]).get(item, 0)
 	if not_booked is None:
 		not_booked = not_yet_booked(warehouses, {item}).get(item, 0)
-	free = (
-		sum(flt(row.actual_qty) - flt(row.reserved_qty) for row in rows)
-		- flt(not_booked)
-		- flt(kept_back)
-		+ flt(added_back)
-	)
+	units = flt(free) - flt(not_booked) - flt(kept_back) + flt(added_back)
 	pack = flt(pack) or 1
-	return max(0, math.floor(free / pack + 1e-9))
+	return max(0, math.floor(units / pack + 1e-9))
+
+
+def on_shelf(warehouses, items):
+	"""{Item: units} on hand in these warehouses, less what submitted Sales Orders reserve there and less
+	the units of batches past their expiry date."""
+	found = {}
+	for names in create_batch(sorted({item for item in items if item}), AT_ONCE):
+		for item, units in frappe.db.sql(
+			"""select item_code, sum(actual_qty - reserved_qty) from `tabBin`
+			where item_code in %(items)s and warehouse in %(warehouses)s group by item_code""",
+			{"items": tuple(names), "warehouses": tuple(warehouses)},
+		):
+			found[item] = flt(units)
+	for item, units in expired_units(warehouses, found).items():
+		if item in found:
+			found[item] -= units
+	return found
+
+
+def expired_units(warehouses, items):
+	"""{Item: units} in these warehouses of batches past their expiry date.
+
+	ERPNext's Bin counts them as any other stock, and refuses to sell them: they stand there until a
+	person writes them off. A batch still sells on its last day, as ERPNext lets it.
+	"""
+	from erpnext.stock.doctype.serial_and_batch_bundle.serial_and_batch_bundle import (
+		get_available_batches,
+		get_stock_ledgers_batches,
+	)
+
+	found = defaultdict(float)
+	warehouses = list(warehouses)
+	for names in create_batch(sorted(items), AT_ONCE):
+		batches = dict(
+			frappe.get_all(
+				"Batch",
+				filters={"item": ("in", names), "expiry_date": ("<", nowdate())},
+				fields=["name", "item"],
+				as_list=True,
+			)
+		)
+		for some in create_batch(sorted(batches), AT_ONCE):
+			asked = frappe._dict(batch_no=list(some), warehouse=warehouses, for_stock_levels=True)
+			units = defaultdict(float)
+			# Booked in a batch bundle, and by an older ERPNext on the stock ledger line itself.
+			for row in (*get_available_batches(asked), *get_stock_ledgers_batches(asked).values()):
+				units[row.batch_no, row.warehouse] += flt(row.qty)
+			for (batch, _warehouse), quantity in units.items():
+				if quantity > 0 and batch in batches:
+					found[batches[batch]] += quantity
+	return found
 
 
 def units_kept_back(store):
@@ -267,13 +322,6 @@ def units_kept_back(store):
 		fields=["product_family", "units"],
 	)
 	return {row.product_family: flt(row.units) for row in rows if row.product_family}
-
-
-def kept_back_for(kept_back, model):
-	"""The units kept back for the family of this PIM product, or 0."""
-	if not kept_back or not model:
-		return 0
-	return kept_back.get(frappe.db.get_value(MODEL, model, "product_family"), 0)
 
 
 def not_yet_booked(warehouses, items):
@@ -389,31 +437,51 @@ def _store_lines(order):
 	return lines
 
 
-def _next_revision(store, key):
-	newest = frappe.db.sql(
-		f"""select max(revision) from `tab{CHANGE}`
-		where external_instance = %s and operation = %s and business_key = %s""",
-		(store, STOCK, key),
-	)[0][0]
-	return int(newest or 0) + 1
+# What was put on the send list for a figure that never was on it.
+NEVER = frappe._dict(revision=0, payload={}, on_its_way=False)
+
+
+def last_changes(store, keys, operation=STOCK):
+	"""``{key: its last change}`` on the send list for each of these stock figures (or changes of another
+	kind, such as a price) that was ever on it.
+
+	``revision``: the highest there is. ``payload``: of the last change that was not withdrawn, empty
+	when each one was. ``on_its_way``: one of them has not reached its end."""
+	found = {}
+	for some in create_batch(sorted(keys), AT_ONCE):
+		for row in frappe.db.sql(
+			f"""select newest.business_key, newest.revision, newest.on_its_way, last_one.payload
+			from (
+				select business_key, max(revision) revision, max(status in %(unfinished)s) on_its_way,
+					max(if(status in %(withdrawn)s, null, revision)) standing
+				from `tab{CHANGE}`
+				where external_instance = %(store)s and operation = %(operation)s and business_key in %(keys)s
+				group by business_key
+			) newest
+			left join `tab{CHANGE}` last_one on last_one.external_instance = %(store)s
+				and last_one.operation = %(operation)s and last_one.business_key = newest.business_key
+				and last_one.revision = newest.standing and last_one.status not in %(withdrawn)s
+			order by last_one.creation""",
+			{
+				"store": store,
+				"operation": operation,
+				"keys": tuple(some),
+				"unfinished": UNFINISHED_STATUSES,
+				"withdrawn": WITHDRAWN_STATUSES,
+			},
+			as_dict=True,
+		):
+			found[row.business_key] = frappe._dict(
+				revision=cint(row.revision),
+				payload=frappe.parse_json(row.payload or "{}"),
+				on_its_way=bool(row.on_its_way),
+			)
+	return found
 
 
 def last_figure(store, key):
 	"""The last figure put on the send list for this product, or None."""
-	payload = frappe.db.get_value(
-		CHANGE,
-		{
-			"external_instance": store,
-			"operation": STOCK,
-			"business_key": key,
-			"status": ("not in", WITHDRAWN_STATUSES),
-		},
-		"payload",
-		order_by="revision desc, creation desc",
-	)
-	if not payload:
-		return None
-	return frappe.parse_json(payload).get("stock_quantity")
+	return last_changes(store, [key]).get(key, NEVER).payload.get("stock_quantity")
 
 
 def cached_store_records(store):
@@ -428,23 +496,30 @@ def cached_store_records(store):
 
 def store_records(store):
 	"""Each product or choice the store has, with its ERPNext Item, its pack size and its address."""
-	records = []
-	for mapping in frappe.get_all(
+	mappings = frappe.get_all(
 		MAPPING,
 		filters={"external_instance": store, "external_entity_type": ("in", ("product", "variation"))},
-		fields=["internal_doctype", "internal_name", "external_id", "external_entity_type"],
-	):
-		item, pack, model = item_of(mapping.internal_doctype, mapping.internal_name)
+		fields=["internal_doctype", "internal_name", "external_id", "external_entity_type", "locale"],
+	)
+	of = items_of({(row.internal_doctype, row.internal_name) for row in mappings})
+	numbers, with_choices = {}, set()
+	for row in mappings:
+		if row.external_entity_type == "variation":
+			if row.internal_doctype in (SKU, LISTING):
+				with_choices.add(of[row.internal_doctype, row.internal_name][2])
+		elif row.internal_doctype == MODEL and not row.locale:
+			numbers[row.internal_name] = row.external_id
+	records = []
+	for mapping in mappings:
+		item, pack, model = of[mapping.internal_doctype, mapping.internal_name]
 		number = mapping.external_id
 		if mapping.external_entity_type == "variation":
-			parent = reference_of(store, MODEL, model, "product") if model else None
+			parent = numbers.get(model)
 			if not parent:
 				continue
 			path = f"products/{parent}/variations/{number}"
 		else:
-			if mapping.internal_doctype == MODEL and (
-				not item or _has_choices_at(store, mapping.internal_name)
-			):
+			if mapping.internal_doctype == MODEL and (not item or model in with_choices):
 				# A product with choices: its stock is its choices'. A product with only one
 				# choice at the store has one SKU too, and is still a product with choices there.
 				continue
@@ -461,48 +536,62 @@ def store_records(store):
 	return records
 
 
-def _has_choices_at(store, model):
-	"""True when one of the product's SKUs, or one of its listings, is a choice (variation) at this store."""
-	skus = frappe.get_all(SKU, filters={"product_model": model}, pluck="name")
-	if not skus:
-		return False
-	records = [(SKU, skus)]
-	offers = frappe.get_all(OFFER, filters={"sku": ("in", skus)}, pluck="name")
-	if offers:
-		listings = frappe.get_all(LISTING, filters={"sellable_offer": ("in", offers)}, pluck="name")
-		if listings:
-			records.append((LISTING, listings))
-	return any(
-		frappe.db.exists(
-			MAPPING,
-			{
-				"external_instance": store,
-				"internal_doctype": doctype,
-				"internal_name": ("in", names),
-				"external_entity_type": "variation",
-			},
-		)
-		for doctype, names in records
-	)
+def rows_of(doctype, names, fields, key="name", filters=None):
+	"""``{name: row}`` of the records with these names (or with these values of ``key``) that exist. Where
+	several have the same value, the one made last, as ``frappe.db.get_value`` gives it."""
+	found = {}
+	names = {name for name in names if name}
+	for some in create_batch(sorted(names), AT_ONCE):
+		for row in frappe.get_all(
+			doctype,
+			filters={**(filters or {}), key: ("in", some)},
+			fields=[*fields, f"{key} as asked"],
+			order_by="creation asc",
+		):
+			found[row.asked] = row
+	if any(asked not in names for asked in found):
+		# The database reads two spellings of a name as one (capitals, accents): so does this.
+		for name in names - found.keys():
+			row = frappe.db.get_value(doctype, {**(filters or {}), key: name}, fields, as_dict=True)
+			if row:
+				found[name] = row
+	return found
 
 
 def item_of(doctype, name):
 	"""(ERPNext Item, pack size, PIM product) for a PIM record that holds a store number."""
-	if doctype == LISTING:
-		offer = frappe.db.get_value(LISTING, name, "sellable_offer")
-		row = frappe.db.get_value(OFFER, offer, ["sku", "quantity"], as_dict=True) if offer else None
-		if not row:
-			return None, 1, None
-		item, model = frappe.db.get_value(SKU, row.sku, ["erp_item", "product_model"]) or (None, None)
-		return item, flt(row.quantity) or 1, model
-	if doctype == SKU:
-		item, model = frappe.db.get_value(SKU, name, ["erp_item", "product_model"]) or (None, None)
-		return item, 1, model
-	if doctype == MODEL:
-		skus = frappe.get_all(SKU, filters={"product_model": name, "enabled": 1}, pluck="erp_item")
-		# A simple product: one SKU. With more, the product has choices.
-		return (skus[0] if len(skus) == 1 else None), 1, name
-	return None, 1, None
+	return items_of([(doctype, name)])[doctype, name]
+
+
+def items_of(records):
+	"""``{(DocType, name): (ERPNext Item, pack size, PIM product)}`` for PIM records that hold a store number."""
+	names = defaultdict(set)
+	for doctype, name in records:
+		names[doctype].add(name)
+	listings = rows_of(LISTING, names[LISTING], ["sellable_offer"])
+	offers = rows_of(OFFER, {row.sellable_offer for row in listings.values()}, ["sku", "quantity"])
+	skus = rows_of(SKU, names[SKU] | {row.sku for row in offers.values()}, ["erp_item", "product_model"])
+	of_model = defaultdict(list)
+	for some in create_batch(sorted(names[MODEL]), AT_ONCE):
+		for row in frappe.get_all(
+			SKU, filters={"product_model": ("in", some), "enabled": 1}, fields=["product_model", "erp_item"]
+		):
+			of_model[row.product_model].append(row.erp_item)
+	found = {}
+	for doctype, name in records:
+		item, pack, model = None, 1, None
+		if doctype == MODEL:
+			# A simple product: one SKU. With more, the product has choices.
+			item, model = of_model[name][0] if len(of_model[name]) == 1 else None, name
+		elif doctype == SKU and name in skus:
+			item, model = skus[name].erp_item, skus[name].product_model
+		elif doctype == LISTING and name in listings and listings[name].sellable_offer in offers:
+			offer = offers[listings[name].sellable_offer]
+			pack = flt(offer.quantity) or 1
+			if offer.sku in skus:
+				item, model = skus[offer.sku].erp_item, skus[offer.sku].product_model
+		found[doctype, name] = (item, pack, model)
+	return found
 
 
 def _note(store, text, commit):

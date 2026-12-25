@@ -172,6 +172,12 @@
 			empty: "Nobody has signed in with AccessLobby yet",
 			none: "No session found",
 		},
+		"Bridge Erasure": {
+			title: "Erased Customers' Details",
+			about: "Each time a customer's details were erased because the customer asked: who did it, when, and how many records.",
+			empty: "Nothing has been erased yet",
+			none: "Nothing found",
+		},
 		"Bridge Alerts": {},
 		"Shop Sales of Our Goods": {
 			about: "What the shop sold of your company's goods, and what is due to you. Choose your company and the days.",

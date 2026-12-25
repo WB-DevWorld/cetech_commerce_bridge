@@ -53,7 +53,8 @@ Where each part comes from (the contract of CETECH_Medusa, ``docs/handover/``):
 - **Prices.** The variant's price in cedis (the store's currency) from the store's price list (its
   market's, or its own), for the item's own unit, as for WooCommerce. A variant with no price is
   left out: Matlao hides one anyway. With **Send Quantity Prices to This Store** ticked, ERPNext's
-  quantity prices for everyone follow it as steps (``medusa/quantity_prices.py``).
+  quantity prices for everyone follow it as steps (``medusa/quantity_prices.py``). A price does not wait
+  for the PIM: a product open for changes there goes again as it was sent last, with today's prices.
 - **Categories.** With Send Categories ticked, the PIM's categories the product is in, as Medusa's
   own (``medusa/categories.py``).
 - **What is never sent:** a deletion, a status after the product is made, a price of nought, a pack
@@ -121,11 +122,20 @@ from cetech_commerce_bridge.medusa.sellers import (
 )
 from cetech_commerce_bridge.package_sizes import package_of
 from cetech_commerce_bridge.picture_store import copies
+from cetech_commerce_bridge.picture_store.cleaning import addresses_taken_down
 from cetech_commerce_bridge.picture_store.documents import documents_of
 from cetech_commerce_bridge.picture_store.shop_choice import keeps_documents, keeps_pictures, media_of
 from cetech_commerce_bridge.picture_store.version_pictures import of_version, said
 from cetech_commerce_bridge.picture_store.words import picture_words
-from cetech_commerce_bridge.sending import CHANGE, MANAGER_ROLES, SENT, WITHDRAWN_STATUSES
+from cetech_commerce_bridge.sending import (
+	CHANGE,
+	MANAGER_ROLES,
+	NEEDS_ATTENTION,
+	NOT_CONFIRMED,
+	SENDING,
+	SENT,
+	WITHDRAWN_STATUSES,
+)
 from cetech_commerce_bridge.sending.outbox import enqueue_change
 from cetech_commerce_bridge.sending.store_ids import reference_of
 from cetech_commerce_bridge.store_kinds import MEDUSA, stores
@@ -202,6 +212,7 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 		kept_out_of_all=0,
 		taken_off=0,
 		stopped=0,
+		prices_alone=0,
 		quantity_prices=0,
 		quantity_rules_left_out=0,
 	)
@@ -279,7 +290,8 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 		lines, why = usable_lines(store, locations, setting)
 		problems += why
 	products = {}
-	waiting = set()
+	# {PIM product: its listings that are not prepared, or out of date}.
+	waiting = {}
 	for row in rows:
 		place, why = _place(store, row, locations, setting)
 		if why:
@@ -303,7 +315,8 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 				barred = bool(payload)
 			if not payload:
 				counts.not_current += 1
-				waiting.add(frappe.db.get_value(LISTING, listing, "product_model"))
+				model = frappe.db.get_value(LISTING, listing, "product_model")
+				waiting.setdefault(model, []).append(frappe._dict(place=place, listing=listing))
 				continue
 			code = (payload.get("product") or {}).get("product_model_code")
 			if not code:
@@ -367,8 +380,10 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 			model
 			and not body["product"]["sales_channels"]
 			and not reference_of(store, MODEL, model, "product")
+			and not _channels(frappe.parse_json(_last_change(store, f"product:{code}", "payload") or "{}"))
 		):
-			# Kept out of every channel, and the store does not have it: nothing to make.
+			# Kept out of every channel, and the store neither has it nor is about to get it on sale:
+			# nothing to make.
 			continue
 		counts.products += 1
 		if lines is not None:
@@ -429,8 +444,18 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 			subject_doctype=MODEL,
 			subject_name=model,
 			store_entity_type="product",
+			takes_off_sale=_takes_off_sale(store, key, body),
 		)
 		counts.listed += 1
+	settled = (
+		worked_out
+		| stopped
+		| {code for code, found in products.items() if not all(line.barred for line in found)}
+	)
+	# Before the stops, which take the last change as it is and must have the last word.
+	_prices_without_working_out(
+		store, waiting, settled, price_list, currency, lines, quantity_shops, sales, packs, counts
+	)
 	counts.taken_off = _take_off_unlisted(store, set(products), product)
 	counts.stopped = _stop_without_working_out(store, worked_out, stopped, gates, product)
 	words = _words(counts, problems)
@@ -475,6 +500,83 @@ def _take_off_unlisted(store, codes, product=None):
 	return taken
 
 
+def _prices_without_working_out(
+	store, waiting, settled, price_list, currency, lines, quantity_shops, sales, packs, counts
+):
+	"""Carry today's prices to products the store has whose approval is out of date in the PIM.
+
+	Words and pictures wait for the approval, and a price is ERPNext's: it must not wait with them. What was
+	sent last goes again with only its prices worked out anew, as ``product_change`` does: the price
+	of one, the quantity steps, a pack's, and when a sale ends. No variant and no sales channel is added;
+	with several sellers a shop is taken away where ``sellers.agree`` keeps the product out of it.
+	A variant with no price today keeps what it had. Left as it is: a product in no sales channel, one
+	that another company sells now, and one that shows a file taken down since."""
+	taken_down = None
+	for model, rows in waiting.items():
+		code = model and frappe.db.get_value(MODEL, model, "product_model_code")
+		if not code or code in settled:
+			continue
+		key = f"product:{code}"
+		text = _last_change(store, key, "payload")
+		if not text:
+			continue
+		body = frappe.parse_json(text)
+		product, variants = body["product"], body["variants"]
+		company = product["metadata"].get("company_name")
+		channels = [channel["id"] for channel in product.get("sales_channels") or []]
+		if not channels or any(bool(variant.get(SELLERS)) != (lines is not None) for variant in variants):
+			continue
+		if lines is None and {row.place.company for row in rows} != {company}:
+			continue
+		if taken_down is None:
+			taken_down = addresses_taken_down()
+		if any(url in text for url in taken_down):
+			continue
+		sold = None
+		if lines is None:
+			for variant in variants:
+				item = variant.get("item")
+				price = store_price(item, price_list, _units(variant)) if item else None
+				variant["today"] = [_price_line(currency, price)] if price else []
+		else:
+			listed_on = _listed_lines(lines, [row for row in rows if _last_copy(row)], packs).listed_on
+			skus = {variant["sku"] for variant in variants}
+			sold = offers(lines, {sku: found for sku, found in listed_on.items() if sku in skus})
+			open_to, by_currency = agree(sold, channels)
+			if not open_to:
+				continue
+			kept = [channel for channel in channels if channel in open_to]
+			counts.shops_differ += len(kept) < len(channels)
+			channels = kept
+			product["sales_channels"] = [{"id": channel} for channel in channels]
+			for variant in variants:
+				variant["today"] = _price_lines(by_currency.get(variant["sku"], {}))
+		priced = []
+		for variant in variants:
+			if today := variant.pop("today"):
+				variant["prices"] = today
+				priced.append(variant)
+				if sold is not None:
+					variant[SELLERS] = told(sold[variant["sku"]], channels)
+		if sold is not None:
+			product["metadata"][SELLERS] = variants[0][SELLERS]
+		_steps_and_sales(
+			priced, channels, price_list, currency, company, quantity_shops, sales, counts, sold=sold
+		)
+		if canonical_json(body) == canonical_json(frappe.parse_json(text)):
+			continue
+		title = product.get("title") or code
+		_send_again(store, key, model, body, _("Product {0}: today's prices").format(title))
+		counts.prices_alone += 1
+
+
+def _last_copy(row):
+	"""Put the listing's last prepared copy, out of date as it is, on the row. False when it has none."""
+	latest = latest_snapshot(row.listing)
+	row.payload = frappe.parse_json(latest.canonical_payload) if latest and latest.canonical_payload else None
+	return bool(row.payload)
+
+
 def _stop_without_working_out(store, worked_out, stopped, gates, product=None):
 	"""Carry a stop to products that could not be worked out this time (no price, listed for two
 	companies, their approval out of date).
@@ -502,6 +604,9 @@ def _stop_without_working_out(store, worked_out, stopped, gates, product=None):
 		channels = (body.get("product") or {}).get("sales_channels") or []
 		if not channels:
 			continue
+		if _last_change(store, key, "status") == NEEDS_ATTENTION:
+			# The shop refused this copy and would refuse it again: the stop goes with the one it took.
+			body = _last_taken(store, key) or body
 		left = []
 		if code not in stopped:
 			items = [variant.get("item") for variant in body.get("variants") or []]
@@ -534,7 +639,31 @@ def _send_again(store, key, model, body, title):
 		subject_doctype=MODEL,
 		subject_name=model,
 		store_entity_type="product",
+		takes_off_sale=_takes_off_sale(store, key, body),
 	)
+
+
+def _takes_off_sale(store, key, body):
+	"""True when this change takes the product out of a sales channel the store has it in, or may have:
+	such a change goes first on the send list."""
+	at_store = frappe.db.get_value(
+		CHANGE,
+		{
+			"external_instance": store,
+			"operation": PRODUCT,
+			"business_key": key,
+			"status": ("in", (SENT, SENDING, NOT_CONFIRMED)),
+		},
+		"payload",
+		order_by="revision desc, creation desc",
+	)
+	if not at_store:
+		return False
+	return bool(_channels(frappe.parse_json(at_store)) - _channels(body))
+
+
+def _channels(body):
+	return {channel["id"] for channel in (body.get("product") or {}).get("sales_channels") or []}
 
 
 def _is_listed(store, model):
@@ -665,13 +794,10 @@ def product_change(
 			continue
 		seen.add(sku)
 		if sellers:
-			prices = [
-				{"currency_code": money.lower(), "amount": float(line.price)}
-				for money, line in sorted(by_currency.get(sku, {}).items())
-			]
+			prices = _price_lines(by_currency.get(sku, {}))
 		else:
 			price = store_price(item, price_list, pack["units"] if pack else 1) if item else None
-			prices = [{"currency_code": currency.lower(), "amount": float(price)}] if price else []
+			prices = [_price_line(currency, price)] if price else []
 		if not sku or not prices:
 			counts.no_price += 1
 			continue
@@ -724,25 +850,17 @@ def product_change(
 			if barred
 			else allowed_channels(model, sells_in, gates, [variant["item"] for variant in variants])
 		)
-	if channels and set(channels) <= set(quantity_shops):
-		for variant in variants:
-			units = variant["pack"]["units"] if variant.get("pack") else 1
-			if sellers:
-				steps, left_out = steps_of_all(variant["item"], sold[variant["sku"]], channels, units)
-			else:
-				one = variant["prices"][0]["amount"] / units
-				steps, left_out = quantity_steps(variant["item"], one, price_list, currency, place.company)
-			if variant.get("pack"):
-				# ERPNext's rules count single units, and Medusa counts packs. Its single unit is counted in the note.
-				variant["prices"] = _pack_prices(variant["prices"], steps, units)
-				continue
-			variant["prices"].extend(steps)
-			counts.quantity_prices += bool(steps)
-			counts.quantity_rules_left_out += left_out
-	if sales:
-		ends = sale_ends(sales, channels, [variant["sku"] for variant in variants])
-		for variant in variants:
-			variant[SALE_ENDS] = ends.get(variant["sku"])
+	_steps_and_sales(
+		variants,
+		channels,
+		price_list,
+		currency,
+		place.company,
+		quantity_shops,
+		sales,
+		counts,
+		sold=sold if sellers else None,
+	)
 	if len(channels) < len(sells_in):
 		counts.kept_out += 1
 		if not channels:
@@ -819,6 +937,45 @@ def product_change(
 		for variant in variants:
 			variant.pop("pictures", None)
 	return body
+
+
+def _units(variant):
+	return variant["pack"]["units"] if variant.get("pack") else 1
+
+
+def _price_line(currency, price):
+	return {"currency_code": currency.lower(), "amount": float(price)}
+
+
+def _price_lines(by_currency):
+	"""The price of one in each currency, from ``sellers.agree``."""
+	return [_price_line(money, line.price) for money, line in sorted(by_currency.items())]
+
+
+def _steps_and_sales(
+	variants, channels, price_list, currency, company, quantity_shops, sales, counts, sold=None
+):
+	"""Put on the variants, each with its price of one, what follows from it in these sales channels: the
+	quantity steps, and when its sale ends. ``sold`` (from ``sellers.offers``): several companies sell it."""
+	if channels and set(channels) <= set(quantity_shops):
+		for variant in variants:
+			units = _units(variant)
+			if sold is not None:
+				steps, left_out = steps_of_all(variant["item"], sold[variant["sku"]], channels, units)
+			else:
+				one = variant["prices"][0]["amount"] / units
+				steps, left_out = quantity_steps(variant["item"], one, price_list, currency, company)
+			if variant.get("pack"):
+				# ERPNext's rules count single units, and Medusa counts packs. Its single unit is counted in the note.
+				variant["prices"] = _pack_prices(variant["prices"], steps, units)
+				continue
+			variant["prices"].extend(steps)
+			counts.quantity_prices += bool(steps)
+			counts.quantity_rules_left_out += left_out
+	if sales:
+		ends = sale_ends(sales, channels, [variant["sku"] for variant in variants])
+		for variant in variants:
+			variant[SALE_ENDS] = ends.get(variant["sku"])
 
 
 def _pack_prices(prices, steps, units):
@@ -1182,6 +1339,17 @@ def _last_change(store, key, field):
 	)
 
 
+def _last_taken(store, key):
+	"""The last copy of this product that the shop took, or None."""
+	payload = frappe.db.get_value(
+		CHANGE,
+		{"external_instance": store, "operation": PRODUCT, "business_key": key, "status": SENT},
+		"payload",
+		order_by="revision desc, creation desc",
+	)
+	return frappe.parse_json(payload) if payload else None
+
+
 def _next_revision(store, key):
 	newest = frappe.db.sql(
 		f"""select max(revision) from `tab{CHANGE}`
@@ -1285,6 +1453,16 @@ def _words(counts, problems):
 			_("1 product that has no price or waits for approval was stopped in the PIM, and is taken out."),
 			_(
 				"{0} products that have no price or wait for approval were stopped in the PIM, and are taken out."
+			),
+		)
+	if counts.prices_alone:
+		text += " " + in_words(
+			counts.prices_alone,
+			_(
+				"1 product that waits for approval in the PIM goes with today's prices from ERPNext; its words and pictures stay as they were last sent."
+			),
+			_(
+				"{0} products that wait for approval in the PIM go with today's prices from ERPNext; their words and pictures stay as they were last sent."
 			),
 		)
 	if problems:

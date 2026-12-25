@@ -6,11 +6,11 @@
 Nothing in this package reaches a store. It keeps the list, decides what may go next, counts
 attempts and waits between them, and stops for a person when it cannot go on. The code that
 talks to one kind of store is a *sender*; it lives in that store's folder and registers itself
-through the hook ``commerce_bridge_senders``. No sender exists yet, so every change on the list
-waits.
+through the hook ``commerce_bridge_senders``.
 
 - ``outbox``: put a change on the list, and the three things a PIM Manager may do with one.
-- ``worker``: take the changes that are due and hand each to its sender, one at a time.
+- ``worker``: take the changes that are due and hand each to its sender, one at a time, each store
+  in its turn; stops and stock figures before the rest.
 - ``senders``: what a sender is, and how the worker finds one.
 - ``sync_log_line``: the PIM's Sync Log line for a product or a choice the store confirmed.
 """
@@ -44,6 +44,22 @@ HELD_WAITS_FOR = "Its Main Record Is Not at the Store Yet"
 # Said by a store's sender (its store_held_reason), in these words.
 HELD_NO_CONNECTION = "No Connection to This Store"
 HELD_SENDING_NOT_ALLOWED = "Sending Not Allowed for This Store"
+
+# Reasons about one change. Every other reason is about its whole store, and is gone for all its
+# changes at once when the store opens.
+HELD_BY_ANOTHER_CHANGE = (HELD_EARLIER_CHANGE, HELD_WAITS_FOR)
+
+# Whose turn comes first at one store (the box Turn on a change). A lower number goes first.
+TURN_STOP = 0  # take a product off sale
+TURN_SOLD_OUT = 1  # a stock figure of nought
+TURN_STOCK = 2  # any other stock figure
+# Everything else, in the order it was listed. Never split this one: a product's content and a price
+# can carry the same fact, so the one listed later has to arrive later.
+TURN_REST = 3
+
+# The kinds of change that go before others. Named here as every kind of store names them.
+STOCK_OPERATION = "stock.level.save"
+STOP_OPERATION = "catalogue.product.stop"
 
 OUTCOME_SENT = "Sent"
 OUTCOME_FAILED = "Failed"

@@ -38,7 +38,7 @@ Reviewed 24 Dec 2026, because the page has no login and shows customers' details
 - **Ends with the run:** it stops at its time (1 to 72 hours), when the Delivery Trip is cancelled, and once every drop is delivered. **Stop Link** on the Bridge Dispatch Run ends it at once (a lost phone); **New Link** replaces it.
 - **Only its own drops:** a drop is read and marked only when it is on both this run and its Delivery Trip. A delivered drop keeps only the customer's name: no address, phone or money.
 - **Wrong delivery codes:** five per drop, then only a new link from the shop opens it again (with four digits, five tries guess right 1 time in 2,000). Codes are compared in constant time and never sent to the page.
-- **Cash:** never more than the order has left to pay, never above the daily limit, which must be set before Riders Collect Cash can be ticked; only a draft Payment Entry.
+- **Cash:** never more than the order has left to pay, never above the daily limit, which must be set before Riders Collect Cash can be ticked; only a draft Payment Entry. It is typed in figures with a point (1250.50); a comma is refused with a message, because 12,50 can be read in two ways.
 - **The link stays out of other sites:** the page asks browsers to send no referrer, is not cached and is not indexed.
 
 ## Handing in a rider's cash (`cash.py`)

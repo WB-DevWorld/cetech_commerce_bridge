@@ -15,12 +15,13 @@ import uuid
 import frappe
 from cetech_pim.api import assert_no_secrets, canonical_json, payload_hash
 from frappe import _
-from frappe.utils import cint, now_datetime
+from frappe.utils import cint, flt, now_datetime
 
 from cetech_commerce_bridge.sending import (
 	CANCELLED,
 	CHANGE,
 	DEFAULT_MAX_ATTEMPTS,
+	DUE_STATUSES,
 	HELD_EARLIER_CHANGE,
 	HELD_NO_SENDER,
 	HELD_STORE_NOT_LIVE,
@@ -33,6 +34,12 @@ from cetech_commerce_bridge.sending import (
 	REPLACED,
 	SENDING,
 	SENT,
+	STOCK_OPERATION,
+	STOP_OPERATION,
+	TURN_REST,
+	TURN_SOLD_OUT,
+	TURN_STOCK,
+	TURN_STOP,
 	UNFINISHED_STATUSES,
 	WAITING,
 	WILL_RETRY,
@@ -65,6 +72,7 @@ def enqueue_change(
 	locale=None,
 	correlation_id=None,
 	max_attempts=None,
+	takes_off_sale=False,
 ):
 	"""List one change for one store. Returns ``{"name", "status", "created"}``.
 
@@ -80,6 +88,8 @@ def enqueue_change(
 	  store's reference for that PIM record is to be kept once the change has arrived, and handed
 	  to the sender before it goes. The kind of record as the store has it: product, variation,
 	  category, media. ``locale`` when the store keeps that record once for each language.
+	- ``takes_off_sale``: true when the change takes a product off sale, in whole or in part. It then
+	  goes before everything else at its store, stock figures included.
 	"""
 	operation = (operation or "").strip()
 	business_key = (business_key or "").strip()
@@ -131,6 +141,7 @@ def enqueue_change(
 			status = REPLACED
 			note = _("A newer change to the same thing (revision {0}) was already on the list.").format(newer)
 
+	turn = turn_of(operation, payload, takes_off_sale)
 	doc = frappe.get_doc(
 		{
 			"doctype": CHANGE,
@@ -141,6 +152,7 @@ def enqueue_change(
 			"business_key": business_key,
 			"revision": revision,
 			"replaces_older": replaces_older,
+			"turn": turn,
 			"subject_doctype": subject_doctype,
 			"subject_name": subject_name,
 			"store_entity_type": store_entity_type,
@@ -165,11 +177,22 @@ def enqueue_change(
 
 	if status == WAITING:
 		if replaces_older:
-			_replace_older(doc.name, scope, revision)
+			_replace_older(doc.name, scope, revision, turn)
 		held = held_reason(doc.name)
 		if held:
 			frappe.db.set_value(CHANGE, doc.name, "held_for", held, update_modified=False)
 	return {"name": doc.name, "status": status, "created": True}
+
+
+def turn_of(operation, payload, takes_off_sale=False):
+	"""Which changes of a store go before others: see the TURN values of this package."""
+	if takes_off_sale or operation == STOP_OPERATION:
+		return TURN_STOP
+	if operation != STOCK_OPERATION:
+		return TURN_REST
+	# WooCommerce's word for the figure, then Medusa's.
+	figure = payload.get("stock_quantity", payload.get("stocked_quantity"))
+	return TURN_SOLD_OUT if figure is not None and flt(figure) <= 0 else TURN_STOCK
 
 
 def held_reason(name):
@@ -196,11 +219,57 @@ def waits_for(name):
 	A change names it in its payload as ``waits_for``: ``{"doctype", "name", "entity_type"}``.
 	A variation, for one, needs its main product to be at the store.
 	"""
-	payload = frappe.parse_json(frappe.db.get_value(CHANGE, name, "payload") or "{}") or {}
+	return _waits_in(frappe.db.get_value(CHANGE, name, "payload"))
+
+
+def _waits_in(payload):
+	payload = frappe.parse_json(payload or "{}") or {}
 	waits = payload.get("waits_for") if isinstance(payload, dict) else None
 	if not isinstance(waits, dict) or not waits.get("doctype") or not waits.get("name"):
 		return None
 	return {"doctype": waits["doctype"], "name": waits["name"], "entity_type": waits.get("entity_type")}
+
+
+def still_held(external_instance, names):
+	"""Which of these held changes of one open store still wait for what they waited for.
+
+	The same answer as `held_reason`, for a whole page at once: thousands of changes may wait, and
+	each round looks at every one of them."""
+	if not names:
+		return set()
+	held = set(
+		frappe.db.sql(
+			f"""
+			select change_.name
+			from `tab{CHANGE}` change_
+			where change_.name in %(names)s and change_.held_for = %(held)s and exists (
+				select 1 from `tab{CHANGE}` earlier
+				where earlier.external_instance = change_.external_instance
+					and earlier.operation = change_.operation
+					and earlier.business_key = change_.business_key
+					and earlier.name != change_.name
+					and earlier.status in %(unfinished)s
+					and (earlier.creation < change_.creation
+						or (earlier.creation = change_.creation and earlier.name < change_.name))
+			)
+			""",
+			{"names": names, "held": HELD_EARLIER_CHANGE, "unfinished": UNFINISHED_STATUSES},
+			pluck=True,
+		)
+	)
+	at_store = {}
+	for row in frappe.get_all(
+		CHANGE, filters={"name": ("in", names), "held_for": HELD_WAITS_FOR}, fields=["name", "payload"]
+	):
+		waits = _waits_in(row.payload)
+		if not waits:
+			continue
+		record = tuple(waits.values())
+		if record not in at_store:
+			at_store[record] = store_ids.reference_of(external_instance, **waits)
+		if not at_store[record]:
+			held.add(row.name)
+	return held
 
 
 def store_held_reason(external_instance):
@@ -284,8 +353,9 @@ def try_again_many(names, note=None):
 @frappe.whitelist(methods=["POST"])
 def cancel_change(name, note=None):
 	"""Stop a change that has not gone out. It stays on the list as Cancelled."""
-	_for_decision(name, (WAITING, WILL_RETRY, NEEDS_ATTENTION))
+	change = _for_decision(name, (WAITING, WILL_RETRY, NEEDS_ATTENTION))
 	_decide(name, note, status=CANCELLED, next_attempt_after=None, held_for="")
+	release_next(change)
 	return CANCELLED
 
 
@@ -307,6 +377,7 @@ def confirm_arrival(name, arrived, note=None, external_reference=None):
 			held_for="",
 		)
 		store_ids.keep_reference(name)
+		release_next(change)
 		return SENT
 	_decide(
 		name,
@@ -344,8 +415,11 @@ def _newest_standing_revision(scope):
 	return cint(rows[0].revision) if rows else None
 
 
-def _replace_older(name, scope, revision):
-	"""Older changes to the same thing that have not gone out give way to this one."""
+def _replace_older(name, scope, revision, turn=TURN_REST):
+	"""Older changes to the same thing that have not gone out give way to this one.
+
+	A stop or a stock figure takes over the place of a waiting one it replaces, and the earlier of
+	the two turns: a figure that keeps changing would otherwise go to the back each time."""
 	older = frappe.get_all(
 		CHANGE,
 		filters={
@@ -355,12 +429,12 @@ def _replace_older(name, scope, revision):
 			"revision": ("<=", revision),
 			"name": ("!=", name),
 		},
-		pluck="name",
+		fields=["name", "status", "turn", "waiting_since", "creation"],
 	)
 	for other in older:
 		frappe.db.set_value(
 			CHANGE,
-			other,
+			other.name,
 			{
 				"status": REPLACED,
 				"held_for": "",
@@ -370,6 +444,37 @@ def _replace_older(name, scope, revision):
 				),
 			},
 		)
+	in_line = [other for other in older if other.status in DUE_STATUSES]
+	if turn == TURN_REST or not in_line:
+		return
+	frappe.db.set_value(
+		CHANGE,
+		name,
+		{
+			"turn": min([turn, *(cint(other.turn) for other in in_line)]),
+			"waiting_since": min(other.waiting_since or other.creation for other in in_line),
+		},
+		update_modified=False,
+	)
+
+
+def release_next(change):
+	"""One change is finished: later ones to the same thing wait for it no more. They get their place
+	in line back at once, and need not wait behind everything that can go."""
+	frappe.db.sql(
+		f"""
+		update `tab{CHANGE}` set held_for = ''
+		where external_instance = %(external_instance)s and operation = %(operation)s
+			and business_key = %(business_key)s and status in %(due)s and held_for = %(held)s
+		""",
+		{
+			"external_instance": change.external_instance,
+			"operation": change.operation,
+			"business_key": change.business_key,
+			"due": DUE_STATUSES,
+			"held": HELD_EARLIER_CHANGE,
+		},
+	)
 
 
 def _earlier_unfinished(name, change):
@@ -422,7 +527,19 @@ def _for_decision(name, allowed_statuses):
 			_("Your login may not open this outgoing change. Ask a PIM Manager."), frappe.PermissionError
 		)
 	change = frappe.db.get_value(
-		CHANGE, name, ["name", "status", "attempts", "external_reference"], as_dict=True, for_update=True
+		CHANGE,
+		name,
+		[
+			"name",
+			"status",
+			"attempts",
+			"external_reference",
+			"external_instance",
+			"operation",
+			"business_key",
+		],
+		as_dict=True,
+		for_update=True,
 	)
 	if change.status == SENDING:
 		frappe.throw(
