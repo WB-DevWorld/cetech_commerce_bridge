@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **The promised day follows Medusa's holiday list** (25 Dec 2026, Delivery Engine issue 285: Medusa holds the list of holidays and whether deliveries run on each, one per selling company). Each Same-day and Next-day choice on a Medusa order carries the days without delivery as they stood when the order was made (`metadata.cetech_delivery.closed`). Where it is there, even empty, it counts instead of the company's Default Holiday List in ERPNext; where it is missing, ERPNext's list counts, as before. So nothing changes until Medusa sends it. Sundays never have deliveries. No migration, no switch. Code: `medusa/promise.py`. Tests: `test_medusa_promise`.
+
 - **Next day paid on a Saturday evening is due on Monday** (25 Dec 2026, Delivery Engine issue 285 and CETECH_Medusa issue 52; Frank was told). A next-day order is due the day after payment, or two days after when paid after 5 pm, and moves on only when that day has no delivery. Before, an order paid on Saturday after 5 pm was promised for Tuesday, and one paid on Thursday 31 December after 5 pm for Monday 4 January; now Monday and Saturday 2 January. Every other promised day stays as it was. No migration, no switch. Code: `medusa/promise.py`. Tests: `test_medusa_promise`.
 
 ## 0.28.0 — 2026-12-25
