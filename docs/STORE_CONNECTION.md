@@ -13,6 +13,20 @@ For sending, the key is made with **Read/Write** permission instead, What the Ke
 
 The key is kept encrypted by Frappe and is never shown again. To change it, paste a new one; the connection then shows Not Tested until it is tried. To stop the store app reaching the store at all, revoke the key in WooCommerce.
 
+## What is on, and the ready-made set-ups
+
+The connection has over 100 boxes. **What Is On**, at the top of its page, says in plain words whether anything goes to the store now, and if not why; what goes there, or is ready to go once sending is open; and what the store app does here. A box that is ticked and does nothing for this kind of store is not named.
+
+**Use a ready-made set-up** (a System Manager, on a new connection or an existing one) offers the set-ups for the store's kind. The window lists each box that would change, with its value now and the new one, the boxes a person still has to fill in, and what is left out on purpose with the reason. **Put these on the form** ticks them on the form. Nothing is saved until the person presses Save, and the save checks everything as always.
+
+| Set-up | Switches on |
+| --- | --- |
+| WooCommerce shop | Send Stock Figures, Send Prices, Take Stopped Products off Sale, Compare Every Day, Read Orders Every Hour and Every Five Minutes, Make Draft Payment Entries, Keep the Delivery Engine's Details |
+| Medusa shop | Send Products (new ones arrive as drafts), Send Stock Figures, Send Tax Lines, Compare Every Day, Read Orders Every Hour and Every Five Minutes, Make Draft Payment Entries, Tell the Store When an Order Is Delivered |
+| Practice shop | At WooCommerce: Send Stock Figures, Send Prices, Take Stopped Products off Sale, Compare Every Day. At Medusa: Send Products, Send Stock Figures, Send Tax Lines, Compare Every Day. No orders: a practice shop is often a copy of the real one, with real customers |
+
+A set-up never ticks Sending to This Store Is Allowed, never types or changes a key or what it may do, never makes a store Live, and never switches a box off. What needs somebody else first, such as Send Packs of Several Units, is left out with the reason. Where sending is open already, the window says that what is switched on starts to go soon after the save. The lists are in `public/js/store_connection_set_ups.js`; a new switch gets its words there too (`tests/js/test_store_connection_set_ups.js` asks for them).
+
 ## Delivery
 
 At the end of the connection's page, two ticks, both off until a System Manager ticks them (from 28 Nov 2026, not released; `docs/ORDERS.md`, parts 4 and 5):

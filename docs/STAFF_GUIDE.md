@@ -356,7 +356,7 @@ As for the Sales Manager above. You read them again with **Read the store's pric
 
 ## System Manager
 
-You keep each store's key and its switches. Any switch that reads real orders or sends anything to a store waits for Frank's word.
+You keep each store's key and its switches. Any switch that reads real orders or sends anything to a store waits for Frank's word. **What Is On**, at the top of a Store Connection, says in plain words what is switched on. For a new shop, **Use a ready-made set-up** ticks the usual boxes for you; it shows them first, and never allows sending.
 
 ### The roles you also need
 

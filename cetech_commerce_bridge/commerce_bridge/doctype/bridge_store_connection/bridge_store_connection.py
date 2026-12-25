@@ -5,6 +5,8 @@ import frappe
 from frappe import _
 from frappe.model.document import Document
 
+from cetech_commerce_bridge.sending.outbox import store_held_reason
+
 MEDUSA = "medusa"
 
 TEST_FIELDS = (
@@ -38,6 +40,8 @@ class BridgeStoreConnection(Document):
 		# Whether a key is held, so that the page does not speak of "the key it holds" when there is
 		# none (the re-run of 4 Dec 2026). Both halves, as the client needs them; nothing is decrypted.
 		self.set_onload("key_held", key_held(self.name))
+		# Why nothing goes to this store now, or None, for What Is On (store_connection_set_ups.js).
+		self.set_onload("sending_held", store_held_reason(self.external_instance))
 
 	def validate(self):
 		if not self.store_kind and self.external_instance:

@@ -107,6 +107,22 @@ class TestKeepingTheKey(ConnectionCase):
 		doc.run_method("onload")
 		self.assertIs(doc.get_onload().key_held, True)
 
+	def test_the_page_is_told_why_nothing_goes_to_the_store(self):
+		# For What Is On at the top of the page (public/js/store_connection_set_ups.js).
+		name = self.connect()
+		doc = frappe.get_doc(CONNECTION, name)
+		doc.run_method("onload")
+		self.assertEqual(doc.get_onload().sending_held, "Store Not Live")
+		frappe.db.set_value("PIM External Instance", self.store.name, "outbound_mode", "Live")
+		doc.run_method("onload")
+		self.assertNotEqual(doc.get_onload().sending_held, "Store Not Live")
+
+	def test_the_boxes_whose_use_is_counted_are_there(self):
+		# The PIM reads these two hooks for its report What Is Used (its D67).
+		self.assertIn("cetech_commerce_bridge", frappe.get_hooks("pim_counts_use_of"))
+		for doctype in frappe.get_hooks("pim_switches_on"):
+			self.assertTrue(frappe.get_meta(doctype).get("fields", {"fieldtype": "Check"}), doctype)
+
 	def test_the_page_is_titled_by_the_stores_name(self):
 		# The re-run of 4 Dec 2026 read the store's code in the browser tab (M.23).
 		from cetech_commerce_bridge.patches.v0_13 import fill_connection_store_names

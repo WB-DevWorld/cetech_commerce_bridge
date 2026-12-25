@@ -8,6 +8,9 @@
  "engine": "InnoDB",
  "field_order": [
   "connection_tab",
+  "what_is_on_section",
+  "what_is_on",
+  "store_section",
   "external_instance",
   "store_name",
   "store_address",
@@ -164,6 +167,20 @@
    "fieldname": "connection_tab",
    "fieldtype": "Tab Break",
    "label": "Connection"
+  },
+  {
+   "fieldname": "what_is_on_section",
+   "fieldtype": "Section Break",
+   "label": "What Is On"
+  },
+  {
+   "fieldname": "what_is_on",
+   "fieldtype": "HTML"
+  },
+  {
+   "fieldname": "store_section",
+   "fieldtype": "Section Break",
+   "label": "The Store"
   },
   {
    "fieldname": "external_instance",
@@ -1131,7 +1148,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-25 14:00:00.000000",
+ "modified": "2026-12-25 16:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Connection",

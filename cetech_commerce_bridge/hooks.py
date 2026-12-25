@@ -34,7 +34,11 @@ doctype_js = {
 	"PIM WooCommerce Publication Profile": "public/js/woocommerce_publication_profile.js",
 	"PIM WooCommerce Plan Snapshot": "public/js/woocommerce_plan_snapshot.js",
 	# Wholesale and quantity prices on a store's connection (woocommerce/b2bking.py, price_lines.py).
-	"Bridge Store Connection": "public/js/store_connection_prices.js",
+	"Bridge Store Connection": [
+		"public/js/store_connection_prices.js",
+		# What is on, in plain words, and the ready-made set-ups (D67).
+		"public/js/store_connection_set_ups.js",
+	],
 	# Erasing a customer's details when the customer asks (erasing.py).
 	"Bridge Store Order": "public/js/erase_customer.js",
 	"Bridge Store Customer": "public/js/erase_customer.js",
@@ -49,6 +53,10 @@ pim_store_systems = {"woocommerce": "WooCommerce", "medusa": "Medusa"}
 # The PIM may offer Kept in the Shop for a shop's pictures: where it is chosen, this app sends nothing
 # about them and the shop's own stay (picture_store/shop_choice.py).
 pim_shops_may_keep_media = 1
+# The PIM counts how often this app's pages, reports and buttons are used, without names, and notes
+# once a day which switches are on: those of the settings pages and of these record types (its D67).
+pim_counts_use_of = ["cetech_commerce_bridge"]
+pim_switches_on = ["Bridge Store Connection"]
 # Where a product stands at each shop, for the PIM's own page of the product. It reads records only.
 pim_product_in_shops = ["cetech_commerce_bridge.simple.product_in_shops"]
 
