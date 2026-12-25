@@ -5,7 +5,7 @@
 
 Up to 0.13.3 a Store Connection had Clear Customers' Details After (Days), and a daily job cleared
 old orders and messages once a number was set. Both are taken out, so that no one can switch it on.
-Erasing a customer's details on a person's request comes later (docs/PERSONAL_DATA.md).
+A customer's details are erased on a person's request (erasing.py, tests/test_erasing.py).
 
 No store is reached: the orders are made up.
 """

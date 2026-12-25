@@ -17,16 +17,36 @@ With AccessLobby sign-in (`docs/SIGN_IN.md`), the store app keeps for each conne
 
 ## Nothing is cleared by a clock
 
-Frank, 5 Dec 2026 (answer 35): customers' details are never cleared after a number of days. They are erased only when a customer asks, or when CETECH chooses to, by a person pressing a button for one customer or for a chosen list, in every system that holds them. That button is not built yet.
+Frank, 5 Dec 2026 (answer 35): customers' details are never cleared after a number of days. They are erased only when a customer asks, or when CETECH chooses to, by a person pressing a button for one customer or for a chosen list, in every system that holds them. For the store app's own records and one customer that button is built (below).
 
-So the store app keeps what it reads until then. Up to 0.13.3 a Store Connection had a box **Clear Customers' Details After (Days)**, 0 (never) on every site, and a daily job that cleared old orders and messages once a number was set. Both are taken out, so that no one can switch clearing by days on. A number a site may still hold in that box's column is no longer read: nothing is cleared, and nothing is deleted by the change itself. Frappe keeps the columns of removed boxes in the database; `bench trim-tables` would remove them, and is not needed.
+So the store app keeps what it reads until somebody presses it. Up to 0.13.3 a Store Connection had a box **Clear Customers' Details After (Days)**, 0 (never) on every site, and a daily job that cleared old orders and messages once a number was set. Both are taken out, so that no one can switch clearing by days on. A number a site may still hold in that box's column is no longer read: nothing is cleared, and nothing is deleted by the change itself. Frappe keeps the columns of removed boxes in the database; `bench trim-tables` would remove them, and is not needed.
 
 The store app never changes or removes an ERPNext Customer, Contact, Address or Sales Order, nor the comment with the customer's note on a Sales Order.
 
-## Erasing on request (planned)
+## Erasing on request
 
-The plan is in `Claude outputs/commerce_bridge_plan_2026-12-03/08_FRANK_ANSWERS_5_DEC_PLAN.md`, section 4: one erasure request in ERPNext, which finds every record holding the person in every connected system (the store app, ERPNext, the CRM, Chatwoot, each shop, the Delivery Engine) and erases them when a person presses it. What tax law makes CETECH keep for 6 years (Revenue Administration Act 2016, s.27) is kept locked until then. Where it lives and how it is built are Frank's to decide.
+`cetech_commerce_bridge/erasing.py`. Nothing calls it but a person.
+
+A **System Manager** opens one of the customer's Store Orders, their Store Customer or their Trade Account Request, and chooses **Erase this customer's details** in the page's menu (the three dots). The page shows what the store app holds, what is erased, what stays and what is left to do by hand. Nothing changes until the word ERASE is typed and **Erase the details** is pressed. It cannot be undone.
+
+**Whose records.** Every record with the same customer number at the same store, and every record with one of that customer's email addresses at any store. Orders that share only a phone number or an ERPNext Customer may be somebody else's (a household, a business): they are named, and not erased with the rest. When the orders found carry different names, the page says so.
+
+**What is erased**
+- Store Orders: name, email, phone, note, delivery area, and in the store's own record of the order everything but the numbers, dates, amounts, goods and payment.
+- Incoming Messages about those orders, or with that email or customer number in them: the same.
+- Trade Account Requests: everything the business wrote about itself.
+- Notes, problems, comments and kept versions of these records, and answers of the store on the send list: the customer's name, email and phone are taken out. A person reads the notes for anything else.
+
+**What stays:** the order's number, dates, amounts, goods, payment method and reference, its links to ERPNext, and the customer's number at the store, by which the store app knows not to make a second Customer.
+
+**What it waits for.** An order that waits for its Sales Order or for a person, and a message that is not finished, are dealt with first; the page names them. An order that is not paid yet does not hold it up: if it is paid later, no Sales Order is made by itself, and it waits for a person.
+
+**Afterwards.** Reading the order again, or a new message about it, does not bring the details back. **Erased Customers' Details** (`Bridge Erasure`) keeps who did it, when and how many records, and never whose.
+
+**By hand.** The page lists the ERPNext records with this customer: Customer, Contacts, Addresses, Leads, Sales Orders, Delivery Notes, Sales Invoices, Payment Entries, attached files and emails. The store app never changes them. What tax law makes CETECH keep for 6 years (Revenue Administration Act 2016, s.27) stays until then. The shops, the CRM, Chatwoot, the Delivery Engine, the site's Error Log (which Frappe empties by itself) and backups are not reached either.
+
+**Still planned:** one request that finds the person in every connected system (`Claude outputs/commerce_bridge_plan_2026-12-03/08_FRANK_ANSWERS_5_DEC_PLAN.md`, section 4), and a chosen list of customers at once. Where it lives and how it is built are Frank's to decide.
 
 ## For whoever builds on it
 
-The clearing by days was `cetech_commerce_bridge/keeping.py` with `tests/test_keeping.py`, removed after 0.13.3; the history keeps them, should the erasure on request reuse a part. `tests/test_no_clearing_by_days.py` holds that nothing clears by days.
+The clearing by days was `cetech_commerce_bridge/keeping.py` with `tests/test_keeping.py`, removed after 0.13.3; the history keeps them. `tests/test_no_clearing_by_days.py` holds that nothing clears by days. `tests/test_erasing.py` holds what an erasure leaves and that no timer runs it. A new field that holds something about a customer is added to `erasing.PERSONAL` or `erasing.FREE_TEXT`.

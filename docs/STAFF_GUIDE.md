@@ -402,6 +402,12 @@ Under **Orders** on the connection:
 
 Nothing clears customers' details by a clock: the store app keeps what it read (`docs/PERSONAL_DATA.md`).
 
+### A customer asks to be erased
+
+Open one of their Store Orders, their Store Customer or their Trade Account Request. In the menu (the three dots) choose **Erase this customer's details**. The page shows every order it found: check that they are all this customer's. Then type ERASE and press **Erase the details**. It cannot be undone. Orders that still wait for somebody are finished first; the page says which.
+
+Afterwards the page lists the ERPNext records with this customer (Customer, Contacts, Addresses, invoices and so on). Those you deal with by hand, with the accountant: tax law asks for some of them to be kept. Erase the customer at the shop too. **Erased Customers' Details** keeps who did it and when, and never whose.
+
 ### Stock and prices
 
 - **Stock**: choose **Warehouses Whose Stock the Store Shows**, then tick **Send Stock Figures to This Store**. Every hour the store is told what may be sold (on hand, less what Sales Orders hold). Once ticked, **Sending > Send stock figures now** works them out at once.

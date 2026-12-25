@@ -76,7 +76,8 @@ The round (`receiving/worker.py`, `process_due`) runs from the scheduler with th
 ## Not built yet
 
 - Fetching messages from a store on a timer.
-- Erasing the content of messages that hold a customer's details, when the customer asks. Nothing clears it by a clock (Frank, 5 Dec 2026; `docs/PERSONAL_DATA.md`).
+
+Nothing clears a message by a clock (Frank, 5 Dec 2026). A customer's details in it are erased when the customer asks, by a System Manager (`docs/PERSONAL_DATA.md`).
 
 ## Signed webhooks from a WooCommerce store (0.14.1)
 

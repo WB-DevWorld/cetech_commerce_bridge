@@ -83,6 +83,8 @@
   "record_section",
   "first_seen_on",
   "last_read_on",
+  "details_erased_on",
+  "details_erased_by",
   "store_record"
  ],
  "fields": [
@@ -588,6 +590,22 @@
    "read_only": 1
   },
   {
+   "fieldname": "details_erased_on",
+   "fieldtype": "Datetime",
+   "label": "Customer's Details Erased On",
+   "read_only": 1,
+   "depends_on": "details_erased_on",
+   "description": "The customer asked for their details to be erased. The name, email, phone, address and note are gone from this record, and reading the order again does not bring them back."
+  },
+  {
+   "fieldname": "details_erased_by",
+   "fieldtype": "Link",
+   "options": "User",
+   "label": "Customer's Details Erased By",
+   "read_only": 1,
+   "depends_on": "details_erased_on"
+  },
+  {
    "fieldname": "store_record",
    "fieldtype": "Code",
    "label": "The Store's Record",
@@ -596,7 +614,7 @@
    "description": "The order exactly as the store gave it, in the store's own form, kept for checking. Everything above is read from it; nothing here needs reading in the usual run of things."
   }
  ],
- "modified": "2026-12-24 23:30:00.000000",
+ "modified": "2026-12-25 09:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Order",

@@ -78,6 +78,7 @@ from frappe.utils import (
 )
 
 from cetech_commerce_bridge.channels import item_cost_centres, medusa_channel, tag_draft
+from cetech_commerce_bridge.erasing import erased_record, erased_words, is_erased, line_kept
 from cetech_commerce_bridge.medusa.client import (
 	CONNECTION,
 	MedusaClient,
@@ -408,6 +409,14 @@ def keep_part(store, record, part):
 	if "payment_collections" in record:
 		record["payment_collections"] = _collections_kept(record)
 	number = str(record.get("id") or "")
+	erased = is_erased(store, number)
+	if erased:
+		record = erased_record(record)
+		part = {
+			**part,
+			"lines": [line_kept(line) for line in part["lines"]],
+			"shipping": [line_kept(row) for row in part["shipping"]],
+		}
 	location = part.get("location")
 	company = part.get("company")
 	abbr = (company and frappe.db.get_value("Company", company, "abbr")) or "unsorted"
@@ -429,9 +438,9 @@ def keep_part(store, record, part):
 		kept_since=frappe.db.get_value(ORDER, name, "creation"),
 	)
 	values = {
-		"title": _("Order {0}: {1}").format(record.get("display_id") or number, _person(record, address))[
-			:140
-		],
+		"title": _("Order {0}: {1}").format(
+			record.get("display_id") or number, _("details erased") if erased else _person(record, address)
+		)[:140],
 		"external_instance": store,
 		"store_order_id": number,
 		"order_number": str(record.get("display_id") or number),
@@ -773,6 +782,8 @@ def _make_sales_order(name):
 	record = json.loads(order.store_record or "{}")
 	if _withdrawn(record):
 		return _set(order, NOT_FOR_ERPNEXT, None)
+	if order.details_erased_on:
+		return _set(order, NEEDS_A_PERSON, erased_words())
 	payment = record.get("payment_status")
 	if payment not in PAID and not (
 		payment in PART_PAID and (order.payment_problem or order.payment_checked_on)
