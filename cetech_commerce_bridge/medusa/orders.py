@@ -69,6 +69,7 @@ import frappe
 from frappe import _
 from frappe.utils import (
 	add_to_date,
+	create_batch,
 	flt,
 	formatdate,
 	get_datetime,
@@ -123,6 +124,7 @@ PART_PAID = ("partially_captured", "partially_refunded")
 # The five-minute reading asks for the orders of the last few days, and for every order once an hour.
 RECENT_DAYS = 3
 FULL_READING_EVERY_MINUTES = 55
+LINES_IN_ONE_QUESTION = 50
 # Personal details Medusa sends that the store app does not keep.
 PESEWA = Decimal("0.01")
 # How a tax row of a draft Sales Order is named, by Medusa's code; any other code is named by itself.
@@ -259,9 +261,11 @@ def read_orders(store, client=None, commit=True, recent_only=False):
 			first = max(first, day_start_utc(add_to_date(started, days=-RECENT_DAYS)))
 		placed = first.strftime("%Y-%m-%dT%H:%M:%S.000Z")
 		records = client.orders(placed)
+		held_at = _held_at(client, records)
 		for record in records:
 			counts["read"] += 1
-			parts = split_by_company(client, record, locations, LineSellers(client, store, record, locations))
+			sellers = LineSellers(client, store, record, locations)
+			parts = split_by_company(client, record, locations, sellers, held_at)
 			counts["parts"] += len(parts)
 			for outcome in _keep_parts(store, record, parts, commit):
 				counts[outcome] += 1
@@ -323,7 +327,18 @@ def day_start_utc(day):
 	return local.astimezone(UTC)
 
 
-def split_by_company(client, record, locations, sellers=None):
+def _held_at(client, records):
+	"""``{order line: the stock location that Medusa holds it at}`` for these orders, asked for many
+	lines at a time: the reading of every order must not ask once for each."""
+	lines = [item.get("id") for record in records for item in record.get("items") or []]
+	return {
+		row.get("line_item_id"): row.get("location_id")
+		for some in create_batch(lines, LINES_IN_ONE_QUESTION)
+		for row in client.reservations(some)
+	}
+
+
+def split_by_company(client, record, locations, sellers=None, held_at=None):
 	"""The order's parts, one for each company: ``[{company, location, lines, shipping, problem}]``.
 
 	A line goes to the company of the location Medusa holds it at; without a reservation, to the
@@ -331,13 +346,12 @@ def split_by_company(client, record, locations, sellers=None):
 	sends it; when that cannot be told and the order has one company, to that company.
 
 	``sellers`` (``medusa/sellers.py``) is asked first: with several sellers the location only says
-	where the goods are held, and the seller's own location gives its books.
+	where the goods are held, and the seller's own location gives its books. ``held_at`` is what
+	``_held_at`` found for many orders; without it, this order's lines are asked for here.
 	"""
 	items = record.get("items") or []
-	held_at = {
-		row.get("line_item_id"): row.get("location_id")
-		for row in client.reservations([item.get("id") for item in items])
-	}
+	if held_at is None:
+		held_at = _held_at(client, [record])
 	by_company_key = {}
 	for location in locations.values():
 		key = None

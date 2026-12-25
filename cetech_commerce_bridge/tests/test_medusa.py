@@ -761,6 +761,26 @@ class TestReadingOrders(OrderCase):
 		self.assertEqual((again["new"], again["unchanged"]), (0, 2))
 		self.assertEqual({call[0] for call in self.medusa.calls}, {"GET"})
 
+	def test_many_orders_do_not_need_more_questions_than_one(self):
+		self.order("order_ONE")
+		medusa_orders.read_orders(self.store.name, commit=False)
+		for_one = len(self.medusa.calls)
+		for number in range(20):
+			self.order(f"order_MORE{number}")
+		self.medusa.calls.clear()
+		counts = medusa_orders.read_orders(self.store.name, commit=False)
+		self.assertEqual((counts["read"], counts["parts"], counts["new"]), (21, 42, 40))
+		self.assertLessEqual(len(self.medusa.calls), for_one)
+
+	def test_more_lines_than_fit_in_one_question_are_asked_for_in_several(self):
+		for number in range(3):
+			self.order(f"order_MORE{number}")
+		with patch.object(medusa_orders, "LINES_IN_ONE_QUESTION", 4):
+			medusa_orders.read_orders(self.store.name, commit=False)
+		asked = [call[2]["line_item_id[]"] for call in self.medusa.calls if call[1] == "reservations"]
+		self.assertEqual([len(lines) for lines in asked], [4, 2])
+		self.assertEqual({len(self.parts(f"order_MORE{number}")) for number in range(3)}, {2})
+
 	def test_the_day_is_this_site_s_day_and_medusa_is_asked_from_its_first_moment_in_utc(self):
 		with patch("cetech_commerce_bridge.medusa.orders.get_system_timezone", return_value="Asia/Kolkata"):
 			medusa_orders.read_orders(self.store.name, commit=False)

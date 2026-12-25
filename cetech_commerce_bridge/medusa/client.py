@@ -242,6 +242,7 @@ class MedusaClient:
 		self.base = (doc.store_address or "").rstrip("/")
 		if not address_allowed(self.base):
 			raise StoreRefused(0, "The store's address does not start with https://.")
+		self._option_locations = {}
 
 	# Reading
 	# -------
@@ -408,7 +409,15 @@ class MedusaClient:
 		return next((row for row in rows if row.get(field) == value), None)
 
 	def shipping_option_location(self, option_id):
-		"""The stock location a shipping option sends from, or None."""
+		"""The stock location a shipping option sends from, or None. Asked once for each option."""
+		if option_id not in self._option_locations:
+			self._option_locations[option_id] = self._read_option_location(option_id)
+		return self._option_locations[option_id]
+
+	# Inside
+	# ------
+
+	def _read_option_location(self, option_id):
 		_check_id(option_id)
 		try:
 			answer = self.get(
@@ -420,9 +429,6 @@ class MedusaClient:
 		zone = option.get("service_zone") or {}
 		location = (zone.get("fulfillment_set") or {}).get("location") or {}
 		return location.get("id")
-
-	# Inside
-	# ------
 
 	def _call(self, method, path, params=None, body=None):
 		if method not in METHODS or (
