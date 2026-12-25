@@ -36,7 +36,7 @@ Topics kept, each as `medusa.<topic>`: `order.placed`, `order.canceled`, `order.
 
 | Answer | When |
 |---|---|
-| 200 | Genuine, kept (or already kept). Dealt with within a minute by the incoming list. |
+| 200 | Genuine, kept (or already kept). Usually dealt with within a minute or two by the incoming list. |
 | 401 | No secret typed on the connection, the signature does not match, or the time is too far off. Nothing kept. |
 | 404 | No such store, the store is switched off, or nothing takes its messages. |
 

@@ -41,7 +41,7 @@ from cetech_commerce_bridge.receiving import (
 from cetech_commerce_bridge.receiving.handlers import HandleResult, get_handler, registered_handlers
 from cetech_commerce_bridge.receiving.inbox import NOT_KEPT, record_message, set_aside, try_again
 from cetech_commerce_bridge.receiving.receivers import Arrival, NotGenuine, get_receiver
-from cetech_commerce_bridge.receiving.worker import BATCH, process_due, process_message, recover_stuck
+from cetech_commerce_bridge.receiving.worker import PAGE, process_due, process_message, recover_stuck
 
 SYSTEM_CODE = "inbox_shop"
 HANDLERS = "cetech_commerce_bridge.receiving.handlers.registered_handlers"
@@ -323,16 +323,16 @@ class TestDealingWithAMessage(IncomingListCase):
 		StandInHandler.answers = [HandleResult(OUTCOME_FAILED)]
 		first = self.keep(event_id="0")
 		process_message(first, commit=False)
-		waiting = [self.keep(event_id=str(number)) for number in range(1, BATCH + 6)]
+		waiting = [self.keep(event_id=str(number)) for number in range(1, PAGE + 6)]
 		newer = self.keep(event_id="900", about="order:2002")
 		counts = process_due(commit=False)
 		self.assertEqual((counts.get("handled"), counts.get("held")), (1, len(waiting)))
 		self.assertEqual(self.value(newer, "status"), HANDLED)
 		# Once the first one is dealt with, the rest go by themselves, oldest first.
 		frappe.db.set_value(MESSAGE, first, "next_attempt_after", None)
-		self.assertEqual(process_due(commit=False).get("handled"), BATCH)
+		self.assertEqual(process_due(commit=False).get("handled"), PAGE + 6)
 		self.assertEqual(
-			[m["event_id"] for m in StandInHandler.received[2:]], [str(number) for number in range(BATCH)]
+			[m["event_id"] for m in StandInHandler.received[2:]], [str(number) for number in range(PAGE + 6)]
 		)
 
 	def test_a_store_switched_off_does_not_fill_the_round(self):

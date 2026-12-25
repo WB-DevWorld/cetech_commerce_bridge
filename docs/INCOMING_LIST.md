@@ -69,7 +69,7 @@ A receiver, registered under `commerce_bridge_receivers` by the System Code of t
 
     POST /api/method/cetech_commerce_bridge.receiving.door.receive?store=<External Instance>
 
-The round (`receiving/worker.py`, `process_due`) runs from the scheduler with the send list's.
+The round (`receiving/worker.py`, `process_due`) runs from the scheduler every minute, on its own, and goes on until every message that is due was looked at, for at most two minutes. The messages about one thing stay in order. Frappe does not start a round while the last one is running.
 
 ## Not built yet
 
