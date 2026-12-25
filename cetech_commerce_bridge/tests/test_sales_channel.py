@@ -14,7 +14,7 @@ makes it on a real one, and kept. Nothing reaches a store.
 
 import frappe
 
-from cetech_commerce_bridge import channels
+from cetech_commerce_bridge import channels, hooks
 from cetech_commerce_bridge.medusa import orders as medusa_orders
 from cetech_commerce_bridge.tests import erp
 from cetech_commerce_bridge.tests.test_medusa import ORDER as MEDUSA_ORDER
@@ -213,3 +213,49 @@ class TestMedusaOrders(OrderCase):
 		sales_order = self.made(record)
 		self.assertEqual(set(tags(field, sales_order.name)[1]), {web})
 		self.assertEqual(channels.medusa_channel(self.connection, None), None)
+
+
+class TestTillSales(OrderCase):
+	"""ERPNext keeps a till's Sales Channel on the POS Profile and does not copy it to the sale."""
+
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		cls.field = sales_channel_tag()
+
+	def setUp(self):
+		super().setUp()
+		self.till = frappe.get_doc(
+			{
+				"doctype": "POS Profile",
+				"name": "_Bridge Till",
+				"company": erp.COMPANY,
+				self.field: sales_channel("_Bridge Shop till"),
+			}
+		)
+		self.till.db_insert()
+
+	def sale(self, **values):
+		doc = frappe.get_doc(
+			{
+				"doctype": "Sales Invoice",
+				"is_pos": 1,
+				"pos_profile": self.till.name,
+				"items": [{"item_code": self.drill, "qty": 1}],
+				"taxes": [{"charge_type": "Actual", "description": "VAT"}],
+				**values,
+			}
+		)
+		channels.tag_till_sale(doc)
+		return {row.get(self.field) for row in (doc, *doc.items, *doc.taxes)}
+
+	def test_a_till_sale_and_its_rows_get_the_till_s_channel(self):
+		self.assertEqual(self.sale(), {"_Bridge Shop till"})
+		for doctype in ("Sales Invoice", "POS Invoice"):
+			self.assertIn(
+				"cetech_commerce_bridge.channels.tag_till_sale", hooks.doc_events[doctype]["validate"]
+			)
+
+	def test_a_channel_that_stands_there_stays_and_a_desk_invoice_gets_none(self):
+		self.assertNotIn("_Bridge Shop till", self.sale(**{self.field: sales_channel(APP)}))
+		self.assertEqual(self.sale(is_pos=0), {None})

@@ -208,6 +208,8 @@ doc_events = {
 		},
 		"validate": [
 			"cetech_commerce_bridge.order_tags.fill_platform",
+			# Every till sale carries its till's Sales Channel (channels.py).
+			"cetech_commerce_bridge.channels.tag_till_sale",
 			"cetech_commerce_bridge.till_warning.on_till_sale",
 		],
 	},
@@ -233,6 +235,8 @@ doc_events = {
 		"validate": [
 			"cetech_commerce_bridge.tills.refuse_desk_invoice_for_cashier",
 			"cetech_commerce_bridge.order_tags.fill_platform",
+			# Every till sale carries its till's Sales Channel (channels.py).
+			"cetech_commerce_bridge.channels.tag_till_sale",
 			# Goods an order still waits for are named before payment, when Bridge Dispatch Settings
 			# asks for it (till_warning.py). It never stops the sale.
 			"cetech_commerce_bridge.till_warning.on_till_sale",
