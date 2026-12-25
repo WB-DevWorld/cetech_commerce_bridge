@@ -212,6 +212,18 @@ class TestProductFacts(ProductCase):
 		with patch.object(product_facts, "specification_groups", None):
 			self.assertNotIn("group", product_facts.specifications(payload)[0])
 
+	def test_several_choices_of_a_detail_make_one_line(self):
+		choice = {"attribute_code": "material", "attribute_name": "Material"}
+		payload = {
+			"attributes": [
+				{**choice, "option_code": "steel", "option_label": "Steel", "value": "steel"},
+				{**choice, "option_code": "wood", "option_label": "Wood", "value": "wood"},
+			]
+		}
+		with patch.object(product_facts, "specification_groups", None):
+			rows = product_facts.specifications(payload)
+		self.assertEqual([(row["code"], row["value"]) for row in rows], [("material", "Steel, Wood")])
+
 	def test_a_product_takes_the_strictest_answer_of_its_packs(self):
 		answers = {"a": "yes", "b": "ask_first", "c": "no", "d": None}
 		with patch.object(

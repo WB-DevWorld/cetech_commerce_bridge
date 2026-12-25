@@ -391,29 +391,30 @@ def _specification_attributes(payload, selector_codes):
 
 	A variant value that is a selector is left out. One that every item shares,
 	or the only item's own value on a simple product, is shown as a specification.
+	The product says a detail with several choices in one entry for each: all of them are shown.
 	"""
-	rows = []
-	seen = set()
-	entries = list(payload.get("attributes") or [])
-	entries.extend((payload.get("variant") or {}).get("values") or [])
-	for attribute in entries:
+	rows = {}
+	own = list(payload.get("attributes") or [])
+	of_item = list((payload.get("variant") or {}).get("values") or [])
+	for attribute, from_product in [(row, True) for row in own] + [(row, False) for row in of_item]:
 		code = attribute.get("attribute_code")
-		if code in selector_codes or code in seen:
+		if code in selector_codes or (code in rows and not from_product):
 			continue
 		text = _entry_text(attribute)
 		if text is None:
 			continue
-		seen.add(code)
-		rows.append(
-			{
-				"name": attribute.get("attribute_name"),
-				"options": [text],
-				"position": len(rows),
-				"variation": False,
-				"visible": True,
-			}
-		)
-	return rows
+		if code in rows:
+			if attribute.get("option_code") and text not in rows[code]["options"]:
+				rows[code]["options"].append(text)
+			continue
+		rows[code] = {
+			"name": attribute.get("attribute_name"),
+			"options": [text],
+			"position": len(rows),
+			"variation": False,
+			"visible": True,
+		}
+	return list(rows.values())
 
 
 def _split_dimensions(payloads, dimensions):

@@ -127,6 +127,20 @@ class TestWooCommerceUnits(unittest.TestCase):
 		self.assertEqual(options["Motor type"], ["brushless"])
 		self.assertEqual(options["Speeds"], ["2"])
 
+	def test_every_choice_of_a_detail_is_shown(self):
+		"""A detail with several choices comes as one entry for each; only the first was sent."""
+		choices = [
+			{
+				**_attribute("material", "Material", "Multi Select", label),
+				"option_code": code,
+				"option_label": label,
+			}
+			for code, label in (("steel", "Steel"), ("wood", "Wood"), ("steel", "Steel"))
+		]
+		plan = build_woocommerce_plan(_spec("Simple", [_payload("PIM-LIST-1", "HAMMER", "1 unit", choices)]))
+		rows = plan["simple_product"]["document"]["attributes"]
+		self.assertEqual([(row["name"], row["options"]) for row in rows], [("Material", ["Steel", "Wood"])])
+
 	def test_variable_plan_shows_units_on_the_varying_dimension(self):
 		dimension = {"attribute_code": "power", "attribute_name": "Power"}
 		payloads = [
