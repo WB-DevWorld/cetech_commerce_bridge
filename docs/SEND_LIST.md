@@ -15,7 +15,7 @@ From 0.6.0 there is a sender for WooCommerce stores, and **Send to the store** o
 | Old news never overwrites new | A newer change takes the place of older ones that have not gone out. An older one that turns up late is marked Replaced and never goes |
 | A failure is tried again, not for ever | After a failed attempt it waits 1, 5, 15, 60, then 240 minutes. After five failed attempts it stops and needs a person |
 | Nothing is sent twice on a guess | When it is not known whether the store received a change, it becomes Not Confirmed and waits for a person to look at the store |
-| Every attempt leaves a record | One `Bridge Send Attempt` for each attempt: when, how long, what came of it. Never changed, never deleted |
+| Every attempt leaves a record | One `Bridge Send Attempt` for each attempt: when, how long, what came of it. Never changed; an old one goes only with its own old record (Old records, below) |
 | No key or password is kept | A change that carries a credential is refused. An error text that looks like one is not stored |
 | The store's record is changed, not made twice | The sender is told the store's reference the PIM already holds for the record. When the store confirms a change and names its reference, that reference is kept in the PIM |
 | A reference is never written over | When the store's answer does not agree with what the PIM holds, both are left as they are and the change asks for a person |

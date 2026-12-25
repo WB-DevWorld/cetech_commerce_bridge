@@ -21,7 +21,7 @@ The staging shop sends no messages at all for now. Its safety plugin stops every
 | Messages about one thing are dealt with in order | A later message about the same order waits until the earlier one is finished. "Earlier" goes by the store's clock when both messages say when they happened |
 | All or nothing | The handler's work and the message's new status are saved together. A failure, a refusal or a stop part way keeps nothing of the handler's work |
 | A failure is tried again, not for ever | 1, 5, 15, 60, then 240 minutes; after five failed attempts it stops for a person |
-| Every attempt leaves a record | One `Bridge Handling Attempt` for each, never changed, never deleted |
+| Every attempt leaves a record | One `Bridge Handling Attempt` for each, never deleted; only a customer's name, email and phone are taken out of its text when the customer asks |
 | No key or password is kept | Any field in a message shaped like one (`password`, `consumer_secret` and the rest of the PIM's list) is kept as "(not kept)" |
 | The door trusts nothing | Unknown store, switched-off store, or no receiver: 404 and nothing kept. A message that fails the receiver's check: 401 and nothing kept. At most 300 requests a minute from one address |
 
