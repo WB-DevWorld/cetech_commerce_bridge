@@ -241,6 +241,28 @@ class TestOneProduct(UnitTestCase):
 		entry = build_entry("L", payload(attributes=[material]), FACTS)
 		self.assertEqual(entry.attributes["material"], "Bronze")
 
+	def test_several_choices_of_a_detail_are_all_told_and_other_is_not(self):
+		def choices(code, name, *labels):
+			return [
+				{
+					"attribute_code": code,
+					"attribute_name": name,
+					"data_type": "Multi Select",
+					"option_code": label.lower(),
+					"option_label": label,
+					"value": label.lower(),
+				}
+				for label in labels
+			]
+
+		rows = choices("material", "Material", "Steel", "Other", "Wood", "Glass", "Brass")
+		rows += choices("works_on", "Works on", "Metal", "Other", "Stone")
+		entry = build_entry("L", payload(attributes=rows), FACTS)
+		self.assertEqual(entry.attributes["material"], "Steel/Wood/Glass")
+		self.assertEqual(entry.attributes["product_detail"], [("Works on", "Metal, Stone")])
+		entry = build_entry("L", payload(attributes=choices("material", "Material", "Other")), FACTS)
+		self.assertEqual(entry.attributes["material"], "")
+
 	def test_a_pack_has_its_quantity_and_its_name_in_the_title(self):
 		entry = build_entry(
 			"L",

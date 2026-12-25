@@ -312,6 +312,10 @@ def category_path(payload):
 	return " > ".join(name for name in names if name)
 
 
+OTHER = "other"  # the choice of a list that stands for a word it does not have
+WORDS_MOST = 3
+
+
 def variant_attributes(values, product_values):
 	"""color, size, material and pattern from the item's variant values, else the product's."""
 	found = {}
@@ -329,13 +333,22 @@ def variant_attributes(values, product_values):
 			left.append(text)
 	if "size" not in found and len(left) == 1:
 		found["size"] = left[0]
-	for row in product_values:
-		kind = google_kind(row)
-		if kind and kind != "size" and kind not in found:
-			text = value_text(row)
-			if text:
-				found[kind] = text
+	for kind in VARIANT_ATTRIBUTES:
+		if kind != "size" and kind not in found:
+			found[kind] = several([row for row in product_values if google_kind(row) == kind])
 	return {kind: found.get(kind, "") for kind in VARIANT_ATTRIBUTES}
+
+
+def several(rows):
+	"""The words of one detail, the first of `rows`: with several choices "Steel/Wood", at most three, as
+	Google takes a material or a colour. The choice Other says nothing to a customer and is left out."""
+	rows = [row for row in rows if value_text(row) and row.get("option_code") != OTHER]
+	if not rows:
+		return ""
+	if not rows[0].get("option_code"):
+		return value_text(rows[0])
+	same = [value_text(row) for row in rows if row.get("attribute_code") == rows[0].get("attribute_code")]
+	return "/".join(list(dict.fromkeys(same))[:WORDS_MOST])
 
 
 def google_kind(row):
@@ -390,16 +403,21 @@ def highlights(content):
 
 
 def other_details(rows):
-	"""``[(name, value)]``: the product's specifications that no other attribute of the file gives."""
-	found = []
+	"""``[(name, value)]``: the product's specifications that no other attribute of the file gives.
+	Several choices of one detail make one line."""
+	found = {}
 	for row in rows:
 		code = row.get("attribute_code")
 		if code in CHOICES or code in MEASURES or google_kind(row) or row.get("data_type") == "Long Text":
 			continue
 		name, value = clean_text(row.get("attribute_name")), value_text(row)
-		if name and value and len(name) + len(value) + 2 <= LINE_LENGTH:
-			found.append((name, value))
-	return found[:DETAILS_MOST]
+		if not name or not value or row.get("option_code") == OTHER:
+			continue
+		if row.get("option_code") and code in found:
+			value = f"{found[code][1]}, {value}"
+		if len(name) + len(value) + 2 <= LINE_LENGTH:
+			found[code] = (name, value)
+	return list(found.values())[:DETAILS_MOST]
 
 
 def _word(value):

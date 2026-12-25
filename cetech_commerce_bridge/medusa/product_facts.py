@@ -78,6 +78,7 @@ def product_facts(payloads, listings=()):
 
 def specifications(payload):
 	rows = []
+	chosen = {}  # code: its line, for a detail picked from a list
 	for entry in payload.get("attributes") or []:
 		value = _text(entry.get("option_label"))
 		unit = None
@@ -86,7 +87,14 @@ def specifications(payload):
 		name = _text(entry.get("attribute_name"))
 		if value is None or not name:
 			continue
-		rows.append({"code": entry.get("attribute_code"), "name": name, "value": value, "unit": unit})
+		code = entry.get("attribute_code")
+		# A detail with several choices has one entry for each: one line for the customer.
+		if entry.get("option_code") and code in chosen:
+			chosen[code]["value"] += f", {value}"
+			continue
+		rows.append({"code": code, "name": name, "value": value, "unit": unit})
+		if entry.get("option_code"):
+			chosen[code] = rows[-1]
 	if specification_groups:
 		language = (payload.get("listing") or {}).get("locale")
 		groups = specification_groups([row["code"] for row in rows], language)
