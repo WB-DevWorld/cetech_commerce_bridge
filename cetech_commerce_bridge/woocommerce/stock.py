@@ -400,8 +400,9 @@ def _store_lines(order):
 NEVER = frappe._dict(revision=0, payload={}, on_its_way=False)
 
 
-def last_changes(store, keys):
-	"""``{key: its last change}`` on the send list for each of these stock figures that was ever on it.
+def last_changes(store, keys, operation=STOCK):
+	"""``{key: its last change}`` on the send list for each of these stock figures (or changes of another
+	kind, such as a price) that was ever on it.
 
 	``revision``: the highest there is. ``payload``: of the last change that was not withdrawn, empty
 	when each one was. ``on_its_way``: one of them has not reached its end."""
@@ -422,7 +423,7 @@ def last_changes(store, keys):
 			order by last_one.creation""",
 			{
 				"store": store,
-				"operation": STOCK,
+				"operation": operation,
 				"keys": tuple(some),
 				"unfinished": UNFINISHED_STATUSES,
 				"withdrawn": WITHDRAWN_STATUSES,

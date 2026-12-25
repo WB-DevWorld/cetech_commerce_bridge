@@ -193,10 +193,7 @@ class TestNothingReadsDifferently(OldRecordsCase):
 		for key in keys:
 			found[key] = [
 				stock.last_figure(store, key),
-				stock._next_revision(store, key),
 				medusa_stock.last_figure(store, key),
-				medusa_stock._next_revision(store, key),
-				medusa_stock._on_its_way(store, key),
 				prices.last_price(store, key),
 				prices.last_sale(store, key),
 				prices._sale_went(store, key),
@@ -207,7 +204,7 @@ class TestNothingReadsDifferently(OldRecordsCase):
 				scope = {"external_instance": store, "operation": operation, "business_key": key}
 				latest = {"filters": {**scope, "status": ("not in", ("Replaced", "Cancelled"))}, "limit": 1}
 				found[key] += [
-					prices._next_revision(store, key, operation),
+					stock.last_changes(store, [key], operation).get(key),
 					outbox._newest_standing_revision(scope),
 					# What the PIM's product page shows of each shop (simple._at_shop).
 					frappe.get_all(CHANGE, fields=["name"], order_by="creation desc", **latest),
