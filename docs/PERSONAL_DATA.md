@@ -21,6 +21,8 @@ Frank, 5 Dec 2026 (answer 35): customers' details are never cleared after a numb
 
 So the store app keeps what it reads until somebody presses it. Up to 0.13.3 a Store Connection had a box **Clear Customers' Details After (Days)**, 0 (never) on every site, and a daily job that cleared old orders and messages once a number was set. Both are taken out, so that no one can switch clearing by days on. A number a site may still hold in that box's column is no longer read: nothing is cleared, and nothing is deleted by the change itself. Frappe keeps the columns of removed boxes in the database; `bench trim-tables` would remove them, and is not needed.
 
+The daily removal of old stock and price records (`docs/SEND_LIST.md`, off to start with) touches no order, message or customer.
+
 The store app never changes or removes an ERPNext Customer, Contact, Address or Sales Order, nor the comment with the customer's note on a Sales Order.
 
 ## Erasing on request

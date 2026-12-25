@@ -150,7 +150,13 @@
   "webhooks_section",
   "webhook_secret",
   "column_break_webhooks",
-  "webhook_address"
+  "webhook_address",
+  "old_records_section",
+  "remove_old_records",
+  "old_records_days",
+  "column_break_old_records",
+  "last_removed_on",
+  "last_removed_note"
  ],
  "fields": [
   {
@@ -1075,11 +1081,47 @@
    "read_only": 1,
    "is_virtual": 1,
    "description": "Give this address at the store as the Delivery URL of a webhook for Order created, Order updated and Order restored. Orders sent this way are kept as Bring in orders keeps them, only from the day in Only Orders Placed From."
+  },
+  {
+   "fieldname": "old_records_section",
+   "fieldtype": "Section Break",
+   "label": "Old Stock and Price Records"
+  },
+  {
+   "fieldname": "remove_old_records",
+   "fieldtype": "Check",
+   "default": "0",
+   "label": "Remove Old Stock and Price Records",
+   "description": "Each stock figure and price sent to this store leaves a record on the send list. When ticked, the store app removes the old ones every day. The newest of every product stays, and so does everything that is not finished, needs a person or was decided by one. Products, orders, messages and customers' details are never removed."
+  },
+  {
+   "fieldname": "old_records_days",
+   "fieldtype": "Int",
+   "default": "180",
+   "depends_on": "remove_old_records",
+   "label": "Keep Records for This Many Days",
+   "description": "At least 90 days are kept, also when a smaller number is typed: the report How Fast Changes Reach the Shops looks back that far."
+  },
+  {
+   "fieldname": "column_break_old_records",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "last_removed_on",
+   "fieldtype": "Datetime",
+   "label": "Old Records Last Removed On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_removed_note",
+   "fieldtype": "Small Text",
+   "label": "What Was Removed",
+   "read_only": 1
   }
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-24 23:30:00.000000",
+ "modified": "2026-12-25 09:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Connection",

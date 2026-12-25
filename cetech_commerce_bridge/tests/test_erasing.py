@@ -241,6 +241,7 @@ class TestErasing(ErasingCase, OrdersCase):
 
 	def test_the_word_is_typed_and_the_list_is_the_one_that_was_shown(self):
 		name = self.made(5141)
+		logged = frappe.db.count(erasing.LOG)
 		seen = erasing.look(ORDER, name)["seen"]
 		for typed in ("", "erase", "yes"):
 			with self.assertRaises(frappe.ValidationError):
@@ -249,7 +250,7 @@ class TestErasing(ErasingCase, OrdersCase):
 		with self.assertRaises(frappe.ValidationError):
 			erasing.erase(ORDER, name, seen, "ERASE")
 		self.assertEqual(frappe.db.get_value(ORDER, name, "customer_email"), EMAIL)
-		self.assertEqual(frappe.db.count(erasing.LOG), 0)
+		self.assertEqual(frappe.db.count(erasing.LOG), logged)
 
 	def test_only_a_system_manager_may_look_or_erase(self):
 		name = self.made(5151)

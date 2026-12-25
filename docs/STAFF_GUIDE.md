@@ -377,6 +377,8 @@ Sending needs a key made for **Read/Write** at the store, **What the Key May Do*
 
 **Send the Search Title and Description To**, under Search Title and Description, starts at None: a product's search title and description are not sent. On Frank's word, choose the SEO plugin the store uses, Yoast SEO or Rank Math. Each product sent from then on carries its listing's approved Search Title and Search Description in that plugin's fields; an empty one is left out and never clears what the store holds. For a product already at the store, a PIM Manager presses **Send to the store** on it again. Choose None to stop at once.
 
+**Old records.** A busy store leaves thousands of records of sent stock figures and prices. On the Store Connection, under Messages, **Remove Old Stock and Price Records** removes those older than 180 days every day; the newest of every product stays. It is off until you tick it.
+
 ### The public picture store
 
 1. **Channels > Picture Store.** Fill in Storage Address, Bucket, Public Address, Access Key ID and Secret Access Key, and Save. Leave **Copy Approved Pictures to This Store** unticked. Whoever made the key types it here; it is kept encrypted and never shown again. `docs/PICTURE_STORE.md` says where each comes from at Cloudflare.

@@ -133,3 +133,9 @@ The worker (`sending/worker.py`, `process_due`) runs from the scheduler every fe
 
 Built since this list was first written: the incoming list (`docs/INCOMING_LIST.md`), the regular comparison and the alerts (`docs/WATCHING.md`), the WooCommerce sender (`docs/SENDING_PRODUCTS.md`).
 - Sending a change at once when it is listed; today it waits for the next round.
+
+## Old records
+
+Every stock figure and price sent leaves a record. On a Store Connection, under Messages, **Remove Old Stock and Price Records** (off to start with) has the store app remove the old ones every day (`old_send_records.py`). **Keep Records for This Many Days** is 180 unless another number is typed, and never fewer than 90.
+
+A record goes only when a newer one about the same product at the same store was sent after it. So the last figure and price each product was sent, and the next change's number, are read as before (`tests/test_old_send_records.py` compares every reader before and after). What is not finished, has a reference problem or was decided by a person stays. Product changes stay, because the picture store's clean-up reads all of them; so do orders and incoming messages, which can hold customers' details (`docs/PERSONAL_DATA.md`).

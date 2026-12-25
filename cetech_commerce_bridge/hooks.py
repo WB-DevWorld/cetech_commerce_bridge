@@ -303,6 +303,8 @@ scheduler_events = {
 		"cetech_commerce_bridge.picture_store.items.queue_items",
 		# Copies in the public picture store that nothing uses any more.
 		"cetech_commerce_bridge.picture_store.cleaning.queue_clean_up",
+		# Old records of stock figures and prices sent, for a store whose connection asks for it.
+		"cetech_commerce_bridge.old_send_records.queue_due_stores",
 		"cetech_commerce_bridge.woocommerce.comparison.compare_due_stores",
 		"cetech_commerce_bridge.medusa.comparison.compare_due_stores",
 	],
