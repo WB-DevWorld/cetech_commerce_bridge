@@ -576,7 +576,7 @@
    "fieldtype": "Check",
    "label": "Send Products to This Store",
    "default": "0",
-   "description": "Every hour, and with Send products now, put on the send list each product the PIM approved for the sales surfaces below that changed since its last sending: its words, pictures and variants, each variant's price from the store's price list, its company and its sales channels. A new product is made at the store; one the store has is changed, never deleted. Only while sending to this store is allowed. Nothing is changed in the PIM or ERPNext."
+   "description": "Every hour, and with Send products now, put on the send list each product the PIM approved for the sales surfaces below that changed since its last sending: its words, pictures and variants, each variant's price from the store's price list, its company and its sales channels. A new product is made at the store; one the store has is changed, never deleted. A product that is open for changes in the PIM keeps the words and pictures it was last sent with, and still gets today's prices. Only while sending to this store is allowed. Nothing is changed in the PIM or ERPNext."
   },
   {
    "fieldname": "publish_new_products",
