@@ -54,7 +54,7 @@ class TestExactBetweenOwnCompanies(PIMTestCase):
 
 	def test_the_hooks_are_registered_before_validate(self):
 		for doctype in ("Sales Invoice", "Sales Order", "Purchase Invoice", "Purchase Order"):
-			self.assertEqual(hooks.doc_events[doctype]["before_validate"], HOOK, doctype)
+			self.assertIn(HOOK, hooks.doc_events[doctype]["before_validate"], doctype)
 
 	def test_documents_between_own_companies_are_not_rounded(self):
 		for doctype, field, party in (

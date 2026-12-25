@@ -135,6 +135,12 @@ doc_events = {
 	"Delivery Note": {
 		# Commerce platform on every order and what follows from it (order_tags.py, Frank 20 Dec 2026).
 		"validate": "cetech_commerce_bridge.order_tags.fill_platform",
+		# Goods sent in parts keep the price their order agreed (agreed_prices.py).
+		"before_validate": [
+			"cetech_commerce_bridge.agreed_prices.keep_agreed_prices",
+			# ... and carry their part of an online order's taxes and delivery fee (order_parts.py).
+			"cetech_commerce_bridge.order_parts.share_fixed_amounts",
+		],
 		"on_submit": [
 			"cetech_commerce_bridge.woocommerce.order_progress.on_delivery_note_submit",
 			# A WooCommerce shop's Delivery Engine: the order is being prepared (engine_progress.py).
@@ -219,7 +225,11 @@ doc_events = {
 	# Cashiers sell at the till only (tills.py, Frank 18 Dec 2026): a desk invoice from someone whose
 	# only selling role is the cashier's is refused. Till sales and returns are untouched.
 	"Sales Invoice": {
-		"before_validate": "cetech_commerce_bridge.internal_rounding.exact_between_own_companies",
+		"before_validate": [
+			"cetech_commerce_bridge.internal_rounding.exact_between_own_companies",
+			"cetech_commerce_bridge.agreed_prices.keep_agreed_prices",
+			"cetech_commerce_bridge.order_parts.share_fixed_amounts",
+		],
 		"validate": [
 			"cetech_commerce_bridge.tills.refuse_desk_invoice_for_cashier",
 			"cetech_commerce_bridge.order_tags.fill_platform",
