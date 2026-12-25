@@ -23,7 +23,7 @@ The staging shop sends no messages at all for now. Its safety plugin stops every
 | A failure is tried again, not for ever | 1, 5, 15, 60, then 240 minutes; after five failed attempts it stops for a person |
 | Every attempt leaves a record | One `Bridge Handling Attempt` for each, never deleted; only a customer's name, email and phone are taken out of its text when the customer asks |
 | No key or password is kept | Any field in a message shaped like one (`password`, `consumer_secret` and the rest of the PIM's list) is kept as "(not kept)" |
-| The door trusts nothing | Unknown store, switched-off store, or no receiver: 404 and nothing kept. A message that fails the receiver's check: 401 and nothing kept. At most 300 requests a minute from one address |
+| The door trusts nothing | Unknown store, switched-off store, no receiver, or a message that fails the receiver's check: 401 and nothing kept. At most 300 requests a minute from one address |
 
 ## The stages of a message
 
@@ -68,6 +68,8 @@ A handler, registered in `hooks.py` under `commerce_bridge_handlers` by kind of 
 A receiver, registered under `commerce_bridge_receivers` by the System Code of the store's External System, checks the store's signature and returns `Arrival` records (`receiving/receivers.py`). The door's address is:
 
     POST /api/method/cetech_commerce_bridge.receiving.door.receive?store=<External Instance>
+
+The store is taken from the address, never from the message: Frappe hands a method the JSON body in place of the address's own values, so the door reads the address itself.
 
 It gives the same answer, 401, for every message it refuses, whatever the reason; the text names what to check: the store in the address, that the store is switched on, and the secret. A message larger than 1 MB is answered 413, by its stated length where it states one.
 

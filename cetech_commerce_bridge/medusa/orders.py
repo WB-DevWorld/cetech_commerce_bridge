@@ -212,7 +212,14 @@ def read_and_make(store, client=None, commit=True):
 		pluck="name",
 		order_by="date_created asc",
 	):
-		state = make_sales_order(name)
+		try:
+			state = make_sales_order(name)
+		except frappe.QueryDeadlockError:
+			# A person or a message is at this order at this moment. The next reading looks again.
+			if not commit:
+				raise
+			frappe.db.rollback()
+			continue
 		if state in made:
 			made[state] += 1
 		if commit:
@@ -256,10 +263,8 @@ def read_orders(store, client=None, commit=True, recent_only=False):
 			counts["read"] += 1
 			parts = split_by_company(client, record, locations, LineSellers(client, store, record, locations))
 			counts["parts"] += len(parts)
-			for part in parts:
-				counts[keep_part(store, record, part)] += 1
-			if commit:
-				frappe.db.commit()
+			for outcome in _keep_parts(store, record, parts, commit):
+				counts[outcome] += 1
 	except NoKey:
 		_note(store, no_key_words(), commit)
 		return counts
@@ -292,6 +297,24 @@ def read_orders(store, client=None, commit=True, recent_only=False):
 		until=None if recent_only else started,
 	)
 	return counts
+
+
+def _keep_parts(store, record, parts, commit, again=True):
+	"""Keep an order's parts. Returns what became of each.
+
+	An order that a message, another reading or a person changes at the same moment is kept on a
+	second try; if it is still being changed then, the next reading keeps it. The orders after it are
+	read either way."""
+	try:
+		outcomes = [keep_part(store, record, part) for part in parts]
+		if commit:
+			frappe.db.commit()
+		return outcomes
+	except frappe.QueryDeadlockError:
+		if not commit:
+			raise
+		frappe.db.rollback()
+		return _keep_parts(store, record, parts, commit, again=False) if again else []
 
 
 def day_start_utc(day):
