@@ -426,9 +426,9 @@ class TestTheDoor(IncomingListCase):
 
 	def test_with_no_receiver_everything_is_turned_away_and_nothing_kept(self):
 		body = {"topic": TOPIC, "id": "5"}
-		self.assertEqual(self.knock(self.store.name, body), (404, 404))
-		self.assertEqual(self.knock("no_such_store", body), (404, 404))
-		self.assertEqual(self.knock("", body), (404, 404))
+		self.assertEqual(self.knock(self.store.name, body), (401, 401))
+		self.assertEqual(self.knock("no_such_store", body), (401, 401))
+		self.assertEqual(self.knock("", body), (401, 401))
 		self.assertEqual(self.kept(), 0)
 
 	def test_a_message_that_is_not_genuine_is_turned_away(self):
@@ -453,5 +453,5 @@ class TestTheDoor(IncomingListCase):
 	def test_a_store_switched_off_is_turned_away(self):
 		self.with_receiver()
 		frappe.db.set_value("PIM External Instance", self.store.name, "enabled", 0)
-		self.assertEqual(self.knock(self.store.name, {"topic": TOPIC, "id": "5"}), (404, 404))
+		self.assertEqual(self.knock(self.store.name, {"topic": TOPIC, "id": "5"}), (401, 401))
 		self.assertEqual(self.kept(), 0)

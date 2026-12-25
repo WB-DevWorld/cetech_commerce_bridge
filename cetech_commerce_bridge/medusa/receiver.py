@@ -34,21 +34,15 @@ What this receiver does:
 It reads only the connection and writes nothing; the door puts what it returns on the list.
 """
 
-import base64
-import hashlib
 import hmac
 import json
 import re
 import time
 from datetime import UTC, datetime
 
-import frappe
-from frappe.utils.password import get_decrypted_password
+from cetech_commerce_bridge.receiving import receivers
+from cetech_commerce_bridge.receiving.receivers import NO_SECRET, Arrival, NotGenuine, webhook_secret
 
-from cetech_commerce_bridge.medusa.client import CONNECTION
-from cetech_commerce_bridge.receiving.receivers import Arrival, NotGenuine
-
-SECRET_FIELD = "webhook_secret"
 # What Medusa sends (BRIDGE_TOPICS in CETECH_Medusa src/lib/bridge-webhook.ts). Each is kept under
 # ``medusa.<topic>``, so that a WooCommerce order handler is never handed a Medusa order.
 EVENTS = (
@@ -77,11 +71,13 @@ class Receiver:
 		stamp = (headers.get("x-medusa-timestamp") or "").strip()
 		signature = (headers.get("x-medusa-signature") or "").strip()
 		secret = webhook_secret(store)
-		if not secret or not stamp or not signature or not re.match(r"^\d{1,12}$", stamp):
+		# As bytes: what a stranger sends may hold any character.
+		signed = hmac.compare_digest(
+			signature_of(secret or NO_SECRET, stamp, body).encode(), signature.encode()
+		)
+		if not secret or not signed or not re.match(r"^\d{1,12}$", stamp):
 			raise NotGenuine
 		if abs((now if now is not None else time.time()) - int(stamp)) > TOLERANCE_SECONDS:
-			raise NotGenuine
-		if not hmac.compare_digest(signature_of(secret, stamp, body), signature):
 			raise NotGenuine
 		try:
 			event = json.loads(body)
@@ -106,14 +102,6 @@ class Receiver:
 		]
 
 
-def webhook_secret(store):
-	"""The secret typed on the store's connection, or None."""
-	if not frappe.db.exists(CONNECTION, store):
-		return None
-	return get_decrypted_password(CONNECTION, store, SECRET_FIELD, raise_exception=False) or None
-
-
 def signature_of(secret, stamp, body):
 	"""What Medusa puts in X-Medusa-Signature for this body, signed at this time."""
-	signed = f"{stamp}.".encode() + (body or b"")
-	return base64.b64encode(hmac.new(secret.encode("utf-8"), signed, hashlib.sha256).digest()).decode("ascii")
+	return receivers.signature_of(secret, f"{stamp}.".encode() + (body or b""))

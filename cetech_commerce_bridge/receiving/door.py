@@ -7,9 +7,12 @@
 
 Anyone on the internet can reach this address, so it trusts nothing it is sent:
 
-- A store that does not exist, is switched off, or has no receiver installed for its kind gets
-  the same answer, 404, and nothing of the request is kept.
-- Otherwise the receiver checks the store's signature. A message that is not genuine gets 401
+- Every message that is refused gets the same answer, 401, whatever the reason: the store does not
+  exist, is switched off or takes no messages, or the message is not genuine. The reasons take
+  about the same work, and nothing of the request is kept.
+- A message that is too large gets 413, by its stated length where it states one, before its store
+  is looked at.
+- WooCommerce's unsigned test call, made when a webhook is saved, gets 200 whatever store it names,
   and nothing is kept.
 - A genuine message is put on the incoming list and answered 200 at once. It is dealt with
   later, by the list's own round, so that the store is never kept waiting.
@@ -20,31 +23,45 @@ System Manager has typed the webhook's secret on the store's connection.
 
 import frappe
 from frappe.rate_limiter import rate_limit
+from frappe.utils import cint
 
 from cetech_commerce_bridge.receiving import HOW_PUSHED, inbox
-from cetech_commerce_bridge.receiving.receivers import Arrival, NotGenuine, get_receiver
-from cetech_commerce_bridge.sending.outbox import system_code_of
+from cetech_commerce_bridge.receiving.inbox import INSTANCE, SYSTEM
+from cetech_commerce_bridge.receiving.receivers import (
+	Arrival,
+	NoStore,
+	NotGenuine,
+	get_receiver,
+	is_test_call,
+)
 
 MAX_BODY_BYTES = 1024 * 1024
-TURNED_AWAY = "Nothing here takes messages from this store."
+TOO_LARGE = "This message is too large."
+TURNED_AWAY = (
+	"This message was not taken. Check the store in the address, that the store is switched on, "
+	"and the secret the message is signed with."
+)
 
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 @rate_limit(limit=300, seconds=60)
 def receive(store=None):
-	"""Take one request from a store. Answers 200, 401, 404 or 413."""
-	store = (store or "").strip()
-	receiver = _receiver_for(store)
-	if receiver is None:
-		return _answer(404, TURNED_AWAY)
+	"""Take one request from a store. Answers 200, 401 or 413."""
+	# Frappe has read a request's body before it comes here, up to the site's own limit
+	# (max_file_size); the stated length is looked at first so that no more is done with it.
+	if (frappe.request.content_length or 0) > MAX_BODY_BYTES:
+		return _answer(413, TOO_LARGE)
 	body = frappe.request.get_data(cache=False) or b""
 	if len(body) > MAX_BODY_BYTES:
-		return _answer(413, "This message is too large.")
+		return _answer(413, TOO_LARGE)
 	headers = {key.lower(): value for key, value in frappe.request.headers.items()}
+	if is_test_call(headers, body):
+		return _answer(200, "Kept.", kept=0)
+	store = str(store or "").strip()
 	try:
-		arrivals = receiver.read(store, headers, body)
+		arrivals = _receiver_for(store).read(store, headers, body)
 	except NotGenuine:
-		return _answer(401, "This message could not be shown to come from the store.")
+		return _answer(401, TURNED_AWAY)
 	kept = []
 	for arrival in arrivals or ():
 		if not isinstance(arrival, Arrival):
@@ -64,12 +81,20 @@ def receive(store=None):
 
 
 def _receiver_for(store):
-	"""The receiver for this store, or None when the store may not send to this address."""
-	if not store or len(store) > 140 or not frappe.db.exists("PIM External Instance", store):
-		return None
-	if not inbox.store_is_on(store):
-		return None
-	return get_receiver(system_code_of(store))
+	"""The receiver for this store. One that refuses everything when the store may not send here.
+
+	The same look-ups are made for every name, also for one that is no store's.
+	"""
+	name = store if store and len(store) <= 140 else "-"
+	instance = frappe.db.get_value(INSTANCE, name, ["enabled", "external_system"], as_dict=True)
+	system = frappe.db.get_value(
+		SYSTEM,
+		(instance and instance.external_system) or "-",
+		["enabled", "system_code"],
+		as_dict=True,
+	)
+	switched_on = instance and cint(instance.enabled) and system and cint(system.enabled)
+	return (get_receiver(system.system_code) if switched_on else None) or NoStore()
 
 
 def _answer(status, text, **extra):
