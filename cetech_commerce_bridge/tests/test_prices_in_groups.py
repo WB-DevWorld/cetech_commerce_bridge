@@ -233,9 +233,7 @@ class TestPricesInGroups(SaleCase):
 
 	def test_one_number_kept_for_two_languages_is_listed_once(self):
 		model, item = self.simple("pig-two", 8101)
-		make_mapping(
-			self.store.name, "PIM Product Model", model, "8101", entity_type="product", locale="fr"
-		)
+		make_mapping(self.store.name, "PIM Product Model", model, "8101", entity_type="product", locale="fr")
 		self.in_list(item, 12)
 		self.in_list(item, 9, SALE_LIST)
 		counts = queue_prices(self.store.name, commit=False)

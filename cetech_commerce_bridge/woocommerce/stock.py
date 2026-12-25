@@ -19,6 +19,9 @@ booked in ERPNext, so that the shop never puts it on sale a second time:
 - **open till sales**: submitted POS Invoices not yet consolidated at the POS closing, which
   ERPNext puts into its stock figures only then.
 
+It leaves out the units of batches past their expiry date as well: ERPNext still counts them as
+stock, and refuses to sell them.
+
 Every five minutes, for each store with Send Stock Figures ticked and warehouses chosen, a figure
 that differs from the last one put on the send list goes on it (``stock.level.save``). When stock
 moves, or a till sale, a Sales Order or a store order changes, its items are noted, and the round
@@ -35,7 +38,7 @@ from collections import defaultdict
 
 import frappe
 from frappe import _
-from frappe.utils import cint, create_batch, flt, now_datetime
+from frappe.utils import cint, create_batch, flt, now_datetime, nowdate
 
 from cetech_commerce_bridge.markets import market_problem, store_values
 from cetech_commerce_bridge.sending import CHANGE, MANAGER_ROLES, UNFINISHED_STATUSES, WITHDRAWN_STATUSES
@@ -259,7 +262,8 @@ def may_be_sold(item, warehouses, pack=1, not_booked=None, kept_back=0, added_ba
 
 
 def on_shelf(warehouses, items):
-	"""{Item: units} on hand in these warehouses, less what submitted Sales Orders reserve there."""
+	"""{Item: units} on hand in these warehouses, less what submitted Sales Orders reserve there and less
+	the units of batches past their expiry date."""
 	found = {}
 	for names in create_batch(sorted({item for item in items if item}), AT_ONCE):
 		for item, units in frappe.db.sql(
@@ -268,6 +272,43 @@ def on_shelf(warehouses, items):
 			{"items": tuple(names), "warehouses": tuple(warehouses)},
 		):
 			found[item] = flt(units)
+	for item, units in expired_units(warehouses, found).items():
+		if item in found:
+			found[item] -= units
+	return found
+
+
+def expired_units(warehouses, items):
+	"""{Item: units} in these warehouses of batches past their expiry date.
+
+	ERPNext's Bin counts them as any other stock, and refuses to sell them: they stand there until a
+	person writes them off. A batch still sells on its last day, as ERPNext lets it.
+	"""
+	from erpnext.stock.doctype.serial_and_batch_bundle.serial_and_batch_bundle import (
+		get_available_batches,
+		get_stock_ledgers_batches,
+	)
+
+	found = defaultdict(float)
+	warehouses = list(warehouses)
+	for names in create_batch(sorted(items), AT_ONCE):
+		batches = dict(
+			frappe.get_all(
+				"Batch",
+				filters={"item": ("in", names), "expiry_date": ("<", nowdate())},
+				fields=["name", "item"],
+				as_list=True,
+			)
+		)
+		for some in create_batch(sorted(batches), AT_ONCE):
+			asked = frappe._dict(batch_no=list(some), warehouse=warehouses, for_stock_levels=True)
+			units = defaultdict(float)
+			# Booked in a batch bundle, and by an older ERPNext on the stock ledger line itself.
+			for row in (*get_available_batches(asked), *get_stock_ledgers_batches(asked).values()):
+				units[row.batch_no, row.warehouse] += flt(row.qty)
+			for (batch, _warehouse), quantity in units.items():
+				if quantity > 0 and batch in batches:
+					found[batches[batch]] += quantity
 	return found
 
 
