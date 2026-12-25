@@ -201,7 +201,7 @@ class TestWooCommerceProvider(PIMTestCase):
 		)
 		self._act(frappe.get_doc("PIM Product Model", built["model"].name), "Reopen", built["manager"].name)
 		model = frappe.get_doc("PIM Product Model", built["model"].name)
-		model.lifecycle_status = "Discontinued"
+		model.lifecycle_status = "Draft"
 		model.save()
 		self._approve(model, built["editor"], built["reviewer"], built["manager"])
 		stale = preflight_woocommerce_plan(profile.name)

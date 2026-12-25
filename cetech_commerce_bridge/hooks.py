@@ -111,7 +111,11 @@ doc_events = {
 	"PIM Product Model": {
 		"on_trash": "cetech_commerce_bridge.woocommerce.intake.forget_suggestions_of",
 		# One the PIM keeps back comes off sale at a WooCommerce shop that asks for it (woocommerce/stops.py).
-		"on_update": "cetech_commerce_bridge.woocommerce.stops.on_product_saved",
+		# In the same way a Medusa shop's sales channels follow it at once (medusa/stops.py).
+		"on_update": [
+			"cetech_commerce_bridge.woocommerce.stops.on_product_saved",
+			"cetech_commerce_bridge.medusa.stops.on_product_saved",
+		],
 	},
 	# A store order delivered in full is told to its store as completed, when its connection asks
 	# for it (woocommerce/order_progress.py). Nothing here can stop a Delivery Note.
