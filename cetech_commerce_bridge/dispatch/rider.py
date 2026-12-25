@@ -18,6 +18,8 @@ tells a Medusa store the order arrived when its connection asks (``medusa/shippi
 """
 
 import hmac
+import math
+import re
 
 import frappe
 from frappe import _
@@ -32,12 +34,27 @@ FINISHED = "This run is finished. Thank you."
 # Wrong delivery codes one drop may take before only a new link from the shop lets it be marked
 # delivered: with 4-digit codes, 5 tries guess right 1 time in 2,000.
 MOST_WRONG_CODES = 5
+PLAIN_FIGURES = re.compile(r"[0-9]{1,12}(\.[0-9]+)?")
+
+
+def read_cash(typed):
+	"""The cash a rider typed. Empty is none. A comma is asked about and never guessed at: "12,50" is
+	12.50 to one person and 1250 to another."""
+	text = str(typed if typed is not None else "").strip()
+	if not text:
+		return 0
+	if not PLAIN_FIGURES.fullmatch(text):
+		frappe.throw(
+			_("Write the cash you collected in figures with a point and no comma, such as 1250.50."),
+			frappe.ValidationError,
+		)
+	return flt(text)
 
 
 def cash_allowed(already_today, cash, limit):
 	"""None when this cash may be taken, else why not. No database."""
 	cash = flt(cash)
-	if cash < 0:
+	if not 0 <= cash < math.inf:
 		return _("Cash collected is 0 or more.")
 	if flt(limit) > 0 and flt(already_today) + cash > flt(limit) + 0.005:
 		return _("This would take you above {0} held today. Hand in the cash you hold first.").format(
@@ -127,7 +144,7 @@ def delivered(run, delivery_note, code=None, cash=None):
 				"delivered": False,
 				"message": _("That is not this order's delivery code. Ask the customer again."),
 			}
-	cash = flt(cash) if cint(config.riders_collect_cash) else 0
+	cash = read_cash(cash) if cint(config.riders_collect_cash) else 0
 	if cash > flt(row.to_collect) + 0.005:
 		frappe.throw(_("This order has {0} left to pay.").format(f"{flt(row.to_collect):,.2f}"))
 	if cash:

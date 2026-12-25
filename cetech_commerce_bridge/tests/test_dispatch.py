@@ -36,6 +36,26 @@ class TheRoutes(PIMTestCase):
 		self.assertIsNone(rider.cash_allowed(100, 50, 150))
 		self.assertTrue(rider.cash_allowed(100, 60, 150))
 		self.assertTrue(rider.cash_allowed(0, -1, 0))
+		self.assertTrue(rider.cash_allowed(0, float("nan"), 0))
+
+	def test_cash_is_read_as_typed_and_never_guessed(self):
+		for typed, means in (("12.50", 12.5), (" 100 ", 100), (100, 100), (100.5, 100.5), ("", 0), (None, 0)):
+			self.assertEqual(rider.read_cash(typed), means)
+		for typed in (
+			"nan",
+			"NaN",
+			"inf",
+			"-5",
+			"1,5",
+			"12,50",
+			"1,250",
+			"1e3",
+			"ten",
+			"5 GHS",
+			float("nan"),
+		):
+			with self.subTest(typed=typed), self.assertRaisesRegex(frappe.ValidationError, "in figures"):
+				rider.read_cash(typed)
 
 	def test_only_checked_cash_is_handed_in(self):
 		stops = [
