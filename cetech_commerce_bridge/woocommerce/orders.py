@@ -64,6 +64,7 @@ from frappe.utils import escape_html, flt, get_datetime, get_system_timezone, ge
 
 from cetech_commerce_bridge.channels import line_cost_centres
 from cetech_commerce_bridge.channels import tag_draft as tag_channel
+from cetech_commerce_bridge.erasing import erased_record, erased_words, is_erased
 from cetech_commerce_bridge.markets import market_tax, order_problem, store_values
 from cetech_commerce_bridge.order_tags import platform_for_kind, tag_order
 from cetech_commerce_bridge.paystack.check import stands_against
@@ -301,11 +302,16 @@ def keep_order(store, record):
 	record = {key: value for key, value in record.items() if key not in DROPPED}
 	record = without_secrets(record)
 	number = str(record.get("id") or "")
+	erased = is_erased(store, number)
+	if erased:
+		record = erased_record(record)
 	name = f"{store}-o-{number}"
 	billing = record.get("billing") or {}
 	status = str(record.get("status") or "")
 	values = {
-		"title": _("Order {0}: {1}").format(record.get("number") or number, _person(billing))[:140],
+		"title": _("Order {0}: {1}").format(
+			record.get("number") or number, _("details erased") if erased else _person(billing)
+		)[:140],
 		"external_instance": store,
 		"store_order_id": number,
 		"order_number": str(record.get("number") or number),
@@ -330,7 +336,7 @@ def keep_order(store, record):
 		"last_read_on": now_datetime(),
 		"store_record": json.dumps(record, sort_keys=True, default=str),
 	}
-	if delivery.keeps_details(store):
+	if delivery.keeps_details(store) and not erased:
 		# The Delivery Engine's record, when the store's connection asks for it (woocommerce/delivery.py).
 		values.update(delivery.details(record))
 	existing = frappe.db.get_value(
@@ -456,6 +462,8 @@ def _make_sales_order(name):
 		)
 	if order.store_status in WITHDRAWN:
 		return _set(order, NOT_FOR_ERPNEXT, None)
+	if order.details_erased_on:
+		return _set(order, NEEDS_A_PERSON, erased_words())
 	if order.store_status not in TO_MAKE:
 		# A state another plugin added (a till's "in the kitchen", say): never dropped unseen.
 		return _set(

@@ -15,7 +15,7 @@ from werkzeug.test import EnvironBuilder
 from werkzeug.wrappers import Request
 
 from cetech_commerce_bridge.receiving import HANDLED, MESSAGE, door
-from cetech_commerce_bridge.receiving.receivers import NotGenuine
+from cetech_commerce_bridge.receiving.receivers import NO_SECRET, NotGenuine
 from cetech_commerce_bridge.receiving.worker import process_message
 from cetech_commerce_bridge.tests.test_orders import CONNECTION, OrdersCase, order
 from cetech_commerce_bridge.woocommerce.order_messages import order_changed
@@ -112,8 +112,73 @@ class TestTheDoor(WebhookCase):
 			answer = door.receive(store=self.store)
 		return answer["status"]
 
+	def answer(self, store, headers, body, stated=None):
+		"""The whole answer: what it says and its number."""
+		builder = EnvironBuilder(method="POST", data=body, headers=headers)
+		environ = builder.get_environ()
+		if stated is not None:
+			environ["CONTENT_LENGTH"] = str(stated)
+		frappe.local.request = Request(environ)
+		self.addCleanup(setattr, frappe.local, "request", None)
+		frappe.local.response = frappe._dict()
+		frappe.local.request_ip = "192.0.2.12"
+		frappe.local.form_dict = frappe._dict(cmd="cetech_commerce_bridge.receiving.door.receive")
+		with patch(RECEIVERS, return_value={"orders_shop": RECEIVER}):
+			answer = door.receive(store=store)
+		return answer, frappe.local.response["http_status_code"]
+
 	def kept(self):
 		return frappe.get_all(MESSAGE, filters={"external_instance": self.store}, pluck="name")
+
+	def test_every_refused_message_gets_the_same_answer(self):
+		headers, body = self.signed(order(9221), signature="AAAA")
+		wrong = self.answer(self.store, headers, body)
+		self.assertEqual(wrong[1], 401)
+		answers = {
+			"unknown": self.answer("no-such-store", headers, body),
+			"no name": self.answer("", headers, body),
+			"long name": self.answer("x" * 200, headers, body),
+			"unsigned": self.answer(self.store, {}, body),
+			"any character": self.answer(
+				self.store, {**headers, "x-wc-webhook-signature": "\u00e9\u00e9"}, body
+			),
+		}
+		self.type_secret("")
+		answers["no secret"] = self.answer(self.store, headers, body)
+		answers["signed with the stand-in"] = self.answer(
+			self.store, *self.signed(order(9221), secret=NO_SECRET)
+		)
+		self.type_secret(SECRET)
+		frappe.db.set_value("PIM External Instance", self.store, "enabled", 0)
+		answers["switched off"] = self.answer(self.store, *self.signed(order(9221)))
+		for reason, answer in answers.items():
+			self.assertEqual(answer, wrong, reason)
+		self.assertEqual(self.kept(), [])
+
+	def test_the_same_look_ups_are_made_for_every_store(self):
+		headers, body = self.signed(order(9222), signature="AAAA")
+		self.answer(self.store, headers, body)
+
+		def looked_up(store):
+			with patch.object(frappe.db, "sql", wraps=frappe.db.sql) as sql:
+				self.answer(store, headers, body)
+			return sql.call_count
+
+		self.assertEqual(looked_up("no-such-store"), looked_up(self.store))
+
+	def test_the_test_call_is_answered_the_same_for_every_store(self):
+		known = self.answer(self.store, {}, b"webhook_id=17")
+		self.assertEqual(known[1], 200)
+		self.assertEqual(self.answer("no-such-store", {}, b"webhook_id=17"), known)
+		self.assertEqual(self.kept(), [])
+
+	def test_a_message_that_says_it_is_too_large_is_refused_before_it_is_read(self):
+		headers, body = self.signed(order(9223))
+		with patch.object(Request, "get_data", side_effect=AssertionError("read")):
+			known = self.answer(self.store, headers, body, stated=door.MAX_BODY_BYTES + 1)
+			unknown = self.answer("no-such-store", headers, body, stated=door.MAX_BODY_BYTES + 1)
+		self.assertEqual(known[1], 413)
+		self.assertEqual(known, unknown)
 
 	def test_a_signed_order_is_kept_once_and_handled_into_a_store_order(self):
 		headers, body = self.signed(order(9206))

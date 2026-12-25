@@ -21,7 +21,7 @@ Each Store Order, Store Customer and Store Price Line keeps its store's name (**
 
 The connection's note on the last reading says how many orders were read ("1 order read: 1 new, 0 changed."), or why the reading stopped, in words and with who acts ("The reading stopped. No key has been entered on this store's connection yet, ... A System Manager enters the store's key under The Store's Key on the Store Connection and saves ... What was read is kept.").
 
-A settled order keeps its customer's details: nothing clears them by a clock (Frank, 5 Dec 2026). Erasing a customer's details on request is planned: `docs/PERSONAL_DATA.md`.
+A settled order keeps its customer's details: nothing clears them by a clock (Frank, 5 Dec 2026). A System Manager erases them when the customer asks: `docs/PERSONAL_DATA.md`.
 
 ## Every hour, when ticked
 

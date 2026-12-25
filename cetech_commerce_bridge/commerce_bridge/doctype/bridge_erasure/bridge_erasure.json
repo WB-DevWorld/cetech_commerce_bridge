@@ -1,0 +1,102 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "hash",
+ "creation": "2026-12-25 09:00:00",
+ "description": "Each time a customer's details were erased from the store app because the customer asked: who did it, when, and how many records. It never says whose.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "erased_on",
+  "erased_by",
+  "column_break_counts",
+  "store_orders",
+  "incoming_messages",
+  "store_customers",
+  "trade_requests",
+  "left_section",
+  "left_in_erpnext"
+ ],
+ "fields": [
+  {
+   "fieldname": "erased_on",
+   "fieldtype": "Datetime",
+   "label": "Erased On",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "erased_by",
+   "fieldtype": "Link",
+   "label": "Erased By",
+   "read_only": 1,
+   "options": "User",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "column_break_counts",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "store_orders",
+   "fieldtype": "Int",
+   "label": "Store Orders",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "incoming_messages",
+   "fieldtype": "Int",
+   "label": "Incoming Messages",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "store_customers",
+   "fieldtype": "Int",
+   "label": "Store Customers",
+   "read_only": 1
+  },
+  {
+   "fieldname": "trade_requests",
+   "fieldtype": "Int",
+   "label": "Trade Account Requests",
+   "read_only": 1
+  },
+  {
+   "fieldname": "left_section",
+   "fieldtype": "Section Break",
+   "label": "Left in ERPNext"
+  },
+  {
+   "fieldname": "left_in_erpnext",
+   "fieldtype": "Small Text",
+   "label": "For a Person to Handle",
+   "read_only": 1,
+   "description": "How many ERPNext records were shown to the person who erased. The store app never changes them."
+  }
+ ],
+ "in_create": 1,
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-25 09:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Commerce Bridge",
+ "name": "Bridge Erasure",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1,
+   "export": 0,
+   "email": 0,
+   "print": 0,
+   "permlevel": 0
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 0
+}

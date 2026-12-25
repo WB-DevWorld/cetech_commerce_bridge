@@ -35,6 +35,10 @@ doctype_js = {
 	"PIM WooCommerce Plan Snapshot": "public/js/woocommerce_plan_snapshot.js",
 	# Wholesale and quantity prices on a store's connection (woocommerce/b2bking.py, price_lines.py).
 	"Bridge Store Connection": "public/js/store_connection_prices.js",
+	# Erasing a customer's details when the customer asks (erasing.py).
+	"Bridge Store Order": "public/js/erase_customer.js",
+	"Bridge Store Customer": "public/js/erase_customer.js",
+	"Bridge Trade Request": "public/js/erase_customer.js",
 }
 
 # Kinds of store
@@ -256,8 +260,8 @@ has_permission = {
 # Every hour, PIM Managers are told when a count of what needs a person has gone up
 # (cetech_commerce_bridge.monitoring). Every day, each store with Compare Every Day ticked is
 # compared with the holding list and the PIM (cetech_commerce_bridge.woocommerce.comparison).
-# Customers' details are never cleared by a clock (Frank, 5 Dec 2026): erasing them comes later, on
-# a person's request, and nothing here may run it by days (docs/PERSONAL_DATA.md).
+# Customers' details are never cleared by a clock (Frank, 5 Dec 2026): they are erased on a
+# person's request (erasing.py), and nothing here may run it by days (docs/PERSONAL_DATA.md).
 scheduler_events = {
 	"cron": {
 		"* * * * *": [
@@ -304,6 +308,8 @@ scheduler_events = {
 		"cetech_commerce_bridge.picture_store.items.queue_items",
 		# Copies in the public picture store that nothing uses any more.
 		"cetech_commerce_bridge.picture_store.cleaning.queue_clean_up",
+		# Old records of stock figures and prices sent, for a store whose connection asks for it.
+		"cetech_commerce_bridge.old_send_records.queue_due_stores",
 		"cetech_commerce_bridge.woocommerce.comparison.compare_due_stores",
 		"cetech_commerce_bridge.medusa.comparison.compare_due_stores",
 	],

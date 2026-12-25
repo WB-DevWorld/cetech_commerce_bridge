@@ -18,7 +18,7 @@ From 0.6.0 there is a sender for WooCommerce stores, and **Send to the store** o
 | Old news never overwrites new | A newer change takes the place of older ones that have not gone out. An older one that turns up late is marked Replaced and never goes |
 | A failure is tried again, not for ever | After a failed attempt it waits 1, 5, 15, 60, then 240 minutes. After five failed attempts it stops and needs a person |
 | Nothing is sent twice on a guess | When it is not known whether the store received a change, it becomes Not Confirmed and waits for a person to look at the store |
-| Every attempt leaves a record | One `Bridge Send Attempt` for each attempt: when, how long, what came of it. Never changed, never deleted |
+| Every attempt leaves a record | One `Bridge Send Attempt` for each attempt: when, how long, what came of it. Never changed; an old one goes only with its own old record (Old records, below) |
 | No key or password is kept | A change that carries a credential is refused. An error text that looks like one is not stored |
 | The store's record is changed, not made twice | The sender is told the store's reference the PIM already holds for the record. When the store confirms a change and names its reference, that reference is kept in the PIM |
 | A reference is never written over | When the store's answer does not agree with what the PIM holds, both are left as they are and the change asks for a person |
@@ -141,3 +141,9 @@ The worker (`sending/worker.py`, `process_due`) runs from the scheduler every mi
 
 Built since this list was first written: the incoming list (`docs/INCOMING_LIST.md`), the regular comparison and the alerts (`docs/WATCHING.md`), the WooCommerce sender (`docs/SENDING_PRODUCTS.md`).
 - Sending a change at once when it is listed; today it waits for the next round, a minute at most.
+
+## Old records
+
+Every stock figure and price sent leaves a record. On a Store Connection, under Messages, **Remove Old Stock and Price Records** (off to start with) has the store app remove the old ones every day (`old_send_records.py`). **Keep Records for This Many Days** is 180 unless another number is typed, and never fewer than 90.
+
+A record goes only when a newer one about the same product at the same store was sent after it. So the last figure and price each product was sent, and the next change's number, are read as before (`tests/test_old_send_records.py` compares every reader before and after). What is not finished, has a reference problem or was decided by a person stays. Product changes stay, because the picture store's clean-up reads all of them; so do orders and incoming messages, which can hold customers' details (`docs/PERSONAL_DATA.md`).
