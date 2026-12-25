@@ -240,7 +240,7 @@ has_permission = {
 
 # The send list
 # -------------
-# Every few minutes the worker looks for changes that are due (cetech_commerce_bridge.sending).
+# Every minute the worker looks for changes that are due (cetech_commerce_bridge.sending).
 # A change goes to the sender registered for its kind of store under `commerce_bridge_senders`.
 # No sender is registered: nothing is sent to any store until the owner names a staging store
 # (decision D13). Until then every change on the list waits and says why.
@@ -255,13 +255,14 @@ has_permission = {
 # Customers' details are never cleared by a clock (Frank, 5 Dec 2026): erasing them comes later, on
 # a person's request, and nothing here may run it by days (docs/PERSONAL_DATA.md).
 scheduler_events = {
-	"all": [
-		"cetech_commerce_bridge.sending.worker.process_due",
-		"cetech_commerce_bridge.receiving.worker.process_due",
-	],
 	"cron": {
-		# Stock to the store (0.14.1): the items noted since the last minute, then every figure.
-		"* * * * *": ["cetech_commerce_bridge.woocommerce.stock.queue_changed_items"],
+		"* * * * *": [
+			# Stock to the store (0.14.1): the items noted since the last minute, then every figure.
+			"cetech_commerce_bridge.woocommerce.stock.queue_changed_items",
+			# The send list and the incoming list. Frappe starts no second round while one is running.
+			"cetech_commerce_bridge.sending.worker.process_due",
+			"cetech_commerce_bridge.receiving.worker.process_due",
+		],
 		"*/5 * * * *": [
 			"cetech_commerce_bridge.woocommerce.stock.queue_due_stores",
 			# Orders every five minutes, for a store whose connection asks for it (plan of 11 Dec, 4.5).

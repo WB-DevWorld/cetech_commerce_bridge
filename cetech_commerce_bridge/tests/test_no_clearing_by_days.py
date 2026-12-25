@@ -23,10 +23,6 @@ from cetech_commerce_bridge.woocommerce.orders import MADE, ORDER, make_sales_or
 CLEARING_JOB = "cetech_commerce_bridge.keeping.clear_due_stores"
 # The app's other timed jobs, which stay as they were.
 KEPT_JOBS = {
-	"all": [
-		"cetech_commerce_bridge.sending.worker.process_due",
-		"cetech_commerce_bridge.receiving.worker.process_due",
-	],
 	"hourly": [
 		"cetech_commerce_bridge.monitoring.check",
 		"cetech_commerce_bridge.woocommerce.stock.refresh_due_stores",
@@ -36,6 +32,12 @@ KEPT_JOBS = {
 	],
 	"daily": ["cetech_commerce_bridge.woocommerce.comparison.compare_due_stores"],
 }
+
+# The send list and the incoming list, every minute since 25 Dec 2026.
+EVERY_MINUTE = (
+	"cetech_commerce_bridge.sending.worker.process_due",
+	"cetech_commerce_bridge.receiving.worker.process_due",
+)
 
 
 def every_job():
@@ -64,6 +66,8 @@ class TestNoJobClearsByDays(OrdersCase):
 		for frequency, jobs in KEPT_JOBS.items():
 			for job in jobs:
 				self.assertIn(job, hooks.scheduler_events[frequency])
+		for job in EVERY_MINUTE:
+			self.assertIn(job, hooks.scheduler_events["cron"]["* * * * *"])
 
 
 class TestTheBoxIsGone(OrdersCase):

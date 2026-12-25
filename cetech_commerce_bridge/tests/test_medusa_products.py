@@ -36,10 +36,18 @@ from frappe.model.workflow import apply_workflow
 
 from cetech_commerce_bridge.medusa import client as medusa_client
 from cetech_commerce_bridge.medusa.products import PRODUCT, queue_products, send_products_now
-from cetech_commerce_bridge.sending import CANCELLED, CHANGE, HELD_SENDING_NOT_ALLOWED, NEEDS_ATTENTION, SENT
+from cetech_commerce_bridge.sending import (
+	CANCELLED,
+	CHANGE,
+	HELD_SENDING_NOT_ALLOWED,
+	NEEDS_ATTENTION,
+	SENT,
+	TURN_REST,
+	TURN_STOP,
+)
 from cetech_commerce_bridge.sending.outbox import held_reason
 from cetech_commerce_bridge.sending.store_ids import reference_of
-from cetech_commerce_bridge.sending.worker import process_change
+from cetech_commerce_bridge.sending.worker import process_change, process_due
 from cetech_commerce_bridge.tests import erp
 from cetech_commerce_bridge.tests.test_medusa import (
 	CONNECTION,
@@ -734,6 +742,63 @@ class TestWhereThePimSaysNo(ProductCase):
 		self.send_all()
 		self.assertEqual(self.medusa.catalogue[0]["sales_channels"], [])
 		self.assertTrue(all(change.status == SENT for change in self.changes()), self.said())
+
+	def turns(self):
+		"""``{product: its turn}`` of what waits on the send list."""
+		return {
+			row.business_key.removeprefix("product:"): row.turn
+			for row in frappe.get_all(
+				CHANGE,
+				filters={"external_instance": self.store.name, "operation": PRODUCT, "status": "Waiting"},
+				fields=["business_key", "turn"],
+			)
+		}
+
+	def test_a_stop_goes_before_everything_and_takes_the_place_of_an_older_save(self):
+		model, _listings = self.product("mp_first", "Stopped soon")
+		connection = self.connect_products(medusa_channels=self.lines)
+		queue_products(connection, commit=False)
+		self.assertEqual(self.turns(), {"mp_first": TURN_REST})
+		self.send_all()
+		# A new price waits when the stop comes, behind another product.
+		self.product("mp_other", "Another")
+		frappe.db.set_value("Item Price", {"item_code": "MP_FIRST"}, "price_list_rate", 77)
+		queue_products(connection, commit=False)
+		self.assertEqual(self.turns(), {"mp_first": TURN_REST, "mp_other": TURN_REST})
+		doc = frappe.get_doc("PIM Product Model", model.name)
+		doc.not_sold_online = 1
+		doc.save()
+		queue_products(connection, commit=False)
+		self.assertEqual(self.turns(), {"mp_first": TURN_STOP, "mp_other": TURN_REST})
+		process_due(commit=False)
+		self.assertEqual([row["title"] for row in self.medusa.catalogue], ["Stopped soon", "Another"])
+		self.assertEqual(self.medusa.catalogue[0]["sales_channels"], [])
+		# Sold again: that is not a stop.
+		doc.reload()
+		doc.not_sold_online = 0
+		doc.save()
+		queue_products(connection, commit=False)
+		self.assertEqual(self.turns(), {"mp_first": TURN_REST})
+
+	def test_one_channel_less_is_a_stop_too(self):
+		model, _listings = self.product("mp_less", "One shop less")
+		connection = self.connect_products(medusa_channels=self.lines)
+		queue_products(connection, commit=False)
+		self.send_all()
+		self.keep_off(model, self.app_surface)
+		queue_products(connection, commit=False)
+		self.assertEqual(self.turns(), {"mp_less": TURN_STOP})
+
+	def test_a_product_stopped_before_it_was_first_sent_does_not_go_on_sale(self):
+		model, _listings = self.product("mp_early", "Stopped early")
+		connection = self.connect_products(medusa_channels=self.lines)
+		queue_products(connection, commit=False)
+		doc = frappe.get_doc("PIM Product Model", model.name)
+		doc.not_sold_online = 1
+		doc.save()
+		queue_products(connection, commit=False)
+		self.send_all()
+		self.assertEqual([row["sales_channels"] for row in self.medusa.catalogue], [[]])
 
 	def no_price_any_more(self, item):
 		frappe.db.set_value("Item Price", {"item_code": item}, "price_list_rate", 0)

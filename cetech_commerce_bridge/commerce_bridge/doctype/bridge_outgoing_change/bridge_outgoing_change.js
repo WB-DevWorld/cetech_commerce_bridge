@@ -51,7 +51,7 @@
 	};
 
 	const TEXT = {
-		Waiting: "This change is waiting its turn. It goes out within a few minutes.",
+		Waiting: "This change is waiting its turn. It usually goes out within a minute or two. When many changes wait, stops and stock figures go first, so it can take longer.",
 		Sending: "This change is being sent at this moment. Load the page again in a minute.",
 		Sent: "This change reached the store. Nothing more is needed.",
 		"Will Retry":

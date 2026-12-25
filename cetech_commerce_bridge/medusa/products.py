@@ -125,7 +125,14 @@ from cetech_commerce_bridge.picture_store.documents import documents_of
 from cetech_commerce_bridge.picture_store.shop_choice import keeps_documents, keeps_pictures, media_of
 from cetech_commerce_bridge.picture_store.version_pictures import of_version, said
 from cetech_commerce_bridge.picture_store.words import picture_words
-from cetech_commerce_bridge.sending import CHANGE, MANAGER_ROLES, SENT, WITHDRAWN_STATUSES
+from cetech_commerce_bridge.sending import (
+	CHANGE,
+	MANAGER_ROLES,
+	NOT_CONFIRMED,
+	SENDING,
+	SENT,
+	WITHDRAWN_STATUSES,
+)
 from cetech_commerce_bridge.sending.outbox import enqueue_change
 from cetech_commerce_bridge.sending.store_ids import reference_of
 from cetech_commerce_bridge.store_kinds import MEDUSA, stores
@@ -367,8 +374,10 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 			model
 			and not body["product"]["sales_channels"]
 			and not reference_of(store, MODEL, model, "product")
+			and not _channels(frappe.parse_json(_last_change(store, f"product:{code}", "payload") or "{}"))
 		):
-			# Kept out of every channel, and the store does not have it: nothing to make.
+			# Kept out of every channel, and the store neither has it nor is about to get it on sale:
+			# nothing to make.
 			continue
 		counts.products += 1
 		if lines is not None:
@@ -429,6 +438,7 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 			subject_doctype=MODEL,
 			subject_name=model,
 			store_entity_type="product",
+			takes_off_sale=_takes_off_sale(store, key, body),
 		)
 		counts.listed += 1
 	counts.taken_off = _take_off_unlisted(store, set(products), product)
@@ -534,7 +544,31 @@ def _send_again(store, key, model, body, title):
 		subject_doctype=MODEL,
 		subject_name=model,
 		store_entity_type="product",
+		takes_off_sale=_takes_off_sale(store, key, body),
 	)
+
+
+def _takes_off_sale(store, key, body):
+	"""True when this change takes the product out of a sales channel the store has it in, or may have:
+	such a change goes first on the send list."""
+	at_store = frappe.db.get_value(
+		CHANGE,
+		{
+			"external_instance": store,
+			"operation": PRODUCT,
+			"business_key": key,
+			"status": ("in", (SENT, SENDING, NOT_CONFIRMED)),
+		},
+		"payload",
+		order_by="revision desc, creation desc",
+	)
+	if not at_store:
+		return False
+	return bool(_channels(frappe.parse_json(at_store)) - _channels(body))
+
+
+def _channels(body):
+	return {channel["id"] for channel in (body.get("product") or {}).get("sales_channels") or []}
 
 
 def _is_listed(store, model):

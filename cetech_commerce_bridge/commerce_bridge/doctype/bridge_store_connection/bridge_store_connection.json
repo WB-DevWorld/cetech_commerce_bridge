@@ -813,7 +813,7 @@
    "fieldtype": "Check",
    "label": "Send Stock Figures to This Store",
    "default": "0",
-   "description": "Every five minutes, and within about a minute when stock moves or a sale is made, tell the store how many of each product can be sold: the stock on hand in the warehouses below, less what is promised to Sales Orders, less what is sold but not yet booked (web orders whose Sales Order is a draft or not made yet, and till sales not yet closed). Only for products the store has, and only while sending to this store is allowed. Nothing is changed in ERPNext."
+   "description": "Every five minutes, and within about two minutes when stock moves or a sale is made, tell the store how many of each product can be sold: the stock on hand in the warehouses below, less what is promised to Sales Orders, less what is sold but not yet booked (web orders whose Sales Order is a draft or not made yet, and till sales not yet closed). Only for products the store has, and only while sending to this store is allowed. Nothing is changed in ERPNext."
   },
   {
    "fieldname": "stock_warehouses",

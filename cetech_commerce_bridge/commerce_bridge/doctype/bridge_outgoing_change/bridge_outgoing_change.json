@@ -45,6 +45,8 @@
   "payload_hash",
   "correlation_id",
   "column_break_technical",
+  "turn",
+  "waiting_since",
   "claimed_on",
   "claim_token",
   "payload",
@@ -316,6 +318,22 @@
    "fieldtype": "Column Break"
   },
   {
+   "default": "3",
+   "description": "Which changes of a store go first. 0: take a product off sale. 1: a product is sold out. 2: another stock figure. 3: everything else, in the order it was listed.",
+   "fieldname": "turn",
+   "fieldtype": "Int",
+   "label": "Turn",
+   "non_negative": 1,
+   "read_only": 1
+  },
+  {
+   "description": "Filled when this change took over the place in line of an older one it replaced, as a newer stock figure does. Empty: it stands in line since it was listed.",
+   "fieldname": "waiting_since",
+   "fieldtype": "Datetime",
+   "label": "In Line Since",
+   "read_only": 1
+  },
+  {
    "description": "When the latest attempt took this change.",
    "fieldname": "claimed_on",
    "fieldtype": "Datetime",
@@ -355,7 +373,7 @@
    "link_fieldname": "outgoing_change"
   }
  ],
- "modified": "2026-12-23 23:00:00.000000",
+ "modified": "2026-12-25 09:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Outgoing Change",

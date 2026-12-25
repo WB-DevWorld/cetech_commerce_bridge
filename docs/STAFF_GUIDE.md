@@ -261,7 +261,7 @@ What can hold a waiting change, and what ends it:
 
 A held change is not thrown away: it goes when the store is switched on. If you no longer want it, cancel it first.
 
-- **Try again now** puts a change that stopped back on the list as Waiting, with more attempts allowed. It goes at the next round, within a few minutes, unless something holds it. Use it once the cause in Last Error is put right. After a longer outage, use the list: filter by **Store** and **Status**, tick the changes, then **Actions**, **Try again now** sends them all again.
+- **Try again now** puts a change that stopped back on the list as Waiting, with more attempts allowed. It goes at the next round, usually within a minute or two, unless something holds it or many changes wait before it. Use it once the cause in Last Error is put right. After a longer outage, use the list: filter by **Store** and **Status**, tick the changes, then **Actions**, **Try again now** sends them all again.
 - **Cancel this change** asks for a **Note**: what you saw and why. Press Cancel this change in the box. It is never sent.
 - **It arrived**: you looked at the store and the change is there. Type the store's number for it in **Store's Reference** if you can see it (leave it empty if you cannot), write a Note, press **Mark as sent**. The change becomes Sent.
 - **It did not arrive**: you looked and it is not there. Write a Note and press **Send it again**. The change goes back to Waiting and is sent again. Never press it without looking: the store could end up with the change twice.

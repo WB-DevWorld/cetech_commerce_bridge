@@ -21,7 +21,7 @@ A change to anything below is a pull request that changes this page, the code an
 
 - **Products** from the PIM's approved listings, one Medusa product per PIM product, one variant per Item, with company, owner, channels, words, pictures, documents and words per place: `docs/MEDUSA.md`, section Products; code `cetech_commerce_bridge/medusa/products.py`.
 - **Prices** in cedis from the store's price list, for the Item's own unit: same section.
-- **Stock** every hour, and within about a minute for Items that moved: `docs/MEDUSA.md`, section Stock; code `cetech_commerce_bridge/medusa/stock.py`.
+- **Stock** every hour, and within about two minutes for Items that moved: `docs/MEDUSA.md`, section Stock; code `cetech_commerce_bridge/medusa/stock.py`.
 - **Delivered** goes back as a fulfilment when that tick is on: code `cetech_commerce_bridge/medusa/fulfilment.py`.
 - Nothing reaches a shop unless its instance is Live, its key is Read and Write, and Sending to This Store Is Allowed is ticked (AGENTS.md rule 1).
 
