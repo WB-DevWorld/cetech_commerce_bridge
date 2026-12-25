@@ -530,6 +530,8 @@ class TestStockFigures(StockCase):
 		sku = make_sku(model.name, item)
 		self.assertEqual(erpnext_item(sku.sku_code), item)
 		self.assertEqual(erpnext_item(item), item)
+		# Written with other capitals at the store: the Item under its own code.
+		self.assertEqual(erpnext_item(item.lower()), item)
 		self.assertIsNone(erpnext_item("NOWHERE-0001"))
 
 	def test_the_sender_sets_the_level_and_reads_it_back(self):

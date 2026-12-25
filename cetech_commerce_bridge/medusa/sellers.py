@@ -49,6 +49,7 @@ from frappe.utils import cint, flt
 from cetech_commerce_bridge.medusa.client import CONNECTION, StoreRefused
 from cetech_commerce_bridge.medusa.quantity_prices import quantity_steps
 from cetech_commerce_bridge.woocommerce.prices import store_price
+from cetech_commerce_bridge.woocommerce.stock import on_shelf
 
 SWITCH = "several_sellers"
 SELLER_ROW = "Bridge Medusa Seller"
@@ -464,7 +465,7 @@ def owed_elsewhere(warehouses, items, count_open):
 			if others and pool & asked:
 				groups[others].add(item)
 		for others, group in groups.items():
-			free = _on_shelf(others, group)
+			free = on_shelf(others, group)
 			opened = count_open(list(others), group)
 			inside = between_sellers(others, group)
 			supplied = _supplied(asked, group, others)
@@ -474,17 +475,6 @@ def owed_elsewhere(warehouses, items, count_open):
 					# Two stores may sell the same goods: the same shortage is counted once.
 					owed[item] = max(owed[item], short)
 	return owed
-
-
-def _on_shelf(warehouses, items):
-	return {
-		item: flt(units)
-		for item, units in frappe.db.sql(
-			"""select item_code, sum(actual_qty - reserved_qty) from `tabBin`
-			where item_code in %(items)s and warehouse in %(warehouses)s group by item_code""",
-			{"items": tuple(items), "warehouses": tuple(warehouses)},
-		)
-	}
 
 
 def keep_warehouses(store, locations):
