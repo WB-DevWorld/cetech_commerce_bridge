@@ -9,7 +9,10 @@ The draft Sales Order now carries it as its Delivery Date. The rules are Frank's
 
 - **Same-day**: paid before 3 pm, today; later, the next working day. Where the delivery was free,
   it goes today only when paid before 1 pm.
-- **Next-day**: paid by 5 pm, the next working day; later, the one after that.
+- **Next-day**: due the day after payment, or two days after when paid after 5 pm (every calendar
+  day, Sunday too). If that day has no delivery, the next day that has. So Saturday evening gives
+  Monday, and the evening before a holiday the day after it (Delivery Engine issue 285 and
+  CETECH_Medusa issue 52, 25 Dec 2026, told to Frank).
 - Any other choice (by bus, pick up, the plain Delivery) promises no day: the order's own day, as before.
 
 "Paid" is when the store captured the payment: for manual Mobile Money, when staff confirmed it. A
@@ -50,8 +53,8 @@ def _day_of(company, method, paid):
 			return day
 		return _next_working_day(company, day)
 	if re.match(r"next[ -]day\b", name):
-		first = _next_working_day(company, day)
-		return first if paid.time() <= NEXT_DAY_UNTIL else _next_working_day(company, first)
+		due = day + timedelta(days=1 if paid.time() <= NEXT_DAY_UNTIL else 2)
+		return due if _works(company, due) else _next_working_day(company, due)
 	return None
 
 

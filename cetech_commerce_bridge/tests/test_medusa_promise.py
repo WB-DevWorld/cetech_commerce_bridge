@@ -50,7 +50,11 @@ class TestPromisedDay(OrderCase):
 		# Saturday the 26th, Sunday the 27th.
 		self.assertEqual(self.day(SAME, "2026-12-26 16:00:00"), "2026-12-28")
 		self.assertEqual(self.day(SAME, "2026-12-27 09:00:00"), "2026-12-28")
-		self.assertEqual(self.day(NEXT, "2026-12-26 18:00:00"), "2026-12-29")
+		# Saturday evening is due on Monday, as Sunday by 5 pm is (Delivery Engine issue 285).
+		self.assertEqual(self.day(NEXT, "2026-12-26 18:00:00"), "2026-12-28")
+		self.assertEqual(self.day(NEXT, "2026-12-25 18:00:00"), "2026-12-28")
+		self.assertEqual(self.day(NEXT, "2026-12-27 17:00:00"), "2026-12-28")
+		self.assertEqual(self.day(NEXT, "2026-12-27 17:01:00"), "2026-12-29")
 
 	def test_a_company_s_holidays_are_passed_over(self):
 		listed = frappe.get_doc(
@@ -68,6 +72,28 @@ class TestPromisedDay(OrderCase):
 		self.holidays(listed.name)
 		self.assertEqual(self.day(NEXT, "2026-12-24 10:00:00"), "2026-12-28")
 		self.assertEqual(self.day(SAME, "2026-12-25 10:00:00"), "2026-12-28")
+
+	def test_no_deliveries_on_new_year_s_day(self):
+		"""The test all teams share (Delivery Engine issue 285, 25 Dec 2026)."""
+		listed = frappe.get_doc(
+			{
+				"doctype": "Holiday List",
+				"holiday_list_name": "Medusa Promise New Year",
+				"from_date": "2026-12-01",
+				"to_date": "2027-01-31",
+				"holidays": [{"holiday_date": "2027-01-01", "description": "New Year's Day"}],
+			}
+		).insert(ignore_permissions=True)
+		self.holidays(listed.name)
+		self.assertEqual(self.day(NEXT, "2026-12-30 17:01:00"), "2027-01-02")
+		self.assertEqual(self.day(NEXT, "2026-12-31 09:00:00"), "2027-01-02")
+		self.assertEqual(self.day(NEXT, "2026-12-31 18:00:00"), "2027-01-02")
+		self.assertEqual(self.day(SAME, "2026-12-31 15:30:00"), "2027-01-02")
+		self.assertEqual(self.day(SAME, "2027-01-01 10:00:00"), "2027-01-02")
+		self.assertEqual(self.day(NEXT, "2027-01-01 17:00:00"), "2027-01-02")
+		self.assertEqual(self.day(NEXT, "2027-01-01 17:01:00"), "2027-01-04")
+		self.holidays(None)
+		self.assertEqual(self.day(NEXT, "2026-12-31 17:00:00"), "2027-01-01")
 
 	def test_other_choices_and_an_unpaid_order_promise_no_day(self):
 		for name in ("Pick up at the store", "Outside Greater Accra, by bus", "Delivery", "", None):
