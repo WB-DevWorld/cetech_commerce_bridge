@@ -45,6 +45,10 @@ Reviewed 24 Dec 2026, because the page has no login and shows customers' details
 
 While Riders Collect Cash is ticked, with the **Account Riders Hand Cash In To** chosen (such as the till's cash): once a person has checked and submitted the run's Payment Entries, **Cash Handed In** on the Bridge Dispatch Run makes one **draft** Journal Entry for their total, from the Account for Riders' Cash to that account, for accounts staff to count against the notes in hand and submit. A run is handed in once; Payment Entries still in draft are named and stop it. Accounts Users, Accounts Managers and System Managers.
 
+## Sending by courier (`board.send_by_courier`)
+
+The settings name the **Couriers**, one per line (Yango first, Bolt backup, Uber; Frank, 5 Dec 2026), and where they **pick up from** (an address of the Company That Delivers). On the board, tick orders, choose a courier, **Send by Courier**: one **draft** ERPNext Shipment per order, with the courier's name, the pickup address, the customer and their address, what is in it, and one parcel of the Delivery Note's weight when it has one. A person books the courier in its own app, types the tracking number and link, adds the parcel when there was no weight, and submits it. The order then leaves the board. Submitting it tells a Medusa store it shipped, and a WooCommerce shop's Delivery Engine its tracking and dispatched, when their connections ask. An order already on a Shipment gets that Shipment back.
+
 ## Not yet
 
-Couriers (Yango first, Bolt backup, Uber; Frank, 5 Dec 2026) as Shipments; a menu entry (the menu is being reworked by the page work of 23 to 25 Dec).
+Booking a courier through its own API (needs each courier's business account and key); a menu entry (the menu is being reworked by the page work of 23 to 25 Dec).
