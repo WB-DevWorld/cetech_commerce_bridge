@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.28.0 — 2026-12-25
+
+Upgrading: `bench migrate`: new fields, two reports and one patch (`v0_28.feeds_that_said_new`, which ticks a new box on existing Google feeds so that their file stays the same). Before it, look for lines with 0 in Units Kept Back by Family: 0 now means none is kept back. Every new way of sending starts off. Works best with cetech_pim 0.34.0 or later; with an older one, formatted short descriptions and broad Google categories are as before.
+
 - **Send by Courier on the Dispatch Board** (`dispatch/board.py`, `docs/DISPATCH.md`): one draft ERPNext Shipment per packed order, with the courier chosen from the new **Couriers** list (Yango, Bolt, Uber) and the new **Couriers Pick Up From** address; the order then leaves the board. Only while the board is on. Upgrading: `bench migrate` (two new fields, no patch).
 - **A stopped product comes off sale at a WooCommerce shop** (24 Dec 2026), off until **Take Stopped Products off Sale** is ticked on the store's connection. A product marked Not Sold Online or Not Sold On in the PIM stayed on sale at a shop that already had it. Now it becomes private there within minutes: customers no longer see it, and nothing is deleted. The store app never puts it back; a person publishes it at the shop. More than 20 at once wait for a PIM Manager to press **Take stopped products off sale now**. Upgrading: `bench migrate` (new fields). Tests: `test_stops`. Docs: `docs/SENDING_PRODUCTS.md`.
 - **The till says when an order waits for the goods** (24 Dec 2026), off until **Say at the Till When an Order Waits for the Goods** is ticked in Bridge Dispatch Settings. Before payment, the cashier is told which goods of the sale orders wait for when the shelf does not hold enough for both, online orders not yet accepted included. The sale can go on. Upgrading: `bench migrate` (one new field). Tests: `test_stock`. Docs: `docs/STOCK.md`.
