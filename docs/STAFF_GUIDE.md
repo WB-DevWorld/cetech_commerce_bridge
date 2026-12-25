@@ -9,7 +9,7 @@ The store app (CETECH Commerce Bridge) sits between ERPNext, the PIM and the web
 What it never does, whatever is switched on:
 
 - It never deletes anything at a store. It has no way to.
-- It never puts a product on sale. A product's sending leaves its status and visibility alone: one on sale stays on sale, a hidden draft stays a hidden draft. The one exception: with **Take Stopped Products off Sale** ticked on the Store Connection, a product marked Not Sold Online or Not Sold On in the PIM is made private at the shop. To sell it again, untick it in the PIM and publish it at the shop.
+- It never puts a product on sale. A product's sending leaves its status and visibility alone: one on sale stays on sale, a hidden draft stays a hidden draft. The one exception: with **Take Stopped Products off Sale** ticked on the Store Connection, a product marked Not Sold Online, Not Sold On, Discontinued or Archived in the PIM is made private at the shop. To sell it again, untick it in the PIM and publish it at the shop.
 - It never sends a change again on a guess. When nobody knows whether a change arrived, a person looks at the store first.
 - It never submits anything. It makes **draft** Sales Orders and **draft** Delivery Notes; a person checks each one and submits it.
 - It never writes ERPNext stock, a price or an accounts entry, and it makes no ERPNext Item itself (the PIM makes one for a new product taken in, when a PIM Manager has switched that on). Prices and stock are kept in ERPNext, as before.
@@ -47,7 +47,7 @@ On the apps screen, the tile **CETECH Commerce Bridge** (its name may show cut s
 - **The first page** lists what waits for you, most urgent first: payments to check, orders that need help, paid orders to start, Sales Orders to check, orders to deliver. A PIM Manager also sees what waits at the shops. What somebody else does is one line with its count. When nothing waits, the page says so.
 - **Find an order** by typing its number, the customer's name or their phone in the box at the top.
 - **An order's page** says at the top where the order stands, why, and what to do, with the buttons there. They are the same buttons as on the Store Order, with the same names. Below are what was bought, the customer and the delivery, and buttons that open its Sales Order and other records. **Every detail** opens the full Store Order.
-- **Is a product in the shops?** says for each shop whether it has the product: The shop has it, On its way, Not sent yet, The shop did not take it, Not sure it arrived, Taken off this shop's list, Not for this shop. "The shop has it" means the shop accepted it; look at the shop to see what customers see.
+- **Is a product in the shops?** says for each shop whether it has the product: The shop has it, On its way, Not sent yet, The shop did not take it, Not sure it arrived, Taken off this shop's list, Not for this shop. "The shop has it" means the shop accepted it; look at the shop to see what customers see. It also says when a newer version waits. For a product stopped in the PIM it says Off sale since, Waiting to be sent, Not shown by the shop, or May still be on sale: then take it off sale at that shop by hand.
 
 ### The full lists and counts
 

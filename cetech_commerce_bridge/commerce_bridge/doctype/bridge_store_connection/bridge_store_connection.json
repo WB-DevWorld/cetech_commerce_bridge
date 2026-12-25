@@ -101,6 +101,7 @@
   "column_break_stops",
   "last_stops_on",
   "last_stops_note",
+  "stops_wait",
   "compare_section",
   "compare_daily",
   "column_break_compare",
@@ -751,7 +752,7 @@
    "fieldtype": "Check",
    "label": "Take Stopped Products off Sale",
    "default": "0",
-   "description": "Off: a product marked Not Sold Online or Not Sold On in the PIM stays on sale at this store until a person hides it there. On: it is made private at the store, so customers no longer see it, within minutes. Nothing is deleted. To sell it again, publish it at the store. If more than 20 would go at once, none goes until a PIM Manager presses Take stopped products off sale now."
+   "description": "Off: a product marked Not Sold Online, Not Sold On, Discontinued or Archived in the PIM stays on sale at this store until a person hides it there. On: it is made private at the store, so customers no longer see it, within minutes. Nothing is deleted. To sell it again, publish it at the store. If more than 20 would go at once, none goes until a PIM Manager presses Take stopped products off sale now."
   },
   {
    "fieldname": "column_break_stops",
@@ -767,6 +768,15 @@
    "fieldname": "last_stops_note",
    "fieldtype": "Small Text",
    "label": "What Was Found",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "stops_wait",
+   "fieldtype": "Check",
+   "hidden": 1,
+   "label": "Stops Wait for a Person",
+   "no_copy": 1,
    "read_only": 1
   },
   {
@@ -1079,7 +1089,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-24 23:30:00.000000",
+ "modified": "2026-12-25 13:10:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Connection",

@@ -211,6 +211,17 @@ class TestIsItInTheShops(SimpleCase):
 				frappe.db.set_value(CHANGE, change, "status", status)
 				self.assertEqual(self.standing()["key"], key, status)
 
+	def test_what_waits_does_not_hide_that_the_shop_has_it(self):
+		with patch.object(simple, "_listed_at", return_value=True):
+			self.send(SENT, "old")
+			self.assertEqual(self.standing()["label"], "The shop has it")
+			waits = self.send("Waiting", "new")
+			line = self.standing()
+			self.assertEqual((line["key"], line["label"]), ("waiting", "The shop has it"))
+			self.assertIn("price or stock waits", line["note"])
+			frappe.db.set_value(CHANGE, waits, "operation", "catalogue.product.save")
+			self.assertIn("A newer version waits to be sent.", self.standing()["note"])
+
 	def test_a_product_taken_off_the_list_is_not_said_to_be_there(self):
 		self.send(SENT)
 		with patch.object(simple, "_listed_at", return_value=False):

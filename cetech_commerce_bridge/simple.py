@@ -15,6 +15,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, get_datetime
 
+from cetech_commerce_bridge import off_sale
 from cetech_commerce_bridge.medusa.stock import erpnext_item
 from cetech_commerce_bridge.permissions import has_app_permission
 from cetech_commerce_bridge.sending import (
@@ -687,9 +688,10 @@ def _at_shop(product, store, records):
 					"external_instance": store,
 					"subject_doctype": doctype,
 					"subject_name": ("in", names),
+					"operation": ("!=", off_sale.STOP),
 					"status": ("not in", WITHDRAWN_STATUSES),
 				},
-				fields=["status", "sent_on", "business_key", "creation"],
+				fields=["status", "sent_on", "business_key", "creation", "operation"],
 				order_by="creation desc",
 				limit=200,
 			)
@@ -697,7 +699,15 @@ def _at_shop(product, store, records):
 	for change in sorted(changes, key=lambda row: row.creation, reverse=True):
 		latest.setdefault(change.business_key, change)
 	states = {change.status for change in latest.values()}
-	listed = _listed_at(product, store)
+	arrived = [change for change in changes if change.status == SENT]
+	there = bool(arrived) or _has_number(store, records)
+	surfaces = _surfaces_of(store)
+	listed = _listed_at(product, surfaces)
+	if off_sale.is_stopped(product, store):
+		held = store_held_reason(store)
+		return off_sale.stopped_row(
+			product, store, there or bool(states), _standing, _day, held_words(held) if held else None
+		)
 	if NEEDS_ATTENTION in states:
 		return _standing(
 			"stopped", _("The shop did not take it"), "orange", _("A PIM Manager puts it right.")
@@ -706,16 +716,38 @@ def _at_shop(product, store, records):
 		return _standing("unsure", _("Not sure it arrived"), "orange", _("A PIM Manager looks at the shop."))
 	if not listed and SENT in states:
 		return _standing("off", _("Taken off this shop's list"), "gray")
-	if states - {SENT}:
+	waiting = [change for change in latest.values() if change.status != SENT]
+	if waiting:
 		held = store_held_reason(store)
-		return _standing("waiting", _("On its way"), "blue", held_words(held) if held else None)
-	if states:
-		when = max((change.sent_on for change in latest.values() if change.sent_on), default=None)
-		return _standing(
-			"sent", _("The shop has it"), "green", _("Last update: {0}").format(_day(when)) if when else None
+		note = held_words(held) if held else None
+		if not there:
+			return _standing("waiting", _("On its way"), "blue", note)
+		newer = any(change.operation in (off_sale.PRODUCT, off_sale.VARIATION) for change in waiting)
+		what = (
+			_("A newer version waits to be sent.") if newer else _("A new price or stock waits to be sent.")
 		)
-	if _has_number(store, records):
-		return _standing("there", _("The shop has it"), "green")
+		return _standing("waiting", _("The shop has it"), "blue", " ".join(filter(None, (what, note))))
+	if there:
+		if off := off_sale.sold_again_row(product, store, _standing, _day):
+			return off
+		when = max((change.sent_on for change in arrived if change.sent_on), default=None)
+		whole = [
+			change.creation
+			for change in arrived
+			if change.operation in (off_sale.PRODUCT, off_sale.VARIATION)
+		]
+		newer = off_sale.newer_version(product, store, surfaces, max(whole, default=None)) if listed else None
+		notes = (
+			newer,
+			off_sale.put_back_note(product, store, _day),
+			_("Last update: {0}").format(_day(when)) if when else None,
+		)
+		return _standing(
+			"sent" if arrived else "there",
+			_("The shop has it"),
+			"blue" if newer else "green",
+			" ".join(filter(None, notes)) or None,
+		)
 	if listed:
 		return _standing("not_sent", _("Not sent yet"), "gray")
 	return _standing("not_listed", _("Not for this shop"), "gray")
@@ -725,7 +757,8 @@ def _standing(key, label, tone, note=None):
 	return {"key": key, "label": label, "tone": tone, "note": note}
 
 
-def _listed_at(product, store):
+def _surfaces_of(store):
+	"""The PIM Sales Surfaces that are this shop's, or that its connection names."""
 	surfaces = set(frappe.get_all(SURFACE, filters={"external_instance": store}, pluck="name"))
 	surfaces.update(
 		frappe.get_all(
@@ -733,6 +766,10 @@ def _listed_at(product, store):
 		)
 	)
 	surfaces.discard(None)
+	return surfaces
+
+
+def _listed_at(product, surfaces):
 	return bool(
 		surfaces
 		and frappe.db.exists(

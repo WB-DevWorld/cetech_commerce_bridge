@@ -130,6 +130,7 @@ from cetech_commerce_bridge.picture_store.words import picture_words
 from cetech_commerce_bridge.sending import (
 	CHANGE,
 	MANAGER_ROLES,
+	NEEDS_ATTENTION,
 	NOT_CONFIRMED,
 	SENDING,
 	SENT,
@@ -603,6 +604,9 @@ def _stop_without_working_out(store, worked_out, stopped, gates, product=None):
 		channels = (body.get("product") or {}).get("sales_channels") or []
 		if not channels:
 			continue
+		if _last_change(store, key, "status") == NEEDS_ATTENTION:
+			# The shop refused this copy and would refuse it again: the stop goes with the one it took.
+			body = _last_taken(store, key) or body
 		left = []
 		if code not in stopped:
 			items = [variant.get("item") for variant in body.get("variants") or []]
@@ -1333,6 +1337,17 @@ def _last_change(store, key, field):
 		field,
 		order_by="revision desc, creation desc",
 	)
+
+
+def _last_taken(store, key):
+	"""The last copy of this product that the shop took, or None."""
+	payload = frappe.db.get_value(
+		CHANGE,
+		{"external_instance": store, "operation": PRODUCT, "business_key": key, "status": SENT},
+		"payload",
+		order_by="revision desc, creation desc",
+	)
+	return frappe.parse_json(payload) if payload else None
 
 
 def _next_revision(store, key):

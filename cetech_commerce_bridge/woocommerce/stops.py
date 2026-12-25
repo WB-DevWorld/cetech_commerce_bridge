@@ -3,8 +3,8 @@
 
 """A product the PIM keeps back is taken off sale at a WooCommerce shop.
 
-The PIM says where a product may be sold (its decision D33): Not Sold Online, Not Sold On, or a business
-whose goods a sales surface does not take. A Medusa shop follows it with every sending. A WooCommerce
+The PIM says where a product may be sold (its decision D33): Not Sold Online, Not Sold On, Discontinued,
+Archived, or a business whose goods a sales surface does not take. A Medusa shop follows it with every sending. A WooCommerce
 shop did not: a product it already had stayed on sale, because a change never sends the status.
 
 While Take Stopped Products off Sale is ticked on the store's connection, each such product that the
@@ -201,6 +201,7 @@ def _note(store, counts, one_product):
 			_("1 product is stopped on only some of this shop's sales surfaces, so it stays on sale."),
 			_("{0} products are stopped on only some of this shop's sales surfaces, so they stay on sale."),
 		)
-	frappe.db.set_value(
-		CONNECTION, store, {"last_stops_on": now_datetime(), "last_stops_note": words}, update_modified=False
-	)
+	values = {"last_stops_on": now_datetime(), "last_stops_note": words}
+	if not one_product:
+		values["stops_wait"] = counts.too_many
+	frappe.db.set_value(CONNECTION, store, values, update_modified=False)
