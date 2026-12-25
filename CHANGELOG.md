@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Next day paid on a Saturday evening is due on Monday** (25 Dec 2026, Delivery Engine issue 285 and CETECH_Medusa issue 52; Frank was told). A next-day order is due the day after payment, or two days after when paid after 5 pm, and moves on only when that day has no delivery. Before, an order paid on Saturday after 5 pm was promised for Tuesday, and one paid on Thursday 31 December after 5 pm for Monday 4 January; now Monday and Saturday 2 January. Every other promised day stays as it was. No migration, no switch. Code: `medusa/promise.py`. Tests: `test_medusa_promise`.
+
 ## 0.28.0 — 2026-12-25
 
 Upgrading: `bench migrate`: new fields, two reports and one patch (`v0_28.feeds_that_said_new`, which ticks a new box on existing Google feeds so that their file stays the same). Before it, look for lines with 0 in Units Kept Back by Family: 0 now means none is kept back. Every new way of sending starts off. Works best with cetech_pim 0.34.0 or later; with an older one, formatted short descriptions and broad Google categories are as before.
