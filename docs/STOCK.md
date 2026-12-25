@@ -44,7 +44,7 @@ The figures go only while sending to the store is allowed, like a product: the s
 
 ## For whoever builds on it
 
-`woocommerce/stock.py`: `queue_due_stores` (every five minutes), `refresh_due_stores` (hourly), `queue_changed_items` (every minute) with `note_changed_items` and the hooks `on_stock_ledger_entry`, `on_selling_document`, `on_store_order`; `send_stock_now`, `queue_stock`, `may_be_sold`, `not_yet_booked`, `open_web_orders`, `open_till_sales`, `store_records`, `item_of`. The payload of a figure also says how many units were left out as not yet booked (`not_yet_booked`); only `stock_quantity` is sent. Tests: `tests/test_stock.py`; the tests make their own company (`tests/erp.py`).
+`woocommerce/stock.py`: `queue_due_stores` (every five minutes), `refresh_due_stores` (hourly), `queue_changed_items` (every minute) with `note_changed_items` and the hooks `on_stock_ledger_entry`, `on_selling_document`, `on_store_order`; `send_stock_now`, `queue_stock`, `may_be_sold`, `not_yet_booked`, `open_web_orders`, `open_till_sales`, `store_records`, `items_of`, `on_shelf`, `last_changes`. A round reads its records in groups of a thousand, so a round in which nothing changed takes about 50 queries and under a second for 6,500 products (measured on a test bench, not on production); a Medusa store's round reads the same way (`medusa/stock.py`). The payload of a figure also says how many units were left out as not yet booked (`not_yet_booked`); only `stock_quantity` is sent. Tests: `tests/test_stock.py`, and `tests/test_stock_in_groups.py`, which holds the figures to those of one product at a time; the tests make their own company (`tests/erp.py`).
 
 ## Units kept back by family (from 17 Dec 2026)
 

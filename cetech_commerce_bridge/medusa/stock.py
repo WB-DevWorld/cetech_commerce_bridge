@@ -66,21 +66,24 @@ from cetech_commerce_bridge.sending import (
 	CHANGE,
 	MANAGER_ROLES,
 	SENT,
-	UNFINISHED_STATUSES,
-	WITHDRAWN_STATUSES,
 )
 from cetech_commerce_bridge.sending.outbox import enqueue_change
 from cetech_commerce_bridge.store_kinds import MEDUSA, stores
 from cetech_commerce_bridge.woocommerce.stock import (
+	NEVER,
+	last_changes,
 	may_be_sold,
 	not_yet_booked,
 	note_changed_items,
+	on_shelf,
+	rows_of,
 	units_kept_back,
 )
 from cetech_commerce_bridge.wording import in_words
 
 STOCK = "stock.level.save"
 PIM_SKU = "PIM SKU"
+MODEL = "PIM Product Model"
 # Frank, 17 Dec 2026: Medusa keeps 2 of each item back, unless the family's own number is given.
 BUFFER = 2
 # Which inventory item is which ERPNext Item, per store, from the last full read.
@@ -148,7 +151,6 @@ def queue_stock(store, client=None, commit=True, only_items=None):
 		locations = location_map(client)
 		if known_ids is None:
 			items = client.inventory_items()
-			_keep_known(store, items)
 		else:
 			items = _read_some(store, client, known_ids)
 	except NoKey:
@@ -165,23 +167,35 @@ def queue_stock(store, client=None, commit=True, only_items=None):
 		_note(store, _("The store refused the reading ({0}). No figure was worked out.").format(exc), commit)
 		return counts
 	kept_back = units_kept_back(store)
-	known = {row.get("id"): erpnext_item(str(row.get("sku") or "").strip()) for row in items}
+	of_sku = erpnext_items(_sku(row) for row in items)
+	known = {row.get("id"): of_sku.get(_sku(row)) for row in items}
+	if known_ids is None:
+		_keep_known(store, known)
 	if only_items is not None:
 		items = [row for row in items if known.get(row.get("id")) in only_items]
 		if not items:
 			return counts
 	warehouses = sorted({location.warehouse for location in locations.values() if not location.problem})
 	sellers = _sellers(store, locations, fresh=only_items is None)
-	booked = {
-		warehouse: not_yet_booked([warehouse], {item for item in known.values() if item})
-		for warehouse in warehouses
-	}
+	wanted = {item for item in known.values() if item}
+	booked = {warehouse: not_yet_booked([warehouse], wanted) for warehouse in warehouses}
+	shelf = {warehouse: on_shelf([warehouse], wanted) for warehouse in warehouses}
+	buffers = _buffers(wanted, kept_back)
 	sold_by = companies_of(store, known.values())
 	if sold_by:
 		keep_warehouses(store, locations)
 	shared = _shared(items, known, sold_by, locations)
+	last = last_changes(
+		store,
+		{
+			_key(row, level.get("location_id"))
+			for row in items
+			if known.get(row.get("id"))
+			for level in row.get("location_levels") or []
+		},
+	)
 	for row in items:
-		sku = str(row.get("sku") or "").strip()
+		sku = _sku(row)
 		for level in row.get("location_levels") or []:
 			counts["levels"] += 1
 			location = locations.get(level.get("location_id"))
@@ -196,8 +210,9 @@ def queue_stock(store, client=None, commit=True, only_items=None):
 				item,
 				[location.warehouse],
 				not_booked=booked[location.warehouse].get(item, 0),
-				kept_back=buffer_for(item, kept_back),
+				kept_back=buffers[item],
 				added_back=flt(level.get("reserved_quantity")),
+				free=shelf[location.warehouse].get(item, 0),
 			)
 			if item in shared:
 				# One figure for all who sell it, at one location; elsewhere only what the store
@@ -208,16 +223,18 @@ def queue_stock(store, client=None, commit=True, only_items=None):
 						item,
 						shared[item].warehouses,
 						not_booked=shared[item].not_booked,
-						kept_back=buffer_for(item, kept_back),
+						kept_back=buffers[item],
 						added_back=flt(level.get("reserved_quantity")),
+						free=shared[item].free,
 					)
 			elif sellers.get(sku, location.company) != location.company:
 				# Another company sells this product at the store now. Its stock here must not be sold: only
 				# what the store already promised to orders stays, so that those can still be fulfilled.
 				quantity = int(flt(level.get("reserved_quantity")))
-			key = f"stock:{row.get('id')}:{location.id}"
-			if last_figure(store, key) == quantity and (
-				flt(level.get("stocked_quantity")) == quantity or _on_its_way(store, key)
+			key = _key(row, location.id)
+			before = last.get(key, NEVER)
+			if before.payload.get("stocked_quantity") == quantity and (
+				flt(level.get("stocked_quantity")) == quantity or before.on_its_way
 			):
 				counts["unchanged"] += 1
 				continue
@@ -234,7 +251,7 @@ def queue_stock(store, client=None, commit=True, only_items=None):
 					"warehouse": location.warehouse,
 				},
 				title=_("Stock {0} at {1}: {2}").format(item, location.name, quantity),
-				revision=_next_revision(store, key),
+				revision=before.revision + 1,
 			)
 			counts["listed"] += 1
 	if only_items is not None:
@@ -257,6 +274,15 @@ def queue_stock(store, client=None, commit=True, only_items=None):
 	return counts
 
 
+def _sku(row):
+	return str(row.get("sku") or "").strip()
+
+
+def _key(row, location_id):
+	"""The business key of the figure of an inventory item at a location."""
+	return f"stock:{row.get('id')}:{location_id}"
+
+
 def _shared(items, known, sold_by, locations):
 	"""``{Item: its warehouses, where its figure is shown, what is sold and not yet booked}`` for the
 	items several companies may sell. An Item none of them sells is not in it: counted as before."""
@@ -269,12 +295,14 @@ def _shared(items, known, sold_by, locations):
 		warehouses, shown_at = shared_stock(sold_by[item], locations, levels)
 		if not warehouses or not shown_at:
 			continue
-		found[item] = frappe._dict(warehouses=warehouses, shown_at=shown_at, not_booked=0)
+		found[item] = frappe._dict(warehouses=warehouses, shown_at=shown_at, not_booked=0, free=0)
 		groups.setdefault(tuple(warehouses), set()).add(item)
 	for warehouses, group in groups.items():
 		held = not_yet_booked(list(warehouses), group)
 		inside = between_sellers(warehouses, group)
+		free = on_shelf(warehouses, group)
 		for item in group:
+			found[item].free = free.get(item, 0)
 			found[item].not_booked = held.get(item, 0) - inside.get(item, 0)
 	return found
 
@@ -311,8 +339,8 @@ def _known_ids(store, only_items):
 	return sorted(item_id for item_id, item in kept.items() if item in only_items)
 
 
-def _keep_known(store, rows):
-	kept = {row.get("id"): erpnext_item(str(row.get("sku") or "").strip()) for row in rows if row.get("id")}
+def _keep_known(store, known):
+	kept = {item_id: item for item_id, item in known.items() if item_id}
 	frappe.cache.set_value(f"{ITEMS_KEY}:{store}", kept, expires_in_sec=ITEMS_SECONDS)
 
 
@@ -337,65 +365,38 @@ def _read_some(store, client, item_ids):
 	return rows
 
 
-def buffer_for(item, kept_back):
-	"""Units kept back of this item: its family's on the connection, which may be 0, else 2."""
-	if kept_back:
-		model = frappe.db.get_value(PIM_SKU, {"erp_item": item}, "product_model")
-		family = model and frappe.db.get_value("PIM Product Model", model, "product_family")
-		if family in kept_back:
-			return kept_back[family]
-	return BUFFER
+def _buffers(items, kept_back):
+	"""``{Item: units kept back of it}``: its family's on the connection, which may be 0, else 2."""
+	if not kept_back:
+		return dict.fromkeys(items, BUFFER)
+	skus = rows_of(PIM_SKU, items, ["product_model"], key="erp_item")
+	families = rows_of(MODEL, {row.product_model for row in skus.values()}, ["product_family"])
+	return {
+		item: kept_back.get(
+			families.get(skus.get(item, {}).get("product_model"), {}).get("product_family"), BUFFER
+		)
+		for item in items
+	}
 
 
 def erpnext_item(sku):
 	"""The ERPNext Item a Medusa SKU stands for: an Item of that code, or the Item of a PIM SKU of that PIM code."""
-	if not sku:
-		return None
-	if frappe.db.exists("Item", sku):
-		return sku
-	return frappe.db.get_value(PIM_SKU, {"sku_code": sku, "enabled": 1}, "erp_item") or None
+	return erpnext_items([sku]).get(sku)
+
+
+def erpnext_items(skus):
+	"""``{SKU: its ERPNext Item}`` for those that stand for one."""
+	skus = {sku for sku in skus if sku}
+	items = rows_of("Item", skus, ["name"])
+	found = {sku: row.name for sku, row in items.items()}
+	pim_skus = rows_of(PIM_SKU, skus - found.keys(), ["erp_item"], key="sku_code", filters={"enabled": 1})
+	found.update({sku: row.erp_item for sku, row in pim_skus.items() if row.erp_item})
+	return found
 
 
 def last_figure(store, key):
 	"""The last figure put on the send list for this item at this location, or None."""
-	payload = frappe.db.get_value(
-		CHANGE,
-		{
-			"external_instance": store,
-			"operation": STOCK,
-			"business_key": key,
-			"status": ("not in", WITHDRAWN_STATUSES),
-		},
-		"payload",
-		order_by="revision desc, creation desc",
-	)
-	if not payload:
-		return None
-	return frappe.parse_json(payload).get("stocked_quantity")
-
-
-def _on_its_way(store, key):
-	"""True while a figure for this item at this location has not reached its end on the send list."""
-	return bool(
-		frappe.db.exists(
-			CHANGE,
-			{
-				"external_instance": store,
-				"operation": STOCK,
-				"business_key": key,
-				"status": ("in", UNFINISHED_STATUSES),
-			},
-		)
-	)
-
-
-def _next_revision(store, key):
-	newest = frappe.db.sql(
-		f"""select max(revision) from `tab{CHANGE}`
-		where external_instance = %s and operation = %s and business_key = %s""",
-		(store, STOCK, key),
-	)[0][0]
-	return int(newest or 0) + 1
+	return last_changes(store, [key]).get(key, NEVER).payload.get("stocked_quantity")
 
 
 def _note(store, text, commit):
