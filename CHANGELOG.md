@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.28.1 — 2026-12-25
+
+Upgrading: no migration, field or patch. One function changes: the promised day of next-day orders paid after 5 pm.
+
 - **Next day paid on a Saturday evening is due on Monday** (25 Dec 2026, Delivery Engine issue 285 and CETECH_Medusa issue 52; Frank was told). A next-day order is due the day after payment, or two days after when paid after 5 pm, and moves on only when that day has no delivery. Before, an order paid on Saturday after 5 pm was promised for Tuesday, and one paid on Thursday 31 December after 5 pm for Monday 4 January; now Monday and Saturday 2 January. Every other promised day stays as it was. No migration, no switch. Code: `medusa/promise.py`. Tests: `test_medusa_promise`.
 
 ## 0.28.0 — 2026-12-25
