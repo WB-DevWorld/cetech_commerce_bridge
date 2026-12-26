@@ -16,6 +16,7 @@ from frappe import _
 from frappe.utils import cint, flt, get_datetime
 
 from cetech_commerce_bridge import collection, customer_requests, delivery_setup, off_sale
+from cetech_commerce_bridge.guided import product_shops
 from cetech_commerce_bridge.medusa.stock import erpnext_item
 from cetech_commerce_bridge.permissions import has_app_permission
 from cetech_commerce_bridge.sending import (
@@ -799,10 +800,13 @@ def products(search=None):
 
 
 def product_in_shops(product):
-	"""Where a product stands at each shop: [{shop, title, key, label, tone, note}].
+	"""Where a product stands at each shop: [{shop, title, key, label, tone, note}], and beside those
+	six how far it has come there ({surfaces, stage, stages, last, who, retry}; `guided/product_shops.py`,
+	`docs/FOR_THE_PIM.md`).
 
 	Says only what is known here. "Sent" is the shop's own answer that it took the product; what a
-	customer sees there is another matter, so nothing here claims that it is on sale. The PIM shows
+	customer sees there is another matter, so nothing here claims that it is on sale unless a later
+	reading of the shop found it published, and then with the day of that reading. The PIM shows
 	the same lines on the product's own page (its hook `pim_product_in_shops`), to a person who may
 	read the product. Only records of this site are read: no shop is asked.
 	"""
@@ -814,7 +818,8 @@ def product_in_shops(product):
 		CONNECTION, fields=["external_instance", "store_name"], order_by="store_name asc"
 	):
 		store = shop.external_instance
-		rows.append({"shop": store, "title": shop.store_name or store, **_at_shop(product, store, records)})
+		row = {"shop": store, "title": shop.store_name or store, **_at_shop(product, store, records)}
+		rows.append({**row, **product_shops.reach(product, store, records, row)})
 	return rows
 
 

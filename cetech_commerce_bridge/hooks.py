@@ -62,7 +62,12 @@ pim_shops_may_keep_media = 1
 pim_counts_use_of = ["cetech_commerce_bridge"]
 pim_switches_on = ["Bridge Store Connection"]
 # Where a product stands at each shop, for the PIM's own page of the product. It reads records only.
+# Each shop's line also says how far the product has come there and who puts a failure right
+# (guided/product_shops.py; the contract is docs/FOR_THE_PIM.md).
 pim_product_in_shops = ["cetech_commerce_bridge.simple.product_in_shops"]
+# What one shop offers for delivery and pick-up, the product's own wish there, and whether a new
+# listing waits for it: for the step "Prepare a shop and market" of the PIM's page. It reads only.
+pim_product_delivery = ["cetech_commerce_bridge.guided.product_shops.delivery"]
 
 # The send list hands a change for a store of that kind to its sender. Nothing goes to a store
 # until its External Instance is Live and its Bridge Store Connection allows sending, with a key
