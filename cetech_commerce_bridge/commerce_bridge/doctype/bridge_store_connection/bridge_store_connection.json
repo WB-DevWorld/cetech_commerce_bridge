@@ -71,8 +71,11 @@
   "delivery_setups",
   "company_settings_section",
   "give_company_settings",
+  "send_delivery_settings",
   "column_break_company_settings",
   "company_settings_reader",
+  "last_delivery_settings_on",
+  "last_delivery_settings_note",
   "payments_section",
   "make_payment_entries",
   "payment_accounts",
@@ -592,16 +595,24 @@
    "fieldtype": "Section Break",
    "label": "The Company's Delivery Days and Times",
    "collapsible": 1,
-   "collapsible_depends_on": "give_company_settings",
-   "depends_on": "eval:doc.store_kind!='medusa'",
-   "description": "For a shop that follows ERPNext. The shop reads the company's closed days, days of the week with delivery and cut-off times as the page Company Settings holds them, already worked out for this shop (docs/COMPANY_SETTINGS_FOR_SHOPS.md). Off until ticked. Nothing here is sent to the store, and none of it ever stops a customer ordering or paying."
+   "collapsible_depends_on": "eval:doc.give_company_settings||doc.send_delivery_settings",
+   "description": "For a shop that follows ERPNext. The shop is given the company's closed days, days of the week with delivery and cut-off times as the page Company Settings holds them, already worked out for each shop (docs/COMPANY_SETTINGS_FOR_SHOPS.md). Off until ticked. None of it ever stops a customer ordering or paying."
   },
   {
    "fieldname": "give_company_settings",
    "fieldtype": "Check",
    "label": "Let This Shop Read the Company's Delivery Days and Times",
    "default": "0",
-   "description": "The shop reads them about once an hour, with the login beside this box. What ERPNext closes stays closed in the shop, and what ERPNext keeps open stays open. The shop's own admin adds closed days only where ERPNext says nothing. A WooCommerce shop uses only the closed days at first: its cut-off times and days of the week are still set in the shop itself."
+   "description": "The shop reads them about once an hour, with the login beside this box. What ERPNext closes stays closed in the shop, and what ERPNext keeps open stays open. The shop's own admin adds closed days only where ERPNext says nothing. A WooCommerce shop uses only the closed days at first: its cut-off times and days of the week are still set in the shop itself.",
+   "depends_on": "eval:doc.store_kind!='medusa'"
+  },
+  {
+   "default": "0",
+   "depends_on": "eval:doc.store_kind=='medusa'",
+   "description": "Off until ticked. Then every hour when something changed, once a day in any case, and soon after Company Settings or a Holiday List is saved: send the store one set of days and times for each company that sells in it, with the closed days, the days kept open, the days of the week with delivery and the cut-off times of each of its shops. What ERPNext closes is then closed in those shops, and what ERPNext keeps open stays open. Only while sending to this store is allowed, and only once the people who look after the Medusa server say that their side takes them. Nothing is changed in ERPNext.",
+   "fieldname": "send_delivery_settings",
+   "fieldtype": "Check",
+   "label": "Send the Company's Delivery Days and Times to This Store"
   },
   {
    "fieldname": "column_break_company_settings",
@@ -614,6 +625,20 @@
    "label": "The Shop's Login for Reading Them",
    "depends_on": "give_company_settings",
    "description": "A login that has only the role Company Settings Reader and cannot open ERPNext. Its API key goes to the shop's team privately, never in a repository. One login reads for one shop."
+  },
+  {
+   "depends_on": "eval:doc.store_kind=='medusa'&&doc.send_delivery_settings",
+   "fieldname": "last_delivery_settings_on",
+   "fieldtype": "Datetime",
+   "label": "Delivery Days and Times Last Worked Out On",
+   "read_only": 1
+  },
+  {
+   "depends_on": "eval:doc.store_kind=='medusa'&&doc.send_delivery_settings",
+   "fieldname": "last_delivery_settings_note",
+   "fieldtype": "Small Text",
+   "label": "Delivery Days and Times Found",
+   "read_only": 1
   },
   {
    "fieldname": "payments_section",
@@ -1342,7 +1367,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-26 21:10:00.000000",
+ "modified": "2026-12-26 22:02:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Connection",

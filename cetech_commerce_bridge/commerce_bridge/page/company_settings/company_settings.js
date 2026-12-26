@@ -410,8 +410,10 @@
 		let html = '<section class="cs-card cs-shops"><h2>' + esc(t("What the Shop Reads from Here")) + "</h2>";
 		place.shops.forEach(function (shop) {
 			let words;
-			if (shop.kind === "medusa") {
-				words = "{0} is a Medusa store. It is not given these values yet: it shows the times in fixed words of its own and keeps a holiday list of its own. For its orders ERPNext counts with the values here and with both holiday lists, and the draft order says when the customer read an earlier day.";
+			if (shop.kind === "medusa" && shop.reads) {
+				words = "The sending is switched on for {0}, a Medusa store: it is sent the closed days, the days kept open, the days of the week and the cut-off times from here when they change, and once a day. What is closed here is then closed in the shop, and what is kept open here stays open there. Its Store Connection says what was last sent, and the send list says whether the store took it.";
+			} else if (shop.kind === "medusa") {
+				words = "{0} is a Medusa store. It is not sent these values yet: it shows the times in fixed words of its own and keeps a holiday list of its own. For its orders ERPNext counts with the values here and with both holiday lists, and the draft order says when the customer read an earlier day. A System Manager switches the sending on, on the store's Store Connection, once the people who look after the Medusa server say that it takes them.";
 			} else if (shop.reads) {
 				words = "The reading is switched on for {0}: its delivery plugin can fetch the closed days from here, about once an hour. What is closed here is then closed in the shop, and what is kept open here stays open there. Cut-off times and days of the week do not reach this shop yet: they are still set in the shop itself.";
 			} else {

@@ -1,6 +1,6 @@
 # What a shop that follows ERPNext is given
 
-The contract between the store app and a shop's own team, for a company's delivery days and times. Code: `company_settings/for_shops.py`. Tests: `test_company_settings_for_shops`, `tests/js/test_company_settings.js`. Built on 26 Dec 2026, unreleased, and **off for every shop until a System Manager ticks the box on that shop's Store Connection**.
+The contract between the store app and a shop's own team, for a company's delivery days and times. Code: `company_settings/for_shops.py`, and `medusa/delivery_settings.py` for the sending to a Medusa store. Tests: `test_company_settings_for_shops`, `test_medusa_delivery_settings`, `tests/js/test_company_settings.js`. Built on 26 Dec 2026, unreleased, and **off for every shop until a System Manager ticks the box on that shop's Store Connection**.
 
 The owner decided on 26 Dec 2026: **a shop that is not connected to ERPNext is changed by its own admins. For a shop that is connected to ERPNext, the ERPNext admins have the final say.** The form below was agreed among the Medusa, Delivery Engine, Matlao and CETECH storefront teams and ours on Delivery Engine issue 285 the same day.
 
@@ -17,7 +17,7 @@ One document for each company that sells in a store:
 ```json
 {
   "version": 1,
-  "company": "the company's name in ERPNext",
+  "company": "the company's name in ERPNext; in a document sent to Medusa, its short code there",
   "as_of": "2026-12-26T18:40:00Z",
   "shop": "the key of your own entry",
   "channels": {
@@ -38,6 +38,7 @@ One document for each company that sells in a store:
 | Field | What it holds |
 | --- | --- |
 | `version` | `1`. A change that an older reader could misread gets a new number |
+| `company` | For a shop that reads its document, the company's name in ERPNext. In a document sent to a Medusa store, the company's short code at Medusa, the one on its stock locations and in its tax lines (`cb`, `cetech`) |
 | `as_of` | When the document was worked out, in UTC. Pass over a document that is older than the last one you kept |
 | `shop` | The key of your own entry under `channels`, so that you need not know it beforehand. Only in a document that one shop reads |
 | `channels["*"]` | The company's values with no exception of any place. For reference: you never need it to complete your own entry |
@@ -75,7 +76,8 @@ Authorization: token <api key>:<api secret>
 - **The key says who asks.** Nothing in the address and no field names a shop or a company. Each shop has an ERPNext login of its own, and the answer is that shop's document.
 - **The answer** comes in Frappe's usual envelope: `{ "message": { the document } }`. It holds `"*"` and your own entry, and no other shop's.
 - **The login** has one role, **Company Settings Reader**, which may read no record and cannot open ERPNext. Its key and secret reach the shop's team privately, through the owner. They are never written in a repository, an issue or a log. `Bearer` is read by Frappe as an OAuth token: send `token`.
-- **HTTPS only.**
+- **What a key looks like.** ERPNext makes the key and the secret itself (Generate Keys on the login): 15 characters each, digits and the small letters a to f. Neither holds a colon, since ERPNext splits the line at it. A reader that allows letters, digits, `-` and `_` is safe.
+- **HTTPS only.** The address has no slash at the end and answers a `GET` directly: JSON with 200, 401 or 403, never a sign-in page or a redirect.
 - **Refusals.** 401: the key is wrong or was withdrawn. 403: the login has no such role, the box is unticked for the shop, or the request is not a `GET`.
 - **Pace.** About one reading an hour, on a schedule, never while a customer waits.
 
@@ -93,14 +95,29 @@ Saving refuses a login without the role, a login that can open ERPNext's desk, a
 
 ## A Medusa store
 
-A Medusa store holds several shops and is paid for several companies. It has one document for each selling company, with one entry for each Medusa sales channel, keyed by the sales channel's id (`for_shops.for_store`), and no `shop` field. With **Several Companies May Sell the Same Product** ticked, each company's entry takes the warehouse on its line of Who Sells in Each Shop as the place its goods leave from.
+A Medusa store holds several shops and is paid for several companies. It does not read: it is **sent** one document for each selling company, with one entry for each Medusa sales channel, keyed by the sales channel's id (`for_shops.for_store`), and no `shop` field. With **Several Companies May Sell the Same Product** ticked, each company's entry takes the warehouse on its line of Who Sells in Each Shop as the place its goods leave from. A sales channel with no entry uses `"*"`.
 
-**These documents are not sent yet.** The Medusa team names its route and what names a selling company on its side; then the store app sends each document when something changes and once a day. The box on the Store Connection is hidden for a Medusa store, and saving refuses it there.
+The Medusa team named its side on Delivery Engine issue 285 (26 Dec 2026), and the store app is built to it (`medusa/delivery_settings.py`):
 
-Until then nothing changes for a Medusa shop: it shows the times in fixed words of its own and keeps its own holiday list, the store app counts an order with ERPNext's values and with both holiday lists, and the draft Sales Order says when the customer read an earlier day (`docs/MEDUSA.md`). So for a company that sells through Medusa, change no time and no day of the week in ERPNext yet.
+- **The address.** `POST /admin/bridge/delivery-settings`, one document in each request, so one request for each selling company.
+- **The key.** The limited key the store app already uses for that Medusa store, sent as for `/admin/bridge/tax-lines`. Until Medusa lets that key use the address, it answers 403.
+- **`company`** is the company's short code at Medusa (`cb`, `cetech`), read from the `company` word on its stock locations there, as for tax lines. A company that sells in the store and has no such word is set aside, and the Store Connection says so.
+- **What Medusa answers.** 200 when it keeps the document. 200 with `"kept": false` when it already holds one with a newer `as_of`: that is no fault, and the send list says so. 400 for a company it does not know or a form it cannot read, 401 or 403 for the key, 404 while its server does not have the address: each stops for a person on the send list, with what to do. Whenever Medusa says no, it keeps the last good document. The store app shows only the short `type` of Medusa's answer, never its whole message.
+- **When.** Every hour a company's document goes on the send list when something in it differs from the last one, and once a day although nothing differs, so that Medusa can tell how old its copy is. Soon after Company Settings or a Holiday List is saved, too. **Send delivery days and times now** on the Store Connection sends every company's again.
+- **Only the agreed form leaves.** The store app checks each document against the form above before it goes, and refuses any other field.
+
+### Switching it on for a Medusa store
+
+A System Manager ticks **Send the Company's Delivery Days and Times to This Store** on the store's Store Connection, tab **Delivery and Payments**, section **The Company's Delivery Days and Times**. As for everything sent, nothing leaves until the store is Live, its key is Read and Write and Sending to This Store Is Allowed is ticked. Beside the box the connection says what was last worked out, and for which companies.
+
+Two things come first, and the box stays unticked on every store until both are there:
+
+1. **The owner's word for the address.** The store app writes to a Medusa store only at addresses on a short list that the owner approves (`medusa/client.py`, held by `tests/test_bridge_app.py`). This address is not on it yet. Until it is, saving refuses the tick and nothing can leave for it.
+2. **Medusa's receiving side.** Its team builds it after the launch and says on issue 285 when it is on its staging.
+
+Until both are there nothing changes for a Medusa shop: it shows the times in fixed words of its own and keeps its own holiday list, the store app counts an order with ERPNext's values and with both holiday lists, and the draft Sales Order says when the customer read an earlier day (`docs/MEDUSA.md`). So for a company that sells through Medusa, change no time and no day of the week in ERPNext yet.
 
 ## What is not built
 
-- The sending to Medusa, as above.
 - Counting an order with the values the order itself carries, once a shop shows ERPNext's values. Until then the store app counts with its own.
 - A right for a shop's own admin to change that shop's exception in ERPNext. Today a System Manager or a PIM Manager changes every level.

@@ -917,6 +917,11 @@ class TestBuyingIsNeverTiedToHours(PIMTestCase):
 					"from cetech_commerce_bridge.company_settings import for_shops"
 				],
 				"install.py": ["from cetech_commerce_bridge.company_settings import for_shops"],
+				# This one asks for a shop's whole set, to send it to a Medusa store that follows
+				# ERPNext. It decides nothing with it: the store promises a day from it.
+				"medusa/delivery_settings.py": [
+					"from cetech_commerce_bridge.company_settings import for_shops"
+				],
 			},
 		)
 

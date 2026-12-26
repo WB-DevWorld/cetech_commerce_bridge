@@ -190,7 +190,7 @@ class TestWhatAShopIsGiven(ShopsCase):
 
 class TestAMedusaStore(ShopsCase):
 	"""One Medusa store holds several shops and is paid for several companies: one document for each
-	company, one entry for each Medusa sales channel. They are sent, and the sending is not built."""
+	company, one entry for each Medusa sales channel. They are sent (`test_medusa_delivery_settings`)."""
 
 	FIRST, OTHER = "sc_DAYS_FIRST", "sc_DAYS_OTHER"
 
@@ -264,7 +264,9 @@ class TestAMedusaStore(ShopsCase):
 		self.connection.update({for_shops.SWITCH: 1, for_shops.LOGIN: self.reader.name})
 		with self.assertRaises(frappe.ValidationError) as refused:
 			self.connection.save(ignore_permissions=True)
-		self.assertIn("that sending is not built yet", str(refused.exception))
+		self.assertIn(
+			"A Medusa store does not read the company's delivery days and times", str(refused.exception)
+		)
 
 
 class TestTheDoor(ShopsCase):

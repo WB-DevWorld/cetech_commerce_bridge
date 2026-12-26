@@ -53,6 +53,7 @@ import frappe
 
 from cetech_commerce_bridge.medusa.client import (
 	CONNECTION,
+	MOMENT,
 	READ_AND_WRITE,
 	AnswerLost,
 	MedusaWriter,
@@ -81,6 +82,7 @@ RATE = "exchange.rate.save"
 TRADE_PRICES = "trade.prices.save"
 TRADE_CUSTOMER = "trade.customer.groups"
 SALE_PRICES = "sale.prices.save"
+DELIVERY_SETTINGS = "delivery.settings.save"
 OPERATIONS = (
 	STOCK,
 	FULFIL,
@@ -92,6 +94,7 @@ OPERATIONS = (
 	TRADE_PRICES,
 	TRADE_CUSTOMER,
 	SALE_PRICES,
+	DELIVERY_SETTINGS,
 	# A pick-up order made ready to collect, then handed over (medusa/collection.py, D79).
 	*PICK_UP,
 )
@@ -146,6 +149,8 @@ class Sender:
 			return _shipping_news(writer, operation, change.get("payload") or {})
 		if operation == RATE:
 			return _rate(writer, change.get("payload") or {})
+		if operation == DELIVERY_SETTINGS:
+			return _delivery_settings(writer, change.get("payload") or {})
 		if operation == TRADE_PRICES:
 			from cetech_commerce_bridge.medusa.trade_prices import send_trade_prices
 
@@ -472,6 +477,58 @@ def _rate(writer, rate):
 		external_reference=f"rate:{rate['from']}",
 		message=f"Medusa holds 1 {rate['from'].upper()} = {rate['rate']} {rate['to'].upper()} of {rate['date']}"
 		+ ("." if changed else " (it already did)."),
+	)
+
+
+def _delivery_settings(writer, body):
+	"""Give Medusa one company's delivery days and times (medusa/delivery_settings.py). Medusa keeps
+	the document with the newest ``as_of``, and its last good one whenever it says no."""
+	address = "/admin/bridge/delivery-settings"
+	try:
+		answer = writer.set_delivery_settings(body)
+	except ValueError as exc:
+		return SendResult(
+			OUTCOME_REFUSED,
+			error_code="bad_delivery_settings",
+			message=f"The delivery days and times were not sent: {exc}.",
+		)
+	except (StoreUnreachable, AnswerLost) as exc:
+		# The same document sent again changes nothing at Medusa: trying again is safe.
+		return SendResult(
+			OUTCOME_FAILED,
+			error_code="unreachable",
+			message=f"The store could not be reached, or its answer was lost ({exc}). Tried again later.",
+			retry_after_seconds=120,
+		)
+	except StoreRefused as exc:
+		status = exc.status or 0
+		if status in BUSY or status in UNSURE:
+			return SendResult(
+				OUTCOME_FAILED,
+				error_code=f"http_{status}",
+				message=f"The store was busy or broke: {exc}. Tried again later.",
+				retry_after_seconds=120,
+			)
+		words = f"The store said no: {exc}. It keeps the days and times it had."
+		if status in (401, 403):
+			words = f"The store did not accept the key for delivery days and times ({exc}). The people who look after the Medusa server check that the key may use {address}. The store keeps the days and times it had."
+		if status == 404:
+			words = f"The Medusa server does not have {address} yet ({exc}). The people who look after it say when it does; until then untick Send the Company's Delivery Days and Times to This Store."
+		return SendResult(OUTCOME_REFUSED, error_code=f"http_{status}", message=words)
+	company, as_of = body.get("company"), body.get("as_of")
+	if answer.get("kept") is False:
+		# An older document that arrived after a newer one: Medusa is right to keep the newer.
+		theirs = str(answer.get("as_of") or "")
+		newer = f" (of {theirs})" if MOMENT.match(theirs) else ""
+		return SendResult(
+			OUTCOME_SENT,
+			external_reference=f"delivery:{company}",
+			message=f"Medusa already holds newer delivery days and times of {company}{newer} than these of {as_of}, and kept those.",
+		)
+	return SendResult(
+		OUTCOME_SENT,
+		external_reference=f"delivery:{company}",
+		message=f"Medusa holds the delivery days and times of {company} as of {as_of}.",
 	)
 
 
