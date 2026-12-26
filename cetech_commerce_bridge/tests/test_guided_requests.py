@@ -565,7 +565,27 @@ class TestTheRequestsOwnPage(PathCase):
 
 
 class TestTheBannerOnBuyingForms(PathCase):
-	def test_a_material_request_nobody_asked_for_stays_as_erpnext_has_it(self):
+	def test_a_material_request_nobody_asked_for_is_led_only_when_it_is_for_buying(self):
+		moved = frappe.get_doc(
+			{
+				"doctype": MR,
+				"material_request_type": "Material Transfer",
+				"company": erp.COMPANY,
+				"transaction_date": frappe.utils.nowdate(),
+				"schedule_date": frappe.utils.nowdate(),
+				"items": [
+					{
+						"item_code": self.item,
+						"qty": 4,
+						"warehouse": self.shop,
+						"from_warehouse": self.stores,
+						"schedule_date": frappe.utils.nowdate(),
+					}
+				],
+			}
+		)
+		as_user(self.keeper, moved.insert)
+		self.assertIsNone(self.banner(self.keeper, MR, moved.name))
 		plain = frappe.get_doc(
 			{
 				"doctype": MR,
@@ -584,7 +604,11 @@ class TestTheBannerOnBuyingForms(PathCase):
 			}
 		)
 		as_user(self.buyer, plain.insert)
-		self.assertIsNone(self.banner(self.buyer, MR, plain.name))
+		# A buyer's own request is led in the same words, without a customer named (guided/buying.py).
+		banner = self.banner(self.buyer, MR, plain.name)
+		self.assertEqual((banner["about"], banner["requests"]), (None, []))
+		self.assertEqual(banner["task"]["action"]["label"], "Pass it to buying")
+		self.assertNotIn("ustomer", banner["task"]["why"])
 		self.assertIsNone(as_user(self.buyer, guided.banner, "Sales Order", "x"))
 
 	def test_each_form_says_the_same_as_the_request(self):
@@ -731,7 +755,7 @@ class TestTheBannerOnBuyingForms(PathCase):
 		)
 		self.assertEqual((banner["station"], banner["requests"], banner["about"]), ("receiving", [], None))
 		self.assertEqual(banner["task"]["action"]["label"], "Save the count")
-		self.assertEqual(banner["return"], {"go": "", "label": "Return to My Work"})
+		self.assertEqual(banner["return"], {"go": "", "label": "Return to Orders and Shops"})
 
 
 class TestReceivingEndsAtTheProduct(PathCase):

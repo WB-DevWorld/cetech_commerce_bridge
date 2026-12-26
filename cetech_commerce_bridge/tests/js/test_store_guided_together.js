@@ -53,3 +53,61 @@ test("the count of customers to tell is said once: by the requests' own rows", (
 	const html = page.homeHtml(home({ groups: [old, BOOK], requests: { takes: true, mine: 1, groups: [TELL], waiting: { key: "waiting", title: "x", count: 0 } } }));
 	assert.equal(html.split("Customers to tell").length - 1, 1);
 });
+
+// ---- Each person's own work first (guided/buying.py and `lead`) --------------------------------
+
+const RECEIVE = {
+	key: "receive",
+	title: "Goods to receive",
+	count: 7,
+	more: 5,
+	rows: [
+		{ title: "Receive the goods of Purchase Order PO-1", line: "2 × Hammer · for 1 customer", mark: "A customer waits for this", action: { kind: "make", method: "x.make_purchase_receipt", doctype: "Purchase Order", name: "PO-1", label: "Receive the goods" } },
+		{ title: "Receive the goods from Made-up Supplier", line: "Purchase Order PO-2 · 12 Pack × Toothbrush", needed: "Expected by 28 Dec 2026", action: { kind: "make", method: "x.make_purchase_receipt", doctype: "Purchase Order", name: "PO-2", label: "Receive the goods" } },
+	],
+	lists: [{ label: "All Purchase Orders with goods still to come", doctype: "Purchase Order", filters: { docstatus: 1, status: ["in", ["To Receive and Bill", "To Receive"]] }, count: 7 }],
+};
+const FINISH = { key: "finish", title: "Purchase Orders to finish", count: 1, more: 0, lists: [], rows: [{ title: "Check it, then place the order", line: "Purchase Order PO-3", late: "It is above what you may place: someone with the Purchase Manager role approves it.", action: { kind: "open", doctype: "Purchase Order", name: "PO-3", label: "Check the Purchase Order" } }] };
+const PACK = { key: "pack", title: "Orders to pack", count: 1, mine: true, kind: "tasks", rows: [{ title: "Order 8: pack it", line: "Shop", doctype: "Sales Order", name: "SO-8" }] };
+const REQUESTS = { takes: true, mine: 1, groups: [TELL], waiting: { key: "waiting", title: "x", count: 0 } };
+const START = "A customer asks for something we do not have";
+
+function order(html, names) {
+	const places = names.map((name) => html.indexOf(name));
+	places.forEach((place, index) => assert.ok(place >= 0, names[index] + " is not on the page"));
+	assert.deepEqual(places.slice().sort((a, b) => a - b), places, names.join(" < "));
+}
+
+test("a group of buying shows its first rows, how many more, and the way to ERPNext's own list", () => {
+	const html = requests.buyingHtml(RECEIVE);
+	assert.match(html, /<h2>Goods to receive <span class="cb-count">7<\/span><\/h2>/);
+	assert.match(html, /data-rq="make" data-doctype="Purchase Order" data-name="PO-2" data-method="x.make_purchase_receipt"/);
+	// What a customer waits for is said in words on its row, and only there.
+	assert.equal(html.split("A customer waits for this").length - 1, 1);
+	assert.match(html, /and 5 more/);
+	assert.match(html, /data-rq="list" data-doctype="Purchase Order" data-filters="\{&quot;docstatus&quot;:1,&quot;status&quot;:\[&quot;in&quot;,\[&quot;To Receive and Bill&quot;,&quot;To Receive&quot;\]\]\}"/);
+	assert.match(html, /All Purchase Orders with goods still to come \(7\)/);
+	// A group that is shown in full offers no list.
+	const whole = requests.buyingHtml(FINISH);
+	assert.ok(!whole.includes('data-rq="list"'));
+	assert.match(whole, /<span class="cb-why">It is above what you may place/);
+});
+
+test("a storekeeper's page starts with goods to receive and orders to pack", () => {
+	const html = page.homeHtml(home({ lead: "stock", groups: [BOOK, PACK], buying: [RECEIVE, FINISH], requests: REQUESTS }));
+	order(html, ["Goods to receive", "Orders to pack", "Customers to tell", "Purchase Orders to finish", "Payments to book", START]);
+});
+
+test("a buyer's page starts with buying, accounts' with payments to book, sales staff's with orders and customers to tell", () => {
+	const all = { groups: [BOOK, PACK], buying: [RECEIVE, FINISH], requests: REQUESTS };
+	order(page.homeHtml(home(Object.assign({ lead: "buying" }, all))), ["Purchase Orders to finish", "Goods to receive", "Customers to tell", START]);
+	order(page.homeHtml(home(Object.assign({ lead: "accounts" }, all))), ["Payments to book", "Customers to tell", "Goods to receive", START]);
+	order(page.homeHtml(home(Object.assign({ lead: "sales" }, all))), [START, "Customers to tell", "Orders to pack", "Goods to receive", "Payments to book"]);
+});
+
+test("the way to a new request is not on the page of somebody who may not write one down", () => {
+	const html = page.homeHtml(home({ lead: "stock", buying: [RECEIVE], requests: Object.assign({}, REQUESTS, { takes: false }) }));
+	assert.ok(!html.includes("cb-start"));
+	// Buying work alone is something that waits.
+	assert.ok(!page.homeHtml(home({ lead: "stock", buying: [RECEIVE] })).includes("Nothing is waiting for you"));
+});

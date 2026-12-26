@@ -109,6 +109,7 @@
 			'><span class="cb-row-main"><span class="cb-row-name">' +
 			esc(row.title) +
 			"</span>" +
+			(row.mark ? '<span class="cb-mark">' + esc(row.mark) + "</span>" : "") +
 			(row.late ? '<span class="cb-why">' + esc(row.late) + "</span>" : "") +
 			muted([row.line, row.needed].filter(Boolean).join(" · ")) +
 			'</span><span class="cb-count" aria-hidden="true">›</span></button>'
@@ -126,9 +127,31 @@
 	}
 
 	// This person's part of the way on the first page. Empty text when there is nothing to show.
-	function homeHtml(requests) {
+	// A group of buying or receiving (guided/buying.py): its first rows, how many more there are, and
+	// the way to ERPNext's own list with the same filter.
+	function buyingHtml(group) {
+		let html = '<section class="cb-card" data-buying="' + esc(group.key) + '"><h2>' + esc(group.title) + ' <span class="cb-count">' + group.count + "</span></h2>";
+		html += group.rows.map(rowHtml).join("");
+		if (group.more > 0) {
+			html += '<p class="cb-muted cb-more">' + esc(t("and {0} more", [group.more])) + "</p>";
+			(group.lists || []).forEach(function (list) {
+				html +=
+					'<button type="button" class="cb-btn link" data-rq="list" data-doctype="' +
+					esc(list.doctype) +
+					'" data-filters="' +
+					esc(JSON.stringify(list.filters || {})) +
+					'">' +
+					esc(t("{0} ({1})", [list.label, list.count])) +
+					"</button>";
+			});
+		}
+		return html + "</section>";
+	}
+
+	// `options.noStart`: the page puts the way to a new request somewhere else (startHtml).
+	function homeHtml(requests, options) {
 		if (!requests) return "";
-		let html = requests.takes ? startHtml() : "";
+		let html = requests.takes && !(options && options.noStart) ? startHtml() : "";
 		requests.groups.forEach(function (group) {
 			html += '<section class="cb-card" data-queue="' + esc(group.key) + '"><h2>' + esc(group.title) + ' <span class="cb-count">' + group.count + "</span></h2>";
 			html += group.rows.map(rowHtml).join("");
@@ -154,7 +177,7 @@
 	}
 
 	function queueHtml(answer) {
-		let html = '<button type="button" class="cb-btn link cb-back" data-go="">‹ ' + esc(t("Return to My Work")) + "</button>";
+		let html = '<button type="button" class="cb-btn link cb-back" data-go="">‹ ' + esc(t("Return to Orders and Shops")) + "</button>";
 		html += "<h1>" + esc(answer.title) + "</h1>";
 		if (!answer.rows.length) {
 			html += '<p class="cb-empty">' + esc(t("Nothing is here now.")) + "</p>";
@@ -171,13 +194,42 @@
 
 	// ---- One request on one page --------------------------------------------------------------
 
+	// Where a step stands, in words, for the plain row of steps.
+	const STATE_WORDS = { done: "Done", here: "You are here", todo: "To do", open: "Open", waiting: "Waiting", blocked: "Blocked" };
+
 	function stepsHtml(steps, shown) {
-		if (!journey()) return "";
+		const label = t("The steps of this request");
+		if (!journey()) {
+			// Without the PIM's picture of the steps, the same steps stand as a plain numbered row: each
+			// still opens its step in one press and says in words where it stands.
+			return (
+				'<ol class="sg-steps cb-plain-steps" aria-label="' +
+				esc(label) +
+				'">' +
+				steps
+					.map(function (step) {
+						return (
+							'<li><button type="button" class="cb-btn link" data-act="rq-step" data-step="' +
+							esc(step.key) +
+							'"' +
+							(step.key === shown ? ' aria-current="step"' : "") +
+							"><strong>" +
+							esc(step.label) +
+							"</strong> · " +
+							esc(step.note || t(STATE_WORDS[step.state] || "")) +
+							(step.key === shown ? " · " + esc(t("shown below")) : "") +
+							"</button></li>"
+						);
+					})
+					.join("") +
+				"</ol>"
+			);
+		}
 		return journey().steps(
 			steps.map(function (step) {
 				return { key: step.key, label: step.label, number: step.number, state: step.state, note: step.note, shown: step.key === shown };
 			}),
-			{ label: t("The steps of this request"), act: "rq-step" }
+			{ label: label, act: "rq-step" }
 		);
 	}
 
@@ -386,6 +438,7 @@
 				const data = at.dataset;
 				const kind = data.rq || "step";
 				if (kind === "new") return frappe.new_doc(REQUEST);
+				if (kind === "list") return frappe.set_route("List", data.doctype, JSON.parse(data.filters || "{}"));
 				if (kind === "all") return frappe.set_route("List", REQUEST, "List");
 				if (kind === "open") return frappe.set_route("Form", data.doctype, data.name);
 				if (kind === "full") return frappe.set_route("Form", REQUEST, data.name);
@@ -517,7 +570,17 @@
 			args.company = frm.doc.company;
 			args.items = JSON.stringify(
 				(frm.doc.items || []).map(function (row) {
-					return { item_code: row.item_code, warehouse: row.warehouse, material_request: row.material_request, purchase_order: row.purchase_order };
+					return {
+						item_code: row.item_code,
+						warehouse: row.warehouse,
+						material_request: row.material_request,
+						purchase_order: row.purchase_order,
+						// For the sentence on how a pack or a carton is counted.
+						qty: row.qty,
+						uom: row.uom,
+						stock_uom: row.stock_uom,
+						conversion_factor: row.conversion_factor,
+					};
 				})
 			);
 		} else {
@@ -562,7 +625,7 @@
 				"</p><p>" +
 				esc(t("Saving checks the stock at once. You are then shown what happens next: tell the customer, or who buys the goods.")) +
 				'</p><div class="cb-guide-ways"><button type="button" class="btn btn-default btn-sm" data-go="">' +
-				esc(t("Return to My Work")) +
+				esc(t("Return to Orders and Shops")) +
 				"</button></div></div>"
 			);
 		}
@@ -610,6 +673,7 @@
 		actionAttrs: actionAttrs,
 		afterFirstSave: afterFirstSave,
 		bannerHtml: bannerHtml,
+		buyingHtml: buyingHtml,
 		homeHtml: homeHtml,
 		listen: listen,
 		load: load,
@@ -622,6 +686,7 @@
 		requestHtml: requestHtml,
 		rowHtml: rowHtml,
 		shows: shows,
+		startHtml: startHtml,
 		stepHtml: stepHtml,
 	};
 });
