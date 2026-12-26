@@ -79,6 +79,7 @@ from frappe.utils import (
 )
 
 from cetech_commerce_bridge.channels import item_cost_centres, medusa_channel, tag_draft
+from cetech_commerce_bridge.company_settings import country_called
 from cetech_commerce_bridge.erasing import erased_record, erased_words, is_erased, line_kept
 from cetech_commerce_bridge.medusa.client import (
 	CONNECTION,
@@ -92,7 +93,7 @@ from cetech_commerce_bridge.medusa.client import (
 from cetech_commerce_bridge.medusa.locations import location_map
 from cetech_commerce_bridge.medusa.owners import owner_differences
 from cetech_commerce_bridge.medusa.packs import sold_as, sold_item
-from cetech_commerce_bridge.medusa.promise import promised_day
+from cetech_commerce_bridge.medusa.promise import promised_day, told_day
 from cetech_commerce_bridge.medusa.sellers import LineSellers, location_of, price_list_of
 from cetech_commerce_bridge.medusa.shared_payments import may_be_shared
 from cetech_commerce_bridge.medusa.tax_lines import tax_accounts
@@ -1000,9 +1001,26 @@ def _make_sales_order(name):
 	shipping = _address(customer, record.get("shipping_address"), "Shipping", order)
 	billing = _address(customer, record.get("billing_address"), "Billing", order) or shipping
 	day = getdate(order.date_created or now_datetime())
+	# Where the customer placed the order: the Medusa sales channel's Sales Channel (channels.py).
+	channel = medusa_channel(
+		order.external_instance, record.get("sales_channel_id"), connection.sales_channel
+	)
 	# The day the delivery choice promises (medusa/promise.py); none promises the order's own day.
-	promised = promised_day(company, record.get("shipping_methods"), order.date_paid or order.date_created)
+	# The company's settings for this storefront, location, market and country decide the cut-off
+	# times and the days with delivery (company_settings/).
+	promised = promised_day(
+		company,
+		record.get("shipping_methods"),
+		order.date_paid or order.date_created,
+		storefront=channel,
+		location=order.order_warehouse,
+		market=frappe.db.get_value(CONNECTION, order.external_instance, "market"),
+		country=country_called((record.get("shipping_address") or {}).get("country_code")),
+	)
 	deliver_on = max(day, promised) if promised else day
+	# What the shop's own fixed words gave the customer. Where ERPNext counts a later day, staff
+	# read it on the draft and tell the customer.
+	told = told_day(record.get("shipping_methods"), order.date_paid or order.date_created)
 	sales_order = frappe.get_doc(
 		{
 			"doctype": "Sales Order",
@@ -1029,10 +1047,6 @@ def _make_sales_order(name):
 			"taxes": taxes,
 		}
 	)
-	# Where the customer placed the order: the Medusa sales channel's Sales Channel (channels.py).
-	channel = medusa_channel(
-		order.external_instance, record.get("sales_channel_id"), connection.sales_channel
-	)
 	tag_draft(sales_order, channel)
 	# The platform and its own order number (order_tags.py, Frank 20 Dec 2026).
 	tag_order(sales_order, MEDUSA_PLATFORM, order.order_number)
@@ -1054,7 +1068,15 @@ def _make_sales_order(name):
 		sales_order.add_comment(
 			"Comment",
 			_("From the store: delivery method {0}.").format(frappe.utils.escape_html(order.delivery_method))
-			+ (" " + _("Promised for {0}.").format(formatdate(promised)) if promised else ""),
+			+ (" " + _("Promised for {0}.").format(formatdate(promised)) if promised else "")
+			+ (
+				" "
+				+ _(
+					"The shop's own words gave the customer {0}. This company's settings, closed days or holiday list in ERPNext make it later: tell the customer the new day."
+				).format(formatdate(told))
+				if promised and told and promised > told
+				else ""
+			),
 		)
 	# Whose goods each line is, as the store says (Matlao copies the product's owner onto the line):
 	# ERPNext's Item stays the record, so a line that names another owner is said, not followed.
