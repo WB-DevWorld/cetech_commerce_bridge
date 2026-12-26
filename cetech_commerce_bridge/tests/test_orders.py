@@ -24,6 +24,7 @@ from cetech_pim.tests.factories import (
 from cetech_commerce_bridge.tests import erp
 from cetech_commerce_bridge.woocommerce.client import Answer
 from cetech_commerce_bridge.woocommerce.orders import (
+	DEALT_WITH,
 	MADE,
 	NEEDS_A_PERSON,
 	NOT_FOR_ERPNEXT,
@@ -31,6 +32,7 @@ from cetech_commerce_bridge.woocommerce.orders import (
 	STORE_CUSTOMER,
 	WAITING,
 	accept_payment,
+	deal_with,
 	make_sales_order,
 	make_sales_orders,
 	read_orders,
@@ -198,6 +200,54 @@ class TestReadingOrders(OrdersCase):
 		self.assertIn(f"Its Sales Order {state.sales_order} is already cancelled", state.problem)
 		self.assertNotIn("Cancel or change the Sales Order", state.problem)
 		self.assertTrue(state.problem.endswith("Then press Dealt With by Hand."))
+
+	def test_an_order_the_store_changed_after_its_sales_order_was_made_needs_a_person(self):
+		"""A shop's staff may change an order that waits for its payment: a piece more, here."""
+		self.read(order(1006))
+		make_sales_order(f"{self.store}-o-1006")
+		sales_order = self.state(1006).sales_order
+		three = [{**order(1006)["line_items"][0], "quantity": 3, "total": "375.00"}]
+		self.read(order(1006, lines=three, total="375.00"))
+		state = self.state(1006)
+		self.assertEqual(state.intake_state, NEEDS_A_PERSON)
+		self.assertIn(
+			f"after its Sales Order {sales_order} was made: its total was 250.00 {erp.currency()} "
+			f"and is now 375.00 {erp.currency()}",
+			state.problem,
+		)
+		# Nothing of the Sales Order is changed by the store app.
+		self.assertEqual(frappe.db.get_value("Sales Order", sales_order, "grand_total"), 250)
+		self.assertEqual(accept_payment(f"{self.store}-o-1006", "Sales Order changed to three drills"), MADE)
+		# The same reading again does not ask a second time.
+		self.read(order(1006, lines=three, total="375.00"))
+		self.assertEqual(self.state(1006).intake_state, MADE)
+
+	def test_other_lines_for_the_same_total_need_a_person_too(self):
+		self.read(order(1007))
+		make_sales_order(f"{self.store}-o-1007")
+		other = [{**order(1007)["line_items"][0], "quantity": 1}]
+		self.read(order(1007, lines=other))
+		state = self.state(1007)
+		self.assertEqual(state.intake_state, NEEDS_A_PERSON)
+		self.assertIn("changed the lines of this order", state.problem)
+		self.assertIn(state.sales_order, state.problem)
+
+	def test_an_order_that_only_moved_on_at_the_store_asks_nothing(self):
+		self.read(order(1008))
+		make_sales_order(f"{self.store}-o-1008")
+		self.read(order(1008, status="completed", date_modified_gmt="2026-11-21T09:00:00"))
+		state = self.state(1008)
+		self.assertEqual(state.intake_state, MADE)
+		self.assertFalse(state.problem)
+
+	def test_an_order_a_person_dealt_with_is_not_brought_back_by_a_later_change(self):
+		self.read(order(1009))
+		make_sales_order(f"{self.store}-o-1009")
+		self.read(order(1009, total="300.00"))
+		self.assertEqual(self.state(1009).intake_state, NEEDS_A_PERSON)
+		deal_with(f"{self.store}-o-1009", "Sales Order cancelled and made again by hand")
+		self.read(order(1009, total="320.00"))
+		self.assertEqual(self.state(1009).intake_state, DEALT_WITH)
 
 	def test_a_store_order_cannot_be_changed_or_deleted_by_hand(self):
 		self.read(order(1005))
