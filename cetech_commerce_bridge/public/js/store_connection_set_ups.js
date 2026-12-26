@@ -141,6 +141,7 @@
 		receive_trade_requests: { kind: MEDUSA, says: "Requests for a trade account come in as Leads." },
 		receive_customer_requests: { says: "What customers asked the shop for and could not get comes in as Customer Requests." },
 		compare_daily: { says: "Once a day the shop is compared with what was sent, and what differs is listed." },
+		hold_until_delivery: { says: "A product the shop does not have yet waits until a delivery set-up for the shop has been checked." },
 		remove_old_records: { says: "Old records of stock figures and prices sent are removed." },
 	};
 

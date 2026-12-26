@@ -78,6 +78,7 @@ Each switch is off until the person named switches it on, on Frank's word. Untic
 | The daily comparison with the store | Store Connection, Regular Comparison: **Compare Every Day** | System Manager |
 | The Delivery Engine's details on each order | Store Connection, Delivery: **Keep the Delivery Engine's Details** | System Manager |
 | Telling the store an order is delivered | Store Connection, Delivery: **Tell the Store When an Order Is Delivered** | System Manager |
+| Holding a new product until the shop has a checked delivery set-up | Store Connection, Delivery Set-ups: **Hold New Products Until Delivery Is Set Up** | System Manager |
 | Wholesale group prices to the store | Store Connection, Wholesale and Quantity Prices: **Send Group Prices to This Store** | System Manager |
 | Customers' wholesale groups from the store | Store Connection, Wholesale and Quantity Prices: **Set Customers' Groups from the Store** | System Manager |
 | A market for a store | Store Connection, Market: **Market** | System Manager |
@@ -301,6 +302,8 @@ What can hold a waiting change, and what ends it:
 | Sending Not Allowed for This Store | A System Manager enters a key made for Read and Write and ticks Sending to This Store Is Allowed, on Frank's word |
 | An Earlier Change Is Not Finished | The earlier change to the same thing is sent, cancelled or settled: find it in the list |
 | Its Main Record Is Not at the Store Yet | The main product of a choice, or the category above, reaches the store first |
+| No Delivery Set-up for This Shop Yet | A PIM Manager checks a delivery set-up for the country the shop sells in ("Delivery set-ups for a shop", below). Only a product the shop does not have yet is held, and only where a System Manager ticked Hold New Products Until Delivery Is Set Up |
+| No Pick-up Choice at This Shop Yet | The product's delivery wish says customers collect it: a checked set-up of the shop gets a pick-up choice, or the wish is changed |
 
 A held change is not thrown away: it goes when the store is switched on. If you no longer want it, cancel it first.
 
@@ -316,6 +319,8 @@ A held change is not thrown away: it goes when the store is switched on. If you 
 
 Once a product and its listings are approved and prepared, and its store plan is captured (the PIM's staff guide, Manager steps 3 and 4): on the store plan (**Store plans > Store Profiles**), **Publication > Send to the store**, and say yes. A product with choices is listed as its main product and one change for each choice. If the store lacks one of the product's categories, **Publication > Send missing categories** lists those first. Nothing goes until every switch in "Sending anything to a store" is on; until then the changes wait and say why. Prices and stock figures go as changes of their own, from the Store Connection's switches.
 
+Where a System Manager ticked **Hold New Products Until Delivery Is Set Up** for the shop, a product the shop does not have yet also waits until the shop has a checked delivery set-up, and the answer to Send to the store says so. A product the shop has is never held.
+
 ### A store's connection: what a PIM Manager may do
 
 **Shops > Store Connections**, then the store. You can read it, not change it: the key and the switches are a System Manager's. The line at the top says how the last test went. The buttons, top right:
@@ -328,6 +333,23 @@ Once a product and its listings are approved and prepared, and its store plan is
   - **Send group prices now** (only once a System Manager has switched group prices on) puts each group's price on the send list at once, instead of at the next hour.
 
 Bring in orders and Make draft Sales Orders are not offered to a PIM Manager. Orders are read by a System Manager; Sales Managers work on them.
+
+### Delivery set-ups for a shop
+
+A delivery set-up writes down, in words, which delivery and pick-up choices a shop gives its customers in one country, or in one region or town of it. **It holds no price and no rule.** The delivery system keeps the areas, the prices and the promises: the Delivery Engine at a WooCommerce shop, the shop's own delivery choices at Medusa. Nothing you type here changes anything there (`docs/DELIVERY_SETUP.md`).
+
+1. On the shop's Store Connection, under **Delivery Set-ups** on the tab Delivery and Payments, the shop's set-ups are listed, each with whether it counts. Press **Add a delivery set-up**, top right.
+2. Choose the **Country**. Leave **Region or Town** empty for the whole country. Save.
+3. Fill in **Delivery and Pick-up Choices**, one line for each choice: its name as the customer reads it, **Delivery** or **Pick-up**, and the promise in words, such as "Next working day".
+   - **A Medusa shop:** press **Read the delivery choices from the shop**. It only reads. The names and kinds come in for that country; you type the promises. A choice the shop no longer offers there is left and named in the note under the table, for you to remove.
+   - **A WooCommerce shop with the Delivery Engine:** type them by hand, from the engine's own pages. The store app cannot read them yet.
+4. Read it against what the shop really offers, then press **I have checked this set-up**. Your name and the time are kept.
+
+A set-up counts only when it is **enabled**, holds **at least one choice** and has been **checked**; the line at the top of its page says which of these is missing. Changing the country, the place, who keeps the rules, or a choice's name, kind or promise takes the check back: read it again and press the button again. A note does not.
+
+**A product that differs at one shop.** A Delivery Wish (`/app/bridge-product-delivery`, **Add**) names the product, the shop and one of: As the shop's set-up, Pick-up only, Not delivered from this shop, Ask the customer service first. One line for a product at a shop; no price. A Medusa shop is told the wish with the product, where the box below is ticked. The delivery system still decides what a customer is offered, so tell whoever keeps its rules as well.
+
+**The hold.** Where a System Manager ticked **Hold New Products Until Delivery Is Set Up** on the connection, a product the shop does not have yet waits on the send list until the shop has a set-up that counts for the country it sells in (the country of its Market). A product whose wish is Pick-up only or Not delivered from this shop waits until a set-up that counts has a pick-up choice. It goes by itself afterwards. Orders and Shops shows "Products waiting for a delivery set-up at" the shop while any wait. A product the shop has, a stock figure, a price and a stop are never held.
 
 ### Bringing in a store's products
 
@@ -474,6 +496,7 @@ Both go only while sending is allowed. Until then they wait on the send list, an
 
 - **Keep the Delivery Engine's Details**: each order read from then on keeps what the Delivery Engine recorded at checkout, and Make its draft Delivery Note is offered on the store order. It only reads.
 - **Tell the Store When an Order Is Delivered**: once the submitted Delivery Notes deliver all of a store order, the store is told the order is completed, through the send list. **The store then emails the customer.** It needs sending allowed and the store Live.
+- **Hold New Products Until Delivery Is Set Up** (under Delivery Set-ups): off until ticked. Then a product this shop does not have yet waits on the send list until a PIM Manager has checked a delivery set-up for the shop's country ("Delivery set-ups for a shop", under PIM Manager). Tick it only once the set-up is there, or every new product waits. Products the shop has, stock figures, prices and stops are never held, and unticking it lets the waiting products go at the next round.
 
 ### Wholesale and quantity prices
 
@@ -525,6 +548,9 @@ Under **Regular Comparison**, tick **Compare Every Day**. The connection has to 
 | "This batch cannot be undone: some of its products have been worked on since they were taken in ..." | Nothing was removed. The message names each product and what was added to it. Change those products by hand instead, or take off what was added and undo the batch again |
 | "The PIM does not make ERPNext Items on this site yet, so products whose codes match no ERPNext Item would come in without their items ..." | Take in as imported did not start. A PIM Manager ticks The PIM Makes ERPNext Items in PIM Settings, under ERPNext Items, on Frank's word, then starts it again |
 | "A PIM product can be one store product only. Nothing was confirmed." | Two store products point at one PIM product. Match one by hand, or leave one for later |
+| "This set-up holds no choice yet, so there is nothing to check. ..." | Add at least one delivery or pick-up choice, save, then press I have checked this set-up |
+| "Your login may not check or change a delivery set-up. Ask a PIM Manager." | Set-ups are a PIM Manager's and a System Manager's |
+| Send to the store answers that the product waits for a delivery set-up | The shop holds new products until its delivery is set up. A PIM Manager checks a set-up for the shop's country; the product then goes by itself |
 | A change Not Confirmed | Look at the store before you press anything |
 | Test the connection: No Key | Nothing was asked of the store. A System Manager pastes the key, Saves, then tests again |
 | Test the connection: Could Not Reach | Check the address on the store's External Instance, and that the store is up |

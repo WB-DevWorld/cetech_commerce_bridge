@@ -57,6 +57,11 @@ Where each part comes from (the contract of CETECH_Medusa, ``docs/handover/``):
   for the PIM: a product open for changes there goes again as it was sent last, with today's prices.
 - **Categories.** With Send Categories ticked, the PIM's categories the product is in, as Medusa's
   own (``medusa/categories.py``).
+- **The seller's delivery wish.** With Hold New Products Until Delivery Is Set Up ticked, a product
+  whose wish at this store is not the shop's usual way carries ``metadata.cetech_delivery_wish``:
+  ``pick_up_only``, ``not_delivered`` or ``ask_first`` (``delivery_setup.py``). A wish only: the
+  store's own delivery choices decide what a customer is offered. A product the store does not have
+  yet waits on the send list until the shop's delivery set-up has been checked.
 - **What is never sent:** a deletion, a status after the product is made, a price of nought, a pack
   of several units (its stock is the item's, counted differently: left out, and
   said), stock (``medusa/stock.py`` sends that).
@@ -83,6 +88,7 @@ from cetech_pim.api import (
 from frappe import _
 from frappe.utils import cint, get_url, now_datetime
 
+from cetech_commerce_bridge import delivery_setup
 from cetech_commerce_bridge.google_feed.feed import gtin_of
 from cetech_commerce_bridge.markets import market_problem, store_values
 from cetech_commerce_bridge.medusa.categories import MAIN_CATEGORY, categories_of
@@ -285,6 +291,7 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 	quantity_shops = _quantity_shops(store)
 	sales = setting_of(store)
 	gates = channel_gates(store)
+	tells_wishes = delivery_setup.hold_is_on(store)
 	lines = None
 	if is_on(store):
 		lines, why = usable_lines(store, locations, setting)
@@ -407,6 +414,11 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 			body["product"]["metadata"][LOCAL_TEXTS] = words
 		if features:
 			body["product"]["metadata"][KEY_FEATURES] = key_features([line.payload for line in found])
+		if tells_wishes and (wish := delivery_setup.wish_code(model, store)):
+			body["product"]["metadata"][delivery_setup.WISH_FIELD] = wish
+		elif _sent_field(store, key, delivery_setup.WISH_FIELD):
+			# As the shop's set-up again, or the box unticked: the word is taken back at a store that has it.
+			body["product"]["metadata"][delivery_setup.WISH_FIELD] = None
 		sealed = found[0].payload
 		if categories:
 			if of_product := categories_of(sealed):

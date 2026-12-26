@@ -38,6 +38,8 @@ doctype_js = {
 		"public/js/store_connection_prices.js",
 		# What is on, in plain words, and the ready-made set-ups (D67).
 		"public/js/store_connection_set_ups.js",
+		# The shop's delivery set-ups, and how many new products wait for one (delivery_setup.py).
+		"public/js/store_connection_delivery.js",
 	],
 	# Erasing a customer's details when the customer asks (erasing.py).
 	"Bridge Store Order": "public/js/erase_customer.js",
@@ -121,7 +123,11 @@ doc_events = {
 	# A store product's suggested PIM product is only the store app's guess. When that PIM
 	# product is deleted, the guess goes with it, so that it never stands in the way.
 	"PIM Product Model": {
-		"on_trash": "cetech_commerce_bridge.woocommerce.intake.forget_suggestions_of",
+		"on_trash": [
+			"cetech_commerce_bridge.woocommerce.intake.forget_suggestions_of",
+			# Its delivery wishes for a shop go with it too (delivery_setup.py).
+			"cetech_commerce_bridge.delivery_setup.forget_wishes_of",
+		],
 		# One the PIM keeps back comes off sale at a WooCommerce shop that asks for it (woocommerce/stops.py).
 		# In the same way a Medusa shop's sales channels follow it at once (medusa/stops.py).
 		"on_update": [

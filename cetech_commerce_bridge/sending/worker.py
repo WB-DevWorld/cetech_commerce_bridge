@@ -39,7 +39,7 @@ from cetech_commerce_bridge.sending import (
 	ATTEMPT,
 	CHANGE,
 	DUE_STATUSES,
-	HELD_BY_ANOTHER_CHANGE,
+	HELD_ABOUT_ONE_CHANGE,
 	NEEDS_ATTENTION,
 	NOT_CONFIRMED,
 	OUTCOME_FAILED,
@@ -298,7 +298,7 @@ def _set_aside_closed_stores(commit):
 					"held": held or "",
 					"store": store,
 					"due": DUE_STATUSES,
-					"others": ("", *HELD_BY_ANOTHER_CHANGE),
+					"others": ("", *HELD_ABOUT_ONE_CHANGE),
 				},
 			)
 			_save(commit)

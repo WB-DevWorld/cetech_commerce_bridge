@@ -49,8 +49,12 @@ What can hold a waiting change:
 | Its Main Record Is Not at the Store Yet | The record it belongs to, such as the main product of a choice, is at the store and the PIM holds its number |
 | No Connection to This Store | A System Manager adds the store's Store Connection |
 | Sending Not Allowed for This Store | A System Manager enters a key made for Read and Write and ticks Sending to This Store Is Allowed |
+| No Delivery Set-up for This Shop Yet | A PIM Manager checks a delivery set-up for the country the shop sells in. Only a product the shop does not have yet, and only where Hold New Products Until Delivery Is Set Up is ticked on the Store Connection (`docs/DELIVERY_SETUP.md`) |
+| No Pick-up Choice at This Shop Yet | The product's delivery wish says customers collect it: a checked set-up of the shop gets a pick-up choice, or the wish is changed |
 
 A held change comes after the changes that can go, so thousands of them do not use up a round. Each is still looked at in every round that gets through the others, and one page of held stops and stock figures comes before the rest.
+
+The two reasons about delivery are about one change, like an earlier change that is not finished: they are looked at last, after the store's own reasons, and only for a product's own change (`catalogue.product.save`). A stock figure, a price or a stop is never held for them, and neither is a product the shop has. When a set-up is checked, a wish changes or the box is unticked, the changes that waited get their place in line back and go at the next round.
 
 A change held for a store that is not live is not thrown away. It goes out when the store is set to Live, stops and stock figures first. A PIM Manager who does not want that cancels it first.
 

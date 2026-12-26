@@ -42,6 +42,10 @@ class BridgeStoreConnection(Document):
 		self.set_onload("key_held", key_held(self.name))
 		# Why nothing goes to this store now, or None, for What Is On (store_connection_set_ups.js).
 		self.set_onload("sending_held", store_held_reason(self.external_instance))
+		# The shop's delivery set-ups, and how many new products wait for one (delivery_setup.py).
+		from cetech_commerce_bridge import delivery_setup
+
+		self.set_onload("delivery", delivery_setup.shop_words(self.external_instance))
 
 	def validate(self):
 		if not self.store_kind and self.external_instance:
@@ -123,6 +127,11 @@ class BridgeStoreConnection(Document):
 			from cetech_commerce_bridge.medusa import products
 
 			products.take_back_when_unticked(self)
+		if self.has_value_changed("hold_until_delivery") or self.has_value_changed("market"):
+			# What waited for a delivery set-up is looked at again in the next round (delivery_setup.py).
+			from cetech_commerce_bridge import delivery_setup
+
+			delivery_setup.release(self.external_instance)
 
 	def _check_sale_price_list(self):
 		if not frappe.db.get_value("Price List", self.sale_price_list, "selling"):

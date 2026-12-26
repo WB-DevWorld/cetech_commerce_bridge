@@ -15,13 +15,15 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, get_datetime
 
-from cetech_commerce_bridge import customer_requests, off_sale
+from cetech_commerce_bridge import customer_requests, delivery_setup, off_sale
 from cetech_commerce_bridge.medusa.stock import erpnext_item
 from cetech_commerce_bridge.permissions import has_app_permission
 from cetech_commerce_bridge.sending import (
 	CHANGE,
 	HELD_EARLIER_CHANGE,
 	HELD_NO_CONNECTION,
+	HELD_NO_DELIVERY_SETUP,
+	HELD_NO_PICK_UP,
 	HELD_NO_SENDER,
 	HELD_SENDING_NOT_ALLOWED,
 	HELD_STORE_NOT_LIVE,
@@ -229,6 +231,9 @@ def _shop_groups():
 				},
 			}
 		)
+	if _may(CHANGE) and _may(CONNECTION):
+		# New products that wait for a shop's delivery set-up, a line for each such shop.
+		groups += delivery_setup.home_groups()
 	return groups
 
 
@@ -267,6 +272,8 @@ def held_words(reason):
 		HELD_NO_SENDER: _("This kind of shop cannot be sent to yet"),
 		HELD_EARLIER_CHANGE: _("Waits for an earlier update to finish"),
 		HELD_WAITS_FOR: _("Waits until its main product is at the shop"),
+		HELD_NO_DELIVERY_SETUP: _("Waits until a delivery set-up for this shop has been checked"),
+		HELD_NO_PICK_UP: _("Waits until this shop's delivery set-up has a pick-up choice"),
 	}.get(reason, reason)
 
 

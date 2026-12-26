@@ -25,6 +25,8 @@ That puts the product on the send list:
 | Simple | One change: the product |
 | With choices (Variable) | One change for the main product, and one for each choice. A choice waits (Its Main Record Is Not at the Store Yet) until the main product is at the store |
 
+**Where the shop holds new products until its delivery is set up** (26 Dec 2026, off by default; `docs/DELIVERY_SETUP.md`): the product goes on the send list as always, and one the shop does not have yet waits there, Held Because "No Delivery Set-up for This Shop Yet", until a PIM Manager has checked a delivery set-up for the shop's country. The answer to the press says so and what to do. It goes by itself afterwards. A product the shop has goes as before.
+
 Pressing again with nothing changed adds nothing. (Right after a product's first sending, when the store gave its pictures numbers, one more change is listed: the plan now gives the pictures by number. It goes as a change to the same product and creates nothing.) After a change in the PIM, prepare the listing again and press again: the newer change takes the place of one that has not gone yet.
 
 ## What the store is sent
