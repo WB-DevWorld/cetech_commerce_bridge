@@ -37,6 +37,7 @@ from cetech_commerce_bridge.customer_requests import (
 )
 from cetech_commerce_bridge.tests import erp
 from cetech_commerce_bridge.tests.test_medusa import SECOND, SECOND_ABBR, second_company
+from cetech_commerce_bridge.tests.test_sales_channel import sales_channel
 
 CONNECTION = "Bridge Store Connection"
 MR = "Material Request"
@@ -962,6 +963,205 @@ class TestTheOnlineDoor(RequestsCase):
 		doc = frappe.get_doc(REQUEST, answer["reference"])
 		self.assertEqual((doc.item, doc.quantity), (self.item, 12))
 		self.assertIn("pack of 6", doc.note)
+
+
+class TestAStoreThatHoldsSeveralShops(RequestsCase):
+	"""One Medusa store, two shops of two teams and two companies (the staging store of 26 Dec 2026):
+	each shop's line names its own login and the shop or store its requests are for."""
+
+	FIRST, OTHER = "sc_ASK_FIRST", "sc_ASK_OTHER"
+
+	def setUp(self):
+		super().setUp()
+		system = make_system("ask_medusa", "Ask Medusa")
+		self.store = make_instance(
+			"ask_medusa_store", "Ask Medusa Store", system.name, base_url="https://medusa.example.test"
+		).name
+		requests.ensure_role()
+		self.first, self.other = self.login("first-shop@example.test"), self.login("other-shop@example.test")
+		self.theirs = f"Medusa Other - {SECOND_ABBR}"
+		# No Company for Orders and no Warehouse for Order Lines: the store itself has neither.
+		self.connection = frappe.get_doc(
+			{"doctype": CONNECTION, "external_instance": self.store, "store_kind": "medusa"}
+		).insert(ignore_permissions=True)
+
+	def login(self, email):
+		user = frappe.get_doc(
+			{"doctype": "User", "email": email, "first_name": "Shop", "send_welcome_email": 0}
+		).insert(ignore_permissions=True)
+		user.add_roles(requests.ROLE)
+		return user
+
+	def lines(self, *rows, **more):
+		"""Save the connection with these lines: (sales channel, login, shop or store)."""
+		self.connection.reload()
+		self.connection.set(
+			"medusa_channels",
+			[
+				{
+					"medusa_sales_channel": channel,
+					"sales_channel": sales_channel("Ask shops"),
+					"requests_login": login,
+					"requests_warehouse": warehouse,
+				}
+				for channel, login, warehouse in rows
+			],
+		)
+		self.connection.update({"receive_customer_requests": 1, **more})
+		self.connection.save(ignore_permissions=True)
+		return self.connection
+
+	def both(self, **more):
+		return self.lines(
+			(self.FIRST, self.first.name, self.shop), (self.OTHER, self.other.name, self.theirs), **more
+		)
+
+	def send(self, by, **extra):
+		body = {"request_id": "line_1", "customers": 3, "sku": self.item, "quantity": 4, **extra}
+		return as_user(by, requests.receive, **body)
+
+	def refused(self, work, *args, **kwargs):
+		with self.assertRaises(frappe.ValidationError) as caught:
+			work(*args, **kwargs)
+		return str(caught.exception)
+
+	def test_each_shop_s_requests_go_to_its_own_shop_and_company(self):
+		connection = self.both()
+		self.assertFalse(connection.order_company or connection.order_warehouse)
+		self.assertFalse(connection.customer_requests_from)
+		mine = frappe.get_doc(REQUEST, self.send(self.first)["reference"])
+		theirs = frappe.get_doc(REQUEST, self.send(self.other, request_id="line_2")["reference"])
+		self.assertEqual(
+			(mine.company, mine.warehouse, mine.shop_channel), (erp.COMPANY, self.shop, self.FIRST)
+		)
+		self.assertEqual(
+			(theirs.company, theirs.warehouse, theirs.shop_channel), (SECOND, self.theirs, self.OTHER)
+		)
+		self.assertEqual((mine.external_instance, theirs.external_instance), (self.store, self.store))
+		# Each company has its own draft Material Request, as for requests written down by staff.
+		self.assertEqual((mine.status, theirs.status), (ON_REQUEST, ON_REQUEST))
+		self.assertNotEqual(mine.material_request, theirs.material_request)
+		self.assertEqual(frappe.db.get_value(MR, theirs.material_request, "company"), SECOND)
+		# The same number again answers the same and makes nothing new.
+		self.assertEqual(self.send(self.first)["reference"], mine.name)
+		self.assertEqual(frappe.db.count(REQUEST), 2)
+
+	def test_another_shop_of_the_same_store_is_another_shop(self):
+		self.both()
+		name = self.send(self.first)["reference"]
+		# Its number cannot be sent, changed, taken back, finished or asked about by the other shop.
+		for work in (
+			lambda: self.send(self.other),
+			lambda: self.send(self.other, customers=9, quantity=12),
+			lambda: self.send(self.other, quantity=0),
+		):
+			self.assertIn("belongs to another shop", self.refused(work))
+		for work in (requests.status, requests.told):
+			with self.assertRaises(frappe.DoesNotExistError):
+				as_user(self.other, work, "line_1")
+		self.assertEqual(as_user(self.other, requests.statuses, json.dumps(["line_1", "nothing"])), {})
+		doc = frappe.get_doc(REQUEST, name)
+		self.assertEqual((doc.quantity, doc.customers, doc.status), (4, 3, ON_REQUEST))
+		# The shop itself does all of that with its own line.
+		self.assertEqual(as_user(self.first, requests.status, "line_1")["status"], "on_order")
+		self.assertEqual(list(as_user(self.first, requests.statuses, json.dumps(["line_1"]))), ["line_1"])
+		self.assertEqual(self.send(self.first, customers=5, quantity=6).get("changed"), True)
+		self.assertEqual(self.send(self.first, quantity=0).get("changed"), True)
+		self.assertEqual(frappe.db.get_value(REQUEST, name, "status"), CLOSED)
+
+	def test_the_store_s_own_login_goes_on_working_beside_the_shops(self):
+		whole = self.login("whole-store@example.test")
+		self.both(customer_requests_from=whole.name, order_company=erp.COMPANY, order_warehouse=self.stores)
+		store_s = frappe.get_doc(REQUEST, self.send(whole, request_id="store_1")["reference"])
+		self.assertEqual((store_s.warehouse, store_s.shop_channel), (self.stores, None))
+		shop_s = self.send(self.first)["reference"]
+		# Neither reads the other's: the store's own lines are no one shop's.
+		with self.assertRaises(frappe.DoesNotExistError):
+			as_user(self.first, requests.status, "store_1")
+		with self.assertRaises(frappe.DoesNotExistError):
+			as_user(whole, requests.status, "line_1")
+		self.assertIn("belongs to another shop", self.refused(self.send, whole))
+		self.assertEqual(frappe.db.get_value(REQUEST, shop_s, "shop_channel"), self.FIRST)
+
+	def test_it_is_off_until_the_store_s_box_is_ticked(self):
+		self.both()
+		self.connection.reload()
+		self.connection.receive_customer_requests = 0
+		self.connection.save(ignore_permissions=True)
+		for work in (lambda: self.send(self.first), lambda: as_user(self.first, requests.status, "line_1")):
+			with self.assertRaises(frappe.PermissionError):
+				work()
+		self.assertEqual(frappe.db.count(REQUEST), 0)
+		# Unticked, a half-filled line holds nothing up.
+		self.connection.reload()
+		self.connection.medusa_channels[0].requests_warehouse = None
+		self.connection.save(ignore_permissions=True)
+
+	def test_what_a_line_needs_is_said_when_the_connection_is_saved(self):
+		# The box ticked with neither the store's login nor a shop's.
+		said = self.refused(self.lines)
+		self.assertIn("name each shop's own login on its line", said)
+		# A login without its shop or store, and the other way round.
+		for row in ((self.FIRST, self.first.name, None), (self.FIRST, None, self.shop)):
+			self.assertIn("needs both", self.refused(self.lines, row))
+		# One login for two shops, on one store or on two.
+		said = self.refused(
+			self.lines, (self.FIRST, self.first.name, self.shop), (self.OTHER, self.first.name, self.theirs)
+		)
+		self.assertIn("named twice", said)
+		said = self.refused(self.both, customer_requests_from=self.first.name)
+		self.assertIn("named twice", said)
+		said = self.refused(
+			self.lines, (self.FIRST, self.first.name, self.shop), (self.FIRST, self.other.name, self.theirs)
+		)
+		self.assertIn("has two lines with a login", said)
+		self.both()
+		system = make_system("ask_shop_two", "Ask Shop Two")
+		second = make_instance(
+			"ask_store_two", "Ask Store Two", system.name, base_url="https://two.example.test"
+		)
+		for taken in (
+			{"customer_requests_from": self.other.name},
+			{
+				"store_kind": "medusa",
+				"medusa_channels": [
+					{
+						"medusa_sales_channel": "sc_ELSEWHERE",
+						"sales_channel": sales_channel("Ask shops"),
+						"requests_login": self.other.name,
+						"requests_warehouse": self.stores,
+					}
+				],
+			},
+		):
+			said = self.refused(
+				frappe.get_doc(
+					{
+						"doctype": CONNECTION,
+						"external_instance": second.name,
+						"order_company": erp.COMPANY,
+						"order_warehouse": self.stores,
+						"receive_customer_requests": 1,
+						**taken,
+					}
+				).insert,
+				ignore_permissions=True,
+			)
+			self.assertIn(f"already sends the customer requests of {self.store}", said)
+
+	def test_a_warehouse_nothing_is_sold_from_is_refused_on_a_line(self):
+		group = frappe.db.get_value("Warehouse", {"company": erp.COMPANY, "is_group": 1}, "name")
+		self.assertIn("is a group", self.refused(self.lines, (self.FIRST, self.first.name, group)))
+		damaged = erp.warehouse("Requests Damaged")
+		frappe.db.set_value("Warehouse", damaged, "is_rejected_warehouse", 1)
+		said = self.refused(self.lines, (self.FIRST, self.first.name, damaged))
+		self.assertIn("goods that were turned down", said)
+		self.assertIn("Shop or Store Its Requests Are For", said)
+		# One that the line named before the sign came is saved as before.
+		frappe.db.set_value("Warehouse", damaged, "is_rejected_warehouse", 0)
+		self.lines((self.FIRST, self.first.name, damaged))
+		frappe.db.set_value("Warehouse", damaged, "is_rejected_warehouse", 1)
+		self.lines((self.FIRST, self.first.name, damaged), drafts_from=nowdate())
 
 
 class TestStaffsWayIn(RequestsCase):

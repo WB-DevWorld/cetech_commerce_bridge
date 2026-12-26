@@ -222,7 +222,39 @@ The company and the shop or store are never taken from the message. They are the
 their company from the sales channel, so for requests fill in the two on its connection, or give it a
 market. A shop that sells for several companies sends all its requests to that one company.
 The Company for Orders can be filled in on a Medusa connection that lists payment accounts of several
-companies (until 26 Dec 2026 the save was refused, so such a shop's door had nowhere to put a request).
+companies: on a Medusa store an account of another company is never a reason to refuse the save.
+
+### A store that holds several shops
+
+One Medusa store can serve several shops, each a sales channel of its own, built by a team of its own
+and selling for a company of its own. One login and one company for the whole store would mix them:
+both teams would hold the same key, every request would go into one company's books, and a number that
+both shops use would be read as the same line. So each shop has its own door (26 Dec 2026, after the
+staging store, which serves two shops and three companies, could not be given one company).
+
+On the connection, tab Orders, open the shop's line under **Sales Channel for Each Medusa Sales
+Channel** and fill in two boxes:
+
+| Box | What goes in it |
+| --- | --- |
+| **This Shop's Login for Customer Requests** | A login of this shop's own, with only the role Customer Request Sender |
+| **Shop or Store Its Requests Are For** | The shop or store this shop's goods are sold from. The company is the one that shop or store belongs to |
+
+Then tick **Receive Customer Requests from This Store**. The Shop's Login for Customer Requests of
+the store itself, and its Company for Orders, stay empty on such a store.
+
+- A request sent with a shop's login goes to that shop's shop or store and into its company's books,
+  and carries the shop's Medusa sales channel (**Medusa Sales Channel It Came From** on the request).
+- A shop reads, changes, finishes and takes back its own lines only. Another shop of the same store is
+  another shop: its request number answers "That request number belongs to another shop", and `status`
+  answers as for a number nobody sent.
+- Nothing changes in what a shop sends: the same address, fields and answers as below.
+- The save says what a line still needs: a login without its shop or store or the other way round, one
+  login on two lines or on two connections, two lines of one sales channel with a login, a group of
+  warehouses, or a warehouse nothing is sold from (goods turned down, on the road, or waiting to be
+  checked).
+- A store may also keep its own login beside its shops' lines. Its requests go to the Company for
+  Orders, and they are no one shop's.
 
 ### Send a request
 

@@ -34,6 +34,7 @@
   "column_break_where",
   "note",
   "external_instance",
+  "shop_channel",
   "request_id",
   "state_section",
   "status",
@@ -243,6 +244,14 @@
    "depends_on": "eval:doc.external_instance"
   },
   {
+   "fieldname": "shop_channel",
+   "fieldtype": "Data",
+   "label": "Medusa Sales Channel It Came From",
+   "read_only": 1,
+   "depends_on": "eval:doc.shop_channel",
+   "description": "Where one store holds several shops: the Medusa sales channel (sc_...) of the shop that sent this request, as its line on the Store Connection names it."
+  },
+  {
    "fieldname": "request_id",
    "fieldtype": "Data",
    "label": "Request Number at the Shop",
@@ -336,7 +345,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-26 18:00:00",
+ "modified": "2026-12-26 19:00:00",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Customer Request",

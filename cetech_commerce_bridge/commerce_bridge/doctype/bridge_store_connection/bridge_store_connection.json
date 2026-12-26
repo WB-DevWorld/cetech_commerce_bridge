@@ -362,7 +362,7 @@
    "fieldtype": "Link",
    "label": "Company for Orders",
    "options": "Company",
-   "description": "The company whose draft Sales Orders the store's orders become."
+   "description": "The company whose draft Sales Orders the store's orders become. A Medusa store's orders take their company from its stock locations instead; there this box is for customer requests sent with the store's own login and for trade prices, and may stay empty."
   },
   {
    "fieldname": "order_warehouse",
@@ -389,7 +389,7 @@
    "fieldtype": "Table",
    "label": "Sales Channel for Each Medusa Sales Channel",
    "options": "Bridge Medusa Channel",
-   "description": "Medusa stores only. One line for each sales channel at Medusa (its id, sc_...), with the Sales Channel its orders get, so orders from the CETECH web store and from the Matlao app are told apart. An order from a Medusa sales channel not listed gets the Sales Channel above. A line may also name a PIM sales surface, so the channel gets only what the PIM lets be sold there. With Quantity Prices ticked on a line, that shop charges ERPNext's quantity prices."
+   "description": "Medusa stores only. One line for each sales channel at Medusa (its id, sc_...), with the Sales Channel its orders get, so orders from the CETECH web store and from the Matlao app are told apart. An order from a Medusa sales channel not listed gets the Sales Channel above. A line may also name a PIM sales surface, so the channel gets only what the PIM lets be sold there. With Quantity Prices ticked on a line, that shop charges ERPNext's quantity prices. Where the store's shops belong to different teams or companies, a line also names that shop's own login for customer requests and the shop or store its requests are for (open the line to see both boxes)."
   },
   {
    "fieldname": "order_price_list",
@@ -500,7 +500,7 @@
    "fieldtype": "Check",
    "label": "Receive Customer Requests from This Store",
    "default": "0",
-   "description": "The shop sends what a customer asked for and could not get. It comes in as a Customer Request for the Company for Orders and the Warehouse for Order Lines above, or the market's, and follows the same rules as one written down by staff."
+   "description": "The shop sends what a customer asked for and could not get. It comes in as a Customer Request for the Company for Orders and the Warehouse for Order Lines above, or the market's, and follows the same rules as one written down by staff. Where one store holds several shops, each shop's line under Sales Channel for Each Medusa Sales Channel names its own login and the shop or store its requests are for."
   },
   {
    "fieldname": "customer_requests_from",
@@ -508,8 +508,7 @@
    "options": "User",
    "label": "The Shop's Login for Customer Requests",
    "depends_on": "receive_customer_requests",
-   "mandatory_depends_on": "receive_customer_requests",
-   "description": "A login that has only the role Customer Request Sender. Its API key goes to the shop's team privately, never in a repository."
+   "description": "A login that has only the role Customer Request Sender. Its API key goes to the shop's team privately, never in a repository. Where this store holds several shops, leave this empty and name each shop's own login on its line under Sales Channel for Each Medusa Sales Channel (tab Orders)."
   },
   {
    "fieldname": "delivery_tab",
@@ -1302,7 +1301,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-26 18:00:00.000000",
+ "modified": "2026-12-26 19:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Connection",

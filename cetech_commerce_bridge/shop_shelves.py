@@ -5,8 +5,9 @@
 no shop shelf (26 Dec 2026).
 
 A Store Connection names the warehouses a shop sells from: **Warehouse for Order Lines**, which its
-orders take their goods from, and **Warehouses Whose Stock the Store Shows**, which are added up into
-the stock figure the shop's customers see. The buying set-up of CETECH-ERPNext
+orders take their goods from, **Warehouses Whose Stock the Store Shows**, which are added up into
+the stock figure the shop's customers see, and, where one store holds several shops, the **Shop or
+Store Its Requests Are For** on a shop's line, where the goods its customers ask for are counted. The buying set-up of CETECH-ERPNext
 (`erpnext/buying/buying_setup.py`, step `warehouses`) gives each company two warehouses beside its
 Stores that nothing is sold from, "Goods Received, To Check" and "Damaged on Arrival"; its fulfilment
 set-up adds "In Transit" and "Returns Quarantine". Chosen on a connection by mistake, such a warehouse
@@ -28,8 +29,8 @@ Check" that has no type (a site whose set-up has not run since the type came, or
 hand) is **not refused**, and neither is one a person gave another type.
 
 **The rule.** A warehouse with one of the three signs is refused on a Store Connection, with words
-that say why, only where it is **newly chosen**: Warehouse for Order Lines is changed to it, or it is added
-to the warehouses whose stock the store shows. A connection that already names one is saved as before,
+that say why, only where it is **newly chosen**: Warehouse for Order Lines is changed to it, it is added
+to the warehouses whose stock the store shows, or a shop's line newly names it for its requests. A connection that already names one is saved as before,
 whatever else is changed on it: nothing that works today stops because of this. Nothing is switched
 on or off, and no record is changed by it.
 """
@@ -43,17 +44,21 @@ TRANSIT = "Transit"
 RECEIVING = "Receiving"
 ORDER_WAREHOUSE = "order_warehouse"
 STOCK_WAREHOUSES = "stock_warehouses"
+# The lines of a store that holds several shops, and the box on a line (customer_requests.py).
+CHANNELS = "medusa_channels"
+REQUESTS_WAREHOUSE = "requests_warehouse"
+REQUESTS_LABEL = "Shop or Store Its Requests Are For"
 
 
 def check_connection(connection):
 	"""Store Connection, validate: a newly chosen warehouse that nothing is sold from is refused."""
-	for fieldname, warehouse in _newly_chosen(connection):
+	for label, warehouse in _newly_chosen(connection):
 		why = why_no_shelf(warehouse)
 		if why:
 			frappe.throw(
 				_(
 					"{0} A shop cannot sell from it, so it cannot be chosen under {1}. Choose the shop or store the goods are sold from."
-				).format(why, _(connection.meta.get_label(fieldname))),
+				).format(why, _(label)),
 				frappe.ValidationError,
 			)
 
@@ -81,15 +86,19 @@ def why_no_shelf(warehouse):
 
 
 def _newly_chosen(connection):
-	"""``[(box, warehouse)]`` for the warehouses this save puts on the connection. One that was there
-	before the save is not among them."""
+	"""``[(the box's name on the form, warehouse)]`` for the warehouses this save puts on the
+	connection. One that was there before the save is not among them."""
 	before = None if connection.is_new() else connection.get_doc_before_save()
 	chosen = []
 	order_warehouse = connection.get(ORDER_WAREHOUSE)
 	if order_warehouse and (not before or before.get(ORDER_WAREHOUSE) != order_warehouse):
-		chosen.append((ORDER_WAREHOUSE, order_warehouse))
+		chosen.append((connection.meta.get_label(ORDER_WAREHOUSE), order_warehouse))
 	had = {row.warehouse for row in (before.get(STOCK_WAREHOUSES) or [])} if before else set()
 	for row in connection.get(STOCK_WAREHOUSES) or []:
 		if row.warehouse and row.warehouse not in had:
-			chosen.append((STOCK_WAREHOUSES, row.warehouse))
+			chosen.append((connection.meta.get_label(STOCK_WAREHOUSES), row.warehouse))
+	had = {row.get(REQUESTS_WAREHOUSE) for row in (before.get(CHANNELS) or [])} if before else set()
+	for row in connection.get(CHANNELS) or []:
+		if row.get(REQUESTS_WAREHOUSE) and row.get(REQUESTS_WAREHOUSE) not in had:
+			chosen.append((REQUESTS_LABEL, row.get(REQUESTS_WAREHOUSE)))
 	return chosen

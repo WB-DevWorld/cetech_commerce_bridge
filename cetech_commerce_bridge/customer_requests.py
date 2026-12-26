@@ -42,6 +42,16 @@ are the Store Connection's (Company for Orders, Warehouse for Order Lines, or it
 body's. The same ``request_id`` again answers the same and makes nothing new. ``status`` tells the shop
 where one of its own requests stands, in one word.
 
+**A store that holds several shops** (26 Dec 2026). One Medusa store serves several shops, each a sales
+channel, built by teams of their own and selling for companies of their own. So a line under Sales
+Channel for Each Medusa Sales Channel may name **This Shop's Login for Customer Requests** and the
+**Shop or Store Its Requests Are For**. A request sent with that login is that shop's: it goes to that
+shop or store, in the books of the company the shop or store belongs to, and it carries the shop's
+sales channel (``shop_channel``). The connection's own Company for Orders is not asked for, so a store
+like that leaves it empty. A shop reads, changes, finishes and takes back its own lines only: another
+shop of the same store is another shop. The login named for the whole store goes on working beside
+them, for the Company for Orders, and its lines are not any one shop's.
+
 **A line the shop answers for itself** (decision D75, second part; the shop teams' CETECH-ERPNext
 issues 202 and 206). A shop adds equal wishes up into one line and sends ``customers``, how many of
 its customers stand behind it, with no name and no contact: it tells its own customers.
@@ -148,7 +158,11 @@ SET_BY_THE_RULES = (
 	"closed_why",
 	"details_erased_on",
 )
-FROM_THE_DOOR = ("external_instance", "request_id", "customers", "missing", "buying_kinds")
+FROM_THE_DOOR = ("external_instance", "shop_channel", "request_id", "customers", "missing", "buying_kinds")
+# A store that holds several shops: the lines of its connection, and what says whose a request is.
+CHANNEL_ROW = "Bridge Medusa Channel"
+CHANNELS = "medusa_channels"
+ITS_SHOP = ("external_instance", "shop_channel")
 # What the door writes again when a shop sends new numbers for a line it answers for itself.
 AGAIN_FROM_THE_DOOR = ("customers", "buying_kinds")
 # What cannot change once the request is placed: the Material Request holds it.
@@ -1132,18 +1146,19 @@ def receive(**body):
 	Returns ``{"received": True, "reference": <name>}``. When the shop sends other numbers for a line
 	it answers for itself, the answer also has ``"changed"``, and ``"why"`` in one word when that is
 	False (rule 7). ``quantity`` 0 takes such a line back (rule 10)."""
-	store = _store_of_the_login()
+	shop = _shop_of_the_login()
+	store = shop.store
 	if _is_nought(body.get("quantity")):
-		return _taken_back(store, body)
+		return _taken_back(shop, body)
 	values = _checked(body)
 	found = frappe.db.get_value(
-		REQUEST, {"request_id": values["request_id"]}, ["name", "external_instance"], as_dict=True
+		REQUEST, {"request_id": values["request_id"]}, [*ITS_SHOP, "name"], as_dict=True
 	)
 	if found:
-		if found.external_instance != store:
+		if not _is_of(found, shop):
 			frappe.throw(_("That request number belongs to another shop."), frappe.ValidationError)
 		return {"received": True, "reference": found.name, **_new_numbers(found.name, store, values, body)}
-	company, warehouse = store_values(store, ["order_company", "order_warehouse"])
+	company, warehouse = shop.company, shop.warehouse
 	if not company or not warehouse:
 		frappe.throw(
 			_(
@@ -1175,6 +1190,7 @@ def receive(**body):
 			"warehouse": warehouse,
 			"asked_through": AT_THE_ONLINE_SHOP,
 			"external_instance": store,
+			"shop_channel": shop.channel,
 			"note": note,
 		}
 	)
@@ -1241,7 +1257,7 @@ def _is_nought(value):
 		return False
 
 
-def _taken_back(store, body):
+def _taken_back(shop, body):
 	"""Rule 10: the shop sent a ``request_id`` again with ``quantity`` 0, because none of its customers
 	wants the goods any more. The answer, in the shape of rule 7.
 
@@ -1254,7 +1270,7 @@ def _taken_back(store, body):
 		frappe.throw(_("Missing: {0}.").format("request_id"), frappe.ValidationError)
 	if len(number) > SHORT or not REQUEST_NUMBER.match(number):
 		frappe.throw(_("request_id has letters, digits and _ . : - only."), frappe.ValidationError)
-	found = frappe.db.get_value(REQUEST, {"request_id": number}, ["name", "external_instance"], as_dict=True)
+	found = frappe.db.get_value(REQUEST, {"request_id": number}, [*ITS_SHOP, "name"], as_dict=True)
 	if not found:
 		frappe.throw(
 			_(
@@ -1262,7 +1278,7 @@ def _taken_back(store, body):
 			),
 			frappe.ValidationError,
 		)
-	if found.external_instance != store:
+	if not _is_of(found, shop):
 		frappe.throw(_("That request number belongs to another shop."), frappe.ValidationError)
 	doc = frappe.get_doc(REQUEST, found.name)
 	if not shop_tells(doc):
@@ -1336,9 +1352,9 @@ def told(request_id=None):
 
 	Returns ``{"status": "told"}``. Only for a line the shop answers for itself, once its goods are
 	here, or once they are ordered and some of them have come. Said a second time, it answers the same."""
-	store = _store_of_the_login()
+	shop = _shop_of_the_login()
 	number = str(request_id or "").strip()
-	name = number and frappe.db.get_value(REQUEST, {"request_id": number, "external_instance": store}, "name")
+	name = number and frappe.db.get_value(REQUEST, {"request_id": number, **_of(shop)}, "name")
 	if not name:
 		frappe.throw(_("This shop sent no request with that number."), frappe.DoesNotExistError)
 	doc = frappe.get_doc(REQUEST, name)
@@ -1420,9 +1436,9 @@ def _finish_with_a_part(doc):
 def status(request_id=None):
 	"""Where one of the shop's own requests stands: ``{"status": <one word>}``, and while it waits on
 	a Material Request also ``"material_request"`` and ``"expected_by"`` (rule 8). No names, no stock."""
-	store = _store_of_the_login()
+	shop = _shop_of_the_login()
 	number = str(request_id or "").strip()
-	found = _standing(store, [number]).get(number) if number else None
+	found = _standing(shop, [number]).get(number) if number else None
 	if not found:
 		frappe.throw(_("This shop sent no request with that number."), frappe.DoesNotExistError)
 	return found
@@ -1432,7 +1448,7 @@ def status(request_id=None):
 def statuses(request_ids=None):
 	"""Where up to a hundred of the shop's own requests stand: ``{<request_id>: {"status", ...}}``,
 	each as ``status`` answers. A number this shop did not send is left out."""
-	store = _store_of_the_login()
+	shop = _shop_of_the_login()
 	numbers = request_ids
 	if isinstance(numbers, str):
 		try:
@@ -1444,10 +1460,10 @@ def statuses(request_ids=None):
 			_("request_ids is a JSON list of at most {0} request numbers.").format(MOST_ASKED_ABOUT),
 			frappe.ValidationError,
 		)
-	return _standing(store, [str(number).strip() for number in numbers if isinstance(number, str | int)])
+	return _standing(shop, [str(number).strip() for number in numbers if isinstance(number, str | int)])
 
 
-def _standing(store, numbers):
+def _standing(shop, numbers):
 	"""``{request_id: what the shop is told}`` for those of the numbers that are this shop's."""
 	numbers = sorted({number for number in numbers if number})
 	if not numbers:
@@ -1455,7 +1471,7 @@ def _standing(store, numbers):
 	told_to_the_shop = {}
 	for row in frappe.get_all(
 		REQUEST,
-		filters={"external_instance": store, "request_id": ("in", numbers)},
+		filters={**_of(shop), "request_id": ("in", numbers)},
 		fields=["request_id", "status", "material_request", "item", "warehouse"],
 	):
 		answer = {"status": FOR_THE_SHOP[row.status]}
@@ -1480,17 +1496,54 @@ def _asked_for_by(material_request, item, warehouse):
 	return min(found) if found else frappe.db.get_value(MATERIAL_REQUEST, material_request, "schedule_date")
 
 
-def _store_of_the_login():
-	"""The store whose connection names this login, with its switch on. Anybody else is turned away."""
+def _shop_of_the_login():
+	"""The shop this login sends for, with its store's switch on. Anybody else is turned away.
+
+	``{store, channel, company, warehouse}``. A login named for a whole store: no ``channel``, and the
+	connection's Company for Orders and Warehouse for Order Lines, or its market's. A login named on a
+	line of a store that holds several shops: that line's Medusa sales channel and its shop or store,
+	with the company the shop or store belongs to."""
 	user = frappe.session.user
 	if user == "Guest" or ROLE not in frappe.get_roles(user):
 		frappe.throw(_("This login may not send customers' requests."), frappe.PermissionError)
 	store = frappe.db.get_value(
 		CONNECTION, {"customer_requests_from": user, "receive_customer_requests": 1}, "name"
 	)
-	if not store:
-		frappe.throw(_("The shop's customer requests are not switched on."), frappe.PermissionError)
-	return store
+	if store:
+		company, warehouse = store_values(store, ["order_company", "order_warehouse"])
+		return frappe._dict(store=store, channel=None, company=company, warehouse=warehouse)
+	for line in _lines_of(user):
+		if cint(frappe.db.get_value(CONNECTION, line.parent, "receive_customer_requests")):
+			return frappe._dict(
+				store=line.parent,
+				channel=(line.medusa_sales_channel or "").strip() or None,
+				company=line.requests_warehouse
+				and frappe.db.get_value("Warehouse", line.requests_warehouse, "company"),
+				warehouse=line.requests_warehouse,
+			)
+	frappe.throw(_("The shop's customer requests are not switched on."), frappe.PermissionError)
+
+
+def _lines_of(login, apart_from=None):
+	"""The lines of Store Connections that name this login as one shop's, in their order."""
+	filters = {"requests_login": login, "parenttype": CONNECTION, "parentfield": CHANNELS}
+	if apart_from:
+		filters["parent"] = ("!=", apart_from)
+	return frappe.get_all(
+		CHANNEL_ROW,
+		filters=filters,
+		fields=["parent", "medusa_sales_channel", "requests_warehouse"],
+		order_by="parent asc, idx asc",
+	)
+
+
+def _of(shop):
+	"""The filters that find this shop's own requests: its store's, and its sales channel's or none's."""
+	return {"external_instance": shop.store, "shop_channel": shop.channel or ("is", "not set")}
+
+
+def _is_of(found, shop):
+	return found.external_instance == shop.store and (found.shop_channel or None) == (shop.channel or None)
 
 
 def _checked(body):
@@ -1610,29 +1663,87 @@ def _item_of(store, sku):
 def check_connection(connection):
 	"""Store Connection, validate: the door needs the login it lets in, and a login is one shop's.
 
-	Only while the switch is ticked: a connection that does not take requests is never held up."""
+	Only while the switch is ticked: a connection that does not take requests is never held up. The
+	login is the one named for the whole store, or the one on a shop's line where the store holds
+	several shops; a line that names one names its shop or store too, and the other way round."""
 	if not connection.get("receive_customer_requests"):
 		return
 	login = connection.get("customer_requests_from")
-	if not login:
+	lines = [
+		row
+		for row in connection.get(CHANNELS) or []
+		if row.get("requests_login") or row.get("requests_warehouse")
+	]
+	if not login and not lines:
 		frappe.throw(
 			_(
-				"Choose The Shop's Login for Customer Requests, or untick Receive Customer Requests from This Store."
+				"Choose The Shop's Login for Customer Requests, or untick Receive Customer Requests from This Store. Where this store holds several shops, name each shop's own login on its line under Sales Channel for Each Medusa Sales Channel instead."
 			),
 			frappe.ValidationError,
 		)
-	other = frappe.db.get_value(
-		CONNECTION,
-		{"customer_requests_from": login, "receive_customer_requests": 1, "name": ("!=", connection.name)},
-		"name",
-	)
-	if other:
-		frappe.throw(
-			_(
-				"{0} already sends the customer requests of {1}. Give each shop its own login, so that a request is never taken for another shop's."
-			).format(login, other),
-			frappe.ValidationError,
+	logins = [login] if login else []
+	channels = set()
+	for row in lines:
+		channel = (row.get("medusa_sales_channel") or "").strip()
+		if not row.get("requests_login") or not row.get("requests_warehouse"):
+			frappe.throw(
+				_(
+					"The line for the sales channel {0} needs both This Shop's Login for Customer Requests and the Shop or Store Its Requests Are For, or neither."
+				).format(channel),
+				frappe.ValidationError,
+			)
+		if row.requests_login in logins:
+			frappe.throw(
+				_(
+					"{0} is named twice on this connection. Give each shop its own login, so that a request is never taken for another shop's."
+				).format(row.requests_login),
+				frappe.ValidationError,
+			)
+		if channel in channels:
+			frappe.throw(
+				_(
+					"The sales channel {0} has two lines with a login for customer requests. One shop has one login: take it off one of the two lines."
+				).format(channel),
+				frappe.ValidationError,
+			)
+		if why := _no_place_for_requests(row.requests_warehouse):
+			frappe.throw(why, frappe.ValidationError)
+		logins.append(row.requests_login)
+		channels.add(channel)
+	for name in logins:
+		other = frappe.db.get_value(
+			CONNECTION,
+			{"customer_requests_from": name, "receive_customer_requests": 1, "name": ("!=", connection.name)},
+			"name",
+		) or next(
+			(
+				line.parent
+				for line in _lines_of(name, apart_from=connection.name)
+				if cint(frappe.db.get_value(CONNECTION, line.parent, "receive_customer_requests"))
+			),
+			None,
 		)
+		if other:
+			frappe.throw(
+				_(
+					"{0} already sends the customer requests of {1}. Give each shop its own login, so that a request is never taken for another shop's."
+				).format(name, other),
+				frappe.ValidationError,
+			)
+
+
+def _no_place_for_requests(warehouse):
+	"""Why a shop's requests cannot be for this warehouse, in words; None when they can."""
+	found = frappe.db.get_value("Warehouse", warehouse, ["is_group", "disabled", "company"], as_dict=True)
+	if not found:
+		return _("The shop or store {0} does not exist.").format(warehouse)
+	if found.is_group:
+		return _(
+			"{0} is a group of shops and stores. Choose the shop or store in it that the shop's goods are sold from."
+		).format(warehouse)
+	if found.disabled:
+		return _("{0} is switched off in ERPNext. Choose a shop or store that is in use.").format(warehouse)
+	return None
 
 
 def ensure_role():

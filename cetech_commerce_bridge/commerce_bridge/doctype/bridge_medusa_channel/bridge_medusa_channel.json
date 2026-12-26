@@ -10,7 +10,10 @@
   "sales_channel",
   "sales_surface",
   "quantity_prices",
-  "sale_prices"
+  "sale_prices",
+  "requests_section",
+  "requests_login",
+  "requests_warehouse"
  ],
  "fields": [
   {
@@ -53,10 +56,30 @@
    "default": "0",
    "in_list_view": 1,
    "description": "Off until ticked, and used only while Send Sale Prices to This Store is ticked. Then this shop charges the prices in the Price List for Sale Prices; the store's other shops do not."
+  },
+  {
+   "fieldname": "requests_section",
+   "fieldtype": "Section Break",
+   "label": "What Customers Ask For in This Shop",
+   "description": "For a store that holds several shops. Leave both boxes empty where the whole store is one shop: its login and its company are then the ones named for the store, under Orders."
+  },
+  {
+   "fieldname": "requests_login",
+   "fieldtype": "Link",
+   "label": "This Shop's Login for Customer Requests",
+   "options": "User",
+   "description": "The login this shop's own team sends its customers' requests with (docs/CUSTOMER_REQUESTS.md). It has only the role Customer Request Sender, and no other shop uses it. Used only while Receive Customer Requests from This Store is ticked."
+  },
+  {
+   "fieldname": "requests_warehouse",
+   "fieldtype": "Link",
+   "label": "Shop or Store Its Requests Are For",
+   "options": "Warehouse",
+   "description": "The shop or store this shop's goods are sold from. A request counts the goods free to sell there, and goes into the books of the company the shop or store belongs to."
   }
  ],
  "istable": 1,
- "modified": "2026-12-24 12:00:00.000000",
+ "modified": "2026-12-26 14:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Medusa Channel",

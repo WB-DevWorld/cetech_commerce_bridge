@@ -663,19 +663,23 @@ class TestTheCompanyForOrdersBesideAccountsOfSeveralCompanies(MedusaPaymentCase)
 		connection.save(ignore_permissions=True)
 		self.assertEqual(self.give_it_a_company().order_company, erp.COMPANY)
 
-	def test_where_the_connection_names_one_company_alone_another_company_s_account_is_refused(self):
-		connection = self.switch_on(("Paystack", erp.COMPANY))
+	def test_where_the_connection_names_one_company_alone_the_others_accounts_are_kept_too(self):
+		# As the staging store on 26 Dec 2026: every sales surface sells for one company, and two more
+		# companies are paid there, because they sell from their stock locations alone (one its own
+		# goods, one the plans). Until then the save was refused, with advice nobody could follow.
+		third = third_company()
+		connection = self.switch_on(("Paystack", erp.COMPANY), ("Paystack", SECOND), ("Paystack", third))
 		connection.set("medusa_surfaces", self.surfaces(erp.COMPANY))
 		connection.save(ignore_permissions=True)
-		self.give_it_a_company()
-		connection.reload()
-		connection.append("payment_accounts", {"payment_method": "Momo", "account": cash(SECOND)})
-		with self.assertRaises(frappe.ValidationError) as refused:
-			connection.save(ignore_permissions=True)
-		said = str(refused.exception)
-		self.assertIn(f"belongs to {SECOND}", said)
-		self.assertIn(f"names {erp.COMPANY} alone", said)
-		self.assertIn("Which Company Each Sales Surface Sells For", said)
+		given = self.give_it_a_company()
+		self.assertEqual((given.order_company, len(given.payment_accounts)), (erp.COMPANY, 3))
+		# And another company's account added later is kept as well, on every save after it.
+		given.reload()
+		given.append("payment_accounts", {"payment_method": "Momo", "account": cash(SECOND)})
+		given.save(ignore_permissions=True)
+		given.reload()
+		given.save(ignore_permissions=True)
+		self.assertEqual(len(given.payment_accounts), 4)
 
 	def test_the_same_holds_with_a_market_from_the_first_save_on(self):
 		market = frappe.get_doc(
@@ -693,11 +697,10 @@ class TestTheCompanyForOrdersBesideAccountsOfSeveralCompanies(MedusaPaymentCase)
 		connection.save(ignore_permissions=True)
 		connection.reload()
 		connection.save(ignore_permissions=True)
-		# One company alone, and the market's: refused at the first save, not only at the second.
+		# One company alone on the store's lines, and the market's: a Medusa store keeps both accounts.
 		connection.set("medusa_surfaces", self.surfaces(erp.COMPANY))
-		with self.assertRaises(frappe.ValidationError) as refused:
-			connection.save(ignore_permissions=True)
-		self.assertIn(f"names {erp.COMPANY} alone", str(refused.exception))
+		connection.save(ignore_permissions=True)
+		self.assertEqual(len(connection.payment_accounts), 2)
 
 	def test_a_payment_entry_still_never_goes_into_another_company_s_account(self):
 		self.switch_on(("Paystack", SECOND))
