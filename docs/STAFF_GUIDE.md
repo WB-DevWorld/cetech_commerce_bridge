@@ -1,6 +1,6 @@
 # CETECH store app: guide for staff
 
-For Sales Managers and Sales Users, the PIM Manager and the System Manager. Version 0.14.0. Written for 0.12.0 after a walk of every screen on 30 November 2026; the take-in's pages added for 0.13.0; the messages changed by the re-run of 4 December brought up to date for 0.13.1, those changed by the checks of 0.13.1 for 0.13.2, those changed by the take-in of the staging shop's catalogue and the checks of 5 December for 0.13.3, and the new boxes of 0.14.0 (the search title and description, a market's Sales Region; the boxes for clearing customers' details gone).
+For Sales Managers and Sales Users, the PIM Manager and the System Manager; stock and buying staff have one part, "A customer asks for something we do not have". Version 0.14.0. Written for 0.12.0 after a walk of every screen on 30 November 2026; the take-in's pages added for 0.13.0; the messages changed by the re-run of 4 December brought up to date for 0.13.1, those changed by the checks of 0.13.1 for 0.13.2, those changed by the take-in of the staging shop's catalogue and the checks of 5 December for 0.13.3, and the new boxes of 0.14.0 (the search title and description, a market's Sales Region; the boxes for clearing customers' details gone).
 
 ## What this is
 
@@ -11,7 +11,7 @@ What it never does, whatever is switched on:
 - It never deletes anything at a store. It has no way to.
 - It never puts a product on sale. A product's sending leaves its status and visibility alone: one on sale stays on sale, a hidden draft stays a hidden draft. The one exception: with **Take Stopped Products off Sale** ticked on the Store Connection, a product marked Not Sold Online, Not Sold On, Discontinued or Archived in the PIM is made private at the shop. To sell it again, untick it in the PIM and publish it at the shop.
 - It never sends a change again on a guess. When nobody knows whether a change arrived, a person looks at the store first.
-- It never submits anything. It makes **draft** Sales Orders and **draft** Delivery Notes; a person checks each one and submits it.
+- It never submits anything. It makes **draft** Sales Orders and **draft** Delivery Notes, and a **draft** Material Request for goods customers asked for; a person checks each one and submits it.
 - It never writes ERPNext stock, a price or an accounts entry, and it makes no ERPNext Item itself (the PIM makes one for a new product taken in, when a PIM Manager has switched that on). Prices and stock are kept in ERPNext, as before.
 
 Everything that reads from a store or sends to one starts switched off. "What is switched off, and who switches it on" lists each switch.
@@ -28,6 +28,7 @@ Everything that reads from a store or sends to one starts switched off. "What is
 | Store Connection | The page that holds a store's key and its switches | the staging shop's connection |
 | Market | The country and currency a store sells in, with the company, warehouses, price lists and tax its orders use | Ghana |
 | Sales Region | The place a sale is made, so that ERPNext's accounts show revenue, cost and profit for each place. A market names it, and the store app puts it on that market's draft Sales Orders | Ghana, Nigeria, Togo |
+| Customer Request | What one customer asked for and could not get, with where it stands. It is not an order: nothing is charged | ASK-00012 |
 | Store Products | The store's products as last read, before they are matched to the PIM | Claw Hammer 16oz (store number 8100) |
 | Imported, not yet refined | A draft PIM product taken in from a store as the store had it, waiting for a person to refine it | |
 | Intake Exception | One thing a take-in could not read as the PIM wants it, kept as the store wrote it, with what to do | Brand Not Mapped |
@@ -40,12 +41,13 @@ Long pages have tabs under their heading. A Store Connection has **Connection** 
 
 ## Where to find it
 
-On the apps screen, the tile **CETECH Commerce Bridge** (its name may show cut short, "CETECH Co...") opens **Orders and Shops**, the page of what needs you. Everyone who may open something of the store app has the tile, and the page and the menu on the left show each person only what they may open.
+On the apps screen, the tile **CETECH Commerce Bridge** (its name may show cut short, "CETECH Co...") opens **Orders and Shops**, the page of what needs you. Everyone who may open something in the store app's menu has the tile, and the page and the menu on the left show each person only what they may open. Stock and buying staff without it reach customers' requests through the search bar ("A customer asks for something we do not have", below).
 
 ### The short way: one page for what needs you
 
 - **The first page** lists what waits for you, most urgent first: payments to check, orders that need help, paid orders to start, Sales Orders to check, orders to deliver. A PIM Manager also sees what waits at the shops. What somebody else does is one line with its count. When nothing waits, the page says so.
 - **Find an order** by typing its number, the customer's name or their phone in the box at the top.
+- **A customer asks for something we do not have** opens a new Customer Request, and **What customers asked for** the list of them. **Customers to tell** shows among what waits for you once the goods of a request are here, with their count. Sales staff see the three; the part of that name below says what to do.
 - **An order's page** says at the top where the order stands, why, and what to do, with the buttons there. They are the same buttons as on the Store Order, with the same names. Below are what was bought, the customer and the delivery, and buttons that open its Sales Order and other records. **Every detail** opens the full Store Order.
 - **Is a product in the shops?** says for each shop whether it has the product: The shop has it, On its way, Not sent yet, The shop did not take it, Not sure it arrived, Taken off this shop's list, Not for this shop. "The shop has it" means the shop accepted it; look at the shop to see what customers see. It also says when a newer version waits. For a product stopped in the PIM it says Off sale since, Waiting to be sent, Not shown by the shop, or May still be on sale: then take it off sale at that shop by hand.
 
@@ -81,6 +83,7 @@ Each switch is off until the person named switches it on, on Frank's word. Untic
 | A market for a store | Store Connection, Market: **Market** | System Manager |
 | A market's draft Sales Orders tagged with its place | Market: **Sales Region** (it tags nothing while ERPNext has no Sales Region accounting dimension, or has it switched off; the go-live set-up makes it) | System Manager |
 | New PIM products with their ERPNext Items (Take in as new) | PIM Settings, ERPNext Items: **The PIM Makes ERPNext Items** | PIM Manager |
+| What a shop's customers asked for and could not get, as Customer Requests | Store Connection, Orders, What Customers Ask For: **Receive Customer Requests from This Store**, with **The Shop's Login for Customer Requests** (`docs/CUSTOMER_REQUESTS.md`) | System Manager |
 | Staff sign-in with AccessLobby | **AccessLobby Settings**: **Let Staff Sign In with AccessLobby** (`docs/SIGN_IN.md`) | System Manager |
 | Reading WoodMart's quantity discounts | a small addition to the store: on the staging shop since 5 December 2026, on no other shop | Frank decides, for each shop |
 
@@ -211,6 +214,46 @@ The column **Store and ERPNext** says Agrees, Differs, Only at the Store, Only i
 ### Markets
 
 A Sales Manager may read **Markets** (Shops, in the menu, or the card Stores and prices on the overview), to see which company, warehouse, price lists, tax and Sales Region a store's orders use, and **Sales Regions** in the menu. Only a System Manager changes one.
+
+## A customer asks for something we do not have
+
+For sales, stock and buying staff. A customer asks at the shop, by phone or by message for goods you cannot give them: ours but out of stock, or something we have never sold. Write it down as a **Customer Request**, so that the goods are asked for once and somebody tells the customer when they are here. The whole of it, with the rules, is in `docs/CUSTOMER_REQUESTS.md`.
+
+Nothing here sends the customer a message, takes a payment or holds goods back. A person tells the customer.
+
+### Write it down
+
+1. On **Orders and Shops**, press **A customer asks for something we do not have**. Without the tile, type **Bridge Customer Request** in the search bar and choose New.
+2. Fill in **Customer's Name** and a **Phone** or an **Email**. Without one of the two the page answers "Enter the customer's phone number or email, so that somebody can tell them when the goods are here."
+3. Choose the **Item** when we sell the product already. For a product that is new to us, leave Item empty and write **What the Customer Asked For** in their own words.
+4. **How Many**, the **Company** that would sell it and the **Shop or Store** the customer wants it at. **Needed By** when the customer named a day.
+5. Save.
+
+With an Item and a company chosen, the form says where the Item is free to sell, for example "Free to sell: 3 at Stores, 0 at Front Shop.", and what customers already wait for. Goods at another of your shops are yours to offer: say so to the customer, or choose that shop.
+
+### What the request then says
+
+| Status | What it means | What to do |
+| --- | --- | --- |
+| In stock, tell the customer | The shop or store you chose holds enough that nobody else waits for | Tell the customer, then press **Customer Told** |
+| On a Material Request | The goods are on the company's draft Material Request, or already asked for or on order. The notes at the foot of the form say which | Nothing: a buyer checks the draft and submits it |
+| Waits for the product to be added | No Item was chosen | Add the product (the form links to the PIM), choose its Item on the request and save |
+| Arrived, tell the customer | The goods came into the shop or store the customer wants them at | Tell the customer, then press **Customer Told** |
+| Customer told | Somebody told them; the form says who and when | Nothing |
+| Closed without goods | Closed, with the reason | Nothing |
+| New | Not on any list: ERPNext refused its Material Request, or the draft was deleted. The notes say why | Put right what they say and save again, or close it |
+
+**Customers to tell** on Orders and Shops opens the requests whose goods are here. Whoever wrote a request down also gets a note under the bell when its goods arrive.
+
+**Close Without Goods** asks why. What the request added is taken off the draft Material Request. A Material Request that is already submitted is never changed: the answer says so, and you tell the buyer.
+
+Once a request is on a Material Request, its Item, How Many, Unit, Company and Shop or Store stay as they are: "Press Close Without Goods and write a new request."
+
+### For whoever buys
+
+- Every request of one company joins one **draft** Material Request of type Purchase: one row for each Item and warehouse, and only what is not already asked for or on order. Its notes name the requests that added to it. Check it, change it as you see fit and submit it; the next request then starts a new draft.
+- Deleting the draft puts its requests back to New, with a note. Goods you take off the draft, or an order you cancel later, are not asked for again by themselves: close those requests or tell whoever wrote them down.
+- The report **What Customers Asked For** (type its name in the search bar) adds up what was asked for: one line for each Item, and one for each thing we do not have yet, with how many customers, how many pieces, at which shops, and how many still wait.
 
 ## PIM Manager
 
@@ -404,11 +447,21 @@ Under **Orders** on the connection:
 
 Nothing clears customers' details by a clock: the store app keeps what it read (`docs/PERSONAL_DATA.md`).
 
+### What customers ask the shop for
+
+A shop can send what a customer asked for and could not get. Under **What Customers Ask For**, on the tab Orders of the connection:
+
+1. Make a login for the shop that has the role **Customer Request Sender** and no other. It may read nothing.
+2. Choose it in **The Shop's Login for Customer Requests**, tick **Receive Customer Requests from This Store** and save. Ticked without a login, the page answers "Choose The Shop's Login for Customer Requests, or untick Receive Customer Requests from This Store."
+3. Give the login's API key to the shop's team privately, never in a repository.
+
+Each request arrives for the connection's **Company for Orders** and **Warehouse for Order Lines** (or its market's), whatever the shop sends, and follows the same rules as one staff wrote down. What the shop sends and is answered is in `docs/CUSTOMER_REQUESTS.md`.
+
 ### A customer asks to be erased
 
 Open one of their Store Orders, their Store Customer or their Trade Account Request. In the menu (the three dots) choose **Erase this customer's details**. The page shows every order it found: check that they are all this customer's. Then type ERASE and press **Erase the details**. It cannot be undone. Orders that still wait for somebody are finished first; the page says which.
 
-Afterwards the page lists the ERPNext records with this customer (Customer, Contacts, Addresses, invoices and so on). Those you deal with by hand, with the accountant: tax law asks for some of them to be kept. Erase the customer at the shop too. **Erased Customers' Details** keeps who did it and when, and never whose.
+Afterwards the page lists the ERPNext records with this customer (Customer, Contacts, Addresses, invoices and so on). Those you deal with by hand, with the accountant: tax law asks for some of them to be kept. Erase the customer at the shop too. Their Customer Requests are not reached yet: a manager deletes those by hand. **Erased Customers' Details** keeps who did it and when, and never whose.
 
 ### Stock and prices
 
@@ -481,6 +534,7 @@ Under **Regular Comparison**, tick **Compare Every Day**. The connection has to 
 ## Who to ask
 
 - An order, a payment, a Delivery Note: a Sales Manager.
+- Goods a customer waits for, and their Material Request: whoever buys for the company.
 - A store product, a match, the send list, a difference: a PIM Manager.
 - A key, a switch, a market, a box that refuses you for want of a role: a System Manager.
 - Switching on anything that reads real orders or sends anything to a store: Frank.

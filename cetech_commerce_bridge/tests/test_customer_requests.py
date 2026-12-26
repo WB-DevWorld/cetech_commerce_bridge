@@ -65,9 +65,9 @@ class RequestsCase(PIMTestCase):
 		self.shop = erp.warehouse("Requests Shop")
 		self.stores = erp.warehouse("Requests Stores")
 		self.item = make_item("ASK-HAMMER", item_name="Claw Hammer").name
-		self.seller = make_user("ask.seller@example.com", "Sales User")
-		self.keeper = make_user("ask.keeper@example.com", "Stock User")
-		self.buyer = make_user("ask.buyer@example.com", "Purchase User")
+		self.seller = make_user("ask.seller@example.test", "Sales User")
+		self.keeper = make_user("ask.keeper@example.test", "Stock User")
+		self.buyer = make_user("ask.buyer@example.test", "Purchase User")
 		frappe.cache.delete_value(requests.ARRIVALS)
 
 	def ask(self, by=None, **values):
@@ -183,7 +183,7 @@ class TestInStockAlready(RequestsCase):
 		self.assertEqual(found[self.shop], 0)
 
 	def test_somebody_without_the_right_is_not_told_where_it_is(self):
-		editor = make_user("ask.editor@example.com", "PIM Editor")
+		editor = make_user("ask.editor@example.test", "PIM Editor")
 		with self.assertRaises(frappe.PermissionError):
 			as_user(editor, requests.where_is_it, self.item, erp.COMPANY)
 		with self.assertRaises(frappe.PermissionError):
@@ -541,7 +541,7 @@ class TestToldAndClosed(RequestsCase):
 	def test_deleting_a_request_takes_its_pieces_off_the_draft_too(self):
 		first = self.ask(quantity=2)
 		self.ask(quantity=3, customer_name="Kofi Boateng")
-		manager = make_user("ask.stock.manager@example.com", "Stock Manager")
+		manager = make_user("ask.stock.manager@example.test", "Stock Manager")
 		as_user(manager, frappe.delete_doc, REQUEST, first.name)
 		self.assertEqual(self.rows(first.material_request), [(self.item, self.shop, 3)])
 
@@ -554,9 +554,9 @@ class TestWhoMay(RequestsCase):
 			self.assertTrue(frappe.has_permission(REQUEST, "write", doc=doc.name, user=user.name))
 			self.assertFalse(frappe.has_permission(REQUEST, "delete", doc=doc.name, user=user.name))
 		for role in ("Sales Manager", "Stock Manager", "Purchase Manager"):
-			manager = make_user(f"ask.{frappe.scrub(role)}@example.com", role)
+			manager = make_user(f"ask.{frappe.scrub(role)}@example.test", role)
 			self.assertTrue(frappe.has_permission(REQUEST, "delete", user=manager.name), role)
-		editor = make_user("ask.editor@example.com", "PIM Editor")
+		editor = make_user("ask.editor@example.test", "PIM Editor")
 		with self.assertRaises(frappe.PermissionError):
 			self.ask(by=editor)
 		for work in (requests.customer_told, lambda name: requests.close_without_goods(name, "x")):
@@ -608,10 +608,10 @@ class TestTheOnlineDoor(RequestsCase):
 		super().setUp()
 		system = make_system("ask_shop", "Ask Shop")
 		self.store = make_instance(
-			"ask_store", "Ask Store", system.name, base_url="https://shop.example.com"
+			"ask_store", "Ask Store", system.name, base_url="https://shop.example.test"
 		).name
 		requests.ensure_role()
-		self.sender = self.login("ask-shop@example.com")
+		self.sender = self.login("ask-shop@example.test")
 		self.connection = frappe.get_doc(
 			{
 				"doctype": CONNECTION,
@@ -651,7 +651,7 @@ class TestTheOnlineDoor(RequestsCase):
 		with self.assertRaises(frappe.PermissionError):
 			self.send()
 		self.switch_on()
-		for stranger in (self.seller, self.login("other-shop@example.com")):
+		for stranger in (self.seller, self.login("other-shop@example.test")):
 			with self.assertRaises(frappe.PermissionError):
 				self.send(by=stranger)
 		with self.assertRaises(frappe.PermissionError):
@@ -686,9 +686,9 @@ class TestTheOnlineDoor(RequestsCase):
 		self.send()
 		system = make_system("ask_shop_two", "Ask Shop Two")
 		second = make_instance(
-			"ask_store_two", "Ask Store Two", system.name, base_url="https://two.example.com"
+			"ask_store_two", "Ask Store Two", system.name, base_url="https://two.example.test"
 		)
-		other = self.login("second-shop@example.com")
+		other = self.login("second-shop@example.test")
 		frappe.get_doc(
 			{
 				"doctype": CONNECTION,
@@ -707,9 +707,31 @@ class TestTheOnlineDoor(RequestsCase):
 		answer = self.send(by=other, request_id="two_1")
 		self.assertEqual(frappe.db.get_value(REQUEST, answer["reference"], "warehouse"), self.stores)
 
+	def test_one_login_is_one_shop_s(self):
+		self.switch_on()
+		system = make_system("ask_shop_two", "Ask Shop Two")
+		second = make_instance(
+			"ask_store_two", "Ask Store Two", system.name, base_url="https://two.example.test"
+		)
+		other = frappe.get_doc(
+			{
+				"doctype": CONNECTION,
+				"external_instance": second.name,
+				"order_company": erp.COMPANY,
+				"order_warehouse": self.stores,
+				# Named and not switched on: nothing holds the connection up.
+				"customer_requests_from": self.sender.name,
+			}
+		).insert(ignore_permissions=True)
+		with self.assertRaises(frappe.ValidationError) as refused:
+			other.update({"receive_customer_requests": 1})
+			other.save(ignore_permissions=True)
+		self.assertIn("Give each shop its own login", str(refused.exception))
+		self.assertEqual(self.send()["received"], True)
+
 	def test_a_code_erpnext_does_not_know_waits_for_its_product(self):
 		self.switch_on()
-		answer = self.send(sku="NO-SUCH-CODE", asked_for="A blue wheelbarrow", email="ama@example.com")
+		answer = self.send(sku="NO-SUCH-CODE", asked_for="A blue wheelbarrow", email="ama@example.test")
 		doc = frappe.get_doc(REQUEST, answer["reference"])
 		self.assertEqual((doc.item, doc.status), (None, WAITS_FOR_PRODUCT))
 		self.assertEqual(doc.asked_for, "A blue wheelbarrow")
@@ -821,7 +843,7 @@ class TestStaffsWayIn(RequestsCase):
 	def test_somebody_who_may_not_write_requests_is_offered_nothing(self):
 		erp.stock(self.item, self.shop, 2)
 		self.ask(quantity=2)
-		editor = make_user("ask.editor@example.com", "PIM Editor")
+		editor = make_user("ask.editor@example.test", "PIM Editor")
 		page = as_user(editor, simple.home)
 		self.assertFalse(page["takes_requests"])
 		self.assertNotIn("tell", [group["key"] for group in page["groups"]])
@@ -863,6 +885,6 @@ class TestWhatCustomersAskedFor(RequestsCase):
 			}
 		).insert(ignore_permissions=True)
 		self.assertEqual([line["quantity"] for line in self.lines()], [2])
-		editor = make_user("ask.editor@example.com", "PIM Editor")
+		editor = make_user("ask.editor@example.test", "PIM Editor")
 		with self.assertRaises(frappe.PermissionError):
 			self.lines(user=editor)

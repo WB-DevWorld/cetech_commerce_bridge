@@ -5,6 +5,7 @@
 - **Store Orders** (`Bridge Store Order`): for each order read from a store, the customer's name, email and phone, the note the customer wrote at checkout, and the store's whole record of the order, which holds names, addresses, emails and phones as well. When a draft Sales Order is made, the customer, a Contact and the addresses also go into ERPNext, and the customer's note goes on the Sales Order as a comment; those are ERPNext's own records.
 - From 28 Nov 2026, when Keep the Delivery Engine's Details is ticked: the town and region the CETECH Delivery Engine priced the delivery for (Delivery Area). The recipient's name, phone and street the plugin keeps on each line stay only in the store's record.
 - **Store Customers** (`Bridge Store Customer`): which ERPNext Customer each store customer number belongs to (`docs/ORDERS.md`).
+- **Customer Requests** (`Bridge Customer Request`, from 26 Dec 2026): the name, phone, email and town of a customer who asked for goods we did not have, written down by staff or sent by a shop whose connection has Receive Customer Requests from This Store ticked (`docs/CUSTOMER_REQUESTS.md`). The note under the bell to whoever wrote it down names the customer.
 - **Incoming Messages** (`Bridge Incoming Message`): the content of each message from a store, which can hold the same kind of details.
 
 Left out from the start: the customer's IP address and browser, the payment page address, and any field shaped like a key or password.
@@ -46,6 +47,8 @@ A **System Manager** opens one of the customer's Store Orders, their Store Custo
 **Afterwards.** Reading the order again, or a new message about it, does not bring the details back. **Erased Customers' Details** (`Bridge Erasure`) keeps who did it, when and how many records, and never whose.
 
 **By hand.** The page lists the ERPNext records with this customer: Customer, Contacts, Addresses, Leads, Sales Orders, Delivery Notes, Sales Invoices, Payment Entries, attached files and emails. The store app never changes them. What tax law makes CETECH keep for 6 years (Revenue Administration Act 2016, s.27) stays until then. The shops, the CRM, Chatwoot, the Delivery Engine, the site's Error Log (which Frappe empties by itself) and backups are not reached either.
+
+**Not reached yet:** Customer Requests. The Erase button does not find them: a Sales, Stock or Purchase Manager, or a System Manager, deletes the customer's requests by hand (a request on a draft Material Request takes its goods off it).
 
 **Still planned:** one request that finds the person in every connected system (`Claude outputs/commerce_bridge_plan_2026-12-03/08_FRANK_ANSWERS_5_DEC_PLAN.md`, section 4), and a chosen list of customers at once. Where it lives and how it is built are Frank's to decide.
 

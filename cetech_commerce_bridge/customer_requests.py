@@ -984,12 +984,29 @@ def _item_of(store, sku):
 
 
 def check_connection(connection):
-	"""Store Connection, validate: the door needs the login it lets in."""
-	if connection.get("receive_customer_requests") and not connection.get("customer_requests_from"):
+	"""Store Connection, validate: the door needs the login it lets in, and a login is one shop's.
+
+	Only while the switch is ticked: a connection that does not take requests is never held up."""
+	if not connection.get("receive_customer_requests"):
+		return
+	login = connection.get("customer_requests_from")
+	if not login:
 		frappe.throw(
 			_(
 				"Choose The Shop's Login for Customer Requests, or untick Receive Customer Requests from This Store."
 			),
+			frappe.ValidationError,
+		)
+	other = frappe.db.get_value(
+		CONNECTION,
+		{"customer_requests_from": login, "receive_customer_requests": 1, "name": ("!=", connection.name)},
+		"name",
+	)
+	if other:
+		frappe.throw(
+			_(
+				"{0} already sends the customer requests of {1}. Give each shop its own login, so that a request is never taken for another shop's."
+			).format(login, other),
 			frappe.ValidationError,
 		)
 
