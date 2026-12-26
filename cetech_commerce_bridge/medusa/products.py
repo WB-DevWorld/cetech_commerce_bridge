@@ -64,11 +64,16 @@ Where each part comes from (the contract of CETECH_Medusa, ``docs/handover/``):
   for the PIM: a product open for changes there goes again as it was sent last, with today's prices.
 - **Categories.** With Send Categories ticked, the PIM's categories the product is in, as Medusa's
   own (``medusa/categories.py``).
-- **The seller's delivery wish.** With Hold New Products Until Delivery Is Set Up ticked, a product
-  whose wish at this store is not the shop's usual way carries ``metadata.cetech_delivery_wish``:
-  ``pick_up_only``, ``not_delivered`` or ``ask_first`` (``delivery_setup.py``). A wish only: the
-  store's own delivery choices decide what a customer is offered. A product the store does not have
-  yet waits on the send list until the shop's delivery set-up has been checked.
+- **The seller's delivery wish.** A product with a wish at this store that is not the shop's usual
+  way carries ``metadata.cetech_delivery_wish``, whenever a person wrote one (CETECH-ERPNext issue
+  206): one word, ``pick_up_only``, ``not_delivered`` or ``ask_first``, when its only wish is for the
+  whole store, and ``{sales channel id: word}`` once a wish names one sales channel
+  (``delivery_setup.wish_told``). A wish only: the store's own delivery choices decide what a
+  customer is offered. A product that never had a wish is sent as it always was. When a wish is
+  written, changed or removed, the product's last change goes again at once with the wish as it is
+  (``carry_delivery_wish``), so a change that waits on the send list carries it. With Hold New
+  Products Until Delivery Is Set Up ticked, a product the store does not have yet waits on the send
+  list until the shop's delivery set-up has been checked; the box holds new products and nothing else.
 - **What is never sent:** a deletion, a status after the product is made, a price of nought, a pack
   of several units (its stock is the item's, counted differently: left out, and
   said), stock (``medusa/stock.py`` sends that).
@@ -305,7 +310,6 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 	quantity_shops = _quantity_shops(store)
 	sales = setting_of(store)
 	gates = channel_gates(store)
-	tells_wishes = delivery_setup.hold_is_on(store)
 	# Each shop's own words, each company's SKU and where wholesale begins (PIM D80): all off at first.
 	words_setting = shop_words.setting_of(store)
 	company_codes = is_on(store) and skus_are_sent(store)
@@ -443,10 +447,11 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 			body["product"]["metadata"][shop_words.WORDS_BY_CHANNEL] = by_shop
 		if features:
 			body["product"]["metadata"][KEY_FEATURES] = key_features([line.payload for line in found])
-		if tells_wishes and (wish := delivery_setup.wish_code(model, store)):
+		if wish := delivery_setup.wish_told(model, store):
+			# Whenever a person wrote one, whatever the box that holds new products says.
 			body["product"]["metadata"][delivery_setup.WISH_FIELD] = wish
 		elif _sent_field(store, key, delivery_setup.WISH_FIELD):
-			# As the shop's set-up again, or the box unticked: the word is taken back at a store that has it.
+			# As the shop's set-up again: the word is taken back at a store that has it.
 			body["product"]["metadata"][delivery_setup.WISH_FIELD] = None
 		sealed = found[0].payload
 		if categories:
@@ -719,6 +724,40 @@ def _send_again(store, key, model, body, title):
 		store_entity_type="product",
 		takes_off_sale=_takes_off_sale(store, key, body),
 	)
+
+
+def carry_delivery_wish(store, product):
+	"""A product's delivery wish at this store was written, changed or removed: its last change goes
+	again now with the wish as it stands, and takes the place of one that has not gone yet. Returns
+	True when a change was listed.
+
+	The first walk of the whole cycle (26 Dec 2026): a product's change was worked out, then its wish
+	was written; the change waited for the shop's delivery set-up, went as it was, and the store heard
+	of the wish an hourly round later. Now the change that goes carries it.
+
+	Nothing for a store that is not sent products, and nothing for a product that was never worked
+	out for this store: the hourly round works it out, with its wish."""
+	if not cint(frappe.db.get_value(CONNECTION, store, "send_products")):
+		return False
+	code = frappe.db.get_value(MODEL, product, "product_model_code")
+	payload = _last_change(store, f"product:{code}", "payload") if code else None
+	body = frappe.parse_json(payload) if payload else None
+	if not body or not isinstance(body.get("product"), dict):
+		return False
+	metadata = body["product"].setdefault("metadata", {})
+	wish = delivery_setup.wish_told(product, store)
+	if metadata.get(delivery_setup.WISH_FIELD) == wish:
+		return False
+	# None takes the word back at a store that has it.
+	metadata[delivery_setup.WISH_FIELD] = wish
+	_send_again(
+		store,
+		f"product:{code}",
+		product,
+		body,
+		_("Product {0}: its delivery wish").format(body["product"].get("title") or code),
+	)
+	return True
 
 
 def _takes_off_sale(store, key, body):

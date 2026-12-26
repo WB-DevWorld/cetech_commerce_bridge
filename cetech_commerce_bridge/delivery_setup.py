@@ -20,12 +20,20 @@ as a delivery rule:
   set-up**. Changing the shop, the place, who keeps the rules or a choice takes the check back, so that
   the check always stands for what is written.
 - **A wish** (`Bridge Product Delivery`) says what the seller wants for one product at one shop where it
-  differs: pick-up only, not delivered from this shop, or ask the customer service first.
+  differs: pick-up only, not delivered from this shop, or ask the customer service first. One Medusa
+  store may be several shops, one for each of its sales channels: a wish may then be **for one sales
+  channel only**, one of the lines under Sales Channel for Each Medusa Sales Channel on the store's
+  connection. With no channel it is for every shop of the store. A Medusa store is told a wish
+  whenever one is written, whatever the box below says (`wish_told`, agreed with the storefront team
+  in CETECH-ERPNext issue 206): one word when the product's only wish there is for the whole store,
+  and otherwise a word for each sales channel, where a wish for the whole store fills the channels of
+  the connection that have none of their own, and a channel with the usual wish is left out.
 - **The hold.** With **Hold New Products Until Delivery Is Set Up** ticked on a shop's Store Connection
   (off to start with), a product the shop does not have yet waits on the send list while the shop has
   no counting set-up for the country it sells in (its market's country; with no market, any counting
   set-up of the shop), or while its wish says customers collect it and no counting set-up has a pick-up
-  choice. It goes by itself once that is put right. A product the shop has, or may have, is never held:
+  choice (any of its wishes at that store, for the whole store or for one sales channel). It goes by
+  itself once that is put right. A product the shop has, or may have, is never held:
   its later changes keep flowing. Stock figures, prices and stops are never held. With the box
   unticked nothing here is asked at all.
 
@@ -57,6 +65,7 @@ SETUP = "Bridge Delivery Set-up"
 CHOICE = "Bridge Delivery Choice"
 WISH = "Bridge Product Delivery"
 CONNECTION = "Bridge Store Connection"
+CHANNEL_ROW = "Bridge Medusa Channel"
 MARKET = "Bridge Market"
 MODEL = "PIM Product Model"
 LISTING = "PIM Listing"
@@ -142,17 +151,91 @@ def hold_is_on(store):
 	return bool(store and cint(frappe.db.get_value(CONNECTION, store, SWITCH)))
 
 
+def wishes_of(product, store):
+	"""Every wish written for one product at one store: ``{Medusa sales channel, or "" for the whole
+	store: wish}``."""
+	if not (product and store):
+		return {}
+	return {
+		(row.medusa_sales_channel or "").strip(): row.wish
+		for row in frappe.get_all(
+			WISH,
+			filters={"product": product, "external_instance": store},
+			fields=["medusa_sales_channel", "wish"],
+			order_by="creation asc",
+		)
+	}
+
+
 def wish_of(product, store):
-	"""The seller's wish for one product (a PIM Product Model) at one shop. As the shop's set-up when
-	nobody wrote one down."""
-	if not product:
-		return AS_THE_SHOP
-	return frappe.db.get_value(WISH, {"product": product, "external_instance": store}, "wish") or AS_THE_SHOP
+	"""The seller's wish for one product (a PIM Product Model) at the whole of one shop. As the shop's
+	set-up when nobody wrote one down."""
+	return wishes_of(product, store).get("") or AS_THE_SHOP
 
 
 def wish_code(product, store):
-	"""The wish as a shop is told it, or None for the usual one."""
+	"""The wish for the whole of a shop as a shop is told it, or None for the usual one."""
 	return WISH_CODES.get(wish_of(product, store))
+
+
+def is_collected(product, store):
+	"""True when any wish of the product at this store, for the whole store or for one of its sales
+	channels, says that the customer collects it."""
+	return any(wish in COLLECTED for wish in wishes_of(product, store).values())
+
+
+def channels_of(store):
+	"""The Medusa sales channels (their ids, sc_...) on the lines of a store's connection, in their order."""
+	found = []
+	for channel in frappe.get_all(
+		CHANNEL_ROW,
+		filters={"parent": store, "parenttype": CONNECTION},
+		pluck="medusa_sales_channel",
+		order_by="idx asc",
+	):
+		channel = (channel or "").strip()
+		if channel and channel not in found:
+			found.append(channel)
+	return found
+
+
+def wish_told(product, store):
+	"""What a Medusa store is told of a product's wishes (``metadata.cetech_delivery_wish``), or None
+	when there is nothing to tell.
+
+	One word (``"pick_up_only"``) when the only wish is for the whole store. Once a wish names a sales
+	channel, a word for each channel (``{"sc_...": "pick_up_only"}``): the channel's own wish, and for
+	the other channels of the connection the wish for the whole store, when there is one. A channel
+	whose wish is the usual one is not in it."""
+	wishes = wishes_of(product, store)
+	whole = WISH_CODES.get(wishes.pop("", None))
+	if not wishes:
+		return whole
+	told = {channel: whole for channel in channels_of(store) if whole and channel not in wishes}
+	told.update({channel: WISH_CODES[wish] for channel, wish in wishes.items() if wish in WISH_CODES})
+	return told or None
+
+
+@frappe.whitelist()
+def channels_for_a_wish(store):
+	"""For the page of a wish: the sales channels of a Medusa store's connection, each with the Sales
+	Channel its orders get: ``[{"value": "sc_...", "label": "Matlao app (sc_...)"}]``. Empty for a
+	shop that is one shop."""
+	frappe.has_permission(WISH, "read", throw=True)
+	if not store:
+		return []
+	names = {}
+	for row in frappe.get_all(
+		CHANNEL_ROW,
+		filters={"parent": store, "parenttype": CONNECTION},
+		fields=["medusa_sales_channel", "sales_channel"],
+		order_by="idx asc",
+	):
+		names.setdefault((row.medusa_sales_channel or "").strip(), row.sales_channel)
+	return [
+		{"value": channel, "label": f"{names[channel]} ({channel})" if names.get(channel) else channel}
+		for channel in channels_of(store)
+	]
 
 
 # The hold
@@ -173,7 +256,7 @@ def held_reason(change, known=None):
 		return None
 	if not shop.setups:
 		return HELD_NO_DELIVERY_SETUP
-	if not shop.pick_up and wish_of(product_of(change), change.external_instance) in COLLECTED:
+	if not shop.pick_up and is_collected(product_of(change), change.external_instance):
 		return HELD_NO_PICK_UP
 	return None
 
@@ -389,4 +472,5 @@ def forget_wishes_of(doc, method=None):
 	"""A PIM product is being deleted: its delivery wishes go with it, so that they never stand in the
 	way of the deletion. Frappe runs this before it checks what links to the product."""
 	for name in frappe.get_all(WISH, filters={"product": doc.name}, pluck="name"):
-		frappe.delete_doc(WISH, name, ignore_permissions=True, force=True)
+		# The product itself is going: no shop is told of a wish taken back.
+		frappe.delete_doc(WISH, name, ignore_permissions=True, force=True, flags={"product_is_going": True})

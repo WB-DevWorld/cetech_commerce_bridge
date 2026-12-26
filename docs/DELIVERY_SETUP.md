@@ -53,9 +53,19 @@ A **product delivery wish** (`Bridge Product Delivery`) says what the seller wan
 | Not delivered from this shop | It is not delivered from here; the customer collects it |
 | Ask the customer service first | The customer is asked to get in touch before ordering |
 
-One line for a product at a shop. It holds a wish and a note, never a price or a rule. The delivery system still decides what a customer is offered: a wish that it is to follow has to be set up there as well (see the questions below). A deleted PIM product takes its wishes with it.
+One line for a product at a shop. A Medusa store may be several shops, one for each of its sales channels: there the optional box **For This Sales Channel Only** makes the wish one for one shop of the store (one of the lines under Sales Channel for Each Medusa Sales Channel on its connection; the page offers them by the name their orders get). With the box empty the wish is for every shop of the store. A product has at most one wish for the whole store and one for each channel, and the box is chosen when the wish is made. It holds a wish and a note, never a price or a rule. The delivery system still decides what a customer is offered: a wish that it is to follow has to be set up there as well (see the questions below). A deleted PIM product takes its wishes with it.
 
-**At a Medusa shop**, with the box below ticked, a product whose wish is not the usual one carries `metadata.cetech_delivery_wish`: `pick_up_only`, `not_delivered` or `ask_first`. A storefront may show it; one that does not know the field shows the product as before. When the wish goes back to the usual one, or the box is unticked, the field is sent empty.
+**At a Medusa shop** a product whose wish is not the usual one carries `metadata.cetech_delivery_wish`, whenever a person wrote one, whatever the box below says: the box only holds new products (agreed with the storefront team, CETECH-ERPNext issue 206, 26 Dec 2026). A product that never had a wish is sent exactly as before, without the field.
+
+| The product's wishes at the store | `metadata.cetech_delivery_wish` |
+| --- | --- |
+| One, for the whole store | One word: `"pick_up_only"`, `"not_delivered"` or `"ask_first"` |
+| One that names a sales channel | An object by Medusa sales channel id: `{"sc_...": "pick_up_only"}`. A channel with no wish is not in it |
+| One for the whole store and one for a channel | The object, in which the whole store's wish fills the other channels of the connection: `{"sc_A": "pick_up_only", "sc_B": "ask_first"}` |
+| A channel whose own wish is As the shop's set-up | That channel is left out, also beside a wish for the whole store |
+| None, or only the usual one | The field is not there, or is sent as null once it was |
+
+A storefront may show it; one that does not know the field shows the product as before. The store hears of a wish at once: when one is written, changed or removed, the product's last change goes again with the wish as it stands, and takes the place of one that still waits on the send list. So a new product that was held carries its wish when it goes (the first walk found that it came an hourly round later). A product that was never worked out for the store gets it with the hourly round.
 
 ## The hold
 
@@ -66,7 +76,7 @@ With it ticked, a **product the shop does not have yet** waits on the send list:
 | While | Held Because |
 | --- | --- |
 | The shop has no set-up that counts for the country it sells in: the country of its **Market**, whether the set-up is for the whole country or for one place in it; for a shop with no market, any set-up of the shop that counts | **No Delivery Set-up for This Shop Yet** |
-| Its wish is Pick-up only or Not delivered from this shop, and no set-up that counts has a pick-up choice | **No Pick-up Choice at This Shop Yet** |
+| One of its wishes at the store, for the whole store or for one sales channel, is Pick-up only or Not delivered from this shop, and no set-up that counts has a pick-up choice | **No Pick-up Choice at This Shop Yet** |
 
 It goes by itself, at the next round of the send list, once that is put right: a set-up is checked, a pick-up choice is added and checked, the wish is changed, or the box is unticked.
 
@@ -116,14 +126,14 @@ For the store app to read each system's choices through an address, as section 8
 2. Do the shop's service zones always name their countries in `geo_zones.country_code`, also once Delivery HQ gives one calculated option (ADR-0012, CM6)? Then the reading by country stays right.
 3. Is the fulfilment set's `type` always `shipping` or `pickup`?
 4. Is the promise a customer reads kept anywhere at the shop (an option's `data` or `metadata`, or a text of the storefront), so that it can be read and need not be typed?
-5. Will the storefronts read `metadata.cetech_delivery_wish` (`pick_up_only`, `not_delivered`, `ask_first`), and what should each show?
+5. Will the storefronts read `metadata.cetech_delivery_wish` (`pick_up_only`, `not_delivered`, `ask_first`), and what should each show? Answered in part on 26 Dec 2026 (issue 206): the storefront walked it to its payment page; the field is one word, or an object by sales channel id, as above.
 6. Can a product be kept to pick-up at Medusa itself (a shipping profile of its own, or a rule on the options)? The store app sends every product with the default shipping profile today.
 
 ## For whoever builds on it
 
-`delivery_setup.py`: `counts(setup)`, `counting_setups(store)`, `countries_of(store)`, `wish_of(product, store)`, `held_reason(change)` (asked by `sending/outbox.held_reason` after every other reason), `at_the_shop(change)`, `release(store)` (gives waiting changes their place in line back when a set-up, a wish, the box or the market changes), `confirm(name)`. `medusa/delivery_choices.py`: `read_choices(name)`, `choices_in(locations, country)`. `MedusaClient.delivery_sets()`. The two reasons are in `sending/__init__.py` (`HELD_NO_DELIVERY_SETUP`, `HELD_NO_PICK_UP`), with the other reasons about one change, which the worker leaves standing when a store opens.
+`delivery_setup.py`: `counts(setup)`, `counting_setups(store)`, `countries_of(store)`, `wish_of(product, store)` (the whole store's), `wishes_of`, `is_collected`, `wish_told(product, store)` (what a Medusa store is told), `channels_for_a_wish(store)` (for the page), `held_reason(change)` (asked by `sending/outbox.held_reason` after every other reason), `at_the_shop(change)`, `release(store)` (gives waiting changes their place in line back when a set-up, a wish, the box or the market changes), `confirm(name)`. `medusa/delivery_choices.py`: `read_choices(name)`, `choices_in(locations, country)`. `MedusaClient.delivery_sets()`. The two reasons are in `sending/__init__.py` (`HELD_NO_DELIVERY_SETUP`, `HELD_NO_PICK_UP`), with the other reasons about one change, which the worker leaves standing when a store opens.
 
-Tests: `tests/test_delivery_setup.py`, `tests/js/test_delivery_set_up.js`.
+`medusa/products.carry_delivery_wish(store, product)` sends a product's last change again with its wish. Tests: `tests/test_delivery_setup.py`, `tests/js/test_delivery_set_up.js`, `tests/js/test_bridge_product_delivery.js`.
 
 ## Not yet
 
