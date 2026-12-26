@@ -1,0 +1,1746 @@
+# Copyright (c) 2026, CETECH Ghana
+# License: MIT. See license.txt
+
+"""The way before the product, said one step at a time (Frank's walk of staging, 26 Dec 2026).
+
+A customer's request passes through several hands: whoever wrote it down, a buyer, a storekeeper and
+whoever tells the customer. Each of them has to see, without being told where to click, which request
+this is, how far it has come, what they do now and what that does, or who has it when it is not
+theirs, and the way back.
+
+This module holds no rule. The rules are those of ``customer_requests.py`` (1 to 11) and ERPNext's
+own. It reads where a request stands from the ordinary records, with the person's own rights, and
+says it in one place:
+
+- ``next_task`` decides what is next for one request and whose turn it is. The rows on the first
+  page (``home``), the list behind each of them (``queue``), the request's own page (``request``) and
+  the banner on ERPNext's buying forms (``banner``) all ask it or the words beside it, so they cannot
+  disagree.
+- Where the buying stands is read from ERPNext, the furthest step first: a draft Purchase Receipt, a
+  Purchase Order whose goods are still to come, a draft Purchase Order, a submitted Material Request
+  that still asks for the goods, the request's own draft.
+- Whose turn it is follows the roles ERPNext gives: buying staff ask for and order goods, stock staff
+  receive them, sales staff and whoever wrote the request down tell the customer. A person is only
+  ever offered what ERPNext lets their login do, and looking at a page never saves anything.
+
+Two presses at the end save the request exactly as its own form does (``choose_item``,
+``check_again``): the rules then place it as on any save.
+"""
+
+import html
+import json
+
+import frappe
+from frappe import _
+from frappe.utils import cint, flt, format_date, format_datetime, getdate, nowdate, strip_html
+
+from cetech_commerce_bridge import customer_requests
+from cetech_commerce_bridge.customer_requests import (
+	CLOSED,
+	FINISHED,
+	IN_STOCK,
+	IN_STOCK_SHOP,
+	MATERIAL_REQUEST,
+	NEW,
+	ON_REQUEST,
+	READY,
+	REQUEST,
+	SHOP_TELLS,
+	TINY,
+	TO_TELL,
+	TOLD,
+	WAITS_FOR_PRODUCT,
+)
+from cetech_commerce_bridge.wording import in_words
+
+ORDER = "Purchase Order"
+RECEIPT = "Purchase Receipt"
+# The ERPNext forms that say what they are for, for the requests behind them.
+FORMS = (MATERIAL_REQUEST, ORDER, RECEIPT)
+PRODUCT = "PIM Product Model"
+PIM_SKU = "PIM SKU"
+CHECK_IN = "PIM Check In"
+
+# The named steps of one request, in the order the work happens.
+STEPS = (
+	("asked", "Asked for"),
+	("checked", "Checked against stock"),
+	("ordered", "Ordered"),
+	("came", "Goods came"),
+	("told", "Customer told"),
+)
+# Each person's lists on the first page, in the order they are shown. The last is nobody's turn here.
+QUEUES = {
+	"tell": "Customers to tell",
+	"product": "Requests that wait for a product to be added",
+	"again": "Requests to look at again",
+	"pass_on": "Material Requests to check for customers",
+	"order": "Goods to order for customers",
+	"receive": "Goods to receive for customers",
+	"waiting": "Requests that wait for someone else",
+}
+WAITING = "waiting"
+
+SELLING = {"Sales User", "Sales Manager"}
+BUYING = {"Purchase User", "Purchase Manager"}
+STOCK = {"Stock User", "Stock Manager"}
+
+MAKE_ORDER = "erpnext.stock.doctype.material_request.material_request.make_purchase_order"
+MAKE_QUOTATION = "erpnext.stock.doctype.material_request.material_request.make_request_for_quotation"
+MAKE_RECEIPT = "erpnext.buying.doctype.purchase_order.purchase_order.make_purchase_receipt"
+
+FIELDS = (
+	"name",
+	"status",
+	"item",
+	"asked_for",
+	"quantity",
+	"stock_qty",
+	"uom",
+	"customer_name",
+	"customers",
+	"company",
+	"warehouse",
+	"material_request",
+	"added_qty",
+	"covered_by",
+	"owner",
+	"creation",
+	"needed_by",
+	"external_instance",
+)
+# The sign between how many and what: 2 of something, as the order pages write it.
+TIMES = "\u00d7"
+ROWS_ON_HOME = 5
+ROWS_ON_LIST = 100
+MOST_LOOKED_AT = 500
+MOST_NAMED = 5
+
+
+# What is next for one request
+# ----------------------------
+
+
+def next_task(doc, memo=None):
+	"""What happens next with one request, and whose turn it is.
+
+	``{key, step, state, queue, title, why, mine, who, then, action, also, record}``: ``step`` is the
+	named step the request stands at and ``state`` how (here, waiting, blocked, open, done); ``queue``
+	the list it shows in for the person whose turn it is; ``action`` the one thing to press, only when
+	it is this person's turn; ``who`` says who has it otherwise, and ``then`` how this person will know
+	the outcome. ``memo`` keeps what was read from ERPNext, for a list of many requests."""
+	memo = {} if memo is None else memo
+	status = doc.status
+	if status == TOLD:
+		return _task("finished", "told", "done", _("Finished: the customer was told"), _told_words(doc))
+	if status == CLOSED:
+		return _task(
+			"closed",
+			"asked",
+			"done",
+			_("Closed without goods"),
+			" ".join(filter(None, (doc.get("closed_why"), _("Nothing more happens with this request.")))),
+		)
+	if status in TO_TELL:
+		return _tell(doc)
+	if status in SHOP_TELLS:
+		return _task(
+			"shop_tells",
+			"told",
+			WAITING,
+			_("The shop tells its customers"),
+			_(
+				"An online shop sent this line and tells its own customers that the goods are at {0}. Nobody here has to ring anyone."
+			).format(doc.warehouse),
+			who=_("The online shop has it now."),
+			then=_(
+				"The line is finished when the shop says it has told them. It then stands as Customer told."
+			),
+		)
+	if status == WAITS_FOR_PRODUCT:
+		return _add_product(doc)
+	if status == NEW:
+		return _look_again(
+			doc,
+			"again",
+			_("Check this request again"),
+			_(
+				"It is not on a Material Request: ERPNext refused it, or its draft was deleted. What happened says why. Once that is put right, check it again."
+			),
+			{
+				"kind": "press",
+				"method": "cetech_commerce_bridge.guided.requests.check_again",
+				"label": _("Check stock and buying again"),
+				"does": _(
+					"Saves the request again: it is checked against stock and put on the draft Material Request of {0}."
+				).format(doc.company),
+			},
+		)
+	return _buy(doc, memo)
+
+
+def _task(key, step, state, title, why, queue=None, mine=False, who=None, then=None, action=None, also=()):
+	"""One answer of ``next_task``. A press is only given to the person whose turn it is."""
+	return {
+		"key": key,
+		"step": step,
+		"state": state,
+		"queue": queue,
+		"title": title,
+		"why": why,
+		"mine": bool(mine),
+		"who": None if mine else who,
+		"then": None if mine else then,
+		"action": action if mine else None,
+		"also": list(also) if mine else [],
+		"record": None,
+	}
+
+
+def _turn(mine):
+	return "here" if mine else WAITING
+
+
+def _tell(doc):
+	mine = bool(_has(SELLING) or _wrote(doc)) and _may_write()
+	here = (
+		_("The goods were in stock at {0}.") if doc.status == IN_STOCK else _("The goods have come into {0}.")
+	).format(doc.warehouse)
+	return _task(
+		"tell",
+		"told",
+		_turn(mine),
+		_("Tell {0}").format(doc.customer_name or _("the customer")),
+		" ".join(
+			(
+				here,
+				_(
+					"Ring or message the customer, then press Customer Told. Nothing is sent to the customer from here."
+				),
+			)
+		),
+		queue="tell",
+		mine=mine,
+		who=" ".join(filter(None, (_("Sales staff tell the customer."), _who_wrote(doc), _has_a_note(doc)))),
+		then=_("Once somebody has told the customer, this request stands as Customer told."),
+		action={
+			"kind": "press",
+			"method": "cetech_commerce_bridge.customer_requests.customer_told",
+			"label": _("Customer Told"),
+			"does": _(
+				"Finishes this request and notes that you told them. Nothing is kept back for the customer after that: they buy the goods as anyone does."
+			),
+		},
+	)
+
+
+def _add_product(doc):
+	mine = bool(_has(SELLING | BUYING) or _wrote(doc)) and _may_write()
+	may_add = _may_add_products()
+	also = (
+		[{"kind": "link", "href": "/desk/pim-home/add", "label": _("Add the product first")}]
+		if may_add
+		else []
+	)
+	return _task(
+		"product",
+		"checked",
+		"blocked",
+		_("Choose the Item of this product"),
+		" ".join(
+			filter(
+				None,
+				(
+					_(
+						"This product is new to us, so nothing can be bought yet. Once it has an Item in ERPNext, choose that Item here: the request is then checked against stock and goes to buying by itself."
+					),
+					None if may_add else _("Somebody with the PIM Editor role adds a new product."),
+				),
+			)
+		),
+		queue="product",
+		mine=mine,
+		who=_(
+			"Whoever wrote the request down, or sales or buying staff, chooses the Item once the product is added."
+		),
+		then=_("The request then goes on by itself."),
+		action={
+			"kind": "item",
+			"label": _("Choose its Item"),
+			"does": _("Puts the Item on this request and saves it. Nothing else about the request changes."),
+		},
+		also=also,
+	)
+
+
+def _look_again(doc, key, title, why, action=None):
+	mine = bool(_has(SELLING | BUYING) or _wrote(doc)) and _may_write()
+	return _task(
+		key,
+		"checked" if key == "again" else "ordered",
+		"open",
+		title,
+		why,
+		queue="again",
+		mine=mine,
+		who=_("Buying or sales staff look at it."),
+		then=_know(doc),
+		action=action,
+	)
+
+
+def _buy(doc, memo):
+	"""A request that waits for goods: the task is wherever the buying stands in ERPNext."""
+	found = _buying(doc.item, doc.company, doc.get("material_request"), memo)
+	stage = found["stage"]
+	request, order, receipt = found.get("material_request"), found.get("order"), found.get("receipt")
+	if stage == "request_draft":
+		mine = _my_turn("pass_on")
+		task = _task(
+			stage,
+			"ordered",
+			_turn(mine),
+			_("Check Material Request {0} and pass it to buying").format(request),
+			_(
+				"The goods for this request are on the draft Material Request {0}. Nothing is ordered until it is submitted."
+			).format(request),
+			queue="pass_on",
+			mine=mine,
+			who=_("A buyer checks the draft Material Request and submits it."),
+			then=_know(doc),
+			action=_open(
+				MATERIAL_REQUEST,
+				request,
+				_("Check the Material Request"),
+				_("Opens {0}. There you check each line and pass it to buying.").format(request),
+			),
+		)
+		task["record"] = _record(MATERIAL_REQUEST, request)
+	elif stage == "to_order":
+		mine = _my_turn("order")
+		task = _task(
+			stage,
+			"ordered",
+			_turn(mine),
+			_("Order the goods of Material Request {0}").format(request),
+			_("Material Request {0} asks for the goods and no Purchase Order holds them yet.").format(
+				request
+			),
+			queue="order",
+			mine=mine,
+			who=_("A buyer orders the goods."),
+			then=_know(doc),
+			action=_make(
+				MAKE_ORDER,
+				MATERIAL_REQUEST,
+				request,
+				_("Make the Purchase Order"),
+				_(
+					"Opens a new Purchase Order with the goods of {0} filled in. Nothing is saved until you press Save."
+				).format(request),
+			),
+			also=[
+				_make(MAKE_QUOTATION, MATERIAL_REQUEST, request, _("Ask suppliers for prices first"), None),
+				_open(MATERIAL_REQUEST, request, _("Open Material Request {0}").format(request), None),
+			],
+		)
+		task["record"] = _record(MATERIAL_REQUEST, request)
+	elif stage == "to_move":
+		mine = _my_turn("move")
+		task = _task(
+			stage,
+			"ordered",
+			_turn(mine),
+			_("Move the goods of Material Request {0}").format(request),
+			_(
+				"Material Request {0} asks for the goods to be moved from another store. On it, choose Create, then Material Transfer."
+			).format(request),
+			queue="receive",
+			mine=mine,
+			who=_("A storekeeper moves the goods."),
+			then=_know(doc),
+			action=_open(MATERIAL_REQUEST, request, _("Open the Material Request"), None),
+		)
+		task["record"] = _record(MATERIAL_REQUEST, request)
+	elif stage == "order_draft":
+		mine = _my_turn("place")
+		task = _task(
+			stage,
+			"ordered",
+			_turn(mine),
+			_("Check Purchase Order {0} and place the order").format(order),
+			_("Purchase Order {0} is a draft. The goods are not on order until it is submitted.").format(
+				order
+			),
+			queue="order",
+			mine=mine,
+			who=_("A buyer checks the draft Purchase Order and submits it."),
+			then=_know(doc),
+			action=_open(
+				ORDER,
+				order,
+				_("Check the Purchase Order"),
+				_("Opens {0}. There you check it and place the order.").format(order),
+			),
+		)
+		task["record"] = _record(ORDER, order)
+	elif stage == "to_receive":
+		mine = _my_turn("receive")
+		task = _task(
+			stage,
+			"came",
+			_turn(mine),
+			_("Receive the goods of Purchase Order {0}").format(order),
+			" ".join(
+				filter(
+					None,
+					(
+						_("The goods are on order with Purchase Order {0}.").format(order),
+						_("They are expected by {0}.").format(_date(found["expected"]))
+						if found.get("expected")
+						else None,
+						_("When they come, count them and make the Purchase Receipt."),
+					),
+				)
+			),
+			queue="receive",
+			mine=mine,
+			who=_("A storekeeper receives the goods when they come."),
+			then=_know(doc),
+			action=_make(
+				MAKE_RECEIPT,
+				ORDER,
+				order,
+				_("Receive the goods"),
+				_(
+					"Opens a new Purchase Receipt with the goods of {0} filled in. Nothing is in stock until it is submitted."
+				).format(order),
+			),
+			also=[_open(ORDER, order, _("Open Purchase Order {0}").format(order), None)],
+		)
+		task["record"] = _record(ORDER, order)
+	elif stage == "receipt_draft":
+		mine = _my_turn("put_in")
+		task = _task(
+			stage,
+			"came",
+			_turn(mine),
+			_("Check the count on Purchase Receipt {0}").format(receipt),
+			_("Purchase Receipt {0} is a draft. The goods are not in stock until it is submitted.").format(
+				receipt
+			),
+			queue="receive",
+			mine=mine,
+			who=_("A storekeeper checks the count and submits the Purchase Receipt."),
+			then=_know(doc),
+			action=_open(
+				RECEIPT,
+				receipt,
+				_("Check the Purchase Receipt"),
+				_("Opens {0}. There you check the count and put the goods into stock.").format(receipt),
+			),
+		)
+		task["record"] = _record(RECEIPT, receipt)
+	else:
+		task = _look_again(
+			doc,
+			"nothing_coming",
+			_("Nothing is on order for these goods now"),
+			_(
+				"ERPNext shows no Material Request and no Purchase Order that still has them to come: what covered this request was stopped, closed or cancelled. Ask a buyer whether the goods still come. If they do not, press Close Without Goods and write the request down again, so that the goods are asked for afresh."
+			),
+		)
+	return task
+
+
+def _open(doctype, name, label, does):
+	return {"kind": "open", "doctype": doctype, "name": name, "label": label, "does": does}
+
+
+def _make(method, doctype, name, label, does):
+	"""A new ERPNext record, filled in from one that exists. Nothing is saved by opening it."""
+	return {"kind": "make", "method": method, "doctype": doctype, "name": name, "label": label, "does": does}
+
+
+def _record(doctype, name):
+	return {"doctype": doctype, "name": name}
+
+
+# Where the buying stands
+# -----------------------
+
+
+def _buying(item, company, material_request, memo):
+	"""Where the buying of a waiting request's goods stands in ERPNext: ``{stage, material_request,
+	order, receipt, expected}``. The request's own Material Request is followed first; where it has
+	none, or that one leads nowhere any more, whatever still has the Item to come for the company."""
+	key = (item, company, material_request)
+	if key not in memo:
+		memo[key] = (
+			_own_buying(item, material_request) or _any_buying(item, company) or {"stage": "nothing_coming"}
+		)
+	return memo[key]
+
+
+def _own_buying(item, material_request):
+	if not material_request:
+		return None
+	request = frappe.db.get_value(
+		MATERIAL_REQUEST, material_request, ["docstatus", "status", "material_request_type"], as_dict=True
+	)
+	if not request or request.docstatus == 2:
+		return None
+	if request.docstatus == 0:
+		return {"stage": "request_draft", "material_request": material_request}
+	orders = frappe.db.sql(
+		"""select po.name, po.docstatus, min(line.schedule_date), sum(line.qty - line.received_qty)
+		from `tabPurchase Order Item` line join `tabPurchase Order` po on po.name = line.parent
+		where line.material_request = %s and line.item_code = %s and po.docstatus < 2
+		and po.status not in ('Closed', 'On Hold')
+		group by po.name, po.docstatus order by po.creation asc, po.name asc""",
+		(material_request, item),
+	)
+	if found := _furthest(item, orders, material_request):
+		return found
+	still_open = frappe.db.sql(
+		"""select sum(stock_qty - ordered_qty) from `tabMaterial Request Item`
+		where parent = %s and item_code = %s and stock_qty > ordered_qty""",
+		(material_request, item),
+	)
+	if request.status != "Stopped" and still_open and flt(still_open[0][0]) > TINY:
+		return _asks_for(material_request, request.material_request_type)
+	return None
+
+
+def _any_buying(item, company):
+	"""The same for a request that added nothing of its own: it is covered by what was asked for or on
+	order already, so whatever still has its Item to come for the company is what it waits for."""
+	orders = frappe.db.sql(
+		"""select po.name, po.docstatus, min(line.schedule_date), sum(line.qty - line.received_qty)
+		from `tabPurchase Order Item` line join `tabPurchase Order` po on po.name = line.parent
+		where line.item_code = %s and po.company = %s and po.docstatus < 2
+		and po.status not in ('Closed', 'On Hold')
+		group by po.name, po.docstatus order by po.creation asc, po.name asc""",
+		(item, company),
+	)
+	if found := _furthest(item, orders, None):
+		return found
+	asked = frappe.db.sql(
+		"""select mr.name, line.warehouse, mr.material_request_type, sum(line.stock_qty - line.ordered_qty)
+		from `tabMaterial Request Item` line
+		join `tabMaterial Request` mr on mr.name = line.parent
+		join `tabWarehouse` warehouse on warehouse.name = line.warehouse
+		where line.item_code = %s and warehouse.company = %s and mr.docstatus = 1
+		and mr.status != 'Stopped' and mr.material_request_type != 'Material Issue'
+		and line.stock_qty > line.ordered_qty
+		group by mr.name, line.warehouse, mr.material_request_type
+		order by mr.creation asc, mr.name asc""",
+		(item, company),
+	)
+	# What no longer counts as coming (rule 9) is passed over, as the rules pass it over.
+	gone = customer_requests._no_longer_coming(item, company) if asked else {}
+	for name, warehouse, kind, still_open in asked:
+		if flt(still_open) - gone.get((name, warehouse), 0) > TINY:
+			return _asks_for(name, kind)
+	return None
+
+
+def _asks_for(material_request, kind):
+	stage = "to_move" if kind == "Material Transfer" else "to_order"
+	return {"stage": stage, "material_request": material_request}
+
+
+def _furthest(item, orders, material_request):
+	"""The furthest of these Purchase Orders: one with a draft Purchase Receipt, one whose goods are
+	still to come, a draft. None when no order has this Item to come."""
+	coming = [row for row in orders if row[1] == 1 and flt(row[3]) > TINY]
+	for name, _state, expected, _left in coming:
+		receipt = frappe.db.sql(
+			"""select pr.name from `tabPurchase Receipt Item` line
+			join `tabPurchase Receipt` pr on pr.name = line.parent
+			where line.purchase_order = %s and line.item_code = %s and pr.docstatus = 0
+			order by pr.creation asc limit 1""",
+			(name, item),
+		)
+		if receipt:
+			return {
+				"stage": "receipt_draft",
+				"material_request": material_request,
+				"order": name,
+				"receipt": receipt[0][0],
+				"expected": expected,
+			}
+	if coming:
+		name, _state, expected, _left = coming[0]
+		return {
+			"stage": "to_receive",
+			"material_request": material_request,
+			"order": name,
+			"expected": expected,
+		}
+	drafts = [row for row in orders if row[1] == 0]
+	if drafts:
+		return {"stage": "order_draft", "material_request": material_request, "order": drafts[0][0]}
+	return None
+
+
+# Who a person is, for the way
+# ----------------------------
+
+
+def _has(roles):
+	return frappe.session.user == "Administrator" or bool(roles & set(frappe.get_roles()))
+
+
+def _may(doctype, what):
+	return bool(frappe.has_permission(doctype, what))
+
+
+# Whose turn a task of buying or receiving is: the role that does this work, and ERPNext's own
+# permission for it. The first page, a request's page and the banner on a form all ask here, so that
+# a buyer who may receive in ERPNext is still told that receiving is the storekeeper's.
+TURNS = {
+	"pass_on": (BUYING, MATERIAL_REQUEST, "submit"),
+	"order": (BUYING, ORDER, "create"),
+	"place": (BUYING, ORDER, "submit"),
+	"move": (STOCK, "Stock Entry", "create"),
+	"receive": (STOCK, RECEIPT, "create"),
+	"put_in": (STOCK, RECEIPT, "submit"),
+}
+
+
+def _my_turn(turn):
+	roles, doctype, what = TURNS[turn]
+	return bool(_has(roles) and _may(doctype, what))
+
+
+def _may_write():
+	return _may(REQUEST, "write")
+
+
+def _wrote(doc):
+	return doc.owner == frappe.session.user
+
+
+def _may_add_products():
+	"""Whether this person may add a product in the PIM (its own page checks again)."""
+	return bool(
+		frappe.db.exists("DocType", CHECK_IN) and _may(PRODUCT, "create") and _may(CHECK_IN, "create")
+	)
+
+
+def _person(user):
+	"""A member of staff by name. The store app's own work is not a person's."""
+	if not user or user == "Administrator":
+		return _("The store app")
+	return frappe.db.get_value("User", user, "full_name") or user
+
+
+def _who_wrote(doc):
+	if _is_a_shop(doc):
+		return None
+	return _("{0} wrote this request down.").format(_person(doc.owner))
+
+
+def _is_a_shop(doc):
+	return bool(doc.get("external_instance"))
+
+
+def _has_a_note(doc):
+	"""Said only when the note under the bell was really written."""
+	if not frappe.db.exists(
+		"Notification Log", {"document_type": REQUEST, "document_name": doc.name, "for_user": doc.owner}
+	):
+		return None
+	return _("They have a note under the bell.")
+
+
+def _know(doc):
+	"""How this person will know that the goods are here."""
+	if customer_requests.shop_tells(doc):
+		return _("When the goods are at {0}, the online shop tells its own customers.").format(doc.warehouse)
+	if _wrote(doc):
+		return _(
+			"You get a note under the bell when the goods are at {0}. The request then shows under Customers to tell."
+		).format(doc.warehouse)
+	if _has(SELLING):
+		return _(
+			"When the goods are at {0}, the request shows under Customers to tell on your first page."
+		).format(doc.warehouse)
+	return _(
+		"When the goods are at {0}, the request stands as Arrived and sales staff tell the customer."
+	).format(doc.warehouse)
+
+
+def _told_words(doc):
+	if not doc.get("told_on"):
+		return _("Nothing more needs doing.")
+	return _("{0} said so on {1}. Nothing more needs doing.").format(
+		_person(doc.get("told_by")), _day(doc.told_on)
+	)
+
+
+# The first page and the lists behind it
+# --------------------------------------
+
+
+def home():
+	"""This person's part of the way, for the first page: ``{takes, mine, groups, waiting}``.
+
+	``groups`` are the lists with something in them that is this person's turn, each with its first
+	rows; ``mine`` is how many rows that makes; ``waiting`` counts the requests that wait for someone
+	else. None for somebody who may not read requests."""
+	if not _may(REQUEST, "read"):
+		return None
+	queues = _queues()
+	groups = []
+	for key, title in QUEUES.items():
+		rows = queues.get(key) or []
+		if key == WAITING or not rows:
+			continue
+		groups.append({"key": key, "title": _(title), "count": len(rows), "rows": rows[:ROWS_ON_HOME]})
+	return {
+		"takes": _may(REQUEST, "create"),
+		"mine": sum(group["count"] for group in groups),
+		"groups": groups,
+		"waiting": {"key": WAITING, "title": _(QUEUES[WAITING]), "count": len(queues.get(WAITING) or [])},
+	}
+
+
+@frappe.whitelist()
+def queue(group=None):
+	"""One list of the first page in full: ``{key, title, rows, more}``. With no group, every request
+	that is not finished, whoever has it."""
+	frappe.has_permission(REQUEST, "read", throw=True)
+	queues = _queues()
+	if group in QUEUES:
+		rows = queues.get(group) or []
+		title = _(QUEUES[group])
+	else:
+		group = ""
+		rows = [row for key in QUEUES for row in queues.get(key) or []]
+		title = _("Requests that are not finished")
+	return {
+		"key": group,
+		"title": title,
+		"rows": rows[:ROWS_ON_LIST],
+		"more": len(rows) > ROWS_ON_LIST,
+		"takes": _may(REQUEST, "create"),
+	}
+
+
+def _queues():
+	"""``{list: rows}`` of every request this person may see that is not finished, oldest first.
+
+	A task about one request is one row. A task about a Material Request, Purchase Order or Purchase
+	Receipt is one row for that record, however many requests stand behind it."""
+	found = frappe.get_list(
+		REQUEST,
+		filters={"status": ("not in", FINISHED)},
+		fields=list(FIELDS),
+		order_by="creation asc, name asc",
+		limit_page_length=MOST_LOOKED_AT,
+	)
+	memo, queues, records = {}, {}, {}
+	for doc in found:
+		task = next_task(doc, memo)
+		if not task["mine"] or not task["queue"]:
+			queues.setdefault(WAITING, []).append(_waiting_row(doc, task, memo))
+			continue
+		if not task["record"]:
+			queues.setdefault(task["queue"], []).append(_request_row(doc, task, memo))
+			continue
+		key = (task["key"], task["record"]["name"])
+		if key not in records:
+			records[key] = {"task": task, "behind": []}
+			queues.setdefault(task["queue"], []).append(records[key])
+		records[key]["behind"].append(doc)
+	for key, rows in queues.items():
+		queues[key] = [_record_row(row, memo) if "behind" in row else row for row in rows]
+	return queues
+
+
+def _request_row(doc, task, memo):
+	return {
+		"title": task["title"],
+		"line": " · ".join(filter(None, (_goods(doc, memo), doc.warehouse, _asked_on(doc)))),
+		**_needed(doc.needed_by),
+		"go": "request/" + doc.name,
+	}
+
+
+def _waiting_row(doc, task, memo):
+	return {
+		"title": " · ".join(filter(None, (_goods(doc, memo), _for_whom(doc)))),
+		"line": " ".join(filter(None, (task["title"] + ".", task["who"]))),
+		**_needed(doc.needed_by),
+		"go": "request/" + doc.name,
+	}
+
+
+def _record_row(row, memo):
+	"""One row for a record of ERPNext: what to do with it, the goods and how many customers wait."""
+	task, behind = row["task"], row["behind"]
+	pieces = {}
+	for doc in behind:
+		pieces[doc.item] = pieces.get(doc.item, 0) + flt(doc.stock_qty)
+	goods = [_times(pieces[item], _item_name(item, memo)) for item in list(pieces)[:MOST_NAMED]]
+	if len(pieces) > MOST_NAMED:
+		goods.append(_("and more"))
+	customers = sum(max(cint(doc.customers), 1) for doc in behind)
+	days = [doc.needed_by for doc in behind if doc.needed_by]
+	return {
+		"title": task["title"],
+		"line": " · ".join(
+			(", ".join(goods), in_words(customers, _("for 1 customer"), _("for {0} customers")))
+		),
+		**_needed(min(days) if days else None),
+		"action": task["action"],
+		# The one request behind it has its own page; with several, the form names each of them.
+		"go": "request/" + behind[0].name if len(behind) == 1 else None,
+	}
+
+
+# One request on one page
+# -----------------------
+
+
+@frappe.whitelist()
+def request(name):
+	"""One request: which it is, its named steps, what happened and by whom, and what is next."""
+	doc = frappe.get_doc(REQUEST, name)
+	doc.check_permission("read")
+	memo = {}
+	task = next_task(doc, memo)
+	papers = _papers(doc, memo)
+	return {
+		"name": doc.name,
+		"goods": _goods(doc, memo),
+		"for_whom": _for_whom(doc),
+		"company": doc.company,
+		"place": doc.warehouse,
+		"status": _(doc.status),
+		"finished": doc.status in FINISHED,
+		"next": task,
+		"steps": _steps(doc, task, papers, memo),
+		"happened": _happened(doc),
+		"product": _product_of(doc) if doc.status in (*READY, TOLD) else None,
+		"onward": _onward() if doc.status == TOLD else None,
+		"may_close": doc.status not in FINISHED and bool(doc.has_permission("write")),
+		"queue": _queue_of(task),
+	}
+
+
+def _onward():
+	"""After a request is finished: the next customer this person has to tell, if there is one, so
+	that nobody goes back to a list to find it."""
+	rows = _queues().get("tell") or []
+	return {"title": rows[0]["title"], "go": rows[0]["go"]} if rows else None
+
+
+def _queue_of(task):
+	"""The list this person goes back to from the request: their own, or the ones that wait for others."""
+	key = task["queue"] if task["mine"] and task["queue"] else WAITING
+	if task["state"] == "done":
+		return {"key": "", "title": _("Requests that are not finished")}
+	return {"key": key, "title": _(QUEUES[key])}
+
+
+def _steps(doc, task, papers, memo):
+	"""The named steps, each with its state in words and what happened at it."""
+	keys = [key for key, _label in STEPS]
+	at = keys.index(task["step"])
+	closed = doc.status == CLOSED
+	in_stock = _was_in_stock(doc)
+	rows = []
+	for number, (key, label) in enumerate(STEPS, start=1):
+		index = keys.index(key)
+		note = None
+		if doc.status == TOLD or index < at or (closed and index == 0):
+			state = "done"
+		elif index == at and not closed:
+			state = task["state"]
+		else:
+			state = "todo"
+		if closed and index > 0:
+			note = _("Closed without goods")
+		elif in_stock and key == "ordered":
+			note = _("Not needed")
+		elif in_stock and key == "came":
+			note = _("Was in stock")
+		elif index == at and state == WAITING:
+			note = _waits_for(key)
+		elif index == at and task["key"] == "product":
+			note = _("Blocked: it has no Item yet")
+		rows.append(
+			{
+				"key": key,
+				"label": _(label),
+				"number": number,
+				"state": state,
+				"note": note,
+				"shown": index == at,
+				"said": _said(doc, key, memo),
+				"facts": _facts(doc) if key == "asked" else [],
+				"records": [paper for paper in papers if paper["step"] == key],
+			}
+		)
+	return rows
+
+
+def _was_in_stock(doc):
+	"""Whether the goods were there when the customer asked: no buying was needed for this request."""
+	if doc.status in (IN_STOCK, IN_STOCK_SHOP):
+		return True
+	return doc.status == TOLD and not (doc.material_request or doc.covered_by)
+
+
+def _waits_for(step):
+	return {
+		"checked": _("Waiting for its Item"),
+		"ordered": _("Waiting for buying"),
+		"came": _("Waiting for the goods"),
+		"told": _("Waiting for the customer to be told"),
+	}.get(step)
+
+
+def _said(doc, step, memo):
+	"""What happened at one step, from the request's own boxes, in sentences."""
+	if step == "asked":
+		who = (
+			_("An online shop sent it on {0}.").format(_day(doc.creation))
+			if _is_a_shop(doc)
+			else _("{0} wrote it down on {1}.").format(_person(doc.owner), _day(doc.creation))
+		)
+		return [who]
+	if step == "checked":
+		if doc.status == NEW:
+			return [_("Not checked against stock yet.")]
+		if doc.status == WAITS_FOR_PRODUCT:
+			return [_("Not checked yet: the product has no Item in ERPNext.")]
+		if _was_in_stock(doc):
+			return [
+				_("{0} held enough that nobody else waited for. No buying was needed.").format(doc.warehouse)
+			]
+		if not doc.item or (doc.status == CLOSED and not (doc.material_request or doc.covered_by)):
+			return []
+		said = [_("{0} did not hold enough that nobody else waited for.").format(doc.warehouse)]
+		if doc.material_request and flt(doc.added_qty) > TINY:
+			said.append(
+				_("{0} went on Material Request {1}.").format(
+					_times(doc.added_qty, _item_name(doc.item, memo)), doc.material_request
+				)
+			)
+		if doc.covered_by:
+			said.append(_("Covered by what was already asked for or on order: {0}.").format(doc.covered_by))
+		if doc.status == ON_REQUEST:
+			said += _elsewhere(doc)
+		return said
+	if step == "came" and doc.status in READY:
+		return [_("The goods are at {0}.").format(doc.warehouse)]
+	if step == "told" and doc.status == TOLD:
+		return [_told_words(doc)]
+	return []
+
+
+def _elsewhere(doc):
+	"""Free pieces in the company's other shops and stores, for a request that still waits. Only said:
+	moving goods is a storekeeper's own decision, and nothing here moves any."""
+	try:
+		places = customer_requests.where_is_it(doc.item, doc.company)
+	except frappe.PermissionError:
+		return []
+	held = [place for place in places if place["warehouse"] != doc.warehouse and flt(place["pieces"]) > TINY]
+	if not held:
+		return []
+	return [
+		_(
+			"Free to sell elsewhere in {0}: {1}. A storekeeper can move them to {2} instead of waiting for the order: this request is marked when they are there."
+		).format(
+			doc.company,
+			", ".join(_("{0} at {1}").format(_number(place["pieces"]), place["title"]) for place in held),
+			doc.warehouse,
+		)
+	]
+
+
+def _facts(doc):
+	"""Who asked and how, for the step Asked for: ``[{label, value, kind}]``, empty boxes left out."""
+	rows = (
+		(_("Customer"), doc.customer_name, None),
+		(_("Phone"), doc.phone, "phone"),
+		(_("Email"), doc.email, "email"),
+		(
+			_("Customers behind this line"),
+			cint(doc.customers) or None,
+			None,
+		),
+		(_("Asked"), _(doc.asked_through) if doc.asked_through else None, None),
+		(_("Buying"), doc.buying_kinds or (_(doc.buying_as) if doc.buying_as else None), None),
+		(_("Needed by"), _date(doc.needed_by), None),
+		(_("Town"), doc.town, None),
+		(_("In their words"), doc.asked_for, None),
+		(_("Note"), doc.note, None),
+	)
+	return [{"label": label, "value": str(value), "kind": kind} for label, value, kind in rows if value]
+
+
+def _papers(doc, memo):
+	"""The ERPNext records of this request's buying, each with where it stands in words and whether
+	this person may open it: ``[{step, doctype, name, words, open}]``."""
+	if not doc.item or doc.status in (NEW, WAITS_FOR_PRODUCT, IN_STOCK, IN_STOCK_SHOP):
+		return []
+	papers = []
+	request = doc.material_request
+	if request and frappe.db.exists(MATERIAL_REQUEST, request):
+		papers.append(_paper("ordered", MATERIAL_REQUEST, request))
+	if request:
+		orders = frappe.db.sql(
+			"""select distinct po.name from `tabPurchase Order Item` line
+			join `tabPurchase Order` po on po.name = line.parent
+			where line.material_request = %s and line.item_code = %s and po.docstatus < 2
+			order by po.creation asc limit 5""",
+			(request, doc.item),
+			pluck=True,
+		)
+	else:
+		orders = []
+	if doc.status == ON_REQUEST:
+		found = _buying(doc.item, doc.company, request, memo)
+		if found.get("material_request") and found["material_request"] != request:
+			papers.append(_paper("ordered", MATERIAL_REQUEST, found["material_request"]))
+		if found.get("order") and found["order"] not in orders:
+			orders.append(found["order"])
+	for order in orders:
+		papers.append(_paper("ordered", ORDER, order))
+	if orders:
+		receipts = frappe.db.sql(
+			"""select distinct pr.name from `tabPurchase Receipt Item` line
+			join `tabPurchase Receipt` pr on pr.name = line.parent
+			where line.purchase_order in %s and line.item_code = %s and pr.docstatus < 2
+			order by pr.creation asc limit 5""",
+			(tuple(orders), doc.item),
+			pluck=True,
+		)
+		for receipt in receipts:
+			papers.append(_paper("came", RECEIPT, receipt))
+	return papers
+
+
+def _paper(step, doctype, name):
+	state = (
+		frappe.db.get_value(doctype, name, ["docstatus", "status", "owner", "creation"], as_dict=True)
+		or frappe._dict()
+	)
+	words = _("a draft") if not state.docstatus else _(state.status)
+	may = _may(doctype, "read")
+	# Who made it is said only to a person who may open the record itself.
+	maker = frappe.db.get_value("User", state.owner, "full_name") or state.owner if state.owner else None
+	return {
+		"step": step,
+		"doctype": doctype,
+		"name": name,
+		"words": _("{0} {1}: {2}").format(_(doctype), name, words),
+		"made": _("made on {0} by {1}").format(_day(state.creation), maker) if may and maker else None,
+		"open": may,
+	}
+
+
+def _happened(doc):
+	"""The notes on the request, oldest first: ``[{when, who, text}]``."""
+	notes = frappe.get_all(
+		"Comment",
+		filters={"reference_doctype": REQUEST, "reference_name": doc.name, "comment_type": "Comment"},
+		fields=["content", "owner", "creation"],
+		order_by="creation asc",
+		limit=50,
+	)
+	return [
+		{
+			"when": _day(note.creation),
+			"who": _person(note.owner),
+			"text": html.unescape(strip_html(note.content or "")).strip(),
+		}
+		for note in notes
+	]
+
+
+# The banner on ERPNext's buying forms
+# ------------------------------------
+
+
+@frappe.whitelist()
+def banner(doctype, name=None, company=None, items=None):
+	"""What a Material Request, Purchase Order or Purchase Receipt is for on the way of the customers'
+	requests behind it, the one thing to do on it, and the way back.
+
+	A new record that is not saved yet is described from its company and the Items on it (``items``:
+	a JSON list of ``{item_code, warehouse, material_request, purchase_order}``). None for a Material
+	Request or Purchase Order no customer's request stands behind: those forms stay as ERPNext has
+	them. A Purchase Receipt always says how to count and where the goods go next."""
+	if doctype not in FORMS:
+		return None
+	form = _form(doctype, name, company, items)
+	if not form:
+		return None
+	behind = _behind(form)
+	if doctype != RECEIPT and not behind:
+		return None
+	memo = {}
+	task = {MATERIAL_REQUEST: _on_request, ORDER: _on_order, RECEIPT: _on_receipt}[doctype](form, behind)
+	if not task:
+		return None
+	station, queue = task.pop("station"), task.pop("queue")
+	if task["who"] and behind:
+		# Somebody else has it: how this person learns the outcome without watching the form.
+		task["then"] = _(
+			"Nothing for you to do here. Each request named above says where it stands when you open it."
+		)
+	return {
+		"station": station,
+		"about": _about(form, behind, memo),
+		"requests": [
+			{
+				"name": doc.name,
+				"title": " · ".join(filter(None, (_goods(doc, memo), _for_whom(doc)))),
+				"status": _(doc.status),
+				"go": "request/" + doc.name,
+			}
+			for doc in behind[:MOST_NAMED]
+		],
+		"more": max(len(behind) - MOST_NAMED, 0),
+		"task": task,
+		"back": _back(form),
+		"return": _return(behind, queue),
+	}
+
+
+def _form(doctype, name, company, items):
+	"""What the banner needs of the record: saved ones are read here, a new one is as the page sent it."""
+	if name and frappe.db.exists(doctype, name):
+		doc = frappe.get_doc(doctype, name)
+		doc.check_permission("read")
+		return frappe._dict(
+			doctype=doctype,
+			name=doc.name,
+			new=False,
+			docstatus=doc.docstatus,
+			status=doc.get("status"),
+			kind=doc.get("material_request_type"),
+			company=doc.company,
+			is_return=cint(doc.get("is_return")),
+			rows=[
+				frappe._dict(
+					item_code=row.item_code,
+					warehouse=row.get("warehouse"),
+					material_request=row.get("material_request"),
+					purchase_order=row.get("purchase_order"),
+					qty=flt(row.get("stock_qty") or row.get("qty")),
+					ordered=flt(row.get("ordered_qty")),
+					received=flt(row.get("received_qty")),
+					asked=flt(row.get("qty")),
+				)
+				for row in doc.get("items") or []
+			],
+		)
+	if not _may(doctype, "create"):
+		return None
+	try:
+		rows = json.loads(items) if isinstance(items, str) else items
+	except ValueError:
+		rows = None
+	if not isinstance(rows, list):
+		rows = []
+	return frappe._dict(
+		doctype=doctype,
+		name=None,
+		new=True,
+		docstatus=0,
+		status=None,
+		kind=None,
+		company=company,
+		is_return=0,
+		rows=[
+			frappe._dict(
+				item_code=str(row.get("item_code") or ""),
+				warehouse=row.get("warehouse"),
+				material_request=row.get("material_request"),
+				purchase_order=row.get("purchase_order"),
+				qty=0,
+				ordered=0,
+				received=0,
+				asked=0,
+			)
+			for row in rows[:200]
+			if isinstance(row, dict) and row.get("item_code")
+		],
+	)
+
+
+def _behind(form):
+	"""The requests this person may see that this record is about, oldest first.
+
+	A request that is on a Material Request of its own stands behind that Material Request, the
+	Purchase Orders made from it and their Purchase Receipts, and behind no other record: its own
+	page follows the same records (``_own_buying``). A request that is covered by what was already
+	asked for or on order has no Material Request of its own, and stands behind every record of its
+	company with its Item on it, as the rules count what is coming. A submitted Purchase Receipt also
+	names the requests whose goods it brought into their shop or store."""
+	items = sorted({row.item_code for row in form.rows if row.item_code})
+	if not items or not form.company or not _may(REQUEST, "read"):
+		return []
+	filters = {"company": form.company, "item": ("in", items), "status": ON_REQUEST}
+	if form.doctype == RECEIPT and form.docstatus == 1:
+		filters["status"] = ("in", (ON_REQUEST, *READY))
+		filters["warehouse"] = ("in", sorted({row.warehouse for row in form.rows if row.warehouse}) or [""])
+	found = frappe.get_list(
+		REQUEST,
+		filters=filters,
+		fields=list(FIELDS),
+		order_by="creation asc, name asc",
+		limit_page_length=ROWS_ON_LIST,
+	)
+	chain = _chain(form)
+	if form.doctype == MATERIAL_REQUEST and form.docstatus == 0 and not form.new:
+		# A draft is the store app's own collecting list: only the requests that are on it.
+		return [doc for doc in found if doc.material_request == form.name]
+	return [doc for doc in found if not doc.material_request or doc.material_request in chain]
+
+
+def _chain(form):
+	"""The Material Requests this record comes from: itself, or the ones its rows name. A Purchase
+	Receipt's rows name their Purchase Order, whose rows name the Material Request."""
+	if form.doctype == MATERIAL_REQUEST:
+		return {form.name} if form.name else set()
+	chain = {row.material_request for row in form.rows if row.get("material_request")}
+	orders = sorted({row.purchase_order for row in form.rows if row.get("purchase_order")})
+	if form.doctype == RECEIPT and orders:
+		chain.update(
+			frappe.get_all(
+				"Purchase Order Item",
+				filters={"parent": ("in", orders), "material_request": ("is", "set")},
+				pluck="material_request",
+				limit=500,
+			)
+		)
+	return chain
+
+
+def _about(form, behind, memo):
+	"""Which customers and goods this record is for, in one sentence."""
+	if not behind:
+		return None
+	customers = sum(max(cint(doc.customers), 1) for doc in behind)
+	pieces = {}
+	for doc in behind:
+		pieces[doc.item] = pieces.get(doc.item, 0) + flt(doc.stock_qty)
+	goods = [_times(pieces[item], _item_name(item, memo)) for item in list(pieces)[:MOST_NAMED]]
+	if len(pieces) > MOST_NAMED:
+		goods.append(_("and more"))
+	goods = ", ".join(goods)
+	if customers == 1:
+		return _("1 customer waits for {0}.").format(goods)
+	return _("{0} customers wait for {1}.").format(customers, goods)
+
+
+def _on_request(form, behind):
+	"""A Material Request: pass it to buying, then order its goods."""
+	if form.docstatus == 2:
+		return None
+	if form.docstatus == 0:
+		mine = _my_turn("pass_on")
+		return _form_task(
+			"request",
+			"pass_on",
+			_("Check each line, then pass it to buying"),
+			_(
+				"The store app put these goods here for customers who asked. Check how many, the shop or store and the day they are needed by. Nothing is ordered yet: a buyer makes the Purchase Order after this."
+			),
+			mine,
+			_("A buyer checks the draft Material Request and submits it."),
+			{"kind": "submit", "label": _("Pass it to buying"), "does": _("Submits this Material Request.")},
+		)
+	if form.status == "Stopped":
+		return _form_task(
+			"request",
+			"order",
+			_("This Material Request is stopped"),
+			_(
+				"Nothing more is bought on it. A customer who still waits for its goods is not covered by it any more: open their request to see what it needs."
+			),
+			False,
+			None,
+			None,
+		)
+	if any(row.qty - row.ordered > TINY for row in form.rows):
+		if form.kind == "Material Transfer":
+			return _form_task(
+				"request",
+				"receive",
+				_("Move the goods"),
+				_(
+					"This Material Request asks for goods to be moved from another store. Choose Create, then Material Transfer. The customers' requests are marked when the goods are in their shop or store."
+				),
+				False,
+				_("A storekeeper moves the goods."),
+				None,
+			)
+		mine = _my_turn("order")
+		return _form_task(
+			"request",
+			"order",
+			_("Order these goods"),
+			_(
+				"This Material Request is with buying and no Purchase Order holds all of it yet. Bought at the market with a cash bill instead? Make a Purchase Invoice with Update Stock ticked: the requests are marked when the goods are in."
+			),
+			mine,
+			_("A buyer orders the goods."),
+			{
+				"kind": "make",
+				"method": MAKE_ORDER,
+				"label": _("Make the Purchase Order"),
+				"does": _(
+					"Opens a new Purchase Order with these goods filled in. Nothing is saved until you press Save."
+				),
+			},
+			also=[{"kind": "make", "method": MAKE_QUOTATION, "label": _("Ask suppliers for prices first")}],
+		)
+	return _form_task(
+		"request",
+		"receive",
+		_("All of it is ordered"),
+		_(
+			"Every line is on a Purchase Order. The goods are received from the Purchase Order when they come."
+		),
+		False,
+		None,
+		None,
+	)
+
+
+def _on_order(form, behind):
+	"""A Purchase Order: save it, place the order, then receive its goods."""
+	if form.docstatus == 2:
+		return None
+	if form.new:
+		return _form_task(
+			"request",
+			"order",
+			_("Choose the supplier, check each line, then save"),
+			_(
+				"The goods are filled in from the Material Request. Check the supplier, how many, the price and the day they are expected. Nothing is ordered until this Purchase Order is saved and then submitted."
+			),
+			True,
+			None,
+			{
+				"kind": "save",
+				"label": _("Save the Purchase Order"),
+				"does": _("Saves it as a draft. Nothing is ordered yet."),
+			},
+		)
+	if form.docstatus == 0:
+		mine = _my_turn("place")
+		return _form_task(
+			"request",
+			"order",
+			_("Check it, then place the order"),
+			_(
+				"Once it is submitted the goods are on order, and the storekeeper sees them under Goods to receive for customers. Send it to the supplier as you usually do: nothing is sent from here."
+			),
+			mine,
+			_("A buyer checks the draft Purchase Order and submits it."),
+			{"kind": "submit", "label": _("Place the order"), "does": _("Submits this Purchase Order.")},
+		)
+	if form.status in ("Closed", "On Hold"):
+		return _form_task(
+			"request",
+			"order",
+			_("This Purchase Order is on hold")
+			if form.status == "On Hold"
+			else _("This Purchase Order is closed"),
+			_(
+				"Its goods do not count as coming. A customer who still waits for them is not covered by it any more: open their request to see what it needs."
+			),
+			False,
+			None,
+			None,
+		)
+	if any(row.asked - row.received > TINY for row in form.rows):
+		mine = _my_turn("receive")
+		return _form_task(
+			"receiving",
+			"receive",
+			_("Receive the goods when they come"),
+			_(
+				"The goods are on order. When they come, count them and make the Purchase Receipt from this order: the goods are filled in, and what did not come stays here as still to come."
+			),
+			mine,
+			_("A storekeeper receives the goods when they come."),
+			{
+				"kind": "make",
+				"method": MAKE_RECEIPT,
+				"label": _("Receive the goods"),
+				"does": _(
+					"Opens a new Purchase Receipt with these goods filled in. Nothing is in stock until it is submitted."
+				),
+			},
+		)
+	return _form_task(
+		"receiving",
+		"receive",
+		_("All of it has come"),
+		_("Every line of this Purchase Order is received. Nothing more to do here."),
+		False,
+		None,
+		None,
+	)
+
+
+COUNTING = (
+	"Accepted Quantity is what came and is good. It goes into stock at the row's warehouse.",
+	"Short: type only what came. What did not come stays on the Purchase Order as still to come.",
+	"Damaged or wrong: type it under Rejected Quantity and choose the Rejected Warehouse. It is never free to sell.",
+	"Cartons and packs: the row's unit and its conversion factor say how many pieces one holds. Stock Quantity is what goes into stock, in pieces.",
+)
+
+
+def _on_receipt(form, behind):
+	"""A Purchase Receipt: count, put the goods into stock, then go on to the product."""
+	if form.docstatus == 2 or form.is_return:
+		return None
+	counting = [_(line) for line in COUNTING]
+	if form.new:
+		task = _form_task(
+			"receiving",
+			"receive",
+			_("Count what came, then save"),
+			_("Nothing is in stock until this Purchase Receipt is saved and then submitted."),
+			True,
+			None,
+			{
+				"kind": "save",
+				"label": _("Save the count"),
+				"does": _("Saves it as a draft. Nothing is in stock yet."),
+			},
+		)
+		task["help"] = counting
+		return task
+	if form.docstatus == 0:
+		mine = _my_turn("put_in")
+		task = _form_task(
+			"receiving",
+			"receive",
+			_("Check the count, then put the goods into stock"),
+			_(
+				"Once it is submitted the accepted goods are in stock. Customers who wait for them are found within about a minute, and whoever wrote their request down gets a note under the bell."
+			)
+			if behind
+			else _("Once it is submitted the accepted goods are in stock."),
+			mine,
+			_("A storekeeper checks the count and submits the Purchase Receipt."),
+			{
+				"kind": "submit",
+				"label": _("Put the goods into stock"),
+				"does": _("Submits this Purchase Receipt."),
+			},
+		)
+		task["help"] = counting
+		return task
+	return _to_the_product(form, behind)
+
+
+def _to_the_product(form, behind):
+	"""Receiving ends here: the one way on to the product in the PIM, for whoever may open it."""
+	products = _products(sorted({row.item_code for row in form.rows if row.item_code}))
+	told = (
+		_(
+			"The accepted goods are in stock. Sales staff tell the customers who waited: their requests are named here."
+		)
+		if behind
+		else _("The accepted goods are in stock.")
+	)
+	unfinished = next(
+		(row for row in products if row["product"] and row["open"] and not row["approved"]), None
+	)
+	without = next((row for row in products if not row["product"]), None)
+	hidden = next((row for row in products if row["product"] and not row["open"]), None)
+	if unfinished:
+		task = _form_task(
+			"receiving",
+			"receive",
+			_("Next: prepare the product"),
+			" ".join(
+				(
+					told,
+					_("{0} is not approved for the shops yet. Its page says what it still needs.").format(
+						unfinished["title"]
+					),
+				)
+			),
+			True,
+			None,
+			{
+				"kind": "link",
+				"href": "/desk/pim-home/product/" + unfinished["product"],
+				"label": _("Go on to the product: {0}").format(unfinished["title"]),
+				"does": _("Opens its page under Prepare product. Nothing is changed by opening it."),
+			},
+		)
+	elif without and _may_add_products():
+		task = _form_task(
+			"receiving",
+			"receive",
+			_("Next: start the product from photos"),
+			" ".join(
+				(
+					told,
+					_(
+						"{0} has no product page yet. Take its photos now, while the goods are in front of you: the pack, the piece and the label."
+					).format(without["title"]),
+				)
+			),
+			True,
+			None,
+			{
+				"kind": "link",
+				"href": "/desk/pim-home/photos",
+				"label": _("Start the product from photos"),
+				"does": _(
+					"Opens Start from photos under Prepare product. Nothing is made until the first photo."
+				),
+			},
+		)
+	elif without or hidden:
+		row = without or hidden
+		task = _form_task(
+			"receiving",
+			"receive",
+			_("Receiving is finished"),
+			" ".join((told, _("{0} still has to be prepared for the shops.").format(row["title"]))),
+			False,
+			_("Somebody with the PIM Editor role prepares the product next."),
+			None,
+		)
+	else:
+		task = _form_task(
+			"receiving",
+			"receive",
+			_("Receiving is finished"),
+			" ".join(
+				(told, _("Every product on this receipt is prepared already. Nothing more to do here."))
+			),
+			False,
+			None,
+			None,
+		)
+	task["products"] = [row for row in products if row["product"] and row["open"]]
+	return task
+
+
+def _form_task(station, queue, title, why, mine, who, action, also=()):
+	return {
+		"station": station,
+		"queue": queue,
+		"title": title,
+		"why": why,
+		"mine": bool(mine),
+		"who": None if mine else who,
+		"action": action if mine else None,
+		"also": list(also) if mine else [],
+	}
+
+
+def _back(form):
+	"""The step before this record: the Material Request a Purchase Order was made from, the Purchase
+	Order of a Purchase Receipt. None when its lines come from several, or from none."""
+	if form.doctype == ORDER:
+		field, doctype = "material_request", MATERIAL_REQUEST
+	elif form.doctype == RECEIPT:
+		field, doctype = "purchase_order", ORDER
+	else:
+		return None
+	names = {row.get(field) for row in form.rows if row.get(field)}
+	if len(names) != 1:
+		return None
+	name = names.pop()
+	if not frappe.db.exists(doctype, name) or not _may(doctype, "read"):
+		return None
+	return {"doctype": doctype, "name": name, "label": _("Back to {0} {1}").format(_(doctype), name)}
+
+
+def _return(behind, queue):
+	"""The way back from a form, which needs no browser history: the one request behind it, or the
+	list this record shows in."""
+	if len(behind) == 1:
+		doc = behind[0]
+		return {
+			"go": "request/" + doc.name,
+			"label": _("Return to the request of {0}").format(doc.customer_name)
+			if doc.customer_name
+			else _("Return to the request"),
+		}
+	if not behind:
+		return {"go": "", "label": _("Return to My Work")}
+	return {"go": "requests/" + queue, "label": _("Return to {0}").format(_(QUEUES[queue]))}
+
+
+# The product in the PIM
+# ----------------------
+
+
+def _products(items):
+	"""For each Item: its product in the PIM, whether that is approved, and whether this person may
+	open it. ``[{item, title, product, approved, open}]``. Only read: the PIM's own page decides
+	everything else."""
+	if not items:
+		return []
+	models = {}
+	for row in frappe.get_all(
+		PIM_SKU,
+		filters={"erp_item": ("in", items)},
+		fields=["erp_item", "product_model"],
+		order_by="creation asc",
+	):
+		models.setdefault(row.erp_item, row.product_model)
+	names = sorted({name for name in models.values() if name})
+	seen = {
+		row.name: row
+		for row in (
+			frappe.get_list(
+				PRODUCT, filters={"name": ("in", names)}, fields=["name", "product_name", "editorial_state"]
+			)
+			if names and _may(PRODUCT, "read")
+			else []
+		)
+	}
+	item_names = dict(
+		frappe.get_all("Item", filters={"name": ("in", items)}, fields=["name", "item_name"], as_list=True)
+	)
+	rows = []
+	for item in items:
+		product = models.get(item)
+		found = seen.get(product)
+		rows.append(
+			{
+				"item": item,
+				"title": (found.product_name if found else None) or item_names.get(item) or item,
+				"product": product,
+				"approved": bool(found and found.editorial_state == "Approved"),
+				"open": bool(found),
+			}
+		)
+	return rows
+
+
+def _product_of(doc):
+	"""The product of a request whose goods are here, for whoever may open it in the PIM."""
+	if not doc.item:
+		return None
+	found = _products([doc.item])[0]
+	if not found["product"] or not found["open"]:
+		return None
+	return {
+		"href": "/desk/pim-home/product/" + found["product"],
+		"title": found["title"],
+		"approved": found["approved"],
+	}
+
+
+# What a person presses
+# ---------------------
+
+
+@frappe.whitelist(methods=["POST"])
+def choose_item(name, item):
+	"""Put the Item on a request that waits for its product, and save it as its form would: the rules
+	then check it against stock and place it (rules 1 and 2). Returns the request's page afresh."""
+	doc = frappe.get_doc(REQUEST, name)
+	doc.check_permission("write")
+	if doc.status != WAITS_FOR_PRODUCT:
+		frappe.throw(
+			_('This request has its Item already: it stands as "{0}".').format(_(doc.status)),
+			frappe.ValidationError,
+		)
+	if not item or not frappe.db.exists("Item", item):
+		frappe.throw(_("Choose the Item of the product the customer asked for."), frappe.ValidationError)
+	doc.item = item
+	doc.save()
+	return request(doc.name)
+
+
+@frappe.whitelist(methods=["POST"])
+def check_again(name):
+	"""Save a request that is not on a Material Request again, as its form would: the rules check it
+	against stock and place it. Returns the request's page afresh."""
+	doc = frappe.get_doc(REQUEST, name)
+	doc.check_permission("write")
+	if doc.status != NEW:
+		frappe.throw(
+			_('Only a request that stands as "New" is checked again. This one stands as "{0}".').format(
+				_(doc.status)
+			),
+			frappe.ValidationError,
+		)
+	doc.save()
+	return request(doc.name)
+
+
+# Small things
+# ------------
+
+
+def _goods(doc, memo):
+	"""What the request is for: two times Claw Hammer, or the customer's own words for a new product."""
+	if doc.item:
+		return _times(doc.stock_qty or doc.quantity, _item_name(doc.item, memo))
+	words = " ".join(str(doc.asked_for or "").split())
+	if len(words) > 60:
+		words = words[:57].rsplit(" ", 1)[0] + "…"
+	return _times(doc.quantity, f"“{words}”")
+
+
+def _times(quantity, what):
+	return f"{_number(quantity)} {TIMES} {what}"
+
+
+def _item_name(item, memo):
+	key = ("item", item)
+	if key not in memo:
+		memo[key] = frappe.db.get_value("Item", item, "item_name") or item
+	return memo[key]
+
+
+def _for_whom(doc):
+	if cint(doc.customers):
+		return in_words(
+			cint(doc.customers),
+			_("for 1 customer of an online shop"),
+			_("for {0} customers of an online shop"),
+		)
+	return _("for {0}").format(doc.customer_name) if doc.customer_name else None
+
+
+def _asked_on(doc):
+	return _("asked {0}").format(format_date(doc.creation, "d MMM"))
+
+
+def _needed(day):
+	"""The day the customer named, in words, and whether it has passed: ``{"late", "needed"}``. Only
+	one of the two is said, and neither when the customer named no day."""
+	if not day:
+		return {"late": None, "needed": None}
+	if getdate(day) < getdate(nowdate()):
+		return {"late": _("Needed by {0}: that day has passed.").format(_date(day)), "needed": None}
+	return {"late": None, "needed": _("Needed by {0}").format(_date(day))}
+
+
+def _date(value):
+	return format_date(value, "d MMM yyyy") if value else None
+
+
+def _day(value):
+	return format_datetime(value, "d MMM, HH:mm") if value else None
+
+
+def _number(value):
+	return customer_requests._number(value)

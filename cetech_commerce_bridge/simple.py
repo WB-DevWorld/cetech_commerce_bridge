@@ -16,6 +16,7 @@ from frappe import _
 from frappe.utils import cint, flt, get_datetime
 
 from cetech_commerce_bridge import collection, customer_requests, delivery_setup, off_sale
+from cetech_commerce_bridge.guided import requests as guided_requests
 from cetech_commerce_bridge.medusa.stock import erpnext_item
 from cetech_commerce_bridge.permissions import has_app_permission
 from cetech_commerce_bridge.sending import (
@@ -102,6 +103,8 @@ def home():
 		"sees_products": _may(MODEL),
 		# Whoever may write down what a customer asked for and could not get (customer_requests.py).
 		"takes_requests": bool(frappe.has_permission(REQUEST, "create")),
+		# This person's part of the way before the product: requests, buying, receiving (guided/requests.py).
+		"requests": guided_requests.home(),
 	}
 
 

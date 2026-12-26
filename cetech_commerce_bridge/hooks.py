@@ -27,7 +27,14 @@ add_to_apps_screen = [
 ]
 
 # One sentence over each list, in staff words; the PIM draws it (its pim_every_page.js).
-app_include_js = ["/assets/cetech_commerce_bridge/js/store_every_page.js"]
+# The way before the product: a request's own page inside store-home, and the banner that says what
+# a Material Request, Purchase Order or Purchase Receipt is for (guided/requests.py). It registers
+# itself on those forms, so no line is needed for them under doctype_js.
+app_include_js = [
+	"/assets/cetech_commerce_bridge/js/store_every_page.js",
+	"/assets/cetech_commerce_bridge/js/store_guided_requests.js",
+]
+app_include_css = ["/assets/cetech_commerce_bridge/css/store_guided.css"]
 
 # include js in doctype views
 doctype_js = {
