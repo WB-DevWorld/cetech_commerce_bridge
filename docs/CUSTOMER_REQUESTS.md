@@ -56,7 +56,8 @@ arrive.
 
 **Close Without Goods** (the customer no longer wants it, or the goods will not come) asks why. What the
 request added is taken off the draft Material Request. A Material Request that is already submitted is
-never changed: the message says so, and you tell the buyer.
+never changed: the message says so, and you tell the buyer. Its pieces no longer count as on the way
+for the next customer who asks (rule 5 below).
 
 Once a request is on a Material Request, its Item, How Many, Unit, Company and Shop or Store cannot be
 changed. Close it and write a new one.
@@ -118,6 +119,17 @@ yours to tell, like a request written down at the counter.
    request is marked only when all its pieces are there; one that asks for more is passed over, and a
    later, smaller one may be marked. Goods in another warehouse, such as goods received and still to be
    checked, do not count until they are moved. Once an hour every waiting request is looked at again.
+5. **Goods that came without their Material Request.** Goods a submitted Material Request asks for may be
+   bought at the market with a cash bill (a Purchase Invoice with Update Stock), which cannot name the
+   Material Request. They come in and the request is marked, but ERPNext goes on saying that they are
+   asked for, because the Material Request stays Pending. The store app counts them off: pieces its own
+   requests added to a submitted Material Request no longer count as "asked for or on order" once those
+   requests stand as Arrived, Customer told or Closed without goods, as far as the Material Request's
+   row is still open (asked for, with no Purchase Order). So the next customer's goods are asked for in
+   full. What another request still waits for on that Material Request, what a buyer added himself, and
+   what is on a Purchase Order stay counted, and the figure never goes below nought. The Material
+   Request is not changed: at the moment the request is marked it gets one comment that names the
+   request and says that it can be stopped if nothing more is to be bought on it.
 
 ### For whoever buys
 
@@ -130,6 +142,9 @@ yours to tell, like a request written down at the counter.
   lines whose goods are here: the shop tells its own customers.
 - If you take goods off the draft, or cancel a submitted Material Request or its order, the requests that
   leaned on it are not asked for again by themselves. Close them, or tell whoever wrote them down.
+- If you buy goods of a submitted Material Request with a cash bill, the Material Request stays Pending.
+  Its activity then says which customer request's goods came in without it. When nothing more is to be
+  bought on it, press **Stop** on the Material Request, so that nobody buys the goods a second time.
 
 ### Who may do what
 

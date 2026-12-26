@@ -288,6 +288,7 @@ Once a request is on a Material Request, its Item, How Many, Unit, Company and S
 
 - Every request of one company joins one **draft** Material Request of type Purchase: one row for each Item and warehouse, and only what is not already asked for or on order. Its notes name the requests that added to it. Check it, change it as you see fit and submit it; the next request then starts a new draft.
 - Deleting the draft puts its requests back to New, with a note. Goods you take off the draft, or an order you cancel later, are not asked for again by themselves: close those requests or tell whoever wrote them down.
+- Goods of a submitted Material Request that you buy with a cash bill come in without it, and it stays Pending. Its notes then name the customer request whose goods came, and the next customer's goods are asked for in full. When nothing more is to be bought on it, press **Stop** on the Material Request.
 - The report **What Customers Asked For** (in the menu on the left) adds up what was asked for: one line for each Item, and one for each thing we do not have yet, with how many customers, how many pieces, at which shops, and how many still wait. A line an online shop added up counts for as many customers as the shop said; **The Shop Tells** counts such lines whose goods are here.
 - The row of a shop's line on the draft may change by itself while the draft is a draft, when the shop sends other numbers. The draft's notes say so each time. Once you submit it, nothing here changes it.
 

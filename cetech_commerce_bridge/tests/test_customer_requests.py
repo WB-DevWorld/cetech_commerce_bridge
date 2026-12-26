@@ -480,6 +480,142 @@ class TestArrival(RequestsCase):
 		)
 
 
+class TestGoodsBoughtWithoutTheirMaterialRequest(RequestsCase):
+	"""Goods on a submitted Material Request are bought at the market with a cash bill, which cannot name
+	it: they come in, and ERPNext goes on saying that they are asked for (the walk of 26 Dec 2026)."""
+
+	def bought_for_cash(self, pieces, warehouse=None):
+		"""Goods that come in with no word of a Material Request, as a Purchase Invoice with Update Stock
+		leaves the stock: here a Material Receipt, which leaves it the same way."""
+		entry = frappe.get_doc(
+			{
+				"doctype": "Stock Entry",
+				"company": erp.COMPANY,
+				"stock_entry_type": "Material Receipt",
+				"purpose": "Material Receipt",
+				"items": [
+					{
+						"item_code": self.item,
+						"qty": pieces,
+						"t_warehouse": warehouse or self.shop,
+						"basic_rate": 10,
+						"allow_zero_valuation_rate": 1,
+					}
+				],
+			}
+		)
+		entry.insert(ignore_permissions=True)
+		entry.submit()
+		return requests.look_at_arrivals(commit=False)
+
+	def asked_for(self, doc):
+		"""A request whose Material Request a buyer has submitted. Returns the Material Request."""
+		request = frappe.get_doc(MR, doc.material_request)
+		as_user(self.buyer, request.submit)
+		return request
+
+	def said_on(self, request):
+		return frappe.get_all(
+			"Comment",
+			filters={"reference_doctype": MR, "reference_name": request.name, "comment_type": "Comment"},
+			pluck="content",
+			order_by="creation asc",
+		)
+
+	def test_they_no_longer_count_as_coming_and_the_next_customer_s_goods_are_all_asked_for(self):
+		first = self.ask(quantity=6)
+		request = self.asked_for(first)
+		self.assertEqual(requests.coming_pieces(self.item, erp.COMPANY), 6)
+		self.assertEqual(self.bought_for_cash(9), [first.name])
+		# The Material Request is as it was, and ERPNext still says that its six are asked for.
+		self.assertEqual(frappe.db.get_value(MR, request.name, ["docstatus", "status"]), (1, "Pending"))
+		self.assertEqual(
+			frappe.db.get_value("Bin", {"item_code": self.item, "warehouse": self.shop}, "indented_qty"), 6
+		)
+		self.assertEqual(requests.coming_pieces(self.item, erp.COMPANY), 0)
+		# Ten wanted, three free on the shelf: all ten are asked for, not four.
+		second = self.ask(quantity=10, customer_name="Kofi Boateng")
+		self.assertEqual((second.status, second.added_qty, second.covered_by), (ON_REQUEST, 10, None))
+		self.assertEqual(self.rows(second.material_request), [(self.item, self.shop, 10)])
+		self.assertNotEqual(second.material_request, request.name)
+		self.assertEqual(
+			as_user(self.seller, requests.already_asked_for, self.item, erp.COMPANY)["coming"], 0
+		)
+
+	def test_the_material_request_says_so_once_and_what_a_person_can_do(self):
+		first = self.ask(quantity=6)
+		request = self.asked_for(first)
+		before = frappe.db.get_value(MR, request.name, "modified")
+		self.bought_for_cash(6)
+		[said] = [words for words in self.said_on(request) if "without this Material Request" in words]
+		self.assertIn(first.name, said)
+		self.assertIn("6 of", said)
+		self.assertIn("stop it", said)
+		# Told, and looked at again by every later round: still said once, and still not coming.
+		as_user(self.seller, requests.customer_told, first.name)
+		requests.look_at_all_waiting(commit=False)
+		requests.mark_arrived(self.item, self.shop)
+		self.assertEqual(len([words for words in self.said_on(request) if "without this" in words]), 1)
+		self.assertEqual(requests.coming_pieces(self.item, erp.COMPANY), 0)
+		# The buyer's record itself is never changed from here.
+		self.assertEqual(frappe.db.get_value(MR, request.name, ["modified", "status"]), (before, "Pending"))
+
+	def test_what_another_customer_still_waits_for_on_it_stays_coming(self):
+		first = self.ask(quantity=6)
+		second = self.ask(quantity=4, customer_name="Kofi Boateng")
+		request = self.asked_for(first)
+		self.assertEqual(self.bought_for_cash(6), [first.name])
+		self.assertEqual(self.again(second).status, ON_REQUEST)
+		self.assertEqual(requests.coming_pieces(self.item, erp.COMPANY), 4)
+		third = self.ask(quantity=5, customer_name="Esi Owusu")
+		self.assertEqual(third.added_qty, 5)
+		[said] = [words for words in self.said_on(request) if "without this" in words]
+		self.assertIn("6 of", said)
+
+	def test_goods_that_came_through_their_purchase_order_are_not_counted_off_twice(self):
+		first = self.ask(quantity=6)
+		request = self.asked_for(first)
+		# A Purchase Order was made from it: ERPNext counts the six as on order, no longer as asked for.
+		frappe.db.set_value("Material Request Item", {"parent": request.name}, "ordered_qty", 6)
+		self.on_order(self.shop, ordered=6, asked=0)
+		erp.stock(self.item, self.shop, 6)
+		self.assertEqual(requests.mark_arrived(self.item, self.shop), [first.name])
+		# Other goods made the request ready; the order is still open, and its six are still on the way.
+		self.assertEqual(requests.coming_pieces(self.item, erp.COMPANY), 6)
+		self.assertEqual([words for words in self.said_on(request) if "without this" in words], [])
+
+	def test_a_request_closed_after_the_buyer_submitted_is_no_longer_coming_either(self):
+		first = self.ask(quantity=6)
+		self.asked_for(first)
+		as_user(self.seller, requests.close_without_goods, first.name, "Bought it elsewhere")
+		self.assertEqual(requests.coming_pieces(self.item, erp.COMPANY), 0)
+		second = self.ask(quantity=2, customer_name="Kofi Boateng")
+		self.assertEqual(second.added_qty, 2)
+
+	def test_a_request_closed_while_it_was_a_draft_counts_nothing_off_later(self):
+		first = self.ask(quantity=6)
+		second = self.ask(quantity=4, customer_name="Kofi Boateng")
+		as_user(self.seller, requests.close_without_goods, first.name, "Changed their mind")
+		self.assertEqual(self.again(first).added_qty, 0)
+		# The buyer asks for five more of his own on the same row, and submits.
+		draft = frappe.get_doc(MR, second.material_request)
+		draft.items[0].qty = 9
+		as_user(self.buyer, draft.save)
+		as_user(self.buyer, draft.submit)
+		self.assertEqual(requests.coming_pieces(self.item, erp.COMPANY), 9)
+
+	def test_a_stopped_material_request_and_a_buyer_s_own_are_left_as_erpnext_counts_them(self):
+		first = self.ask(quantity=6)
+		request = self.asked_for(first)
+		self.bought_for_cash(6)
+		request.reload()
+		as_user(self.buyer, request.update_status, "Stopped")
+		# ERPNext counts nothing for a stopped one: nothing is counted off below nought.
+		self.assertEqual(requests.coming_pieces(self.item, erp.COMPANY), 0)
+		self.on_order(self.shop, ordered=3, asked=0)
+		self.assertEqual(requests.coming_pieces(self.item, erp.COMPANY), 3)
+
+
 class TestToldAndClosed(RequestsCase):
 	def test_customer_told_keeps_who_and_when(self):
 		erp.stock(self.item, self.shop, 5)
