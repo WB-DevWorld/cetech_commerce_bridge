@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+No migration, field or switch.
+
+- **Fixed: with several sellers, an order that came by the store's signed message was booked in the wrong company** (issue 143, found by the storefront team, 26 Dec 2026). Only where **Several Companies May Sell the Same Product** is ticked and the store has a webhook secret. A message read the company from the stock location that holds the goods, not from who sells them, and the later reading kept the order there. A message that came after the reading made a second Store Order for the same goods in the other company. Both ways of reading now ask the same place (`orders.order_parts`). **After upgrading such a site:** look at the Store Orders kept while both were on: is each one's company the seller, and has any order two Store Orders for the same line? The store app does not move a kept order. Tests: `test_medusa_sellers` (4 new).
+
 ## 0.30.0 — 2026-12-26
 
 No migration, field or switch. Before upgrading a site, look for store orders with more than one invoice, or with a credit note for a part. Works with cetech_pim 0.35.0 and later.
