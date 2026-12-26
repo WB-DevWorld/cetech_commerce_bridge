@@ -142,6 +142,7 @@ class TestSendingToMedusa(DaysCase):
 		self.assertEqual(held["channels"][OTHER]["next_day"]["order_by"], "16:00")
 		self.assertEqual(self.sent(), [("POST", ADDRESS, held)])
 		self.assertIn(f"{erp.COMPANY} (first at Medusa): the company's set, and 2 shops' own.", self.note())
+		self.assertTrue(self.note().startswith("1 company; 1 put on the send list; 0 unchanged today"))
 
 	def test_it_goes_again_when_something_changes_and_once_a_day_although_nothing_does(self):
 		self.connected()
@@ -180,6 +181,7 @@ class TestSendingToMedusa(DaysCase):
 		doc.save(ignore_permissions=True)
 		counts = self.queue()
 		self.assertEqual((counts.companies, counts.listed), (2, 2))
+		self.assertTrue(self.note().startswith("2 companies; 2 put on the send list"))
 		for change in self.changes():
 			self.assertEqual(process_change(change.name, commit=False), "sent")
 		self.assertEqual(sorted(self.medusa.held), ["first", "second"])

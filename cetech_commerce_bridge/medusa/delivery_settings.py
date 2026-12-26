@@ -173,9 +173,10 @@ def queue_documents(store, client=None, commit=True, again=False, now=None):
 			revision=next_revision(store, key, OPERATION),
 		)
 		counts.listed += 1
+	companies = _("1 company") if counts.companies == 1 else _("{0} companies").format(counts.companies)
 	text = [
-		_("{0} companies; {1} put on the send list; {2} unchanged today; {3} set aside.").format(
-			counts.companies, counts.listed, counts.unchanged, counts.set_aside
+		_("{0}; {1} put on the send list; {2} unchanged today; {3} set aside.").format(
+			companies, counts.listed, counts.unchanged, counts.set_aside
 		),
 		*said,
 		*problems,
