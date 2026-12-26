@@ -27,7 +27,12 @@ add_to_apps_screen = [
 ]
 
 # One sentence over each list, in staff words; the PIM draws it (its pim_every_page.js).
-app_include_js = ["/assets/cetech_commerce_bridge/js/store_every_page.js"]
+app_include_js = [
+	"/assets/cetech_commerce_bridge/js/store_every_page.js",
+	# The line of an order of a shop, on its page and over ERPNext's forms (guided/orders.py).
+	"/assets/cetech_commerce_bridge/js/store_guided_orders.js",
+]
+app_include_css = ["/assets/cetech_commerce_bridge/css/store_guided.css"]
 
 # include js in doctype views
 doctype_js = {
@@ -43,6 +48,12 @@ doctype_js = {
 	],
 	# Erasing a customer's details when the customer asks (erasing.py).
 	"Bridge Store Order": "public/js/erase_customer.js",
+	# An order of a shop on ERPNext's own forms: its steps, the next action and the way back
+	# (guided/orders.py). A document of no shop's order shows nothing.
+	"Sales Order": "public/js/store_guided_form.js",
+	"Delivery Note": "public/js/store_guided_form.js",
+	"Payment Entry": "public/js/store_guided_form.js",
+	"Sales Invoice": "public/js/store_guided_form.js",
 	"Bridge Store Customer": "public/js/erase_customer.js",
 	"Bridge Trade Request": "public/js/erase_customer.js",
 	# A customer who asked for goods we did not have is erased from their requests too (D75).

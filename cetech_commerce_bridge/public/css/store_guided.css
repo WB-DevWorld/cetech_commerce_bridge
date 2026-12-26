@@ -1,0 +1,40 @@
+/* The line of an order of a shop (public/js/store_guided_orders.js): on its page of Orders and Shops
+   and over ERPNext's own forms. Colours and type come from the Desk theme, light and dark, and the
+   sizes are those of the simple pages. Where a step stands is always said in words as well. */
+.sg-holder { margin: 0 0 16px; }
+.sg { border: 1px solid var(--border-color); border-radius: 14px; background: var(--card-bg, var(--bg-color)); padding: 14px 16px; font-size: 15px; line-height: 1.5; color: var(--text-color); }
+.sg p, .cb-simple .sg-what { margin: 0 0 8px; overflow-wrap: anywhere; }
+.sg-what { color: var(--text-muted); }
+.sg-what strong { color: var(--text-color); font-weight: 600; margin-right: 6px; }
+.sg .pim-way, .cb-simple .pim-way { margin-bottom: 6px; }
+.sg .pim-path, .cb-simple .pim-path, .sg-steps { margin: 0 0 10px; }
+.sg-steps { padding-left: 22px; }
+.sg-steps li[aria-current] { font-weight: 500; }
+.sg-did { margin: 0 0 10px; font-size: 14px; color: var(--text-muted); }
+.sg-did summary { cursor: pointer; overflow-wrap: anywhere; }
+.sg-did .sg-more { text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
+.sg-did ol { margin: 6px 0 0; padding-left: 22px; }
+.sg-next { border-left: 4px solid var(--blue-500, #0289f7); padding: 2px 0 2px 12px; margin: 0 0 10px; }
+.sg-next.sg-orange { border-left-color: var(--orange-500, #e86c13); }
+.sg-next.sg-green { border-left-color: var(--green-500, #30a66d); }
+.sg-next.sg-gray { border-left-color: var(--gray-500, #999); }
+.sg-next h3 { font-size: 16px; font-weight: 600; margin: 0 0 4px; }
+.sg-who, .sg-others, .sg-does, .cb-simple .cb-does { color: var(--text-muted); font-size: 14px; }
+.sg-does, .cb-simple .cb-does { margin-top: 8px; }
+.sg-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.sg-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 8px 16px; border-radius: 10px; border: 1px solid var(--border-color); background: var(--card-bg, var(--bg-color)); color: var(--text-color); font-size: 15px; font-weight: 500; text-align: center; cursor: pointer; }
+.sg-btn:hover { background: var(--subtle-fg); }
+.sg-btn.primary { background: var(--btn-primary, var(--primary)); border-color: transparent; color: var(--neutral, #fff); }
+.sg-btn.primary:hover { opacity: 0.88; }
+.sg-also { border-top: 1px solid var(--border-color); padding-top: 10px; margin: 0 0 10px; }
+.sg-ways { display: flex; flex-wrap: wrap; gap: 4px 20px; border-top: 1px solid var(--border-color); padding-top: 6px; }
+.sg-link { min-height: 44px; padding: 8px 0; border: 0; background: none; color: var(--text-color); font-size: 15px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; text-align: left; }
+.sg :is(button, summary):focus-visible, .sg-link:focus-visible { outline: 2px solid var(--blue-500, #0289f7); outline-offset: 2px; }
+/* A row of a list of orders says what comes next on it. */
+.cb-todo { font-size: 14px; color: var(--text-muted); }
+.cb-todo.mine { color: var(--text-color); }
+@media (max-width: 640px) {
+	.sg { padding: 12px; }
+	.sg-btn { width: 100%; }
+	.sg-ways { flex-direction: column; gap: 0; }
+}

@@ -11,7 +11,8 @@ PROFILE = "PIM WooCommerce Publication Profile"
 # Whoever may read one of them is shown the tile: the menu and the overview then show each person
 # only what they may open (Frappe drops the rest). A Sales User sees Store Orders and Store
 # Customers; a Sales Manager also Markets and Store Price Lines. Stock and buying staff have the tile
-# for Customer Requests, which they write down and buy for (customer_requests.py), and see those only.
+# for Customer Requests, which they write down and buy for (customer_requests.py), and see those only;
+# a Stock User also the orders to pack and to hand over, from ERPNext's own documents (guided/orders.py).
 MENU_RECORD_TYPES = (
 	"Bridge Store Connection",
 	"Bridge Market",
@@ -47,4 +48,16 @@ def has_app_permission() -> bool:
 		return False
 	if frappe.get_cached_value("User", user, "user_type") != "System User":
 		return False
-	return any(frappe.has_permission(doctype, "read") for doctype in MENU_RECORD_TYPES)
+	return (
+		any(frappe.has_permission(doctype, "read") for doctype in MENU_RECORD_TYPES) or books_shop_payments()
+	)
+
+
+def books_shop_payments() -> bool:
+	"""Accounts, where a shop's connection makes draft Payment Entries (the box Make Payment Entries,
+	ADR-0010): they check and book those drafts from Orders and Shops (guided/orders.py), and see
+	nothing else there. Until a person ticks that box on a shop, they are not shown the tile."""
+	return bool(
+		frappe.has_permission("Payment Entry", "submit")
+		and frappe.db.exists("Bridge Store Connection", {"make_payment_entries": 1})
+	)

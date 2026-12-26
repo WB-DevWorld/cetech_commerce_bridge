@@ -130,6 +130,10 @@ class TestWhatNeedsThisPerson(SimpleCase):
 				"Stock User",
 				"Purchase Manager",
 				"Purchase User",
+				# Accounts, for the payments of shops' orders that they check and book
+				# (guided/orders.py). `simple.home` lets them in only where a shop makes them.
+				"Accounts Manager",
+				"Accounts User",
 			},
 		)
 

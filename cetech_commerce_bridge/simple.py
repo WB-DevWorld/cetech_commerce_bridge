@@ -16,6 +16,7 @@ from frappe import _
 from frappe.utils import cint, flt, get_datetime
 
 from cetech_commerce_bridge import collection, customer_requests, delivery_setup, off_sale
+from cetech_commerce_bridge.guided import orders as guided_orders
 from cetech_commerce_bridge.guided import product_shops
 from cetech_commerce_bridge.medusa.stock import erpnext_item
 from cetech_commerce_bridge.permissions import has_app_permission
@@ -94,7 +95,11 @@ ROW_FIELDS = (
 def home():
 	"""What needs this person, most urgent first. A group with nothing in it is left out."""
 	_require_user()
-	groups = [group for group in [*_order_groups(), *_request_groups(), *_shop_groups()] if group["count"]]
+	groups = [
+		group
+		for group in [*_order_groups(), *_guided_groups(), *_request_groups(), *_shop_groups()]
+		if group["count"]
+	]
 	return {
 		"first_name": frappe.db.get_value("User", frappe.session.user, "first_name") or "",
 		"groups": groups,
@@ -104,6 +109,12 @@ def home():
 		# Whoever may write down what a customer asked for and could not get (customer_requests.py).
 		"takes_requests": bool(frappe.has_permission(REQUEST, "create")),
 	}
+
+
+def _guided_groups():
+	"""An order's part for accounts and for a storekeeper, from ERPNext's own documents
+	(guided/orders.py): payments to book, orders to pack, Delivery Notes to hand over or send out."""
+	return guided_orders.home_groups(_may(ORDER))
 
 
 def _order_groups():
@@ -362,6 +373,8 @@ def _order_rows(filters, limit, or_filters=None, start=0):
 		limit_start=start,
 		limit_page_length=limit,
 	)
+	# What needs doing on each, for the person who looks (guided/orders.py).
+	todo = guided_orders.todo_of([row.name for row in rows])
 	return [
 		{
 			"name": row.name,
@@ -372,6 +385,7 @@ def _order_rows(filters, limit, or_filters=None, start=0):
 			"placed": _day(row.date_created),
 			"why": row.problem if row.intake_state == NEEDS_A_PERSON else None,
 			"state": _short_state(row),
+			"todo": todo[row.name],
 		}
 		for row in rows
 	]
@@ -423,6 +437,9 @@ def order(name):
 		},
 		"delivery": _delivery(doc, record),
 		"papers": _papers(doc),
+		# Its steps, who did what, the one next action and the way back (guided/orders.py). `next`
+		# above stays as it was for whoever reads it.
+		"path": guided_orders.path(doc, lines),
 	}
 
 

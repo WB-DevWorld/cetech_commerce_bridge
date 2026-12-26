@@ -5,6 +5,9 @@
 //
 // Addresses: store-home, store-home/orders, store-home/orders/<group>, store-home/order/<name>,
 // store-home/products.
+//
+// An order's steps, its one next action and the way back are drawn by store_guided_orders.js
+// (`storeGuided`), the same as over ERPNext's forms. Without it the page is as it was.
 
 (function (root, factory) {
 	const api = factory(root);
@@ -36,6 +39,11 @@
 		// Orders a person made ready that the customer has not collected yet (collection.py, D79).
 		collect: "Waiting to be collected",
 	};
+
+	// The line of an order (public/js/store_guided_orders.js), where it is loaded.
+	function guided() {
+		return root.storeGuided || null;
+	}
 
 	function t(text, values) {
 		let out = typeof root.__ === "function" ? root.__(text) : text;
@@ -93,6 +101,7 @@
 			esc(t("Order {0}", [row.number]) + ": " + row.customer) +
 			"</span>" +
 			(row.why ? '<span class="cb-why">' + esc(shorter(row.why)) + "</span>" : "") +
+			todoHtml(row.todo) +
 			muted([row.shop, row.placed].filter(Boolean).join(" · ")) +
 			'</span><span class="cb-row-end"><strong>' +
 			esc(row.total) +
@@ -100,6 +109,12 @@
 			(plain ? "" : pill(row.state)) +
 			"</span></a>"
 		);
+	}
+
+	// What comes next on the order: the action when it is this person's, else where it stands and who acts.
+	function todoHtml(todo) {
+		if (!todo || !todo.words) return "";
+		return '<span class="cb-todo' + (todo.mine ? " mine" : "") + '">' + esc(todo.mine ? t("Next: {0}", [todo.words]) : todo.words) + "</span>";
 	}
 
 	// The first sentence of the reason: the order's own page has all of it.
@@ -113,7 +128,7 @@
 		let html = '<div class="cb-top"><h1>' + esc(data.first_name ? t("Hello {0}", [data.first_name]) : t("Hello")) + "</h1>";
 		html += '<p class="cb-muted">' + esc(mine.length ? t("Here is what needs you, first things first.") : t("Nothing is waiting for you.")) + "</p></div>";
 		if (data.sees_orders) html += search("", t("Find an order: number, name or phone"));
-		html += mine.filter((group) => group.kind !== "list").map(orderGroup).join("");
+		html += mine.filter((group) => group.kind !== "list").map((group) => (group.kind === "tasks" && guided() ? guided().tasksHtml(group) : orderGroup(group))).join("");
 		html += linesCard("", mine.filter((group) => group.kind === "list"));
 		html += linesCard(t("Waiting for a Sales Manager"), data.groups.filter((group) => !group.mine));
 		html += '<nav class="cb-ways" aria-label="' + esc(t("Look something up")) + '">';
@@ -213,6 +228,8 @@
 		if (step.tip) html += "<p>" + esc(step.tip) + "</p>";
 		if (step.who) html += '<p class="cb-muted">' + esc(step.who) + "</p>";
 		if (step.buttons.length) html += '<div class="cb-buttons">' + step.buttons.map(buttonHtml).join("") + "</div>";
+		// What the first button does, in a sentence, where the server says it.
+		if (step.buttons.length && step.buttons[0].does) html += '<p class="cb-does">' + esc(step.buttons[0].does) + "</p>";
 		return html + '<div class="cb-ask" hidden></div></section>';
 	}
 
@@ -229,9 +246,15 @@
 	}
 
 	function orderHtml(order) {
-		let html = back("orders", t("Orders"));
+		// With the order's path: the list it was opened from by name, the whole way, its steps and who
+		// did what over the one next action, and the way back under it.
+		const path = guided() && order.path;
+		const queue = path ? guided().queueOf(path) : null;
+		let html = queue ? back(queue.route, t("Return to {0}", [queue.label])) : back("orders", t("Orders"));
 		html += "<h1>" + esc(t("Order {0}", [order.number])) + '</h1><p class="cb-muted">' + esc([order.shop, order.placed].filter(Boolean).join(" · ")) + "</p>";
-		html += nextHtml(order.next);
+		if (path) html += guided().topHtml(path);
+		html += nextHtml(path ? path.next : order.next);
+		if (path) html += guided().bottomHtml(path, { noQueue: true });
 
 		html += '<section class="cb-card"><h2>' + esc(t("What was bought")) + "</h2>";
 		order.lines.forEach(function (line) {
@@ -396,6 +419,8 @@
 		}
 
 		function tookOrder(order) {
+			// The buttons pressed are the ones drawn: those of the order's path, where there is one.
+			if (guided() && order.path) order.next = order.path.next;
 			view.order = order;
 			draw(orderHtml(order));
 		}
@@ -433,7 +458,8 @@
 					}
 					return call("order", { name: order.name }).then(function (fresh) {
 						if (ticket !== asked) return;
-						const same = fresh.next.title === order.next.title && fresh.next.why === order.next.why;
+						const next = guided() && fresh.path ? fresh.path.next : fresh.next;
+						const same = next.title === order.next.title && next.why === order.next.why;
 						tookOrder(fresh);
 						// Pressed, and nothing moved: say so, or it looks as if the button did not work.
 						frappe.show_alert(
@@ -455,8 +481,17 @@
 			if (!at || !el.contains(at)) return;
 			if (event.ctrlKey || event.metaKey || event.shiftKey) return;
 			const data = at.dataset;
-			if (data.order !== undefined) {
+			if (guided() && String(data.act || "").indexOf("sg") === 0) {
+				// A step, the way back, or something else that is open: the order's line knows it.
 				event.preventDefault();
+				const order = view.order;
+				const reload = () => order && call("order", { name: order.name }).then(tookOrder);
+				guided().clicked(at, order && order.path, { frappe: frappe, reload: reload });
+			} else if (data.order !== undefined) {
+				event.preventDefault();
+				// Kept, so that the order's page can name the list to return to.
+				const group = at.closest("[data-group]");
+				if (guided()) guided().remember(data.order, group ? group.dataset.group : view.group || "");
 				go("order/" + data.order);
 			} else if (data.go !== undefined) {
 				go(data.go);
@@ -469,6 +504,7 @@
 			} else if (data.step) {
 				const step = view.order.next.buttons[Number(data.step)];
 				if (step.action === "open") return frappe.set_route("Form", step.doctype, step.name);
+				if (step.action === "route") return frappe.set_route(step.route);
 				// A press the shop may tell the customer about is asked once more (Ready to Collect), and so
 				// is taking it back (Not Ready After All).
 				if (step.confirm) return frappe.confirm(esc(step.confirm), () => doStep(step));
