@@ -264,8 +264,7 @@ def read_orders(store, client=None, commit=True, recent_only=False):
 		held_at = _held_at(client, records)
 		for record in records:
 			counts["read"] += 1
-			sellers = LineSellers(client, store, record, locations)
-			parts = split_by_company(client, record, locations, sellers, held_at)
+			parts = order_parts(client, store, record, locations, held_at)
 			counts["parts"] += len(parts)
 			for outcome in _keep_parts(store, record, parts, commit):
 				counts[outcome] += 1
@@ -336,6 +335,16 @@ def _held_at(client, records):
 		for some in create_batch(lines, LINES_IN_ONE_QUESTION)
 		for row in client.reservations(some)
 	}
+
+
+def order_parts(client, store, record, locations, held_at=None):
+	"""One order's parts as this store keeps them: by who sells each line, where several companies
+	may sell a product, and else by where it is held.
+
+	Every way an order comes in (the reading, a message from the store) asks here, so that none can
+	put an order in another company's books than the others do (issue 143)."""
+	sellers = LineSellers(client, store, record, locations)
+	return split_by_company(client, record, locations, sellers, held_at)
 
 
 def split_by_company(client, record, locations, sellers=None, held_at=None):

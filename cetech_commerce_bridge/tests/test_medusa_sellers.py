@@ -14,6 +14,7 @@ from cetech_pim.publication.snapshots import prepare_publication_snapshot
 from cetech_pim.tests.factories import make_item, make_listing, make_offer
 
 from cetech_commerce_bridge.medusa import orders as medusa_orders
+from cetech_commerce_bridge.medusa.order_messages import order_changed
 from cetech_commerce_bridge.medusa.orders import split_by_company
 from cetech_commerce_bridge.medusa.products import queue_products
 from cetech_commerce_bridge.medusa.sellers import SELLERS, agree, companies_of, offers
@@ -27,6 +28,7 @@ from cetech_commerce_bridge.tests.test_medusa import (
 	OTHER,
 	SECOND,
 	SECOND_ABBR,
+	Answer,
 	OrderCase,
 )
 from cetech_commerce_bridge.tests.test_medusa_products import MATLAO, NEXTJS, ProductCase
@@ -348,6 +350,54 @@ class TestOrdersOfSeveralSellers(OrderCase):
 		record.update(sales_channel_id=MATLAO, **values)
 		medusa_orders.read_orders(self.store.name, commit=False)
 		return record
+
+	def message(self, kind="order.placed"):
+		"""The same order, named in Medusa's signed message (``medusa/order_messages.py``)."""
+		record = self.order(paint=False)
+		record.update(sales_channel_id=MATLAO)
+		answer = self.medusa.request
+
+		def one_order(method, url, **kwargs):
+			if method == "GET" and url.endswith("/orders/" + record["id"]):
+				return Answer(200, {"order": record})
+			return answer(method, url, **kwargs)
+
+		self.medusa.request = one_order
+		self.addCleanup(setattr, self.medusa, "request", answer)
+		result = order_changed(
+			{"store": self.store.name, "topic": "medusa." + kind, "payload": {"order_id": record["id"]}}
+		)
+		self.assertEqual(result.outcome, "Handled", result.message)
+		return record
+
+	def in_the_seller_s_books(self):
+		[part] = self.parts()
+		self.assertEqual(part.order_company, SECOND)
+		self.assertEqual(part.order_warehouse, f"Medusa Other - {SECOND_ABBR}")
+		kept = frappe.parse_json(frappe.db.get_value(ORDER, part.name, "store_record"))["cetech_part"]
+		self.assertEqual((kept.get("by_seller"), kept["location"]["id"], kept["held_at"]), (1, OTHER, FRONT))
+
+	def test_an_order_that_comes_by_message_goes_to_the_seller_too(self):
+		"""Bridge issue 143: the message asked the stock location, not the seller."""
+		self.message()
+		self.in_the_seller_s_books()
+
+	def test_a_message_and_then_the_reading_keep_it_with_the_seller(self):
+		self.message()
+		medusa_orders.read_orders(self.store.name, commit=False)
+		self.in_the_seller_s_books()
+
+	def test_the_reading_and_then_a_message_keep_it_with_the_seller(self):
+		self.read()
+		self.in_the_seller_s_books()
+		self.message(kind="order.updated")
+		self.in_the_seller_s_books()
+
+	def test_with_the_switch_off_a_message_reads_the_location_as_before(self):
+		self.switch(0)
+		self.message()
+		[part] = self.parts()
+		self.assertEqual(part.order_company, erp.COMPANY)
 
 	def test_the_seller_s_books_are_used_and_the_goods_stay_where_they_are_held(self):
 		self.read()
