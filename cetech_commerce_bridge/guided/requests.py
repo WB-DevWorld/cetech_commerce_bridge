@@ -684,15 +684,16 @@ def _told_words(doc):
 # --------------------------------------
 
 
-def home():
+def home(queues=None):
 	"""This person's part of the way, for the first page: ``{takes, mine, groups, waiting}``.
+	``queues``: what ``_queues()`` found, where the caller has asked already.
 
 	``groups`` are the lists with something in them that is this person's turn, each with its first
 	rows; ``mine`` is how many rows that makes; ``waiting`` counts the requests that wait for someone
 	else. None for somebody who may not read requests."""
 	if not _may(REQUEST, "read"):
 		return None
-	queues = _queues()
+	queues = _queues() if queues is None else queues
 	groups = []
 	for key, title in QUEUES.items():
 		rows = queues.get(key) or []
@@ -1075,16 +1076,20 @@ def banner(doctype, name=None, company=None, items=None):
 	requests behind it, the one thing to do on it, and the way back.
 
 	A new record that is not saved yet is described from its company and the Items on it (``items``:
-	a JSON list of ``{item_code, warehouse, material_request, purchase_order}``). None for a Material
-	Request or Purchase Order no customer's request stands behind: those forms stay as ERPNext has
-	them. A Purchase Receipt always says how to count and where the goods go next."""
+	a JSON list of ``{item_code, warehouse, material_request, purchase_order}``, for a Purchase
+	Receipt also ``qty, uom, stock_uom, conversion_factor``).
+
+	A Purchase Order, and a saved Material Request for buying, are led in the same words when no
+	customer's request stands behind them: they are a buyer's own work (guided/buying.py). A
+	Material Request of another kind that nobody asked for stays as ERPNext has it. A Purchase
+	Receipt always says how to count and where the goods go next."""
 	if doctype not in FORMS:
 		return None
 	form = _form(doctype, name, company, items)
 	if not form:
 		return None
 	behind = _behind(form)
-	if doctype != RECEIPT and not behind:
+	if doctype == MATERIAL_REQUEST and not behind and (form.new or form.kind != "Purchase"):
 		return None
 	memo = {}
 	task = {MATERIAL_REQUEST: _on_request, ORDER: _on_order, RECEIPT: _on_receipt}[doctype](form, behind)
@@ -1139,9 +1144,13 @@ def _form(doctype, name, company, items):
 					ordered=flt(row.get("ordered_qty")),
 					received=flt(row.get("received_qty")),
 					asked=flt(row.get("qty")),
+					uom=row.get("uom"),
+					stock_uom=row.get("stock_uom"),
+					factor=flt(row.get("conversion_factor")),
 				)
 				for row in doc.get("items") or []
 			],
+			total=flt(doc.get("base_grand_total")),
 		)
 	if not _may(doctype, "create"):
 		return None
@@ -1170,10 +1179,16 @@ def _form(doctype, name, company, items):
 				ordered=0,
 				received=0,
 				asked=0,
+				# How many the form holds now in the row's unit: only read to say how units are counted.
+				count=flt(row.get("qty")),
+				uom=row.get("uom"),
+				stock_uom=row.get("stock_uom"),
+				factor=flt(row.get("conversion_factor")),
 			)
 			for row in rows[:200]
 			if isinstance(row, dict) and row.get("item_code")
 		],
+		total=0,
 	)
 
 
@@ -1255,11 +1270,17 @@ def _on_request(form, behind):
 			_("Check each line, then pass it to buying"),
 			_(
 				"The store app put these goods here for customers who asked. Check how many, the shop or store and the day they are needed by. Nothing is ordered yet: a buyer makes the Purchase Order after this."
+			)
+			if behind
+			else _(
+				"Check how many, the shop or store and the day the goods are needed by. Nothing is ordered yet: a buyer makes the Purchase Order after this."
 			),
 			mine,
 			_("A buyer checks the draft Material Request and submits it."),
 			{"kind": "submit", "label": _("Pass it to buying"), "does": _("Submits this Material Request.")},
 		)
+	if not behind and (form.status == "Stopped" or form.kind != "Purchase"):
+		return None
 	if form.status == "Stopped":
 		return _form_task(
 			"request",
@@ -1292,6 +1313,10 @@ def _on_request(form, behind):
 			_("Order these goods"),
 			_(
 				"This Material Request is with buying and no Purchase Order holds all of it yet. Bought at the market with a cash bill instead? Make a Purchase Invoice with Update Stock ticked: the requests are marked when the goods are in."
+			)
+			if behind
+			else _(
+				"This Material Request is with buying and no Purchase Order holds all of it yet. Bought at the market with a cash bill instead? Make a Purchase Invoice with Update Stock ticked."
 			),
 			mine,
 			_("A buyer orders the goods."),
@@ -1329,6 +1354,10 @@ def _on_order(form, behind):
 			_("Choose the supplier, check each line, then save"),
 			_(
 				"The goods are filled in from the Material Request. Check the supplier, how many, the price and the day they are expected. Nothing is ordered until this Purchase Order is saved and then submitted."
+			)
+			if any(row.material_request for row in form.rows)
+			else _(
+				"Check the supplier, the goods, how many, the price and the day they are expected. Nothing is ordered until this Purchase Order is saved and then submitted."
 			),
 			True,
 			None,
@@ -1339,18 +1368,30 @@ def _on_order(form, behind):
 			},
 		)
 	if form.docstatus == 0:
+		from cetech_commerce_bridge.guided import buying
+
 		mine = _my_turn("place")
+		who = _("A buyer checks the draft Purchase Order and submits it.")
+		rule = buying.approval(form.company, form.total)
+		if rule and not rule["mine"]:
+			# ERPNext refuses the submitting to anybody else, so the press is not offered to them.
+			mine = False
+			who = _(
+				"It is above what a buyer may place by ERPNext's approval rule: {0} checks it and places the order."
+			).format(rule["who"])
 		return _form_task(
 			"request",
 			"order",
 			_("Check it, then place the order"),
 			_(
-				"Once it is submitted the goods are on order, and the storekeeper sees them under Goods to receive for customers. Send it to the supplier as you usually do: nothing is sent from here."
+				"Once it is submitted the goods are on order, and the storekeeper sees them under Goods to receive. Send it to the supplier as you usually do: nothing is sent from here."
 			),
 			mine,
-			_("A buyer checks the draft Purchase Order and submits it."),
+			who,
 			{"kind": "submit", "label": _("Place the order"), "does": _("Submits this Purchase Order.")},
 		)
+	if not behind and form.status in ("Closed", "On Hold"):
+		return None
 	if form.status in ("Closed", "On Hold"):
 		return _form_task(
 			"request",
@@ -1408,7 +1449,7 @@ def _on_receipt(form, behind):
 	"""A Purchase Receipt: count, put the goods into stock, then go on to the product."""
 	if form.docstatus == 2 or form.is_return:
 		return None
-	counting = [_(line) for line in COUNTING]
+	counting = [*_units(form), *(_(line) for line in COUNTING)]
 	if form.new:
 		task = _form_task(
 			"receiving",
@@ -1447,6 +1488,37 @@ def _on_receipt(form, behind):
 		task["help"] = counting
 		return task
 	return _to_the_product(form, behind)
+
+
+def _units(form):
+	"""How this receipt's own rows are counted where a row's unit holds several pieces: so many packs
+	with so many pieces in each make so many pieces in stock. Nothing is said for a row counted in
+	the Item's own unit."""
+	lines, memo = [], {}
+	for row in form.rows:
+		factor = flt(row.get("factor"))
+		if not row.get("uom") or row.uom == row.get("stock_uom") or factor in (0, 1):
+			continue
+		count = flt(row.get("count") if form.new else row.asked)
+		name = _item_name(row.item_code, memo)
+		if count:
+			lines.append(
+				_("{0}: {1} {2} with {3} {4} in each make {5} {4} in stock.").format(
+					name,
+					_number(count),
+					row.uom,
+					_number(factor),
+					row.stock_uom,
+					_number(count * factor),
+				)
+			)
+		else:
+			lines.append(
+				_("{0}: one {1} holds {2} {3}.").format(name, row.uom, _number(factor), row.stock_uom)
+			)
+		if len(lines) == MOST_NAMED:
+			break
+	return lines
 
 
 def _to_the_product(form, behind):
@@ -1580,7 +1652,7 @@ def _return(behind, queue):
 			else _("Return to the request"),
 		}
 	if not behind:
-		return {"go": "", "label": _("Return to My Work")}
+		return {"go": "", "label": _("Return to Orders and Shops")}
 	return {"go": "requests/" + queue, "label": _("Return to {0}").format(_(QUEUES[queue]))}
 
 

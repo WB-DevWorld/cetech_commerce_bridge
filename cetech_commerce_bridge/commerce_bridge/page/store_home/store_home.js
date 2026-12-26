@@ -133,21 +133,40 @@
 	function homeHtml(data) {
 		// Requests, buying and receiving have their own rows, each opening its task; the count of
 		// customers to tell is then not said twice, nor is the way to a new request.
-		const requests = guidedRequests() && data.requests ? guidedRequests().homeHtml(data.requests) : "";
+		const requests = guidedRequests() && data.requests ? guidedRequests().homeHtml(data.requests, { noStart: true }) : "";
+		const start = guidedRequests() && data.requests && data.requests.takes ? guidedRequests().startHtml() : "";
+		const buying = guidedRequests() ? data.buying || [] : [];
 		const mine = data.groups.filter((group) => group.mine && !(requests && group.key === "tell"));
-		const waits = mine.length || (requests && data.requests.mine);
+		const waits = mine.length || (requests && data.requests.mine) || buying.length;
+		const drawn = (groups) => groups.map((group) => (group.kind === "tasks" && guided() ? guided().tasksHtml(group) : orderGroup(group))).join("");
+		const tasks = mine.filter((group) => group.kind === "tasks");
+		// Each kind of work as one block. Which block comes first is the person's own work (`data.lead`).
+		const blocks = {
+			receive: buying.filter((group) => group.key === "receive").map(guidedRequests() ? guidedRequests().buyingHtml : () => "").join(""),
+			buying: buying.filter((group) => group.key !== "receive").map(guidedRequests() ? guidedRequests().buyingHtml : () => "").join(""),
+			book: drawn(tasks.filter((group) => group.key === "book")),
+			goods: drawn(tasks.filter((group) => group.key !== "book")),
+			orders: drawn(mine.filter((group) => group.kind !== "list" && group.kind !== "tasks")),
+			requests: requests,
+			start: start,
+		};
+		const order = {
+			sales: ["start", "orders", "requests", "goods", "receive", "buying", "book"],
+			stock: ["receive", "goods", "orders", "requests", "buying", "book", "start"],
+			buying: ["buying", "receive", "requests", "orders", "goods", "book", "start"],
+			accounts: ["book", "orders", "requests", "goods", "receive", "buying", "start"],
+		};
 		let html = '<div class="cb-top"><h1>' + esc(data.first_name ? t("Hello {0}", [data.first_name]) : t("Hello")) + "</h1>";
 		html += '<p class="cb-muted">' + esc(waits ? t("Here is what needs you, first things first.") : t("Nothing is waiting for you.")) + "</p></div>";
 		if (data.sees_orders) html += search("", t("Find an order: number, name or phone"));
-		html += requests;
-		html += mine.filter((group) => group.kind !== "list").map((group) => (group.kind === "tasks" && guided() ? guided().tasksHtml(group) : orderGroup(group))).join("");
+		html += (order[data.lead] || order.sales).map((key) => blocks[key]).join("");
 		html += linesCard("", mine.filter((group) => group.kind === "list"));
 		html += linesCard(t("Waiting for a Sales Manager"), data.groups.filter((group) => !group.mine));
 		html += '<nav class="cb-ways" aria-label="' + esc(t("Look something up")) + '">';
 		if (data.sees_orders) html += way("orders", t("All orders"), t("Newest first"));
 		if (data.sees_products) html += way("products", t("Is a product in the shops?"), t("See where each one stands"));
 		if (data.takes_requests) {
-			if (!requests) html += does("ask", t("A customer asks for something we do not have"), t("Write it down, so that buying can start"));
+			if (!start) html += does("ask", t("A customer asks for something we do not have"), t("Write it down, so that buying can start"));
 			html += does("asked", t("What customers asked for"), t("Every request and where it stands"));
 		}
 		html += "</nav>";

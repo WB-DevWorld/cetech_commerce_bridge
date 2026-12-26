@@ -16,6 +16,7 @@ from frappe import _
 from frappe.utils import cint, flt, get_datetime
 
 from cetech_commerce_bridge import collection, customer_requests, delivery_setup, off_sale
+from cetech_commerce_bridge.guided import buying as guided_buying
 from cetech_commerce_bridge.guided import orders as guided_orders
 from cetech_commerce_bridge.guided import product_shops
 from cetech_commerce_bridge.guided import requests as guided_requests
@@ -103,6 +104,17 @@ def home():
 		for group in [*_order_groups(), *_guided_groups(), *_request_groups(), *_shop_groups()]
 		if group["count"]
 	]
+	# Requests are looked through once: for the customers' lists and for buying and receiving.
+	queues = guided_requests._queues() if frappe.has_permission(REQUEST, "read") else {}
+	requests = guided_requests.home(queues)
+	buying = guided_buying.home(queues)
+	if requests:
+		# Goods to receive, to order and to check stand among each person's own buying work, with
+		# what customers wait for marked and first.
+		requests["groups"] = [
+			group for group in requests["groups"] if group["key"] not in guided_buying.TAKES
+		]
+		requests["mine"] = sum(group["count"] for group in requests["groups"])
 	return {
 		"first_name": frappe.db.get_value("User", frappe.session.user, "first_name") or "",
 		"groups": groups,
@@ -112,8 +124,27 @@ def home():
 		# Whoever may write down what a customer asked for and could not get (customer_requests.py).
 		"takes_requests": bool(frappe.has_permission(REQUEST, "create")),
 		# This person's part of the way before the product: requests, buying, receiving (guided/requests.py).
-		"requests": guided_requests.home(),
+		"requests": requests,
+		# Each person's own buying and receiving, with or without a customer behind it (guided/buying.py).
+		"buying": buying,
+		# Whose work stands first on the page, by the roles ERPNext gives the person.
+		"lead": _lead(),
 	}
+
+
+def _lead():
+	"""Which work a person's first page starts with: ``sales``, ``stock``, ``buying`` or ``accounts``.
+	It only orders what the page shows; what a person may see or do is ERPNext's own rights."""
+	roles = set(frappe.get_roles())
+	if roles & guided_requests.SELLING:
+		return "sales"
+	if roles & guided_requests.STOCK:
+		return "stock"
+	if roles & guided_requests.BUYING:
+		return "buying"
+	if roles & {"Accounts User", "Accounts Manager"}:
+		return "accounts"
+	return "sales"
 
 
 def _guided_groups():

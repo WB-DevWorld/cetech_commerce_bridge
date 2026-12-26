@@ -200,7 +200,7 @@ test("a request that was just written down goes to its own page, a later save st
 
 test("the request's full form says what to do on a new one and leads back from a saved one", () => {
 	assert.match(guided.onRequestHtml({ __islocal: 1 }), /then save/);
-	assert.match(guided.onRequestHtml({ __islocal: 1 }), /data-go="">Return to My Work/);
+	assert.match(guided.onRequestHtml({ __islocal: 1 }), /data-go="">Return to Orders and Shops/);
 	assert.match(guided.onRequestHtml({ name: "ASK-1" }), /data-go="request\/ASK-1">‹ Return to this request&#39;s page/);
 });
 
