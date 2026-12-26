@@ -1,0 +1,232 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const APP = path.resolve(__dirname, "..", "..");
+const guided = require(path.join(APP, "public", "js", "store_guided_requests.js"));
+const python = fs.readFileSync(path.join(APP, "guided", "requests.py"), "utf8");
+const source = fs.readFileSync(path.join(APP, "public", "js", "store_guided_requests.js"), "utf8");
+
+const MAKE_ORDER = "erpnext.stock.doctype.material_request.material_request.make_purchase_order";
+const MAKE_RECEIPT = "erpnext.buying.doctype.purchase_order.purchase_order.make_purchase_receipt";
+
+const step = (key, label, number, state, more) => Object.assign({ key: key, label: label, number: number, state: state, note: null, shown: false, said: [], facts: [], records: [] }, more);
+const next = (more) => Object.assign({ key: "tell", step: "told", state: "here", queue: "tell", title: "Tell Ama Mensah", why: "The goods are at Front Shop.", mine: true, who: null, then: null, action: { kind: "press", method: "cetech_commerce_bridge.customer_requests.customer_told", label: "Customer Told", does: "Marks the request as told." }, also: [] }, more);
+const request = (more) =>
+	Object.assign(
+		{
+			name: "ASK-1",
+			goods: "2 × Claw Hammer",
+			for_whom: "for Ama Mensah",
+			company: "Example Trading",
+			place: "Front Shop",
+			status: "In stock",
+			finished: false,
+			next: next(),
+			steps: [step("asked", "Asked for", 1, "done"), step("checked", "Checked against stock", 2, "done"), step("ordered", "Ordered", 3, "done"), step("came", "Goods came", 4, "done"), step("told", "Customer told", 5, "here", { shown: true })],
+			happened: [],
+			product: null,
+			onward: null,
+			may_close: true,
+			queue: { key: "tell", title: "Customers to tell" },
+		},
+		more
+	);
+const banner = (task, more) =>
+	Object.assign(
+		{
+			station: "request",
+			about: "1 customer waits for 2 × Claw Hammer.",
+			requests: [{ name: "ASK-1", title: "2 × Claw Hammer · for Ama Mensah", status: "On a Material Request", go: "request/ASK-1" }],
+			more: 0,
+			task: Object.assign({ title: "Check it, then place the order", why: "Once it is submitted the goods are on order.", mine: true, who: null, action: { kind: "submit", label: "Place the order", does: "Submits this Purchase Order." }, also: [] }, task),
+			back: { doctype: "Material Request", name: "MAT-MR-1", label: "Back to Material Request MAT-MR-1" },
+			return: { go: "request/ASK-1", label: "Return to the request of Ama Mensah" },
+		},
+		more
+	);
+
+// The PIM's picture of the way, as far as these pages use it.
+function withJourney(run) {
+	globalThis.pimJourney = {
+		strip: (station) => '<nav class="pim-way" data-station="' + station + '"></nav>',
+		steps: (rows, options) => '<ol class="pim-steps" data-act="' + options.act + '">' + rows.map((row) => '<li data-step="' + row.key + '">' + row.label + "</li>").join("") + "</ol>",
+		stateWords: (state) => ({ done: "Done", here: "You are here", todo: "To do", waiting: "Waiting", blocked: "Blocked", open: "Needs a look" })[state] || "",
+	};
+	try {
+		return run();
+	} finally {
+		delete globalThis.pimJourney;
+	}
+}
+
+test("the pages work where the PIM's picture of the way is not there, and show nothing in its place", () => {
+	const html = guided.requestHtml(request(), null, null);
+	assert.ok(!html.includes("pim-way") && !html.includes("pim-steps") && !html.includes("undefined"));
+	assert.match(html, /Tell Ama Mensah/);
+	assert.match(html, /Return to Customers to tell/);
+	assert.ok(!guided.bannerHtml(banner()).includes("undefined"));
+});
+
+test("where it is there, the whole way and the request's steps are drawn by it", () => {
+	withJourney(() => {
+		const html = guided.requestHtml(request(), null, null);
+		assert.match(html, /class="pim-way" data-station="request"/);
+		assert.match(html, /class="pim-steps" data-act="rq-step"/);
+		assert.match(guided.bannerHtml(banner({}, { station: "receiving" })), /data-station="receiving"/);
+	});
+});
+
+test("what a customer or a member of staff typed is never read as markup", () => {
+	const row = guided.rowHtml({ title: "Tell <b>Ama</b>", line: '1 × "<script>"', late: null, needed: null, go: "request/ASK-1" });
+	assert.ok(!row.includes("<b>Ama") && !row.includes("<script>"));
+	const page = guided.requestHtml(request({ goods: "<img src=x>", happened: [{ when: "1 Dec", who: "<i>Kofi</i>", text: "<script>x</script>" }] }), null, null);
+	assert.ok(!page.includes("<img") && !page.includes("<i>Kofi") && !page.includes("<script>"));
+	assert.ok(!guided.bannerHtml(banner({ title: "<b>x</b>" })).includes("<b>x</b>"));
+});
+
+test("a row carries its whole press: a task opens in one press from the first page", () => {
+	const made = guided.rowHtml({ title: "Order the goods", line: "2 × Kettle", go: "request/ASK-1", action: { kind: "make", method: MAKE_ORDER, doctype: "Material Request", name: "MAT-MR-1" } });
+	assert.match(made, /data-rq="make"/);
+	assert.ok(made.includes('data-method="' + MAKE_ORDER + '"') && made.includes('data-name="MAT-MR-1"'));
+	assert.ok(!made.includes("data-go"));
+	assert.match(guided.rowHtml({ title: "Tell Ama", line: "", go: "request/ASK-1" }), /data-go="request\/ASK-1"/);
+});
+
+test("a day that has passed is a warning, a day that has not is a plain fact", () => {
+	const late = guided.rowHtml({ title: "Tell Ama", line: "2 × Hammer", late: "Needed by 1 Dec: that day has passed", needed: null, go: "x" });
+	assert.match(late, /class="cb-why">Needed by 1 Dec: that day has passed/);
+	const soon = guided.rowHtml({ title: "Tell Ama", line: "2 × Hammer", late: null, needed: "Needed by 9 Dec", go: "x" });
+	assert.ok(!soon.includes("cb-why"));
+	assert.match(soon, /class="cb-muted">2 × Hammer · Needed by 9 Dec/);
+});
+
+test("the first page shows a person's lists, the way to all of a long one, and one line for what others have", () => {
+	const group = { key: "tell", title: "Customers to tell", count: 9, rows: [{ title: "Tell Ama", line: "", go: "request/ASK-1" }] };
+	const html = guided.homeHtml({ takes: true, mine: 9, groups: [group], waiting: { key: "waiting", title: "Requests that wait for someone else", count: 4 } });
+	assert.ok(html.indexOf('data-rq="new"') < html.indexOf("Customers to tell"));
+	assert.match(html, /data-go="requests\/tell">See all 9/);
+	assert.match(html, /data-go="requests\/waiting"/);
+	assert.match(html, /Each one says who has it now\./);
+	const reader = guided.homeHtml({ takes: false, mine: 0, groups: [], waiting: { key: "waiting", title: "x", count: 0 } });
+	assert.equal(reader, "");
+	assert.equal(guided.homeHtml(null), "");
+});
+
+test("a request's page has one main button, with what it does under it", () => {
+	const html = guided.requestHtml(request({ next: next({ also: [{ kind: "open", doctype: "Purchase Order", name: "PO-1", label: "Open Purchase Order PO-1" }] }) }), null, null);
+	assert.equal(html.match(/cb-btn primary/g).length, 1);
+	assert.match(html, /What you do next/);
+	assert.ok(html.indexOf("Customer Told") < html.indexOf("Marks the request as told."));
+});
+
+test("a task that is somebody else's shows who has it and how this person will know, and nothing to press", () => {
+	const theirs = next({ mine: false, action: null, who: "A buyer orders the goods.", then: "You get a note under the bell.", state: "waiting" });
+	const html = guided.nextHtml(theirs, null);
+	assert.ok(!html.includes("cb-btn"));
+	assert.match(html, /What happens next/);
+	assert.match(html, /Who has it now:<\/strong> A buyer orders the goods\./);
+	assert.match(html, /You get a note under the bell\./);
+});
+
+test("what a press did is said only when the page is drawn with the server's answer", () => {
+	assert.ok(!guided.nextHtml(next(), null).includes("cb-receipt"));
+	assert.match(guided.nextHtml(next(), "Done. It now stands as: Customer told."), /role="status">Done\. It now stands as: Customer told\./);
+});
+
+test("a step that is looked at offers the way back to the step the request stands at", () => {
+	const steps = request().steps;
+	const earlier = guided.stepHtml(steps[2], 5, steps[4]);
+	assert.match(earlier, /data-rq="step" data-key="told">‹ Back to Customer told/);
+	assert.ok(!guided.stepHtml(steps[4], 5, steps[4]).includes("Back to"));
+});
+
+test("a record of the buying is a button only for a person who may open it", () => {
+	const open = step("ordered", "Ordered", 3, "done", { records: [{ doctype: "Purchase Order", name: "PO-1", words: "Purchase Order PO-1: To Receive", made: "made on 1 Dec by Kofi", open: true }] });
+	assert.match(guided.stepHtml(open, 5, null), /data-rq="open" data-doctype="Purchase Order" data-name="PO-1"/);
+	const closed = step("ordered", "Ordered", 3, "done", { records: [{ doctype: "Purchase Order", name: "PO-1", words: "Purchase Order PO-1: To Receive", made: null, open: false }] });
+	const html = guided.stepHtml(closed, 5, null);
+	assert.ok(!html.includes("data-rq") && html.includes("Purchase Order PO-1: To Receive"));
+});
+
+test("after the last customer is told, the next one is one press away", () => {
+	const html = guided.requestHtml(request({ status: "Customer told", finished: true, next: next({ state: "done", action: null, title: "Finished: the customer was told" }), onward: { title: "Tell Kofi Boateng", go: "request/ASK-2" } }), null, null);
+	assert.match(html, /data-go="request\/ASK-2">Next: Tell Kofi Boateng/);
+	assert.equal(html.match(/cb-btn primary/g).length, 1);
+	assert.match(html, /Where it stands/);
+});
+
+test("the banner on a form has one main button, the step before and the way back to the request", () => {
+	const html = guided.bannerHtml(banner());
+	assert.equal(html.match(/btn-primary/g).length, 1);
+	assert.match(html, /data-rq="do">Place the order/);
+	assert.match(html, /data-rq="back">‹ Back to Material Request MAT-MR-1/);
+	assert.match(html, /data-go="request\/ASK-1">Return to the request of Ama Mensah/);
+	assert.match(html, /Submits this Purchase Order\./);
+	assert.match(html, /1 customer waits for 2 × Claw Hammer\./);
+});
+
+test("the banner of a step that is somebody else's names them and offers only the ways back", () => {
+	const html = guided.bannerHtml(banner({ mine: false, action: null, who: "A storekeeper receives the goods when they come.", then: "Nothing for you to do here." }));
+	assert.ok(!html.includes("btn-primary") && !html.includes('data-rq="do"'));
+	assert.match(html, /What happens next/);
+	assert.match(html, /A storekeeper receives the goods when they come\. Nothing for you to do here\./);
+	assert.match(html, /Return to the request of Ama Mensah/);
+});
+
+test("the banner's button does what ERPNext's own buttons do, and nothing else", () => {
+	const calls = [];
+	const frm = { savesubmit: () => calls.push("submit"), save: () => calls.push("save"), events: { make_purchase_order: () => calls.push("order") } };
+	const scope = { frappe: { model: { open_mapped_doc: (args) => calls.push(args) }, set_route: (...parts) => calls.push(parts) } };
+	guided.act(frm, scope, { kind: "submit" });
+	guided.act(frm, scope, { kind: "save" });
+	guided.act(frm, scope, { kind: "make", method: MAKE_ORDER });
+	guided.act(frm, scope, { kind: "make", method: MAKE_RECEIPT });
+	guided.act(frm, scope, { kind: "link", href: "/desk/pim-home/product/claw_hammer" });
+	assert.deepEqual(calls.slice(0, 3), ["submit", "save", "order"]);
+	// A receipt is opened as the Purchase Order's own Create button opens it: no links looked up again.
+	assert.deepEqual(calls[3], { method: MAKE_RECEIPT, frm: frm });
+	assert.deepEqual(calls[4], ["pim-home", "product", "claw_hammer"]);
+});
+
+test("a request that was just written down goes to its own page, a later save stays", () => {
+	const routes = [];
+	const scope = { setTimeout: (run) => run(), frappe: { set_route: (...parts) => routes.push(parts) } };
+	guided.afterFirstSave({ cetech_first_save: true, is_new: () => false, doc: { name: "ASK-1" } }, scope);
+	guided.afterFirstSave({ cetech_first_save: false, is_new: () => false, doc: { name: "ASK-2" } }, scope);
+	assert.deepEqual(routes, [["store-home", "request", "ASK-1"]]);
+});
+
+test("the request's full form says what to do on a new one and leads back from a saved one", () => {
+	assert.match(guided.onRequestHtml({ __islocal: 1 }), /then save/);
+	assert.match(guided.onRequestHtml({ __islocal: 1 }), /data-go="">Return to My Work/);
+	assert.match(guided.onRequestHtml({ name: "ASK-1" }), /data-go="request\/ASK-1">‹ Return to this request&#39;s page/);
+});
+
+test("the pages ask the server's own functions, and make new records by ERPNext's own", () => {
+	const open = (name) => new RegExp("@frappe\\.whitelist\\([^)]*\\)\\ndef " + name + "\\(").test(python);
+	for (const name of ["request", "queue", "banner", "choose_item"]) {
+		assert.ok(open(name), name);
+		assert.ok(source.includes('METHOD + "' + name + '"'), name);
+	}
+	// A press whose function the server names on the button itself.
+	assert.ok(open("check_again") && python.includes('"cetech_commerce_bridge.guided.requests.check_again"'));
+	assert.ok(python.includes('"' + MAKE_ORDER + '"') && python.includes('"' + MAKE_RECEIPT + '"'));
+	assert.ok(source.includes('"' + MAKE_ORDER + '"') && source.includes('"' + MAKE_RECEIPT + '"'));
+	assert.deepEqual(guided.FORMS, ["Material Request", "Purchase Order", "Purchase Receipt"]);
+});
+
+test("the pages inside the first page are the request and the lists", () => {
+	assert.ok(guided.shows("request") && guided.shows("requests") && !guided.shows("orders"));
+	const asked = [];
+	const call = (method, args) => asked.push([method, args]);
+	guided.load(call, ["store-home", "request", "ASK-1"]);
+	guided.load(call, ["store-home", "requests", "tell"]);
+	guided.load(call, ["store-home", "requests"]);
+	assert.deepEqual(asked, [
+		["cetech_commerce_bridge.guided.requests.request", { name: "ASK-1" }],
+		["cetech_commerce_bridge.guided.requests.queue", { group: "tell" }],
+		["cetech_commerce_bridge.guided.requests.queue", { group: "" }],
+	]);
+});

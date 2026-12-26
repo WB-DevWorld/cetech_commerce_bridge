@@ -295,7 +295,7 @@ def _buy(doc, memo):
 	stage = found["stage"]
 	request, order, receipt = found.get("material_request"), found.get("order"), found.get("receipt")
 	if stage == "request_draft":
-		mine = _has(BUYING) and _may(MATERIAL_REQUEST, "submit")
+		mine = _my_turn("pass_on")
 		task = _task(
 			stage,
 			"ordered",
@@ -317,7 +317,7 @@ def _buy(doc, memo):
 		)
 		task["record"] = _record(MATERIAL_REQUEST, request)
 	elif stage == "to_order":
-		mine = _has(BUYING) and _may(ORDER, "create")
+		mine = _my_turn("order")
 		task = _task(
 			stage,
 			"ordered",
@@ -346,7 +346,7 @@ def _buy(doc, memo):
 		)
 		task["record"] = _record(MATERIAL_REQUEST, request)
 	elif stage == "to_move":
-		mine = _has(STOCK) and _may("Stock Entry", "create")
+		mine = _my_turn("move")
 		task = _task(
 			stage,
 			"ordered",
@@ -363,7 +363,7 @@ def _buy(doc, memo):
 		)
 		task["record"] = _record(MATERIAL_REQUEST, request)
 	elif stage == "order_draft":
-		mine = _has(BUYING) and _may(ORDER, "submit")
+		mine = _my_turn("place")
 		task = _task(
 			stage,
 			"ordered",
@@ -385,7 +385,7 @@ def _buy(doc, memo):
 		)
 		task["record"] = _record(ORDER, order)
 	elif stage == "to_receive":
-		mine = _has(STOCK) and _may(RECEIPT, "create")
+		mine = _my_turn("receive")
 		task = _task(
 			stage,
 			"came",
@@ -420,7 +420,7 @@ def _buy(doc, memo):
 		)
 		task["record"] = _record(ORDER, order)
 	elif stage == "receipt_draft":
-		mine = _has(STOCK) and _may(RECEIPT, "submit")
+		mine = _my_turn("put_in")
 		task = _task(
 			stage,
 			"came",
@@ -596,6 +596,24 @@ def _may(doctype, what):
 	return bool(frappe.has_permission(doctype, what))
 
 
+# Whose turn a task of buying or receiving is: the role that does this work, and ERPNext's own
+# permission for it. The first page, a request's page and the banner on a form all ask here, so that
+# a buyer who may receive in ERPNext is still told that receiving is the storekeeper's.
+TURNS = {
+	"pass_on": (BUYING, MATERIAL_REQUEST, "submit"),
+	"order": (BUYING, ORDER, "create"),
+	"place": (BUYING, ORDER, "submit"),
+	"move": (STOCK, "Stock Entry", "create"),
+	"receive": (STOCK, RECEIPT, "create"),
+	"put_in": (STOCK, RECEIPT, "submit"),
+}
+
+
+def _my_turn(turn):
+	roles, doctype, what = TURNS[turn]
+	return bool(_has(roles) and _may(doctype, what))
+
+
 def _may_write():
 	return _may(REQUEST, "write")
 
@@ -746,7 +764,7 @@ def _request_row(doc, task, memo):
 	return {
 		"title": task["title"],
 		"line": " · ".join(filter(None, (_goods(doc, memo), doc.warehouse, _asked_on(doc)))),
-		"late": _needed(doc.needed_by),
+		**_needed(doc.needed_by),
 		"go": "request/" + doc.name,
 	}
 
@@ -755,7 +773,7 @@ def _waiting_row(doc, task, memo):
 	return {
 		"title": " · ".join(filter(None, (_goods(doc, memo), _for_whom(doc)))),
 		"line": " ".join(filter(None, (task["title"] + ".", task["who"]))),
-		"late": _needed(doc.needed_by),
+		**_needed(doc.needed_by),
 		"go": "request/" + doc.name,
 	}
 
@@ -776,7 +794,7 @@ def _record_row(row, memo):
 		"line": " · ".join(
 			(", ".join(goods), in_words(customers, _("for 1 customer"), _("for {0} customers")))
 		),
-		"late": _needed(min(days) if days else None),
+		**_needed(min(days) if days else None),
 		"action": task["action"],
 		# The one request behind it has its own page; with several, the form names each of them.
 		"go": "request/" + behind[0].name if len(behind) == 1 else None,
@@ -807,9 +825,17 @@ def request(name):
 		"steps": _steps(doc, task, papers, memo),
 		"happened": _happened(doc),
 		"product": _product_of(doc) if doc.status in (*READY, TOLD) else None,
+		"onward": _onward() if doc.status == TOLD else None,
 		"may_close": doc.status not in FINISHED and bool(doc.has_permission("write")),
 		"queue": _queue_of(task),
 	}
+
+
+def _onward():
+	"""After a request is finished: the next customer this person has to tell, if there is one, so
+	that nobody goes back to a list to find it."""
+	rows = _queues().get("tell") or []
+	return {"title": rows[0]["title"], "go": rows[0]["go"]} if rows else None
 
 
 def _queue_of(task):
@@ -844,6 +870,8 @@ def _steps(doc, task, papers, memo):
 			note = _("Was in stock")
 		elif index == at and state == WAITING:
 			note = _waits_for(key)
+		elif index == at and task["key"] == "product":
+			note = _("Blocked: it has no Item yet")
 		rows.append(
 			{
 				"key": key,
@@ -1000,14 +1028,21 @@ def _papers(doc, memo):
 
 
 def _paper(step, doctype, name):
-	state = frappe.db.get_value(doctype, name, ["docstatus", "status"], as_dict=True) or frappe._dict()
+	state = (
+		frappe.db.get_value(doctype, name, ["docstatus", "status", "owner", "creation"], as_dict=True)
+		or frappe._dict()
+	)
 	words = _("a draft") if not state.docstatus else _(state.status)
+	may = _may(doctype, "read")
+	# Who made it is said only to a person who may open the record itself.
+	maker = frappe.db.get_value("User", state.owner, "full_name") or state.owner if state.owner else None
 	return {
 		"step": step,
 		"doctype": doctype,
 		"name": name,
 		"words": _("{0} {1}: {2}").format(_(doctype), name, words),
-		"open": _may(doctype, "read"),
+		"made": _("made on {0} by {1}").format(_day(state.creation), maker) if may and maker else None,
+		"open": may,
 	}
 
 
@@ -1056,6 +1091,11 @@ def banner(doctype, name=None, company=None, items=None):
 	if not task:
 		return None
 	station, queue = task.pop("station"), task.pop("queue")
+	if task["who"] and behind:
+		# Somebody else has it: how this person learns the outcome without watching the form.
+		task["then"] = _(
+			"Nothing for you to do here. Each request named above says where it stands when you open it."
+		)
 	return {
 		"station": station,
 		"about": _about(form, behind, memo),
@@ -1140,25 +1180,50 @@ def _form(doctype, name, company, items):
 def _behind(form):
 	"""The requests this person may see that this record is about, oldest first.
 
-	A draft Material Request: the requests that are on it. Any other record: the requests of its
-	company that wait for an Item on it, as the rules count what is asked for and on order. A submitted
-	Purchase Receipt also names the requests whose goods it brought into their shop or store."""
+	A request that is on a Material Request of its own stands behind that Material Request, the
+	Purchase Orders made from it and their Purchase Receipts, and behind no other record: its own
+	page follows the same records (``_own_buying``). A request that is covered by what was already
+	asked for or on order has no Material Request of its own, and stands behind every record of its
+	company with its Item on it, as the rules count what is coming. A submitted Purchase Receipt also
+	names the requests whose goods it brought into their shop or store."""
 	items = sorted({row.item_code for row in form.rows if row.item_code})
 	if not items or not form.company or not _may(REQUEST, "read"):
 		return []
 	filters = {"company": form.company, "item": ("in", items), "status": ON_REQUEST}
-	if form.doctype == MATERIAL_REQUEST and form.docstatus == 0 and not form.new:
-		filters["material_request"] = form.name
-	elif form.doctype == RECEIPT and form.docstatus == 1:
+	if form.doctype == RECEIPT and form.docstatus == 1:
 		filters["status"] = ("in", (ON_REQUEST, *READY))
 		filters["warehouse"] = ("in", sorted({row.warehouse for row in form.rows if row.warehouse}) or [""])
-	return frappe.get_list(
+	found = frappe.get_list(
 		REQUEST,
 		filters=filters,
 		fields=list(FIELDS),
 		order_by="creation asc, name asc",
 		limit_page_length=ROWS_ON_LIST,
 	)
+	chain = _chain(form)
+	if form.doctype == MATERIAL_REQUEST and form.docstatus == 0 and not form.new:
+		# A draft is the store app's own collecting list: only the requests that are on it.
+		return [doc for doc in found if doc.material_request == form.name]
+	return [doc for doc in found if not doc.material_request or doc.material_request in chain]
+
+
+def _chain(form):
+	"""The Material Requests this record comes from: itself, or the ones its rows name. A Purchase
+	Receipt's rows name their Purchase Order, whose rows name the Material Request."""
+	if form.doctype == MATERIAL_REQUEST:
+		return {form.name} if form.name else set()
+	chain = {row.material_request for row in form.rows if row.get("material_request")}
+	orders = sorted({row.purchase_order for row in form.rows if row.get("purchase_order")})
+	if form.doctype == RECEIPT and orders:
+		chain.update(
+			frappe.get_all(
+				"Purchase Order Item",
+				filters={"parent": ("in", orders), "material_request": ("is", "set")},
+				pluck="material_request",
+				limit=500,
+			)
+		)
+	return chain
 
 
 def _about(form, behind, memo):
@@ -1183,7 +1248,7 @@ def _on_request(form, behind):
 	if form.docstatus == 2:
 		return None
 	if form.docstatus == 0:
-		mine = _may(MATERIAL_REQUEST, "submit")
+		mine = _my_turn("pass_on")
 		return _form_task(
 			"request",
 			"pass_on",
@@ -1220,7 +1285,7 @@ def _on_request(form, behind):
 				_("A storekeeper moves the goods."),
 				None,
 			)
-		mine = _may(ORDER, "create")
+		mine = _my_turn("order")
 		return _form_task(
 			"request",
 			"order",
@@ -1274,7 +1339,7 @@ def _on_order(form, behind):
 			},
 		)
 	if form.docstatus == 0:
-		mine = _may(ORDER, "submit")
+		mine = _my_turn("place")
 		return _form_task(
 			"request",
 			"order",
@@ -1301,7 +1366,7 @@ def _on_order(form, behind):
 			None,
 		)
 	if any(row.asked - row.received > TINY for row in form.rows):
-		mine = _may(RECEIPT, "create")
+		mine = _my_turn("receive")
 		return _form_task(
 			"receiving",
 			"receive",
@@ -1361,7 +1426,7 @@ def _on_receipt(form, behind):
 		task["help"] = counting
 		return task
 	if form.docstatus == 0:
-		mine = _may(RECEIPT, "submit")
+		mine = _my_turn("put_in")
 		task = _form_task(
 			"receiving",
 			"receive",
@@ -1660,12 +1725,13 @@ def _asked_on(doc):
 
 
 def _needed(day):
-	"""Said only when the customer named a day."""
+	"""The day the customer named, in words, and whether it has passed: ``{"late", "needed"}``. Only
+	one of the two is said, and neither when the customer named no day."""
 	if not day:
-		return None
+		return {"late": None, "needed": None}
 	if getdate(day) < getdate(nowdate()):
-		return _("Needed by {0}: that day has passed.").format(_date(day))
-	return _("Needed by {0}").format(_date(day))
+		return {"late": _("Needed by {0}: that day has passed.").format(_date(day)), "needed": None}
+	return {"late": None, "needed": _("Needed by {0}").format(_date(day))}
 
 
 def _date(value):

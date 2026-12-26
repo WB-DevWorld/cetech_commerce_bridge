@@ -95,6 +95,12 @@ class PathCase(RequestsCase):
 		super().setUp()
 		self.manager = make_user("ask.buying.manager@example.test", "Purchase Manager")
 		self.manager.add_roles("Purchase User")
+		# These tests count the rows of the first page. Requests that other work left on the site are
+		# put aside for the length of one test, which is rolled back with everything else.
+		frappe.db.sql(
+			f"update `tab{REQUEST}` set status = %s where status not in %s",
+			(requests.CLOSED, tuple(requests.FINISHED)),
+		)
 
 	def task(self, doc, user):
 		return as_user(user, guided.next_task, self.again(doc))
@@ -428,6 +434,14 @@ class TestTheFirstPage(PathCase):
 		frappe.db.set_value(REQUEST, doc.name, "needed_by", frappe.utils.add_days(frappe.utils.nowdate(), -2))
 		[row] = self.queues(self.seller)["tell"]["rows"]
 		self.assertIn("that day has passed", row["late"])
+		self.assertIsNone(row["needed"])
+
+	def test_a_day_that_has_not_passed_is_not_a_warning(self):
+		erp.stock(self.item, self.shop, 2)
+		self.ask(quantity=2, needed_by=frappe.utils.add_days(frappe.utils.nowdate(), 4))
+		[row] = self.queues(self.seller)["tell"]["rows"]
+		self.assertIsNone(row["late"])
+		self.assertTrue(row["needed"].startswith("Needed by "))
 
 
 class TestTheRequestsOwnPage(PathCase):
@@ -491,6 +505,30 @@ class TestTheRequestsOwnPage(PathCase):
 		self.assertIn("said so on", page["next"]["why"])
 		self.assertFalse(page["may_close"])
 		self.assertEqual(page["queue"]["key"], "")
+
+	def test_after_one_customer_is_told_the_page_names_the_next(self):
+		erp.stock(self.item, self.shop, 5)
+		first = self.ask(quantity=2)
+		second = self.ask(quantity=1, customer_name="Kofi Boateng", phone="0200000001")
+		self.assertIsNone(self.page(first, self.seller)["onward"])
+		as_user(self.seller, requests.customer_told, first.name)
+		self.assertEqual(
+			self.page(first, self.seller)["onward"],
+			{"title": "Tell Kofi Boateng", "go": "request/" + second.name},
+		)
+		# A buyer does not tell customers, so nothing is offered to them.
+		self.assertIsNone(self.page(first, self.buyer)["onward"])
+		as_user(self.seller, requests.customer_told, second.name)
+		self.assertIsNone(self.page(second, self.seller)["onward"])
+
+	def test_a_record_of_the_buying_says_who_made_it_only_to_who_may_open_it(self):
+		doc = self.ask(quantity=2)
+		[record] = self.page(doc, self.buyer)["steps"][2]["records"]
+		self.assertTrue(record["open"])
+		self.assertIn("made on", record["made"])
+		[record] = self.page(doc, self.seller)["steps"][2]["records"]
+		self.assertEqual((record["open"], record["made"]), (False, None))
+		self.assertEqual(record["words"], f"Material Request {doc.material_request}: a draft")
 
 	def test_a_closed_request_says_why_and_offers_nothing(self):
 		doc = self.ask(quantity=2)
@@ -624,10 +662,58 @@ class TestTheBannerOnBuyingForms(PathCase):
 			{"go": "requests/pass_on", "label": "Return to Material Requests to check for customers"},
 		)
 
+	def test_a_request_stands_behind_its_own_records_and_no_others(self):
+		first = self.ask(quantity=2)
+		request = self.submit_request(first)
+		# The first Material Request is with buying, so the next customer's goods go on a new draft.
+		second = self.ask(quantity=3, customer_name="Kofi Boateng", phone="0200000001")
+		self.assertNotEqual(second.material_request, request)
+		banner = self.banner(self.buyer, MR, request)
+		self.assertEqual([row["name"] for row in banner["requests"]], [first.name])
+		self.assertEqual(banner["about"], f"1 customer waits for 2 {X} Claw Hammer.")
+		order = self.order(request)
+		banner = self.banner(self.keeper, PO, order)
+		self.assertEqual([row["name"] for row in banner["requests"]], [first.name])
+		banner = self.banner(self.keeper, PR, self.receipt(order))
+		self.assertEqual([row["name"] for row in banner["requests"]], [first.name])
+		banner = self.banner(self.buyer, MR, second.material_request)
+		self.assertEqual([row["name"] for row in banner["requests"]], [second.name])
+
+	def test_a_request_covered_by_what_is_coming_stands_behind_the_record_that_brings_it(self):
+		# Ten are asked for by hand before any customer asks: the customer's two are covered by them.
+		by_hand = frappe.get_doc(
+			{
+				"doctype": MR,
+				"material_request_type": "Purchase",
+				"company": erp.COMPANY,
+				"schedule_date": frappe.utils.add_days(frappe.utils.nowdate(), 3),
+				"items": [
+					{
+						"item_code": self.item,
+						"qty": 10,
+						"warehouse": self.shop,
+						"schedule_date": frappe.utils.add_days(frappe.utils.nowdate(), 3),
+					}
+				],
+			}
+		)
+		as_user(self.buyer, by_hand.insert)
+		as_user(self.buyer, by_hand.submit)
+		doc = self.ask(quantity=2)
+		self.assertEqual((doc.status, doc.material_request), (ON_REQUEST, None))
+		banner = self.banner(self.buyer, MR, by_hand.name)
+		self.assertEqual([row["name"] for row in banner["requests"]], [doc.name])
+		self.assertEqual(banner["task"]["action"]["label"], "Make the Purchase Order")
+
 	def test_a_person_who_may_not_do_the_step_is_told_who_does(self):
 		doc = self.ask(quantity=2)
-		# Stock staff may read and submit a Material Request in ERPNext, so the banner offers it to them.
-		self.assertTrue(self.banner(self.keeper, MR, doc.material_request)["task"]["mine"])
+		# Stock staff may submit a Material Request in ERPNext. The banner still says whose task it
+		# is, as the request's own page does: both ask the same table.
+		banner = self.banner(self.keeper, MR, doc.material_request)
+		self.assertFalse(banner["task"]["mine"])
+		self.assertIsNone(banner["task"]["action"])
+		self.assertEqual(banner["task"]["who"], self.task(doc, self.keeper)["who"])
+		self.assertIn("Nothing for you to do here", banner["task"]["then"])
 		order = self.order(self.submit_request(doc), submit=False)
 		banner = self.banner(self.keeper, PO, order)
 		self.assertFalse(banner["task"]["mine"])

@@ -4,7 +4,9 @@
 // what a customer asked for and could not get has the way to that form and its list.
 //
 // Addresses: store-home, store-home/orders, store-home/orders/<group>, store-home/order/<name>,
-// store-home/products.
+// store-home/products. The way before the product (a customer's request, buying, receiving) is drawn by
+// public/js/store_guided_requests.js, which also has store-home/requests/<list> and
+// store-home/request/<name>; this page only gives it its place.
 
 (function (root, factory) {
 	const api = factory(root);
@@ -36,6 +38,11 @@
 		// Orders a person made ready that the customer has not collected yet (collection.py, D79).
 		collect: "Waiting to be collected",
 	};
+
+	// The way before the product (public/js/store_guided_requests.js). Absent in a test that loads this file alone.
+	function guided() {
+		return root.storeGuidedRequests || null;
+	}
 
 	function t(text, values) {
 		let out = typeof root.__ === "function" ? root.__(text) : text;
@@ -109,10 +116,15 @@
 	}
 
 	function homeHtml(data) {
-		const mine = data.groups.filter((group) => group.mine);
+		// Requests, buying and receiving have their own rows, each opening its task; the count of
+		// customers to tell is then not said twice, nor is the way to a new request.
+		const requests = guided() && data.requests ? guided().homeHtml(data.requests) : "";
+		const mine = data.groups.filter((group) => group.mine && !(requests && group.key === "tell"));
+		const waits = mine.length || (requests && data.requests.mine);
 		let html = '<div class="cb-top"><h1>' + esc(data.first_name ? t("Hello {0}", [data.first_name]) : t("Hello")) + "</h1>";
-		html += '<p class="cb-muted">' + esc(mine.length ? t("Here is what needs you, first things first.") : t("Nothing is waiting for you.")) + "</p></div>";
+		html += '<p class="cb-muted">' + esc(waits ? t("Here is what needs you, first things first.") : t("Nothing is waiting for you.")) + "</p></div>";
 		if (data.sees_orders) html += search("", t("Find an order: number, name or phone"));
+		html += requests;
 		html += mine.filter((group) => group.kind !== "list").map(orderGroup).join("");
 		html += linesCard("", mine.filter((group) => group.kind === "list"));
 		html += linesCard(t("Waiting for a Sales Manager"), data.groups.filter((group) => !group.mine));
@@ -120,7 +132,7 @@
 		if (data.sees_orders) html += way("orders", t("All orders"), t("Newest first"));
 		if (data.sees_products) html += way("products", t("Is a product in the shops?"), t("See where each one stands"));
 		if (data.takes_requests) {
-			html += does("ask", t("A customer asks for something we do not have"), t("Write it down, so that buying can start"));
+			if (!requests) html += does("ask", t("A customer asks for something we do not have"), t("Write it down, so that buying can start"));
 			html += does("asked", t("What customers asked for"), t("Every request and where it stands"));
 		}
 		html += "</nav>";
@@ -380,6 +392,10 @@
 			} else if (where === "products") {
 				view = { name: "products", search: "", rows: [] };
 				open(call("products"), tookProducts);
+			} else if (guided() && guided().shows(where)) {
+				// One request, or one list of them: read and drawn by the guided file.
+				view = { name: "guided" };
+				open(guided().load(call, route), (answer) => draw(guided().pageHtml(route, answer)));
 			} else {
 				view = { name: "home" };
 				open(call("home"), function (data) {
@@ -407,6 +423,9 @@
 
 		// Frappe shows the server's own words in a dialog; the page stays as it is.
 		function said() {}
+
+		// The presses of the requests' pages and rows are the guided file's own.
+		if (guided()) guided().listen(el, { frappe: frappe, call: call, draw: draw, go: go });
 
 		function busy(on) {
 			el.querySelectorAll("button").forEach(function (button) {
