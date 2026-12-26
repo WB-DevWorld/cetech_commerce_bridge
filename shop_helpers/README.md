@@ -86,6 +86,7 @@ A must-use plugin of one file. On a product's own page it shows the customer the
 - A product with words for places is kept out of page caches; other products are cached as before.
 - A page built with a page builder shows its own text blocks: only WordPress's and WooCommerce's own title, short description and description are replaced.
 - Lists, the cart, orders and emails keep the product's own title. It writes nothing and sends nothing.
+- A row of `_cetech_local_words` may also hold `search_words`, a list of approved search phrases (from 26 December 2026). The helper does not use them: they are there for the shop's search plugin or its tags, for whoever looks after the shop to read.
 
 **Putting it on a shop** (only on Frank's word, the staging shop first): it is part of the CETECH Store Connector from version 1.1.0 (above). Or copy the file into `wp-content/mu-plugins/`, as above. Open a product with words for your country and look at its page.
 

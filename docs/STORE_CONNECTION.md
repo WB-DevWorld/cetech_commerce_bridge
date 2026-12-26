@@ -43,6 +43,17 @@ Under **Delivery Set-ups**, on the tab Delivery and Payments (26 Dec 2026, not r
 
 A set-up is words: which choices the customer has, and the promise of each. The store app prices no delivery and writes nothing to the Delivery Engine or to a Medusa shop's delivery choices. Ticking the box before the shop has a checked set-up makes every new product wait, which is what it is for; changing the Market, or unticking the box, gives the waiting products their place in line back at once.
 
+## Each shop's words, each company's SKU and wholesale
+
+Under **Each Shop's Words, Each Company's SKU and Wholesale**, on the tab Products (26 Dec 2026, not released; PIM D80). Four ticks, all off until a System Manager ticks them; with all off a shop gets exactly what it got before. `docs/MEDUSA.md` says what the shop is sent.
+
+- **Send Each Shop's Own Words** (a Medusa store): each shop whose line under Sales Channel for Each Medusa Sales Channel names its PIM sales surface gets the words and search phrases approved for it alone.
+- **Send Only the Words for This Shop's Country** (any store): of the words for places, only those for the country of the connection's Market. The save asks for a market.
+- **Send Each Company's SKU** (a Medusa store): beside each seller of an item, the SKU the PIM gave that company for it. Used only while Several Companies May Sell the Same Product is ticked.
+- **Say Where Wholesale Begins** (a Medusa store): where quantity prices are sent, a last quantity price that ends in ERPNext goes without its end, and the shop is told from how many pieces wholesale begins.
+
+The three for a Medusa store are refused on any other store. Each is said in What Is On, and a ready-made set-up leaves all four out, with the reason.
+
 ## Search title and description
 
 Under **Search Title and Description** on the connection's page, one choice, **Send the Search Title and Description To**: None (the default), Yoast SEO or Rank Math. Not released (branch `cb/seo-fields`, 6 December 2026). A System Manager sets it, on the owner's word, to the SEO plugin the store uses; a PIM Manager sees it. With a plugin chosen, each product sent to the store carries its listing's approved Search Title and Search Description in that plugin's own fields, and only those the listing has: an empty one is never sent as a blank. It needs sending allowed, as above. What goes, and how a product already at the store gets them: `docs/SENDING_PRODUCTS.md`, "Search title and description".

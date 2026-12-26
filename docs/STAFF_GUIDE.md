@@ -71,6 +71,10 @@ Each switch is off until the person named switches it on, on Frank's word. Untic
 | | the store's Store Connection: a key made for Read and Write, What the Key May Do set to Read and Write, and **Sending to This Store Is Allowed** ticked | System Manager |
 | A product's search title and description to the store | Store Connection, Search Title and Description: **Send the Search Title and Description To** (None means not sent) | System Manager |
 | A product's words for a country, region or city, and for one shop alone, to a WooCommerce store | Store Connection, Words for Places: **Send Words for Places and for This Shop**; the shop also needs a helper file (`docs/SENDING_PRODUCTS.md`) | System Manager |
+| Each shop's own words and search phrases to a Medusa store | Store Connection, Products, Each Shop's Words, Each Company's SKU and Wholesale: **Send Each Shop's Own Words** (`docs/MEDUSA.md`) | System Manager |
+| Only the words for the country a shop sells in | the same section: **Send Only the Words for This Shop's Country**; the connection needs a Market | System Manager |
+| Each company's own SKU beside each seller, to a Medusa store | the same section: **Send Each Company's SKU**; only with Several Companies May Sell the Same Product | System Manager |
+| Above the last quantity price, that price still holds, and the shop is told where wholesale begins | the same section: **Say Where Wholesale Begins**; only where quantity prices are sent | System Manager |
 | Copying approved pictures to the public picture store | **Channels > Picture Store**: **Copy Approved Pictures to This Store** | System Manager |
 | Reading the store's orders every hour | Store Connection, Orders: **Read Orders Every Hour** | System Manager |
 | Stock figures to the store | Store Connection, Stock: **Send Stock Figures to This Store** | System Manager |
@@ -146,6 +150,7 @@ Read **What Needs a Person**. The usual causes:
 | --- | --- |
 | ERPNext refused the draft Sales Order | Read the reason after it, such as a disabled item or a price below its floor. Put that right, then press **Make its draft Sales Order**. Nothing was half made |
 | No ERPNext Item for the line ... | The store sold something the PIM and ERPNext do not know yet. Ask a PIM Manager to match the store's product, then press **Make its draft Sales Order** again |
+| The line ... carries the SKU ..., which is the SKU of ... for this item, but this order is in the books of ... | The line names one company's own SKU, and the order stands with another company. Check at the shop who sold it. If it is a sale for ERPNext, make its Sales Order by hand for the right company, then press **Dealt With by Hand** |
 | The store marks this order "..." , which the store app does not know | A state that another add-on at the store uses (a delivery service, a till). Check the order at the store. When the store moves it on, the next reading puts it back to Waiting by itself. If it is a sale for ERPNext, make its Sales Order by hand; then **Dealt With by Hand** |
 | No account for a delivery charge or a tax | A System Manager chooses the account on the Store Connection (or on its market). Then press **Make its draft Sales Order** again |
 | The totals differ | Read both totals. Make the Sales Order by hand if needed, then **Dealt With by Hand** |
@@ -505,6 +510,17 @@ Both go only while sending is allowed. Until then they wait on the send list, an
 3. Tick **Send Group Prices to This Store** (each group's price goes to the store's products every hour) and/or **Set Customers' Groups from the Store** (a wholesale order puts the ERPNext Customer in the paired group, unless a person chose another group for them). Unticking Send Group Prices takes back every group price still waiting on the send list.
 
 Tiered prices and group sale prices are listed only, never sent.
+
+### Each shop's own words, each company's SKU and where wholesale begins
+
+Four boxes on the tab Products of the connection, under **Each Shop's Words, Each Company's SKU and Wholesale**. All are off, and with all off a shop gets exactly what it got before. Tick one only once whoever looks after the shop says their side reads it. What the shop is sent is in `docs/MEDUSA.md`.
+
+- **Send Each Shop's Own Words** (a Medusa store): each shop gets the words and search phrases that were approved for it alone in the PIM. For that, the shop's line under **Sales Channel for Each Medusa Sales Channel** has to name the shop's PIM sales surface in What May Be Sold Here. Where words are for a surface that no line names, **What Was Found** says how many products, and that no shop is told to show them. Products that have such words are sent once more.
+- **Send Only the Words for This Shop's Country**: of the words for places, only those for the country of the connection's **Market** go. Without a market the page answers "Send Only the Words for This Shop's Country needs a Market that names its country." Words for the shop alone always go.
+- **Send Each Company's SKU** (a Medusa store, with Several Companies May Sell the Same Product): the shop is told, beside each seller of an item, the SKU the PIM gave that company for it. Nothing is typed here: a company gets its SKU in the PIM. The item's own SKU at the store stays as it is.
+- **Say Where Wholesale Begins** (a Medusa store, where quantity prices are sent): when an item's last quantity price ends at a quantity, such as 21 to 30, the shop is sent that price without an end and is told that wholesale begins at 31. So 31 pieces cost the last price each, not the price of one. Give the last Pricing Rule a Max Qty in ERPNext for the items this is wanted for; a last price without an end stays as it is.
+
+On a WooCommerce store only the second box is used, and the other three are refused with "... is for a Medusa store only. Untick it."
 
 ### Markets
 

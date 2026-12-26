@@ -33,7 +33,7 @@
 			none: "No shop found",
 			add: "Connect a shop",
 			first: ["Test the connection"],
-			keep: ["key_access", "sending_allowed", "send_products", "several_sellers", "send_tax_lines", "send_exchange_rate", "send_package_sizes", "send_local_words", "take_off_stopped", "publish_new_products", "send_product_facts", "send_key_features", "send_page_details", "send_stock", "send_prices", "send_group_prices", "make_payment_entries", "check_paystack", "tell_store_completed", "tell_store_shipped", "tell_engine_progress", "send_packs", "send_categories", "send_trade_prices", "send_sale_prices", "set_trade_customer_groups", "receive_trade_requests", "receive_customer_requests", "webhook_secret"],
+			keep: ["key_access", "sending_allowed", "send_products", "several_sellers", "send_tax_lines", "send_exchange_rate", "send_package_sizes", "send_local_words", "send_shop_words", "only_country_words", "send_company_skus", "say_wholesale_from", "take_off_stopped", "publish_new_products", "send_product_facts", "send_key_features", "send_page_details", "send_stock", "send_prices", "send_group_prices", "make_payment_entries", "check_paystack", "tell_store_completed", "tell_store_shipped", "tell_engine_progress", "send_packs", "send_categories", "send_trade_prices", "send_sale_prices", "set_trade_customer_groups", "receive_trade_requests", "receive_customer_requests", "webhook_secret"],
 		},
 		"Bridge Customer Request": {
 			title: "Customer Requests",
