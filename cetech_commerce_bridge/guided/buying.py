@@ -1,0 +1,454 @@
+# Copyright (c) 2026, CETECH Ghana
+# License: MIT. See license.txt
+
+"""Each person's own buying and receiving on Orders and Shops.
+
+guided/requests.py leads the work that a customer's request stands behind. Most goods are bought
+without one: a shelf runs low, a supplier brings a standing order. A storekeeper, a buyer and a head
+of buying find that work here, in the same rows on the same first page, with what customers wait
+for marked and first:
+
+- **Goods to receive**: draft Purchase Receipts to finish, and submitted Purchase Orders with goods
+  still to come.
+- **Purchase Orders that wait for your approval**: drafts above the amount of an ERPNext
+  Authorization Rule that names this person as the one who approves.
+- **Material Requests to check**: draft purchase requests.
+- **Material Requests to order**: submitted purchase requests that no Purchase Order holds all of.
+- **Purchase Orders to finish**: drafts.
+
+Every list is read with ERPNext's own rights (``frappe.get_list``) from ERPNext's own records and
+statuses, and whose turn a task is comes from ``guided.requests.TURNS``. Nothing is stored and
+nothing is changed by looking. A list shows its first rows, says how many more there are, and
+leads to ERPNext's own list under the same filter.
+"""
+
+import frappe
+from frappe import _
+from frappe.utils import flt, getdate, nowdate
+
+from cetech_commerce_bridge.guided import requests as guided
+from cetech_commerce_bridge.guided.requests import MATERIAL_REQUEST, ORDER, RECEIPT
+
+RULE = "Authorization Rule"
+# ERPNext's own statuses of a submitted Purchase Order that still has goods to come, and of a
+# submitted Material Request that no Purchase Order holds all of.
+TO_RECEIVE = ("To Receive and Bill", "To Receive")
+TO_ORDER = ("Pending", "Partially Ordered")
+MOST_NAMED = 3
+
+GROUPS = {
+	"receive": "Goods to receive",
+	"approve": "Purchase Orders that wait for your approval",
+	"check": "Material Requests to check",
+	"order": "Material Requests to order",
+	"finish": "Purchase Orders to finish",
+}
+# The lists of guided/requests.py whose rows are shown here, so that nothing stands on the page twice.
+TAKES = ("receive", "order", "pass_on")
+
+
+def home(queues=None):
+	"""The groups of buying and receiving that are this person's turn, each with its first rows.
+
+	``queues``: what ``guided.requests._queues()`` found for this person, whose rows for goods to
+	receive, to order and to check are put first and marked. A group is ``{key, title, count,
+	rows, more, lists}``; ``lists`` are ERPNext's own lists with the same filter, for the rest."""
+	queues = queues or {}
+	ordering = queues.get("order") or []
+	drafts = _draft_orders()
+	groups = (
+		_receive(queues.get("receive") or []),
+		_approve(drafts),
+		_check(queues.get("pass_on") or []),
+		_to_order([row for row in ordering if _of(row) == MATERIAL_REQUEST]),
+		_finish([row for row in ordering if _of(row) == ORDER], drafts),
+	)
+	return [group for group in groups if group and group["count"]]
+
+
+def approval(company, total):
+	"""Who approves a Purchase Order of this total, by ERPNext's Authorization Rules on its Grand
+	Total: ``{"mine", "who"}``, or None when no rule's amount is passed. The rules are read as
+	ERPNext reads them: those for this person first, then those for a role they hold, then those
+	for everybody, and of these the one with the highest amount."""
+	rules = [
+		rule
+		for rule in frappe.get_all(
+			RULE,
+			filters={"transaction": ORDER, "based_on": "Grand Total", "docstatus": ("<", 2)},
+			fields=["value", "company", "system_user", "system_role", "approving_user", "approving_role"],
+		)
+		if (not rule.company or rule.company == company) and flt(rule.value) < flt(total)
+	]
+	roles = set(frappe.get_roles())
+	me = frappe.session.user
+	tiers = (
+		[rule for rule in rules if rule.system_user == me],
+		[rule for rule in rules if rule.system_role and rule.system_role in roles],
+		[rule for rule in rules if not rule.system_user and not rule.system_role],
+	)
+	found = next((tier for tier in tiers if tier), None)
+	if not found:
+		return None
+	top = max(flt(rule.value) for rule in found)
+	approvers = [rule for rule in found if flt(rule.value) == top]
+	who = []
+	for rule in approvers:
+		if rule.approving_user:
+			who.append(frappe.db.get_value("User", rule.approving_user, "full_name") or rule.approving_user)
+		elif rule.approving_role:
+			who.append(_("someone with the {0} role").format(_(rule.approving_role)))
+	return {
+		"mine": any(
+			rule.approving_user == me or (rule.approving_role and rule.approving_role in roles)
+			for rule in approvers
+		),
+		"who": _(" or ").join(dict.fromkeys(who)) or _("the person its approval rule names"),
+	}
+
+
+# The groups
+# ----------
+
+
+def _receive(customers):
+	mine = guided._my_turn("receive") or guided._my_turn("put_in")
+	if not mine and not customers:
+		return None
+	drafts = _names(RECEIPT, _drafts_filter(RECEIPT), "creation asc") if mine else []
+	orders = _names(ORDER, _to_receive_filter(), "schedule_date asc, creation asc") if mine else []
+	counted = _orders_on_a_draft(orders, drafts)
+	entries = [("customers", row) for row in customers]
+	entries += [("draft", name) for name in drafts if name not in _named(customers, RECEIPT)]
+	theirs = _named(customers, ORDER) | counted
+	entries += [("order", name) for name in orders if name not in theirs]
+	return _group(
+		"receive",
+		entries,
+		{"draft": _receipt_row, "order": _order_row},
+		[
+			_list(
+				_("All Purchase Orders with goods still to come"), ORDER, _to_receive_filter(), len(orders)
+			),
+			_list(_("All draft Purchase Receipts"), RECEIPT, _drafts_filter(RECEIPT), len(drafts)),
+		],
+	)
+
+
+def _approve(drafts):
+	rows = [row for row in drafts if row.approval and row.approval["mine"]]
+	return _group(
+		"approve",
+		[("approve", row) for row in rows],
+		{"approve": _approve_row},
+		[_list(_("All draft Purchase Orders"), ORDER, _drafts_filter(ORDER), len(drafts))],
+	)
+
+
+def _check(customers):
+	mine = guided._my_turn("pass_on")
+	if not mine and not customers:
+		return None
+	filters = {"docstatus": 0, "material_request_type": "Purchase"}
+	names = _names(MATERIAL_REQUEST, filters, "creation asc") if mine else []
+	theirs = _named(customers, MATERIAL_REQUEST)
+	entries = [("customers", row) for row in customers]
+	entries += [("check", name) for name in names if name not in theirs]
+	return _group(
+		"check",
+		entries,
+		{"check": _check_row},
+		[_list(_("All draft Material Requests for buying"), MATERIAL_REQUEST, filters, len(names))],
+	)
+
+
+def _to_order(customers):
+	mine = guided._my_turn("order")
+	if not mine and not customers:
+		return None
+	filters = {"docstatus": 1, "material_request_type": "Purchase", "status": ["in", list(TO_ORDER)]}
+	names = _names(MATERIAL_REQUEST, filters, "schedule_date asc, creation asc") if mine else []
+	# A draft Purchase Order that holds its goods is the next thing to finish, not a second order.
+	theirs = _named(customers, MATERIAL_REQUEST) | _requests_on_a_draft(names)
+	entries = [("customers", row) for row in customers]
+	entries += [("to_order", name) for name in names if name not in theirs]
+	return _group(
+		"order",
+		entries,
+		{"to_order": _to_order_row},
+		[_list(_("All Material Requests still to order"), MATERIAL_REQUEST, filters, len(names))],
+	)
+
+
+def _finish(customers, drafts):
+	mine = guided._my_turn("place") or guided._my_turn("order")
+	if not mine and not customers:
+		return None
+	theirs = _named(customers, ORDER)
+	entries = [("customers", row) for row in customers]
+	entries += [
+		("finish", row)
+		for row in (drafts if mine else [])
+		if row.name not in theirs and not (row.approval and row.approval["mine"])
+	]
+	return _group(
+		"finish",
+		entries,
+		{"finish": _finish_row},
+		[_list(_("All draft Purchase Orders"), ORDER, _drafts_filter(ORDER), len(drafts))],
+	)
+
+
+def _group(key, entries, makers, lists):
+	"""A bounded group: its first rows are made in full, the rest are only counted."""
+	shown = entries[: guided.ROWS_ON_HOME]
+	rows = [
+		dict(what, mark=_("A customer waits for this")) if kind == "customers" else makers[kind](what)
+		for kind, what in shown
+	]
+	more = len(entries) - len(rows)
+	return {
+		"key": key,
+		"title": _(GROUPS[key]),
+		"count": len(entries),
+		"rows": rows,
+		"more": more,
+		"lists": [found for found in lists if found["count"]] if more else [],
+	}
+
+
+def _list(label, doctype, filters, count):
+	return {"label": label, "doctype": doctype, "filters": filters, "count": count}
+
+
+# The rows
+# --------
+
+
+def _receipt_row(name):
+	doc = frappe.db.get_value(RECEIPT, name, ["supplier_name"], as_dict=True)
+	return {
+		"title": _("Check the count, then put the goods into stock"),
+		"line": _line(_("Purchase Receipt {0}").format(name), doc.supplier_name, _goods(RECEIPT, name)),
+		"action": guided._open(
+			RECEIPT,
+			name,
+			_("Check the count"),
+			_("It opens the draft. Nothing is in stock until it is submitted."),
+		),
+	}
+
+
+def _order_row(name):
+	doc = frappe.db.get_value(ORDER, name, ["supplier_name", "schedule_date"], as_dict=True)
+	if guided._my_turn("receive"):
+		action = guided._make(
+			guided.MAKE_RECEIPT,
+			ORDER,
+			name,
+			_("Receive the goods"),
+			_(
+				"Opens a new Purchase Receipt with these goods filled in. Nothing is in stock until it is submitted."
+			),
+		)
+	else:
+		action = guided._open(ORDER, name, _("Open the Purchase Order"), None)
+	return {
+		"title": _("Receive the goods from {0}").format(doc.supplier_name)
+		if doc.supplier_name
+		else _("Receive the goods"),
+		"line": _line(_("Purchase Order {0}").format(name), _goods(ORDER, name, left=True)),
+		**_by(doc.schedule_date, _("Expected by {0}"), _("Expected by {0}: that day has passed.")),
+		"action": action,
+	}
+
+
+def _check_row(name):
+	day = frappe.db.get_value(MATERIAL_REQUEST, name, "schedule_date")
+	return {
+		"title": _("Check each line, then pass it to buying"),
+		"line": _line(_("Material Request {0}").format(name), _goods(MATERIAL_REQUEST, name)),
+		**_by(day, _("Needed by {0}"), _("Needed by {0}: that day has passed.")),
+		"action": guided._open(
+			MATERIAL_REQUEST,
+			name,
+			_("Check the Material Request"),
+			_("It opens the draft. Nothing is ordered until a Purchase Order is placed."),
+		),
+	}
+
+
+def _to_order_row(name):
+	day = frappe.db.get_value(MATERIAL_REQUEST, name, "schedule_date")
+	return {
+		"title": _("Order these goods"),
+		"line": _line(_("Material Request {0}").format(name), _goods(MATERIAL_REQUEST, name, ordered=True)),
+		**_by(day, _("Needed by {0}"), _("Needed by {0}: that day has passed.")),
+		"action": guided._make(
+			guided.MAKE_ORDER,
+			MATERIAL_REQUEST,
+			name,
+			_("Make the Purchase Order"),
+			_(
+				"Opens a new Purchase Order with these goods filled in. Nothing is saved until you press Save."
+			),
+		),
+	}
+
+
+def _finish_row(row):
+	waits = row.approval and not row.approval["mine"]
+	return {
+		"title": _("Waits for approval") if waits else _("Check it, then place the order"),
+		"line": _line(_("Purchase Order {0}").format(row.name), row.supplier_name, _goods(ORDER, row.name)),
+		"late": _("It is above what you may place: {0} approves it.").format(row.approval["who"])
+		if waits
+		else None,
+		"action": guided._open(
+			ORDER,
+			row.name,
+			_("Check the Purchase Order"),
+			_("It opens the draft. Nothing is ordered until it is submitted."),
+		),
+	}
+
+
+def _approve_row(row):
+	return {
+		"title": _("Check it, then approve and place the order"),
+		"line": _line(
+			_("Purchase Order {0}").format(row.name),
+			row.supplier_name,
+			_goods(ORDER, row.name),
+			_("above what a buyer may place"),
+		),
+		"action": guided._open(
+			ORDER,
+			row.name,
+			_("Check the Purchase Order"),
+			_("It opens the draft. Nothing is ordered until it is submitted."),
+		),
+	}
+
+
+# What is read
+# ------------
+
+
+def _names(doctype, filters, order_by):
+	"""The names this person may read, by ERPNext's own rights. Nobody's first page reads past
+	``MOST_LOOKED_AT`` of them."""
+	if not guided._may(doctype, "read"):
+		return []
+	return frappe.get_list(
+		doctype,
+		filters=filters,
+		pluck="name",
+		order_by=order_by,
+		limit_page_length=guided.MOST_LOOKED_AT,
+	)
+
+
+def _draft_orders():
+	"""The draft Purchase Orders this person may read, each with who approves it where a rule says so.
+	Only read for whoever places orders or approves them."""
+	if not (guided._has(guided.BUYING) and guided._may(ORDER, "read")):
+		return []
+	rows = frappe.get_list(
+		ORDER,
+		filters=_drafts_filter(ORDER),
+		fields=["name", "supplier_name", "company", "base_grand_total"],
+		order_by="creation asc",
+		limit_page_length=guided.MOST_LOOKED_AT,
+	)
+	has_rules = bool(frappe.get_all(RULE, filters={"transaction": ORDER}, limit_page_length=1))
+	for row in rows:
+		row.approval = approval(row.company, row.base_grand_total) if has_rules else None
+	return rows
+
+
+def _drafts_filter(doctype):
+	return {"docstatus": 0, "is_return": 0} if doctype == RECEIPT else {"docstatus": 0}
+
+
+def _to_receive_filter():
+	return {"docstatus": 1, "status": ["in", list(TO_RECEIVE)]}
+
+
+def _orders_on_a_draft(orders, drafts):
+	"""The Purchase Orders whose goods a draft Purchase Receipt already counts: the draft is the row."""
+	if not orders or not drafts:
+		return set()
+	return set(
+		frappe.get_all(
+			"Purchase Receipt Item",
+			filters={"parent": ("in", drafts), "parenttype": RECEIPT, "purchase_order": ("in", orders)},
+			pluck="purchase_order",
+		)
+	)
+
+
+def _requests_on_a_draft(requests):
+	"""The Material Requests whose goods stand on a draft Purchase Order already."""
+	if not requests:
+		return set()
+	return set(
+		frappe.get_all(
+			"Purchase Order Item",
+			filters={"docstatus": 0, "parenttype": ORDER, "material_request": ("in", requests)},
+			pluck="material_request",
+		)
+	)
+
+
+def _of(row):
+	return (row.get("action") or {}).get("doctype")
+
+
+def _named(rows, doctype):
+	"""The records of one kind that the customers' rows are about."""
+	return {row["action"]["name"] for row in rows if _of(row) == doctype}
+
+
+def _goods(doctype, name, left=False, ordered=False):
+	"""The first goods of a record in words, in the unit of its row: for a Purchase Order what is
+	still to come, for a Material Request what is still to order."""
+	fields = ["item_code", "item_name", "qty", "uom", "stock_uom"]
+	if left:
+		fields.append("received_qty")
+	if ordered:
+		fields += ["ordered_qty", "conversion_factor"]
+	rows = frappe.get_all(
+		doctype + " Item",
+		filters={"parent": name, "parenttype": doctype},
+		fields=fields,
+		order_by="idx asc",
+		limit_page_length=50,
+	)
+	words = []
+	for row in rows:
+		quantity = flt(row.qty)
+		if left:
+			quantity -= flt(row.received_qty)
+		if ordered:
+			# What is ordered is kept in pieces; the row is in its own unit.
+			quantity -= flt(row.ordered_qty) / (flt(row.conversion_factor) or 1)
+		if quantity <= 0:
+			continue
+		unit = f" {row.uom}" if row.uom and row.uom != row.stock_uom else ""
+		words.append(f"{guided._number(quantity)}{unit} {guided.TIMES} {row.item_name or row.item_code}")
+	if len(words) > MOST_NAMED:
+		words = [*words[:MOST_NAMED], _("and more")]
+	return ", ".join(words)
+
+
+def _by(day, soon, passed):
+	if not day:
+		return {"late": None, "needed": None}
+	if getdate(day) < getdate(nowdate()):
+		return {"late": passed.format(guided._date(day)), "needed": None}
+	return {"late": None, "needed": soon.format(guided._date(day))}
+
+
+def _line(*parts):
+	return " · ".join(str(part) for part in parts if part)

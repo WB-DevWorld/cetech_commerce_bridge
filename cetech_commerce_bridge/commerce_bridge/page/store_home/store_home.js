@@ -4,7 +4,12 @@
 // what a customer asked for and could not get has the way to that form and its list.
 //
 // Addresses: store-home, store-home/orders, store-home/orders/<group>, store-home/order/<name>,
-// store-home/products.
+// store-home/products. The way before the product (a customer's request, buying, receiving) is drawn by
+// public/js/store_guided_requests.js (`storeGuidedRequests`), which also has store-home/requests/<list>
+// and store-home/request/<name>; this page only gives it its place.
+//
+// An order's steps, its one next action and the way back are drawn by store_guided_orders.js
+// (`storeGuided`), the same as over ERPNext's forms. Without either file the page is as it was.
 
 (function (root, factory) {
 	const api = factory(root);
@@ -36,6 +41,16 @@
 		// Orders a person made ready that the customer has not collected yet (collection.py, D79).
 		collect: "Waiting to be collected",
 	};
+
+	// The way before the product (public/js/store_guided_requests.js). Absent in a test that loads this file alone.
+	function guidedRequests() {
+		return root.storeGuidedRequests || null;
+	}
+
+	// The line of an order (public/js/store_guided_orders.js), where it is loaded.
+	function guided() {
+		return root.storeGuided || null;
+	}
 
 	function t(text, values) {
 		let out = typeof root.__ === "function" ? root.__(text) : text;
@@ -93,6 +108,7 @@
 			esc(t("Order {0}", [row.number]) + ": " + row.customer) +
 			"</span>" +
 			(row.why ? '<span class="cb-why">' + esc(shorter(row.why)) + "</span>" : "") +
+			todoHtml(row.todo) +
 			muted([row.shop, row.placed].filter(Boolean).join(" · ")) +
 			'</span><span class="cb-row-end"><strong>' +
 			esc(row.total) +
@@ -102,6 +118,12 @@
 		);
 	}
 
+	// What comes next on the order: the action when it is this person's, else where it stands and who acts.
+	function todoHtml(todo) {
+		if (!todo || !todo.words) return "";
+		return '<span class="cb-todo' + (todo.mine ? " mine" : "") + '">' + esc(todo.mine ? t("Next: {0}", [todo.words]) : todo.words) + "</span>";
+	}
+
 	// The first sentence of the reason: the order's own page has all of it.
 	function shorter(text) {
 		const first = String(text).split(/(?<=[.!?])\s+(?=[A-Z])/)[0];
@@ -109,18 +131,42 @@
 	}
 
 	function homeHtml(data) {
-		const mine = data.groups.filter((group) => group.mine);
+		// Requests, buying and receiving have their own rows, each opening its task; the count of
+		// customers to tell is then not said twice, nor is the way to a new request.
+		const requests = guidedRequests() && data.requests ? guidedRequests().homeHtml(data.requests, { noStart: true }) : "";
+		const start = guidedRequests() && data.requests && data.requests.takes ? guidedRequests().startHtml() : "";
+		const buying = guidedRequests() ? data.buying || [] : [];
+		const mine = data.groups.filter((group) => group.mine && !(requests && group.key === "tell"));
+		const waits = mine.length || (requests && data.requests.mine) || buying.length;
+		const drawn = (groups) => groups.map((group) => (group.kind === "tasks" && guided() ? guided().tasksHtml(group) : orderGroup(group))).join("");
+		const tasks = mine.filter((group) => group.kind === "tasks");
+		// Each kind of work as one block. Which block comes first is the person's own work (`data.lead`).
+		const blocks = {
+			receive: buying.filter((group) => group.key === "receive").map(guidedRequests() ? guidedRequests().buyingHtml : () => "").join(""),
+			buying: buying.filter((group) => group.key !== "receive").map(guidedRequests() ? guidedRequests().buyingHtml : () => "").join(""),
+			book: drawn(tasks.filter((group) => group.key === "book")),
+			goods: drawn(tasks.filter((group) => group.key !== "book")),
+			orders: drawn(mine.filter((group) => group.kind !== "list" && group.kind !== "tasks")),
+			requests: requests,
+			start: start,
+		};
+		const order = {
+			sales: ["start", "orders", "requests", "goods", "receive", "buying", "book"],
+			stock: ["receive", "goods", "orders", "requests", "buying", "book", "start"],
+			buying: ["buying", "receive", "requests", "orders", "goods", "book", "start"],
+			accounts: ["book", "orders", "requests", "goods", "receive", "buying", "start"],
+		};
 		let html = '<div class="cb-top"><h1>' + esc(data.first_name ? t("Hello {0}", [data.first_name]) : t("Hello")) + "</h1>";
-		html += '<p class="cb-muted">' + esc(mine.length ? t("Here is what needs you, first things first.") : t("Nothing is waiting for you.")) + "</p></div>";
+		html += '<p class="cb-muted">' + esc(waits ? t("Here is what needs you, first things first.") : t("Nothing is waiting for you.")) + "</p></div>";
 		if (data.sees_orders) html += search("", t("Find an order: number, name or phone"));
-		html += mine.filter((group) => group.kind !== "list").map(orderGroup).join("");
+		html += (order[data.lead] || order.sales).map((key) => blocks[key]).join("");
 		html += linesCard("", mine.filter((group) => group.kind === "list"));
 		html += linesCard(t("Waiting for a Sales Manager"), data.groups.filter((group) => !group.mine));
 		html += '<nav class="cb-ways" aria-label="' + esc(t("Look something up")) + '">';
 		if (data.sees_orders) html += way("orders", t("All orders"), t("Newest first"));
 		if (data.sees_products) html += way("products", t("Is a product in the shops?"), t("See where each one stands"));
 		if (data.takes_requests) {
-			html += does("ask", t("A customer asks for something we do not have"), t("Write it down, so that buying can start"));
+			if (!start) html += does("ask", t("A customer asks for something we do not have"), t("Write it down, so that buying can start"));
 			html += does("asked", t("What customers asked for"), t("Every request and where it stands"));
 		}
 		html += "</nav>";
@@ -213,6 +259,8 @@
 		if (step.tip) html += "<p>" + esc(step.tip) + "</p>";
 		if (step.who) html += '<p class="cb-muted">' + esc(step.who) + "</p>";
 		if (step.buttons.length) html += '<div class="cb-buttons">' + step.buttons.map(buttonHtml).join("") + "</div>";
+		// What the first button does, in a sentence, where the server says it.
+		if (step.buttons.length && step.buttons[0].does) html += '<p class="cb-does">' + esc(step.buttons[0].does) + "</p>";
 		return html + '<div class="cb-ask" hidden></div></section>';
 	}
 
@@ -229,9 +277,18 @@
 	}
 
 	function orderHtml(order) {
-		let html = back("orders", t("Orders"));
-		html += "<h1>" + esc(t("Order {0}", [order.number])) + '</h1><p class="cb-muted">' + esc([order.shop, order.placed].filter(Boolean).join(" · ")) + "</p>";
-		html += nextHtml(order.next);
+		// With the order's path: the list it was opened from by name, the whole way, its steps and who
+		// did what over the one next action, and the way back under it.
+		const path = guided() && order.path;
+		const queue = path ? guided().queueOf(path) : null;
+		let html = queue ? back(queue.route, t("Return to {0}", [queue.label])) : back("orders", t("Orders"));
+		// The heading names the order once; the line under it says whose it is (with its path) or,
+		// without one, the shop and the day.
+		html += "<h1>" + esc(t("Order {0}", [order.number])) + "</h1>";
+		if (path) html += guided().topHtml(path, { named: true, placed: order.placed });
+		else html += '<p class="cb-muted">' + esc([order.shop, order.placed].filter(Boolean).join(" · ")) + "</p>";
+		html += nextHtml(path ? path.next : order.next);
+		if (path) html += guided().bottomHtml(path, { noQueue: true });
 
 		html += '<section class="cb-card"><h2>' + esc(t("What was bought")) + "</h2>";
 		order.lines.forEach(function (line) {
@@ -380,6 +437,10 @@
 			} else if (where === "products") {
 				view = { name: "products", search: "", rows: [] };
 				open(call("products"), tookProducts);
+			} else if (guidedRequests() && guidedRequests().shows(where)) {
+				// One request, or one list of them: read and drawn by the guided file.
+				view = { name: "guided" };
+				open(guidedRequests().load(call, route), (answer) => draw(guidedRequests().pageHtml(route, answer)));
 			} else {
 				view = { name: "home" };
 				open(call("home"), function (data) {
@@ -396,6 +457,8 @@
 		}
 
 		function tookOrder(order) {
+			// The buttons pressed are the ones drawn: those of the order's path, where there is one.
+			if (guided() && order.path) order.next = order.path.next;
 			view.order = order;
 			draw(orderHtml(order));
 		}
@@ -407,6 +470,9 @@
 
 		// Frappe shows the server's own words in a dialog; the page stays as it is.
 		function said() {}
+
+		// The presses of the requests' pages and rows are the guided file's own.
+		if (guidedRequests()) guidedRequests().listen(el, { frappe: frappe, call: call, draw: draw, go: go });
 
 		function busy(on) {
 			el.querySelectorAll("button").forEach(function (button) {
@@ -433,7 +499,8 @@
 					}
 					return call("order", { name: order.name }).then(function (fresh) {
 						if (ticket !== asked) return;
-						const same = fresh.next.title === order.next.title && fresh.next.why === order.next.why;
+						const next = guided() && fresh.path ? fresh.path.next : fresh.next;
+						const same = next.title === order.next.title && next.why === order.next.why;
 						tookOrder(fresh);
 						// Pressed, and nothing moved: say so, or it looks as if the button did not work.
 						frappe.show_alert(
@@ -455,8 +522,17 @@
 			if (!at || !el.contains(at)) return;
 			if (event.ctrlKey || event.metaKey || event.shiftKey) return;
 			const data = at.dataset;
-			if (data.order !== undefined) {
+			if (guided() && String(data.act || "").indexOf("sg") === 0) {
+				// A step, the way back, or something else that is open: the order's line knows it.
 				event.preventDefault();
+				const order = view.order;
+				const reload = () => order && call("order", { name: order.name }).then(tookOrder);
+				guided().clicked(at, order && order.path, { frappe: frappe, reload: reload });
+			} else if (data.order !== undefined) {
+				event.preventDefault();
+				// Kept, so that the order's page can name the list to return to.
+				const group = at.closest("[data-group]");
+				if (guided()) guided().remember(data.order, group ? group.dataset.group : view.group || "");
 				go("order/" + data.order);
 			} else if (data.go !== undefined) {
 				go(data.go);
@@ -469,6 +545,7 @@
 			} else if (data.step) {
 				const step = view.order.next.buttons[Number(data.step)];
 				if (step.action === "open") return frappe.set_route("Form", step.doctype, step.name);
+				if (step.action === "route") return frappe.set_route(step.route);
 				// A press the shop may tell the customer about is asked once more (Ready to Collect), and so
 				// is taking it back (Not Ready After All).
 				if (step.confirm) return frappe.confirm(esc(step.confirm), () => doStep(step));

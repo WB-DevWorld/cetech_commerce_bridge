@@ -41,14 +41,16 @@ Long pages have tabs under their heading. A Store Connection has **Connection** 
 
 ## Where to find it
 
-On the apps screen, the tile **CETECH Commerce Bridge** (its name may show cut short, "CETECH Co...") opens **Orders and Shops**, the page of what needs you. Everyone who may open something in the store app's menu has the tile, and the page and the menu on the left show each person only what they may open. Stock and buying staff have the tile for customers' requests ("A customer asks for something we do not have", below): for them the page and the menu show those, and no order, shop or product.
+On the apps screen, the tile **CETECH Commerce Bridge** (its name may show cut short, "CETECH Co...") opens **Orders and Shops**, the page of what needs you. Everyone who may open something in the store app's menu has the tile, and the page and the menu on the left show each person only what they may open. Stock and buying staff have the tile for customers' requests ("A customer asks for something we do not have", below): for them the page and the menu show those, and no shop or product. A storekeeper (Stock User) also sees the orders to pack and the Delivery Notes to hand over or send out, by their order number and without the customer's details. Accounts have the tile only where a shop's connection has Make Payment Entries ticked: they see the payments to book and nothing else.
 
 ### The short way: one page for what needs you
 
 - **The first page** lists what waits for you, most urgent first: payments to check, orders that need help, paid orders to start, Sales Orders to check, orders to deliver, orders waiting to be collected. A PIM Manager also sees what waits at the shops. What somebody else does is one line with its count. When nothing waits, the page says so.
 - **Find an order** by typing its number, the customer's name or their phone in the box at the top.
-- **A customer asks for something we do not have** opens a new Customer Request, and **What customers asked for** the list of them. **Customers to tell** shows among what waits for you once the goods of a request are here, with their count. Sales, stock and buying staff see the three; the part of that name below says what to do. The menu on the left has **Customer Requests** and **What Customers Asked For** too.
-- **An order's page** says at the top where the order stands, why, and what to do, with the buttons there. They are the same buttons as on the Store Order, with the same names. Below are what was bought, the customer and the delivery, and buttons that open its Sales Order and other records. **Every detail** opens the full Store Order.
+- **A customer asks for something we do not have** opens a new Customer Request, for everybody who may write a request down. It stands at the top of the page for sales staff, and after their own work for stock and buying staff. Your own lists of customers' requests have one row for each task: **Customers to tell**, **Requests that wait for a product to be added** and **Requests to look at again**. Buying and receiving for customers stand with the rest of that work, marked **A customer waits for this** and first: under **Material Requests to check**, **Material Requests to order**, **Purchase Orders to finish** and **Goods to receive**. A row says what needs doing and for which goods, and one press opens that task. **Requests that wait for someone else** is one line with its count. **What customers asked for** opens the list of every request. Sales, stock and buying staff each see their own lists; the part of that name below says what to do. The menu on the left has **Customer Requests** and **What Customers Asked For** too.
+- **An order's page** says at the top where the order stands, why, and what to do, with the buttons there. They do what the buttons on the Store Order do. A button that only opens a record is named by what you go there to do: **Check and submit the Sales Order**, **Hand it over**, **Send it out**. Below are what was bought, the customer and the delivery, and buttons that open its Sales Order and other records. **Every detail** opens the full Store Order.
+- **Each order says what comes next.** In a list, a row says "Next:" and the action when it is yours, or where the order stands and who acts. On the order's page you see the whole way with Fulfilment marked, the order's steps with what is done and what remains, who did what, and one main button named by what it brings about, with a sentence under it on what the press does. **Back to** goes to the step before; **Return to** goes to the list you came from. Opening a step shows its record and changes nothing.
+- **Accounts** see **Payments to book** there: each row opens a draft Payment Entry in one press. This shows only where a shop's connection has Make Payment Entries ticked. **A storekeeper** sees **Orders to pack** and **Delivery Notes to hand over or send out**; each row opens its Sales Order or its Delivery Note.
 - **Is a product in the shops?** says for each shop whether it has the product: The shop has it, On its way, Not sent yet, The shop did not take it, Not sure it arrived, Taken off this shop's list, Not for this shop. "The shop has it" means the shop accepted it; look at the shop to see what customers see. It also says when a newer version waits. For a product stopped in the PIM it says Off sale since, Waiting to be sent, Not shown by the shop, or May still be on sale: then take it off sale at that shop by hand.
 
 ### The full lists and counts
@@ -159,7 +161,7 @@ Read **What Needs a Person**. The usual causes:
 | The store marks this order "..." , which the store app does not know | A state that another add-on at the store uses (a delivery service, a till). Check the order at the store. When the store moves it on, the next reading puts it back to Waiting by itself. If it is a sale for ERPNext, make its Sales Order by hand; then **Dealt With by Hand** |
 | No account for a delivery charge or a tax | A System Manager chooses the account on the Store Connection (or on its market). Then press **Make its draft Sales Order** again |
 | The totals differ | Read both totals. Make the Sales Order by hand if needed, then **Dealt With by Hand** |
-| Cancelled or refunded at the store after the draft was made | Follow "When money goes back to a customer" below, then **Dealt With by Hand** |
+| Cancelled or refunded at the store after the draft was made | The order says **Cancelled or refunded at the shop**. Press **Cancel or change the Sales Order** and follow "When money goes back to a customer" below, then **Dealt With by Hand**. **The payment is right** is not offered for such an order, and accounts do not book its draft Payment Entry as it is |
 | The store changed this order after its Sales Order ... was made | Somebody at the shop changed the order (a piece more, another product, another delivery charge), which a shop allows while an order waits for its payment. The Sales Order still says what was first ordered, and the store app does not change it. Compare the order at the shop with the Sales Order, change the Sales Order (or cancel it and make it again), then press **The payment is right** and say what you changed |
 | Paid in another currency than the market's, or the store's currency is not known yet | Check the order at the store. A System Manager or PIM Manager presses Test the connection on the Store Connection when the message asks for it; make the Sales Order by hand if it is a sale for ERPNext, then **Dealt With by Hand** |
 
@@ -204,6 +206,18 @@ Only where a System Manager has ticked Keep the Delivery Engine's Details on the
 - It needs ERPNext's **Sales User** or **Stock User** role as well. Without one, the button is not there, and the line at the top says: "Ask someone with the Sales User or Stock User role to make its Delivery Note: your login may not make Delivery Notes in ERPNext." The on hold and closed answers then end the same way, in place of "press this button again".
 
 When a System Manager has also ticked Tell the Store When an Order Is Delivered, submitting the Delivery Note that delivers the whole order tells the store the order is completed, through the send list. **The store then emails the customer its Completed order email.** A part delivery tells the store nothing.
+
+### An order from paid to handed over, step by step
+
+The same line stands on the order's page and over its Sales Order, Delivery Note and Payment Entry in ERPNext. It names the order, its steps, the one thing to do next and who does it. Follow its main button.
+
+1. **Sales staff: check the Sales Order.** Open the order from Sales Orders to check. Press **Check and submit the Sales Order**, compare it with the shop's order, then press **Submit the Sales Order** on its line. ERPNext asks once more. Submitting holds the goods for the customer; it books no money.
+2. **Accounts: book the payment.** Open the order from Payments to book. Check the amount, the account and the reference against the shop's payment, then press **Book the payment**. ERPNext asks once more. The store app never books a payment itself.
+3. **Storekeeper: pack it.** Open the order from Orders to pack. Pack the goods, press **Make its Delivery Note**, check the quantities, then press **Save the draft Delivery Note**. Nothing leaves stock yet.
+4. **An order the customer collects:** once the goods are set aside, someone with the Sales User role presses **Ready to Collect** (below). When the customer comes, open the order from Delivery Notes to hand over or send out, or from Waiting to be collected, and press **Hand it over**. That submits the Delivery Note: the goods leave stock and the hand-over is recorded, once.
+5. **An order that is delivered:** when the goods leave, open its Delivery Note and press **Send it out**. Where a rider's run or a courier's Shipment names the Delivery Note, the order also says whether it has arrived. A Shipment that says Returned or Lost shows as a failed delivery: send the goods again with a new Shipment, or book them back with a return.
+
+Payment and packing do not wait for each other. A cancelled order says so on every step that was still to come and offers nothing to press. A till cashier's login opens neither this page nor a Delivery Note: the hand-over is made by a login with the Sales User or Stock User role.
 
 ### An order the customer collects
 
@@ -268,7 +282,7 @@ Nothing here sends the customer a message, takes a payment or holds goods back. 
 2. Fill in **Customer's Name** and a **Phone** or an **Email**. Without the name the page answers "Enter the customer's name.", and without one of the two "Enter the customer's phone number or email, so that somebody can tell them when the goods are here."
 3. Choose the **Item** when we sell the product already. For a product that is new to us, leave Item empty and write **What the Customer Asked For** in their own words.
 4. **How Many**, the **Company** that would sell it and the **Shop or Store** the customer wants it at. **Needed By** when the customer named a day.
-5. Save.
+5. Save. The request's own page opens and says what happens next: tell the customer, or who buys the goods.
 
 With an Item and a company chosen, the form says where the Item is free to sell, for example "Free to sell: 3 at Stores, 0 at Front Shop.", and what customers already wait for. Goods at another of your shops are yours to offer: say so to the customer, or choose that shop.
 
@@ -278,14 +292,47 @@ With an Item and a company chosen, the form says where the Item is free to sell,
 | --- | --- | --- |
 | In stock, tell the customer | The shop or store you chose holds enough that nobody else waits for | Tell the customer, then press **Customer Told** |
 | On a Material Request | The goods are on the company's draft Material Request, or already asked for or on order. The notes at the foot of the form say which | Nothing: a buyer checks the draft and submits it |
-| Waits for the product to be added | No Item was chosen | Add the product (the form links to the PIM), choose its Item on the request and save |
+| Waits for the product to be added | No Item was chosen | Add the product in the PIM. Then press **Choose its Item** on the request's page |
 | Arrived, tell the customer | The goods came into the shop or store the customer wants them at | Tell the customer, then press **Customer Told** |
 | In stock, the shop tells its customers; Arrived, the shop tells its customers | The goods are here for a line an online shop sent for its own customers | Nothing: nobody here has to ring anyone. The shop tells its customers and says so |
 | Customer told | Somebody told them; the form says who and when | Nothing |
 | Closed without goods | Closed, with the reason | Nothing |
 | New | Not on any list: ERPNext refused its Material Request, or the draft was deleted. The notes say why | Put right what they say and save again, or close it |
 
-**Customers to tell** on Orders and Shops opens the requests whose goods are here. Whoever wrote a request down also gets a note under the bell when its goods arrive.
+**Customers to tell** on Orders and Shops lists the requests whose goods are here. Whoever wrote a request down also gets a note under the bell when its goods arrive.
+
+### The request's own page
+
+A row on Orders and Shops opens the request's page. It answers the same questions for every request:
+
+- **Which request**: the goods, the customer, the company and the shop or store, at the top.
+- **Where it stands**: five named steps, **Asked for**, **Checked against stock**, **Ordered**, **Goods came** and **Customer told**. Each says in words whether it is done, where you are, waiting or blocked. Press a step to see what happened at it and its ERPNext records; **Back to** the present step is on it. Looking at a step changes nothing.
+- **What you do next**: one button, named by what it does, with a sentence under it that says what happens when you press it. When the task is another person's, the page says **Who has it now** and how you will know the outcome, and has nothing to press.
+- **What happened**: every note on the request, with who and when.
+- **Return to** the list you came from is at the top. **Every detail** opens the full form, which leads back to this page.
+
+After **Customer Told** the page says so, and **Next: Tell ...** opens the next customer who waits to be told.
+
+### Buying and receiving, step by step
+
+On a Material Request, a Purchase Order and a Purchase Receipt, a box at the top of the form says which customers wait for these goods (press one to open their request), what to do on this form, and the one button for it. **Back to** opens the record before it, and **Return to** the request or your list. A Purchase Order, and a Material Request for buying, that no customer waits for has the same box without the customers: what to do on it, the one button, and **Return to Orders and Shops**. A draft Purchase Order above the amount of an ERPNext approval rule says who approves it, and only that person is offered **Place the order**. The buttons are ERPNext's own Save, Submit and Create under plainer names. Before anything is submitted you are asked once more, in the button's words ("Put the goods into stock? After this, Purchase Receipt MAT-PRE-… cannot be changed, only cancelled."): answer **No** and nothing has happened.
+
+| Who | The row on Orders and Shops | What the form's button does |
+| --- | --- | --- |
+| A buyer | **Check Material Request ... and pass it to buying**, under Material Requests to check | **Pass it to buying** submits the draft Material Request |
+| A buyer | **Order the goods of Material Request ...**, under Material Requests to order: opens a new Purchase Order with the goods filled in | Choose the supplier, then **Save the Purchase Order**, then **Place the order**. **Ask suppliers for prices first**, on the Material Request, opens a Request for Quotation |
+| A storekeeper | **Receive the goods of Purchase Order ...**, under Goods to receive: opens a new Purchase Receipt with the goods filled in | Count, then **Save the count**, then **Put the goods into stock** |
+| A storekeeper | **Check the count on Purchase Receipt ...** for a receipt that is saved and not yet submitted | **Put the goods into stock** |
+
+**Buying and receiving that no customer asked for** is on the same first page, in the same groups. A storekeeper has **Goods to receive**: every Purchase Order with goods still to come (**Receive the goods from ...** opens a new Purchase Receipt with the goods filled in) and every draft Purchase Receipt (**Check the count, then put the goods into stock**). A buyer has **Material Requests to check**, **Material Requests to order** (**Order these goods** opens a new Purchase Order) and **Purchase Orders to finish**; a head of buying also has **Purchase Orders that wait for your approval**. A row that a customer waits for says **A customer waits for this** and comes first. A group shows five rows; under them "and N more" leads to ERPNext's own list of the same records. Your own work comes first on the page: goods to receive and orders to pack for a storekeeper, buying for a buyer, payments to book for accounts, orders and customers to tell for sales staff.
+
+For packs and cartons the Purchase Receipt's box says how this delivery is counted, for example "12 Pack with 6 Nos in each make 72 Nos in stock": type how many packs came under Accepted Quantity, and ERPNext puts the pieces into stock.
+
+On the Purchase Receipt the box says how to count: **Accepted Quantity** is what came and is good; for a short delivery type only what came, and the rest stays on the Purchase Order as still to come; damaged or wrong goods go under **Rejected Quantity** with the **Rejected Warehouse**, and are never free to sell; for cartons and packs the row's unit and its conversion factor say how many pieces one holds.
+
+Once the goods are in stock, the box on the Purchase Receipt leads on: **Go on to the product** opens its page in the PIM when the product is not yet approved for the shops, and **Start the product from photos** when it has no page yet. Somebody who may not open the PIM is told who prepares the product next. Customers who waited are found within about a minute and show under Customers to tell.
+
+Goods bought at the market with a cash bill: make a Purchase Invoice with Update Stock ticked, as before. The requests are marked when the goods are in.
 
 **A line from an online shop.** A shop may add up what several of its customers asked for and send one line, with how many customers stand behind it and no name: **Customers Behind This Line** on the request says how many. The shop tells its own customers, so nobody here has to ring anyone: the line is never among Customers to tell, and nobody gets a note under the bell. When its goods are here it says "In stock, the shop tells its customers" or "Arrived, the shop tells its customers" until the shop says it has told them; then it says Customer told. If the shop never says so and you know it has told them, press **The Shop Has Told Them**. A line is marked as arrived only when all its pieces are here: where the last pieces never come, the shop can finish the line itself once it has served its customers from the rest, and the notes then say that not all had come; if it does not and nothing more will come, press **Close Without Goods** with the reason. The shop may send the line again when more customers join: How Many and its row on the draft Material Request then change by themselves, until a buyer has submitted that Material Request or the goods are here. The shop may also take a line back when none of its customers wants it any more: the request then says Closed without goods, "The shop took this line back", and its pieces are off the draft. Once the goods are ordered or here nothing changes and the notes say so: sell them as stock, and close the request.
 
