@@ -107,6 +107,10 @@ class BridgeStoreConnection(Document):
 
 		check_shared_payments(self)
 		self._check_paystack()
+		# The login a shop sends its customers' requests with (customer_requests.py).
+		from cetech_commerce_bridge.customer_requests import check_connection
+
+		check_connection(self)
 
 	def on_update(self):
 		# Group prices still waiting to go are taken back when Send Group Prices is unticked,

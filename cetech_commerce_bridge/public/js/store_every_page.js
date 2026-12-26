@@ -33,7 +33,15 @@
 			none: "No shop found",
 			add: "Connect a shop",
 			first: ["Test the connection"],
-			keep: ["key_access", "sending_allowed", "send_products", "several_sellers", "send_tax_lines", "send_exchange_rate", "send_package_sizes", "send_local_words", "take_off_stopped", "publish_new_products", "send_product_facts", "send_key_features", "send_page_details", "send_stock", "send_prices", "send_group_prices", "make_payment_entries", "check_paystack", "tell_store_completed", "tell_store_shipped", "tell_engine_progress", "send_packs", "send_categories", "send_trade_prices", "send_sale_prices", "set_trade_customer_groups", "receive_trade_requests", "webhook_secret"],
+			keep: ["key_access", "sending_allowed", "send_products", "several_sellers", "send_tax_lines", "send_exchange_rate", "send_package_sizes", "send_local_words", "take_off_stopped", "publish_new_products", "send_product_facts", "send_key_features", "send_page_details", "send_stock", "send_prices", "send_group_prices", "make_payment_entries", "check_paystack", "tell_store_completed", "tell_store_shipped", "tell_engine_progress", "send_packs", "send_categories", "send_trade_prices", "send_sale_prices", "set_trade_customer_groups", "receive_trade_requests", "receive_customer_requests", "webhook_secret"],
+		},
+		"Bridge Customer Request": {
+			title: "Customer Requests",
+			about: "What customers asked for and we could not give them. Open one to see where it stands and whom to tell.",
+			empty: "No customer has asked for anything yet",
+			none: "No request found",
+			add: "Write down a request",
+			first: ["Customer Told", "Close Without Goods"],
 		},
 		"Bridge Market": {
 			title: "Markets",
@@ -179,6 +187,9 @@
 			none: "Nothing found",
 		},
 		"Bridge Alerts": {},
+		"What Customers Asked For": {
+			about: "What customers asked for and could not get, added up for whoever buys. Nothing here changes a request.",
+		},
 		"Shop Sales of Our Goods": {
 			about: "What the shop sold of your company's goods, and what is due to you. Choose your company and the days.",
 		},
