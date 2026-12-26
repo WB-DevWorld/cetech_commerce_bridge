@@ -173,7 +173,8 @@
 			text = CANCELLED_TEXT;
 		}
 		const buttons = [];
-		if (doc.payment_problem) {
+		// An order a person dealt with by hand asks for nothing more, whatever its payment still shows.
+		if (doc.payment_problem && doc.intake_state !== "Dealt With by Hand") {
 			text = text + " " + { connection: PAYMENT_TEXT, order: PAYMENT_SELLER_TEXT, reader: READER_TEXT.payment }[seller];
 			if (seller === "order" && !doc.sales_order) {
 				text = text + " " + THEN_MAKE_TEXT;

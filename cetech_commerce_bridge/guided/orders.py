@@ -500,7 +500,7 @@ def _order_step(order, sales_order):
 	state = order.intake_state
 	if state == NOT_FOR_ERPNEXT:
 		step.update(state=BLOCKED, note=_("cancelled at the shop"))
-	elif cint(order.payment_problem):
+	elif cint(order.payment_problem) and state != DEALT_WITH:
 		step.update(state=BLOCKED, note=_("its payment needs checking"))
 	elif state == NEEDS_A_PERSON:
 		step.update(state=BLOCKED, note=_("it needs help"))
@@ -1084,13 +1084,17 @@ def _did(order, facts):
 		)
 	elif order.intake_state != NOT_FOR_ERPNEXT:
 		did.append(_("The shop has no day it was paid: cash on delivery, or not paid yet."))
-	if order.payment_checked_on:
-		did.append(
-			_("{0} checked the payment on {1}.").format(
-				_person(order.payment_checked_by), _day(order.payment_checked_on)
-			)
-		)
 	sales_order = facts.sales_order
+	checked = None
+	if order.payment_checked_on:
+		checked = _("{0} checked the payment on {1}.").format(
+			_person(order.payment_checked_by), _day(order.payment_checked_on)
+		)
+		if not (sales_order and get_datetime(order.payment_checked_on) > get_datetime(sales_order.creation)):
+			# Checked before its Sales Order was made: told before it. A check after it is told below,
+			# by its time.
+			did.append(checked)
+			checked = None
 	if sales_order:
 		did.append(
 			_("Draft Sales Order {0} made on {1}.").format(sales_order.name, _day(sales_order.creation))
@@ -1153,18 +1157,58 @@ def _did(order, facts):
 				_("Goods came back on {0} (return {1}).").format(_date(note.posting_date), note.name),
 			)
 		)
-	did += _as_they_happened(later)
+	# What a person answered the shop with has its time too: "Last:" names the check of a payment once
+	# it is made, not the refund it answered.
+	if checked:
+		later.append((order.payment_checked_on, checked))
+	dealt = None
+	if order.dealt_with_on:
+		dealt = _("{0} dealt with it by hand on {1}.").format(
+			_person(order.dealt_with_by), _day(order.dealt_with_on)
+		)
+		later.append((order.dealt_with_on, dealt))
+	refund = None
 	if flt(order.refunded_total) > 0:
 		from cetech_commerce_bridge.simple import _money
 
-		did.append(_("The shop refunded {0}.").format(_money(order.refunded_total, order.currency)))
-	if order.dealt_with_on:
-		did.append(
-			_("{0} dealt with it by hand on {1}.").format(
-				_person(order.dealt_with_by), _day(order.dealt_with_on)
-			)
-		)
+		amount, when = _money(order.refunded_total, order.currency), _refunded_on(order)
+		if when:
+			later.append((when, _("The shop refunded {0} on {1}.").format(amount, _day(when))))
+		else:
+			refund = _("The shop refunded {0}.").format(amount)
+	did += _as_they_happened(later)
+	if refund:
+		# The shop's record does not tell when. While the order waits for a person over it, it is the
+		# last thing that happened; once a person answered, it is told right before that answer.
+		answered = [did.index(line) for line in (checked, dealt) if line and line in did]
+		if order.intake_state == NEEDS_A_PERSON or not answered:
+			did.append(refund)
+		else:
+			did.insert(min(answered), refund)
 	return [line for line in did if line]
+
+
+def _refunded_on(order):
+	"""When the shop last gave money back, in this site's time, where its record of the order tells:
+	Medusa's does, on each refund of a payment; WooCommerce's does not."""
+	try:
+		record = json.loads(order.get("store_record") or "{}") or {}
+	except ValueError:
+		return None
+	times = [
+		str(refund.get("created_at"))
+		for collection in (record.get("payment_collections") or [] if isinstance(record, dict) else [])
+		for payment in collection.get("payments") or []
+		for refund in payment.get("refunds") or []
+		if refund.get("created_at")
+	]
+	if not times:
+		return None
+	try:
+		utc = get_datetime(max(times).replace("T", " ").replace("Z", "")[:19])
+		return frappe.utils.convert_utc_to_system_timezone(utc).replace(tzinfo=None)
+	except Exception:
+		return None
 
 
 def _as_they_happened(later):

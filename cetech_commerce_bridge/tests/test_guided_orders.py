@@ -637,6 +637,51 @@ class TestAnOrderTheShopTookBack(GuidedCase):
 		self.assertEqual(found["next"]["title"], "Check the payment")
 		self.assertEqual(self.actions(found)[0], "accept_payment")
 
+	def test_what_a_person_answered_is_told_after_the_refund_it_answered(self):
+		# Walked on the practice system, 26 Dec 2026: sales staff checked a part refund, and the line
+		# "Last:" still named the refund.
+		from cetech_commerce_bridge.woocommerce.orders import accept_payment, deal_with
+
+		self.taken_back(7328, "pending / partially_refunded", 1)
+		name = self.name(7328)
+		frappe.db.set_value(ORDER, name, {"refunded_total": 10, "problem": "The store refunded 10.00."})
+		# While it waits for a person, the refund is the last thing that happened. This shop's record
+		# does not tell when.
+		waiting = self.path(7328, self.lead)["did"]
+		self.assertRegex(waiting[-1], r"^The shop refunded .*10\.00\.$")
+		as_user(self.lead, accept_payment, name, "One piece refunded, the Sales Order changed")
+		checked = self.path(7328, self.lead)["did"]
+		self.assertIn("checked the payment on", checked[-1])
+		self.assertIn("The shop refunded", checked[-2])
+		# A shop whose record tells when it gave the money back: that time places the sentence.
+		record = {
+			"payment_collections": [{"payments": [{"refunds": [{"created_at": "2026-12-01T09:30:00.000Z"}]}]}]
+		}
+		frappe.db.set_value(ORDER, name, "store_record", frappe.as_json(record))
+		dated = self.path(7328, self.lead)["did"]
+		self.assertIn("checked the payment on", dated[-1])
+		told = next(line for line in dated if line.startswith("The shop refunded"))
+		self.assertRegex(told, r" on 1 Dec, \d\d:\d\d\.$")
+		# Dealt with by hand after a refund: that is what happened last.
+		self.taken_back(7329, "pending / refunded", 1)
+		other = self.name(7329)
+		frappe.db.set_value(ORDER, other, "refunded_total", 40)
+		as_user(self.lead, deal_with, other, "Refund booked by accounts")
+		dealt = self.path(7329, self.lead)["did"]
+		self.assertIn("dealt with it by hand on", dealt[-1])
+		self.assertIn("The shop refunded", dealt[-2])
+
+	def test_a_payment_checked_before_its_sales_order_is_told_before_it(self):
+		sales_order = self.pick_up(7330)
+		before = frappe.utils.add_to_date(sales_order.creation, hours=-1)
+		frappe.db.set_value(
+			ORDER, self.name(7330), {"payment_checked_on": before, "payment_checked_by": self.lead.name}
+		)
+		did = self.path(7330, self.lead)["did"]
+		check = next(place for place, line in enumerate(did) if "checked the payment on" in line)
+		made = next(place for place, line in enumerate(did) if line.startswith("Draft Sales Order"))
+		self.assertLess(check, made)
+
 
 class TestOneStepIsPresent(GuidedCase):
 	"""A paid order has its payment to book and its goods to pack at the same time. Whoever may do
