@@ -10,11 +10,14 @@ delivered. No shop is reached: the stand-ins of the order tests answer. Sales Or
 and Payment Entries are ERPNext's own.
 """
 
+from unittest.mock import patch
+
 import frappe
 from cetech_pim.tests.factories import make_user
 from erpnext.selling.doctype.sales_order.sales_order import make_delivery_note
 
 from cetech_commerce_bridge import collection, dispatch, simple, wording
+from cetech_commerce_bridge.guided import addresses
 from cetech_commerce_bridge.guided import orders as guided
 from cetech_commerce_bridge.tests.test_collection import FLAT_RATE, CollectCase, as_user
 from cetech_commerce_bridge.tests.test_orders import CONNECTION
@@ -23,6 +26,7 @@ from cetech_commerce_bridge.woocommerce.orders import ORDER
 
 KEYS = {
 	"name",
+	"sales_order",
 	"number",
 	"shop",
 	"company",
@@ -169,13 +173,15 @@ class TestAnOrderTheCustomerCollects(GuidedCase):
 		self.assertEqual((books["name"], books["customer"], books["total"]), (None, None, None))
 		self.assertEqual(books["back"]["label"], "Back to the Sales Order")
 
+		# Whoever packs it says that it is set aside, as whoever sells it may (D79 point 7). A storekeeper
+		# may not read the store order, so the page has its Sales Order to press by, and no name.
 		packs = self.on_form(self.keeper, "Sales Order", draft.name)
 		self.assertEqual(
-			(self.first(packs)["action"], self.first(packs)["label"]), ("make_note", "Make its Delivery Note")
+			[(button["action"], button["label"]) for button in packs["next"]["buttons"]],
+			[("ready_to_collect", "Ready to Collect"), ("make_note", "Make its Delivery Note")],
 		)
-		self.assertIn("someone with the Sales User role presses Ready to Collect", packs["next"]["why"])
-		# A storekeeper has no press for Ready to Collect: it is not among the buttons.
-		self.assertNotIn("ready_to_collect", [button["action"] for button in packs["next"]["buttons"]])
+		self.assertEqual((packs["name"], packs["sales_order"]), (None, draft.name))
+		self.assertEqual(packs["next"]["title"], "Get it ready to collect")
 
 		# Accounts book the payment; a storekeeper packs; sales staff say the goods are set aside.
 		as_user(self.accounts, submit, "Payment Entry", payment)
@@ -347,6 +353,152 @@ class TestAnOrderThatIsDelivered(GuidedCase):
 		facts.stops = [frappe._dict(delivery_note=note.name, visited=1, parent="TRIP-1")]
 		facts.visited = [note.name]
 		self.assertEqual(guided._on_the_way(facts), ("done", "the customer has it"))
+
+
+class TestOnceTheGoodsHaveLeft(GuidedCase):
+	def card(self, found):
+		return (found["next"]["tone"], found["next"]["title"], found["next"]["why"])
+
+	def test_it_says_sent_out_or_handed_over_and_delivered_only_when_something_records_it(self):
+		sent = self.pick_up(7251, shipping_lines=FLAT_RATE)
+		note = self.deliver(sent)
+		self.assertEqual(self.card(self.path(7251)), ("green", "Sent out", "Nothing more needs doing."))
+		handed = self.pick_up(7252)
+		self.deliver(handed)
+		self.assertEqual(self.card(self.path(7252)), ("green", "Handed over", "Nothing more needs doing."))
+		# A rider's stop that is marked says the customer has it: only then is it Delivered.
+		order = self.kept(7251)
+		facts = guided._facts(order)
+		facts.stops = [frappe._dict(delivery_note=note.name, visited=1, parent="TRIP-1")]
+		facts.visited = [note.name]
+		card = as_user(self.sales, simple.next_step, order, ())
+		guided._say_what_left(card, order, facts)
+		self.assertEqual(card["title"], "Delivered")
+
+	def test_a_payment_still_to_book_is_named_and_what_happened_last_is_told_last(self):
+		self.payments_on()
+		draft = self.kept_order(7253, payment_method="paystack", shipping_lines=FLAT_RATE)
+		submit("Sales Order", draft.name)
+		note = self.draft_note(draft)
+		as_user(self.keeper, submit, "Delivery Note", note.name)
+		payment = self.kept(7253).payment_entry
+		self.assertTrue(payment)
+		# The goods have gone and the money is not booked: the card of the goods does not say finished.
+		keeper = self.on_form(self.keeper, "Sales Order", draft.name)
+		self.assertEqual(
+			self.card(keeper),
+			("blue", "Sent out", "Nothing more needs doing for the goods. Its payment is still to book."),
+		)
+		self.assertEqual(keeper["next"]["buttons"], [])
+		self.assertTrue(any("Accounts book the payment" in line for line in keeper["others"]))
+		self.assertIn("sent it out on", keeper["did"][-1])
+		# Accounts are led by the payment, and the goods are said beside it in the same words.
+		accounts = self.path(7253, self.accounts)
+		self.assertEqual(accounts["next"]["title"], "Book the payment")
+		self.assertIn("For the goods: Sent out.", accounts["others"])
+		# Booked after the goods left: that is what happened last, and now nothing is open.
+		as_user(self.accounts, submit, "Payment Entry", payment)
+		done = self.path(7253)
+		self.assertEqual(self.card(done), ("green", "Sent out", "Nothing more needs doing."))
+		self.assertIn("booked the payment on", done["did"][-1])
+		self.assertTrue(any("sent it out on" in line for line in done["did"][:-1]))
+
+	def test_a_paid_order_without_its_draft_payment_says_so_after_the_goods_left(self):
+		self.payments_on()
+		# Paid by a method the connection names no account for: no draft Payment Entry is made.
+		sales_order = self.pick_up(
+			7254, payment_method="bacs", payment_method_title="Bank transfer", shipping_lines=FLAT_RATE
+		)
+		self.deliver(sales_order)
+		order = self.kept(7254)
+		self.assertTrue(order.date_paid)
+		self.assertFalse(order.payment_entry)
+		found = self.path(7254)
+		self.assertEqual((found["next"]["tone"], found["next"]["title"]), ("orange", "Sent out"))
+		self.assertIn("No draft Payment Entry was made for its payment", found["next"]["why"])
+		self.assertEqual(self.steps(found)["payment"]["state"], "open")
+
+	def test_sentences_with_a_time_are_told_as_they_happened(self):
+		told = guided._as_they_happened(
+			[
+				("2026-12-26 20:24:00", "booked"),
+				("2026-12-26 20:10:00", "ready"),
+				("2026-12-26 20:15:00", "sent"),
+				(None, "its shipment says"),
+			]
+		)
+		self.assertEqual(told, ["ready", "sent", "its shipment says", "booked"])
+		# One that nothing dates stays where it was named.
+		self.assertEqual(
+			guided._as_they_happened([(None, "first"), ("2026-12-26 20:10:00", "then")]), ["first", "then"]
+		)
+		self.assertEqual(guided._as_they_happened([]), [])
+
+
+class TestAnAddressTheLoginMayNotRead(GuidedCase):
+	"""ERPNext refuses a Delivery Note to a login that may not read the customer's address. The answer
+	of ``guided/addresses.py`` is given here; its own tests ask it with real addresses."""
+
+	def refused(self):
+		return patch.object(addresses, "closed", return_value=["an address"])
+
+	def actions(self, found):
+		return [button["action"] for button in found["next"]["buttons"]]
+
+	def test_no_button_leads_into_the_refusal_and_the_card_says_who_does_it(self):
+		sales_order = self.pick_up(7261)
+		self.assertEqual(
+			self.actions(self.on_form(self.keeper, "Sales Order", sales_order.name)),
+			["ready_to_collect", "make_note"],
+		)
+		with self.refused():
+			found = self.on_form(self.keeper, "Sales Order", sales_order.name)
+		# What needs no address stays theirs.
+		self.assertEqual(self.actions(found), ["ready_to_collect"])
+		self.assertEqual(found["next"]["who"], addresses.delivery_note_words())
+
+		# A draft that somebody else made is not offered to this login for the hand-over either.
+		note = self.draft_note(sales_order, self.sales)
+		with self.refused():
+			on_note = self.on_form(self.keeper, "Delivery Note", note.name)
+		self.assertEqual(self.actions(on_note), ["ready_to_collect"])
+		self.assertEqual(on_note["next"]["who"], addresses.delivery_note_words())
+		self.assertEqual(
+			self.actions(self.on_form(self.keeper, "Delivery Note", note.name))[-1], "submit_here"
+		)
+
+	def test_an_order_that_is_delivered_says_it_too_and_only_taking_back_is_never_the_main_button(self):
+		sales_order = self.pick_up(7262, shipping_lines=FLAT_RATE)
+		with self.refused():
+			found = self.on_form(self.keeper, "Sales Order", sales_order.name)
+		self.assertEqual(found["next"]["buttons"], [])
+		self.assertEqual(found["next"]["who"], addresses.delivery_note_words())
+		# The step waits for somebody else, in a few words: the card says the rest.
+		packed = self.steps(found)["packed"]
+		self.assertEqual(
+			(packed["state"], packed["note"]),
+			("waiting", "Waiting: for someone who may read the customer's address"),
+		)
+		# An order that waits to be collected: Not Ready After All is left, and marked as the lesser press.
+		waits = self.pick_up(7263)
+		self.press(7263)
+		with self.refused():
+			found = self.on_form(self.keeper, "Sales Order", waits.name)
+		self.assertEqual(
+			[(button["action"], button.get("minor")) for button in found["next"]["buttons"]],
+			[("not_ready_after_all", 1)],
+		)
+		# Taking it back is not the next action: the hand-over waits for somebody else.
+		self.assertEqual(self.steps(found)["handed_over"]["state"], "waiting")
+		self.assertNotIn("you do this next", self.steps(found)["handed_over"]["note"])
+
+	def test_a_draft_sales_order_is_not_touched_by_it(self):
+		draft = self.kept_order(7264)
+		with self.refused():
+			found = self.path(7264)
+		self.assertEqual(self.first(found)["label"], "Check and submit the Sales Order")
+		self.assertIsNone(found["next"]["who"])
+		self.assertTrue(draft.name)
 
 
 class TestAnOrderThatGoesNoFurther(GuidedCase):
@@ -665,9 +817,20 @@ class TestOrdersAndShops(GuidedCase):
 			(False, "Check the Sales Order Someone with the Sales User role does this."),
 		)
 
-	def test_ready_to_collect_stays_with_whoever_may_change_the_sales_order(self):
-		self.pick_up(7506)
-		self.assertFalse(as_user(self.keeper, collection.may_press, self.kept(7506)))
-		with self.assertRaises(frappe.PermissionError):
-			as_user(self.keeper, collection.ready_to_collect, self.name(7506))
+	def test_ready_to_collect_is_for_whoever_sells_the_order_and_whoever_packs_it(self):
+		sales_order = self.pick_up(7506)
+		self.assertTrue(as_user(self.keeper, collection.may_press, self.kept(7506)))
 		self.assertEqual(self.first(self.path(7506))["action"], "ready_to_collect")
+		# Accounts read the Sales Order and do neither: no press, and the card says who has it.
+		found = self.on_form(self.accounts, "Sales Order", sales_order.name)
+		self.assertEqual(found["next"]["buttons"], [])
+		self.assertIn("the Sales User or the Stock User role presses Ready to Collect", found["next"]["why"])
+		# The storekeeper presses on the Sales Order's form, and the order then waits to be collected.
+		as_user(self.keeper, collection.ready_to_collect, sales_order=sales_order.name)
+		waits = self.on_form(self.keeper, "Sales Order", sales_order.name)
+		self.assertEqual(waits["next"]["title"], "Waiting to be collected")
+		self.assertEqual(
+			[(button["action"], bool(button.get("minor"))) for button in waits["next"]["buttons"]],
+			[("make_note", False), ("not_ready_after_all", True)],
+		)
+		self.assertTrue(any("marked it ready to collect" in line for line in waits["did"]))

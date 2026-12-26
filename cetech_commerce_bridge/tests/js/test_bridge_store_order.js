@@ -467,10 +467,10 @@ test("Ready to Collect is offered only when the server says so, and its words jo
 	assert.ok(buttons.includes("Ready to Collect"));
 	// Someone who may not press is told who does, and has no button.
 	buttons.length = 0;
-	const reader = { intake_state: "Made", sales_order: "SO-1", __onload: { sales_order_docstatus: 1, collection: { offer: false, words: "someone with the Sales User role presses Ready to Collect." } } };
+	const reader = { intake_state: "Made", sales_order: "SO-1", __onload: { sales_order_docstatus: 1, collection: { offer: false, words: "someone with the Sales User or the Stock User role presses Ready to Collect." } } };
 	page.mount(frm(reader));
 	assert.ok(!buttons.includes("Ready to Collect"));
-	assert.match(intros[1], /someone with the Sales User role presses Ready to Collect/);
+	assert.match(intros[1], /someone with the Sales User or the Stock User role presses Ready to Collect/);
 	// Every other order has the line it had, with nothing added.
 	page.mount(frm({ intake_state: "Waiting" }));
 	assert.equal(intros[2], page.describe({ intake_state: "Waiting" }, { sell: false, connection: false }).text);

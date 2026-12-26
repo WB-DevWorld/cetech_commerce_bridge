@@ -49,6 +49,7 @@ from frappe import _
 from frappe.utils import cint, flt, format_date, get_datetime, getdate
 
 from cetech_commerce_bridge import collection, paid_orders
+from cetech_commerce_bridge.guided import addresses
 from cetech_commerce_bridge.store_kinds import CONNECTION
 
 ORDER = "Bridge Store Order"
@@ -101,7 +102,9 @@ def path(order, lines=(), here=None):
 	``lines``: what was bought, as ``simple._lines`` gives it, for the page that shows them.
 	``here``: ``(doctype, name)`` of the ERPNext document on screen, for its form's line.
 
-	Returns ``number``, ``shop``, ``company``, ``kind`` (``collect`` or ``deliver``) with ``kind_words``,
+	Returns ``name`` (only for a person who may read the store order), ``sales_order`` (only for one
+	who may read it: whoever packs an order presses Ready to Collect by it, ``collection.packs``),
+	``number``, ``shop``, ``company``, ``kind`` (``collect`` or ``deliver``) with ``kind_words``,
 	``customer`` and ``total`` (only for a person who may read the store order), ``steps`` (each
 	``key``, ``label``, ``number``, ``state``, ``note``, ``shown``, and ``record`` when the person may
 	open one), ``did`` (sentences), ``next`` (the card ``simple.next_step`` gives, its first button
@@ -111,8 +114,14 @@ def path(order, lines=(), here=None):
 	reads_order = bool(frappe.has_permission(ORDER, "read", doc=order.name))
 	facts, card, booking, also, others, goods = _decide(order, lines, here)
 	steps = _steps(order, facts, goods, booking, here)
+	reads_sales_order = bool(
+		order.sales_order
+		and frappe.db.exists(SALES_ORDER, order.sales_order)
+		and frappe.has_permission(SALES_ORDER, "read", doc=order.sales_order)
+	)
 	return {
 		"name": order.name if reads_order else None,
+		"sales_order": order.sales_order if reads_sales_order else None,
 		"number": order.order_number,
 		"shop": order.store_name or order.external_instance,
 		"company": facts.company,
@@ -143,7 +152,9 @@ def _decide(order, lines=(), here=None):
 	card = simple.next_step(order, lines)
 	facts.withdrawn = card.get("case") == simple.WITHDRAWN_AFTER
 	_name_by_outcome(card, facts)
+	_not_into_a_refusal(card, facts)
 	booking = _booking(facts)
+	_say_what_left(card, order, facts)
 	also, others, goods = [], [], card
 	on_payment = bool(here and here[0] == PAYMENT_ENTRY and facts.payment and here[1] == facts.payment.name)
 	if booking and booking["mine"] and (on_payment or not card.get("buttons")):
@@ -282,7 +293,18 @@ def _facts(order):
 		facts.sales_order = frappe.db.get_value(
 			SALES_ORDER,
 			order.sales_order,
-			["name", "docstatus", "status", "per_delivered", "skip_delivery_note", "company", "creation"],
+			[
+				"name",
+				"docstatus",
+				"status",
+				"per_delivered",
+				"skip_delivery_note",
+				"company",
+				"creation",
+				"customer",
+				"customer_address",
+				"shipping_address_name",
+			],
 			as_dict=True,
 		)
 	facts.company = (
@@ -414,7 +436,7 @@ def _steps(order, facts, card, booking, here):
 	else:
 		steps += _deliver_steps(facts, after, delivered)
 	_stopped(steps, order, sales_order, facts.get("withdrawn"))
-	_mark_current(steps, card)
+	_mark_current(steps, card, addresses.step_words() if facts.get("address_closed") else None)
 	shown = _one_present(steps, _step_of(here, facts) if here else _current(steps), booking, bool(here))
 	for number, step in enumerate(steps, start=1):
 		step["number"] = number
@@ -440,10 +462,10 @@ def _one_present(steps, shown, booking, on_form):
 		shown = PAID
 	for step in steps:
 		if step["state"] == HERE and step["key"] != shown:
-			step.update(
-				state=TODO,
-				note=". ".join(filter(None, (_("you do this next"), step["note"]))),
-			)
+			# The note of a step is half a sentence of its own ("when the goods leave", "the customer has
+			# not come yet"): in brackets it reads right behind "you do this next", whatever it says.
+			mine = _("you do this next")
+			step.update(state=TODO, note=f"{mine} ({step['note']})" if step["note"] else mine)
 	if paid and paid["state"] == OPEN and any(step["state"] == HERE for step in steps):
 		paid.update(state=TODO, note=_("its draft waits for you too"))
 	return shown
@@ -658,17 +680,22 @@ def _stopped(steps, order, sales_order, withdrawn=False):
 			step.update(state=TODO, note=_("Not done: the order was cancelled"), gone=True)
 
 
-def _mark_current(steps, card):
+def _mark_current(steps, card, for_whom=None):
 	"""The first step of the goods that is not done is where the order stands: "you are here" when this
 	person has the next action, "waiting" when somebody else has. A step that is blocked keeps its
-	word. The payment has its own word: payment and packing do not wait for each other."""
+	word. The payment has its own word: payment and packing do not wait for each other.
+
+	A press that only takes something back is not the next action: with nothing else to press, the
+	step waits for somebody else. ``for_whom``: who that is in a few words, where the card says it at
+	length."""
 	for step in steps:
 		if step["state"] == DONE or step["key"] == PAID or step.get("gone"):
 			continue
 		if step["state"] == TODO:
-			step["state"] = HERE if card.get("buttons") else WAITS
-			if step["state"] == WAITS and card.get("who"):
-				step["note"] = card["who"]
+			mine = any(not button.get("minor") for button in card.get("buttons") or [])
+			step["state"] = HERE if mine else WAITS
+			if step["state"] == WAITS and (for_whom or card.get("who")):
+				step["note"] = for_whom or card["who"]
 		return
 
 
@@ -709,6 +736,10 @@ def _name_by_outcome(card, facts):
 	for button in card.get("buttons") or []:
 		if button.get("action") != "open":
 			button["does"] = _what_a_press_does(button.get("action"))
+			if button.get("action") == "not_ready_after_all":
+				# Taking it back is the rarer press. It is never drawn as the one thing to do, also
+				# where it is the only button this person has.
+				button["minor"] = 1
 			continue
 		if facts.get("withdrawn"):
 			# The shop took the order back: the Sales Order is opened to undo it, not to go on with it.
@@ -751,6 +782,29 @@ def _name_by_outcome(card, facts):
 			button["label"] = _("Make its Delivery Note")
 			button["does"] = _("It opens the Sales Order: choose Create, then Delivery Note.")
 			button["make_note"] = 1
+
+
+def _not_into_a_refusal(card, facts):
+	"""A button that makes, saves or submits the order's Delivery Note is taken off for a login that
+	ERPNext would refuse there, because it may not read the customer's address (``guided/addresses.py``).
+	The card says who does it instead. What needs no address stays: Ready to Collect, and whatever is
+	this person's on the store order."""
+	sales_order = facts.sales_order
+	buttons = card.get("buttons") or []
+	for_the_note = [
+		button
+		for button in buttons
+		if button.get("make_note")
+		or button.get("action") == "delivery_note"
+		or button.get("doctype") == DELIVERY_NOTE
+	]
+	if not for_the_note or not sales_order or sales_order.docstatus != 1:
+		return
+	if not addresses.of_selling(sales_order):
+		return
+	card["buttons"] = [button for button in buttons if not any(button is one for one in for_the_note)]
+	card["who"] = addresses.delivery_note_words()
+	facts.address_closed = True
 
 
 def _what_a_press_does(action):
@@ -858,6 +912,33 @@ def _then(card):
 	if not card.get("title"):
 		return None
 	return " ".join(filter(None, (_("For the goods: {0}.").format(card["title"]), card.get("who"))))
+
+
+def _say_what_left(card, order, facts):
+	"""Once all the goods have left stock, the card says so in the words of the order's own steps:
+	Handed over for an order the customer collected, Sent out for one that is brought. "Delivered"
+	is kept for an order whose run or Shipment says the customer has it: nothing else records that.
+	And "Nothing more needs doing" is said only when that is so: a payment that is still to book is
+	named, since the row of steps shows it open."""
+	sales_order = facts.sales_order
+	if not sales_order or sales_order.docstatus != 1 or flt(sales_order.per_delivered) < 100:
+		return
+	if card.get("buttons") or card.get("tone") != "green" or facts.get("withdrawn"):
+		return
+	way = _on_the_way(facts)
+	if facts.kind == COLLECT:
+		card["title"] = _("Handed over")
+	elif not way or way[0] != DONE:
+		card["title"] = _("Sent out")
+	payment = facts.payment
+	if payment and payment.docstatus == 0:
+		card["tone"] = "blue"
+		card["why"] = _("Nothing more needs doing for the goods. Its payment is still to book.")
+	elif not payment and facts.makes_payments and order.get("date_paid"):
+		card["tone"] = "orange"
+		card["why"] = _(
+			"Nothing more needs doing for the goods. No draft Payment Entry was made for its payment: the Sales Order's comments say why."
+		)
 
 
 def _still_on_the_way(card, facts):
@@ -1027,39 +1108,52 @@ def _did(order, facts):
 					sales_order.name,
 					_("{0} submitted the Sales Order on {1}."),
 					_("The Sales Order was submitted."),
-				)
+				)[1]
 			)
 		if sales_order.docstatus == 2:
 			did.append(_("The Sales Order was cancelled."))
+	# What happens after the Sales Order has no fixed order: a payment is booked before the goods leave
+	# or after. Each of these has ERPNext's own time, so they are told as they happened, and the line
+	# "Last:" names the last of them.
+	later = []
 	payment = facts.payment
 	if payment and payment.docstatus == 1:
-		did.append(
+		later.append(
 			_submitted(
 				PAYMENT_ENTRY, payment.name, _("{0} booked the payment on {1}."), _("The payment was booked.")
 			)
 		)
 	if order.ready_to_collect_on:
-		did.append(
-			_("{0} marked it ready to collect on {1}.").format(
-				_person(order.ready_to_collect_by), _day(order.ready_to_collect_on)
+		later.append(
+			(
+				order.ready_to_collect_on,
+				_("{0} marked it ready to collect on {1}.").format(
+					_person(order.ready_to_collect_by), _day(order.ready_to_collect_on)
+				),
 			)
 		)
 	for note in facts.notes:
 		if note.docstatus != 1:
 			continue
-		did.append(
-			_submitted(
-				DELIVERY_NOTE,
-				note.name,
-				_("{0} handed it over on {1}.") if facts.kind == COLLECT else _("{0} sent it out on {1}."),
-				_("It was handed over.") if facts.kind == COLLECT else _("It was sent out."),
-			)
+		when, words = _submitted(
+			DELIVERY_NOTE,
+			note.name,
+			_("{0} handed it over on {1}.") if facts.kind == COLLECT else _("{0} sent it out on {1}."),
+			_("It was handed over.") if facts.kind == COLLECT else _("It was sent out."),
 		)
+		# Where no record of its changes tells when it was submitted, the note's own time places it.
+		later.append((when or note.creation, words))
 	for row in facts.shipments:
 		if row.tracking_status:
-			did.append(_("Shipment {0}: {1}.").format(row.name, _(row.tracking_status)))
+			later.append((row.modified, _("Shipment {0}: {1}.").format(row.name, _(row.tracking_status))))
 	for note in facts.returns:
-		did.append(_("Goods came back on {0} (return {1}).").format(_date(note.posting_date), note.name))
+		later.append(
+			(
+				note.creation,
+				_("Goods came back on {0} (return {1}).").format(_date(note.posting_date), note.name),
+			)
+		)
+	did += _as_they_happened(later)
 	if flt(order.refunded_total) > 0:
 		from cetech_commerce_bridge.simple import _money
 
@@ -1073,9 +1167,21 @@ def _did(order, facts):
 	return [line for line in did if line]
 
 
+def _as_they_happened(later):
+	"""Sentences with the time each happened, oldest first. One whose time nothing tells stays right
+	behind the one it was named after."""
+	rows, before = [], None
+	for place, (when, line) in enumerate(later):
+		when = get_datetime(when) if when else before
+		before = when or before
+		rows.append((when is not None, when, place, line))
+	known = sorted((row for row in rows if row[0]), key=lambda row: (row[1], row[2]))
+	return [row[3] for row in rows if not row[0]] + [row[3] for row in known]
+
+
 def _submitted(doctype, name, by_whom, plainly):
-	"""Who submitted a document and when, from ERPNext's own record of its changes; said without a
-	name where that record does not tell."""
+	"""When a document was submitted and the sentence that says who did it, from ERPNext's own record
+	of its changes; no time, and said without a name, where that record does not tell."""
 	for version in frappe.get_all(
 		"Version",
 		filters={"ref_doctype": doctype, "docname": name},
@@ -1088,8 +1194,8 @@ def _submitted(doctype, name, by_whom, plainly):
 		except ValueError:
 			continue
 		if any(row and row[0] == "docstatus" and cint(row[-1]) == 1 for row in changed):
-			return by_whom.format(_person(version.owner), _day(version.creation))
-	return plainly
+			return version.creation, by_whom.format(_person(version.owner), _day(version.creation))
+	return None, plainly
 
 
 def _person(login):
