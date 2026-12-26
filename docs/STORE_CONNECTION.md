@@ -34,6 +34,14 @@ At the end of the connection's page, two ticks, both off until a System Manager 
 - **Keep the Delivery Engine's Details**: each store order read keeps what the CETECH Delivery Engine recorded at checkout, shows it on the Store Order, says it on the draft Sales Order in a comment, and offers Make its draft Delivery Note on the Store Order. It only reads. The Delivery Note is made only for a login that may make Delivery Notes in ERPNext: a Sales Manager or System Manager who also has ERPNext's **Sales User** or **Stock User** role.
 - **Tell the Store When an Order Is Delivered**: once the submitted Delivery Notes of a store order's Sales Order deliver all of it, the order's status at the store is changed to completed, through the send list, and nothing else about the order. WooCommerce then emails the customer its Completed order email. It needs sending allowed, as above, and the store set to Live.
 
+## Orders the customer collects, and paid orders
+
+On the same tab, from decision D79 (26 Dec 2026, not released; `docs/ORDERS.md`, parts 6 and 7). One box that starts empty and two ticks that start off:
+
+- **Days Kept for Collection**: a whole number. The last day to collect is the day a person pressed Ready to Collect plus these days. Empty, or 0, means the shop keeps no last day: none is written and none is told to anyone.
+- **Tell the Store When an Order Is Ready to Collect** (shown for a Medusa store): at the press, a fulfilment of the order at Medusa, with `cetech_collect_by` in its metadata when there is a last day; at the Delivery Note that hands it over, that fulfilment marked delivered. The shop may then tell the customer. It needs sending allowed and the store set to Live.
+- **Submit a Paid Order by Itself**: a paid order whose draft Sales Order is exactly the shop's order is submitted by the store app, every five minutes. **Only Orders Placed From**, beside it, is the moment the tick was set, written by the store app; unticking clears it. No Payment Entry and no invoice is ever submitted.
+
 ## Delivery set-ups, and the hold on new products
 
 Under **Delivery Set-ups**, on the tab Delivery and Payments (26 Dec 2026, not released; `docs/DELIVERY_SETUP.md`):
@@ -43,11 +51,34 @@ Under **Delivery Set-ups**, on the tab Delivery and Payments (26 Dec 2026, not r
 
 A set-up is words: which choices the customer has, and the promise of each. The store app prices no delivery and writes nothing to the Delivery Engine or to a Medusa shop's delivery choices. Ticking the box before the shop has a checked set-up makes every new product wait, which is what it is for; changing the Market, or unticking the box, gives the waiting products their place in line back at once.
 
+## Each shop's words, each company's SKU and wholesale
+
+Under **Each Shop's Words, Each Company's SKU and Wholesale**, on the tab Products (26 Dec 2026, not released; PIM D80). Four ticks, all off until a System Manager ticks them; with all off a shop gets exactly what it got before. `docs/MEDUSA.md` says what the shop is sent.
+
+- **Send Each Shop's Own Words** (a Medusa store): each shop whose line under Sales Channel for Each Medusa Sales Channel names its PIM sales surface gets the words and search phrases approved for it alone.
+- **Send Only the Words for This Shop's Country** (any store): of the words for places, only those for the country of the connection's Market. The save asks for a market.
+- **Send Each Company's SKU** (a Medusa store): beside each seller of an item, the SKU the PIM gave that company for it. Used only while Several Companies May Sell the Same Product is ticked.
+- **Say Where Wholesale Begins** (a Medusa store): where quantity prices are sent, a last quantity price that ends in ERPNext goes without its end, and the shop is told from how many pieces wholesale begins.
+
+The three for a Medusa store are refused on any other store. Each is said in What Is On, and a ready-made set-up leaves all four out, with the reason.
+
 ## Search title and description
 
 Under **Search Title and Description** on the connection's page, one choice, **Send the Search Title and Description To**: None (the default), Yoast SEO or Rank Math. Not released (branch `cb/seo-fields`, 6 December 2026). A System Manager sets it, on the owner's word, to the SEO plugin the store uses; a PIM Manager sees it. With a plugin chosen, each product sent to the store carries its listing's approved Search Title and Search Description in that plugin's own fields, and only those the listing has: an empty one is never sent as a blank. It needs sending allowed, as above. What goes, and how a product already at the store gets them: `docs/SENDING_PRODUCTS.md`, "Search title and description".
 
 On the staging shop, on 6 December 2026, both plugins were switched on (Yoast SEO 29.0 and Rank Math 1.0.283), and each warns in the shop's admin to keep only one. Which one a shop uses is the owner's to say for each shop.
+
+## Which warehouses a shop sells from
+
+**Warehouse for Order Lines** (Orders) and **Warehouses Whose Stock the Store Shows** (Stock and Prices) are the shop's own shelves. A warehouse for goods that were turned down, or for goods on the road, is refused when it is newly chosen in either box, with words that say why (`shop_shelves.py`, 26 Dec 2026):
+
+| The warehouse | How ERPNext marks it | On a connection |
+|---|---|---|
+| Damaged on Arrival, Returns Quarantine | **Is Rejected Warehouse** is ticked | Refused when newly chosen |
+| In Transit | **Warehouse Type** is Transit | Refused when newly chosen |
+| Goods Received, To Check | No mark: an ordinary warehouse | Not refused. Only its name tells it apart, and a name is no rule. Do not choose it |
+
+A connection that named such a warehouse before the rule is saved as before, whatever else is changed on it. Only changing Warehouse for Order Lines to one, or adding one to the stock warehouses, is refused. A market's warehouses are not looked at here. Tests: `test_shop_shelves`.
 
 ## What the test does
 

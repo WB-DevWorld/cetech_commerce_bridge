@@ -11,7 +11,7 @@ What it never does, whatever is switched on:
 - It never deletes anything at a store. It has no way to.
 - It never puts a product on sale. A product's sending leaves its status and visibility alone: one on sale stays on sale, a hidden draft stays a hidden draft. The one exception: with **Take Stopped Products off Sale** ticked on the Store Connection, a product marked Not Sold Online, Not Sold On, Discontinued or Archived in the PIM is made private at the shop. To sell it again, untick it in the PIM and publish it at the shop.
 - It never sends a change again on a guess. When nobody knows whether a change arrived, a person looks at the store first.
-- It never submits anything. It makes **draft** Sales Orders and **draft** Delivery Notes, and a **draft** Material Request for goods customers asked for; a person checks each one and submits it.
+- It never submits anything. It makes **draft** Sales Orders and **draft** Delivery Notes, and a **draft** Material Request for goods customers asked for; a person checks each one and submits it. The one exception, off until a System Manager ticks it for a shop: **Submit a Paid Order by Itself** ("A paid order that submits itself", below). It never submits a Payment Entry or an invoice.
 - It never writes ERPNext stock, a price or an accounts entry, and it makes no ERPNext Item itself (the PIM makes one for a new product taken in, when a PIM Manager has switched that on). Prices and stock are kept in ERPNext, as before.
 
 Everything that reads from a store or sends to one starts switched off. "What is switched off, and who switches it on" lists each switch.
@@ -41,13 +41,13 @@ Long pages have tabs under their heading. A Store Connection has **Connection** 
 
 ## Where to find it
 
-On the apps screen, the tile **CETECH Commerce Bridge** (its name may show cut short, "CETECH Co...") opens **Orders and Shops**, the page of what needs you. Everyone who may open something in the store app's menu has the tile, and the page and the menu on the left show each person only what they may open. Stock and buying staff without it reach customers' requests through the search bar ("A customer asks for something we do not have", below).
+On the apps screen, the tile **CETECH Commerce Bridge** (its name may show cut short, "CETECH Co...") opens **Orders and Shops**, the page of what needs you. Everyone who may open something in the store app's menu has the tile, and the page and the menu on the left show each person only what they may open. Stock and buying staff have the tile for customers' requests ("A customer asks for something we do not have", below): for them the page and the menu show those, and no order, shop or product.
 
 ### The short way: one page for what needs you
 
-- **The first page** lists what waits for you, most urgent first: payments to check, orders that need help, paid orders to start, Sales Orders to check, orders to deliver. A PIM Manager also sees what waits at the shops. What somebody else does is one line with its count. When nothing waits, the page says so.
+- **The first page** lists what waits for you, most urgent first: payments to check, orders that need help, paid orders to start, Sales Orders to check, orders to deliver, orders waiting to be collected. A PIM Manager also sees what waits at the shops. What somebody else does is one line with its count. When nothing waits, the page says so.
 - **Find an order** by typing its number, the customer's name or their phone in the box at the top.
-- **A customer asks for something we do not have** opens a new Customer Request, and **What customers asked for** the list of them. **Customers to tell** shows among what waits for you once the goods of a request are here, with their count. Sales staff see the three; the part of that name below says what to do.
+- **A customer asks for something we do not have** opens a new Customer Request, and **What customers asked for** the list of them. **Customers to tell** shows among what waits for you once the goods of a request are here, with their count. Sales, stock and buying staff see the three; the part of that name below says what to do. The menu on the left has **Customer Requests** and **What Customers Asked For** too.
 - **An order's page** says at the top where the order stands, why, and what to do, with the buttons there. They are the same buttons as on the Store Order, with the same names. Below are what was bought, the customer and the delivery, and buttons that open its Sales Order and other records. **Every detail** opens the full Store Order.
 - **Is a product in the shops?** says for each shop whether it has the product: The shop has it, On its way, Not sent yet, The shop did not take it, Not sure it arrived, Taken off this shop's list, Not for this shop. "The shop has it" means the shop accepted it; look at the shop to see what customers see. It also says when a newer version waits. For a product stopped in the PIM it says Off sale since, Waiting to be sent, Not shown by the shop, or May still be on sale: then take it off sale at that shop by hand.
 
@@ -71,6 +71,10 @@ Each switch is off until the person named switches it on, on Frank's word. Untic
 | | the store's Store Connection: a key made for Read and Write, What the Key May Do set to Read and Write, and **Sending to This Store Is Allowed** ticked | System Manager |
 | A product's search title and description to the store | Store Connection, Search Title and Description: **Send the Search Title and Description To** (None means not sent) | System Manager |
 | A product's words for a country, region or city, and for one shop alone, to a WooCommerce store | Store Connection, Words for Places: **Send Words for Places and for This Shop**; the shop also needs a helper file (`docs/SENDING_PRODUCTS.md`) | System Manager |
+| Each shop's own words and search phrases to a Medusa store | Store Connection, Products, Each Shop's Words, Each Company's SKU and Wholesale: **Send Each Shop's Own Words** (`docs/MEDUSA.md`) | System Manager |
+| Only the words for the country a shop sells in | the same section: **Send Only the Words for This Shop's Country**; the connection needs a Market | System Manager |
+| Each company's own SKU beside each seller, to a Medusa store | the same section: **Send Each Company's SKU**; only with Several Companies May Sell the Same Product | System Manager |
+| Above the last quantity price, that price still holds, and the shop is told where wholesale begins | the same section: **Say Where Wholesale Begins**; only where quantity prices are sent | System Manager |
 | Copying approved pictures to the public picture store | **Channels > Picture Store**: **Copy Approved Pictures to This Store** | System Manager |
 | Reading the store's orders every hour | Store Connection, Orders: **Read Orders Every Hour** | System Manager |
 | Stock figures to the store | Store Connection, Stock: **Send Stock Figures to This Store** | System Manager |
@@ -78,6 +82,8 @@ Each switch is off until the person named switches it on, on Frank's word. Untic
 | The daily comparison with the store | Store Connection, Regular Comparison: **Compare Every Day** | System Manager |
 | The Delivery Engine's details on each order | Store Connection, Delivery: **Keep the Delivery Engine's Details** | System Manager |
 | Telling the store an order is delivered | Store Connection, Delivery: **Tell the Store When an Order Is Delivered** | System Manager |
+| Telling a Medusa store that an order is ready to collect, and that it was collected | Store Connection, Orders the Customer Collects: **Tell the Store When an Order Is Ready to Collect** | System Manager |
+| A paid order's Sales Order submitted by the store app | Store Connection, Paid Orders: **Submit a Paid Order by Itself** | System Manager |
 | Holding a new product until the shop has a checked delivery set-up | Store Connection, Delivery Set-ups: **Hold New Products Until Delivery Is Set Up** | System Manager |
 | Wholesale group prices to the store | Store Connection, Wholesale and Quantity Prices: **Send Group Prices to This Store** | System Manager |
 | Customers' wholesale groups from the store | Store Connection, Wholesale and Quantity Prices: **Set Customers' Groups from the Store** | System Manager |
@@ -114,7 +120,7 @@ To narrow the list, use the State box, type an order number in the Order Number 
 2. Press **Make its draft Sales Order**, top right. The State becomes Made, and the **Sales Order** box names the draft.
 3. Open the Sales Order from that box. Check the customer, the lines and the total. **Customer's Purchase Order** says "Store order" and the store's order number. When the store said how the customer chose to receive the order, or the customer wrote a note, the Sales Order's activity, at the foot of the form, says so: "From the store: delivery method ..." and, where the Delivery Engine's details are kept, "From the Delivery Engine: ...". These notes change nothing in the lines or the total.
    For a Medusa order sent Same-day or Next-day, **Delivery Date** is the day the customer was promised, worked out from when they paid (Sundays and your company's holidays are passed over), and the activity says "Promised for ...". Any other choice shows the order's own day: agree the day with the customer.
-4. Submit it as usual. The store app never submits it for you.
+4. Submit it as usual. The store app does not submit it for you, unless a System Manager has ticked Submit a Paid Order by Itself for the shop ("A paid order that submits itself", below).
 
 Every store order says where it came from, on the Sales Order and on everything made from it: **Sales Channel** (the storefront, for example CETECH web store, Matlao app or CETECH Woo), **Commerce platform** (Medusa or WooCommerce; ERPNext till or ERPNext desk for sales typed in ERPNext) and **Store order number** (the platform's own number; type it in the list's filter to find every document of that order).
 
@@ -146,6 +152,7 @@ Read **What Needs a Person**. The usual causes:
 | --- | --- |
 | ERPNext refused the draft Sales Order | Read the reason after it, such as a disabled item or a price below its floor. Put that right, then press **Make its draft Sales Order**. Nothing was half made |
 | No ERPNext Item for the line ... | The store sold something the PIM and ERPNext do not know yet. Ask a PIM Manager to match the store's product, then press **Make its draft Sales Order** again |
+| The line ... carries the SKU ..., which is the SKU of ... for this item, but this order is in the books of ... | The line names one company's own SKU, and the order stands with another company. Check at the shop who sold it. If it is a sale for ERPNext, make its Sales Order by hand for the right company, then press **Dealt With by Hand** |
 | The store marks this order "..." , which the store app does not know | A state that another add-on at the store uses (a delivery service, a till). Check the order at the store. When the store moves it on, the next reading puts it back to Waiting by itself. If it is a sale for ERPNext, make its Sales Order by hand; then **Dealt With by Hand** |
 | No account for a delivery charge or a tax | A System Manager chooses the account on the Store Connection (or on its market). Then press **Make its draft Sales Order** again |
 | The totals differ | Read both totals. Make the Sales Order by hand if needed, then **Dealt With by Hand** |
@@ -194,6 +201,30 @@ Only where a System Manager has ticked Keep the Delivery Engine's Details on the
 
 When a System Manager has also ticked Tell the Store When an Order Is Delivered, submitting the Delivery Note that delivers the whole order tells the store the order is completed, through the send list. **The store then emails the customer its Completed order email.** A part delivery tells the store nothing.
 
+### An order the customer collects
+
+For an order the customer collects from the shop. The store app knows it from the shop's own record of the order; where that record does not say so, nothing below is offered and the order is delivered as usual.
+
+1. Submit its Sales Order as usual. From then on the goods are held for this customer.
+2. Pack the order and set it aside.
+3. On the store order, or on its page in Orders and Shops, press **Ready to Collect**. It asks "Is this order packed and set aside for the customer?", because a shop that is told may tell the customer. The order now shows **Ready to Collect Since**, **Made Ready By** and, where the shop keeps one, the **Last Day to Collect**.
+4. When the customer comes, submit its **Delivery Note**: that is the hand-over.
+
+- Ready to Collect needs ERPNext's **Sales User** or **Sales Manager** role: whoever may change the Sales Order. Anyone else who opens the order is told "someone with the Sales User role presses Ready to Collect".
+- Pressed before the Sales Order is submitted, it answers "Its Sales Order is still a draft. Check it and submit it first: the goods are held for this customer only from then on."
+- **Waiting to be collected**, on the first page of Orders and Shops, counts these orders. The ones past their last day come first and say "Past its last day to collect". **Nothing happens by itself**: phone the customer, then decide what becomes of the order. Nothing is cancelled and nothing goes back on the shelf until a person does it.
+- If the Sales Order is cancelled after the press, a comment on the store order says what to do at the shop. Nothing is cancelled there for you.
+- The store app sends the customer no message. Where a System Manager has switched it on, the shop is told that the order is ready and, at the Delivery Note, that it was collected, and the shop tells the customer.
+
+### A paid order that submits itself
+
+Only where a System Manager has ticked **Submit a Paid Order by Itself** on the shop's connection. Then a paid order's draft Sales Order is submitted by the store app, within about five minutes, when the shop says it is paid in full through a payment service, every line found its Item, the draft's total is what the customer paid to the cent, and the store app wrote no warning on the order.
+
+- The Sales Order's activity then says "Submitted by the store app". Go on with the delivery as usual.
+- When one of the rules does not hold, the draft stays a draft and its activity says why: "The store app did not submit this Sales Order by itself. ... A person checks it and submits it." The store app does not try that order again: check it and submit it yourself.
+- An order that is not paid yet (cash on delivery, a transfer or Mobile Money nobody has confirmed) is never submitted for you.
+- **No money is booked.** The payment's draft Payment Entry is made as before, where that is switched on, and a person in Accounts checks it and submits it.
+
 ### Store customers
 
 **Store Customers** shows which ERPNext Customer each store customer's orders go to, from their first draft Sales Order, and the store by its name. It is filled by the store app only. With Set Customers' Groups from the Store switched on, it also shows the customer's wholesale group at the store, by its name there with its number (for example Wholesaler (49242)), and what was done with their ERPNext Customer Group (B2BKing Group at the Store is shown only when the customer has one).
@@ -224,8 +255,8 @@ Nothing here sends the customer a message, takes a payment or holds goods back. 
 
 ### Write it down
 
-1. On **Orders and Shops**, press **A customer asks for something we do not have**. Without the tile, type **Bridge Customer Request** in the search bar and choose New.
-2. Fill in **Customer's Name** and a **Phone** or an **Email**. Without one of the two the page answers "Enter the customer's phone number or email, so that somebody can tell them when the goods are here."
+1. On **Orders and Shops**, press **A customer asks for something we do not have**. Or choose **Customer Requests** in the menu on the left and add one.
+2. Fill in **Customer's Name** and a **Phone** or an **Email**. Without the name the page answers "Enter the customer's name.", and without one of the two "Enter the customer's phone number or email, so that somebody can tell them when the goods are here."
 3. Choose the **Item** when we sell the product already. For a product that is new to us, leave Item empty and write **What the Customer Asked For** in their own words.
 4. **How Many**, the **Company** that would sell it and the **Shop or Store** the customer wants it at. **Needed By** when the customer named a day.
 5. Save.
@@ -240,11 +271,14 @@ With an Item and a company chosen, the form says where the Item is free to sell,
 | On a Material Request | The goods are on the company's draft Material Request, or already asked for or on order. The notes at the foot of the form say which | Nothing: a buyer checks the draft and submits it |
 | Waits for the product to be added | No Item was chosen | Add the product (the form links to the PIM), choose its Item on the request and save |
 | Arrived, tell the customer | The goods came into the shop or store the customer wants them at | Tell the customer, then press **Customer Told** |
+| In stock, the shop tells its customers; Arrived, the shop tells its customers | The goods are here for a line an online shop sent for its own customers | Nothing: nobody here has to ring anyone. The shop tells its customers and says so |
 | Customer told | Somebody told them; the form says who and when | Nothing |
 | Closed without goods | Closed, with the reason | Nothing |
 | New | Not on any list: ERPNext refused its Material Request, or the draft was deleted. The notes say why | Put right what they say and save again, or close it |
 
 **Customers to tell** on Orders and Shops opens the requests whose goods are here. Whoever wrote a request down also gets a note under the bell when its goods arrive.
+
+**A line from an online shop.** A shop may add up what several of its customers asked for and send one line, with how many customers stand behind it and no name: **Customers Behind This Line** on the request says how many. The shop tells its own customers, so nobody here has to ring anyone: the line is never among Customers to tell, and nobody gets a note under the bell. When its goods are here it says "In stock, the shop tells its customers" or "Arrived, the shop tells its customers" until the shop says it has told them; then it says Customer told. If the shop never says so and you know it has told them, press **The Shop Has Told Them**. The shop may send the line again when more customers join: How Many and its row on the draft Material Request then change by themselves, until a buyer has submitted that Material Request or the goods are here.
 
 **Close Without Goods** asks why. What the request added is taken off the draft Material Request. A Material Request that is already submitted is never changed: the answer says so, and you tell the buyer.
 
@@ -254,7 +288,8 @@ Once a request is on a Material Request, its Item, How Many, Unit, Company and S
 
 - Every request of one company joins one **draft** Material Request of type Purchase: one row for each Item and warehouse, and only what is not already asked for or on order. Its notes name the requests that added to it. Check it, change it as you see fit and submit it; the next request then starts a new draft.
 - Deleting the draft puts its requests back to New, with a note. Goods you take off the draft, or an order you cancel later, are not asked for again by themselves: close those requests or tell whoever wrote them down.
-- The report **What Customers Asked For** (type its name in the search bar) adds up what was asked for: one line for each Item, and one for each thing we do not have yet, with how many customers, how many pieces, at which shops, and how many still wait.
+- The report **What Customers Asked For** (in the menu on the left) adds up what was asked for: one line for each Item, and one for each thing we do not have yet, with how many customers, how many pieces, at which shops, and how many still wait. A line an online shop added up counts for as many customers as the shop said; **The Shop Tells** counts such lines whose goods are here.
+- The row of a shop's line on the draft may change by itself while the draft is a draft, when the shop sends other numbers. The draft's notes say so each time. Once you submit it, nothing here changes it.
 
 ## PIM Manager
 
@@ -467,6 +502,8 @@ Under **Orders** on the connection:
 5. **Orders > Make draft Sales Orders** makes the drafts of the store's waiting orders from that day. Nothing is submitted. Its answer counts the drafts made, the orders waiting for a person, the orders not paid yet and the older orders left as they are, for example "Draft Sales Orders made: 3. Waiting for a person: 1. Not paid yet: 2. Left as Store Orders, placed before (the day chosen): 7. Nothing was submitted." Open **Store Orders** to see what was made.
 6. **Read Orders Every Hour** does steps 4 and 5 by itself, for orders placed from the moment it was ticked. It is saved only with the day of step 2 chosen.
 
+7. **Submit a Paid Order by Itself** (under Paid Orders): off until ticked, and only on Frank's word for each shop. From the moment it is ticked, a paid order whose draft is exactly the shop's order is submitted by the store app; every other draft waits for a person as before (`docs/ORDERS.md`, part 7). No Payment Entry is ever submitted. Unticking it stops it at once.
+
 Nothing clears customers' details by a clock: the store app keeps what it read (`docs/PERSONAL_DATA.md`).
 
 ### What customers ask the shop for
@@ -477,17 +514,17 @@ A shop can send what a customer asked for and could not get. Under **What Custom
 2. Choose it in **The Shop's Login for Customer Requests**, tick **Receive Customer Requests from This Store** and save. Ticked without a login, the page answers "Choose The Shop's Login for Customer Requests, or untick Receive Customer Requests from This Store."
 3. Give the login's API key to the shop's team privately, never in a repository.
 
-Each request arrives for the connection's **Company for Orders** and **Warehouse for Order Lines** (or its market's), whatever the shop sends, and follows the same rules as one staff wrote down. What the shop sends and is answered is in `docs/CUSTOMER_REQUESTS.md`.
+Each request arrives for the connection's **Company for Orders** and **Warehouse for Order Lines** (or its market's), whatever the shop sends, and follows the same rules as one staff wrote down. A shop sends one customer's request with a name and a contact, which staff tell, or a line it added up for several customers with no name, which it tells itself. What the shop sends and is answered is in `docs/CUSTOMER_REQUESTS.md`.
 
 ### A customer asks to be erased
 
-Open one of their Store Orders, their Store Customer or their Trade Account Request. In the menu (the three dots) choose **Erase this customer's details**. The page shows every order it found: check that they are all this customer's. Then type ERASE and press **Erase the details**. It cannot be undone. Orders that still wait for somebody are finished first; the page says which.
+Open one of their Store Orders, their Store Customer, their Trade Account Request or one of their Customer Requests. In the menu (the three dots) choose **Erase this customer's details**. The page shows every order and every customer request it found: check that they are all this customer's. Then type ERASE and press **Erase the details**. It cannot be undone. Orders that still wait for somebody, and customer requests that are still open, are finished first; the page says which.
 
-Afterwards the page lists the ERPNext records with this customer (Customer, Contacts, Addresses, invoices and so on). Those you deal with by hand, with the accountant: tax law asks for some of them to be kept. Erase the customer at the shop too. Their Customer Requests are not reached yet: a manager deletes those by hand. **Erased Customers' Details** keeps who did it and when, and never whose.
+Afterwards the page lists the ERPNext records with this customer (Customer, Contacts, Addresses, invoices and so on). Those you deal with by hand, with the accountant: tax law asks for some of them to be kept. Erase the customer at the shop too. A Customer Request with the customer's email loses the name, phone, email and town and keeps what was asked for; one that shares only a phone number is named for you to look at. A line an online shop added up names nobody and has nothing to erase. **Erased Customers' Details** keeps who did it and when, and never whose.
 
 ### Stock and prices
 
-- **Stock**: choose **Warehouses Whose Stock the Store Shows**, then tick **Send Stock Figures to This Store**. Every hour the store is told what may be sold (on hand, less what Sales Orders hold, less goods past their expiry date). Once ticked, **Sending > Send stock figures now** works them out at once.
+- **Stock**: choose **Warehouses Whose Stock the Store Shows**, then tick **Send Stock Figures to This Store**. Choose the shop's own shelves: a warehouse for goods that were turned down (Is Rejected Warehouse ticked in ERPNext, such as Damaged on Arrival) or for goods on the road (Warehouse Type Transit) is refused when you add it, here and as Warehouse for Order Lines. "Goods Received, To Check" carries no such mark in ERPNext, so the page cannot refuse it: do not choose it. Every hour the store is told what may be sold (on hand, less what Sales Orders hold, less goods past their expiry date). Once ticked, **Sending > Send stock figures now** works them out at once.
 - **Prices**: choose **Price List for the Store's Prices** (a selling list in the store's currency) and, if wanted, **Price List for Sale Prices**; tick **Send Prices to This Store**. A product with no price in the list keeps the store's price; a price of nought is never sent. Once ticked, **Sending > Send prices now** works them out at once.
 
 Both go only while sending is allowed. Until then they wait on the send list, and only the newest for each product goes. The two Sending buttons answer how many went on the send list ("12 stock figures put on the send list.", "1 price put on the send list."); the connection's notes, What Was Found and What Was Found About Prices, say the rest.
@@ -496,6 +533,8 @@ Both go only while sending is allowed. Until then they wait on the send list, an
 
 - **Keep the Delivery Engine's Details**: each order read from then on keeps what the Delivery Engine recorded at checkout, and Make its draft Delivery Note is offered on the store order. It only reads.
 - **Tell the Store When an Order Is Delivered**: once the submitted Delivery Notes deliver all of a store order, the store is told the order is completed, through the send list. **The store then emails the customer.** It needs sending allowed and the store Live.
+- **Days Kept for Collection** (under Orders the Customer Collects): how many days an order stays at the shop once a person has pressed Ready to Collect. It starts empty, and empty means no last day is written or told to anyone. Type the number the shop really keeps to.
+- **Tell the Store When an Order Is Ready to Collect** (a Medusa store): at the press the order is fulfilled at Medusa, with the last day where there is one, and at the Delivery Note that fulfilment is marked delivered. **The shop may then tell the customer.** Agree that message with whoever looks after the shop first. A WooCommerce shop's Delivery Engine is told the same under Tell the Delivery Engine How Deliveries Go.
 - **Hold New Products Until Delivery Is Set Up** (under Delivery Set-ups): off until ticked. Then a product this shop does not have yet waits on the send list until a PIM Manager has checked a delivery set-up for the shop's country ("Delivery set-ups for a shop", under PIM Manager). Tick it only once the set-up is there, or every new product waits. Products the shop has, stock figures, prices and stops are never held, and unticking it lets the waiting products go at the next round.
 
 ### Wholesale and quantity prices
@@ -505,6 +544,17 @@ Both go only while sending is allowed. Until then they wait on the send list, an
 3. Tick **Send Group Prices to This Store** (each group's price goes to the store's products every hour) and/or **Set Customers' Groups from the Store** (a wholesale order puts the ERPNext Customer in the paired group, unless a person chose another group for them). Unticking Send Group Prices takes back every group price still waiting on the send list.
 
 Tiered prices and group sale prices are listed only, never sent.
+
+### Each shop's own words, each company's SKU and where wholesale begins
+
+Four boxes on the tab Products of the connection, under **Each Shop's Words, Each Company's SKU and Wholesale**. All are off, and with all off a shop gets exactly what it got before. Tick one only once whoever looks after the shop says their side reads it. What the shop is sent is in `docs/MEDUSA.md`.
+
+- **Send Each Shop's Own Words** (a Medusa store): each shop gets the words and search phrases that were approved for it alone in the PIM. For that, the shop's line under **Sales Channel for Each Medusa Sales Channel** has to name the shop's PIM sales surface in What May Be Sold Here. Where words are for a surface that no line names, **What Was Found** says how many products, and that no shop is told to show them. Products that have such words are sent once more.
+- **Send Only the Words for This Shop's Country**: of the words for places, only those for the country of the connection's **Market** go. Without a market the page answers "Send Only the Words for This Shop's Country needs a Market that names its country." Words for the shop alone always go.
+- **Send Each Company's SKU** (a Medusa store, with Several Companies May Sell the Same Product): the shop is told, beside each seller of an item, the SKU the PIM gave that company for it. Nothing is typed here: a company gets its SKU in the PIM. The item's own SKU at the store stays as it is.
+- **Say Where Wholesale Begins** (a Medusa store, where quantity prices are sent): when an item's last quantity price ends at a quantity, such as 21 to 30, the shop is sent that price without an end and is told that wholesale begins at 31. So 31 pieces cost the last price each, not the price of one. Give the last Pricing Rule a Max Qty in ERPNext for the items this is wanted for; a last price without an end stays as it is.
+
+On a WooCommerce store only the second box is used, and the other three are refused with "... is for a Medusa store only. Untick it."
 
 ### Markets
 
@@ -527,6 +577,7 @@ Under **Regular Comparison**, tick **Compare Every Day**. The connection has to 
 | --- | --- |
 | "Your login may not do this. Ask a Sales Manager." | That step is a Sales Manager's. Ask one, or ask a System Manager for the role |
 | "Your login may not do this. Ask a PIM Manager." | That step is a PIM Manager's |
+| "... is a warehouse for goods that were turned down ..." or "... for goods on the road ... A shop cannot sell from it" | On a Store Connection you chose a warehouse nothing is sold from. Choose the shop or store the goods are sold from. A connection that named such a warehouse before is not held up; change it when you can |
 | "Not permitted" on a store app page | Your login may not open that page. The Store Connection is a System Manager's and a PIM Manager's |
 | "Insufficient Permission for PIM External Instance" | A box that leads to a store's External Instance, which Sales staff may not read. In a list, filter by **Store Name** instead |
 | "Your login may not make Delivery Notes in ERPNext, so none was made. ..." | Ask for ERPNext's Sales User or Stock User role, or ask someone who has it to press the button |

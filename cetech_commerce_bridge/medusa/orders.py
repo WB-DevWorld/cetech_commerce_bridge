@@ -91,7 +91,7 @@ from cetech_commerce_bridge.medusa.client import (
 )
 from cetech_commerce_bridge.medusa.locations import location_map
 from cetech_commerce_bridge.medusa.owners import owner_differences
-from cetech_commerce_bridge.medusa.packs import sold_item
+from cetech_commerce_bridge.medusa.packs import sold_as, sold_item
 from cetech_commerce_bridge.medusa.promise import promised_day
 from cetech_commerce_bridge.medusa.sellers import LineSellers, location_of, price_list_of
 from cetech_commerce_bridge.medusa.shared_payments import may_be_shared
@@ -900,11 +900,19 @@ def _make_sales_order(name):
 	for line in record.get("items") or []:
 		sku = str(line.get("variant_sku") or "").strip()
 		# A pack is sold as its units: the quantity and the rate are per unit, the line's total stays.
-		item, units = sold_item(sku)
+		item, units, whose = sold_as(sku)
 		quantity = flt(line.get("quantity")) * units
 		if not item or quantity <= 0:
 			problems.append(
 				_("No ERPNext Item for the line {0} (SKU {1}).").format(line.get("title"), sku or "-")
+			)
+			continue
+		if whose and whose != company:
+			# Found through a company's own SKU (PIM D73), and the order is in another company's books.
+			problems.append(
+				_(
+					"The line {0} carries the SKU {1}, which is the SKU of {2} for this item, but this order is in the books of {3}. Check who sold it. If it is a sale for ERPNext, make its Sales Order by hand, then press Dealt With by Hand."
+				).format(line.get("title"), sku, whose, company)
 			)
 			continue
 		owned.append((line, item))

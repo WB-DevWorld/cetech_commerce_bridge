@@ -14,6 +14,7 @@
   "incoming_messages",
   "store_customers",
   "trade_requests",
+  "customer_requests",
   "left_section",
   "left_in_erpnext"
  ],
@@ -61,6 +62,12 @@
    "fieldname": "trade_requests",
    "fieldtype": "Int",
    "label": "Trade Account Requests",
+   "read_only": 1
+  },
+  {
+   "fieldname": "customer_requests",
+   "fieldtype": "Int",
+   "label": "Customer Requests",
    "read_only": 1
   },
   {

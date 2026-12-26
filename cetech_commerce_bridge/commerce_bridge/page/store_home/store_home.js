@@ -22,6 +22,7 @@
 	const METHOD = "cetech_commerce_bridge.simple.";
 	const ORDERS = "cetech_commerce_bridge.woocommerce.orders.";
 	const DELIVERY = "cetech_commerce_bridge.woocommerce.delivery.";
+	const COLLECTION = "cetech_commerce_bridge.collection.";
 	const PAGE = "store-home";
 	// What a customer asked for and could not get (customer_requests.py): its own form and list.
 	const REQUEST = "Bridge Customer Request";
@@ -32,6 +33,8 @@
 		paid: "Paid orders to start",
 		submit: "Sales Orders to check",
 		deliver: "Orders to deliver",
+		// Orders a person made ready that the customer has not collected yet (collection.py, D79).
+		collect: "Waiting to be collected",
 	};
 
 	function t(text, values) {
@@ -151,6 +154,8 @@
 
 	function orderGroup(group) {
 		let html = '<section class="cb-card" data-group="' + esc(group.key) + '"><h2>' + esc(group.title) + ' <span class="cb-count">' + group.count + "</span></h2>";
+		// A line under the title, for the group that has one (how many are past their last day to collect).
+		html += group.note ? '<p class="cb-muted">' + esc(group.note) + "</p>" : "";
 		html += group.rows.map((row) => orderRow(row, true)).join("");
 		if (group.count > group.rows.length) {
 			html += '<button class="cb-btn link" data-go="orders/' + esc(group.key) + '">' + esc(t("See all {0}", [group.count])) + "</button>";
@@ -416,6 +421,7 @@
 				accept_payment: [ORDERS + "accept_payment", { name: order.name, note: note }],
 				deal_with: [ORDERS + "deal_with", { name: order.name, note: note }],
 				delivery_note: [DELIVERY + "make_delivery_note", { name: order.name }],
+				ready_to_collect: [COLLECTION + "ready_to_collect", { name: order.name }],
 			};
 			busy(true);
 			const ticket = asked;
@@ -462,6 +468,8 @@
 			} else if (data.step) {
 				const step = view.order.next.buttons[Number(data.step)];
 				if (step.action === "open") return frappe.set_route("Form", step.doctype, step.name);
+				// A press the shop may tell the customer about is asked once more (Ready to Collect).
+				if (step.confirm) return frappe.confirm(esc(step.confirm), () => doStep(step));
 				if (!step.ask) return doStep(step);
 				const box = el.querySelector(".cb-ask");
 				box.innerHTML = askHtml(step.ask, step.label);

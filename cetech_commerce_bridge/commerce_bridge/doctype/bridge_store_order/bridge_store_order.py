@@ -42,7 +42,14 @@ class BridgeStoreOrder(Document):
 		self.set_onload("may_ask_paystack", may_be_checked(self))
 		from cetech_commerce_bridge.wording import full_names
 
-		self.set_onload("full_names", full_names(self, ("dealt_with_by", "payment_checked_by")))
+		self.set_onload(
+			"full_names", full_names(self, ("dealt_with_by", "payment_checked_by", "ready_to_collect_by"))
+		)
+		# An order the customer collects: where it stands, and whether this login may press Ready to
+		# Collect (collection.py, D79). Nothing for any other order.
+		from cetech_commerce_bridge.collection import standing
+
+		self.set_onload("collection", standing(self))
 
 	def validate(self):
 		if not self.flags.from_orders:

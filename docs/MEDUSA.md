@@ -80,7 +80,7 @@ Until that tick is on, mark orders fulfilled in Medusa by hand once they are del
   - The reference is "Medusa order N, ABBR". One Medusa order can make two Sales Orders for the same customer, and ERPNext refuses two with the same reference.
   - If the draft's total differs from the store's, it waits for a person. The store's total is never changed.
   - **Whose goods each line is.** One Matlao basket is one Medusa order and one draft for the shop, whoever owns its goods (Frank, 21 Dec 2026). Matlao copies each product's owner onto the cart line (`metadata.owner`). The Item's **Owning business** stays the record: the orders to supplying businesses, the weekly settlement and the report Shop Sales of Our Goods follow it. A line that names another owner than its Item is noted on the draft (a comment), for a person to check the Item or the product at Medusa; the draft is still made.
-- Nothing is submitted, paid, delivered or posted.
+- Nothing is submitted, paid, delivered or posted. The one exception, off until ticked: with **Submit a Paid Order by Itself**, a captured order whose draft is exactly the shop's order is submitted by the store app (`docs/ORDERS.md`, part 7). No payment is ever booked.
 
 ### Shipped and delivered
 
@@ -90,6 +90,15 @@ With **Tell the Store When an Order Is Delivered** ticked, each submitted Delive
 - the Shipment's **Tracking Status** set to Delivered, or a **Delivery Trip** stop for the note marked Visited, marks it delivered (`.../mark-as-delivered`).
 
 Medusa itself sends the customer no message for any of this: it has no part that sends messages (Delivery Engine issue 285, 25 Dec 2026). A shop shows the status it reads. A Delivery Trip marks a fulfilment delivered only; it never marks it shipped, so "on its way" comes only from an ERPNext Shipment. The order is read first: what the store already shows is not sent again; a fulfilment not at the store yet is tried again in five minutes. A fulfilment cancelled at the store stops for a person. Nothing is cancelled at Medusa.
+
+### Ready to collect and collected
+
+With **Tell the Store When an Order Is Ready to Collect** ticked (D79, off by default; `medusa/collection.py`, `docs/ORDERS.md` part 6), for an order whose delivery choice is a Pick-up line of a checked delivery set-up of the shop:
+
+- a person's press of **Ready to Collect** on the store order makes one fulfilment of what is still to hand over (`POST /admin/orders/<order>/fulfillments`), at the location the part was sold from. Its metadata carries `cetech_ready_to_collect` (the store app's own mark, by which a second try sees it) and, when the shop keeps a last day, `cetech_collect_by` as YYYY-MM-DD (CETECH-ERPNext issue 204);
+- the Delivery Note that hands the goods over makes no second fulfilment for them. When the Sales Order is then delivered in full, that fulfilment is marked delivered (`.../mark-as-delivered`), which Medusa shows as picked up.
+
+The press is only offered for a submitted Sales Order, so that ERPNext holds the goods while Medusa lets go of them: what a customer can buy at Medusa stays what ERPNext has free less the buffer (the reasons are at the top of `medusa/collection.py`). A key that may not mark a fulfilment delivered (CETECH_Medusa answered 403 on 26 Dec 2026) leaves a plain refusal on the send list, saying to mark it picked up in Medusa by hand; the Delivery Note is never stopped. Medusa does not let a picked-up fulfilment be cancelled, so a Delivery Note cancelled afterwards leaves a comment for a person. Nothing is cancelled at Medusa.
 
 ## Payments
 
@@ -136,6 +145,14 @@ Frank's "yes" of 18 December 2026. Off until a System Manager ticks **Send Produ
 An item listed on two surfaces of one company (the web store's and the app's) is one variant at Medusa; the words and pictures come from the surface named first on the connection.
 
 **Quantity prices** (24 December 2026, off by default). With **Quantity Prices** ticked on a shop's line under Sales Channel for Each Medusa Sales Channel, each variant of a product sold only in ticked shops carries, after its price of one, a line for each quantity step: `{currency_code, amount, min_quantity, max_quantity}`; `max_quantity` is null on the last step when it has no end. Medusa charges the step in the basket. The steps are ERPNext's selling **Pricing Rules** on the Item itself (Apply On: Item Code) with a **Min Qty**, for everyone and valid today. To add one: the item, Min Qty and Max Qty, the store's currency, and under Rate or Discount a Rate, a Discount Percentage or a Discount Amount. With a Rate or an amount, also choose the store's price list under For Price List: the figure must be what the customer pays, tax inside, as in that list. A rule in another unit or currency, with a coupon, a warehouse, an amount spent, a condition or added-up quantities, or not below the price of one, is left out and counted in What Was Found. Two rules that start at the same quantity with different prices leave out all of that Item's steps. Rules on an Item Group, a Brand or a template Item are not read. Medusa keeps the steps on the variant for every sales channel, so a product also sold in a shop that is not ticked (or has no line) gets none in either. Code: `medusa/quantity_prices.py`.
+
+**Where wholesale begins** (26 December 2026, PIM D80, off by default). The owner's rule: above the last bulk price a customer may still buy, at the price of that last step, and the shop says that wholesale prices begin there. Medusa does otherwise by itself: where the last step ends at 30, 31 pieces go back to the price of one. With **Say Where Wholesale Begins** ticked on the connection (Products, Each Shop's Words, Each Company's SKU and Wholesale), and only where quantity prices are sent:
+
+- when the last step of an Item has an end in ERPNext (Max Qty 30), that step is sent with `max_quantity` null, so 31 pieces and more keep its price;
+- the variant's metadata carries `cetech_wholesale_from`: the end plus one (`31`), a whole number of pieces. The storefront says from there that wholesale prices apply, and how to get them;
+- a pack follows as it follows every step: four boxes of 10 cost what 40 pieces cost. A pack's variant carries the same number, in pieces: multiply the packs in the basket by `cetech_units_in_pack`.
+
+An Item whose last step has no end is sent exactly as without the tick, and so is one sold in two currencies whose last steps end at different quantities: one number cannot be true of both. When the end is taken away in ERPNext, or the box is unticked, `cetech_wholesale_from` goes once more as null and the step has its end again. Unticked, nothing is added to any product. Tests: `test_medusa_wholesale_from`.
 
 **Orders in another currency** (24 December 2026). An order becomes a draft when it is in the currency its company keeps its books in; a company that keeps them in US dollars takes dollar orders. The draft uses the connection's Selling Price List when that is in the order's currency, else the only enabled selling price list that is; with none, or several, the order waits for a person. The payment must be recorded at Medusa in the order's own currency. One captured in another waits for a person, because 100 cedis never cover 12 dollars. If the card is charged in cedis for a dollar order, the payment at Medusa therefore stays in dollars and carries the cedi amount, the rate and its time in its data. It does so as `payment.data.cetech_charge`: `{"currency": "ghs", "amount": "135.00", "rate": "11.25", "rate_date": "2026-12-24"}`. The order keeps both, the draft Payment Entry books the cedis received where the account is in cedis, and a charge that does not agree with the order waits for a person. Dollar prices are not sent to Medusa yet. Code: `medusa/orders.py`. Tests: `test_medusa_dollar_orders`.
 
@@ -186,6 +203,7 @@ Tried on 24 December on a Medusa 2.24.0 run locally, with an admin login for the
 | `metadata.company`, `metadata.company_name` | The short word of the company's stock location at Medusa (its `company` metadata), and the ERPNext Company's name |
 | `metadata.owner`, `metadata.owner_name` | The business that owns the goods (the Item's **Owning business**), beside the company that sells them: its ERPNext abbreviation in small letters (`kingsales`) and its Company name. Goods whose Item names no owner, or names the seller, are the seller's own (the location's short word, `cb`). Each variant's metadata names its own Item's owner too; a product holding the goods of two businesses names the first variant's, and What Was Found says so (Frank, 21 Dec 2026: Matlao is one marketplace, `medusa/owners.py`) |
 | `metadata.cetech_local_texts` | The PIM's approved words for a country, region or city, or for this sales surface alone (PIM D37). Only there when the product has any, or had some before (then an empty list). See below |
+| `metadata.cetech_words_by_channel` | With **Send Each Shop's Own Words** ticked (off): each shop's own words for everywhere, by sales channel and language (PIM D80). Only there when a shop has some, or had some before (then an empty object). See below |
 | Sales channels | Each channel whose line in the store's `metadata.channel_companies` lists that word. The product is taken out of the others. A channel whose line under **Sales Channel for Each Medusa Sales Channel** names a PIM sales surface (What May Be Sold Here) gets only the products the PIM does not keep off that surface (PIM D33 and D64: Not Sold Online, Not Sold On, Discontinued, Archived, or an owning business kept off it). A stop saved on the product goes on the send list at once, without waiting for the hour or for the store to answer, and so does its end (`medusa/stops.py`); a surface switched off lets nothing in. A product the PIM keeps out of every channel, or off its company's own surface, is taken out of them all (when it is listed on two surfaces and kept off one, only the channel whose line names that surface is closed to it); one the store does not have yet is not made |
 | Shipping profile | The store's default one |
 | Variants | One for each enabled single-unit listing: its SKU (the PIM's store SKU), its choices (the family's variant dimensions; Medusa's own "Default option" when it has none) and its price |
@@ -200,9 +218,26 @@ Tried on 24 December on a Medusa 2.24.0 run locally, with an admin login for the
  "only_here": false, "locale": "fr", "text": {"title": "...", "short_description": "..."}}
 ```
 
-`kind` is `country`, `region`, `city`, or `everywhere` (no place: words for this shop alone). `text` may hold `title`, `short_description`, `long_description`, `seo_title`, `meta_description` and `search_words`; the last is for staff and is not shown.
+`kind` is `country`, `region`, `city`, or `everywhere` (no place: words for this shop alone). `text` may hold `title`, `short_description`, `long_description`, `seo_title` and `meta_description`. Without the tick below, the rows are those of one sales surface: the one named first for the product under Which Company Each Sales Surface Sells For, in every sales channel alike.
 
 The storefront fills each box on its own, in the customer's language only: the row of the customer's place (`only_here` first), then the place named by `inside`, and so on up, then the `everywhere` row, then the product's own words. A place with no row shows the product's own words, so nothing is needed for the rest of the world. A storefront that does not read the field goes on as before. Do not make a web page for each city: Google counts near-identical city pages as spam, and its language tags know only languages and countries.
+
+**Each shop's own words** (26 December 2026, PIM D74 and D80, off by default). One Medusa product stands in several shops, and the PIM can hold words for one shop alone, with search phrases that were checked with them. With **Send Each Shop's Own Words** ticked on the connection (Products, Each Shop's Words, Each Company's SKU and Wholesale):
+
+- `metadata.cetech_local_texts` also holds the rows of every PIM sales surface that a line under **Sales Channel for Each Medusa Sales Channel** names, not only the first surface's. A row for one shop alone (`only_here` true) carries `channels`: the Medusa sales channel ids whose line names that row's surface. Show such a row only in those channels. An empty list means that no line names the surface, so no shop is told to show the row; What Was Found counts those products, and choosing the surface on the shop's line puts it right. A row for every shop has no `channels` and goes once.
+- A row with approved search phrases carries `search_words`, a list, beside `text`. They are for the shop's search and its tags, not for staff only. Words approved before the PIM checked phrases have none.
+- `metadata.cetech_words_by_channel` gives each shop its own words for everywhere, ready to use, from the rows for that shop alone that name no place:
+
+```json
+{"sc_...": {"en-GH": {"title": "...", "short_description": "...", "long_description": "...",
+                      "seo_title": "...", "meta_description": "...", "search_words": ["...", "..."]}}}
+```
+
+Only the boxes that differ from the product's own words are there, and `search_words` only when the shop has some. A sales channel whose shop has no words of its own is left out; so is one whose line names no surface. The same words are also in `cetech_local_texts`, as the rows with `kind` `everywhere`.
+
+Ticking the box sends each product that has words for one shop once more; a product without any is not sent again. Unticked, the rows go back to what they were and an empty `cetech_words_by_channel` goes once. Code: `shop_words.py`. Tests: `test_medusa_shop_words`.
+
+**Only the words for the shop's country** (off by default; a WooCommerce store has the box too). With **Send Only the Words for This Shop's Country** ticked, the words for places of every other country than the one of the connection's **Market** stay behind: a store that sells in Ghana does not carry the words for Lomé. Words for a shop alone that name no place always go. The box needs a market with a country, and the save says so. One connection has one market, so every shop of a Medusa store gets the same country's words.
 
 **At the store**
 
@@ -265,11 +300,22 @@ So CETECH Ghana sells a product on Matlao itself once the product is listed on i
             "usd": {"company": "intl", "company_name": "Intl Buyers Company"}}}
 ```
 
+With **Send Each Company's SKU** ticked as well (26 December 2026, PIM D73 and D80, off by default), a seller whose company has its own SKU for the item in the PIM carries it as `sku`:
+
+```json
+{"sc_...": {"ghs": {"company": "cetech", "company_name": "CETECH Ghana", "sku": "PIM-000457"},
+            "usd": {"company": "intl", "company_name": "Intl Buyers Company"}}}
+```
+
+A company without a code is named as before, and so is every seller of a pack: the code stands for one unit of the item. The variant's own `sku` at Medusa does not change, and stock, prices and orders go on using it. The box does nothing while Several Companies May Sell the Same Product is unticked. Tick it only when Medusa's team says their side is ready. Code: `company_skus.py`, `told` in `medusa/sellers.py`. Tests: `test_company_skus`.
+
 `metadata.company` stays one company, that of the first surface listing the product, for a shop that does not know the new field. The whole value goes each time. An empty `cetech_sellers` means the sellers were taken back (the switch went off): read it as absent and use `metadata.company`. CETECH_Medusa reads it so from its pull request 54 at 9473ccd on; do not switch several sellers off again on a store with an older version, which would stop selling those products. An order of such a product is read as before, by its stock location; when the product is no longer in that shop at all, the order waits for a person.
 
 **One stock figure.** Medusa adds up the stock of every location a shop may sell from. So an item gets its figure at one location only: what all its sellers have free together, less the buffer. At any other location it gets only what Medusa already holds there for orders. A WooCommerce shop that sells from one of those warehouses leaves out what another seller sold from it. A supply order between two sellers is not counted as a second sale. While goods travel from one seller to another the figure is too low, never too high.
 
 **Orders.** A line belongs to the seller named on its variant for the order's sales channel and currency. The Sales Order is in that company's books; the fulfilment is told to the location that holds the goods. An order once kept stays with its company, whatever changes later, also after the switch is off. A line with no seller in that currency, or whose product is gone from the store, waits for a person. A basket with goods of two sellers becomes two Sales Orders, and its payment waits for a person, unless the shop has One payment for several companies set up.
+
+**A line that carries a company's SKU.** Where a line's SKU is no Item, no PIM code and no pack's code, the PIM is asked whether it is a company's own SKU (`cetech_pim.api.company_sku_owner`). If so, the line stands for one unit of that company's item, also when the code was switched off in the PIM since. No switch: it only finds an Item where none was found, and a line that found its Item before finds it the same way, without the PIM being asked. Who sold the line is still read as above, from the variant's own SKU or the stock location. When that company is not the one the code belongs to, the order waits for a person and says whose SKU it is. A WooCommerce shop sells for one company, so there the code only finds the Item (`medusa/packs.py`, `woocommerce/orders.py`).
 
 **Before ticking it for a production shop:**
 

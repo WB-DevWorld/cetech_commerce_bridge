@@ -1,0 +1,748 @@
+# Copyright (c) 2026, CETECH Ghana
+# License: MIT. See license.txt
+
+"""Lines an online shop adds up and answers for itself (customer_requests.py, rules 6 to 8; decision
+D75, second part; docs/CUSTOMER_REQUESTS.md), and a customer's requests when the customer is erased.
+
+The shops, the customers and the goods are made up. No store is reached and nothing is sent to anyone.
+"""
+
+import json
+from pathlib import Path
+
+import frappe
+import frappe.app
+import frappe.handler
+from cetech_pim.tests.factories import make_instance, make_item, make_system
+from frappe.utils import add_days, getdate, nowdate
+from werkzeug.test import EnvironBuilder
+from werkzeug.wrappers import Request
+
+from cetech_commerce_bridge import customer_requests as requests
+from cetech_commerce_bridge import erasing, simple
+from cetech_commerce_bridge.commerce_bridge.report.what_customers_asked_for import what_customers_asked_for
+from cetech_commerce_bridge.customer_requests import (
+	ARRIVED,
+	ARRIVED_SHOP,
+	CLOSED,
+	IN_STOCK,
+	IN_STOCK_SHOP,
+	ON_REQUEST,
+	REQUEST,
+	TOLD,
+	WAITS_FOR_PRODUCT,
+)
+from cetech_commerce_bridge.tests import erp
+from cetech_commerce_bridge.tests.test_customer_requests import CONNECTION, MR, RequestsCase, as_user
+from cetech_commerce_bridge.tests.test_erasing import EMAIL, ErasingCase, person_order
+from cetech_commerce_bridge.tests.test_orders import OrdersCase
+from cetech_commerce_bridge.woocommerce.orders import ORDER, make_sales_order
+
+FOLDER = Path(requests.__file__).parent / "commerce_bridge" / "doctype" / "bridge_customer_request"
+NOBODY_RINGS = "nobody here has to ring anyone"
+
+
+class LinesCase(RequestsCase):
+	def setUp(self):
+		super().setUp()
+		system = make_system("line_shop", "Line Shop")
+		self.store = make_instance(
+			"line_store", "Line Store", system.name, base_url="https://shop.example.test"
+		).name
+		requests.ensure_role()
+		self.sender = self.login("line-shop@example.test")
+		self.connection = frappe.get_doc(
+			{
+				"doctype": CONNECTION,
+				"external_instance": self.store,
+				"order_company": erp.COMPANY,
+				"order_warehouse": self.shop,
+				"receive_customer_requests": 1,
+				"customer_requests_from": self.sender.name,
+			}
+		).insert(ignore_permissions=True)
+
+	def login(self, email):
+		user = frappe.get_doc(
+			{"doctype": "User", "email": email, "first_name": "Shop", "send_welcome_email": 0}
+		).insert(ignore_permissions=True)
+		user.add_roles(requests.ROLE)
+		return user
+
+	def line(self, by=None, **extra):
+		"""A line as a shop sends it: added up, with no name and no contact."""
+		body = {"request_id": "line_1", "sku": self.item, "quantity": 3, "customers": 3, **extra}
+		return as_user(by or self.sender, requests.receive, **body)
+
+	def made(self, **extra):
+		return frappe.get_doc(REQUEST, self.line(**extra)["reference"])
+
+	def standing(self, number="line_1"):
+		return as_user(self.sender, requests.status, number)
+
+	def day_on_the_row(self, name):
+		return frappe.get_all("Material Request Item", filters={"parent": name}, pluck="schedule_date")[0]
+
+	def tell_group(self, user=None):
+		groups = as_user(user or self.seller, simple.home)["groups"]
+		return next((group for group in groups if group["key"] == "tell"), None)
+
+
+class TestALineWithoutNames(LinesCase):
+	def test_a_line_comes_in_with_how_many_customers_and_no_name(self):
+		body = {
+			"request_id": "line_1",
+			"sku": self.item,
+			"missing": "sold_out",
+			"quantity": 3,
+			"customers": 3,
+			"needed_by": add_days(nowdate(), 9),
+			"town": "Kumasi",
+			"buying_as": ["retail", "wholesale"],
+		}
+		answer = as_user(self.sender, requests.receive, **body)
+		self.assertEqual(answer, {"received": True, "reference": answer["reference"]})
+		doc = frappe.get_doc(REQUEST, answer["reference"])
+		self.assertEqual((doc.customers, doc.quantity, doc.item), (3, 3, self.item))
+		self.assertEqual((doc.customer_name, doc.phone, doc.email, doc.customer), (None, None, None, None))
+		self.assertEqual(doc.missing, "It was sold out")
+		self.assertEqual(
+			(doc.buying_as, doc.buying_kinds), ("In several of these ways", "For themselves, For a business")
+		)
+		self.assertEqual((doc.company, doc.warehouse, doc.town), (erp.COMPANY, self.shop, "Kumasi"))
+		self.assertEqual((doc.asked_through, doc.external_instance), ("At the online shop", self.store))
+		# Its goods are asked for as any request's are.
+		self.assertEqual(doc.status, ON_REQUEST)
+		self.assertEqual(self.rows(doc.material_request), [(self.item, self.shop, 3)])
+		self.assertEqual(self.day_on_the_row(doc.material_request), getdate(add_days(nowdate(), 9)))
+
+	def test_a_name_and_a_contact_sent_empty_are_not_kept(self):
+		doc = self.made(customer_name="", phone="  ", email="", buying_as="wholesale", missing="version")
+		self.assertEqual((doc.customer_name, doc.phone, doc.email), (None, None, None))
+		self.assertEqual((doc.buying_as, doc.buying_kinds), ("For a business", None))
+		self.assertEqual(doc.missing, "The version they wanted is not there")
+		# One way of buying sent as a list is that one way.
+		doc = self.made(
+			request_id="line_2", buying_as=["bulk", "bulk"], missing="unknown", asked_for="A kiln"
+		)
+		self.assertEqual((doc.buying_as, doc.buying_kinds), ("In bulk", None))
+		self.assertEqual(doc.missing, "The shop does not have this product")
+		self.assertEqual(self.made(request_id="line_3").buying_as, "For themselves")
+
+	def test_without_customers_the_rule_of_this_morning_holds(self):
+		for extra, said in (
+			({"customers": None}, "customer_name, phone or email"),
+			({"customers": "", "customer_name": "Ama Mensah"}, "phone or email"),
+			({"customers": None, "phone": "0200000000"}, "customer_name"),
+		):
+			with self.assertRaises(frappe.ValidationError) as refused:
+				self.line(**extra)
+			self.assertIn(said, str(refused.exception), extra)
+		self.assertEqual(frappe.db.count(REQUEST), 0)
+		doc = self.made(customers=None, customer_name="Ama Mensah", phone="0200000000")
+		self.assertEqual((doc.customers, doc.customer_name, doc.status), (0, "Ama Mensah", ON_REQUEST))
+
+	def test_what_is_wrong_is_refused_and_named(self):
+		for extra, said in (
+			({"customers": 0}, "customers is a whole number"),
+			({"customers": -2}, "customers is a whole number"),
+			({"customers": 2.5}, "customers is a whole number"),
+			({"customers": "several"}, "customers is a whole number"),
+			({"customers": True}, "customers is a whole number"),
+			({"missing": "gone"}, "missing is sold_out, version or unknown"),
+			({"buying_as": ["retail", "gift"]}, "retail, bulk or business"),
+			({"buying_as": "everyone"}, "retail, bulk or business"),
+			({"sku": ""}, "sku or asked_for"),
+			({"quantity": None}, "quantity"),
+		):
+			with self.assertRaises(frappe.ValidationError) as refused:
+				self.line(**extra)
+			self.assertIn(said, str(refused.exception), extra)
+		self.assertEqual(frappe.db.count(REQUEST), 0)
+		self.assertEqual(self.made(customers="4").customers, 4)
+
+	def test_it_is_only_for_the_shop_s_login_and_only_while_switched_on(self):
+		self.line()
+		calls = (
+			lambda: requests.receive(request_id="line_9", sku=self.item, quantity=1, customers=1),
+			lambda: requests.status("line_1"),
+			lambda: requests.statuses(["line_1"]),
+			lambda: requests.told("line_1"),
+		)
+		stranger = self.login("another-shop@example.test")
+		for user in (self.seller, self.buyer, stranger, frappe._dict(name="Guest")):
+			for call in calls:
+				with self.assertRaises(frappe.PermissionError):
+					as_user(user, call)
+		self.connection.receive_customer_requests = 0
+		self.connection.save(ignore_permissions=True)
+		for call in calls:
+			with self.assertRaises(frappe.PermissionError):
+				as_user(self.sender, call)
+
+	def test_a_person_cannot_type_what_only_the_shop_sends(self):
+		doc = self.ask(customers=5, missing="It was sold out", buying_kinds="For themselves, In bulk")
+		self.assertEqual((doc.customers, doc.missing, doc.buying_kinds), (0, None, None))
+		# So a request written down by staff always names its customer.
+		with self.assertRaises(frappe.ValidationError) as refused:
+			self.ask(customers=5, customer_name=None)
+		self.assertIn("customer's name", str(refused.exception))
+		line = self.made()
+		line.customers = 99
+		as_user(self.seller, line.save)
+		self.assertEqual(self.again(line).customers, 3)
+
+
+class TestNobodyHereRingsAnyone(LinesCase):
+	def test_goods_that_arrive_stand_for_the_shop_to_read_and_nobody_gets_a_note(self):
+		doc = self.made()
+		# Even if a person at a desk stood as the one who wrote it down.
+		frappe.db.set_value(REQUEST, doc.name, "owner", self.seller.name)
+		named = self.ask(quantity=1)
+		erp.stock(self.item, self.shop, 4)
+		self.assertEqual(requests.mark_arrived(self.item, self.shop), [doc.name, named.name])
+		self.assertEqual((self.again(doc).status, self.again(named).status), (ARRIVED_SHOP, ARRIVED))
+		self.assertIn(NOBODY_RINGS, self.words(doc))
+		self.assertNotIn("press Customer Told", self.words(doc))
+		notes = frappe.get_all("Notification Log", filters={"document_type": REQUEST}, pluck="document_name")
+		self.assertEqual(notes, [named.name])
+		# Customers to Tell counts the customer staff tell, and never the shop's line.
+		group = self.tell_group()
+		self.assertEqual(group["count"], 1)
+		self.assertEqual(group["filters"], {"status": ["in", [IN_STOCK, ARRIVED]]})
+		self.assertEqual(self.standing(), {"status": "arrived"})
+
+	def test_goods_that_are_in_stock_already_say_the_same(self):
+		erp.stock(self.item, self.shop, 5)
+		doc = self.made()
+		self.assertEqual(doc.status, IN_STOCK_SHOP)
+		self.assertFalse(doc.material_request)
+		self.assertIn(NOBODY_RINGS, self.words(doc))
+		self.assertIsNone(self.tell_group())
+		self.assertEqual(self.standing(), {"status": "in_stock"})
+		# What stands ready for the shop's customers is not promised to the next one who asks.
+		self.assertEqual(self.ask(quantity=3).status, ON_REQUEST)
+		self.assertEqual(self.ask(quantity=2, customer_name="Kofi Boateng").status, IN_STOCK)
+
+	def test_the_shop_says_when_it_has_told_its_customers(self):
+		doc = self.made()
+		with self.assertRaises(frappe.ValidationError) as refused:
+			as_user(self.sender, requests.told, "line_1")
+		self.assertIn("on_order", str(refused.exception))
+		erp.stock(self.item, self.shop, 3)
+		requests.mark_arrived(self.item, self.shop)
+		self.assertEqual(as_user(self.sender, requests.told, "line_1"), {"status": "told"})
+		doc = self.again(doc)
+		self.assertEqual((doc.status, doc.told_by), (TOLD, self.sender.name))
+		self.assertTrue(doc.told_on)
+		self.assertIn("The shop said that it has told its customers", self.words(doc))
+		self.assertEqual(self.standing(), {"status": "told"})
+		# Said again, it answers the same. Its pieces are free for the next customer.
+		self.assertEqual(as_user(self.sender, requests.told, "line_1"), {"status": "told"})
+		self.assertEqual(requests.free_pieces(self.item, self.shop), 3)
+
+	def test_the_shop_cannot_finish_what_is_not_its_own_to_tell(self):
+		erp.stock(self.item, self.shop, 9)
+		self.line(request_id="named_1", customers=None, customer_name="Ama Mensah", phone="0200000000")
+		with self.assertRaises(frappe.ValidationError) as refused:
+			as_user(self.sender, requests.told, "named_1")
+		self.assertIn("whom staff tell", str(refused.exception))
+		for number in ("nothing", "", None):
+			with self.assertRaises(frappe.DoesNotExistError):
+				as_user(self.sender, requests.told, number)
+		# Another shop's line is not found, whatever its number.
+		system = make_system("line_shop_two", "Line Shop Two")
+		second = make_instance(
+			"line_store_two", "Line Store Two", system.name, base_url="https://two.example.test"
+		)
+		other = self.login("second-line-shop@example.test")
+		frappe.get_doc(
+			{
+				"doctype": CONNECTION,
+				"external_instance": second.name,
+				"order_company": erp.COMPANY,
+				"order_warehouse": self.stores,
+				"receive_customer_requests": 1,
+				"customer_requests_from": other.name,
+			}
+		).insert(ignore_permissions=True)
+		self.line()
+		with self.assertRaises(frappe.DoesNotExistError):
+			as_user(other, requests.told, "line_1")
+		self.assertEqual(as_user(other, requests.statuses, ["line_1", "named_1"]), {})
+
+	def test_a_person_may_finish_the_line_or_close_it(self):
+		erp.stock(self.item, self.shop, 3)
+		doc = self.made()
+		self.assertEqual(as_user(self.keeper, requests.customer_told, doc.name), {"status": TOLD})
+		doc = self.again(doc)
+		self.assertEqual((doc.status, doc.told_by), (TOLD, self.keeper.name))
+		self.assertIn("A person here said that the shop has told its customers", self.words(doc))
+		erp.stock(self.item, self.shop, 0)
+		second = self.made(request_id="line_2")
+		answer = as_user(
+			self.seller, requests.close_without_goods, second.name, "The shop stopped selling it"
+		)
+		self.assertEqual(answer["status"], CLOSED)
+		self.assertFalse(frappe.db.exists(MR, second.material_request))
+
+	def test_the_form_and_the_list_say_plainly_that_nobody_here_rings(self):
+		fields = {
+			row["fieldname"]: row
+			for row in json.loads((FOLDER / "bridge_customer_request.json").read_text())["fields"]
+		}
+		hint = fields["shop_tells_hint"]
+		self.assertIn("nobody here has to ring anyone", hint["options"])
+		self.assertEqual(hint["depends_on"], "eval:doc.customers")
+		for box in ("customers", "missing", "buying_kinds", "details_erased_on"):
+			self.assertEqual(fields[box]["read_only"], 1, box)
+		self.assertNotIn("reqd", fields["customer_name"])
+		statuses = fields["status"]["options"].split("\n")
+		for status in (IN_STOCK_SHOP, ARRIVED_SHOP):
+			self.assertIn(status, statuses)
+			self.assertIn("the shop tells its customers", status)
+
+
+class TestMoreCustomersJoined(LinesCase):
+	def test_new_numbers_are_taken_and_the_row_of_the_draft_follows(self):
+		first = self.line(quantity=2, customers=2)
+		doc = frappe.get_doc(REQUEST, first["reference"])
+		draft = doc.material_request
+		self.assertEqual(self.rows(draft), [(self.item, self.shop, 2)])
+		day = add_days(nowdate(), 6)
+		more = {"quantity": 5, "customers": 4, "needed_by": day, "buying_as": ["retail", "business"]}
+		self.assertEqual(self.line(**more), {"received": True, "reference": doc.name, "changed": True})
+		doc = self.again(doc)
+		self.assertEqual((doc.quantity, doc.stock_qty, doc.customers), (5, 5, 4))
+		self.assertEqual((doc.needed_by, doc.buying_kinds), (getdate(day), "For themselves, For a business"))
+		self.assertEqual((doc.status, doc.material_request, doc.added_qty), (ON_REQUEST, draft, 5))
+		self.assertEqual(self.rows(draft), [(self.item, self.shop, 5)])
+		self.assertEqual(self.day_on_the_row(draft), getdate(day))
+		self.assertEqual(frappe.db.count(REQUEST), 1)
+		self.assertIn(
+			"The shop sent new numbers for this line: 5 for 4 customers. It had 2 for 2", self.words(doc)
+		)
+		self.assertIn("has new numbers: 5 of", self.words(frappe.get_doc(MR, draft)))
+		# Sent again unchanged, it answers as it always did, and so does a message that leaves the day
+		# and the ways of buying out: they stay.
+		changed = frappe.db.get_value(MR, draft, "modified")
+		for again in (more, {"quantity": 5, "customers": 4}):
+			self.assertEqual(self.line(**again), {"received": True, "reference": doc.name})
+		self.assertEqual(frappe.db.get_value(MR, draft, "modified"), changed)
+		self.assertEqual(self.again(doc).needed_by, getdate(day))
+
+	def test_other_customers_on_the_same_row_keep_their_pieces(self):
+		doc = self.made(quantity=4, customers=4)
+		named = self.ask(quantity=3)
+		draft = doc.material_request
+		self.assertEqual((named.material_request, self.rows(draft)), (draft, [(self.item, self.shop, 7)]))
+		self.assertEqual(self.line(quantity=1, customers=1)["changed"], True)
+		self.assertEqual(self.rows(draft), [(self.item, self.shop, 4)])
+		self.assertEqual((self.again(doc).added_qty, self.again(named).added_qty), (1, 3))
+		self.assertEqual(self.line(quantity=6, customers=5)["changed"], True)
+		self.assertEqual(self.rows(draft), [(self.item, self.shop, 9)])
+		# Only the count of customers: the draft is not touched.
+		before = frappe.db.get_value(MR, draft, "modified")
+		self.assertEqual(self.line(quantity=6, customers=6)["changed"], True)
+		self.assertEqual(frappe.db.get_value(MR, draft, "modified"), before)
+		self.assertEqual(self.again(doc).customers, 6)
+
+	def test_what_an_order_already_covers_is_not_asked_for_twice(self):
+		self.on_order(self.stores, ordered=4)
+		doc = self.made(quantity=3)
+		self.assertEqual((doc.status, doc.added_qty, doc.material_request), (ON_REQUEST, 0, None))
+		# Six now: four are on order, two go on a draft.
+		self.assertEqual(self.line(quantity=6, customers=6)["changed"], True)
+		doc = self.again(doc)
+		self.assertEqual(doc.added_qty, 2)
+		draft = doc.material_request
+		self.assertEqual(self.rows(draft), [(self.item, self.shop, 2)])
+		# Two now: the order covers them, and nothing is left on the draft, which goes.
+		self.assertEqual(self.line(quantity=2, customers=2)["changed"], True)
+		doc = self.again(doc)
+		self.assertEqual((doc.status, doc.added_qty, doc.material_request), (ON_REQUEST, 0, None))
+		self.assertFalse(frappe.db.exists(MR, draft))
+		self.assertIn("2 taken off the draft Material Request", self.words(doc))
+
+	def test_fewer_pieces_that_are_in_the_shop_need_no_material_request_any_more(self):
+		doc = self.made(quantity=5, customers=5)
+		draft = doc.material_request
+		erp.stock(self.item, self.shop, 2)
+		self.assertEqual(self.line(quantity=2, customers=2)["changed"], True)
+		doc = self.again(doc)
+		self.assertEqual((doc.status, doc.material_request, doc.added_qty), (IN_STOCK_SHOP, None, 0))
+		self.assertFalse(frappe.db.exists(MR, draft))
+		self.assertEqual(self.standing(), {"status": "in_stock"})
+
+	def test_a_line_that_waits_for_its_product_takes_new_numbers_too(self):
+		doc = self.made(sku="NO-SUCH-CODE", asked_for="A blue wheelbarrow", missing="unknown")
+		self.assertEqual(doc.status, WAITS_FOR_PRODUCT)
+		self.assertEqual(self.line(sku="NO-SUCH-CODE", quantity=7, customers=5)["changed"], True)
+		doc = self.again(doc)
+		self.assertEqual((doc.quantity, doc.customers, doc.status), (7, 5, WAITS_FOR_PRODUCT))
+		self.assertEqual(self.drafts(), [])
+
+	def test_once_a_buyer_has_submitted_the_material_request_nothing_changes(self):
+		doc = self.made(quantity=2, customers=2)
+		frappe.get_doc(MR, doc.material_request).submit()
+		before = frappe.db.get_value(MR, doc.material_request, "modified")
+		answer = self.line(quantity=5, customers=4, buying_as="bulk")
+		self.assertEqual(
+			answer, {"received": True, "reference": doc.name, "changed": False, "why": "ordered"}
+		)
+		doc = self.again(doc)
+		self.assertEqual((doc.quantity, doc.customers, doc.buying_as), (2, 2, "For themselves"))
+		self.assertEqual(self.rows(doc.material_request), [(self.item, self.shop, 2)])
+		self.assertEqual(frappe.db.get_value(MR, doc.material_request, "modified"), before)
+		self.assertEqual(self.drafts(), [])
+		# The same numbers again are no change, and answer as always.
+		self.assertEqual(self.line(quantity=2, customers=2), {"received": True, "reference": doc.name})
+
+	def test_goods_that_are_here_and_a_finished_line_keep_their_numbers(self):
+		doc = self.made()
+		erp.stock(self.item, self.shop, 3)
+		requests.mark_arrived(self.item, self.shop)
+		self.assertEqual(self.line(quantity=9, customers=9)["why"], "ordered")
+		as_user(self.sender, requests.told, "line_1")
+		self.assertEqual(
+			self.line(quantity=9, customers=9),
+			{"received": True, "reference": doc.name, "changed": False, "why": "finished"},
+		)
+		closed = self.made(request_id="line_2", quantity=4)
+		as_user(self.seller, requests.close_without_goods, closed.name, "The shop stopped selling it")
+		self.assertEqual(self.line(request_id="line_2", quantity=9)["why"], "finished")
+		self.assertEqual((self.again(doc).quantity, self.again(closed).quantity), (3, 4))
+
+	def test_a_request_for_one_named_customer_stays_as_it_was_first_sent(self):
+		named = {"request_id": "named_1", "customer_name": "Ama Mensah", "phone": "0200000000", "quantity": 2}
+		answer = self.line(**named, customers=None)
+		for again in ({"customers": None, "quantity": 9}, {"customers": 4, "quantity": 9}):
+			self.assertEqual(self.line(**{**named, **again}), answer)
+		doc = frappe.get_doc(REQUEST, answer["reference"])
+		self.assertEqual((doc.quantity, doc.customers, doc.customer_name), (2, 0, "Ama Mensah"))
+		self.assertEqual(self.rows(doc.material_request), [(self.item, self.shop, 2)])
+		# And a line stays the shop's own: a later message without `customers` changes nothing.
+		line = self.made()
+		self.assertEqual(
+			self.line(customers=None, customer_name="Ama Mensah", phone="0200000000", quantity=9),
+			{"received": True, "reference": line.name},
+		)
+		self.assertEqual(self.again(line).quantity, 3)
+
+	def test_a_request_number_stays_with_its_product(self):
+		doc = self.made()
+		other = make_item("ASK-SAW", item_name="Hand Saw").name
+		with self.assertRaises(frappe.ValidationError) as refused:
+			self.line(sku=other, quantity=9)
+		self.assertIn("first sent for", str(refused.exception))
+		self.assertEqual(self.again(doc).quantity, 3)
+
+	def test_a_person_at_the_screen_still_cannot_change_how_many(self):
+		doc = self.made()
+		doc.quantity = 20
+		with self.assertRaises(frappe.ValidationError) as refused:
+			as_user(self.seller, doc.save)
+		self.assertIn("Close Without Goods", str(refused.exception))
+		self.assertEqual(self.rows(doc.material_request), [(self.item, self.shop, 3)])
+
+	def test_a_day_that_passed_since_it_was_sent_is_no_new_number(self):
+		day = add_days(nowdate(), 3)
+		doc = self.made(needed_by=day)
+		frappe.db.set_value(REQUEST, doc.name, "needed_by", add_days(nowdate(), -2))
+		same = self.line(needed_by=add_days(nowdate(), -2))
+		self.assertEqual(same, {"received": True, "reference": doc.name})
+		# Sent empty, the day is taken away, and the row asks for ERPNext's own day again.
+		frappe.db.set_value(REQUEST, doc.name, "needed_by", day)
+		self.assertEqual(self.line(needed_by="")["changed"], True)
+		self.assertIsNone(self.again(doc).needed_by)
+		self.assertEqual(self.day_on_the_row(doc.material_request), getdate(nowdate()))
+
+
+class TestWhereALineStands(LinesCase):
+	def test_the_shop_is_told_the_material_request_and_the_day_while_it_waits_on_one(self):
+		day = add_days(nowdate(), 12)
+		doc = self.made(needed_by=day)
+		self.assertEqual(
+			self.standing(),
+			{
+				"status": "on_order",
+				"material_request": doc.material_request,
+				"expected_by": str(getdate(day)),
+			},
+		)
+		# A submitted Material Request is still named: the goods are on it.
+		frappe.get_doc(MR, doc.material_request).submit()
+		self.assertEqual(self.standing()["material_request"], doc.material_request)
+		# Goods that are here, or a line with nothing on a Material Request, name neither.
+		erp.stock(self.item, self.shop, 3)
+		requests.mark_arrived(self.item, self.shop)
+		self.assertEqual(self.standing(), {"status": "arrived"})
+		self.on_order(self.stores, ordered=50)
+		self.line(request_id="line_2")
+		self.assertEqual(self.standing("line_2"), {"status": "on_order"})
+		self.line(request_id="line_3", sku="", asked_for="A kiln")
+		self.assertEqual(self.standing("line_3"), {"status": "waiting"})
+
+	def test_many_lines_are_asked_about_at_once(self):
+		day = add_days(nowdate(), 12)
+		doc = self.made(needed_by=day)
+		self.line(request_id="line_2", sku="", asked_for="A kiln")
+		wanted = ["line_1", "line_2", "never_sent"]
+		answer = {
+			"line_1": {
+				"status": "on_order",
+				"material_request": doc.material_request,
+				"expected_by": str(getdate(day)),
+			},
+			"line_2": {"status": "waiting"},
+		}
+		self.assertEqual(as_user(self.sender, requests.statuses, wanted), answer)
+		# As the address of a GET carries it: a JSON list in text.
+		self.assertEqual(as_user(self.sender, requests.statuses, json.dumps(wanted)), answer)
+		self.assertEqual(as_user(self.sender, requests.statuses, []), {})
+		for wrong in (None, "line_1", '{"a": 1}', [f"line_{count}" for count in range(101)]):
+			with self.assertRaises(frappe.ValidationError) as refused:
+				as_user(self.sender, requests.statuses, wrong)
+			self.assertIn("at most 100", str(refused.exception))
+		self.assertEqual(
+			len(as_user(self.sender, requests.statuses, [f"line_{count}" for count in range(100)])), 2
+		)
+
+	def test_the_form_and_the_report_count_the_customers_behind_a_line(self):
+		self.made(quantity=6, customers=4)
+		self.ask(quantity=2)
+		asked = as_user(self.seller, requests.already_asked_for, self.item, erp.COMPANY)
+		self.assertEqual((asked["customers"], asked["waiting"]), (5, 8))
+		erp.stock(self.item, self.shop, 6)
+		requests.mark_arrived(self.item, self.shop)
+		_columns, rows, *_rest = as_user(self.buyer, what_customers_asked_for.execute, {})
+		[line] = rows
+		self.assertEqual((line["customers"], line["quantity"]), (5, 8))
+		self.assertEqual((line["still_wait"], line["to_tell"], line["shop_tells"]), (1, 0, 1))
+
+
+class TestTheCallsAsAShopMakesThem(LinesCase):
+	"""Each call as a shop's program sends it: Frappe reads the JSON body or the address, checks the
+	method and calls the function. The request and the answer of each are the ones in the document."""
+
+	def call(self, method, name, body=None, query=None):
+		cmd = f"cetech_commerce_bridge.customer_requests.{name}"
+		builder = EnvironBuilder(
+			method=method,
+			path=f"/api/method/{cmd}",
+			query_string=query,
+			data=None if body is None else json.dumps(body).encode(),
+			headers={} if body is None else {"Content-Type": "application/json"},
+		)
+		frappe.local.request = Request(builder.get_environ())
+		self.addCleanup(setattr, frappe.local, "request", None)
+
+		def passed_on():
+			# After the login is known, as the web server does it: naming the user empties what was read.
+			frappe.app.make_form_dict(frappe.local.request)
+			frappe.local.form_dict.cmd = cmd
+			return frappe.handler.execute_cmd(cmd)
+
+		return as_user(self.sender, passed_on)
+
+	def test_a_line_is_sent_changed_asked_about_and_finished(self):
+		line = {
+			"request_id": "line_0042",
+			"sku": self.item,
+			"missing": "sold_out",
+			"quantity": 3,
+			"customers": 3,
+			"needed_by": add_days(nowdate(), 20),
+			"town": "Kumasi",
+			"buying_as": ["retail", "wholesale"],
+		}
+		answer = self.call("POST", "receive", line)
+		name = answer["reference"]
+		self.assertEqual(answer, {"received": True, "reference": name})
+		doc = frappe.get_doc(REQUEST, name)
+		self.assertEqual((doc.customers, doc.quantity, doc.customer_name), (3, 3, None))
+		self.assertEqual(doc.buying_kinds, "For themselves, For a business")
+		draft = doc.material_request
+
+		# Two more customers joined.
+		more = {**line, "quantity": 5, "customers": 5}
+		self.assertEqual(
+			self.call("POST", "receive", more), {"received": True, "reference": name, "changed": True}
+		)
+		self.assertEqual(self.rows(draft), [(self.item, self.shop, 5)])
+
+		standing = {
+			"status": "on_order",
+			"material_request": draft,
+			"expected_by": str(getdate(add_days(nowdate(), 20))),
+		}
+		self.assertEqual(self.call("GET", "status", query={"request_id": "line_0042"}), standing)
+		self.assertEqual(
+			self.call("GET", "statuses", query={"request_ids": json.dumps(["line_0042", "line_0043"])}),
+			{"line_0042": standing},
+		)
+
+		# A buyer submits the Material Request: the numbers stay from then on.
+		frappe.get_doc(MR, draft).submit()
+		self.assertEqual(
+			self.call("POST", "receive", {**line, "quantity": 9, "customers": 8}),
+			{"received": True, "reference": name, "changed": False, "why": "ordered"},
+		)
+
+		# The goods come in. The shop reads it, tells its customers and says so.
+		erp.stock(self.item, self.shop, 5)
+		requests.mark_arrived(self.item, self.shop)
+		self.assertEqual(self.call("GET", "status", query={"request_id": "line_0042"}), {"status": "arrived"})
+		self.assertEqual(self.call("POST", "told", {"request_id": "line_0042"}), {"status": "told"})
+		self.assertEqual(self.again(doc).status, TOLD)
+
+	def test_each_call_takes_only_its_own_method(self):
+		self.line()
+		for method, name, body, query in (
+			(
+				"GET",
+				"receive",
+				None,
+				{"request_id": "line_2", "sku": self.item, "quantity": 1, "customers": 1},
+			),
+			("GET", "told", None, {"request_id": "line_1"}),
+			("POST", "status", {"request_id": "line_1"}, None),
+			("POST", "statuses", {"request_ids": ["line_1"]}, None),
+		):
+			with self.assertRaises(frappe.PermissionError):
+				self.call(method, name, body, query)
+		self.assertEqual(frappe.db.count(REQUEST), 1)
+		self.assertEqual(self.again(frappe.get_doc(REQUEST, {"request_id": "line_1"})).status, ON_REQUEST)
+
+
+class TestErasingReachesRequests(ErasingCase, OrdersCase):
+	"""A customer who is erased is erased from their requests too (erasing.py, docs/PERSONAL_DATA.md)."""
+
+	def setUp(self):
+		super().setUp()
+		self.system = self.person("erase.requests@example.test", "System Manager")
+		self.shop = erp.warehouse("Requests Shop")
+
+	def ask(self, close=True, **values):
+		doc = frappe.get_doc(
+			{
+				"doctype": REQUEST,
+				"customer_name": "Kwaku Boafo",
+				"phone": "0244123456",
+				"email": EMAIL,
+				"town": "Tamale",
+				"asked_for": "A blue wheelbarrow with a steel tray",
+				"quantity": 2,
+				"company": erp.COMPANY,
+				"warehouse": self.shop,
+				"note": "Kwaku rings back on Friday",
+				**values,
+			}
+		).insert(ignore_permissions=True)
+		if close:
+			requests.close_without_goods(doc.name, "Mr Boafo bought it elsewhere, 0244 123 456")
+		return doc.name
+
+	def test_a_request_loses_who_asked_and_keeps_what_was_asked_for(self):
+		self.read(person_order(5201))
+		order = f"{self.store}-o-5201"
+		make_sales_order(order)
+		mine = self.ask()
+		frappe.get_doc(
+			{
+				"doctype": "Notification Log",
+				"for_user": self.system,
+				"type": "Alert",
+				"subject": "The goods Kwaku Boafo asked for are here. Tell the customer.",
+				"document_type": REQUEST,
+				"document_name": mine,
+			}
+		).insert(ignore_permissions=True)
+		# The same phone and another email may be somebody else of the household: named, and left.
+		maybe = self.ask(customer_name="Efua Boafo", email="efua@example.test", note=None, close=False)
+		before = frappe.db.get_value(REQUEST, maybe, "*", as_dict=True)
+		with self.acting(self.system):
+			shown = erasing.look(ORDER, order)
+			self.assertEqual([row["name"] for row in shown["requests"]], [mine])
+			self.assertEqual([row["name"] for row in shown["maybe_requests"]], [maybe])
+			self.assertIn("1 customer request", shown["words"])
+			self.assertEqual(shown["blocked"], [])
+			done = erasing.erase(ORDER, order, shown["seen"], "ERASE")
+		after = frappe.db.get_value(REQUEST, mine, "*", as_dict=True)
+		self.assertEqual(
+			(after.customer_name, after.phone, after.email, after.town), (None, None, None, None)
+		)
+		self.assertEqual((after.asked_for, after.quantity), ("A blue wheelbarrow with a steel tray", 2))
+		self.assertEqual((after.status, after.warehouse), (CLOSED, self.shop))
+		self.assertTrue(after.details_erased_on)
+		self.assertEqual(after.note, "(erased) rings back on Friday")
+		self.assertIn("bought it elsewhere", after.closed_why)
+		self.assertFalse(frappe.db.exists("Notification Log", {"document_name": mine}))
+		kept = json.dumps(
+			[
+				frappe.get_all(REQUEST, filters={"name": mine}, fields=["*"]),
+				frappe.get_all("Comment", filters={"reference_name": mine}, fields=["content"]),
+				frappe.get_all("Version", filters={"docname": mine}, fields=["data"]),
+			],
+			default=str,
+		).lower()
+		for trace in ("kwaku", "boafo", "0244123456", "0244 123 456", EMAIL, "tamale"):
+			self.assertNotIn(trace, kept, trace)
+		self.assertEqual(frappe.db.get_value(REQUEST, maybe, "*", as_dict=True), before)
+		self.assertEqual(frappe.db.get_value(erasing.LOG, done["log"], "customer_requests"), 1)
+		self.assertIn("1 customer request", done["words"])
+		# Staff may still write on it: no name is asked for again.
+		doc = frappe.get_doc(REQUEST, mine)
+		doc.note = "Nothing more to do"
+		doc.save(ignore_permissions=True)
+
+	def test_a_request_that_is_still_open_is_finished_first(self):
+		waiting = self.ask(close=False)
+		with self.acting(self.system):
+			shown = erasing.look(REQUEST, waiting)
+			self.assertIn("Customer requests still open", " ".join(shown["blocked"]))
+			self.assertIn(waiting, " ".join(shown["blocked"]))
+			with self.assertRaises(frappe.ValidationError):
+				erasing.erase(REQUEST, waiting, shown["seen"], "ERASE")
+		self.assertEqual(frappe.db.get_value(REQUEST, waiting, "customer_name"), "Kwaku Boafo")
+		requests.close_without_goods(waiting, "The customer asked to be erased")
+		with self.acting(self.system):
+			self.erase(REQUEST, waiting)
+		self.assertIsNone(frappe.db.get_value(REQUEST, waiting, "customer_name"))
+
+	def test_a_line_without_names_has_nothing_to_erase(self):
+		line = frappe.get_doc(
+			{
+				"doctype": REQUEST,
+				"asked_for": "A kiln",
+				"quantity": 4,
+				"company": erp.COMPANY,
+				"warehouse": self.shop,
+				"customers": 4,
+			}
+		)
+		line.flags.from_the_door = True
+		line.insert(ignore_permissions=True)
+		mine = self.ask()
+		before = frappe.db.get_value(REQUEST, line.name, "*", as_dict=True)
+		with self.acting(self.system):
+			with self.assertRaises(frappe.ValidationError) as refused:
+				erasing.look(REQUEST, line.name)
+			self.assertIn("names no customer", str(refused.exception))
+			shown = erasing.look(REQUEST, mine)
+			self.assertEqual([row["name"] for row in shown["requests"]], [mine])
+			self.assertEqual(shown["maybe_requests"], [])
+			self.erase(REQUEST, mine)
+		self.assertEqual(frappe.db.get_value(REQUEST, line.name, "*", as_dict=True), before)
+
+	def test_only_a_system_manager_erases_from_a_request(self):
+		mine = self.ask()
+		manager = self.person("erase.sales.manager@example.test", "Sales Manager")
+		with self.acting(manager):
+			for work in (
+				lambda: erasing.look(REQUEST, mine),
+				lambda: erasing.erase(REQUEST, mine, "x", "ERASE"),
+			):
+				with self.assertRaises(frappe.PermissionError):
+					work()
+		self.assertEqual(frappe.db.get_value(REQUEST, mine, "customer_name"), "Kwaku Boafo")

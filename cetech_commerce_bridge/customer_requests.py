@@ -42,6 +42,24 @@ are the Store Connection's (Company for Orders, Warehouse for Order Lines, or it
 body's. The same ``request_id`` again answers the same and makes nothing new. ``status`` tells the shop
 where one of its own requests stands, in one word.
 
+**A line the shop answers for itself** (decision D75, second part; the shop teams' CETECH-ERPNext
+issues 202 and 206). A shop adds equal wishes up into one line and sends ``customers``, how many of
+its customers stand behind it, with no name and no contact: it tells its own customers.
+
+6. **Nobody here has to ring anyone for such a line.** Its goods count as any request's do, but when
+   they are here it stands as "In stock" or "Arrived, the shop tells its customers": it is never among
+   Customers to Tell, and nobody gets a note under the bell. It is finished when the shop says so
+   (``told``), or when a person presses The Shop Has Told Them or closes it.
+7. **More customers joined.** The shop sends the same ``request_id`` with other numbers. While the
+   line's goods are not on a Material Request that is no longer a draft, and are not here yet, its
+   quantity, ``customers``, ``needed_by`` and ``buying_as`` are taken and it is placed afresh by rules 1
+   and 2: what it added before comes off its row of the draft in the same save, so the draft keeps
+   its number. Only this door may do that. A person at the screen still closes a placed request and
+   writes a new one, and a request for one named customer stays as it was first sent. A line that can
+   no longer change answers why in one word: ``ordered`` or ``finished``.
+8. ``status`` also names the request's Material Request and the day its row asks the goods for, while
+   it waits on one. ``statuses`` answers for up to a hundred of the shop's own requests at once.
+
 Nothing here sends the customer a message, takes a payment or holds goods back for anyone.
 """
 
@@ -73,14 +91,20 @@ ROLE = "Customer Request Sender"
 NEW = "New"
 WAITS_FOR_PRODUCT = "Waits for the product to be added"
 IN_STOCK = "In stock, tell the customer"
+IN_STOCK_SHOP = "In stock, the shop tells its customers"
 ON_REQUEST = "On a Material Request"
 ARRIVED = "Arrived, tell the customer"
+ARRIVED_SHOP = "Arrived, the shop tells its customers"
 TOLD = "Customer told"
 CLOSED = "Closed without goods"
 # Not placed yet: saving such a request places it.
 NOT_PLACED = (NEW, WAITS_FOR_PRODUCT)
-# The goods are here and nobody has told the customer.
+# The goods are here and nobody has told the customer: somebody here has to.
 TO_TELL = (IN_STOCK, ARRIVED)
+# The goods are here for a line an online shop answers for itself: nobody here has to ring anyone.
+SHOP_TELLS = (IN_STOCK_SHOP, ARRIVED_SHOP)
+# The goods stand ready, whoever tells the customers.
+READY = (*TO_TELL, *SHOP_TELLS)
 # Still without their goods.
 STILL_WAIT = (NEW, WAITS_FOR_PRODUCT, ON_REQUEST)
 FINISHED = (TOLD, CLOSED)
@@ -94,8 +118,11 @@ SET_BY_THE_RULES = (
 	"told_on",
 	"told_by",
 	"closed_why",
+	"details_erased_on",
 )
-FROM_THE_DOOR = ("external_instance", "request_id")
+FROM_THE_DOOR = ("external_instance", "request_id", "customers", "missing", "buying_kinds")
+# What the door writes again when a shop sends new numbers for a line it answers for itself.
+AGAIN_FROM_THE_DOOR = ("customers", "buying_kinds")
 # What cannot change once the request is placed: the Material Request holds it.
 PLACED = ("item", "quantity", "uom", "company", "warehouse")
 
@@ -113,7 +140,7 @@ TEXTS = (
 	"email",
 	"sku",
 	"asked_for",
-	"buying_as",
+	"missing",
 	"needed_by",
 	"town",
 )
@@ -121,16 +148,31 @@ REQUEST_NUMBER = re.compile(r"^[A-Za-z0-9_.:-]{1,100}$")
 DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 MOST_AT_ONCE = 100000
 BUYING_AS = {"retail": "For themselves", "bulk": "In bulk", "business": "For a business"}
+# A shop that calls its business customers wholesale is understood.
+ALSO_BUYING_AS = {"wholesale": "business"}
+SEVERAL_WAYS = "In several of these ways"
+# Why the shop could not give it, as the shop says it and as staff read it.
+MISSING = {
+	"sold_out": "It was sold out",
+	"version": "The version they wanted is not there",
+	"unknown": "The shop does not have this product",
+}
 AT_THE_ONLINE_SHOP = "At the online shop"
 FOR_THE_SHOP = {
 	NEW: "waiting",
 	WAITS_FOR_PRODUCT: "waiting",
 	IN_STOCK: "in_stock",
+	IN_STOCK_SHOP: "in_stock",
 	ON_REQUEST: "on_order",
 	ARRIVED: "arrived",
+	ARRIVED_SHOP: "arrived",
 	TOLD: "told",
 	CLOSED: "closed",
 }
+# Why a line's numbers stay as they are, for the shop, in one word.
+ORDERED = "ordered"
+IS_FINISHED = "finished"
+MOST_ASKED_ABOUT = 100
 
 
 # Saving a request
@@ -142,13 +184,17 @@ def check(doc):
 	_keep_what_the_rules_set(doc)
 	for field in ("customer_name", "phone", "email", "asked_for", "town", "note"):
 		doc.set(field, str(doc.get(field) or "").strip() or None)
-	if not doc.phone and not doc.email:
-		frappe.throw(
-			_(
-				"Enter the customer's phone number or email, so that somebody can tell them when the goods are here."
-			),
-			frappe.ValidationError,
-		)
+	# A line the shop answers for itself names nobody, and a customer who was erased is named no more.
+	if not shop_tells(doc) and not doc.details_erased_on:
+		if not doc.customer_name:
+			frappe.throw(_("Enter the customer's name."), frappe.ValidationError)
+		if not doc.phone and not doc.email:
+			frappe.throw(
+				_(
+					"Enter the customer's phone number or email, so that somebody can tell them when the goods are here."
+				),
+				frappe.ValidationError,
+			)
 	if doc.email and not validate_email_address(doc.email):
 		frappe.throw(
 			_("The email address is not one. Correct it, or leave it empty."), frappe.ValidationError
@@ -171,11 +217,18 @@ def _changed(doc, *fields):
 	return doc.is_new() or any(doc.has_value_changed(field) for field in fields)
 
 
+def shop_tells(doc):
+	"""Whether an online shop answers for this line itself: it said how many customers stand behind it."""
+	return cint(doc.get("customers")) > 0
+
+
 def _keep_what_the_rules_set(doc):
 	"""A box the rules fill keeps what they put there, whatever a person or a program sends."""
 	before = None if doc.is_new() else doc.get_doc_before_save()
 	for field in (*SET_BY_THE_RULES, *FROM_THE_DOOR):
 		if before:
+			if field in AGAIN_FROM_THE_DOOR and doc.flags.new_numbers_from_the_door:
+				continue
 			doc.set(field, before.get(field))
 		elif field in FROM_THE_DOOR and doc.flags.from_the_door:
 			continue
@@ -189,7 +242,13 @@ def _check_once_placed(doc):
 	before = None if doc.is_new() else doc.get_doc_before_save()
 	if not before or before.status in NOT_PLACED:
 		return
-	changed = [_(doc.meta.get_label(field)) for field in PLACED if doc.has_value_changed(field)]
+	# Only the online door changes How Many of a placed line, and only after `_why_not` let it.
+	unlocked = ("quantity",) if doc.flags.new_numbers_from_the_door else ()
+	changed = [
+		_(doc.meta.get_label(field))
+		for field in PLACED
+		if field not in unlocked and doc.has_value_changed(field)
+	]
 	if changed:
 		frappe.throw(
 			_(
@@ -284,24 +343,40 @@ def item_problem(code, item=None):
 
 
 def place(doc):
-	"""On save: a request that is not placed yet is placed by rules 1 to 3. Never stops the save."""
-	if doc.status not in NOT_PLACED:
+	"""On save: a request that is not placed yet is placed by rules 1 to 3. Never stops the save.
+
+	A line whose numbers its shop sent again (rule 7) is placed afresh by rules 1 and 2. That one does
+	stop the save when ERPNext refuses: the shop is answered with the fault and the line stays as it was."""
+	again = (
+		bool(doc.flags.new_numbers_from_the_door)
+		and doc.status == ON_REQUEST
+		# Another count of customers alone asks for nothing else.
+		and (doc.has_value_changed("stock_qty") or doc.has_value_changed("needed_by"))
+	)
+	if doc.status not in NOT_PLACED and not again:
 		return
 	if not doc.item:
 		if doc.status != WAITS_FOR_PRODUCT:
 			doc.db_set("status", WAITS_FOR_PRODUCT)
 		return
 	# Whoever asked before comes first: goods that are here and not yet looked at are theirs.
-	mark_arrived(doc.item, doc.warehouse)
+	mark_arrived(doc.item, doc.warehouse, apart_from=doc.name)
 	free = free_pieces(doc.item, doc.warehouse)
 	if free + TINY >= flt(doc.stock_qty):
-		doc.db_set("status", IN_STOCK)
-		_note(
-			doc,
-			_(
-				"{0} holds {1} that nobody else waits for. No Material Request was needed. Tell the customer."
-			).format(doc.warehouse, _number(free)),
+		said = None
+		if again:
+			said = _take_off(
+				doc, _("Customer request {0} has new numbers and is in stock now: {1} of {2} taken off.")
+			)
+			doc.db_set({"material_request": None, "added_qty": 0, "covered_by": None})
+		doc.db_set("status", IN_STOCK_SHOP if shop_tells(doc) else IN_STOCK)
+		words = _("{0} holds {1} that nobody else waits for. No Material Request was needed.").format(
+			doc.warehouse, _number(free)
 		)
+		_note(doc, " ".join(filter(None, (words, _whose_turn(doc), said))))
+		return
+	if again:
+		_join_material_request(doc)
 		return
 	frappe.db.savepoint("bridge_customer_request")
 	try:
@@ -323,6 +398,13 @@ def place(doc):
 		)
 
 
+def _whose_turn(doc):
+	"""Who tells the customers now that the goods are here, in words."""
+	if shop_tells(doc):
+		return _("The shop tells its customers itself: nobody here has to ring anyone.")
+	return _("Tell the customer.")
+
+
 def forget(doc):
 	"""On trash: what the request added goes off its draft Material Request, as when it is closed."""
 	_take_off(doc)
@@ -333,40 +415,52 @@ def forget(doc):
 
 
 def _join_material_request(doc):
-	"""Rule 2: add what is not covered to the company's collecting draft, or say what covers it."""
+	"""Rule 2: add what is not covered to the company's collecting draft, or say what covers it.
+
+	A line that is placed afresh (rule 7) stays on the draft it is on. What it added before is counted
+	off and its row is set to what it needs now, in one save, so the draft keeps its number."""
 	# One request at a time for a company, so that two saved at the same moment share one draft.
 	frappe.db.get_value("Company", doc.company, "name", for_update=True)
 	mine = flt(doc.stock_qty)
+	request, row, before = _own_row(doc)
 	waiting = waiting_pieces(doc.item, doc.company, apart_from=doc.name)
-	held = draft_pieces(doc.item, doc.company)
+	held = draft_pieces(doc.item, doc.company) - before
 	coming = coming_pieces(doc.item, doc.company)
 	# What is asked for or on order beyond what earlier requests wait for counts for this one.
 	spare = max(held + coming - waiting, 0)
 	add = max(mine - spare, 0)
 	if add <= TINY:
+		said = None
+		if before:
+			said = _take_off(
+				doc, _("Customer request {0} has new numbers and is covered now: {1} of {2} taken off.")
+			)
 		# What ERPNext says is on the way is named first; the collecting draft only where that is not enough.
 		covered = _what_covers(doc.item, doc.company)
 		ours = None if covered and coming + TINY >= mine else _draft_holding(doc.item, doc.company)
 		doc.db_set({"status": ON_REQUEST, "material_request": ours, "added_qty": 0, "covered_by": covered})
 		words = [covered, _("the draft Material Request {0}").format(ours) if ours else None]
-		_note(
-			doc,
-			_(
-				"Covered by what is already asked for or on order ({0}). Nothing was added to a Material Request."
-			).format(", ".join(filter(None, words)) or _("it is not named: look at the Item's stock levels")),
-		)
+		words = _(
+			"Covered by what is already asked for or on order ({0}). Nothing was added to a Material Request."
+		).format(", ".join(filter(None, words)) or _("it is not named: look at the Item's stock levels"))
+		_note(doc, " ".join(filter(None, (words, said))))
 		return
-	request = _collecting_draft(doc.company) or frappe.get_doc(
-		{
-			"doctype": MATERIAL_REQUEST,
-			"material_request_type": "Purchase",
-			"company": doc.company,
-			"transaction_date": getdate(nowdate()),
-		}
+	request = (
+		request
+		or _collecting_draft(doc.company)
+		or frappe.get_doc(
+			{
+				"doctype": MATERIAL_REQUEST,
+				"material_request_type": "Purchase",
+				"company": doc.company,
+				"transaction_date": getdate(nowdate()),
+			}
+		)
 	)
-	row = _row(request, doc.item, doc.warehouse)
+	row = row or _row(request, doc.item, doc.warehouse)
+	was = (flt(row.qty), getdate(row.schedule_date)) if row else None
 	if row:
-		row.qty = flt(row.qty) + add
+		row.qty = flt(row.qty) - before + add
 	else:
 		item = frappe.db.get_value(
 			"Item",
@@ -388,31 +482,60 @@ def _join_material_request(doc):
 				"conversion_factor": 1,
 				"warehouse": doc.warehouse,
 				# ERPNext's own default: the Item's lead time from today.
-				"schedule_date": getdate(add_days(nowdate(), cint(item.lead_time_days))),
+				"schedule_date": _default_day(item.lead_time_days),
 			},
 		)
 	if day := _earliest_day(doc, request):
 		row.schedule_date = day
-	_as_the_store_app(request.save)
+	elif before and not doc.needed_by and doc.has_value_changed("needed_by"):
+		# The line named the row's day and names none now, and nobody else does: ERPNext's default again.
+		row.schedule_date = _default_day(frappe.db.get_value("Item", doc.item, "lead_time_days"))
+	follows = was != (flt(row.qty), getdate(row.schedule_date))
+	if follows:
+		_as_the_store_app(request.save)
 	rest = mine - add
 	covered = _what_covers(doc.item, doc.company) if rest > TINY else None
 	doc.db_set(
 		{"status": ON_REQUEST, "material_request": request.name, "added_qty": add, "covered_by": covered}
 	)
-	words = _("{0} added to the draft Material Request {1}. A buyer checks it and submits it.").format(
-		_number(add), request.name
-	)
+	if doc.flags.new_numbers_from_the_door:
+		words = _("This line has {0} on the draft Material Request {1} now. It had {2}.").format(
+			_number(add), request.name, _number(before)
+		)
+		said = _("Customer request {0} has new numbers: {1} of {2} for {3} now. It had {4}.").format(
+			doc.name, _number(add), doc.item, doc.warehouse, _number(before)
+		)
+	else:
+		words = _("{0} added to the draft Material Request {1}. A buyer checks it and submits it.").format(
+			_number(add), request.name
+		)
+		said = _("Customer request {0}: {1} of {2} for {3}.").format(
+			doc.name, _number(add), doc.item, doc.warehouse
+		)
 	if rest > TINY:
 		words += " " + _("The other {0} are covered by what is already asked for or on order.").format(
 			_number(rest)
 		)
 	_note(doc, words)
-	request.add_comment(
-		"Comment",
-		_("Customer request {0}: {1} of {2} for {3}.").format(
-			doc.name, _number(add), doc.item, doc.warehouse
-		),
-	)
+	if follows:
+		request.add_comment("Comment", said)
+
+
+def _own_row(doc):
+	"""For a placed line: the draft it is on, its row there, and the pieces it added that are still on
+	that row. A request that is placed for the first time has none of the three."""
+	if doc.status != ON_REQUEST or not doc.material_request:
+		return None, None, 0
+	if frappe.db.get_value(MATERIAL_REQUEST, doc.material_request, "docstatus") != 0:
+		return None, None, 0
+	request = frappe.get_doc(MATERIAL_REQUEST, doc.material_request)
+	row = _row(request, doc.item, doc.warehouse)
+	return request, row, min(flt(doc.added_qty), flt(row.qty)) if row else 0
+
+
+def _default_day(lead_time_days):
+	"""ERPNext's own Required By for a new row: the Item's lead time from today."""
+	return getdate(add_days(nowdate(), cint(lead_time_days)))
 
 
 def _as_the_store_app(work):
@@ -552,10 +675,11 @@ def _what_covers(item, company):
 	return _("Purchase Order {0}").format(found[0][0]) if found else None
 
 
-def _take_off(doc):
+def _take_off(doc, said=None):
 	"""Take what a request added off its Material Request while that is a draft.
 
-	Returns what happened, in words, or None when the request had nothing on one."""
+	Returns what happened, in words, or None when the request had nothing on one. ``said`` is what
+	the Material Request's activity says when the request is not being closed (rule 7)."""
 	if doc.status != ON_REQUEST or not doc.material_request or flt(doc.added_qty) <= TINY:
 		return None
 	state = frappe.db.get_value(MATERIAL_REQUEST, doc.material_request, "docstatus")
@@ -584,7 +708,7 @@ def _take_off(doc):
 	_as_the_store_app(request.save)
 	request.add_comment(
 		"Comment",
-		_("Customer request {0} was closed: {1} of {2} taken off.").format(
+		(said or _("Customer request {0} was closed: {1} of {2} taken off.")).format(
 			doc.name, _number(taken), doc.item
 		),
 	)
@@ -625,15 +749,16 @@ def free_pieces(item, warehouse):
 
 
 def _ready_pieces(item, warehouses):
-	"""``{warehouse: pieces}`` that stand ready for customers who have not been told yet."""
+	"""``{warehouse: pieces}`` that stand ready for customers who have not been told yet, by staff or
+	by their shop."""
 	if not warehouses:
 		return {}
 	return dict(
 		frappe.db.sql(
 			f"""select warehouse, sum(stock_qty) from `tab{REQUEST}`
-			where item = %(item)s and warehouse in %(warehouses)s and status in %(to_tell)s
+			where item = %(item)s and warehouse in %(warehouses)s and status in %(ready)s
 			group by warehouse""",
-			{"item": item, "warehouses": tuple(warehouses), "to_tell": TO_TELL},
+			{"item": item, "warehouses": tuple(warehouses), "ready": READY},
 		)
 	)
 
@@ -672,8 +797,12 @@ def already_asked_for(item, company):
 	_check_reader(company)
 	if not item or not frappe.db.exists("Item", item):
 		return {"customers": 0, "waiting": 0, "on_draft": 0, "coming": 0}
+	behind = frappe.get_all(
+		REQUEST, filters={"item": item, "company": company, "status": ON_REQUEST}, pluck="customers"
+	)
 	return {
-		"customers": frappe.db.count(REQUEST, {"item": item, "company": company, "status": ON_REQUEST}),
+		# A line a shop added up counts for as many customers as stand behind it.
+		"customers": sum(max(cint(customers), 1) for customers in behind),
 		"waiting": waiting_pieces(item, company),
 		"on_draft": draft_pieces(item, company),
 		"coming": coming_pieces(item, company),
@@ -743,15 +872,21 @@ def _look_at(pairs, commit):
 	return marked
 
 
-def mark_arrived(item, warehouse):
+def mark_arrived(item, warehouse, apart_from=None):
 	"""Rule 4 for one Item at one warehouse. Returns the requests marked.
 
 	A request is marked only when all its pieces are there. One that asks for more than is free is
-	passed over, and a later, smaller one may be marked."""
+	passed over, and a later, smaller one may be marked. ``apart_from`` is the request that is being
+	placed just now, which has its own turn afterwards."""
 	waiting = frappe.get_all(
 		REQUEST,
-		filters={"item": item, "warehouse": warehouse, "status": ON_REQUEST},
-		fields=["name", "stock_qty", "owner", "customer_name"],
+		filters={
+			"item": item,
+			"warehouse": warehouse,
+			"status": ON_REQUEST,
+			"name": ("!=", apart_from or ""),
+		},
+		fields=["name", "stock_qty", "owner", "customer_name", "customers"],
 		order_by="creation asc, name asc",
 	)
 	if not waiting:
@@ -763,11 +898,17 @@ def mark_arrived(item, warehouse):
 			continue
 		free -= flt(row.stock_qty)
 		request = frappe.get_doc(REQUEST, row.name)
-		request.db_set("status", ARRIVED)
-		_note(
-			request, _("The goods are at {0}. Tell the customer, then press Customer Told.").format(warehouse)
-		)
-		_tell_who_wrote_it(row, warehouse)
+		if shop_tells(row):
+			# Rule 6: the shop reads that the goods are here and tells its own customers. No note under the bell.
+			request.db_set("status", ARRIVED_SHOP)
+			_note(request, " ".join((_("The goods are at {0}.").format(warehouse), _whose_turn(row))))
+		else:
+			request.db_set("status", ARRIVED)
+			_note(
+				request,
+				_("The goods are at {0}. Tell the customer, then press Customer Told.").format(warehouse),
+			)
+			_tell_who_wrote_it(row, warehouse)
 		marked.append(row.name)
 	return marked
 
@@ -796,18 +937,27 @@ def _tell_who_wrote_it(row, warehouse):
 
 @frappe.whitelist(methods=["POST"])
 def customer_told(name):
-	"""Somebody told the customer that the goods are here. Returns ``{"status"}``."""
+	"""Somebody told the customer that the goods are here. Returns ``{"status"}``.
+
+	For a line the shop answers for itself the person only says that the shop has told its customers,
+	where the shop did not say so itself (``told``)."""
 	doc = frappe.get_doc(REQUEST, name)
 	doc.check_permission("write")
-	if doc.status not in TO_TELL:
+	if doc.status not in READY:
 		frappe.throw(
 			_('Customer Told is for a request whose goods are here. This one stands as "{0}".').format(
 				_(doc.status)
 			),
 			frappe.ValidationError,
 		)
+	by_the_shop = doc.status in SHOP_TELLS
 	doc.db_set({"status": TOLD, "told_on": now_datetime(), "told_by": frappe.session.user})
-	_note(doc, _("The customer was told that the goods are here."))
+	_note(
+		doc,
+		_("A person here said that the shop has told its customers.")
+		if by_the_shop
+		else _("The customer was told that the goods are here."),
+	)
 	return {"status": TOLD}
 
 
@@ -839,7 +989,11 @@ def close_without_goods(name, why):
 
 @frappe.whitelist(methods=["POST"])
 def receive(**body):
-	"""A shop's request for one of its customers. Returns ``{"received": True, "reference": <name>}``."""
+	"""A shop's request: for one named customer, or a line it added up and answers for itself.
+
+	Returns ``{"received": True, "reference": <name>}``. When the shop sends other numbers for a line
+	it answers for itself, the answer also has ``"changed"``, and ``"why"`` in one word when that is
+	False (rule 7)."""
 	store = _store_of_the_login()
 	values = _checked(body)
 	found = frappe.db.get_value(
@@ -848,7 +1002,7 @@ def receive(**body):
 	if found:
 		if found.external_instance != store:
 			frappe.throw(_("That request number belongs to another shop."), frappe.ValidationError)
-		return {"received": True, "reference": found.name}
+		return {"received": True, "reference": found.name, **_new_numbers(found.name, store, values, body)}
 	company, warehouse = store_values(store, ["order_company", "order_warehouse"])
 	if not company or not warehouse:
 		frappe.throw(
@@ -889,17 +1043,178 @@ def receive(**body):
 	return {"received": True, "reference": doc.name}
 
 
-@frappe.whitelist(methods=["GET"])
-def status(request_id=None):
-	"""Where one of the shop's own requests stands: ``{"status": <one word>}`` and nothing else."""
+def _new_numbers(name, store, values, body):
+	"""Rule 7: the shop sent a ``request_id`` again. What is added to the answer.
+
+	Nothing, when the request is one named customer's or nothing differs: as it always was. Else
+	``{"changed": True}`` once the line has its new numbers and is placed afresh, or
+	``{"changed": False, "why": <one word>}`` when its numbers can no longer change. ``needed_by`` and
+	``buying_as`` are taken when the message has them, and stay as they are when it leaves them out."""
+	if not values["customers"]:
+		return {}
+	doc = frappe.get_doc(REQUEST, name)
+	if not shop_tells(doc):
+		return {}
+	new = {}
+	pieces = _pieces(doc, store, values)
+	if abs(flt(doc.stock_qty) - pieces) > TINY:
+		# Counted in single pieces, as the line first came in.
+		new.update(quantity=pieces, uom=None)
+	if cint(doc.customers) != values["customers"]:
+		new["customers"] = values["customers"]
+	if "needed_by" in body:
+		# A day that has passed since it was first sent is the same day, not a new one.
+		sent = _day_sent(str(body.get("needed_by") or "").strip())
+		has = getdate(doc.needed_by) if doc.needed_by else None
+		if sent != has and values["needed_by"] != has:
+			new["needed_by"] = values["needed_by"]
+	if "buying_as" in body:
+		for field in ("buying_as", "buying_kinds"):
+			if (doc.get(field) or None) != values[field]:
+				new[field] = values[field]
+	if not new:
+		return {}
+	if why := _why_not(doc):
+		return {"changed": False, "why": why}
+	_note(
+		doc,
+		_("The shop sent new numbers for this line: {0} for {1}. It had {2} for {3}.").format(
+			_number(pieces),
+			_customers_in_words(values["customers"]),
+			_number(doc.stock_qty),
+			_customers_in_words(cint(doc.customers)),
+		),
+	)
+	doc.update(new)
+	doc.flags.new_numbers_from_the_door = True
+	doc.save(ignore_permissions=True)
+	return {"changed": True}
+
+
+def _why_not(doc):
+	"""Why a line's numbers stay as they are, in one word for the shop, or None when they may change.
+
+	``finished``: told or closed. ``ordered``: its goods are on a Material Request that is no longer
+	a draft, or are here already. The shop sends the customers who joined since as a new line."""
+	if doc.status in FINISHED:
+		return IS_FINISHED
+	if doc.status in READY:
+		return ORDERED
+	if doc.material_request:
+		state = frappe.db.get_value(MATERIAL_REQUEST, doc.material_request, "docstatus")
+		if state not in (None, 0):
+			return ORDERED
+	return None
+
+
+def _pieces(doc, store, values):
+	"""How many single pieces the message asks for, counted as the line first was."""
+	item, units = _item_of(store, values["sku"])
+	if doc.item and item and item != doc.item:
+		frappe.throw(
+			_(
+				"sku is not the product this request was first sent for. Send another product with a request_id of its own."
+			),
+			frappe.ValidationError,
+		)
+	return values["quantity"] * (units if item and item == doc.item else 1)
+
+
+def _customers_in_words(count):
+	return _("1 customer") if count == 1 else _("{0} customers").format(count)
+
+
+@frappe.whitelist(methods=["POST"])
+def told(request_id=None):
+	"""The shop says it has told its customers that the goods of a line are here (rule 6).
+
+	Returns ``{"status": "told"}``. Only for a line the shop answers for itself, and only once its
+	goods are here. Said a second time, it answers the same."""
 	store = _store_of_the_login()
 	number = str(request_id or "").strip()
-	found = number and frappe.db.get_value(
-		REQUEST, {"request_id": number, "external_instance": store}, "status"
-	)
+	name = number and frappe.db.get_value(REQUEST, {"request_id": number, "external_instance": store}, "name")
+	if not name:
+		frappe.throw(_("This shop sent no request with that number."), frappe.DoesNotExistError)
+	doc = frappe.get_doc(REQUEST, name)
+	if doc.status == TOLD:
+		return {"status": FOR_THE_SHOP[TOLD]}
+	if not shop_tells(doc):
+		frappe.throw(
+			_("This request names one customer, whom staff tell. The shop cannot finish it."),
+			frappe.ValidationError,
+		)
+	if doc.status not in SHOP_TELLS:
+		frappe.throw(
+			_("The goods of this request are not here: its status is {0}.").format(FOR_THE_SHOP[doc.status]),
+			frappe.ValidationError,
+		)
+	doc.db_set({"status": TOLD, "told_on": now_datetime(), "told_by": frappe.session.user})
+	_note(doc, _("The shop said that it has told its customers that the goods are here."))
+	return {"status": FOR_THE_SHOP[TOLD]}
+
+
+@frappe.whitelist(methods=["GET"])
+def status(request_id=None):
+	"""Where one of the shop's own requests stands: ``{"status": <one word>}``, and while it waits on
+	a Material Request also ``"material_request"`` and ``"expected_by"`` (rule 8). No names, no stock."""
+	store = _store_of_the_login()
+	number = str(request_id or "").strip()
+	found = _standing(store, [number]).get(number) if number else None
 	if not found:
 		frappe.throw(_("This shop sent no request with that number."), frappe.DoesNotExistError)
-	return {"status": FOR_THE_SHOP[found]}
+	return found
+
+
+@frappe.whitelist(methods=["GET"])
+def statuses(request_ids=None):
+	"""Where up to a hundred of the shop's own requests stand: ``{<request_id>: {"status", ...}}``,
+	each as ``status`` answers. A number this shop did not send is left out."""
+	store = _store_of_the_login()
+	numbers = request_ids
+	if isinstance(numbers, str):
+		try:
+			numbers = json.loads(numbers)
+		except ValueError:
+			numbers = None
+	if not isinstance(numbers, list) or len(numbers) > MOST_ASKED_ABOUT:
+		frappe.throw(
+			_("request_ids is a JSON list of at most {0} request numbers.").format(MOST_ASKED_ABOUT),
+			frappe.ValidationError,
+		)
+	return _standing(store, [str(number).strip() for number in numbers if isinstance(number, str | int)])
+
+
+def _standing(store, numbers):
+	"""``{request_id: what the shop is told}`` for those of the numbers that are this shop's."""
+	numbers = sorted({number for number in numbers if number})
+	if not numbers:
+		return {}
+	told_to_the_shop = {}
+	for row in frappe.get_all(
+		REQUEST,
+		filters={"external_instance": store, "request_id": ("in", numbers)},
+		fields=["request_id", "status", "material_request", "item", "warehouse"],
+	):
+		answer = {"status": FOR_THE_SHOP[row.status]}
+		if row.status == ON_REQUEST and row.material_request:
+			answer["material_request"] = row.material_request
+			if day := _asked_for_by(row.material_request, row.item, row.warehouse):
+				answer["expected_by"] = str(getdate(day))
+		told_to_the_shop[row.request_id] = answer
+	return told_to_the_shop
+
+
+def _asked_for_by(material_request, item, warehouse):
+	"""The day a Material Request asks an Item for (Required By): on its row for that warehouse, else
+	on any row of the Item, else on the Material Request itself. None when it names no day."""
+	days = frappe.get_all(
+		"Material Request Item",
+		filters={"parent": material_request, "item_code": item, "schedule_date": ("is", "set")},
+		fields=["warehouse", "schedule_date"],
+	)
+	here = [row.schedule_date for row in days if row.warehouse == warehouse]
+	found = here or [row.schedule_date for row in days]
+	return min(found) if found else frappe.db.get_value(MATERIAL_REQUEST, material_request, "schedule_date")
 
 
 def _store_of_the_login():
@@ -916,24 +1231,28 @@ def _store_of_the_login():
 
 
 def _checked(body):
-	values, missing = {}, []
+	values, lacking = {}, []
 	for field in TEXTS:
 		value = body.get(field)
 		value = "" if value is None else str(value).strip()
 		if len(value) > LONGEST.get(field, SHORT):
 			frappe.throw(_("{0} is too long.").format(field), frappe.ValidationError)
 		values[field] = value
-	for field in ("request_id", "customer_name"):
-		if not values[field]:
-			missing.append(field)
-	if not values["phone"] and not values["email"]:
-		missing.append("phone or email")
+	values["customers"] = _customers(body.get("customers"))
+	if not values["request_id"]:
+		lacking.append("request_id")
+	# Without `customers` staff tell the customer, and have to know whom and how.
+	if not values["customers"]:
+		if not values["customer_name"]:
+			lacking.append("customer_name")
+		if not values["phone"] and not values["email"]:
+			lacking.append("phone or email")
 	if not values["sku"] and not values["asked_for"]:
-		missing.append("sku or asked_for")
+		lacking.append("sku or asked_for")
 	if body.get("quantity") in (None, ""):
-		missing.append("quantity")
-	if missing:
-		frappe.throw(_("Missing: {0}.").format(", ".join(missing)), frappe.ValidationError)
+		lacking.append("quantity")
+	if lacking:
+		frappe.throw(_("Missing: {0}.").format(", ".join(lacking)), frappe.ValidationError)
 	if not REQUEST_NUMBER.match(values["request_id"]):
 		frappe.throw(_("request_id has letters, digits and _ . : - only."), frappe.ValidationError)
 	if values["email"] and not validate_email_address(values["email"]):
@@ -947,18 +1266,54 @@ def _checked(body):
 			_("quantity is a number above 0, at most {0}.").format(MOST_AT_ONCE), frappe.ValidationError
 		)
 	values["quantity"] = quantity
-	buying_as = values["buying_as"] or "retail"
-	if buying_as not in BUYING_AS:
-		frappe.throw(_("buying_as is retail, bulk or business."), frappe.ValidationError)
-	values["buying_as"] = BUYING_AS[buying_as]
+	if values["missing"] and values["missing"] not in MISSING:
+		frappe.throw(_("missing is sold_out, version or unknown."), frappe.ValidationError)
+	values["missing"] = MISSING.get(values["missing"])
+	values["buying_as"], values["buying_kinds"] = _buying(body.get("buying_as"))
 	values["needed_by"] = _day(values["needed_by"])
-	for field in ("phone", "email", "asked_for", "town"):
+	# What is sent empty is not kept.
+	for field in ("customer_name", "phone", "email", "asked_for", "town"):
 		values[field] = values[field] or None
 	return values
 
 
-def _day(value):
-	"""The day the customer needs it by, or None. A day that has passed is left out: as soon as it can be."""
+def _customers(value):
+	"""How many customers stand behind a line the shop added up: a whole number, 1 or more. None when
+	the shop sent none: the request is one named customer's."""
+	if value is None or value == "":
+		return None
+	try:
+		count = math.nan if isinstance(value, bool) else float(str(value).strip())
+	except ValueError:
+		count = math.nan
+	if not math.isfinite(count) or count != int(count) or not 1 <= count <= MOST_AT_ONCE:
+		frappe.throw(
+			_("customers is a whole number from 1 to {0}.").format(MOST_AT_ONCE), frappe.ValidationError
+		)
+	return int(count)
+
+
+def _buying(value):
+	"""(Buying, The Ways They Buy) from one word or a list of ``retail``, ``bulk`` and ``business``.
+
+	Left out, it is ``retail``. One way is the Select's own word and no list. Several ways are "In
+	several of these ways", with each way in words, in the order of the Select."""
+	if isinstance(value, str) and value.strip().startswith("["):
+		try:
+			value = json.loads(value)
+		except ValueError:
+			value = None
+	words = value if isinstance(value, list) else [value]
+	words = [str(word).strip() for word in words if word is not None and str(word).strip()]
+	words = [ALSO_BUYING_AS.get(word, word) for word in words[:SHORT]] or ["retail"]
+	if any(word not in BUYING_AS for word in words):
+		frappe.throw(_("buying_as is retail, bulk or business, or a list of these."), frappe.ValidationError)
+	kinds = [BUYING_AS[word] for word in BUYING_AS if word in words]
+	return (kinds[0], None) if len(kinds) == 1 else (SEVERAL_WAYS, ", ".join(kinds))
+
+
+def _day_sent(value):
+	"""The day a message names, or None when it names none. Refused when it is not written as a day."""
 	if not value:
 		return None
 	try:
@@ -967,7 +1322,13 @@ def _day(value):
 		day = None
 	if not day:
 		frappe.throw(_("needed_by is a day written like 2027-01-31."), frappe.ValidationError)
-	return day if day >= getdate(nowdate()) else None
+	return day
+
+
+def _day(value):
+	"""The day the customer needs it by, or None. A day that has passed is left out: as soon as it can be."""
+	day = _day_sent(value)
+	return day if day and day >= getdate(nowdate()) else None
 
 
 def _item_of(store, sku):

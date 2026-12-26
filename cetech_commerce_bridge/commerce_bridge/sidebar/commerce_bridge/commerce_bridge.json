@@ -39,6 +39,38 @@
   },
   {
    "added": 0,
+   "child": 1,
+   "collapsible": 1,
+   "hidden": 0,
+   "icon": "message-circle",
+   "indent": 0,
+   "is_default_module": 1,
+   "keep_closed": 0,
+   "label": "Customer Requests",
+   "link_to": "Bridge Customer Request",
+   "link_type": "DocType",
+   "open_in_new_tab": 0,
+   "show_arrow": 0,
+   "type": "Link"
+  },
+  {
+   "added": 0,
+   "child": 1,
+   "collapsible": 1,
+   "hidden": 0,
+   "icon": "file-text",
+   "indent": 0,
+   "is_default_module": 1,
+   "keep_closed": 0,
+   "label": "What Customers Asked For",
+   "link_to": "What Customers Asked For",
+   "link_type": "Report",
+   "open_in_new_tab": 0,
+   "show_arrow": 0,
+   "type": "Link"
+  },
+  {
+   "added": 0,
    "child": 0,
    "collapsible": 1,
    "hidden": 0,
@@ -574,7 +606,7 @@
    "icon": "upload"
   }
  ],
- "modified": "2026-12-24 22:30:00.000000",
+ "modified": "2026-12-26 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Commerce Bridge",

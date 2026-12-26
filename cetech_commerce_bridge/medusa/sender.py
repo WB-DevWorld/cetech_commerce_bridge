@@ -39,6 +39,10 @@ It knows five kinds of change:
 - **a trade customer's groups** (``trade.customer.groups``, from ``medusa/trade_customers.py``, off
   until the connection asks for it): put in, or taken out of, the groups made for trade prices. It
   keeps which groups they are in on the Trade Customer row. These two are the only things a sender writes.
+- **a pick-up order ready to collect, then collected** (``order.pickup.ready``,
+  ``order.pickup.collected``, from ``medusa/collection.py``, off until the connection asks for it):
+  a fulfilment of what is still to hand over, with the last day to collect in its metadata when the
+  shop keeps one, and later that fulfilment marked delivered.
 
 It never deletes, cancels or refunds anything, and never makes a stock level for a product it did
 not make. It writes
@@ -56,6 +60,7 @@ from cetech_commerce_bridge.medusa.client import (
 	StoreRefused,
 	StoreUnreachable,
 )
+from cetech_commerce_bridge.medusa.collection import OPERATIONS as PICK_UP
 from cetech_commerce_bridge.sending import (
 	HELD_NO_CONNECTION,
 	HELD_SENDING_NOT_ALLOWED,
@@ -87,6 +92,8 @@ OPERATIONS = (
 	TRADE_PRICES,
 	TRADE_CUSTOMER,
 	SALE_PRICES,
+	# A pick-up order made ready to collect, then handed over (medusa/collection.py, D79).
+	*PICK_UP,
 )
 # A store that says it is busy or down for a moment: nothing was done, try later.
 BUSY = (429, 503)
@@ -125,6 +132,10 @@ class Sender:
 			return SendResult(OUTCOME_REFUSED, error_code="store_address", message=str(exc))
 		if operation == FULFIL:
 			return _fulfil(writer, change.get("payload") or {})
+		if operation in PICK_UP:
+			from cetech_commerce_bridge.medusa.collection import send as send_pick_up
+
+			return send_pick_up(writer, operation, change.get("payload") or {})
 		if operation == PRODUCT:
 			from cetech_commerce_bridge.medusa.product_sender import send_product
 

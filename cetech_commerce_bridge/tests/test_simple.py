@@ -98,9 +98,21 @@ class TestWhatNeedsThisPerson(SimpleCase):
 				as_user(self.editor, work, self.name(9121))
 
 	def test_someone_without_the_store_app_is_turned_away(self):
-		stock = make_user("simple.stock@example.com", "Stock User")
+		accounts = make_user("simple.accounts@example.com", "Accounts User")
 		with self.assertRaises(frappe.PermissionError):
-			as_user(stock, simple.home)
+			as_user(accounts, simple.home)
+
+	def test_stock_and_buying_staff_are_let_in_for_customer_requests_and_see_no_order(self):
+		# 26 Dec 2026: they write down what customers ask for and buy for it (customer_requests.py).
+		for role in ("Stock User", "Purchase User"):
+			user = make_user(f"simple.{role.lower().replace(' ', '.')}@example.com", role)
+			page = as_user(user, simple.home)
+			self.assertTrue(page["takes_requests"], role)
+			self.assertFalse(page["sees_orders"] or page["sees_products"] or page["shops"], role)
+			self.assertEqual([group["key"] for group in page["groups"] if group["key"] != "tell"], [], role)
+			for work in (simple.orders, simple.products):
+				with self.assertRaises(frappe.PermissionError):
+					as_user(user, work)
 
 	def test_the_page_is_for_the_roles_the_menu_is_for(self):
 		roles = {row["role"] for row in json.loads(PAGE.read_text(encoding="utf-8"))["roles"]}
@@ -114,6 +126,10 @@ class TestWhatNeedsThisPerson(SimpleCase):
 				"System Manager",
 				"Sales Manager",
 				"Sales User",
+				"Stock Manager",
+				"Stock User",
+				"Purchase Manager",
+				"Purchase User",
 			},
 		)
 

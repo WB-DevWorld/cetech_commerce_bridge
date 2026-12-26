@@ -1,10 +1,11 @@
 // Copyright (c) 2026, CETECH Ghana
 // License: MIT. See license.txt
 
-// Erase this customer's details: in a System Manager's menu on a Store Order, a Store Customer and a
-// Trade Account Request (erasing.py, docs/PERSONAL_DATA.md). It first shows what the store app holds
-// and what stays; the word is typed on the same page, and only then is anything erased. `page` makes
-// what is shown from the server's answer and touches no screen.
+// Erase this customer's details: in a System Manager's menu on a Store Order, a Store Customer, a
+// Trade Account Request and a Customer Request that names a customer (erasing.py,
+// docs/PERSONAL_DATA.md). It first shows what the store app holds and what stays; the word is typed on
+// the same page, and only then is anything erased. `page` makes what is shown from the server's answer
+// and touches no screen.
 (function (root, factory) {
 	const api = factory();
 	if (typeof module === "object" && module.exports) {
@@ -22,7 +23,8 @@
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
 	"use strict";
 
-	const STARTS = ["Bridge Store Order", "Bridge Store Customer", "Bridge Trade Request"];
+	const ASK = "Bridge Customer Request";
+	const STARTS = ["Bridge Store Order", "Bridge Store Customer", "Bridge Trade Request", ASK];
 	const LOOK = "cetech_commerce_bridge.erasing.look";
 	const ERASE = "cetech_commerce_bridge.erasing.erase";
 	const BUTTON = "Erase this customer's details";
@@ -55,6 +57,22 @@
 			.join("");
 	}
 
+	// What customers asked for and could not get (customer_requests.py).
+	function requests(rows) {
+		return (rows || [])
+			.map((row) => {
+				const about = [translate("customer request"), row.asked, row.who].filter(Boolean).map(escape).join(", ");
+				return `<li>${link(ASK, row.name)} (${about})</li>`;
+			})
+			.join("");
+	}
+
+	// Whether the menu is offered on this record: a request that names nobody has nothing to erase.
+	function offered(doctype, doc) {
+		if (doctype !== ASK) return true;
+		return Boolean(doc && (doc.customer_name || doc.phone || doc.email));
+	}
+
 	function part(title, inside) {
 		return `<h5>${escape(translate(title))}</h5>${inside}`;
 	}
@@ -80,13 +98,15 @@
 			).replace("{0}", answer.several_names);
 			parts.push(`<p class="text-danger">${escape(text)}</p>`);
 		}
-		parts.push(part("What the store app holds", `<p>${escape(answer.words)}</p><ul>${orders(answer.orders || [])}</ul>`));
+		parts.push(
+			part("What the store app holds", `<p>${escape(answer.words)}</p><ul>${orders(answer.orders || [])}${requests(answer.requests)}</ul>`)
+		);
 		parts.push(
 			part(
 				"What is erased",
 				`<p>${escape(
 					translate(
-						"The name, email, phone, address and note, and the business details of a trade account request. In notes that staff wrote, the name, email and phone are taken out: read those notes yourself for anything else."
+						"The name, email, phone, address and note, the business details of a trade account request, and the name, phone, email and town on a customer request. In notes that staff wrote, the name, email and phone are taken out: read those notes yourself for anything else."
 					)
 				)}</p>`
 			)
@@ -96,13 +116,15 @@
 				"What stays",
 				`<p>${escape(
 					translate(
-						"The order numbers, dates, amounts, goods, payment references and the customer's number at the shop, because the books need them."
+						"The order numbers, dates, amounts, goods, payment references and the customer's number at the shop, because the books need them. On a customer request: what was asked for, how many, and where it stands."
 					)
 				)}</p>`
 			)
 		);
-		if ((answer.maybe || []).length) {
-			parts.push(part("May be the same customer", `<p>${escape(answer.maybe_words)}</p><ul>${orders(answer.maybe)}</ul>`));
+		if ((answer.maybe || []).length || (answer.maybe_requests || []).length) {
+			parts.push(
+				part("May be the same customer", `<p>${escape(answer.maybe_words)}</p><ul>${orders(answer.maybe || [])}${requests(answer.maybe_requests)}</ul>`)
+			);
 		}
 		parts.push(
 			part(
@@ -164,7 +186,7 @@
 	}
 
 	function mount(frm) {
-		if (frm.is_new() || !frappe.user.has_role("System Manager")) {
+		if (frm.is_new() || !frappe.user.has_role("System Manager") || !offered(frm.doctype, frm.doc)) {
 			return;
 		}
 		// In the menu, not beside the day's buttons: it is seldom needed and cannot be undone.
@@ -175,5 +197,5 @@
 		);
 	}
 
-	return { STARTS, page, left, mount };
+	return { STARTS, offered, page, left, mount };
 });

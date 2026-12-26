@@ -62,3 +62,35 @@ test("only a System Manager has it in the menu", () => {
 	}
 	delete globalThis.frappe;
 });
+
+test("a customer's requests are listed with the orders, and look-alikes among them are named", () => {
+	const html = erase.page({
+		...ANSWER,
+		words: "2 store orders, 1 incoming message, 1 customer request",
+		requests: [{ name: "ASK-00012", who: "<i>Ama</i>", asked: "20 Dec 2026" }],
+		maybe_requests: [{ name: "ASK-00015", who: "Esi", asked: null }],
+		maybe_words: "1 other order or customer request has the same phone number",
+	});
+	assert.match(html, /\/desk\/bridge-customer-request\/ASK-00012/);
+	assert.match(html, /customer request, 20 Dec 2026, &lt;i&gt;Ama&lt;\/i&gt;/);
+	assert.match(html, /May be the same customer/);
+	assert.match(html, /\/desk\/bridge-customer-request\/ASK-00015/);
+	assert.match(html, /the name, phone, email and town on a customer request/);
+	assert.match(html, /On a customer request: what was asked for, how many, and where it stands/);
+});
+
+test("a request that names nobody has nothing to erase, so the menu is not offered on it", () => {
+	assert.ok(erase.STARTS.includes("Bridge Customer Request"));
+	assert.equal(erase.offered("Bridge Customer Request", { customers: 3 }), false);
+	assert.equal(erase.offered("Bridge Customer Request", { customer_name: "Ama Mensah" }), true);
+	assert.equal(erase.offered("Bridge Customer Request", { phone: "0200000000" }), true);
+	assert.equal(erase.offered("Bridge Store Order", {}), true);
+	const buttons = [];
+	globalThis.frappe = { user: { has_role: () => true } };
+	const frm = (doc) => ({ doctype: "Bridge Customer Request", doc: doc, is_new: () => false, page: { add_menu_item: (label) => buttons.push(label) } });
+	erase.mount(frm({ customers: 3 }));
+	assert.equal(buttons.length, 0);
+	erase.mount(frm({ email: "ama@example.test" }));
+	assert.equal(buttons.length, 1);
+	delete globalThis.frappe;
+});

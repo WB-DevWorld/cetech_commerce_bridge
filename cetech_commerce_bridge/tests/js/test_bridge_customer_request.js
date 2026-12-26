@@ -106,3 +106,58 @@ test("the simple page offers the request only to somebody who may write one down
 	assert.match(counted, /data-list="tell"/);
 	assert.match(counted, /Customers to tell<\/span>.*<span class="cb-count">4 /);
 });
+
+test("a line the shop answers for itself has its own button, and not the coloured one", () => {
+	for (const status of ["In stock, the shop tells its customers", "Arrived, the shop tells its customers"]) {
+		assert.deepEqual(form.offered({ status: status }), ["The Shop Has Told Them", "Close Without Goods"]);
+		assert.equal(list.indicator(status)[1], "purple", status);
+	}
+	const called = [];
+	const coloured = [];
+	const asked = [];
+	const added = {};
+	const frappe = {
+		call: (options) => {
+			called.push([options.method, options.args]);
+			options.callback({ message: { status: "Customer told" } });
+		},
+		confirm: (question, yes) => {
+			asked.push(question);
+			yes();
+		},
+		msgprint: () => assert.fail("nothing to show"),
+	};
+	const frm = {
+		doc: { name: "ASK-00007", status: "Arrived, the shop tells its customers", customers: 3 },
+		reloaded: 0,
+		add_custom_button: (label, work) => {
+			added[label] = work;
+			return { addClass: (name) => coloured.push([label, name]) };
+		},
+		reload_doc() {
+			this.reloaded += 1;
+		},
+	};
+	form.buttons(frm, frappe);
+	assert.deepEqual(Object.keys(added), ["The Shop Has Told Them", "Close Without Goods"]);
+	assert.deepEqual(coloured, []);
+	// Nothing is said to the server before the person has answered the question.
+	assert.deepEqual(called, []);
+	added["The Shop Has Told Them"]();
+	assert.match(asked[0], /Has the shop told its customers\?/);
+	assert.deepEqual(called, [["cetech_commerce_bridge.customer_requests.customer_told", { name: "ASK-00007" }]]);
+	assert.equal(frm.reloaded, 1);
+});
+
+test("the form says plainly that nobody here has to ring anyone for a shop's line", () => {
+	const field = (name) => meta.fields.find((row) => row.fieldname === name);
+	assert.match(field("shop_tells_hint").options, /nobody here has to ring anyone/);
+	assert.equal(field("shop_tells_hint").depends_on, "eval:doc.customers");
+	assert.equal(meta.field_order[0], "shop_tells_hint");
+	// The boxes for one customer's name and contact are not shown empty on such a line.
+	for (const name of ["customer_name", "phone", "email"]) {
+		assert.equal(field(name).depends_on, `eval:!doc.customers || doc.${name}`);
+	}
+	assert.ok(!field("customer_name").reqd);
+	assert.equal(field("customer_name").mandatory_depends_on, "eval:!doc.customers && !doc.details_erased_on");
+});

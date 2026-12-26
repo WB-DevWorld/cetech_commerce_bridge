@@ -775,7 +775,9 @@ class TestTheOnlineDoor(RequestsCase):
 	def test_the_shop_is_told_where_its_request_stands_in_one_word_and_no_more(self):
 		self.switch_on()
 		name = self.send()["reference"]
-		self.assertEqual(as_user(self.sender, requests.status, "ask_1"), {"status": "on_order"})
+		# While it waits on a Material Request the shop is also told its number and day (D75, second
+		# part: `test_customer_request_lines`). The word is as it was.
+		self.assertEqual(as_user(self.sender, requests.status, "ask_1")["status"], "on_order")
 		erp.stock(self.item, self.shop, 2)
 		requests.mark_arrived(self.item, self.shop)
 		self.assertEqual(as_user(self.sender, requests.status, "ask_1"), {"status": "arrived"})

@@ -230,7 +230,9 @@ class TestWhoMayReadAndChangeRegions(RegionCase):
 			user = make_user(f"region.{role.lower().replace(' ', '.')}@example.com", role).name
 			self.assertTrue(frappe.has_permission(REGION, "select", user=user), role)
 			self.assertFalse(frappe.has_permission(REGION, "read", user=user), role)
-			if role != "Sales User":  # A Sales User has the tile for Store Orders already.
+			# A Sales User has the tile for Store Orders already, and stock and buying staff have it
+			# for Customer Requests (26 Dec 2026). A region gives it to nobody.
+			if role in ("Accounts Manager", "Accounts User"):
 				frappe.set_user(user)
 				try:
 					self.assertFalse(has_app_permission(), role)

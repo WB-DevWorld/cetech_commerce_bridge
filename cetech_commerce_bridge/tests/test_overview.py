@@ -83,6 +83,8 @@ class TestTheOverviewAsShipped(SendListCase):
 			labels,
 			[
 				"My Work",
+				"Customer Requests",
+				"What Customers Asked For",
 				"Store Connections",
 				"Markets",
 				"Sales Regions",

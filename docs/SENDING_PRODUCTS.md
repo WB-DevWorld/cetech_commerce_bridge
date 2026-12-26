@@ -58,12 +58,13 @@ A product marked **Not Sold Online** (**Stop selling this** on its page), **Not 
 
 The PIM can hold approved words of a product for a country, a region or a city, and for one sales surface alone (PIM D37). WooCommerce has one text for a product, so they go beside it. Off by default: **Send Words for Places and for This Shop**, under **Words for Places** on the Store Connection, set by a System Manager.
 
-- **What goes.** With the tick on, each product sent (never a choice of it) carries its approved words in one field of its own data, `_cetech_local_words`: a list in the shape of `docs/MEDUSA.md`, "Words for the customer's place", without the search words, which are for staff. None approved: an empty list, so that words withdrawn in the PIM leave the shop.
+- **What goes.** With the tick on, each product sent (never a choice of it) carries its approved words in one field of its own data, `_cetech_local_words`: a list in the shape of `docs/MEDUSA.md`, "Words for the customer's place". A row whose words were approved with search phrases (PIM D74) also carries them as `search_words`, a list beside `text`: they are for the shop's search and its tags, no longer for staff only. A row without phrases is as it always was. None approved: an empty list, so that words withdrawn in the PIM leave the shop.
+- **Only this shop's country.** With **Send Only the Words for This Shop's Country** ticked as well (off; under Each Shop's Words, Each Company's SKU and Wholesale), the words for places of other countries than the one of the connection's Market stay behind. It needs a market with a country.
 - **When.** With the product: press **Send to the store** again after words were approved or withdrawn. The tick is read again at the moment of sending.
-- **What customers see.** Nothing changes until the shop has the helper file `shop_helpers/cetech-local-words.php` (its README says how to put it there and what it does).
+- **What customers see.** Nothing changes until the shop has the helper file `shop_helpers/cetech-local-words.php` (its README says how to put it there and what it does). The helper shows the words and does nothing with the search phrases: whoever looks after the shop reads them from the same field for its search plugin or its tags.
 - **Turning it off** stops sending. Words the shop already has stay there; take the helper file away to stop showing them.
 
-`woocommerce/local_words.py`; tests: `tests/test_local_words.py`.
+`woocommerce/local_words.py`, `shop_words.py`; tests: `tests/test_local_words.py`.
 
 ## Search title and description
 

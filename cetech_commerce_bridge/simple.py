@@ -15,7 +15,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, get_datetime
 
-from cetech_commerce_bridge import customer_requests, delivery_setup, off_sale
+from cetech_commerce_bridge import collection, customer_requests, delivery_setup, off_sale
 from cetech_commerce_bridge.medusa.stock import erpnext_item
 from cetech_commerce_bridge.permissions import has_app_permission
 from cetech_commerce_bridge.sending import (
@@ -48,6 +48,7 @@ from cetech_commerce_bridge.woocommerce.orders import (
 	WAITING,
 	_line_item,
 )
+from cetech_commerce_bridge.wording import in_words
 
 INSTANCE = "PIM External Instance"
 MODEL = "PIM Product Model"
@@ -127,6 +128,8 @@ def _order_groups():
 		groups.append(_orders_group("submit", _("Sales Orders to check"), _names(_at_stage("submit"))))
 	if frappe.has_permission("Delivery Note", "create"):
 		groups.append(_orders_group("deliver", _("Orders to deliver"), _names(_at_stage("deliver"))))
+	# Orders a person made ready that the customer has not collected yet (collection.py, D79).
+	groups.append(_collect_group())
 	# What a Sales Manager has to do comes after what this person can do.
 	return [group for group in groups if group["mine"]] + [group for group in groups if not group["mine"]]
 
@@ -295,6 +298,8 @@ def orders(group=None, search=None, start=0):
 		filters = _paid_filters()
 	elif group in ("submit", "deliver"):
 		filters = _names(_at_stage(group))
+	elif group == COLLECT:
+		return _collect_list(search, start)
 	search = " ".join(str(search or "").split())[:80]
 	if search:
 		like = ("like", f"%{search}%")
@@ -468,7 +473,7 @@ def next_step(doc, lines=()):
 		step.update(tone="gray", title=_("Cancelled at the shop"), why=_("Nothing needs doing."))
 		return step
 	else:
-		return _after_sales_order(doc, standing, step)
+		return _collecting(doc, _after_sales_order(doc, standing, step))
 
 	if not decides:
 		step["who"] = _("A Sales Manager does this.")
@@ -534,6 +539,109 @@ def _after_sales_order(doc, standing, step):
 		step["buttons"].append(_open("Sales Order", doc.sales_order, _("Open the Sales Order")))
 	if not step["buttons"]:
 		step["who"] = _("Someone with the Sales User or Stock User role does this.")
+	return step
+
+
+# Orders the customer collects (collection.py, D79)
+# -------------------------------------------------
+# One group on the first page, its list, and the order's own step. An order that is delivered to the
+# customer shows exactly as before.
+
+COLLECT = "collect"
+
+
+def _collect_group():
+	"""Waiting to be collected: how many, the ones past their last day first and named so."""
+	found = collection.waiting()
+	late = sum(1 for row in found if row.late)
+	return {
+		"key": COLLECT,
+		"title": _("Waiting to be collected"),
+		"count": len(found),
+		"rows": _collect_rows(found[:ROWS_ON_HOME]),
+		# Whoever hands goods over, or may say that an order is ready.
+		"mine": bool(
+			frappe.has_permission("Delivery Note", "submit") or frappe.has_permission("Sales Order", "write")
+		),
+		"note": (
+			in_words(
+				late, _("1 is past its last day to collect"), _("{0} are past their last day to collect")
+			)
+			if late
+			else None
+		),
+		"kind": "orders",
+	}
+
+
+def _collect_list(search, start):
+	"""The same orders as a list, in the same order; with words searched for, only those that hold them."""
+	found = collection.waiting()
+	search = " ".join(str(search or "").split())[:80].lower()
+	rows = _collect_rows(found)
+	if search:
+		wanted = set(
+			frappe.get_list(
+				ORDER,
+				filters=_names([row.name for row in found]),
+				or_filters={
+					field: ("like", f"%{search}%")
+					for field in ("order_number", "customer_name", "customer_phone")
+				},
+				pluck="name",
+			)
+		)
+		rows = [row for row in rows if row["name"] in wanted]
+	start = max(cint(start), 0)
+	page = rows[start : start + ROWS_ON_LIST + 1]
+	return {"rows": page[:ROWS_ON_LIST], "more": len(page) > ROWS_ON_LIST}
+
+
+def _collect_rows(found):
+	"""The rows of these orders, kept in their order, each saying its last day."""
+	by_name = {row["name"]: row for row in _order_rows(_names([row.name for row in found]), len(found) or 1)}
+	rows = []
+	for one in found:
+		row = by_name.get(one.name)
+		if not row:
+			continue
+		if one.late:
+			row["why"] = _("Past its last day to collect, {0}.").format(_date(one.collect_by))
+			row["state"] = {"label": _("Past its last day"), "tone": "orange"}
+		elif one.collect_by:
+			row["state"] = {"label": _("Collect by {0}").format(_date(one.collect_by)), "tone": "blue"}
+		else:
+			row["state"] = {"label": _("Ready to collect"), "tone": "blue"}
+		rows.append(row)
+	return rows
+
+
+def _date(value):
+	return frappe.utils.format_date(value, "d MMM yyyy") if value else None
+
+
+def _collecting(doc, step):
+	"""The step of an order the customer collects: Ready to Collect while it is not, and the hand-over
+	once it is. Every other order keeps the step it had."""
+	found = collection.standing(doc)
+	if not found:
+		return step
+	if found["waits"]:
+		step.update(
+			tone="orange" if found["late"] else "blue",
+			title=_("Past its last day to collect") if found["late"] else _("Waiting to be collected"),
+			why=found["words"],
+		)
+	elif found["open"]:
+		# It can be made ready now. The Delivery Note stays offered as before: it is the hand-over.
+		step.update(title=_("Get it ready to collect"), why=found["words"])
+		if found["offer"]:
+			button = _button("ready_to_collect", _("Ready to Collect"))
+			button["confirm"] = _(
+				"Is this order packed and set aside for the customer? Where the shop is told, it may tell the customer that the order is ready."
+			)
+			step["buttons"].insert(0, button)
+			step["who"] = None
 	return step
 
 

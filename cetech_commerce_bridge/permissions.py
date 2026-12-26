@@ -10,7 +10,8 @@ PROFILE = "PIM WooCommerce Publication Profile"
 # Every record type the app's menu leads to (the shipped Sidebar, `commerce_bridge/sidebar/`).
 # Whoever may read one of them is shown the tile: the menu and the overview then show each person
 # only what they may open (Frappe drops the rest). A Sales User sees Store Orders and Store
-# Customers; a Sales Manager also Markets and Store Price Lines.
+# Customers; a Sales Manager also Markets and Store Price Lines. Stock and buying staff have the tile
+# for Customer Requests, which they write down and buy for (customer_requests.py), and see those only.
 MENU_RECORD_TYPES = (
 	"Bridge Store Connection",
 	"Bridge Market",
@@ -21,6 +22,7 @@ MENU_RECORD_TYPES = (
 	"Bridge Handling Attempt",
 	"Bridge Store Order",
 	"Bridge Store Customer",
+	"Bridge Customer Request",
 	"Bridge Store Product",
 	"Bridge Import Run",
 	"Bridge Map Line",

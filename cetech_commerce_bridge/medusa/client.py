@@ -160,6 +160,11 @@ VARIANT_FIELDS = frozenset(
 )
 NEW_STATUSES = ("draft", "published")
 LINE_ID = re.compile(r"^ordli_[A-Za-z0-9]{1,60}$")
+# What a fulfilment made when a pick-up order is ready carries in its metadata (medusa/collection.py):
+# the store app's own mark, and the last day to collect when the shop keeps one (CETECH-ERPNext issue 204).
+READY_TO_COLLECT = "cetech_ready_to_collect"
+COLLECT_BY = "cetech_collect_by"
+A_DAY = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
 # Medusa's own record numbers, as the store app passes them back into an address.
 MEDUSA_ID = re.compile(r"^[a-z]{2,10}_[A-Za-z0-9]{1,60}$")
 LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
@@ -548,6 +553,39 @@ class MedusaWriter(MedusaClient):
 				"location_id": location_id,
 				"metadata": {"erpnext_delivery_note": str(delivery_note)},
 			},
+		)
+		return (answer.data or {}).get("order") or {}
+
+	def create_collection_fulfilment(self, order_id, location_id, lines, ready_key, collect_by=None):
+		"""Mark these lines of a pick-up order as ready to collect at a location: a fulfilment, at the
+		same address as ``create_fulfilment``. Returns the order as Medusa shows it.
+
+		`ready_key` goes in the fulfilment's metadata (``cetech_ready_to_collect``), so that a second try
+		can see it is already there. `collect_by`: the last day to collect as YYYY-MM-DD, sent as
+		``cetech_collect_by`` only when there is one.
+		"""
+		_check_id(order_id)
+		_check_id(location_id)
+		path = f"orders/{order_id}/fulfillments"
+		if not FULFILMENT_PATH.match(path):
+			raise ValueError("an order of Medusa is expected")
+		items = []
+		for line, quantity in (lines or {}).items():
+			if not LINE_ID.match(str(line)) or not isinstance(quantity, int) or quantity <= 0:
+				raise ValueError("order lines of Medusa with whole quantities above nought are expected")
+			items.append({"id": line, "quantity": quantity})
+		if not items or not str(ready_key or "").strip():
+			raise ValueError("lines and a key are expected")
+		metadata = {READY_TO_COLLECT: str(ready_key)}
+		if collect_by:
+			if not A_DAY.match(str(collect_by)):
+				raise ValueError("the last day to collect is expected as YYYY-MM-DD")
+			metadata[COLLECT_BY] = str(collect_by)
+		answer = self._call(
+			"POST",
+			path,
+			params={"fields": FULFILMENT_FIELDS},
+			body={"items": items, "location_id": location_id, "metadata": metadata},
 		)
 		return (answer.data or {}).get("order") or {}
 

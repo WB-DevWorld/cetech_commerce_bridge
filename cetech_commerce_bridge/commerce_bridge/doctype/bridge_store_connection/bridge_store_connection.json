@@ -79,6 +79,14 @@
   "paystack_since",
   "paystack_checked_on",
   "paystack_note",
+  "collection_section",
+  "days_kept_for_collection",
+  "column_break_collection",
+  "tell_store_ready_to_collect",
+  "paid_orders_section",
+  "submit_paid_orders",
+  "column_break_paid_orders",
+  "submit_paid_orders_from",
   "products_tab",
   "products_section",
   "send_products",
@@ -106,6 +114,12 @@
   "send_package_sizes",
   "local_words_section",
   "send_local_words",
+  "shop_words_section",
+  "send_shop_words",
+  "only_country_words",
+  "column_break_shop_words",
+  "send_company_skus",
+  "say_wholesale_from",
   "stops_section",
   "take_off_stopped",
   "column_break_stops",
@@ -636,6 +650,55 @@
    "depends_on": "check_paystack"
   },
   {
+   "fieldname": "collection_section",
+   "fieldtype": "Section Break",
+   "label": "Orders the Customer Collects",
+   "description": "For an order the customer collects from the shop. A person presses Ready to Collect on the store order once the goods are packed and set aside. The Delivery Note, submitted at the counter, is the hand-over. The store app sends the customer no message: the shop tells them."
+  },
+  {
+   "fieldname": "days_kept_for_collection",
+   "fieldtype": "Int",
+   "label": "Days Kept for Collection",
+   "non_negative": 1,
+   "description": "How many days an order is kept for the customer, counted from the day it is made ready: the last day to collect is that day plus this number. Left at 0, no last day is said to anyone. Nothing is cancelled or put back in stock by itself when the day has passed: Orders and Shops names the order, and a person decides."
+  },
+  {
+   "fieldname": "column_break_collection",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "tell_store_ready_to_collect",
+   "fieldtype": "Check",
+   "label": "Tell the Store When an Order Is Ready to Collect",
+   "default": "0",
+   "depends_on": "eval:doc.store_kind=='medusa'",
+   "description": "Medusa stores only. Off until ticked. Then Ready to Collect makes the order's fulfilment at the store, which Medusa shows as ready for pick-up, with the last day to collect when there is one. The Delivery Note that hands the goods over then makes no second fulfilment: it marks that one as picked up, which cannot be undone at Medusa. Only while sending to this store is allowed. A WooCommerce shop's Delivery Engine is told under Tell the Delivery Engine How Deliveries Go."
+  },
+  {
+   "fieldname": "paid_orders_section",
+   "fieldtype": "Section Break",
+   "label": "Paid Orders"
+  },
+  {
+   "fieldname": "submit_paid_orders",
+   "fieldtype": "Check",
+   "label": "Submit a Paid Order by Itself",
+   "default": "0",
+   "description": "Off: every draft Sales Order waits for a person, as before. On: the store app submits a draft Sales Order it made, without a person, only when the store says the order is paid in full, every line found its Item, the draft's total is what the customer paid to the cent, and the store app wrote no warning on it. Cash on delivery and a payment that nobody confirmed are never submitted. Any other order stays a draft, with a comment that says why. It is tried once. No Payment Entry and no invoice is submitted by this."
+  },
+  {
+   "fieldname": "column_break_paid_orders",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "submit_paid_orders_from",
+   "fieldtype": "Datetime",
+   "label": "Only Orders Placed From",
+   "read_only": 1,
+   "depends_on": "submit_paid_orders",
+   "description": "When the box was ticked. An order placed before this moment is never submitted by the store app: its draft waits for a person."
+  },
+  {
    "fieldname": "products_tab",
    "fieldtype": "Tab Break",
    "label": "Products"
@@ -814,6 +877,46 @@
    "fieldtype": "Check",
    "label": "Send Words for Places and for This Shop",
    "description": "Off: only the product's own text goes. On: each product sent from then on also carries its approved words for a country, region or city, and for this shop alone. Customers see them only when the shop has the helper file cetech-local-words.php (shop_helpers/README.md). A product already at the store gets them when Send to the store is pressed on it again."
+  },
+  {
+   "fieldname": "shop_words_section",
+   "fieldtype": "Section Break",
+   "label": "Each Shop's Words, Each Company's SKU and Wholesale"
+  },
+  {
+   "default": "0",
+   "depends_on": "eval:doc.store_kind=='medusa'",
+   "fieldname": "send_shop_words",
+   "fieldtype": "Check",
+   "label": "Send Each Shop's Own Words",
+   "description": "Off until ticked. Then each product also carries the words approved in the PIM for one shop alone, for each shop whose line under Sales Channel for Each Medusa Sales Channel names its PIM sales surface, with that shop's search phrases. Each product that has such words is sent once more. Agree it first with everyone whose shop reads from this store."
+  },
+  {
+   "default": "0",
+   "fieldname": "only_country_words",
+   "fieldtype": "Check",
+   "label": "Send Only the Words for This Shop's Country",
+   "description": "Off: the words for every place go. On: of the words for places, only those for the country of this connection's Market go, so that a shop in one country never carries another country's words. Words for this shop alone always go. Needs a Market with a country."
+  },
+  {
+   "fieldname": "column_break_shop_words",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "0",
+   "depends_on": "eval:doc.store_kind=='medusa'",
+   "fieldname": "send_company_skus",
+   "fieldtype": "Check",
+   "label": "Send Each Company's SKU",
+   "description": "Off until ticked, and used only while Several Companies May Sell the Same Product is ticked. Then the shop is told, beside each seller of an item, the SKU the PIM gave that company for it. A company without one is named as before. The item's own SKU at the store does not change. Tick it only when the people who look after the Medusa server say their side is ready."
+  },
+  {
+   "default": "0",
+   "depends_on": "eval:doc.store_kind=='medusa'",
+   "fieldname": "say_wholesale_from",
+   "fieldtype": "Check",
+   "label": "Say Where Wholesale Begins",
+   "description": "Off until ticked, and used only where quantity prices are sent. When an item's last quantity price ends at a quantity in ERPNext, such as 21 to 30, that price is then sent without an end, so 31 pieces keep it, and the shop is told that wholesale begins at 31. Without the tick the shop charges 31 pieces the price of one."
   },
   {
    "fieldname": "stops_section",
@@ -1199,7 +1302,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-26 13:00:00.000000",
+ "modified": "2026-12-26 17:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Connection",
