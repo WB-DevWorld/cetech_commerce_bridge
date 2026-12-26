@@ -29,8 +29,11 @@ submits; the store's total is kept as the store accepted it.
    - the store's total is never changed: when the Sales Order's total differs, the order says so
      and waits for a person.
 3. An order cancelled or refunded at the store after its Sales Order was made waits for a person.
-   So does an order in a state the store app does not know (another plugin's). A Sales Manager
-   who has dealt with such an order presses Dealt With by Hand; nothing more is made from it.
+   So does an order the store's staff changed after that (another total, other lines, another
+   delivery charge): the Sales Order is not changed by the store app, and a Sales Manager who has
+   changed it presses The payment is right. So does an order in a state the store app does not know
+   (another plugin's). A Sales Manager who has dealt with such an order presses Dealt With by
+   Hand; nothing more is made from it.
 
 Every hour (Frank's choice of 23 Nov 2026), for a store whose connection has Read Orders Every Hour
 ticked, the store app does steps 1 and 2 by itself, but makes drafts only of the orders placed from
@@ -60,7 +63,7 @@ from zoneinfo import ZoneInfo
 
 import frappe
 from frappe import _
-from frappe.utils import escape_html, flt, get_datetime, get_system_timezone, getdate, now_datetime
+from frappe.utils import cint, escape_html, flt, get_datetime, get_system_timezone, getdate, now_datetime
 
 from cetech_commerce_bridge.channels import line_cost_centres
 from cetech_commerce_bridge.channels import tag_draft as tag_channel
@@ -341,7 +344,10 @@ def keep_order(store, record):
 		# The Delivery Engine's record, when the store's connection asks for it (woocommerce/delivery.py).
 		values.update(delivery.details(record))
 	existing = frappe.db.get_value(
-		ORDER, name, ["intake_state", "sales_order", "store_status", "refunded_total"], as_dict=True
+		ORDER,
+		name,
+		["intake_state", "sales_order", "store_status", "refunded_total", "total", "store_record"],
+		as_dict=True,
 	)
 	if not existing:
 		doc = frappe.get_doc(
@@ -369,6 +375,16 @@ def keep_order(store, record):
 				"The store refunded {0} of this order after its Sales Order {1} was made. Change the Sales Order to what is still to be sent, then press The payment is right."
 			).format(money(values["refunded_total"], values.get("currency")), existing.sales_order),
 		)
+	elif (
+		existing.sales_order
+		and status not in WITHDRAWN
+		and existing.intake_state != DEALT_WITH
+		and (changed := _changed_at_the_store(existing, record, values.get("currency")))
+	):
+		# The Sales Order still says what the customer first ordered. Nothing of it is changed here.
+		values.update(
+			intake_state=NEEDS_A_PERSON, payment_problem=1, payment_checked_on=None, problem=changed
+		)
 	elif not existing.sales_order:
 		if status in WITHDRAWN:
 			values["intake_state"] = NOT_FOR_ERPNEXT
@@ -388,6 +404,42 @@ def keep_order(store, record):
 	doc.flags.from_orders = True
 	doc.save(ignore_permissions=True)
 	return "changed" if existing.store_status != status else "read"
+
+
+def _changed_at_the_store(existing, record, currency):
+	"""What to tell a person when the store's staff changed an order after its Sales Order was made, or None.
+
+	A shop lets its staff change an order that waits for its payment (on hold, pending): a piece more,
+	another product, another delivery charge. The lines, the delivery charge and the total of this
+	reading are held against those of the last one."""
+	try:
+		before = json.loads(existing.store_record or "{}")
+	except ValueError:
+		before = {}
+	was, now = flt(existing.total), flt(record.get("total"))
+	if abs(now - was) > 0.005:
+		return _(
+			"The store changed this order after its Sales Order {0} was made: its total was {1} and is now {2}. Compare the lines, change the Sales Order, then press The payment is right."
+		).format(existing.sales_order, money(was, currency), money(now, currency))
+	if before and _what_was_ordered(before) != _what_was_ordered(record):
+		return _(
+			"The store changed the lines of this order after its Sales Order {0} was made; its total is still {1}. Compare the lines, change the Sales Order, then press The payment is right."
+		).format(existing.sales_order, money(now, currency))
+	return None
+
+
+def _what_was_ordered(record):
+	"""An order's lines and its delivery charge as the store gives them, in an order that does not matter."""
+	lines = sorted(
+		(
+			cint(line.get("product_id")),
+			cint(line.get("variation_id")),
+			flt(line.get("quantity"), 3),
+			flt(line.get("total"), 2),
+		)
+		for line in record.get("line_items") or []
+	)
+	return lines, flt(record.get("shipping_total"), 2)
 
 
 # Making draft Sales Orders

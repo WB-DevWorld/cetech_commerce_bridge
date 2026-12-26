@@ -65,7 +65,7 @@ Official WooCommerce REST API `wc/v3` product and variation fields used here:
 | `type` | Profile topology, `simple` or `variable` |
 | `status` | Always `draft` |
 | `catalog_visibility` | Always `hidden` |
-| `sku` | `erp_reference.item_code` on a simple product or a variation. Omitted on a variable parent |
+| `sku` | The listing's store SKU, which starts as the CETECH SKU's code (such as `PIM-000123`); not the ERPNext item code. An order line finds its Item through the store's number for the product first, then by a SKU that is an Item code (the shop's older products), then by a company's own SKU (`docs/ORDERS.md`). Omitted on a variable parent |
 | `categories` | Resolved numeric ids only |
 | `images` | Resolved attachment id, or a public URL when the snapshot already has one |
 | `attributes` | Variant dimension as a selector. Other attributes as visible specifications. On `pilot/0.9` a measurement keeps its unit, so 18 with unit V reads `18 V`; the unit text is the ERPNext UOM name stored in the snapshot |

@@ -33,7 +33,7 @@
 	};
 
 	const TEXT = {
-		Received: "This message is kept and waits its turn. It is usually dealt with within a minute or two.",
+		Received: "This message is kept and waits its turn. It is usually dealt with within a few minutes.",
 		"Being Handled": "This message is being dealt with at this moment. Load the page again in a minute.",
 		Handled: "This message has been dealt with. What Was Done says how. Nothing more is needed.",
 		"Will Retry":
