@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Less weight on every page of the Desk** (26 Dec 2026; the page check of the image with 0.33.0 found both apps' shared files at 61 KB, limit 60 KB). The banner on a Material Request, Purchase Order, Purchase Receipt and Bridge Customer Request moved to `public/js/store_guided_requests_form.js`, which only those forms load. Nothing looks or works differently. Upgrading: `bench migrate` or a cleared cache, because the four forms load a new file; no patch, no switch.
 Upgrading: `bench migrate`, no patch, no switch, and no record that exists is changed. Three new fields on a Store Connection (Delivery and Payments, The Company's Delivery Days and Times), shown for a Medusa store and all empty: **Send the Company's Delivery Days and Times to This Store** and two read-only notes. Leave that box unticked until Medusa's team says that its server takes the documents.
 
 - **Fixed: an order dealt with by hand asked for its payment check again** (26 Dec 2026; the owner's staff workflow, "Never invent a task just to display a button"; found by reading the page of every kind of order on the practice system as sales staff and accounts). Upgrading: `bench migrate` only; no patch, field, record type, box or switch, and no record is changed by the update.

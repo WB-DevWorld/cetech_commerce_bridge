@@ -27,9 +27,8 @@ add_to_apps_screen = [
 ]
 
 # One sentence over each list, in staff words; the PIM draws it (its pim_every_page.js).
-# The way before the product: a request's own page inside store-home, and the banner that says what
-# a Material Request, Purchase Order or Purchase Receipt is for (guided/requests.py). It registers
-# itself on those forms, so no line is needed for them under doctype_js.
+# The way before the product: a request's own page inside store-home (guided/requests.py). Its banner
+# on ERPNext's forms is a file of its own under doctype_js: every page of the Desk loads what is here.
 app_include_js = [
 	"/assets/cetech_commerce_bridge/js/store_every_page.js",
 	"/assets/cetech_commerce_bridge/js/store_guided_requests.js",
@@ -61,7 +60,11 @@ doctype_js = {
 	"Bridge Store Customer": "public/js/erase_customer.js",
 	"Bridge Trade Request": "public/js/erase_customer.js",
 	# A customer who asked for goods we did not have is erased from their requests too (D75).
-	"Bridge Customer Request": "public/js/erase_customer.js",
+	"Bridge Customer Request": ["public/js/erase_customer.js", "public/js/store_guided_requests_form.js"],
+	# What a form is for when it buys or receives goods, and the way back (guided/requests.py).
+	"Material Request": "public/js/store_guided_requests_form.js",
+	"Purchase Order": "public/js/store_guided_requests_form.js",
+	"Purchase Receipt": "public/js/store_guided_requests_form.js",
 }
 
 # Kinds of store
