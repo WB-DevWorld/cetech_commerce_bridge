@@ -102,7 +102,7 @@ from cetech_commerce_bridge.paystack.check import stands_against
 from cetech_commerce_bridge.receiving.inbox import without_secrets
 from cetech_commerce_bridge.refused_drafts import make_or_hand_over
 from cetech_commerce_bridge.store_kinds import MEDUSA, stores
-from cetech_commerce_bridge.wording import in_words
+from cetech_commerce_bridge.wording import in_words, withdrawn_after_its_sales_order
 
 ORDER = "Bridge Store Order"
 READERS = frozenset({"System Manager", "Sales Manager"})
@@ -561,9 +561,7 @@ def keep_part(store, record, part):
 	if existing.sales_order and withdrawn and existing.store_status != status:
 		values.update(
 			intake_state=NEEDS_A_PERSON,
-			problem=_(
-				"The store says this order is now {0}, after its Sales Order {1} was made. Cancel or change the Sales Order."
-			).format(status, existing.sales_order),
+			problem=withdrawn_after_its_sales_order(status, existing.sales_order),
 		)
 	elif existing.sales_order and flt(values.get("refunded_total")) > flt(existing.refunded_total) + 0.005:
 		values.update(

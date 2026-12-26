@@ -211,7 +211,7 @@ The engine's day is read once, with its answer. If staff at the shop later agree
 
 It changes no Sales Order, no stock and no payment.
 
-**When it is not collected after all.** A Sales Order cancelled after the press, or a Delivery Note cancelled after the hand-over: what the shop has not been told yet is taken back from the send list, and what it has been told is never cancelled there on a guess. A comment on the store order says what to do at the shop.
+**When it is not collected after all.** A Sales Order cancelled after the press, or a Delivery Note cancelled after the hand-over: what the shop has not been told yet is taken back from the send list, and what it has been told is never cancelled there on a guess. A comment on the store order says what to do at the shop. Once the order is cancelled at the shop too, the next reading finds it cancelled there, and the store order then asks only for what is left: "Its Sales Order … is already cancelled, so nothing is left to cancel here. If a Payment Entry was made for this order, delete its draft or book the refund. Then press Dealt With by Hand."
 
 Code: `collection.py`, `medusa/collection.py`, `woocommerce/engine_progress.py`. Tests: `test_collection`, `test_medusa_collection`.
 

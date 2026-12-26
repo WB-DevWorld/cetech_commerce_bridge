@@ -186,6 +186,19 @@ class TestReadingOrders(OrdersCase):
 		self.assertIn("cancelled", state.problem)
 		self.assertIn(f"after its Sales Order {state.sales_order} was made", state.problem)
 
+	def test_an_order_cancelled_after_a_person_cancelled_its_sales_order_does_not_ask_for_that_again(self):
+		self.read(order(1014))
+		make_sales_order(f"{self.store}-o-1014")
+		sales_order = frappe.get_doc("Sales Order", self.state(1014).sales_order)
+		sales_order.submit()
+		sales_order.cancel()
+		self.read(order(1014, status="cancelled"))
+		state = self.state(1014)
+		self.assertEqual(state.intake_state, NEEDS_A_PERSON)
+		self.assertIn(f"Its Sales Order {state.sales_order} is already cancelled", state.problem)
+		self.assertNotIn("Cancel or change the Sales Order", state.problem)
+		self.assertTrue(state.problem.endswith("Then press Dealt With by Hand."))
+
 	def test_a_store_order_cannot_be_changed_or_deleted_by_hand(self):
 		self.read(order(1005))
 		doc = frappe.get_doc(ORDER, f"{self.store}-o-1005")

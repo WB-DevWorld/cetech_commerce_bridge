@@ -84,7 +84,7 @@ from cetech_commerce_bridge.woocommerce.client import (
 	why_unreachable,
 )
 from cetech_commerce_bridge.woocommerce.stock import item_of
-from cetech_commerce_bridge.wording import in_words
+from cetech_commerce_bridge.wording import in_words, withdrawn_after_its_sales_order
 
 ORDER = "Bridge Store Order"
 STORE_CUSTOMER = "Bridge Store Customer"
@@ -359,9 +359,7 @@ def keep_order(store, record):
 	if existing.sales_order and status in WITHDRAWN and existing.store_status != status:
 		values.update(
 			intake_state=NEEDS_A_PERSON,
-			problem=_(
-				"The store says this order is now {0}, after its Sales Order {1} was made. Cancel or change the Sales Order."
-			).format(status, existing.sales_order),
+			problem=withdrawn_after_its_sales_order(status, existing.sales_order),
 		)
 	elif existing.sales_order and values["refunded_total"] > flt(existing.refunded_total) + 0.005:
 		values.update(
