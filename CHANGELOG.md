@@ -2,8 +2,11 @@
 
 ## Unreleased
 
-Upgrading: no migration, field or switch.
+## 0.30.0 — 2026-12-26
 
+No migration, field or switch. Before upgrading a site, look for store orders with more than one invoice, or with a credit note for a part. Works with cetech_pim 0.35.0 and later.
+
+Upgrading: no migration, field or switch.
 - **An online order sent in parts is invoiced for what was paid** (25 Dec 2026). The taxes, the delivery fee and the rounding of a store order stand in its Sales Order as fixed amounts, and ERPNext copied them whole onto every Delivery Note, invoice and credit note. An order of 1,080 sent in two parts was invoiced for 1,260, and a credit note for one of two pieces gave back the taxes of both. Now each document takes its share, by the value of its goods, and the last one takes what is left. An amount a person typed stays. **Before upgrading a site:** look for store orders with more than one invoice, or a credit note for a part. No migration. Code: `order_parts.py`. Tests: `test_order_parts`.
 - **Goods sent in parts keep the quantity price of their order** (25 Dec 2026). Ten ordered at the price for ten and sent as four and six stood at the full price on the Delivery Notes and the invoices. No migration. Code: `agreed_prices.py`. Tests: `test_order_parts`.
 - **Messages a shop sends as they happen are taken** (25 Dec 2026). Every order message from a real shop was refused, whatever was typed on the connection: Frappe reads the JSON of the message in place of the address, so the store named in the address was lost. The tests called the function directly and did not show it. Found by letting a real Medusa send its own messages. No shop used them yet, and orders were read on the timer all the time. The same message at the same moment, twice, is now answered 200 both times; the second was answered with an error, though the message was kept once. No migration. Tests: `test_signed_webhooks`.
