@@ -73,7 +73,7 @@ The store is taken from the address, never from the message: Frappe hands a meth
 
 It gives the same answer, 401, for every message it refuses, whatever the reason; the text names what to check: the store in the address, that the store is switched on, and the secret. A message larger than 1 MB is answered 413, by its stated length where it states one.
 
-The round (`receiving/worker.py`, `process_due`) runs from the scheduler every minute, on its own, and goes on until every message that is due was looked at, for at most two minutes. The messages about one thing stay in order. Frappe does not start a round while the last one is running.
+The round (`receiving/worker.py`, `process_due`) runs from the scheduler every minute, on its own, and goes on until every message that is due was looked at, for at most two minutes. The messages about one thing stay in order. Frappe does not start a round while the last one is running. ("Every minute" holds where the site's common config has `scheduler_tick_interval` set to 60. Frappe looks for due jobs every 240 seconds unless told otherwise, and a round then starts every four minutes: measured on staging on 26 Dec 2026, three changes each waited over three minutes. `check_send_list.py` in CETECH-ERPNext prints the value.)
 
 ## Not built yet
 
