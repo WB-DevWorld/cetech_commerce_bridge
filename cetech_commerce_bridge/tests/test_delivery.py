@@ -347,7 +347,10 @@ class TestTheDraftSalesOrder(DeliveryCase):
 		sales_order = frappe.get_doc("Sales Order", self.kept(1201).sales_order)
 		self.assertEqual(sales_order.grand_total, 275)
 		comments = self.comments(sales_order.name)
-		self.assertEqual(comments[0], "From the store: delivery method Standard Delivery.")
+		self.assertEqual(
+			comments[0],
+			"From the store: delivery method Standard Delivery; payment method Paystack, payment reference T1201.",
+		)
 		currency = erp.currency()
 		self.assertEqual(
 			comments[1],
@@ -362,16 +365,29 @@ class TestTheDraftSalesOrder(DeliveryCase):
 
 	def test_an_order_the_engine_did_not_handle_says_only_how_it_is_paid(self):
 		self.keep_details()
-		self.read(order(1204, payment_method="cod"))
+		self.read(
+			order(1204, payment_method="cod", payment_method_title="Cash on delivery", transaction_id="")
+		)
 		make_sales_order(f"{self.store}-o-1204")
 		comments = self.comments(self.kept(1204).sales_order)
-		self.assertEqual(comments, [f"From the store: cash on delivery: collect 250.00 {erp.currency()}."])
+		self.assertEqual(
+			comments,
+			[
+				"From the store: payment method Cash on delivery, no payment reference.",
+				f"From the store: cash on delivery: collect 250.00 {erp.currency()}.",
+			],
+		)
 
 	def test_without_the_tick_the_draft_is_as_before(self):
 		self.read(engine_order(1202))
 		make_sales_order(f"{self.store}-o-1202")
 		comments = self.comments(self.kept(1202).sales_order)
-		self.assertEqual(comments, ["From the store: delivery method Standard Delivery."])
+		self.assertEqual(
+			comments,
+			[
+				"From the store: delivery method Standard Delivery; payment method Paystack, payment reference T1202."
+			],
+		)
 
 	def test_an_order_read_before_the_tick_takes_them_from_the_record_it_keeps(self):
 		self.read(engine_order(1203))

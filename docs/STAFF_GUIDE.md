@@ -110,7 +110,7 @@ A Sales User may read store orders and store customers. The buttons on a store o
 
 | State | What it means | What to do |
 | --- | --- | --- |
-| Waiting | No draft Sales Order yet, or the store has not been paid yet | Once it is paid: **Make its draft Sales Order** on the order |
+| Waiting | No draft Sales Order yet, or the store has not been paid yet. An order paid by Mobile Money or a transfer that somebody at the shop still has to confirm says "The shop is waiting for this order's money ... Pack nothing for it yet." | Once it is paid: **Make its draft Sales Order** on the order. For an order that waits for its money: nothing here. Whoever confirms payments looks for the money and confirms it at the shop; its draft then comes with the next reading |
 | Made | A draft Sales Order exists, with the store's total | Open the Sales Order, check it, submit it |
 | Needs a Person | The store app has stopped. **What Needs a Person** says why | Put it right, then make the draft again; or deal with it by hand |
 | Dealt With by Hand | A person did what it needed. **What Was Done** says how | Nothing; or, where its Sales Order is submitted, its Delivery Note (the line at the top says so) |
@@ -244,7 +244,8 @@ Only where a System Manager has ticked **Submit a Paid Order by Itself** on the 
 
 - The Sales Order's activity then says "Submitted by the store app". Go on with the delivery as usual.
 - When one of the rules does not hold, the draft stays a draft and its activity says why: "The store app did not submit this Sales Order by itself. ... A person checks it and submits it." The store app does not try that order again: check it and submit it yourself.
-- An order that is not paid yet (cash on delivery, a transfer or Mobile Money nobody has confirmed) is never submitted for you.
+- An order that is not paid yet is never submitted for you: cash on delivery stays a draft, and a transfer or Mobile Money nobody has confirmed has no draft at all until the shop says the money is there.
+- Money that somebody at the shop confirmed by hand is yours to check too: its draft is never submitted for you, even when the shop holds a payment reference for it.
 - **No money is booked.** The payment's draft Payment Entry is made as before, where that is switched on, and a person in Accounts checks it and submits it.
 
 ### Store customers

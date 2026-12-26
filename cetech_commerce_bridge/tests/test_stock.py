@@ -35,7 +35,13 @@ from cetech_commerce_bridge.tests import erp
 from cetech_commerce_bridge.tests import test_sender as base
 from cetech_commerce_bridge.tests.test_orders import OrdersCase, order
 from cetech_commerce_bridge.till_warning import on_till_sale
-from cetech_commerce_bridge.woocommerce.orders import MADE, NOT_FOR_ERPNEXT, ORDER, make_sales_order
+from cetech_commerce_bridge.woocommerce.orders import (
+	MADE,
+	NOT_FOR_ERPNEXT,
+	ORDER,
+	make_sales_order,
+	make_sales_orders,
+)
 from cetech_commerce_bridge.woocommerce.stock import (
 	CHANGED_ITEMS,
 	RECORDS_KEY,
@@ -354,6 +360,17 @@ class TestOpenWebOrders(NotYetBookedCase):
 			order(9108, status="refunded"),
 		)
 		self.assertEqual(self.figure(), 4)
+
+	def test_an_order_the_shop_holds_for_its_money_counts_though_it_has_no_draft(self):
+		self.read(order(9111, status="on-hold", date_paid_gmt=None, transaction_id="", payment_method="bacs"))
+		self.assertEqual(make_sales_orders(store=self.store)[MADE], 0)
+		self.assertIsNone(frappe.db.get_value(ORDER, f"{self.store}-o-9111", "sales_order"))
+		self.assertEqual(self.figure(), 8)
+		# Cancelled at the shop because the money never came: its pieces are free again.
+		self.read(
+			order(9111, status="cancelled", date_paid_gmt=None, transaction_id="", payment_method="bacs")
+		)
+		self.assertEqual(self.figure(), 10)
 
 	def test_orders_a_person_settled_do_not_count(self):
 		self.read(order(9109), order(9110))

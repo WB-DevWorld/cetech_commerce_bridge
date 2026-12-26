@@ -11,8 +11,10 @@ at, and one is submitted by the store app only when **all** of these hold:
 - the store order stands at Made: the store app wrote no warning on it (a line without an Item, a
   total that differs, a draft ERPNext refused, a company that is not known, a payment to check);
 - the shop says it is **paid in full**, through a payment the shop did not take by hand. A
-  WooCommerce order has a day paid, stands at processing or completed, carries a payment reference
-  and is not cash on delivery. A Medusa order's payment is captured, not through Medusa's manual
+  WooCommerce order has a day paid, stands at processing or completed, carries a payment reference,
+  is not cash on delivery and was paid through a payment service the store app knows
+  (`PAYMENT_SERVICES`: a transfer or Mobile Money that the shop's staff confirm may carry a
+  reference too, the one a person typed). A Medusa order's payment is captured, not through Medusa's manual
   payment, in the order's own currency, and what was captured is the order's total to the cent;
 - where Check Payments with Paystack is on for the shop, Paystack itself has agreed with the
   payment. While Paystack has not answered yet, the order simply waits for the next round;
@@ -65,6 +67,9 @@ SAVEPOINT = "bridge_paid_order"
 # What a WooCommerce shop marks an order it has been paid for, and its cash on delivery.
 PAID_AT_WOOCOMMERCE = ("processing", "completed")
 CASH_ON_DELIVERY = "cod"
+# The payment services whose word a WooCommerce shop's order is taken on, as a word of the payment
+# method's code or name. Any other method may be one a person confirms by hand.
+PAYMENT_SERVICES = ("paystack",)
 
 
 def is_on(store):
@@ -202,6 +207,11 @@ def _paid_at_woocommerce(order):
 		return None, _(
 			"The shop holds no payment reference for it, as for a payment somebody confirmed by hand."
 		)
+	method = " ".join(filter(None, (order.payment_method, order.payment_method_title))).lower()
+	if not any(word in method for word in PAYMENT_SERVICES):
+		return None, _(
+			"It was not paid through a payment service the store app knows ({0}): a payment that the shop's staff confirm is checked by a person here too."
+		).format(order.payment_method_title or order.payment_method or _("no payment method named"))
 	return flt(order.total), None
 
 

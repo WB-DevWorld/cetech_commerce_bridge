@@ -1173,7 +1173,7 @@ def queue_title(key):
 def _is_paid(order):
 	from cetech_commerce_bridge.simple import _is_paid as is_paid
 
-	return is_paid(order.store_status)
+	return is_paid(order)
 
 
 def _money_of(order):

@@ -48,10 +48,22 @@ Under Orders, **Make draft Sales Orders** sorts the orders like this:
 
 | The order at the store | What happens |
 | --- | --- |
-| Processing, on hold, completed | A draft Sales Order is made, if every line is recognised |
+| Processing, completed, or on hold with a day paid | A draft Sales Order is made, if every line is recognised |
+| On hold with no day paid | It waits: the shop has not seen the money yet (see below) |
 | Pending, failed, checkout draft | It waits: the store has not been paid yet |
 | Cancelled, refunded, in the bin | Not for ERPNext |
 | Any other state (one another plugin added, such as a till's "in the kitchen") | It waits for a person, saying the state. It is never dropped unseen. When the store moves it on (to processing, say), the next reading puts it back to waiting |
+
+**An order the shop holds for its money** (from 26 Dec 2026). A WooCommerce shop puts an order on hold when the customer chose a payment that a person confirms by hand: a transfer, or Mobile Money. The shop takes its pieces from its own stock at once, and gives the order no day paid until its staff have seen the money and say so, which makes it Processing. The store app reads such an order and makes no draft Sales Order for it: the order stays at Waiting and says "The shop is waiting for this order's money (...): the order is on hold there. Pack nothing for it yet. Its draft Sales Order is made once the shop's staff have seen the money and set the order to Processing." On Orders and Shops it shows as Not paid yet, in nobody's list of work, with no button.
+
+- The rule looks at two things only: the order is on hold, and it has no day paid. It never looks at what the payment method is called, so it holds for WooCommerce's own bank transfer under any name and for a payment plugin of its own.
+- A paid order that a person at the shop put on hold keeps its day paid: its draft is made as before.
+- While it waits, its pieces count as taken in the stock figures the shop is told (docs/STOCK.md): no customer is sold a piece twice.
+- When the shop says it is paid, the next reading makes the draft from the order as it then stands, so a piece added while it waited is on the draft. When the shop cancels it because the money never came, it becomes Not for ERPNext: no Sales Order was ever made, and nobody has anything to undo.
+- Up to 0.33.0 such an order got its draft at once. A draft made then stays, and what is said under "changed after its Sales Order was made" holds for it.
+- It is the rule a Medusa store's manual Mobile Money already followed (docs/MEDUSA.md): the order waits until the shop's staff have seen the money.
+
+**How it was paid, on the draft** (from 26 Dec 2026). The comment "From the store: ..." on a draft Sales Order ends with the payment method as the shop names it and the payment reference the shop holds (`transaction_id`): "payment method Paystack, payment reference T123", or "payment method Mobile Money (manual), no payment reference". For money a person confirmed, the reference is the one the shop keeps for it; a second order that carries the same reference waits for a person, who is told to look where the money came in.
 
 For each draft Sales Order:
 
@@ -125,7 +137,7 @@ The order's billing address, and its delivery address when it has one of its own
 
 When a later reading finds an order cancelled or refunded at the store after its draft Sales Order was made, the order waits for a person, who cancels or changes the Sales Order.
 
-So does an order the store's staff changed after its Sales Order was made (from 26 Dec 2026 for a WooCommerce shop, as a Medusa store's already did). A shop lets its staff change an order that waits for its payment, on hold or pending: a piece more, another product, another delivery charge. Each reading holds the order's total, its lines and its delivery charge against those of the reading before. When they differ, the order says "The store changed this order after its Sales Order ... was made: its total was ... and is now ...", or that its lines changed for the same total, and Payment Needs Checking is ticked, so no draft Payment Entry is made for the old amount. Nothing of the Sales Order is changed by the store app: a Sales Manager changes it and presses **The payment is right**. An order that only moved on at the store (processing to completed) asks nothing, and one a person marked Dealt With by Hand is not brought back.
+So does an order the store's staff changed after its Sales Order was made (from 26 Dec 2026 for a WooCommerce shop, as a Medusa store's already did). A shop lets its staff change an order that is on hold or pending: a piece more, another product, another delivery charge. (An order that is on hold because nobody has seen its money has no draft yet, so this is about a paid order that a person put on hold, and about drafts made up to 0.33.0.) Each reading holds the order's total, its lines and its delivery charge against those of the reading before. When they differ, the order says "The store changed this order after its Sales Order ... was made: its total was ... and is now ...", or that its lines changed for the same total, and Payment Needs Checking is ticked, so no draft Payment Entry is made for the old amount. Nothing of the Sales Order is changed by the store app: a Sales Manager changes it and presses **The payment is right**. An order that only moved on at the store (processing to completed) asks nothing, and one a person marked Dealt With by Hand is not brought back.
 
 **The line at the top of a Store Order** says where it stands and what to do next, naming only the buttons its reader has. A System Manager is also told about Make draft Sales Orders on the Store Connection; a Sales Manager, who may not open the connection, is told to press Make its draft Sales Order; a Sales User or a PIM Manager, who have none of the buttons, is told what a Sales Manager does ("a Sales Manager makes its draft Sales Order"). For the draft Delivery Note it names both rights the button needs: "a Sales Manager whose login also has the Sales User or Stock User role makes its draft Delivery Note here" (a Sales Manager alone may not make Delivery Notes in ERPNext).
 
@@ -228,7 +240,7 @@ Decision D79 (26 Dec 2026). **Off until a System Manager ticks Submit a Paid Ord
 With it ticked, every five minutes, a draft Sales Order the store app made is submitted by the store app only when **all** of these hold:
 
 1. The store order stands at **Made**: the store app wrote no warning on it (a line without an Item, a total that differs, a draft ERPNext refused, a company that is not known, a payment to check).
-2. The shop says it is **paid in full**, through a payment nobody took by hand. A WooCommerce order has a day paid, stands at processing or completed, carries a payment reference and is not cash on delivery. A Medusa order's payment is captured, not through Medusa's manual payment, in the order's own currency, and what was captured is the order's total to the cent.
+2. The shop says it is **paid in full**, through a payment nobody took by hand. A WooCommerce order has a day paid, stands at processing or completed, carries a payment reference, is not cash on delivery, and was paid through a payment service the store app knows (Paystack; the list is `PAYMENT_SERVICES` in `paid_orders.py`, one line for another service). A Medusa order's payment is captured, not through Medusa's manual payment, in the order's own currency, and what was captured is the order's total to the cent.
 3. Where **Check Payments with Paystack** is on for the shop, Paystack itself has agreed with the payment. While Paystack has not answered, the order waits for the next round.
 4. Nothing was refunded, and nobody had to press The payment is right for it.
 5. Every line of the shop's order found its Item, and the draft still holds exactly those Items and quantities. A draft a person changed is theirs to submit.
@@ -236,7 +248,7 @@ With it ticked, every five minutes, a draft Sales Order the store app made is su
 7. The goods are there: each warehouse on the draft holds as many of each stock Item as the order needs, not counting what submitted orders have already asked for. ERPNext itself submits a Sales Order whatever the shelf holds and refuses only the Delivery Note, so without this rule an order whose last piece the till sold meanwhile would look ready to pack. Such an order is left for a person, who decides whether the customer waits for goods or gets the money back.
 8. For a Medusa order: it is not an order in parts (goods of two companies with one payment), and the shop names no other owner for a line than its Item has.
 
-**An unpaid order is never submitted.** Cash on delivery, and a transfer or Mobile Money nobody has confirmed, have no day paid: they are not looked at and stay drafts for a person. A payment the shop's staff confirmed by hand has no payment reference: it is left for a person too.
+**An unpaid order is never submitted.** Cash on delivery has no day paid: it is not looked at and stays a draft for a person. A transfer or Mobile Money nobody has confirmed has no draft at all (above). **Money the shop's staff confirmed by hand is left for a person too**, with or without a payment reference: from 26 Dec 2026 a reference alone is not enough, because a payment method for Mobile Money confirmed by hand keeps the reference a person typed.
 
 **Once, then a person.** When a rule does not hold, the store order says so under Submitted by the Store App (Its Sales Order: Left for a Person, with the reason), one comment goes on the draft, and the store app never tries that order again. The same when ERPNext refuses the submit: the draft stays a draft, with ERPNext's reason. A database that was busy for a moment is no refusal: that order is looked at again five minutes later.
 
