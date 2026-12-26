@@ -185,6 +185,8 @@ The company and the shop or store are never taken from the message. They are the
 **Company for Orders** and **Warehouse for Order Lines**, or its market's. A Medusa shop's orders take
 their company from the sales channel, so for requests fill in the two on its connection, or give it a
 market. A shop that sells for several companies sends all its requests to that one company.
+The Company for Orders can be filled in on a Medusa connection that lists payment accounts of several
+companies (until 26 Dec 2026 the save was refused, so such a shop's door had nowhere to put a request).
 
 ### Send a request
 

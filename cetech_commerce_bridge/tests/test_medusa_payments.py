@@ -13,7 +13,7 @@ import json
 from unittest.mock import patch
 
 import frappe
-from cetech_pim.tests.factories import make_item
+from cetech_pim.tests.factories import make_item, make_surface, make_user
 from frappe.utils import add_to_date, now_datetime
 
 from cetech_commerce_bridge.medusa import orders as medusa_orders
@@ -30,6 +30,24 @@ def cash(company):
 	return frappe.db.get_value(
 		"Account", {"company": company, "account_type": "Cash", "is_group": 0}, "name", order_by="creation"
 	)
+
+
+def third_company():
+	"""A company the connection names nowhere, as one that sells from its Medusa stock location only."""
+	name = "_Bridge Third Company"
+	if not frappe.db.exists("Company", name):
+		frappe.get_doc(
+			{
+				"doctype": "Company",
+				"company_name": name,
+				"abbr": "BT3",
+				"default_currency": erp.currency(),
+				"country": frappe.db.get_value("Company", erp.COMPANY, "country"),
+				"create_chart_of_accounts_based_on": "Standard Template",
+				"chart_of_accounts": "Standard",
+			}
+		).insert(ignore_permissions=True)
+	return name
 
 
 def paystack(amount, reference="T-REF-1", captured="2026-12-14T09:05:00.000Z", refunds=None):
@@ -598,6 +616,98 @@ class TestDraftPaymentEntries(MedusaPaymentCase):
 	def test_a_method_listed_twice_for_one_company_is_refused(self):
 		with self.assertRaises(frappe.ValidationError):
 			self.switch_on(("Paystack", erp.COMPANY), ("paystack", erp.COMPANY))
+
+
+class TestTheCompanyForOrdersBesideAccountsOfSeveralCompanies(MedusaPaymentCase):
+	"""The fault of the first walk (26 Dec 2026): a Medusa store paid for several companies could not be
+	given its Company for Orders, which its door for customer requests needs (``customer_requests.py``)."""
+
+	def setUp(self):
+		super().setUp()
+		self.system_manager = make_user("accounts.system@example.test", "System Manager")
+		frappe.get_doc("User", self.system_manager.name).add_roles("Sales User", "Accounts User")
+
+	def give_it_a_company(self, company=erp.COMPANY, **more):
+		"""As the System Manager does it on the form: the two boxes, then Save."""
+		frappe.set_user(self.system_manager.name)
+		try:
+			connection = frappe.get_doc(CONNECTION, self.connection)
+			connection.update({"order_company": company, "order_warehouse": self.front, **more})
+			connection.save()
+		finally:
+			frappe.set_user("Administrator")
+		return connection
+
+	def surfaces(self, *companies):
+		return [
+			{
+				"sales_surface": make_surface(f"pay_surface_{number}", f"Pay {number}", self.store.name).name,
+				"company": company,
+			}
+			for number, company in enumerate(companies)
+		]
+
+	def test_a_store_whose_orders_are_only_read_keeps_a_method_for_each_company(self):
+		self.switch_on(("Paystack", erp.COMPANY), ("Paystack", SECOND))
+		connection = self.give_it_a_company()
+		self.assertEqual((connection.order_company, connection.order_warehouse), (erp.COMPANY, self.front))
+		# And every later save, whoever makes it.
+		connection.reload()
+		connection.save(ignore_permissions=True)
+
+	def test_a_store_that_names_two_sellers_keeps_a_method_for_a_company_it_does_not_name_too(self):
+		# As the Matlao store: two companies sell by their sales surfaces, a third by its stock location only.
+		third = third_company()
+		connection = self.switch_on(("Paystack", erp.COMPANY), ("Paystack", SECOND), ("Paystack", third))
+		connection.set("medusa_surfaces", self.surfaces(erp.COMPANY, SECOND))
+		connection.save(ignore_permissions=True)
+		self.assertEqual(self.give_it_a_company().order_company, erp.COMPANY)
+
+	def test_where_the_connection_names_one_company_alone_another_company_s_account_is_refused(self):
+		connection = self.switch_on(("Paystack", erp.COMPANY))
+		connection.set("medusa_surfaces", self.surfaces(erp.COMPANY))
+		connection.save(ignore_permissions=True)
+		self.give_it_a_company()
+		connection.reload()
+		connection.append("payment_accounts", {"payment_method": "Momo", "account": cash(SECOND)})
+		with self.assertRaises(frappe.ValidationError) as refused:
+			connection.save(ignore_permissions=True)
+		said = str(refused.exception)
+		self.assertIn(f"belongs to {SECOND}", said)
+		self.assertIn(f"names {erp.COMPANY} alone", said)
+		self.assertIn("Which Company Each Sales Surface Sells For", said)
+
+	def test_the_same_holds_with_a_market_from_the_first_save_on(self):
+		market = frappe.get_doc(
+			{
+				"doctype": "Bridge Market",
+				"market_name": "Pay market (test)",
+				"country": "Ghana",
+				"currency": erp.currency(),
+				"order_company": erp.COMPANY,
+				"order_warehouse": self.front,
+			}
+		).insert(ignore_permissions=True)
+		connection = self.switch_on(("Paystack", erp.COMPANY), ("Paystack", SECOND))
+		connection.market = market.name
+		connection.save(ignore_permissions=True)
+		connection.reload()
+		connection.save(ignore_permissions=True)
+		# One company alone, and the market's: refused at the first save, not only at the second.
+		connection.set("medusa_surfaces", self.surfaces(erp.COMPANY))
+		with self.assertRaises(frappe.ValidationError) as refused:
+			connection.save(ignore_permissions=True)
+		self.assertIn(f"names {erp.COMPANY} alone", str(refused.exception))
+
+	def test_a_payment_entry_still_never_goes_into_another_company_s_account(self):
+		self.switch_on(("Paystack", SECOND))
+		self.give_it_a_company()
+		self.paid(paint=False)
+		[part], _states = self.made()
+		sales_order = self.sales_order(part)
+		sales_order.submit()
+		self.assertIsNone(frappe.db.get_value(ORDER, part.name, "payment_entry"))
+		self.assertIn("belongs to another company", self.notes(sales_order))
 
 
 class TestPlansSoldByASecondCompany(MedusaPaymentCase):
