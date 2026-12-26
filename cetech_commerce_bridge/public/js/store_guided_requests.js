@@ -194,13 +194,42 @@
 
 	// ---- One request on one page --------------------------------------------------------------
 
+	// Where a step stands, in words, for the plain row of steps.
+	const STATE_WORDS = { done: "Done", here: "You are here", todo: "To do", open: "Open", waiting: "Waiting", blocked: "Blocked" };
+
 	function stepsHtml(steps, shown) {
-		if (!journey()) return "";
+		const label = t("The steps of this request");
+		if (!journey()) {
+			// Without the PIM's picture of the steps, the same steps stand as a plain numbered row: each
+			// still opens its step in one press and says in words where it stands.
+			return (
+				'<ol class="sg-steps cb-plain-steps" aria-label="' +
+				esc(label) +
+				'">' +
+				steps
+					.map(function (step) {
+						return (
+							'<li><button type="button" class="cb-btn link" data-act="rq-step" data-step="' +
+							esc(step.key) +
+							'"' +
+							(step.key === shown ? ' aria-current="step"' : "") +
+							"><strong>" +
+							esc(step.label) +
+							"</strong> · " +
+							esc(step.note || t(STATE_WORDS[step.state] || "")) +
+							(step.key === shown ? " · " + esc(t("shown below")) : "") +
+							"</button></li>"
+						);
+					})
+					.join("") +
+				"</ol>"
+			);
+		}
 		return journey().steps(
 			steps.map(function (step) {
 				return { key: step.key, label: step.label, number: step.number, state: step.state, note: step.note, shown: step.key === shown };
 			}),
-			{ label: t("The steps of this request"), act: "rq-step" }
+			{ label: label, act: "rq-step" }
 		);
 	}
 

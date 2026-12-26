@@ -64,6 +64,11 @@ function withJourney(run) {
 test("the pages work where the PIM's picture of the way is not there, and show nothing in its place", () => {
 	const html = guided.requestHtml(request(), null, null);
 	assert.ok(!html.includes("pim-way") && !html.includes("pim-steps") && !html.includes("undefined"));
+	// The steps are still there, as a plain numbered row: each opens its step and says where it stands.
+	assert.match(html, /<ol class="sg-steps cb-plain-steps" aria-label="The steps of this request">/);
+	assert.match(html, /<button type="button" class="cb-btn link" data-act="rq-step" data-step="asked"><strong>Asked for<\/strong> · Done<\/button>/);
+	assert.match(html, /data-act="rq-step" data-step="told" aria-current="step"><strong>Customer told<\/strong> · You are here · shown below<\/button>/);
+	assert.equal(html.split('data-act="rq-step"').length - 1, 5);
 	assert.match(html, /Tell Ama Mensah/);
 	assert.match(html, /Return to Customers to tell/);
 	assert.ok(!guided.bannerHtml(banner()).includes("undefined"));

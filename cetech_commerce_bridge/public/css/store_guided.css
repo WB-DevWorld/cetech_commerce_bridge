@@ -63,6 +63,11 @@
 .sg .pim-path, .sg-steps { margin: 0 0 10px; }
 .sg-steps { padding-left: 22px; }
 .sg-steps li[aria-current] { font-weight: 500; }
+/* A request's steps where the PIM's picture of them is not there: a plain numbered row of buttons. */
+.cb-plain-steps { margin: 8px 0 12px; }
+.cb-plain-steps .cb-btn.link { display: inline; padding: 3px 0; text-align: left; font-weight: 400; text-decoration: none; }
+.cb-plain-steps .cb-btn.link strong { font-weight: 500; text-decoration: underline; }
+.cb-plain-steps .cb-btn.link[aria-current] strong { font-weight: 700; }
 .sg-did { margin: 0 0 10px; font-size: 14px; color: var(--text-muted); }
 .sg-did summary { cursor: pointer; overflow-wrap: anywhere; }
 .sg-did .sg-more { text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
