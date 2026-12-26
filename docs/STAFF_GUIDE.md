@@ -121,7 +121,7 @@ To narrow the list, use the State box, type an order number in the Order Number 
 1. Open the store order (State Waiting).
 2. Press **Make its draft Sales Order**, top right. The State becomes Made, and the **Sales Order** box names the draft.
 3. Open the Sales Order from that box. Check the customer, the lines and the total. **Customer's Purchase Order** says "Store order" and the store's order number. When the store said how the customer chose to receive the order, or the customer wrote a note, the Sales Order's activity, at the foot of the form, says so: "From the store: delivery method ..." and, where the Delivery Engine's details are kept, "From the Delivery Engine: ...". These notes change nothing in the lines or the total.
-   For a Medusa order sent Same-day or Next-day, **Delivery Date** is the day the customer was promised, worked out from when they paid (Sundays and your company's holidays are passed over), and the activity says "Promised for ...". Any other choice shows the order's own day: agree the day with the customer.
+   For a Medusa order sent Same-day or Next-day, **Delivery Date** is the day the customer was promised, worked out from when they paid (Sundays and closed days are passed over), and the activity says "Promised for ...". Where the activity also says **"The shop's own words gave the customer ..."**, your company's settings or closed days moved the day later than the shop told the customer: tell the customer the new day. Any other choice shows the order's own day: agree the day with the customer.
 4. Submit it as usual. The store app does not submit it for you, unless a System Manager has ticked Submit a Paid Order by Itself for the shop ("A paid order that submits itself", below).
 
 Every store order says where it came from, on the Sales Order and on everything made from it: **Sales Channel** (the storefront, for example CETECH web store, Matlao app or CETECH Woo), **Commerce platform** (Medusa or WooCommerce; ERPNext till or ERPNext desk for sales typed in ERPNext) and **Store order number** (the platform's own number; type it in the list's filter to find every document of that order).
@@ -263,6 +263,8 @@ The column **Store and ERPNext** says Agrees, Differs, Only at the Store, Only i
 ### Markets
 
 A Sales Manager may read **Markets** (Shops, in the menu, or the card Stores and prices on the overview), to see which company, warehouse, price lists, tax and Sales Region a store's orders use, and **Sales Regions** in the menu. Only a System Manager changes one.
+
+A Sales Manager may also read **Company Settings** in the menu: the cut-off times, the days with delivery and the closed days that hold for each company, storefront, location, market and country, and under **Check a case** which of them holds for one order (see Company settings under PIM Manager). They decide the day a customer is promised, never whether a customer can order or pay.
 
 ## A customer asks for something we do not have
 
@@ -432,6 +434,21 @@ A set-up counts only when it is **enabled**, holds **at least one choice** and h
 **A product that differs at one shop.** A Delivery Wish (`/app/bridge-product-delivery`, **Add**) names the product, the shop and one of: As the shop's set-up, Pick-up only, Not delivered from this shop, Ask the customer service first. One line for a product at a shop; no price. Where one store is several shops (a Medusa store), **For This Sales Channel Only** makes the wish one for one of them; left empty it is for every shop of the store, and a wish for the whole store beside one for a shop counts for the other shops. A Medusa shop is told the wish at once, whether the box below is ticked or not. The delivery system still decides what a customer is offered, so tell whoever keeps its rules as well.
 
 **The hold.** Where a System Manager ticked **Hold New Products Until Delivery Is Set Up** on the connection, a product the shop does not have yet waits on the send list until the shop has a set-up that counts for the country it sells in (the country of its Market). A product with a wish of Pick-up only or Not delivered from this shop, for the whole store or for one of its shops, waits until a set-up that counts has a pick-up choice. It goes by itself afterwards. Orders and Shops shows "Products waiting for a delivery set-up at" the shop while any wait. A product the shop has, a stock figure, a price and a stop are never held.
+
+### Company settings, and what one place keeps differently
+
+**Company Settings** (Shops, in the menu) holds each company's own list of settings. What the company chooses holds everywhere. A storefront, a location, a market or a country keeps only what differs there, and follows the company in everything else, so nothing is typed twice. A System Manager or a PIM Manager changes them; a Sales Manager reads them. All of it is in `docs/COMPANY_SETTINGS.md`.
+
+**None of it ever stops a customer ordering or paying.** The online shops take orders and payments at every hour of every day. These settings only decide the day a customer is promised.
+
+1. Choose the **Company** at the top. The first tab, **The whole company**, shows each setting with its value and where the value comes from: **The usual value**, or **Chosen for the company**.
+2. **Change** a value for the whole company. **Back to the usual value** takes your choice away again.
+3. For one place, open **Storefronts**, **Locations**, **Markets** or **Countries** and then the place. **Make it differ here** keeps that one setting for that place. **Follow the company again** removes it. A location is added with **Add an exception for a location**; an exception for a group of warehouses holds for every warehouse under it.
+4. **Closed days.** A closed day has no delivery. **Add a closed day for the whole company** closes a day everywhere. On a place's page, **Add a day that differs here** closes a day there only, or opens one there although the company is closed. The days of the company's holiday list in ERPNext are closed too, and are changed in that list. A Medusa shop keeps its own holiday list at Medusa, and for its orders that list is used in place of ERPNext's; a day you write on this page still comes first.
+5. **When two exceptions disagree,** the level higher in the list at the foot of the first tab wins. **Move up** and **Move down** change the order for this company. One thing stands outside that order: a day closed at the location the goods leave from stays closed, and the days of the week written for that location always count. Goods do not leave a closed warehouse, so a storefront marked Open on that day does not open it. To have delivery from a warehouse on such a day, mark the day Open on the warehouse's own page.
+6. **Check a case** answers "what holds for an order from this storefront, this location, this market and this country?", and names what was passed over. Look there before and after a change.
+
+**Before you change a time or the days of the week:** the shops still show these rules in their own fixed words, such as "paid before 3:00 pm". Agree the change with the shop's team first. For a company that sells through Medusa, change none of them until the shop reads them from its orders. A closed day for one place is not sent to a shop either: tell the shop's team, who add it at Medusa. Where ERPNext does count a later day than the shop told the customer, the draft Sales Order says so.
 
 ### Bringing in a store's products
 

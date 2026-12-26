@@ -1,0 +1,55 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-12-26 16:30:00",
+ "description": "One setting as a company keeps it, or as one storefront, location, market or country keeps it differently. A setting with no line follows the level above.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "setting",
+  "value",
+  "note"
+ ],
+ "fields": [
+  {
+   "fieldname": "setting",
+   "fieldtype": "Select",
+   "label": "Setting",
+   "options": "Days of the Week with Delivery\nSame-day Delivery: Paid Before\nSame-day Delivery That Was Free: Paid Before\nNext-day Delivery: Paid By",
+   "in_list_view": 1,
+   "reqd": 1,
+   "columns": 5,
+   "description": "One of the settings on the company's list."
+  },
+  {
+   "fieldname": "value",
+   "fieldtype": "Data",
+   "label": "Value",
+   "in_list_view": 1,
+   "reqd": 1,
+   "columns": 3,
+   "description": "A time of day by the 24-hour clock, such as 15:00. Days of the week as Mon, Tue, Wed. The page Company Settings fills this in for you."
+  },
+  {
+   "fieldname": "note",
+   "fieldtype": "Data",
+   "label": "Why",
+   "in_list_view": 1,
+   "columns": 2,
+   "description": "Optional, for staff: why it differs here."
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-26 16:30:00.000000",
+ "modified_by": "Administrator",
+ "module": "Commerce Bridge",
+ "name": "Bridge Setting Value",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "creation",
+ "sort_order": "ASC",
+ "states": [],
+ "istable": 1,
+ "editable_grid": 1
+}

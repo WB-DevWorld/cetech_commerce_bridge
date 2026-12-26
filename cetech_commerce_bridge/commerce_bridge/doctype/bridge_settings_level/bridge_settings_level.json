@@ -1,0 +1,35 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-12-26 16:30:00",
+ "description": "One of the four levels at which a company's setting may differ, in the order in which they win when two disagree.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "level"
+ ],
+ "fields": [
+  {
+   "fieldname": "level",
+   "fieldtype": "Select",
+   "label": "Level",
+   "options": "Storefront\nLocation\nMarket\nCountry",
+   "in_list_view": 1,
+   "reqd": 1,
+   "columns": 6
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-26 16:30:00.000000",
+ "modified_by": "Administrator",
+ "module": "Commerce Bridge",
+ "name": "Bridge Settings Level",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "creation",
+ "sort_order": "ASC",
+ "states": [],
+ "istable": 1,
+ "editable_grid": 1
+}

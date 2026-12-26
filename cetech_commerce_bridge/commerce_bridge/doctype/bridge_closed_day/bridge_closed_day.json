@@ -1,0 +1,55 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-12-26 16:30:00",
+ "description": "One day on which a company, or one storefront, location, market or country of it, is closed, or is open although the level above is closed.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "day",
+  "what",
+  "description"
+ ],
+ "fields": [
+  {
+   "fieldname": "day",
+   "fieldtype": "Date",
+   "label": "Day",
+   "in_list_view": 1,
+   "reqd": 1,
+   "columns": 2
+  },
+  {
+   "fieldname": "what",
+   "fieldtype": "Select",
+   "label": "On This Day",
+   "options": "Closed\nOpen",
+   "default": "Closed",
+   "in_list_view": 1,
+   "reqd": 1,
+   "columns": 2,
+   "description": "Closed: no delivery on this day. Open: there is delivery here on this day, although the company is closed or the day of the week has none."
+  },
+  {
+   "fieldname": "description",
+   "fieldtype": "Data",
+   "label": "What the Day Is",
+   "in_list_view": 1,
+   "columns": 6,
+   "description": "For example Independence Day or Stock count."
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-26 16:30:00.000000",
+ "modified_by": "Administrator",
+ "module": "Commerce Bridge",
+ "name": "Bridge Closed Day",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "creation",
+ "sort_order": "ASC",
+ "states": [],
+ "istable": 1,
+ "editable_grid": 1
+}

@@ -100,6 +100,7 @@ class TestSalesStaffHaveAWayIn(PIMTestCase):
 				"What Customers Asked For",
 				"Markets",
 				"Sales Regions",
+				"Company Settings",
 				"Store Orders",
 				"Store Customers",
 				"All Counts",

@@ -1,0 +1,209 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-12-26 16:30:00",
+ "description": "A company's settings, and what one storefront, location, market or country of it keeps differently. The whole company's record is the default everywhere. A record for one place holds only what differs there: everything else follows the company by itself. The page Company Settings shows them together and says where each value comes from.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "title",
+  "for_section",
+  "company",
+  "level",
+  "enabled",
+  "column_break_for",
+  "storefront",
+  "location",
+  "market",
+  "country",
+  "values_section",
+  "values",
+  "days_section",
+  "closed_days",
+  "order_section",
+  "level_order"
+ ],
+ "fields": [
+  {
+   "fieldname": "title",
+   "fieldtype": "Data",
+   "label": "Settings",
+   "read_only": 1,
+   "hidden": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "for_section",
+   "fieldtype": "Section Break",
+   "label": "Who These Settings Are For"
+  },
+  {
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "label": "Company",
+   "options": "Company",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "search_index": 1,
+   "set_only_once": 1,
+   "description": "The company whose settings these are. It cannot be changed afterwards."
+  },
+  {
+   "fieldname": "level",
+   "fieldtype": "Select",
+   "label": "These Settings Are For",
+   "options": "Whole Company\nStorefront\nLocation\nMarket\nCountry",
+   "default": "Whole Company",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "set_only_once": 1,
+   "description": "Whole Company is the default everywhere. Any other choice is an exception for one place, and holds only what differs there."
+  },
+  {
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "label": "Enabled",
+   "default": "1",
+   "in_list_view": 1,
+   "description": "Untick to set these settings aside without deleting them. They then count for nothing."
+  },
+  {
+   "fieldname": "column_break_for",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "storefront",
+   "fieldtype": "Link",
+   "label": "Storefront",
+   "options": "Sales Channel",
+   "depends_on": "eval:doc.level=='Storefront'",
+   "mandatory_depends_on": "eval:doc.level=='Storefront'",
+   "set_only_once": 1,
+   "in_standard_filter": 1,
+   "description": "Where the customer places the order: the CETECH web store, the Matlao app, the shop till, the desk."
+  },
+  {
+   "fieldname": "location",
+   "fieldtype": "Link",
+   "label": "Location",
+   "options": "Warehouse",
+   "depends_on": "eval:doc.level=='Location'",
+   "mandatory_depends_on": "eval:doc.level=='Location'",
+   "set_only_once": 1,
+   "in_standard_filter": 1,
+   "description": "A warehouse or branch of the company that goods leave from. Choose a group warehouse to cover every warehouse under it."
+  },
+  {
+   "fieldname": "market",
+   "fieldtype": "Link",
+   "label": "Market",
+   "options": "Bridge Market",
+   "depends_on": "eval:doc.level=='Market'",
+   "mandatory_depends_on": "eval:doc.level=='Market'",
+   "set_only_once": 1,
+   "in_standard_filter": 1,
+   "description": "One of the markets the company's stores sell in."
+  },
+  {
+   "fieldname": "country",
+   "fieldtype": "Link",
+   "label": "Country",
+   "options": "Country",
+   "depends_on": "eval:doc.level=='Country'",
+   "mandatory_depends_on": "eval:doc.level=='Country'",
+   "set_only_once": 1,
+   "in_standard_filter": 1,
+   "description": "The country the customer is in."
+  },
+  {
+   "fieldname": "values_section",
+   "fieldtype": "Section Break",
+   "label": "Settings"
+  },
+  {
+   "fieldname": "values",
+   "fieldtype": "Table",
+   "label": "Settings Kept Here",
+   "options": "Bridge Setting Value",
+   "description": "Only what is chosen here. For a storefront, location, market or country: a setting with no line follows the company. For the whole company: a setting with no line keeps the store app's usual value."
+  },
+  {
+   "fieldname": "days_section",
+   "fieldtype": "Section Break",
+   "label": "Closed Days"
+  },
+  {
+   "fieldname": "closed_days",
+   "fieldtype": "Table",
+   "label": "Days Kept Here",
+   "options": "Bridge Closed Day",
+   "description": "One line for each day that is closed here, or open here although the level above is closed. The days in the company's Default Holiday List in ERPNext are closed everywhere without a line here."
+  },
+  {
+   "fieldname": "order_section",
+   "fieldtype": "Section Break",
+   "label": "When Two Exceptions Disagree",
+   "depends_on": "eval:doc.level=='Whole Company'"
+  },
+  {
+   "fieldname": "level_order",
+   "fieldtype": "Table",
+   "label": "Which Level Wins",
+   "options": "Bridge Settings Level",
+   "description": "The first line wins. Drag the lines to change the order. Left empty, the usual order holds: Storefront, Location, Market, Country."
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-26 16:30:00.000000",
+ "modified_by": "Administrator",
+ "module": "Commerce Bridge",
+ "name": "Bridge Company Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "email": 0,
+   "export": 0,
+   "permlevel": 0,
+   "print": 0,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "create": 1,
+   "delete": 1,
+   "write": 1
+  },
+  {
+   "email": 0,
+   "export": 0,
+   "permlevel": 0,
+   "print": 0,
+   "read": 1,
+   "report": 1,
+   "role": "PIM Manager",
+   "create": 1,
+   "delete": 1,
+   "write": 1
+  },
+  {
+   "email": 0,
+   "export": 0,
+   "permlevel": 0,
+   "print": 0,
+   "read": 1,
+   "report": 1,
+   "role": "Sales Manager"
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "autoname": "hash",
+ "naming_rule": "Random",
+ "title_field": "title",
+ "show_title_field_in_link": 1,
+ "search_fields": "title",
+ "track_changes": 1
+}
