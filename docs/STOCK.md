@@ -30,7 +30,7 @@ For a store whose connection names a **Market** (from 28 Nov 2026, off until one
 
 On the store's **Store Connection**, section Stock (a System Manager):
 
-1. choose the **Warehouses Whose Stock the Store Shows**;
+1. choose the **Warehouses Whose Stock the Store Shows**: the shop's own shelves. A warehouse marked in ERPNext as a rejected warehouse, or of the Warehouse Type Transit, is refused when it is added (`docs/STORE_CONNECTION.md`, Which warehouses a shop sells from);
 2. tick **Send Stock Figures to This Store**.
 
 Every five minutes the figures are worked out; one that differs from the last one listed goes on the send list (`stock.level.save`). A newer figure takes the place of one that has not gone yet, and keeps its place in line. **Send stock figures now**, under Sending on the connection, works them out at once. The connection shows when they were last worked out, and what was found.

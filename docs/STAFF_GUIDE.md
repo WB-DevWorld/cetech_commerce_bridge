@@ -41,13 +41,13 @@ Long pages have tabs under their heading. A Store Connection has **Connection** 
 
 ## Where to find it
 
-On the apps screen, the tile **CETECH Commerce Bridge** (its name may show cut short, "CETECH Co...") opens **Orders and Shops**, the page of what needs you. Everyone who may open something in the store app's menu has the tile, and the page and the menu on the left show each person only what they may open. Stock and buying staff without it reach customers' requests through the search bar ("A customer asks for something we do not have", below).
+On the apps screen, the tile **CETECH Commerce Bridge** (its name may show cut short, "CETECH Co...") opens **Orders and Shops**, the page of what needs you. Everyone who may open something in the store app's menu has the tile, and the page and the menu on the left show each person only what they may open. Stock and buying staff have the tile for customers' requests ("A customer asks for something we do not have", below): for them the page and the menu show those, and no order, shop or product.
 
 ### The short way: one page for what needs you
 
 - **The first page** lists what waits for you, most urgent first: payments to check, orders that need help, paid orders to start, Sales Orders to check, orders to deliver. A PIM Manager also sees what waits at the shops. What somebody else does is one line with its count. When nothing waits, the page says so.
 - **Find an order** by typing its number, the customer's name or their phone in the box at the top.
-- **A customer asks for something we do not have** opens a new Customer Request, and **What customers asked for** the list of them. **Customers to tell** shows among what waits for you once the goods of a request are here, with their count. Sales staff see the three; the part of that name below says what to do.
+- **A customer asks for something we do not have** opens a new Customer Request, and **What customers asked for** the list of them. **Customers to tell** shows among what waits for you once the goods of a request are here, with their count. Sales, stock and buying staff see the three; the part of that name below says what to do. The menu on the left has **Customer Requests** and **What Customers Asked For** too.
 - **An order's page** says at the top where the order stands, why, and what to do, with the buttons there. They are the same buttons as on the Store Order, with the same names. Below are what was bought, the customer and the delivery, and buttons that open its Sales Order and other records. **Every detail** opens the full Store Order.
 - **Is a product in the shops?** says for each shop whether it has the product: The shop has it, On its way, Not sent yet, The shop did not take it, Not sure it arrived, Taken off this shop's list, Not for this shop. "The shop has it" means the shop accepted it; look at the shop to see what customers see. It also says when a newer version waits. For a product stopped in the PIM it says Off sale since, Waiting to be sent, Not shown by the shop, or May still be on sale: then take it off sale at that shop by hand.
 
@@ -224,8 +224,8 @@ Nothing here sends the customer a message, takes a payment or holds goods back. 
 
 ### Write it down
 
-1. On **Orders and Shops**, press **A customer asks for something we do not have**. Without the tile, type **Bridge Customer Request** in the search bar and choose New.
-2. Fill in **Customer's Name** and a **Phone** or an **Email**. Without one of the two the page answers "Enter the customer's phone number or email, so that somebody can tell them when the goods are here."
+1. On **Orders and Shops**, press **A customer asks for something we do not have**. Or choose **Customer Requests** in the menu on the left and add one.
+2. Fill in **Customer's Name** and a **Phone** or an **Email**. Without the name the page answers "Enter the customer's name.", and without one of the two "Enter the customer's phone number or email, so that somebody can tell them when the goods are here."
 3. Choose the **Item** when we sell the product already. For a product that is new to us, leave Item empty and write **What the Customer Asked For** in their own words.
 4. **How Many**, the **Company** that would sell it and the **Shop or Store** the customer wants it at. **Needed By** when the customer named a day.
 5. Save.
@@ -240,11 +240,14 @@ With an Item and a company chosen, the form says where the Item is free to sell,
 | On a Material Request | The goods are on the company's draft Material Request, or already asked for or on order. The notes at the foot of the form say which | Nothing: a buyer checks the draft and submits it |
 | Waits for the product to be added | No Item was chosen | Add the product (the form links to the PIM), choose its Item on the request and save |
 | Arrived, tell the customer | The goods came into the shop or store the customer wants them at | Tell the customer, then press **Customer Told** |
+| In stock, the shop tells its customers; Arrived, the shop tells its customers | The goods are here for a line an online shop sent for its own customers | Nothing: nobody here has to ring anyone. The shop tells its customers and says so |
 | Customer told | Somebody told them; the form says who and when | Nothing |
 | Closed without goods | Closed, with the reason | Nothing |
 | New | Not on any list: ERPNext refused its Material Request, or the draft was deleted. The notes say why | Put right what they say and save again, or close it |
 
 **Customers to tell** on Orders and Shops opens the requests whose goods are here. Whoever wrote a request down also gets a note under the bell when its goods arrive.
+
+**A line from an online shop.** A shop may add up what several of its customers asked for and send one line, with how many customers stand behind it and no name: **Customers Behind This Line** on the request says how many. The shop tells its own customers, so nobody here has to ring anyone: the line is never among Customers to tell, and nobody gets a note under the bell. When its goods are here it says "In stock, the shop tells its customers" or "Arrived, the shop tells its customers" until the shop says it has told them; then it says Customer told. If the shop never says so and you know it has told them, press **The Shop Has Told Them**. The shop may send the line again when more customers join: How Many and its row on the draft Material Request then change by themselves, until a buyer has submitted that Material Request or the goods are here.
 
 **Close Without Goods** asks why. What the request added is taken off the draft Material Request. A Material Request that is already submitted is never changed: the answer says so, and you tell the buyer.
 
@@ -254,7 +257,8 @@ Once a request is on a Material Request, its Item, How Many, Unit, Company and S
 
 - Every request of one company joins one **draft** Material Request of type Purchase: one row for each Item and warehouse, and only what is not already asked for or on order. Its notes name the requests that added to it. Check it, change it as you see fit and submit it; the next request then starts a new draft.
 - Deleting the draft puts its requests back to New, with a note. Goods you take off the draft, or an order you cancel later, are not asked for again by themselves: close those requests or tell whoever wrote them down.
-- The report **What Customers Asked For** (type its name in the search bar) adds up what was asked for: one line for each Item, and one for each thing we do not have yet, with how many customers, how many pieces, at which shops, and how many still wait.
+- The report **What Customers Asked For** (in the menu on the left) adds up what was asked for: one line for each Item, and one for each thing we do not have yet, with how many customers, how many pieces, at which shops, and how many still wait. A line an online shop added up counts for as many customers as the shop said; **The Shop Tells** counts such lines whose goods are here.
+- The row of a shop's line on the draft may change by itself while the draft is a draft, when the shop sends other numbers. The draft's notes say so each time. Once you submit it, nothing here changes it.
 
 ## PIM Manager
 
@@ -477,17 +481,17 @@ A shop can send what a customer asked for and could not get. Under **What Custom
 2. Choose it in **The Shop's Login for Customer Requests**, tick **Receive Customer Requests from This Store** and save. Ticked without a login, the page answers "Choose The Shop's Login for Customer Requests, or untick Receive Customer Requests from This Store."
 3. Give the login's API key to the shop's team privately, never in a repository.
 
-Each request arrives for the connection's **Company for Orders** and **Warehouse for Order Lines** (or its market's), whatever the shop sends, and follows the same rules as one staff wrote down. What the shop sends and is answered is in `docs/CUSTOMER_REQUESTS.md`.
+Each request arrives for the connection's **Company for Orders** and **Warehouse for Order Lines** (or its market's), whatever the shop sends, and follows the same rules as one staff wrote down. A shop sends one customer's request with a name and a contact, which staff tell, or a line it added up for several customers with no name, which it tells itself. What the shop sends and is answered is in `docs/CUSTOMER_REQUESTS.md`.
 
 ### A customer asks to be erased
 
-Open one of their Store Orders, their Store Customer or their Trade Account Request. In the menu (the three dots) choose **Erase this customer's details**. The page shows every order it found: check that they are all this customer's. Then type ERASE and press **Erase the details**. It cannot be undone. Orders that still wait for somebody are finished first; the page says which.
+Open one of their Store Orders, their Store Customer, their Trade Account Request or one of their Customer Requests. In the menu (the three dots) choose **Erase this customer's details**. The page shows every order and every customer request it found: check that they are all this customer's. Then type ERASE and press **Erase the details**. It cannot be undone. Orders that still wait for somebody, and customer requests that are still open, are finished first; the page says which.
 
-Afterwards the page lists the ERPNext records with this customer (Customer, Contacts, Addresses, invoices and so on). Those you deal with by hand, with the accountant: tax law asks for some of them to be kept. Erase the customer at the shop too. Their Customer Requests are not reached yet: a manager deletes those by hand. **Erased Customers' Details** keeps who did it and when, and never whose.
+Afterwards the page lists the ERPNext records with this customer (Customer, Contacts, Addresses, invoices and so on). Those you deal with by hand, with the accountant: tax law asks for some of them to be kept. Erase the customer at the shop too. A Customer Request with the customer's email loses the name, phone, email and town and keeps what was asked for; one that shares only a phone number is named for you to look at. A line an online shop added up names nobody and has nothing to erase. **Erased Customers' Details** keeps who did it and when, and never whose.
 
 ### Stock and prices
 
-- **Stock**: choose **Warehouses Whose Stock the Store Shows**, then tick **Send Stock Figures to This Store**. Every hour the store is told what may be sold (on hand, less what Sales Orders hold, less goods past their expiry date). Once ticked, **Sending > Send stock figures now** works them out at once.
+- **Stock**: choose **Warehouses Whose Stock the Store Shows**, then tick **Send Stock Figures to This Store**. Choose the shop's own shelves: a warehouse for goods that were turned down (Is Rejected Warehouse ticked in ERPNext, such as Damaged on Arrival) or for goods on the road (Warehouse Type Transit) is refused when you add it, here and as Warehouse for Order Lines. "Goods Received, To Check" carries no such mark in ERPNext, so the page cannot refuse it: do not choose it. Every hour the store is told what may be sold (on hand, less what Sales Orders hold, less goods past their expiry date). Once ticked, **Sending > Send stock figures now** works them out at once.
 - **Prices**: choose **Price List for the Store's Prices** (a selling list in the store's currency) and, if wanted, **Price List for Sale Prices**; tick **Send Prices to This Store**. A product with no price in the list keeps the store's price; a price of nought is never sent. Once ticked, **Sending > Send prices now** works them out at once.
 
 Both go only while sending is allowed. Until then they wait on the send list, and only the newest for each product goes. The two Sending buttons answer how many went on the send list ("12 stock figures put on the send list.", "1 price put on the send list."); the connection's notes, What Was Found and What Was Found About Prices, say the rest.
@@ -527,6 +531,7 @@ Under **Regular Comparison**, tick **Compare Every Day**. The connection has to 
 | --- | --- |
 | "Your login may not do this. Ask a Sales Manager." | That step is a Sales Manager's. Ask one, or ask a System Manager for the role |
 | "Your login may not do this. Ask a PIM Manager." | That step is a PIM Manager's |
+| "... is a warehouse for goods that were turned down ..." or "... for goods on the road ... A shop cannot sell from it" | On a Store Connection you chose a warehouse nothing is sold from. Choose the shop or store the goods are sold from. A connection that named such a warehouse before is not held up; change it when you can |
 | "Not permitted" on a store app page | Your login may not open that page. The Store Connection is a System Manager's and a PIM Manager's |
 | "Insufficient Permission for PIM External Instance" | A box that leads to a store's External Instance, which Sales staff may not read. In a list, filter by **Store Name** instead |
 | "Your login may not make Delivery Notes in ERPNext, so none was made. ..." | Ask for ERPNext's Sales User or Stock User role, or ask someone who has it to press the button |

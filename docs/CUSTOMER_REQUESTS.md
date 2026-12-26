@@ -3,7 +3,12 @@
 Asked for by Frank on 26 December 2026 (the retail workflow, sections 2 and 19: "a customer requests a
 product that is unavailable"). Built in the store app; unreleased. Code: `customer_requests.py`, the
 record type **Bridge Customer Request**, the report **What Customers Asked For**. Tests:
-`test_customer_requests` and `tests/js/test_bridge_customer_request.js`.
+`test_customer_requests`, `test_customer_request_lines` and `tests/js/test_bridge_customer_request.js`.
+
+The second part followed the same day (decision D75), after two shop teams wrote how they will use the
+door (CETECH-ERPNext issues 202 and 206): a shop adds equal wishes up into one line, sends no name and no
+contact, and tells its own customers. That is "A line an online shop sends for its own customers" below,
+and the door's contract under "The online door, for a shop's team".
 
 ERPNext's own **Material Request** stays the buying document. The store app keeps only who asked, for
 what, and which Material Request their goods are on. It is no second buying list.
@@ -40,6 +45,7 @@ can say so to the customer at once, or choose that shop.
 | **On a Material Request** | The goods were put on the company's **draft** Material Request, or they are already asked for or on order. The request's activity, at the foot of the form, says which | Nothing. A buyer checks the draft and submits it |
 | **Waits for the product to be added** | No Item was chosen: ERPNext cannot ask for a product it does not know | Add the product (the form links to the PIM's page for it). Then choose its **Item** on the request and save: it goes on a Material Request by itself |
 | **Arrived, tell the customer** | The goods came into the shop or store the customer wants them at | Tell the customer, then press **Customer Told** |
+| **In stock, the shop tells its customers** or **Arrived, the shop tells its customers** | The goods are here for a line an online shop sent for its own customers (below) | Nothing: nobody here has to ring anyone. The shop tells its customers and says so |
 | **Customer told** | Somebody told them; the form says who and when | Nothing. The sale is made as any other |
 | **Closed without goods** | Closed with a reason | Nothing |
 | **New** | Written down, and not on any list yet. ERPNext refused its Material Request, or the draft was deleted. The activity says why | Put right what it says, then save the request again; or close it |
@@ -54,6 +60,36 @@ never changed: the message says so, and you tell the buyer.
 
 Once a request is on a Material Request, its Item, How Many, Unit, Company and Shop or Store cannot be
 changed. Close it and write a new one.
+
+### A line an online shop sends for its own customers
+
+An online shop may add up what several of its customers asked for and send it as one line: the product,
+how many pieces, and how many customers stand behind it. It sends no name, no phone and no email. On
+such a request **Customers Behind This Line** says how many, and the top of the form says whose job the
+telling is.
+
+- **Nobody here has to ring anyone.** The shop tells its own customers. The line is never among
+  **Customers to tell**, and nobody gets a note under the bell for it.
+- **Its goods are asked for as any request's are**: in stock, on the company's draft Material Request, or
+  waiting for its product to be added. What stands ready for the shop's customers is not promised to
+  the next one who asks.
+- **When the goods are here** the request says "In stock, the shop tells its customers" or "Arrived, the
+  shop tells its customers". The shop reads that, tells its customers and says so; the request then
+  says **Customer told**, with the shop's login and the time.
+- **If the shop never says so**, press **The Shop Has Told Them** once you know it has. It is not the
+  coloured button, and it asks first. **Close Without Goods** works as on any request.
+- **More customers may join.** The shop then sends the line again with other numbers: How Many, Customers
+  Behind This Line, Needed By and Buying change by themselves, and the row on the draft Material Request
+  follows in the same moment. The request's activity says what it had and what it has. Once a buyer has
+  submitted the Material Request, or the goods are here, the numbers stay as they are, and the shop sends
+  the customers who joined later as a new line. A person at the screen still cannot change How Many of
+  a placed request.
+- **Why the Shop Could Not Give It** (it was sold out, the version they wanted is not there, or the shop
+  does not have this product) and **The Ways They Buy**, when the shop's customers buy in more than one
+  way, are as the shop said them. Nobody types in these boxes.
+
+A shop may also still send one customer's request with a name and a phone or an email. That one is
+yours to tell, like a request written down at the counter.
 
 ### The rules, exactly
 
@@ -87,9 +123,11 @@ changed. Close it and write a new one.
 
 - The draft is in ERPNext under **Material Request**, as a draft of type Purchase. Its activity names
   each customer request that added to it, by its number, never by the customer's name.
-- The report **What Customers Asked For** (type its name in the search bar) adds the requests up: one
+- The report **What Customers Asked For** (in the menu of the store app) adds the requests up: one
   line for each Item, and one for each thing asked for that we do not have yet, with how many customers
-  asked, how many pieces, at which shops, how many still wait and how many only wait to be told.
+  asked, how many pieces, at which shops, how many still wait and how many only wait to be told. A line
+  an online shop added up counts for as many customers as the shop said. **The Shop Tells** counts such
+  lines whose goods are here: the shop tells its own customers.
 - If you take goods off the draft, or cancel a submitted Material Request or its order, the requests that
   leaned on it are not asked for again by themselves. Close them, or tell whoever wrote them down.
 
@@ -100,8 +138,25 @@ buttons. Only the managers (and a System Manager) delete one. Somebody kept to o
 (a User Permission on Company) sees and writes that company's requests only, and is shown that
 company's stock only.
 
-Sales staff have the tile and **Orders and Shops**. Stock and buying staff reach the list and the report
-through the search bar: **Bridge Customer Request** and **What Customers Asked For**.
+Sales, stock and buying staff all have the tile **CETECH Commerce Bridge**, which opens **Orders and
+Shops**. Its menu has **Customer Requests** and **What Customers Asked For**. Stock and buying staff see
+these and nothing else of the store app: no order, no shop and no product.
+
+### When a customer asks to be erased
+
+A System Manager erases a customer from one of their Store Orders, their Store Customer, their Trade
+Account Request, or one of their Customer Requests: **Erase this customer's details** in the page's menu
+(the three dots), as `docs/PERSONAL_DATA.md` describes.
+
+- The customer's requests are found by their **email**, at any shop. A request that shares only a phone
+  number or an ERPNext Customer may be somebody else's: it is named on the page and left as it is.
+- A request **loses** the name, the phone, the email and the town, and the note under the bell that
+  named the customer. In the Note and in Why It Was Closed the name, phone and email are taken out.
+- It **keeps** what was asked for, how many, where, and where it stands, so the buying is not lost.
+- A request that is **still open** is finished first: tell the customer and press Customer Told, or press
+  Close Without Goods. The page names it. After the erasure nobody could be told.
+- A line an online shop added up names nobody, so there is nothing to erase on it, and the menu is not
+  offered there.
 
 ## What is not done
 
@@ -114,8 +169,8 @@ through the search bar: **Bridge Customer Request** and **What Customers Asked F
   goods for somebody, make a Sales Order, which ERPNext holds stock for.
 - **No request by itself.** Stock that runs out makes no request here. ERPNext's own reorder levels do
   that, and what they ask for counts as "already asked for".
-- **A customer's details are not erased from requests by the Erase button yet** (`docs/PERSONAL_DATA.md`).
-  A manager deletes the customer's requests by hand.
+- **Nothing is sent to a shop.** The shop asks where its lines stand, and says when it has told its
+  customers. The store app calls nobody.
 
 ## The online door, for a shop's team
 
@@ -134,21 +189,43 @@ market. A shop that sells for several companies sends all its requests to that o
 ### Send a request
 
 `POST /api/method/cetech_commerce_bridge.customer_requests.receive`, with the login's API key and a
-JSON body:
+JSON body. A shop sends one of two things to this one address:
 
-| Field | |
+- **A line it has added up** (with `customers`): the equal wishes of several of its customers as one
+  line, with no name and no contact. The shop tells its own customers when the goods are here, and
+  nobody at CETECH rings anyone.
+- **One customer's request** (without `customers`): with the customer's name and a phone or an email.
+  CETECH's staff tell that customer.
+
+| Field | Rule |
 |---|---|
-| `request_id` | required, the shop's own number for this request: letters, digits and `_ . : -`, at most 100. Sent again, it answers the same and makes nothing new |
-| `customer_name` | required |
-| `phone`, `email` | at least one of the two |
-| `sku` | the product's code at the shop, when the customer asked for one of ours. Matched to an ERPNext Item as a line of that shop's orders is matched |
-| `asked_for` | the customer's own words, up to 1,000 characters. Required when there is no `sku` |
-| `quantity` | required, a number above 0, at most 100,000 |
-| `buying_as` | `retail`, `bulk` or `business`; left out, it is `retail` |
-| `needed_by` | a day, written like `2027-01-31`; may be left out. A day that has passed is left out too |
-| `town` | may be left out |
+| `request_id` | required: the shop's own reference for this request or line, which stays the same. Letters, digits and `_ . : -`, at most 100 |
+| `sku` or `asked_for` | one of the two. `sku` is the product's code at the shop, matched to an ERPNext Item as a line of that shop's orders is matched. `asked_for` is the customer's own words, up to 1,000 characters |
+| `missing` | optional: `sold_out`, `version`, `unknown`. Why the shop could not give it. Kept for staff to read |
+| `quantity` | required: a number above 0, at most 100,000. Counted in the unit of `sku` and turned into single pieces (two of a pack of 6 are 12) |
+| `customers` | optional whole number, 1 or more: how many customers stand behind the line. With it, `customer_name`, `phone` and `email` may all be left out (and are not kept if sent empty): the shop tells its customers itself |
+| `customer_name`, `phone`, `email` | without `customers`: the name, and at least one of the phone and the email |
+| `needed_by`, `town` | optional. `needed_by` is a day, written like `2027-01-31`; a day that has passed is left out |
+| `buying_as` | one word or a list of `retail`, `bulk`, `business`; `wholesale` is read as `business`. Left out, it is `retail` |
 
 Every text is at most 140 characters, except `asked_for`.
+
+A line the shop added up:
+
+```json
+{
+  "request_id": "line_0042",
+  "sku": "HAMMER-16OZ",
+  "missing": "sold_out",
+  "quantity": 3,
+  "customers": 3,
+  "needed_by": "2027-01-31",
+  "town": "Kumasi",
+  "buying_as": ["retail", "wholesale"]
+}
+```
+
+One customer's request:
 
 ```json
 {
@@ -156,36 +233,87 @@ Every text is at most 140 characters, except `asked_for`.
   "customer_name": "Ama Mensah",
   "phone": "0200000000",
   "sku": "HAMMER-16OZ",
-  "asked_for": "",
   "quantity": 2,
-  "buying_as": "retail",
-  "needed_by": "2027-01-31",
-  "town": "Kumasi"
+  "buying_as": "retail"
 }
 ```
 
-Answer: `{"message": {"received": true, "reference": "ASK-00012"}}`.
+Answer to both: `{"message": {"received": true, "reference": "ASK-00012"}}`.
 
 - A `sku` ERPNext has no Item for is kept in the note, and the request waits for its product.
 - A `sku` that is a pack at a Medusa shop is counted in single pieces.
 - A missing or wrong field answers 417 with the field named. A login without the role, or a shop whose
   switch is off, answers 403. A `request_id` another shop has used answers 417.
 
+### Send a line again, when more customers joined
+
+The same `request_id` sent again never makes a second request. What it does depends on what is sent:
+
+| Sent again | Answer |
+|---|---|
+| The same numbers | `{"received": true, "reference": "ASK-00012"}`, as before. Nothing changes |
+| A line with another `quantity`, `customers`, `needed_by` or `buying_as` | `{"received": true, "reference": "ASK-00012", "changed": true}`. The line has the new numbers, and its row on the draft Material Request follows |
+| The same, once the numbers can no longer change | `{"received": true, "reference": "ASK-00012", "changed": false, "why": "ordered"}`, or `"why": "finished"`. Nothing changes |
+
+- **`ordered`**: a buyer has submitted the Material Request the line's goods are on, or the goods are
+  already here. Send the customers who joined since as a new line with its own `request_id`.
+- **`finished`**: the line is told or closed.
+- Only `quantity`, `customers`, `needed_by` and `buying_as` are taken. `needed_by` and `buying_as` are
+  taken when the message has them and stay as they are when it leaves them out; `needed_by` sent empty
+  takes the day away.
+- A `request_id` stays with its product: another `sku` answers 417. Fewer customers and fewer pieces are
+  taken like more.
+- This is for a line the shop added up. One customer's request, sent with a name and without
+  `customers`, stays as it was first sent: sent again, it answers as before and nothing changes.
+
 ### Ask where a request stands
 
-`GET /api/method/cetech_commerce_bridge.customer_requests.status?request_id=ask_0001`, with the same
-login. Answer: `{"message": {"status": "on_order"}}`, and nothing else: no names and no stock figures.
+`GET /api/method/cetech_commerce_bridge.customer_requests.status?request_id=line_0042`, with the same
+login. Answer:
+
+```json
+{"message": {"status": "on_order", "material_request": "MAT-MR-2027-00012", "expected_by": "2027-01-31"}}
+```
+
+`material_request` and `expected_by` are there while the request waits on a Material Request: its
+number, and the day its row asks the goods for (Required By). Otherwise both are absent, as in
+`{"message": {"status": "arrived"}}`. No names and no stock figures are given.
 
 | `status` | |
 |---|---|
 | `waiting` | written down; its product is not known yet, or it is not on a list yet |
-| `in_stock` | the goods are at the shop or store; staff will tell the customer |
+| `in_stock` | the goods are at the shop or store. For a line: tell your customers, then say so with `told`. For one customer's request: staff tell the customer |
 | `on_order` | the goods are asked for or on order |
-| `arrived` | the goods came in; staff will tell the customer |
-| `told` | staff told the customer |
+| `arrived` | the goods came in. For a line: tell your customers, then say so with `told`. For one customer's request: staff tell the customer |
+| `told` | the customers were told |
 | `closed` | closed without goods |
 
 A number this shop did not send answers 404, whether or not another shop sent it.
+
+### Ask about many at once
+
+`GET /api/method/cetech_commerce_bridge.customer_requests.statuses?request_ids=["line_0042","line_0043"]`,
+with `request_ids` a JSON list of at most 100 of the shop's own numbers. Answer: one entry for each
+number this shop sent, each as `status` answers. A number it did not send is left out.
+
+```json
+{"message": {"line_0042": {"status": "on_order", "material_request": "MAT-MR-2027-00012", "expected_by": "2027-01-31"}}}
+```
+
+More than 100 numbers, or something that is no JSON list, answers 417.
+
+### Say that the customers are told
+
+`POST /api/method/cetech_commerce_bridge.customer_requests.told` with `{"request_id": "line_0042"}`,
+once the shop has told the customers behind a line whose `status` is `in_stock` or `arrived`. Answer:
+`{"message": {"status": "told"}}`. Said again, it answers the same.
+
+- A line whose goods are not here yet answers 417, with its status named.
+- One customer's request answers 417: staff tell that customer, so the shop cannot finish it.
+- A number this shop did not send answers 404.
+
+Until the shop says so the line stands as arrived, and its pieces are kept out of what the next customer
+is offered. A person at CETECH can finish it too, when the shop does not.
 
 Nothing is sent to the shop: it asks when it wants to know.
 
@@ -201,5 +329,14 @@ Nothing is sent to the shop: it asks when it wants to know.
 - **Arrival costs a stock posting one note.** A Stock Ledger Entry of goods coming in notes its Item and
   warehouse; the round of every minute (`look_at_arrivals`) does the work, and the hourly round
   (`look_at_all_waiting`) finds what a lost note missed.
+- **A shop's line is placed afresh, not patched.** When a shop sends other numbers (rule 7 in
+  `customer_requests.py`), what the line added before is counted off its row and what it needs now is
+  put on, in one save of the draft, so the draft keeps its number and other customers' pieces on the
+  same row stay. Where the goods are in the shop by then, or an order covers them, the line's pieces
+  come off the draft. A Material Request that is no longer a draft is never changed.
+- **The calls are tested as a shop makes them**: `test_customer_request_lines` passes each one through
+  Frappe's own reading of the JSON body and the address, and checks that each takes only its method.
 - **Upgrading:** `bench migrate`: one record type, one report, one role and two boxes on the Store
-  Connection, one unticked and one empty. No patch, and no existing record changes.
+  Connection, one unticked and one empty. The second part adds five boxes to the Customer Request (all
+  empty on a request that exists) and two statuses, one count to Erased Customers' Details, two lines
+  to the menu and four roles to the page Orders and Shops. No patch, and no existing record changes.

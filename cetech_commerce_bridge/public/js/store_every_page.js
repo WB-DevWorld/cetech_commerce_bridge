@@ -37,7 +37,7 @@
 		},
 		"Bridge Customer Request": {
 			title: "Customer Requests",
-			about: "What customers asked for and we could not give them. Open one to see where it stands and whom to tell.",
+			about: "What customers asked for and could not get, and whom to tell. For an online shop's line, nobody here rings anyone.",
 			empty: "No customer has asked for anything yet",
 			none: "No request found",
 			add: "Write down a request",

@@ -49,6 +49,18 @@ Under **Search Title and Description** on the connection's page, one choice, **S
 
 On the staging shop, on 6 December 2026, both plugins were switched on (Yoast SEO 29.0 and Rank Math 1.0.283), and each warns in the shop's admin to keep only one. Which one a shop uses is the owner's to say for each shop.
 
+## Which warehouses a shop sells from
+
+**Warehouse for Order Lines** (Orders) and **Warehouses Whose Stock the Store Shows** (Stock and Prices) are the shop's own shelves. A warehouse for goods that were turned down, or for goods on the road, is refused when it is newly chosen in either box, with words that say why (`shop_shelves.py`, 26 Dec 2026):
+
+| The warehouse | How ERPNext marks it | On a connection |
+|---|---|---|
+| Damaged on Arrival, Returns Quarantine | **Is Rejected Warehouse** is ticked | Refused when newly chosen |
+| In Transit | **Warehouse Type** is Transit | Refused when newly chosen |
+| Goods Received, To Check | No mark: an ordinary warehouse | Not refused. Only its name tells it apart, and a name is no rule. Do not choose it |
+
+A connection that named such a warehouse before the rule is saved as before, whatever else is changed on it. Only changing Warehouse for Order Lines to one, or adding one to the stock warehouses, is refused. A market's warehouses are not looked at here. Tests: `test_shop_shelves`.
+
 ## What the test does
 
 Three requests, all reading: the store's status (`system_status`), one product (`products`, to learn how many there are) and, from 28 Nov 2026, the store's own currency setting (`settings/general/woocommerce_currency`). It keeps only the WooCommerce version, the currency the status reports, the number of products and **the store's main currency**, and nothing else of what the store sent. The two currencies can differ: a currency switcher at the store (WOOCS on the staging shop) makes the status report the currency it shows the asker, while the setting is the one the store keeps its prices in. A market is checked against the main currency (`docs/MARKETS.md`). A store that refuses the third reading leaves the main currency as it was known before; the test still works. A test only writes what it read: one with no key, or that could not reach the store, or that the store refused, empties nothing that was known (the staff guide's walk of 30 Nov 2026 saw a test with no key empty both currencies).
