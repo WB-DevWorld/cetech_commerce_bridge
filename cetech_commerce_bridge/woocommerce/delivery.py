@@ -88,12 +88,7 @@ def details(record):
 	version = str(meta.get(ORDER_SNAPSHOT_VERSION) or package.get("snapshot_version") or "").strip()
 	values["de_record"] = _("Read, version {0}").format(version) if version else _("Read")
 
-	choices = _unique(group.get("fulfilment_choice") for group in groups) or _unique(
-		line.get("fulfilment_choice") for line in lines
-	)
-	if not choices and ours:
-		choices = [DELIVERY]
-	values["de_fulfilment"] = _fulfilment(choices)
+	values["de_fulfilment"] = _fulfilment(_choices(groups, lines, ours))
 	values["de_delivery_option"] = _text(
 		", ".join(
 			_unique(line.get("delivery_offer_public_label") for line in lines)
@@ -121,6 +116,27 @@ def details(record):
 	)
 	values["de_shipment"] = _shipment(meta)
 	return values
+
+
+def fulfilment_choices(record):
+	"""How the order goes, as the Delivery Engine recorded it at checkout: ``delivery``, ``store_pickup``,
+	both for an order that goes in part each way, or nothing when it recorded none. Read from the
+	store's own record of the order, whether or not the connection keeps the engine's details."""
+	record = record or {}
+	package = _json(_meta(record.get("meta_data")).get(ORDER_SNAPSHOT))
+	lines = [_json(_meta(line.get("meta_data")).get(LINE_SNAPSHOT)) for line in _rows(record, "line_items")]
+	ours = [line for line in _rows(record, "shipping_lines") if line.get("method_id") == METHOD_ID]
+	groups = [group for group in package.get("groups") or [] if isinstance(group, dict)]
+	return _choices(groups, [line for line in lines if line], ours)
+
+
+def _choices(groups, lines, ours):
+	choices = _unique(group.get("fulfilment_choice") for group in groups) or _unique(
+		line.get("fulfilment_choice") for line in lines
+	)
+	if not choices and ours:
+		choices = [DELIVERY]
+	return choices
 
 
 def fill_missing(order, record=None):

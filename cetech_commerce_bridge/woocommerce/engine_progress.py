@@ -20,9 +20,18 @@ must be switched on at the shop, and the connection's key must belong to a WordP
 The engine allows no skipped steps (awaiting_fulfilment, processing, dispatched, out_for_delivery
 or in_transit, delivered), so each change reads the shipment first and walks it up step by step,
 each step with ``expected_status`` and an Idempotency-Key of its own; a step it already passed is
-left alone and nothing ever goes back. Store pickups stay with the shop. A shipment the engine
+left alone and nothing ever goes back. A shipment the engine
 shows as delayed, failed, returned or cancelled stops for a person, as does an order with several
 deliveries when ERPNext has delivered only part of it (which shipment went cannot be told).
+
+**An order the customer collects** (D79, CETECH-ERPNext issue 205) is left alone until a person
+presses Ready to Collect on its store order (``collection.py``). The press moves its pick-up
+shipments to ``ready_for_collection``, and the Delivery Note that hands over the last of it moves
+them to ``collected``. The steps taken for a pick-up are awaiting_fulfilment, processing,
+ready_for_collection, collected: as the engine team described them, not read in its code and not
+tried at a shop. A step the engine refuses stays on the send list in plain words. The last day to
+collect is not sent: the engine has no agreed place for it yet. A pick-up nobody made ready here
+stays with the shop, as before.
 
 Each goes on the send list, so it also needs Sending to This Store Is Allowed and the store set to
 Live. This never changes the WooCommerce order's status, payment or totals (the engine's own rule),
@@ -67,6 +76,13 @@ DONE = "delivered"
 # The engine's steps, in order. in_transit stands where out_for_delivery stands.
 LADDER = ("awaiting_fulfilment", PROCESSING, DISPATCHED, OUT_FOR_DELIVERY, DONE)
 TARGETS = (PROCESSING, DISPATCHED, OUT_FOR_DELIVERY, DONE)
+# An order the customer collects (D79): its own steps, taken only after a person's press.
+READY = "ready_for_collection"
+COLLECTED = "collected"
+PICKUP_LADDER = ("awaiting_fulfilment", PROCESSING, READY, COLLECTED)
+PICKUP_TARGETS = (READY, COLLECTED)
+DELIVERY_CHOICE = "delivery"
+PICKUP_CHOICE = "store_pickup"
 RETRY_SECONDS = 300
 NOT_A_KEY_CHARACTER = re.compile(r"[^A-Za-z0-9._:-]")
 
@@ -131,23 +147,26 @@ def tracking_of(shipment):
 	return found
 
 
-def rank(status):
+def rank(status, ladder=LADDER):
 	"""Where a status stands on the engine's steps, or None when it is off them."""
-	if status == IN_TRANSIT:
+	if status == IN_TRANSIT and ladder is LADDER:
 		return LADDER.index(OUT_FOR_DELIVERY)
-	return LADDER.index(status) if status in LADDER else None
+	return ladder.index(status) if status in ladder else None
 
 
 def steps(current, target):
 	"""The statuses to send, in order, to bring a shipment from ``current`` to ``target``.
 
-	None when the shipment is off the steps (delayed, failed, returned, cancelled, pickup or a status
-	the store app does not know): a person decides. An empty list when it is there already or beyond.
+	None when the shipment is off the steps (delayed, failed, returned, cancelled, or a status the
+	store app does not know): a person decides. An empty list when it is there already or beyond.
+	A delivery and a pick-up have steps of their own: a pick-up is never moved to a delivery's step,
+	nor a delivery to a pick-up's.
 	"""
-	now, goal = rank(current), rank(target)
+	ladder = PICKUP_LADDER if target in PICKUP_TARGETS else LADDER
+	now, goal = rank(current, ladder), rank(target, ladder)
 	if now is None or goal is None:
 		return None
-	return [LADDER[i] for i in range(now + 1, goal + 1)]
+	return [ladder[i] for i in range(now + 1, goal + 1)]
 
 
 def engine_key(base, shipment, step):
@@ -212,6 +231,40 @@ def tell(delivery_note, target, extra):
 	return listed
 
 
+def tell_collection(order, target, delivery_note=None):
+	"""List one change for a pick-up order a person made ready: ``ready_for_collection`` at the press,
+	``collected`` at the Delivery Note that hands it over. Returns the change, or None.
+
+	``order``: the store order (name, external_instance, store_order_id, order_number).
+	"""
+	if target not in PICKUP_TARGETS or kind_of(order.external_instance) != WOOCOMMERCE:
+		return None
+	if not cint(frappe.db.get_value(CONNECTION, order.external_instance, SWITCH)):
+		return None
+	number = str(order.store_order_id or "").strip()
+	if not number.isdigit():
+		return None
+	payload = {"order_id": int(number), "target": target, "store_order": order.name, "whole_order": True}
+	if delivery_note:
+		payload["delivery_note"] = delivery_note
+	return enqueue_change(
+		external_instance=order.external_instance,
+		operation=OPERATION,
+		business_key=collection_key(number, target, delivery_note),
+		payload=payload,
+		title=_("Order {0} at the Delivery Engine: {1}").format(
+			order.order_number or number, target.replace("_", " ")
+		),
+		revision=1,
+		replaces_older=False,
+	)
+
+
+def collection_key(number, target, delivery_note=None):
+	"""The send list's key for one such change: one for the press, one for each Delivery Note."""
+	return f"engine:{number}:{delivery_note or 'collect'}:{target}"[:140]
+
+
 # Sending (woocommerce/sender.py hands these over)
 # ------------------------------------------------
 
@@ -221,7 +274,7 @@ def send(writer, change):
 	payload = change.get("payload") or {}
 	target = payload.get("target")
 	order_id = payload.get("order_id")
-	if target not in TARGETS or not str(order_id or "").isdigit():
+	if target not in (*TARGETS, *PICKUP_TARGETS) or not str(order_id or "").isdigit():
 		return SendResult(
 			OUTCOME_REFUSED,
 			error_code="bad_engine_change",
@@ -232,7 +285,15 @@ def send(writer, change):
 	except (StoreUnreachable, StoreRefused) as exc:
 		return _trouble(exc, order_id, sent=False)
 	groups = [g for g in block.get("groups") or [] if isinstance(g, dict)]
-	deliveries = [g for g in groups if g.get("fulfilment_choice") == "delivery"]
+	pick_up = target in PICKUP_TARGETS
+	deliveries = [
+		g for g in groups if g.get("fulfilment_choice") == (PICKUP_CHOICE if pick_up else DELIVERY_CHOICE)
+	]
+	if not deliveries and pick_up:
+		return SendResult(
+			OUTCOME_SENT,
+			message=f"Order {order_id} has nothing to collect at the Delivery Engine (a delivery, or not its order). Nothing to tell.",
+		)
 	if not deliveries:
 		return SendResult(
 			OUTCOME_SENT,

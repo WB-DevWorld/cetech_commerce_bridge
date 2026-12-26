@@ -62,6 +62,16 @@
   "delivery_note",
   "column_break_delivery_note",
   "store_told_change",
+  "collection_section",
+  "ready_to_collect_on",
+  "ready_to_collect_by",
+  "column_break_collection",
+  "collect_by",
+  "paid_order_section",
+  "self_submit_result",
+  "self_submit_on",
+  "column_break_paid_order",
+  "self_submit_note",
   "checks_tab",
   "payment_section",
   "payment_problem",
@@ -461,6 +471,66 @@
    "description": "The change on the send list that tells the store this order is completed. Only a PIM Manager or a System Manager can open it: ask one of them whether it has gone."
   },
   {
+   "fieldname": "collection_section",
+   "fieldtype": "Section Break",
+   "label": "Collection by the Customer",
+   "depends_on": "eval:doc.ready_to_collect_on"
+  },
+  {
+   "fieldname": "ready_to_collect_on",
+   "fieldtype": "Datetime",
+   "label": "Ready to Collect Since",
+   "read_only": 1,
+   "description": "When a person pressed Ready to Collect: the goods were packed and set aside for the customer."
+  },
+  {
+   "fieldname": "ready_to_collect_by",
+   "fieldtype": "Link",
+   "label": "Made Ready By",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_collection",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "collect_by",
+   "fieldtype": "Date",
+   "label": "Last Day to Collect",
+   "read_only": 1,
+   "description": "The day it was made ready plus the shop's Days Kept for Collection. Empty when the shop gives no number. Nothing happens by itself after this day."
+  },
+  {
+   "fieldname": "paid_order_section",
+   "fieldtype": "Section Break",
+   "label": "Submitted by the Store App",
+   "depends_on": "eval:doc.self_submit_on"
+  },
+  {
+   "fieldname": "self_submit_result",
+   "fieldtype": "Select",
+   "label": "Its Sales Order",
+   "options": "\nSubmitted by the Store App\nLeft for a Person",
+   "read_only": 1
+  },
+  {
+   "fieldname": "self_submit_on",
+   "fieldtype": "Datetime",
+   "label": "Looked At On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_paid_order",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "self_submit_note",
+   "fieldtype": "Small Text",
+   "label": "Why",
+   "read_only": 1
+  },
+  {
    "fieldname": "checks_tab",
    "fieldtype": "Tab Break",
    "label": "Checks by a Person"
@@ -614,7 +684,7 @@
    "description": "The order exactly as the store gave it, in the store's own form, kept for checking. Everything above is read from it; nothing here needs reading in the usual run of things."
   }
  ],
- "modified": "2026-12-25 09:00:00.000000",
+ "modified": "2026-12-26 15:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Order",

@@ -53,12 +53,16 @@
 		send_exchange_rate: "The Medusa server must be able to take the rate, and somebody has to enter it each day.",
 		send_sale_prices: "The people who look after the Medusa server must first let the key make sales, and show them on product pages.",
 		send_trade_prices: "Try it on a practice store with one trade group first.",
+		// Orders the customer collects, and paid orders that submit themselves (D79).
+		tell_store_ready_to_collect: "The shop then tells the customer that the order is ready. Agree that message with whoever looks after the shop first.",
+		submit_paid_orders: "Nobody looks at such an order before its Sales Order is submitted. The owner decides it for each shop.",
 	};
 
-	const LATER_WOOCOMMERCE = ["tell_store_completed", "tell_engine_progress", "check_paystack", "seo_fields", "send_package_sizes", "send_local_words", "send_group_prices"];
+	const LATER_WOOCOMMERCE = ["tell_store_completed", "tell_engine_progress", "check_paystack", "seo_fields", "send_package_sizes", "send_local_words", "send_group_prices", "submit_paid_orders"];
 	const LATER_MEDUSA = [
 		"tell_store_shipped", "check_paystack", "send_package_sizes", "send_packs", "send_categories", "send_product_facts", "send_key_features",
 		"send_page_details", "several_sellers", "send_exchange_rate", "send_sale_prices", "send_trade_prices",
+		"tell_store_ready_to_collect", "submit_paid_orders",
 	];
 	const ORDERS = { read_orders_hourly: 1, read_orders_every_five_minutes: 1, make_payment_entries: 1 };
 	const WOOCOMMERCE_GOODS = { send_stock: 1, send_prices: 1, take_off_stopped: 1, compare_daily: 1 };
@@ -126,6 +130,7 @@
 		tell_store_completed: { goes: 1, says: "That an order was delivered." },
 		tell_store_shipped: { goes: 1, kind: MEDUSA, needs: "tell_store_completed", says: "That an order was shipped, and that it arrived." },
 		tell_engine_progress: { goes: 1, kind: WOOCOMMERCE, says: "How each delivery goes, to the Delivery Engine." },
+		tell_store_ready_to_collect: { goes: 1, kind: MEDUSA, says: "That an order is ready to collect, and that it was collected." },
 		read_orders_hourly: {
 			says: (doc) =>
 				doc.read_orders_every_five_minutes
@@ -138,6 +143,7 @@
 		read_customer_groups: { kind: WOOCOMMERCE, says: "A customer's wholesale group at the shop sets their Customer Group here." },
 		make_payment_entries: { says: "Paid orders get a draft Payment Entry, for a person to check." },
 		check_paystack: { says: "New payments are looked up at Paystack." },
+		submit_paid_orders: { says: "A paid order's Sales Order is submitted by itself, when it is exactly as the shop's order." },
 		receive_trade_requests: { kind: MEDUSA, says: "Requests for a trade account come in as Leads." },
 		receive_customer_requests: { says: "What customers asked the shop for and could not get comes in as Customer Requests." },
 		compare_daily: { says: "Once a day the shop is compared with what was sent, and what differs is listed." },

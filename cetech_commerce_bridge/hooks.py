@@ -366,3 +366,26 @@ scheduler_events = {
 pim_publication_adapters = {
 	"woocommerce": "cetech_commerce_bridge.woocommerce.transform.WooCommerceAdapter",
 }
+
+# Orders the customer collects, and paid orders that submit themselves (D79)
+# --------------------------------------------------------------------------
+# One block, added to the events above so that it stays together (collection.py, paid_orders.py).
+# - Delivery Note, on submit, after the hooks above: an order a person made ready to collect and that
+#   is now handed over in full is told to its shop as collected. On cancel: that is taken back if it
+#   has not gone, else a person is told. Nothing here can stop a Delivery Note.
+# - Sales Order, on cancel: an order made ready gets a comment that says what to do at the shop.
+#   Nothing is cancelled there, and the cancel is never stopped.
+# - Every five minutes: a paid order's draft Sales Order, for a shop with Submit a Paid Order by
+#   Itself ticked. With no shop ticked it reads one line and does nothing.
+
+
+def _also(events, event, method):
+	"""Add one more method to an event, whether it holds one method or a list of them."""
+	now = events.get(event) or []
+	events[event] = [*([now] if isinstance(now, str) else now), method]
+
+
+_also(doc_events["Delivery Note"], "on_submit", "cetech_commerce_bridge.collection.on_delivery_note_submit")
+_also(doc_events["Delivery Note"], "on_cancel", "cetech_commerce_bridge.collection.on_delivery_note_cancel")
+_also(doc_events["Sales Order"], "on_cancel", "cetech_commerce_bridge.collection.on_sales_order_cancel")
+_also(scheduler_events["cron"], "*/5 * * * *", "cetech_commerce_bridge.paid_orders.submit_due_stores")

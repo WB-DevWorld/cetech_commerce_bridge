@@ -1,0 +1,540 @@
+# Copyright (c) 2026, CETECH Ghana
+# License: MIT. See license.txt
+
+"""An order the customer collects: Ready to Collect, its last day, and the hand-over (D79).
+
+**Ready to Collect is a press by a person**, on the store order of a pick-up order, once the goods
+are packed and set aside. It is offered only when both of these hold:
+
+- the shop's own record of the order says the customer collects all of it. A WooCommerce order
+  says so through the Delivery Engine's details (``store_pickup`` for every group), or, without the
+  engine, through WooCommerce's own pick-up methods on every shipping line. A Medusa order names
+  only its shipping options, so each of them has to be a Pick-up choice of a delivery set-up of that
+  shop that a person has checked (``delivery_setup.py``). An order that does not say, or that goes
+  in part each way, is never guessed at: the press is not offered;
+- its Sales Order is submitted, not closed or on hold, and not delivered in full. A draft holds no
+  goods for the customer, so nothing is promised from it (``medusa/collection.py`` says why this
+  matters for the stock figure).
+
+Who may press: whoever may read the store order and may write its Sales Order in ERPNext. Nothing
+here gives anyone a right they did not have.
+
+The press writes who pressed, when, and the **last day to collect**: the day it was made ready plus
+**Days Kept for Collection** from the shop's connection. That box starts empty, and empty means no
+last day: none is written and none is told to anyone.
+
+**The hand-over is the Delivery Note**, submitted at the counter, as for every order.
+
+**Telling the shop**, each behind a tick that starts off, each through the send list:
+
+- a Medusa store, under Tell the Store When an Order Is Ready to Collect (``medusa/collection.py``);
+- the Delivery Engine of a WooCommerce shop, under Tell the Delivery Engine How Deliveries Go
+  (``woocommerce/engine_progress.py``): ``ready_for_collection`` at the press, ``collected`` at
+  the Delivery Note that hands over the last of it.
+
+The store app sends the customer no message: the shop does, from what it is told.
+
+**Nothing is done by a clock.** An order past its last day is named on Orders and Shops, and that
+is all: nothing is cancelled and nothing goes back into stock until a person does it. An order made
+ready whose Sales Order or Delivery Note is then cancelled gets a comment that says what to do at
+the shop; nothing is cancelled there on a guess.
+
+None of this can stop a Delivery Note or a Sales Order: what goes wrong in telling a shop is written
+to the Error Log.
+"""
+
+import json
+
+import frappe
+from frappe import _
+from frappe.utils import add_days, cint, flt, format_date, getdate, now_datetime
+
+from cetech_commerce_bridge.store_kinds import CONNECTION, MEDUSA, kind_of
+
+ORDER = "Bridge Store Order"
+DAYS = "days_kept_for_collection"
+MADE = "Made"
+DEALT_WITH = "Dealt With by Hand"
+# The states in which a store order's Sales Order is the one to hand over.
+DELIVERABLE = (MADE, DEALT_WITH)
+# How the Delivery Engine names an order the customer collects, and WooCommerce's own pick-up methods
+# (its Local pickup, the older one, and the pick-up places of its block checkout).
+STORE_PICKUP = "store_pickup"
+WOOCOMMERCE_PICK_UPS = ("local_pickup", "legacy_local_pickup", "pickup_location")
+PICK_UP = "Pick-up"
+SAVEPOINT = "bridge_collection"
+ROW_FIELDS = (
+	"name",
+	"external_instance",
+	"store_order_id",
+	"order_number",
+	"sales_order",
+	"intake_state",
+	"ready_to_collect_on",
+	"collect_by",
+)
+
+
+# What the shop's record says
+# ---------------------------
+
+
+def is_pick_up(order):
+	"""True only when the shop's own record of this order says the customer collects all of it."""
+	try:
+		record = json.loads(order.get("store_record") or "{}")
+	except ValueError:
+		return False
+	if not isinstance(record, dict):
+		return False
+	if kind_of(order.external_instance) == MEDUSA:
+		return _medusa_pick_up(order.external_instance, record)
+	return _woocommerce_pick_up(record)
+
+
+def _woocommerce_pick_up(record):
+	from cetech_commerce_bridge.woocommerce.delivery import fulfilment_choices
+
+	choices = fulfilment_choices(record)
+	if choices:
+		return choices == [STORE_PICKUP]
+	methods = [
+		str(line.get("method_id") or "").split(":")[0]
+		for line in record.get("shipping_lines") or []
+		if isinstance(line, dict)
+	]
+	return bool(methods) and all(method in WOOCOMMERCE_PICK_UPS for method in methods)
+
+
+def _medusa_pick_up(store, record):
+	options = [
+		str(method.get("shipping_option_id") or "")
+		for method in record.get("shipping_methods") or []
+		if isinstance(method, dict)
+	]
+	if not options or not all(options):
+		return False
+	from cetech_commerce_bridge import delivery_setup
+
+	setups = delivery_setup.counting_setups(store)
+	if not setups:
+		return False
+	kinds = {}
+	for row in frappe.get_all(
+		delivery_setup.CHOICE,
+		filters={
+			"parent": ("in", setups),
+			"parenttype": delivery_setup.SETUP,
+			"shop_reference": ("in", options),
+		},
+		fields=["shop_reference", "kind"],
+	):
+		kinds.setdefault(row.shop_reference, set()).add(row.kind)
+	return all(kinds.get(option) == {PICK_UP} for option in options)
+
+
+# Where an order stands
+# ---------------------
+
+
+def standing(order):
+	"""Where a pick-up order stands, for its pages. None for an order that is not one.
+
+	``ready_on``, ``collect_by``, ``late`` (its last day has passed), ``waits`` (made ready and not
+	handed over yet), ``open`` (it can be made ready now), ``offer`` (and this login may press Ready
+	to Collect) and ``words``.
+	"""
+	ready_on = order.get("ready_to_collect_on")
+	if not ready_on and not is_pick_up(order):
+		return None
+	found = {
+		"ready_on": ready_on,
+		"collect_by": order.get("collect_by"),
+		"late": False,
+		"waits": False,
+		"open": False,
+		"offer": False,
+		"words": None,
+	}
+	sales_order = _sales_order(order)
+	if ready_on:
+		since = format_date(getdate(ready_on))
+		if not sales_order or sales_order.docstatus != 1:
+			found["words"] = _(
+				"This order was marked ready to collect on {0}. Its Sales Order is no longer there to hand over. If the customer will not collect it, put the goods back and cancel the order at the shop by hand."
+			).format(since)
+		elif flt(sales_order.per_delivered) >= 100:
+			found["words"] = _("It was ready to collect from {0} and has been handed over.").format(since)
+		else:
+			found["waits"] = True
+			found["late"] = is_late(order.get("collect_by"))
+			found["words"] = _waiting_words(since, order.get("collect_by"), found["late"])
+		return found
+	why = _why_not_now(order, sales_order)
+	if not why:
+		found["open"] = True
+		if may_press(order):
+			found["offer"] = True
+			found["words"] = _(
+				"The customer collects this order. Once it is packed and set aside, press Ready to Collect."
+			)
+		else:
+			found["words"] = _(
+				"The customer collects this order. Once it is packed and set aside, someone with the Sales User role presses Ready to Collect."
+			)
+	elif not sales_order or sales_order.docstatus == 0:
+		found["words"] = _(
+			"The customer collects this order. It can be marked ready to collect once its Sales Order is submitted."
+		)
+	return found
+
+
+def is_late(collect_by):
+	"""True when the last day to collect has passed. An order with no last day is never late."""
+	return bool(collect_by) and getdate(collect_by) < getdate()
+
+
+def last_day(store, ready_on):
+	"""The last day to collect for an order of this shop made ready then, or None when the shop keeps none."""
+	days = cint(frappe.db.get_value(CONNECTION, store, DAYS))
+	if days <= 0:
+		return None
+	return add_days(getdate(ready_on), days)
+
+
+def may_press(order):
+	"""Whether this login may say that this order is ready: it reads the store order and may write its
+	Sales Order."""
+	if not order.get("sales_order"):
+		return False
+	return bool(
+		frappe.has_permission(ORDER, "read", doc=order.name)
+		and frappe.has_permission("Sales Order", "write", doc=order.sales_order)
+	)
+
+
+def why_not(order, sales_order=None):
+	"""Why this order cannot be marked ready to collect now, in words for the person, or None."""
+	if not is_pick_up(order):
+		return _(
+			"The shop's record of this order does not say that the customer collects all of it, so it cannot be marked ready to collect here. Deliver it as usual."
+		)
+	return _why_not_now(order, sales_order or _sales_order(order))
+
+
+def _why_not_now(order, sales_order):
+	if order.intake_state not in DELIVERABLE or not sales_order:
+		return _("This order has no Sales Order yet. Make its Sales Order, check it and submit it first.")
+	if sales_order.docstatus == 0:
+		return _(
+			"Its Sales Order is still a draft. Check it and submit it first: the goods are held for this customer only from then on."
+		)
+	if sales_order.docstatus != 1:
+		return _("Its Sales Order was cancelled, so there is nothing to hand over.")
+	if sales_order.status in ("On Hold", "Closed"):
+		return _(
+			"Its Sales Order is on hold or closed. Open the Sales Order and, under Status, choose Resume or Re-open first."
+		)
+	if flt(sales_order.per_delivered) >= 100:
+		return _("All of this order has already been handed over.")
+	return None
+
+
+# The press
+# ---------
+
+
+@frappe.whitelist(methods=["POST"])
+def ready_to_collect(name):
+	"""Say that a pick-up order is packed and set aside. Returns ``{"ready_on", "collect_by", "message"}``.
+
+	Writes who pressed, when and the last day; tells the shop when its connection asks for it. It
+	changes no Sales Order, no stock and no payment.
+	"""
+	order = frappe.get_doc(ORDER, name)
+	order.check_permission("read")
+	if order.ready_to_collect_on:
+		frappe.throw(
+			_("This order is already marked ready to collect, since {0}.").format(
+				format_date(getdate(order.ready_to_collect_on))
+			),
+			frappe.ValidationError,
+		)
+	if why := why_not(order):
+		frappe.throw(why, frappe.ValidationError)
+	if not may_press(order):
+		frappe.throw(
+			_(
+				"Your login may not change Sales Orders, so it cannot mark this order ready to collect. Ask someone with the Sales User role."
+			),
+			frappe.PermissionError,
+		)
+	# One press only, also when two people press at the same moment.
+	if frappe.db.get_value(ORDER, name, "ready_to_collect_on", for_update=True):
+		frappe.throw(_("This order is already marked ready to collect."), frappe.ValidationError)
+	ready_on = now_datetime()
+	collect_by = last_day(order.external_instance, ready_on)
+	frappe.db.set_value(
+		ORDER,
+		name,
+		{
+			"ready_to_collect_on": ready_on,
+			"ready_to_collect_by": frappe.session.user,
+			"collect_by": collect_by,
+		},
+		update_modified=False,
+	)
+	order.ready_to_collect_on, order.collect_by = ready_on, collect_by
+	order.ready_to_collect_by = frappe.session.user
+	words = (
+		_("Ready to collect. The last day to collect is {0}.").format(format_date(collect_by))
+		if collect_by
+		else _("Ready to collect. This shop keeps no last day for collection.")
+	)
+	order.add_comment("Comment", words)
+	_safely(_tell_ready, order)
+	return {
+		"ready_on": str(ready_on),
+		"collect_by": str(collect_by) if collect_by else None,
+		"message": words,
+	}
+
+
+def _tell_ready(order):
+	if kind_of(order.external_instance) == MEDUSA:
+		from cetech_commerce_bridge.medusa import collection as medusa_collection
+
+		return medusa_collection.tell_ready(order)
+	from cetech_commerce_bridge.woocommerce import engine_progress
+
+	return engine_progress.tell_collection(order, engine_progress.READY)
+
+
+# The lists
+# ---------
+
+
+def waiting():
+	"""The orders made ready that still wait to be collected: the late ones first, the longest late
+	first, then the others, the longest waiting first. Each has ``name``, ``ready_on``, ``collect_by``
+	and ``late``."""
+	order = frappe.qb.DocType(ORDER)
+	sales_order = frappe.qb.DocType("Sales Order")
+	rows = (
+		frappe.qb.from_(order)
+		.join(sales_order)
+		.on(sales_order.name == order.sales_order)
+		.select(order.name, order.ready_to_collect_on, order.collect_by)
+		.where(order.ready_to_collect_on.isnotnull())
+		.where(order.intake_state.isin(DELIVERABLE))
+		.where(sales_order.docstatus == 1)
+		.where(sales_order.per_delivered < 100)
+		.where(sales_order.status != "Closed")
+		.orderby(order.ready_to_collect_on)
+		.run(as_dict=True)
+	)
+	found = [
+		frappe._dict(
+			name=row.name,
+			ready_on=row.ready_to_collect_on,
+			collect_by=row.collect_by,
+			late=is_late(row.collect_by),
+		)
+		for row in rows
+	]
+	late = sorted((row for row in found if row.late), key=lambda row: getdate(row.collect_by))
+	return late + [row for row in found if not row.late]
+
+
+# Hooks
+# -----
+
+
+def on_delivery_note_submit(doc, method=None):
+	"""Delivery Note, on submit: an order made ready that is now handed over in full is told as collected."""
+	for order in _ready_orders(_sales_orders(doc)):
+		_safely(_tell_collected, order, doc.name)
+
+
+def on_delivery_note_cancel(doc, method=None):
+	"""Delivery Note, on cancel: what it told is taken back if it has not gone, else a person is told."""
+	for order in _ready_orders(_sales_orders(doc)):
+		_safely(_untell_collected, order, doc.name)
+
+
+def on_sales_order_cancel(doc, method=None):
+	"""Sales Order, on cancel: an order made ready is no longer to be collected. Nothing is cancelled at
+	the shop on a guess: a person is told what to do there."""
+	for order in _ready_orders([doc.name]):
+		_safely(_order_cancelled, order, doc.name)
+
+
+def _tell_collected(order, delivery_note):
+	if not _delivered_in_full(order.sales_order):
+		return None
+	if kind_of(order.external_instance) == MEDUSA:
+		from cetech_commerce_bridge.medusa import collection as medusa_collection
+
+		return medusa_collection.tell_collected(order, delivery_note)
+	from cetech_commerce_bridge.woocommerce import engine_progress
+
+	return engine_progress.tell_collection(order, engine_progress.COLLECTED, delivery_note)
+
+
+def _untell_collected(order, delivery_note):
+	why = _("Taken back: the Delivery Note {0} was cancelled before this change went to the shop.").format(
+		delivery_note
+	)
+	if kind_of(order.external_instance) == MEDUSA:
+		from cetech_commerce_bridge.medusa import collection as medusa_collection
+
+		done = medusa_collection.take_back_collected(order, delivery_note, why)
+		where = _(
+			"Medusa cannot take that back: look at the order there and decide with the customer what happens."
+		)
+	else:
+		done = _take_back_engine(order, "collected", delivery_note, why)
+		where = _("Put its shipment right in WordPress by hand.")
+	if done == "told":
+		frappe.get_doc(ORDER, order.name).add_comment(
+			"Comment",
+			_(
+				"The Delivery Note {0} was cancelled after the shop was told, or may have been told, that this order was collected. {1}"
+			).format(delivery_note, where),
+		)
+	return done
+
+
+def _order_cancelled(order, sales_order):
+	why = _("Taken back: the Sales Order {0} was cancelled before this change went to the shop.").format(
+		sales_order
+	)
+	medusa = kind_of(order.external_instance) == MEDUSA
+	if medusa:
+		from cetech_commerce_bridge.medusa import collection as medusa_collection
+
+		done = medusa_collection.take_back_ready(order, why)
+	else:
+		done = _take_back_engine(order, "ready_for_collection", None, why)
+	words = _(
+		"This order was marked ready to collect on {0}, and its Sales Order {1} has now been cancelled. Nothing was changed at the shop. If the customer will not collect it, put the goods back on the shelf and cancel the order at the shop by hand."
+	).format(format_date(getdate(order.ready_to_collect_on)), sales_order)
+	if done == "told" and medusa:
+		words += " " + _(
+			"The shop was told, or may have been told, that it is ready: in Medusa, cancel that fulfilment of the order first."
+		)
+	elif done == "told":
+		words += " " + _(
+			"The Delivery Engine was told, or may have been told, that it is ready: put its shipment right in WordPress."
+		)
+	frappe.get_doc(ORDER, order.name).add_comment("Comment", words)
+	frappe.msgprint(words, title=_("An order that was ready to collect"), indicator="orange")
+	return done
+
+
+def _take_back_engine(order, target, delivery_note, why):
+	from cetech_commerce_bridge.sending import (
+		CANCELLED,
+		CHANGE,
+		NEEDS_ATTENTION,
+		NOT_CONFIRMED,
+		SENDING,
+		SENT,
+		WAITING,
+		WILL_RETRY,
+	)
+	from cetech_commerce_bridge.woocommerce import engine_progress
+
+	number = str(order.store_order_id or "").strip()
+	change = frappe.db.get_value(
+		CHANGE,
+		{
+			"external_instance": order.external_instance,
+			"operation": engine_progress.OPERATION,
+			"business_key": engine_progress.collection_key(number, target, delivery_note),
+		},
+		["name", "status"],
+		as_dict=True,
+		for_update=True,
+	)
+	if not change:
+		return None
+	if change.status in (WAITING, WILL_RETRY, NEEDS_ATTENTION):
+		frappe.db.set_value(
+			CHANGE,
+			change.name,
+			{
+				"status": CANCELLED,
+				"held_for": "",
+				"next_attempt_after": None,
+				# Taken back by the store app, not decided by a person: no one is named.
+				"decided_by": None,
+				"decided_on": now_datetime(),
+				"decision_note": why,
+			},
+		)
+		return CANCELLED
+	if change.status in (SENDING, SENT, NOT_CONFIRMED):
+		return "told"
+	return None
+
+
+# Inside
+# ------
+
+
+def _waiting_words(since, collect_by, late):
+	words = [_("Ready to collect since {0}.").format(since)]
+	if not collect_by:
+		words.append(_("This shop keeps no last day for collection."))
+	elif late:
+		words.append(
+			_(
+				"Its last day to collect was {0}, and that day has passed. Nothing happens by itself: phone the customer, then decide what becomes of the order."
+			).format(format_date(collect_by))
+		)
+	else:
+		words.append(_("The last day to collect is {0}.").format(format_date(collect_by)))
+	words.append(_("When the customer comes, submit its Delivery Note: that is the hand-over."))
+	return " ".join(words)
+
+
+def _sales_order(order):
+	if not order.get("sales_order"):
+		return None
+	return frappe.db.get_value(
+		"Sales Order", order.sales_order, ["docstatus", "status", "per_delivered"], as_dict=True
+	)
+
+
+def _sales_orders(doc):
+	found = []
+	for row in doc.get("items") or []:
+		if row.get("against_sales_order") and row.against_sales_order not in found:
+			found.append(row.against_sales_order)
+	return found
+
+
+def _ready_orders(sales_orders):
+	if not sales_orders:
+		return []
+	return frappe.get_all(
+		ORDER,
+		filters={"sales_order": ("in", sales_orders), "ready_to_collect_on": ("is", "set")},
+		fields=list(ROW_FIELDS),
+	)
+
+
+def _delivered_in_full(sales_order):
+	row = frappe.db.get_value("Sales Order", sales_order, ["docstatus", "per_delivered"], as_dict=True)
+	return bool(row and row.docstatus == 1 and flt(row.per_delivered) >= 100)
+
+
+def _safely(function, order, *args):
+	frappe.db.savepoint(SAVEPOINT)
+	try:
+		return function(order, *args)
+	except Exception:
+		frappe.db.rollback(save_point=SAVEPOINT)
+		frappe.log_error(title=f"Bridge: telling the shop that {order.name} is collected")
+		return None
