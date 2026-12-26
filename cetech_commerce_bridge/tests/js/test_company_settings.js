@@ -230,6 +230,72 @@ test("a case names the shop's own holiday list when an exception was kept agains
 });
 
 // The page with stand-ins for the browser and for Frappe: what it asks the server for, in order.
+test("a day closed where the goods leave from says so, and why the storefront's Open did not open it", () => {
+	// The POII team's review, 26 Dec 2026: a warehouse closed for a stock count, a web store marked Open.
+	const html = page.dayHtml(
+		{
+			day: "2027-01-05",
+			words: "Tuesday, 5 January 2027",
+			open: false,
+			why: "place",
+			level: "Location",
+			target: "Main Store - CG",
+			description: "Stock count",
+			location_decides: true,
+			passed_over: [
+				{ level: "Storefront", target: "CETECH web store", open: true, why: "place" },
+				{ level: "Whole Company", target: null, open: false, why: "place" },
+			],
+		},
+		"check",
+		false
+	);
+	assert.match(html, /The goods leave from Main Store - CG, which is closed on this day/);
+	assert.match(html, /CETECH web store \(storefront\) says open, but that does not open the place the goods leave from\./);
+	assert.match(html, /The company says closed, and was passed over\./);
+	assert.match(html, />Closed</);
+	// By its days of the week, in the same words.
+	const weekday = page.dayHtml(
+		{ day: "2027-01-02", words: "Saturday, 2 January 2027", open: false, why: "weekday", level: "Location", target: "Main Store - CG", location_decides: true, passed_over: [{ level: "Storefront", target: "Matlao app", open: true, why: "place" }] },
+		"check",
+		false
+	);
+	assert.match(weekday, /The goods leave from Main Store - CG, which has no delivery on this day of the week/);
+	assert.match(weekday, /Matlao app \(storefront\) says open, but that does not open the place the goods leave from\./);
+	// A location that closed a day nobody opened decides it as any place does.
+	const plain = page.dayHtml({ day: "2027-01-05", words: "Tuesday, 5 January 2027", open: false, why: "place", level: "Location", target: "Main Store - CG", passed_over: [] }, "check", false);
+	assert.match(plain, /From Main Store - CG \(location\)/);
+});
+
+test("a case says that a location's days of the week count beside the winner's", () => {
+	const html = page.settingHtml(
+		setting({
+			level: "Storefront",
+			target: "Matlao app",
+			kept: "Mon, Tue, Wed, Thu, Fri, Sat, Sun",
+			words: "Every day",
+			passed_over: [{ level: "Whole Company", target: null, kept: "Mon, Tue, Wed, Thu, Fri, Sat", words: "Monday to Saturday" }],
+			also_counts: [{ level: "Location", target: "Main Store - CG", kept: "Mon, Tue, Wed, Thu, Fri", words: "Monday to Friday" }],
+		}),
+		"check",
+		false
+	);
+	assert.match(html, /Main Store - CG \(location\) says Monday to Friday, and that counts too: the goods leave from there, so a day needs both\./);
+	assert.match(html, /The company says Monday to Saturday, and was passed over\./);
+	assert.doesNotMatch(html, /Main Store - CG \(location\) says Monday to Friday, and was passed over/);
+});
+
+test("each place's page says what a closed location does, in the words that fit the place", () => {
+	const base = { company: "CETECH Ghana", record: null, enabled: true, can_write: true, settings: [], days: [] };
+	const storefront = page.placeHtml(company({}), Object.assign({ level: "Storefront", target: "Matlao app" }, base));
+	assert.match(storefront, /A day that is closed at the location the goods leave from stays closed, whatever is written here\./);
+	const location = page.placeHtml(company({}), Object.assign({ level: "Location", target: "Main Store - CG" }, base));
+	assert.match(location, /A day closed here is closed for every order whose goods leave from here/);
+	assert.doesNotMatch(location, /whatever is written here/);
+	// And the company's page, where the order of who wins is chosen.
+	assert.match(page.companyHtml(company({})), /One thing stands outside this order: a day closed at the location the goods leave from stays closed/);
+});
+
 function opened(kept) {
 	const asked = [];
 	const listeners = {};

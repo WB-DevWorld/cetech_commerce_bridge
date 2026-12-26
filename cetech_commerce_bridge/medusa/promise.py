@@ -12,7 +12,8 @@ The draft Sales Order now carries it as its Delivery Date. The rules are Frank's
 - **Next-day**: due the day after payment, or two days after when paid after 5 pm (every calendar
   day, Sunday too). If that day has no delivery, the next day that has. So Saturday evening gives
   Monday, and the evening before a holiday the day after it (Delivery Engine issue 285 and
-  CETECH_Medusa issue 52, 25 Dec 2026, told to Frank).
+  CETECH_Medusa issue 52, 25 Dec 2026, told to Frank). "By 5 pm" is the whole minute, as the shops
+  count it and as a receipt shows it: 5:00:59 pm is in time, 5:01:00 pm is late.
 - Any other choice (by bus, pick up, the plain Delivery) promises no day: the order's own day, as before.
 
 "Paid" is when the store captured the payment: for manual Mobile Money, when staff confirmed it. The
@@ -21,9 +22,10 @@ choice is known by its name at Medusa, "Same-day ..." or "Next-day ...". Times a
 Medusa holds the holidays of its shops and whether deliveries run on each (Delivery Engine issue 285,
 all teams, 25 Dec 2026): each Same-day and Next-day choice on the order carries
 ``metadata.cetech_delivery.closed``, the days without delivery from the order's day on, as they stood
-when the order was made. An empty list means none. Where the field is there, it stands in for the
-company's Default Holiday List in ERPNext; where it is missing (an older Medusa, or one that could not
-read its list), ERPNext's list counts, as before.
+when the order was made: each as ``{"date": "YYYY-MM-DD", "name": ...}`` or as the plain date, the
+two forms the shops read (CETECH storefront team, 26 Dec 2026). An empty list means none. Where the
+field is there, it stands in for the company's Default Holiday List in ERPNext; where it is missing
+(an older Medusa, or one that could not read its list), ERPNext's list counts, as before.
 
 The three times and the days with delivery are the company's settings (`company_settings/`, the
 owner, 26 Dec 2026): 3 pm, 1 pm, 5 pm, and Monday to Saturday without the days in the company's
@@ -32,7 +34,7 @@ storefront, the location its goods leave from, its market or the customer's coun
 """
 
 import re
-from datetime import timedelta
+from datetime import date, timedelta
 
 from frappe.utils import convert_utc_to_system_timezone, flt, get_datetime, getdate
 
@@ -40,6 +42,8 @@ from cetech_commerce_bridge import company_settings
 
 # A run of closed days longer than this is a mistake, not a holiday.
 MOST_DAYS_AWAY = 30
+# A closed day as the plain date.
+PLAIN_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
 def promised_day(company, methods, paid_at, storefront=None, location=None, market=None, country=None):
@@ -87,7 +91,9 @@ def _day_of(rules, method, paid, closed=None):
 			return day
 		return company_settings.next_day_with_delivery(rules, day, MOST_DAYS_AWAY, closed)
 	if re.match(r"next[ -]day\b", name):
-		due = day + timedelta(days=1 if paid.time() <= rules.value("next_day_until") else 2)
+		# By the whole minute: seconds into the minute named are still in time.
+		minute = paid.time().replace(second=0, microsecond=0)
+		due = day + timedelta(days=1 if minute <= rules.value("next_day_until") else 2)
 		if rules.works(due, closed):
 			return due
 		return company_settings.next_day_with_delivery(rules, due, MOST_DAYS_AWAY, closed)
@@ -104,10 +110,17 @@ def closed_days(method):
 		return None
 	days = set()
 	for entry in closed:
-		try:
-			days.add(getdate(entry.get("date")) if isinstance(entry, dict) and entry.get("date") else None)
-		except Exception:
-			continue
+		if isinstance(entry, dict):
+			try:
+				days.add(getdate(entry.get("date")) if entry.get("date") else None)
+			except Exception:
+				continue
+		elif isinstance(entry, str) and PLAIN_DAY.fullmatch(entry.strip()):
+			# Read strictly: a word such as "sunday" is no date, though a looser reader makes one of it.
+			try:
+				days.add(date.fromisoformat(entry.strip()))
+			except ValueError:
+				continue
 	days.discard(None)
 	# A list with entries but no day in them is not Medusa's holiday list (its staging once sent
 	# the weekly day off as closed: ["sunday"]), so it counts as missing.

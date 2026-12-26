@@ -29,6 +29,11 @@
 	// The owner's rule of 26 Dec 2026, said wherever closed days are shown: they never stop a sale.
 	const CLOSED_MEANS =
 		"No delivery is promised for a closed day. Customers can still order and pay on it, at any hour: a closed day only moves the day they are promised. These are the days from today on.";
+	// Goods do not leave a closed warehouse, whatever a shop says (the POII team's review, 26 Dec 2026).
+	const LOCATION_COUNTS =
+		"A day that is closed at the location the goods leave from stays closed, whatever is written here. So do the days of the week written for that location.";
+	const LOCATION_COUNTS_HERE =
+		"A day closed here is closed for every order whose goods leave from here, and the days of the week written here count for it too. No storefront, market or country opens them.";
 
 	// The four levels below the company, in the words of the page.
 	const LEVELS = {
@@ -129,6 +134,10 @@
 
 	// Where a day's answer comes from.
 	function dayFromWords(day) {
+		// The location's word against somebody's Open: said with its reason.
+		if (day.location_decides) {
+			return t(day.why === "weekday" ? "The goods leave from {0}, which has no delivery on this day of the week" : "The goods leave from {0}, which is closed on this day", [day.target]);
+		}
 		if (day.why === "holiday_list") return t("From the company's holiday list in ERPNext");
 		if (day.why === "shop_list") return t("From the shop's own holiday list");
 		if (day.why === "weekday") return t("No delivery on this day of the week");
@@ -208,6 +217,10 @@
 			html += "</span>";
 		}
 		if (mode === "check") {
+			// What the location cannot do is not passed over: it counts beside the winner.
+			(setting.also_counts || []).forEach(function (entry) {
+				html += '<span class="cs-also">' + esc(t("{0} says {1}, and that counts too: the goods leave from there, so a day needs both.", [placeWords(entry.level, entry.target), entry.words])) + "</span>";
+			});
 			setting.passed_over.forEach(function (entry) {
 				const who = entry.level === WHOLE ? t("The company") : placeWords(entry.level, entry.target);
 				html += '<span class="cs-passed">' + esc(t("{0} says {1}, and was passed over.", [who, entry.words])) + "</span>";
@@ -267,7 +280,9 @@
 				if (entry.why === "holiday_list") who = t("The company's holiday list in ERPNext");
 				else if (entry.why === "shop_list") who = t("The shop's own holiday list");
 				else who = entry.level === WHOLE ? t("The company") : placeWords(entry.level, entry.target);
-				html += '<span class="cs-passed">' + esc(t(entry.open ? "{0} says open, and was passed over." : "{0} says closed, and was passed over.", [who])) + "</span>";
+				let words = entry.open ? "{0} says open, and was passed over." : "{0} says closed, and was passed over.";
+				if (day.location_decides && entry.open) words = "{0} says open, but that does not open the place the goods leave from.";
+				html += '<span class="cs-passed">' + esc(t(words, [who])) + "</span>";
 			});
 		}
 		html += '</div><div class="cs-row-end">' + (day.open ? pill("green", t("Open")) : pill("orange", t("Closed")));
@@ -321,7 +336,8 @@
 			"</p></section>";
 
 		html += '<section class="cs-card"><h2>' + esc(t("When Two Exceptions Disagree")) + "</h2>";
-		html += '<p class="cs-muted">' + esc(t("An order can belong to a storefront, a location, a market and a country at once. When two of them keep the same setting differently, the one higher in this list wins. The company comes last: it holds wherever nobody keeps an exception.")) + "</p><ol class=\"cs-order\">";
+		html += '<p class="cs-muted">' + esc(t("An order can belong to a storefront, a location, a market and a country at once. When two of them keep the same setting differently, the one higher in this list wins. The company comes last: it holds wherever nobody keeps an exception.")) + "</p>";
+		html += '<p class="cs-muted">' + esc(t("One thing stands outside this order: a day closed at the location the goods leave from stays closed, and the days of the week written for that location always count. Goods do not leave a closed warehouse, whatever the shop says.")) + "</p><ol class=\"cs-order\">";
 		data.order.forEach(function (level, index) {
 			html += '<li><span class="cs-name">' + esc(t(LEVELS[level].many)) + "</span>";
 			if (data.can_write) {
@@ -391,6 +407,7 @@
 
 		html += '<section class="cs-card"><h2>' + esc(t("Closed Days")) + "</h2>";
 		html += '<p class="cs-muted">' + esc(t(CLOSED_MEANS)) + "</p>";
+		html += '<p class="cs-muted">' + esc(t(place.level === "Location" ? LOCATION_COUNTS_HERE : LOCATION_COUNTS)) + "</p>";
 		if (!place.days.length) html += '<p class="cs-empty">' + esc(t("No closed day from today on, here or in the company.")) + "</p>";
 		html += place.days.map((day) => dayHtml(day, "place", place.can_write)).join("");
 		if (place.can_write) html += '<div class="cs-buttons">' + button("add-day", t("Add a day that differs here"), {}, "primary") + "</div>";
@@ -650,7 +667,9 @@
 						options: "Closed\nOpen",
 						reqd: 1,
 						default: (preset && preset.what) || "Closed",
-						description: t("Closed: no delivery is promised for this day. Open: there is delivery on this day here, although the company is closed or the day of the week has none."),
+						description:
+							t("Closed: no delivery is promised for this day. Open: there is delivery on this day here, although the company is closed or the day of the week has none.") +
+							(at.level === WHOLE || at.level === "Location" ? "" : " " + t("Open does not open the location the goods leave from: where that is closed, the day stays closed.")),
 					},
 					{ fieldname: "description", fieldtype: "Data", label: t("What the Day Is"), default: (preset && preset.description) || "", description: t("For example Independence Day or Stock count.") },
 				],

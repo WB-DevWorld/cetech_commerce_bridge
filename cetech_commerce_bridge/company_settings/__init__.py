@@ -34,6 +34,14 @@ location can close for a stock count, without copying any list. Where a shop kee
 of its own and puts it on each order, as a Medusa shop does (all teams, 25 Dec 2026, Delivery
 Engine issue 285), that list stands in for ERPNext's Default Holiday List for that order.
 
+**What a location cannot do always counts** (from the POII team's review of 26 Dec 2026). Goods do
+not leave a warehouse that is closed, whatever the shop says. So a day written as Closed for the
+location the goods leave from, or for a group of warehouses over it, is closed for every order that
+leaves from there, and the Days of the Week with Delivery written for it count as well as the
+winner's: a day needs both. No storefront, market or country opens them, and neither does the
+order of the levels; only the location itself opens a day of its own. Everything a place merely
+chooses, such as a cut-off time, follows the order of the levels as before.
+
 **A closed day or a cut-off never stops a sale** (the owner, 26 Dec 2026). An online shop takes
 orders and payments at every hour of every day. These settings change the delivery and collection
 that is promised and nothing else, so only the code that works out a promised day may ask for
@@ -94,6 +102,9 @@ class Found:
 	record: str | None = None
 	# The other places that name the setting and did not win, the nearest first.
 	passed_over: list = field(default_factory=list)
+	# The location the goods leave from, where it names the setting, another place won, and the
+	# setting is one of those a location always has a say in (`catalogue.Setting.location_counts`).
+	also_counts: list = field(default_factory=list)
 
 	@property
 	def setting(self):
@@ -115,7 +126,9 @@ class Found:
 class Day:
 	"""One day for one case. ``why`` is None for an ordinary open day, else what decided: a place
 	that names the day, the company's holiday list, the shop's own list, or the day of the week.
-	``passed_over``: what else names the day and did not decide, each with its own ``why``."""
+	``passed_over``: what else names the day and did not decide, each with its own ``why``.
+	``location_decides``: the location the goods leave from keeps the day closed although a place
+	before it in the company's order says open, or has delivery on that day of the week."""
 
 	day: object
 	open: bool
@@ -125,6 +138,7 @@ class Day:
 	record: str | None = None
 	description: str | None = None
 	passed_over: list = field(default_factory=list)
+	location_decides: bool = False
 
 	def as_dict(self):
 		return {**asdict(self), "day": str(self.day)}
@@ -153,22 +167,19 @@ class Rules:
 		if not said:
 			return Found(key, setting.built_in)
 		layer, kept = said[0]
+		others = said[1:]
+		# What the location cannot do counts beside the winner: it is not passed over.
+		also = None
+		if setting.location_counts and layer["level"] != LOCATION:
+			also = next((entry for entry in others if entry[0]["level"] == LOCATION), None)
 		return Found(
 			key,
 			kept,
 			layer["level"],
 			layer["target"],
 			layer["record"],
-			[
-				{
-					"level": other["level"],
-					"target": other["target"],
-					"record": other["record"],
-					"kept": value,
-					"words": catalogue.in_words(setting, value),
-				}
-				for other, value in said[1:]
-			],
+			[_said(setting, *entry) for entry in others if entry is not also],
+			[_said(setting, *also)] if also else [],
 		)
 
 	def value(self, key):
@@ -186,23 +197,18 @@ class Rules:
 		shop's own holiday list, `medusa/promise.closed_days`). Where it is given, even empty, it
 		stands in for the company's Default Holiday List in ERPNext, as all teams agreed on 25 Dec
 		2026: it is what the customer was shown. What a place or the company names here still
-		comes first."""
+		comes first, and what the location the goods leave from cannot do comes before everything."""
 		day = getdate(day)
 		listed = self._listed(day, shop_closed)
 		said = [(layer, layer["days"][day]) for layer in self.layers if day in layer["days"]]
+		# The location's own word on the day: the nearest warehouse of its chain that names it.
+		location = next((entry for entry in said if entry[0]["level"] == LOCATION), None)
 		if said:
-			layer, (what, description) = said[0]
-			passed_over = [
-				{
-					"level": other["level"],
-					"target": other["target"],
-					"record": other["record"],
-					"open": other_what == OPEN,
-					"description": other_description,
-					"why": BY_A_PLACE,
-				}
-				for other, (other_what, other_description) in said[1:]
-			]
+			decides, location_decides = said[0], False
+			if location and location[1][0] == CLOSED and decides[1][0] == OPEN:
+				decides, location_decides = location, True
+			layer, (what, description) = decides
+			passed_over = [_said_of_day(*other) for other in said if other is not decides]
 			if listed:
 				passed_over.append(
 					{
@@ -214,6 +220,13 @@ class Rules:
 						"why": listed.why,
 					}
 				)
+			if what == OPEN and not location:
+				# Open by somebody else's word. The days of the week written for the location
+				# still count: only the location itself opens a day of its own.
+				closed = self._closed_by_location_weekday(day)
+				if closed:
+					closed.passed_over = [_said_of_day(*decides), *passed_over]
+					return closed
 			return Day(
 				day,
 				what == OPEN,
@@ -223,13 +236,35 @@ class Rules:
 				layer["record"],
 				description,
 				passed_over,
+				location_decides,
 			)
 		if listed:
 			return listed
 		days = self.found("delivery_days")
 		if day.weekday() not in days.value:
 			return Day(day, False, BY_WEEKDAY, days.level, days.target, days.record)
-		return Day(day, True)
+		return self._closed_by_location_weekday(day) or Day(day, True)
+
+	def _closed_by_location_weekday(self, day):
+		"""``day`` as closed by the Days of the Week with Delivery written for the location the goods
+		leave from (the nearest warehouse of its chain that writes them); None when the location
+		writes none, or has delivery on that day of the week."""
+		setting = catalogue.BY_KEY["delivery_days"]
+		for layer in self.layers:
+			if layer["level"] != LOCATION or setting.label not in layer["values"]:
+				continue
+			if day.weekday() in catalogue.value_of(setting, layer["values"][setting.label]):
+				return None
+			return Day(
+				day,
+				False,
+				BY_WEEKDAY,
+				layer["level"],
+				layer["target"],
+				layer["record"],
+				location_decides=True,
+			)
+		return None
 
 	def _listed(self, day, shop_closed):
 		"""The day as a holiday list closes it: the shop's own where the order brought one, else
@@ -274,6 +309,30 @@ class Rules:
 						frappe.utils.strip_html(row.description or "").strip() or None
 					)
 		return self._holidays
+
+
+def _said(setting, layer, kept):
+	"""A place that names a setting and did not win, as `Found` lists it."""
+	return {
+		"level": layer["level"],
+		"target": layer["target"],
+		"record": layer["record"],
+		"kept": kept,
+		"words": catalogue.in_words(setting, kept),
+	}
+
+
+def _said_of_day(layer, named):
+	"""A place that names a day and did not decide it, as `Day` lists it."""
+	what, description = named
+	return {
+		"level": layer["level"],
+		"target": layer["target"],
+		"record": layer["record"],
+		"open": what == OPEN,
+		"description": description,
+		"why": BY_A_PLACE,
+	}
 
 
 def rules(company, storefront=None, location=None, market=None, country=None):
