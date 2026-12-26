@@ -32,7 +32,13 @@ Default Holiday List in ERPNext, and has no delivery when its day of the week is
 of the Week with Delivery. So a storefront can stay open on one of the company's holidays, and a
 location can close for a stock count, without copying any list. Where a shop keeps a holiday list
 of its own and puts it on each order, as a Medusa shop does (all teams, 25 Dec 2026, Delivery
-Engine issue 285), that list stands in for ERPNext's Default Holiday List for that order.
+Engine issue 285), the two lists are joined for that order: a day is closed when either closes it.
+
+**For a shop that is connected to ERPNext, the ERPNext admins have the final say** (the owner, 26
+Dec 2026; a shop that is not connected is changed by its own admins). So a shop's own list can add
+a closed day where ERPNext says nothing, and it can neither open a day that ERPNext closes nor
+close a day that this page marks Open. Until that day the shop's list stood in for ERPNext's, and
+a day only ERPNext closed counted as a delivery day.
 
 **What a location cannot do always counts** (from the POII team's review of 26 Dec 2026). Goods do
 not leave a warehouse that is closed, whatever the shop says. So a day written as Closed for the
@@ -194,10 +200,10 @@ class Rules:
 		"""Whether there is delivery on ``day`` for this case, and what decided it.
 
 		``shop_closed``: the days without delivery that the shop itself put on the order (a Medusa
-		shop's own holiday list, `medusa/promise.closed_days`). Where it is given, even empty, it
-		stands in for the company's Default Holiday List in ERPNext, as all teams agreed on 25 Dec
-		2026: it is what the customer was shown. What a place or the company names here still
-		comes first, and what the location the goods leave from cannot do comes before everything."""
+		shop's own holiday list, `medusa/promise.closed_days`). They close a day as the company's
+		Default Holiday List in ERPNext does; neither list opens what the other closes. What a
+		place or the company names here still comes first, and what the location the goods leave
+		from cannot do comes before everything."""
 		day = getdate(day)
 		listed = self._listed(day, shop_closed)
 		said = [(layer, layer["days"][day]) for layer in self.layers if day in layer["days"]]
@@ -267,10 +273,11 @@ class Rules:
 		return None
 
 	def _listed(self, day, shop_closed):
-		"""The day as a holiday list closes it: the shop's own where the order brought one, else
-		the company's in ERPNext. None when the list in force does not name the day."""
-		if shop_closed is not None:
-			return Day(day, False, BY_SHOP_LIST) if day in shop_closed else None
+		"""The day as a holiday list closes it: the shop's own, where the order brought one, or the
+		company's in ERPNext. Either closes the day. Where both do, the shop's is named, because
+		that is the one the customer read. None when neither names the day."""
+		if shop_closed is not None and day in shop_closed:
+			return Day(day, False, BY_SHOP_LIST)
 		holidays = self.holidays()
 		if day in holidays:
 			return Day(day, False, BY_HOLIDAY_LIST, WHOLE, self.holiday_list, None, holidays[day])

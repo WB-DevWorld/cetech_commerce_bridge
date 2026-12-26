@@ -140,6 +140,36 @@ test("closed days say that customers can still order and pay", () => {
 	assert.match(html, /In one place only/);
 	assert.match(html, /Stock count/);
 	assert.match(html, /href="\/desk\/holiday-list\/Ghana%202027"/);
+	// ERPNext's list has the final say over a shop's own list, and serves staff holidays too: the
+	// page says so, and one press keeps delivering on such a day (the owner, 26 Dec 2026).
+	assert.match(html, /have no delivery either, in every shop\. ERPNext uses the same list for staff holidays, so a day added there for staff stops deliveries too\./);
+	assert.match(html, /data-act="flip-day" data-day="2027-01-01" data-what="Open" data-description="New Year&#39;s Day">Deliver on this day all the same</);
+	assert.match(html, /a day is closed when either closes it, so the shop&#39;s list cannot open a day that ERPNext closes/);
+	assert.doesNotMatch(html, /stands in for/);
+	// Kept open by the company, the day says what it overrules and how to take that away.
+	const kept = page.companyHtml(
+		company({
+			days: [
+				{
+					day: "2027-01-01",
+					words: "Friday, 1 January 2027",
+					open: true,
+					why: "place",
+					level: "Whole Company",
+					target: null,
+					description: "New Year's Day",
+					passed_over: [{ level: "Whole Company", target: "Ghana 2027", record: null, open: false, description: "New Year's Day", why: "holiday_list" }],
+					differs: [],
+				},
+			],
+		})
+	);
+	assert.match(kept, /The company&#39;s holiday list in ERPNext closes this day\. It is kept open here, so deliveries run\./);
+	assert.match(kept, /data-act="follow-day" data-day="2027-01-01">Remove</);
+	assert.doesNotMatch(kept, /data-act="flip-day"/);
+	// Somebody who may only read gets the words and no button.
+	const read = page.companyHtml(company({ can_write: false, days: [{ day: "2027-01-01", words: "Friday, 1 January 2027", open: false, why: "holiday_list", level: "Whole Company", target: "Ghana 2027", differs: [] }] }));
+	assert.doesNotMatch(read, /data-act="flip-day"/);
 });
 
 test("the places of a level: who differs first, and a location is added only when it differs", () => {

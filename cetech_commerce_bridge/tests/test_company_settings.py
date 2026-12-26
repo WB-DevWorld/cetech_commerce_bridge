@@ -591,6 +591,26 @@ class TestThePage(SettingsCase):
 		self.assertIn(self.branch, data["choices"][LOCATION])
 		self.assertIn(self.ghana, data["choices"][MARKET])
 
+	def test_a_day_of_erpnext_s_holiday_list_is_kept_open_for_deliveries_and_closed_again(self):
+		"""ERPNext uses the Default Holiday List for staff holidays too. One press on the company's
+		page keeps delivering on such a day, and Remove gives the day back to the list."""
+		day = str(add_days(nowdate(), 10))
+		holiday_list("_Bridge Settings Page Holidays", {day: "Staff day"})
+		page.keep_day(self.company, WHOLE, day, "Open", description="Staff day")
+		[kept] = page.overview(self.company)["days"]
+		self.assertEqual((kept["day"], kept["open"], kept["why"], kept["level"]), (day, True, "place", WHOLE))
+		self.assertEqual(
+			[(entry["why"], entry["open"]) for entry in kept["passed_over"]], [("holiday_list", False)]
+		)
+		# It holds for an order too, whatever list the shop sent with it.
+		rules = company_settings.rules(self.company, storefront=self.app)
+		self.assertTrue(rules.day(day, set()).open)
+		self.assertTrue(rules.day(day, {getdate(day)}).open)
+		page.follow_day(self.company, WHOLE, day)
+		[closed] = page.overview(self.company)["days"]
+		self.assertEqual((closed["open"], closed["why"]), (False, "holiday_list"))
+		self.assertFalse(company_settings.rules(self.company, storefront=self.app).day(day, set()).open)
+
 	def test_one_place_s_page_says_what_differs_there_and_what_it_takes_from_the_company(self):
 		day = str(add_days(nowdate(), 10))
 		holiday_list("_Bridge Settings Page Holidays", {day: "A holiday"})
@@ -752,8 +772,9 @@ class TestThePromisedDay(OrderCase):
 		# The same storefront, goods leaving from elsewhere: the day it opened holds.
 		self.assertEqual(self.day(SAME, "2026-12-23 09:00:00", storefront=self.web), "2026-12-23")
 
-	def test_a_shop_s_own_list_stands_in_for_erpnext_s_and_what_is_written_here_comes_first(self):
-		"""All teams, 25 Dec 2026: a Medusa shop keeps its holidays and puts them on each order."""
+	def test_a_shop_s_own_list_counts_beside_erpnext_s_and_what_is_written_here_comes_first(self):
+		"""All teams, 25 Dec 2026: a Medusa shop keeps its holidays and puts them on each order. The
+		owner, 26 Dec 2026: for a shop connected to ERPNext the ERPNext admins have the final say."""
 		holiday_list("_Bridge Settings Overruled", {"2026-12-30": "Only in ERPNext"})
 		branch = erp.warehouse("Settings Branch")
 		new_year = [{"date": "2027-01-01", "name": "New Year's Day"}]
@@ -769,9 +790,19 @@ class TestThePromisedDay(OrderCase):
 			method = {"name": NEXT, "total": 50, "metadata": {"cetech_delivery": {"closed": closed}}}
 			return str(promise.promised_day(erp.COMPANY, [method], in_utc, **where))
 
-		# The shop's list, not ERPNext's: the 30th is a delivery day, the 1st is not.
-		self.assertEqual(day("2026-12-29 10:00:00", new_year), "2026-12-30")
+		# Both lists: the 30th, which only ERPNext closes, and the 1st, which only the shop closes.
+		self.assertEqual(day("2026-12-29 10:00:00", new_year), "2026-12-31")
 		self.assertEqual(day("2026-12-31 10:00:00", new_year), "2027-01-02")
+		# The shared case of the teams: the shop says deliveries run on the 1st (its list is empty),
+		# paid on Thursday by 5 pm. That gives Friday the 1st only while ERPNext does not close it.
+		self.assertEqual(day("2026-12-31 10:00:00", []), "2027-01-01")
+		by_erpnext = company_settings.rules(erp.COMPANY).day("2026-12-30", set())
+		self.assertEqual((by_erpnext.open, by_erpnext.why), (False, company_settings.BY_HOLIDAY_LIST))
+		# Marked Open on the page, a day of ERPNext's list has delivery again, whatever the shop sent.
+		kept_open = settings(days={"2026-12-30": "Open"})
+		self.assertEqual(day("2026-12-29 10:00:00", new_year), "2026-12-30")
+		self.assertEqual(day("2026-12-29 10:00:00", []), "2026-12-30")
+		frappe.delete_doc(RECORD, kept_open.name, ignore_permissions=True)
 		# One storefront is open on the shop's holiday, and one location closes a day of its own.
 		settings(STOREFRONT, self.app, days={"2027-01-01": "Open"})
 		settings(LOCATION, branch, days={"2026-12-30": "Closed"})
@@ -846,6 +877,9 @@ class TestThePromisedDay(OrderCase):
 		# A day the shop's own list closes was read by the customer: both give the same day.
 		closed = [{"date": "2026-12-24", "name": "Closed at the shop"}]
 		self.assertEqual(days("2026-12-23 09:00:00", closed), ("2026-12-25", "2026-12-25"))
+		# The shop's list says deliveries run on the 24th and ERPNext closes it: ERPNext has the
+		# final say, and the two days differ, which is what the draft tells staff.
+		self.assertEqual(days("2026-12-23 09:00:00", []), ("2026-12-24", "2026-12-25"))
 		# No Same-day or Next-day choice, no day.
 		self.assertIsNone(promise.told_day([{"name": "Pick up", "total": 0}], "2026-12-23 09:00:00"))
 

@@ -23,9 +23,11 @@ Medusa holds the holidays of its shops and whether deliveries run on each (Deliv
 all teams, 25 Dec 2026): each Same-day and Next-day choice on the order carries
 ``metadata.cetech_delivery.closed``, the days without delivery from the order's day on, as they stood
 when the order was made: each as ``{"date": "YYYY-MM-DD", "name": ...}`` or as the plain date, the
-two forms the shops read (CETECH storefront team, 26 Dec 2026). An empty list means none. Where the
-field is there, it stands in for the company's Default Holiday List in ERPNext; where it is missing
-(an older Medusa, or one that could not read its list), ERPNext's list counts, as before.
+two forms the shops read (CETECH storefront team, 26 Dec 2026). An empty list means none. Those days
+are closed, and so are the days of the company's Default Holiday List in ERPNext: for a shop that is
+connected to ERPNext the ERPNext admins have the final say (the owner, 26 Dec 2026), so the shop's
+list adds days and never opens one that ERPNext closes. Until that day the shop's list stood in for
+ERPNext's. A day is kept open against either list on the page Company Settings.
 
 The three times and the days with delivery are the company's settings (`company_settings/`, the
 owner, 26 Dec 2026): 3 pm, 1 pm, 5 pm, and Monday to Saturday without the days in the company's
