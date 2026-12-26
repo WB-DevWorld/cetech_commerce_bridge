@@ -607,6 +607,8 @@ def _collect_rows(found):
 			continue
 		if one.late:
 			row["why"] = _("Past its last day to collect, {0}.").format(_date(one.collect_by))
+			if one.get("ask_the_shop"):
+				row["why"] += " " + _("Ask the shop before putting the goods back: it may keep them longer.")
 			row["state"] = {"label": _("Past its last day"), "tone": "orange"}
 		elif one.collect_by:
 			row["state"] = {"label": _("Collect by {0}").format(_date(one.collect_by)), "tone": "blue"}
