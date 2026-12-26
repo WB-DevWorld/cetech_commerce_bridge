@@ -89,7 +89,7 @@ With **Tell the Store When an Order Is Delivered** ticked, each submitted Delive
 - a submitted ERPNext **Shipment** naming the Delivery Note marks that fulfilment shipped (`POST /admin/orders/<order>/fulfillments/<fulfilment>/shipments`), with a label when the Shipment has an AWB number and a web tracking address;
 - the Shipment's **Tracking Status** set to Delivered, or a **Delivery Trip** stop for the note marked Visited, marks it delivered (`.../mark-as-delivered`).
 
-Medusa sends the customer its own notices. The order is read first: what the store already shows is not sent again; a fulfilment not at the store yet is tried again in five minutes. A fulfilment cancelled at the store stops for a person. Nothing is cancelled at Medusa.
+Medusa itself sends the customer no message for any of this: it has no part that sends messages (Delivery Engine issue 285, 25 Dec 2026). A shop shows the status it reads. A Delivery Trip marks a fulfilment delivered only; it never marks it shipped, so "on its way" comes only from an ERPNext Shipment. The order is read first: what the store already shows is not sent again; a fulfilment not at the store yet is tried again in five minutes. A fulfilment cancelled at the store stops for a person. Nothing is cancelled at Medusa.
 
 ## Payments
 

@@ -9,7 +9,8 @@ fulfilment per submitted Delivery Note (``medusa/fulfilment.py``). Then:
 
 - **shipped**: when a person submits an ERPNext **Shipment** that names the Delivery Note, the
   store's fulfilment for that note is marked shipped, with the Shipment's tracking number and
-  tracking address when it has them (``order.fulfillment.ship``). Medusa then tells the customer.
+  tracking address when it has them (``order.fulfillment.ship``). Medusa sends the customer no
+  message of its own for this (Delivery Engine issue 285, 25 Dec 2026); a shop shows what it reads.
 - **delivered**: when the Shipment's Tracking Status becomes Delivered, or a **Delivery Trip** stop
   for the Delivery Note is marked Visited, the fulfilment is marked delivered
   (``order.fulfillment.deliver``).

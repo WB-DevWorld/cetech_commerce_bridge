@@ -501,7 +501,7 @@
    "label": "Tell the Store When an Order Ships and Arrives",
    "default": "0",
    "depends_on": "eval:doc.store_kind=='medusa'",
-   "description": "Medusa stores only. Off until ticked, and only with Tell the Store When an Order Is Delivered ticked too. Then, when a person submits an ERPNext Shipment that names a Delivery Note of a store order, the store's fulfilment for it is marked shipped, with the Shipment's tracking number and tracking address; when the Shipment's Tracking Status becomes Delivered, or a Delivery Trip stop for the note is marked Visited, it is marked delivered. Medusa tells the customer each time. It goes on the send list, so it needs Sending to This Store Is Allowed and the store set to Live."
+   "description": "Medusa stores only. Off until ticked, and only with Tell the Store When an Order Is Delivered ticked too. Then, when a person submits an ERPNext Shipment that names a Delivery Note of a store order, the store's fulfilment for it is marked shipped, with the Shipment's tracking number and tracking address; when the Shipment's Tracking Status becomes Delivered, or a Delivery Trip stop for the note is marked Visited, it is marked delivered. Medusa itself sends the customer no message for this; a shop shows what it reads. It goes on the send list, so it needs Sending to This Store Is Allowed and the store set to Live."
   },
   {
    "fieldname": "tell_engine_progress",
