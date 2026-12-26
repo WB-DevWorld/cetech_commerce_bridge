@@ -16,6 +16,8 @@ from frappe import _
 from frappe.utils import cint, flt, get_datetime
 
 from cetech_commerce_bridge import collection, customer_requests, delivery_setup, off_sale
+from cetech_commerce_bridge.guided import orders as guided_orders
+from cetech_commerce_bridge.guided import product_shops
 from cetech_commerce_bridge.guided import requests as guided_requests
 from cetech_commerce_bridge.medusa.stock import erpnext_item
 from cetech_commerce_bridge.permissions import has_app_permission
@@ -94,7 +96,11 @@ ROW_FIELDS = (
 def home():
 	"""What needs this person, most urgent first. A group with nothing in it is left out."""
 	_require_user()
-	groups = [group for group in [*_order_groups(), *_request_groups(), *_shop_groups()] if group["count"]]
+	groups = [
+		group
+		for group in [*_order_groups(), *_guided_groups(), *_request_groups(), *_shop_groups()]
+		if group["count"]
+	]
 	return {
 		"first_name": frappe.db.get_value("User", frappe.session.user, "first_name") or "",
 		"groups": groups,
@@ -106,6 +112,12 @@ def home():
 		# This person's part of the way before the product: requests, buying, receiving (guided/requests.py).
 		"requests": guided_requests.home(),
 	}
+
+
+def _guided_groups():
+	"""An order's part for accounts and for a storekeeper, from ERPNext's own documents
+	(guided/orders.py): payments to book, orders to pack, Delivery Notes to hand over or send out."""
+	return guided_orders.home_groups(_may(ORDER))
 
 
 def _order_groups():
@@ -364,6 +376,8 @@ def _order_rows(filters, limit, or_filters=None, start=0):
 		limit_start=start,
 		limit_page_length=limit,
 	)
+	# What needs doing on each, for the person who looks (guided/orders.py).
+	todo = guided_orders.todo_of([row.name for row in rows])
 	return [
 		{
 			"name": row.name,
@@ -374,6 +388,7 @@ def _order_rows(filters, limit, or_filters=None, start=0):
 			"placed": _day(row.date_created),
 			"why": row.problem if row.intake_state == NEEDS_A_PERSON else None,
 			"state": _short_state(row),
+			"todo": todo[row.name],
 		}
 		for row in rows
 	]
@@ -425,6 +440,9 @@ def order(name):
 		},
 		"delivery": _delivery(doc, record),
 		"papers": _papers(doc),
+		# Its steps, who did what, the one next action and the way back (guided/orders.py). `next`
+		# above stays as it was for whoever reads it.
+		"path": guided_orders.path(doc, lines),
 	}
 
 
@@ -802,10 +820,13 @@ def products(search=None):
 
 
 def product_in_shops(product):
-	"""Where a product stands at each shop: [{shop, title, key, label, tone, note}].
+	"""Where a product stands at each shop: [{shop, title, key, label, tone, note}], and beside those
+	six how far it has come there ({surfaces, stage, stages, last, who, retry}; `guided/product_shops.py`,
+	`docs/FOR_THE_PIM.md`).
 
 	Says only what is known here. "Sent" is the shop's own answer that it took the product; what a
-	customer sees there is another matter, so nothing here claims that it is on sale. The PIM shows
+	customer sees there is another matter, so nothing here claims that it is on sale unless a later
+	reading of the shop found it published, and then with the day of that reading. The PIM shows
 	the same lines on the product's own page (its hook `pim_product_in_shops`), to a person who may
 	read the product. Only records of this site are read: no shop is asked.
 	"""
@@ -817,7 +838,8 @@ def product_in_shops(product):
 		CONNECTION, fields=["external_instance", "store_name"], order_by="store_name asc"
 	):
 		store = shop.external_instance
-		rows.append({"shop": store, "title": shop.store_name or store, **_at_shop(product, store, records)})
+		row = {"shop": store, "title": shop.store_name or store, **_at_shop(product, store, records)}
+		rows.append({**row, **product_shops.reach(product, store, records, row)})
 	return rows
 
 

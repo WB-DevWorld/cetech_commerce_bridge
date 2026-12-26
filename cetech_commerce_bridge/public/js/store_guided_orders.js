@@ -1,0 +1,382 @@
+// The line of an order of a shop, wherever that order is shown: on its page of Orders and Shops and
+// over ERPNext's own forms (Sales Order, Delivery Note, Payment Entry, Sales Invoice).
+//
+// It says the same five things everywhere, from one answer of the server
+// (cetech_commerce_bridge/guided/orders.py, `path`): which order this is, of which shop and business;
+// its named steps, each with where it stands in words; the one action that comes next, named by what
+// it brings about, with a sentence on what the press does; who acts when it is somebody else; and the
+// way back, to the step before and to the list the order is in.
+//
+// Looking is safe. Nothing here saves, submits or sends until a button is pressed, and every press is
+// checked again by the server or by ERPNext's own form. A step opens its record and changes nothing.
+//
+// Where the PIM's `pimJourney` is loaded it draws the whole way and the steps, so that both apps show
+// one picture. Without it the steps are a plain list and the whole way is left out.
+
+(function (root, factory) {
+	const api = factory(root);
+	if (typeof module === "object" && module.exports) module.exports = api;
+	root.storeGuided = api;
+})(typeof globalThis !== "undefined" ? globalThis : this, function (root) {
+	const METHOD = "cetech_commerce_bridge.guided.orders.for_document";
+	const ORDERS = "cetech_commerce_bridge.woocommerce.orders.";
+	const DELIVERY = "cetech_commerce_bridge.woocommerce.delivery.";
+	const COLLECTION = "cetech_commerce_bridge.collection.";
+	const PAGE = "store-home";
+	const ORDER = "Bridge Store Order";
+	const FORMS = ["Sales Order", "Delivery Note", "Payment Entry", "Sales Invoice"];
+	const KEPT = "store-guided-queue";
+	// The lists of Orders and Shops, under the names the page and the server use.
+	const QUEUES = {
+		payments: "Check these payments",
+		stopped: "Orders that need help",
+		paid: "Paid orders to start",
+		submit: "Sales Orders to check",
+		deliver: "Orders to deliver",
+		collect: "Waiting to be collected",
+	};
+
+	function t(text, values) {
+		let out = typeof root.__ === "function" ? root.__(text) : text;
+		(values || []).forEach(function (value, index) {
+			out = out.split("{" + index + "}").join(value);
+		});
+		return out;
+	}
+
+	function esc(text) {
+		return String(text === undefined || text === null ? "" : text)
+			.replace(/&/g, "&amp;")
+			.replace(/</g, "&lt;")
+			.replace(/>/g, "&gt;")
+			.replace(/"/g, "&quot;")
+			.replace(/'/g, "&#39;");
+	}
+
+	// ---- What is drawn ------------------------------------------------------------------------
+
+	// Which order this is: its number, shop and business, how it reaches the customer, and, for
+	// somebody who may read the store order, the customer and the total.
+	function whatHtml(path) {
+		const facts = [path.shop, path.company, path.kind_words, path.customer, path.total].filter(Boolean);
+		return '<p class="sg-what"><strong>' + esc(t("Order {0}", [path.number])) + "</strong> " + esc(facts.join(" · ")) + "</p>";
+	}
+
+	function stepsHtml(path) {
+		const label = t("The steps of order {0}", [path.number]);
+		if (root.pimJourney && root.pimJourney.steps) {
+			return root.pimJourney.steps(path.steps, { label: label, act: "sg-step" });
+		}
+		return (
+			'<ol class="sg-steps" aria-label="' +
+			esc(label) +
+			'">' +
+			path.steps
+				.map(function (step) {
+					return "<li" + (step.shown ? ' aria-current="step"' : "") + "><strong>" + esc(step.label) + "</strong> " + esc(step.note) + "</li>";
+				})
+				.join("") +
+			"</ol>"
+		);
+	}
+
+	// Who did what: the last thing in sight, all of it one press away.
+	function didHtml(path) {
+		const did = path.did || [];
+		if (!did.length) return "";
+		return (
+			'<details class="sg-did"><summary>' +
+			esc(t("Last: {0}", [did[did.length - 1]])) +
+			' <span class="sg-more">' +
+			esc(t("Everything so far ({0})", [did.length])) +
+			"</span></summary><ol>" +
+			did.map((line) => "<li>" + esc(line) + "</li>").join("") +
+			"</ol></details>"
+		);
+	}
+
+	// The whole way, which order, its steps and what was done: the top of every place an order is shown.
+	function topHtml(path) {
+		const way = root.pimJourney && root.pimJourney.strip ? root.pimJourney.strip("fulfilment") : "";
+		return way + whatHtml(path) + stepsHtml(path) + didHtml(path);
+	}
+
+	function buttonHtml(button, at, main) {
+		return '<button type="button" class="sg-btn' + (main ? " primary" : "") + '" data-act="sg" data-sg="' + esc(at) + '">' + esc(button.label) + "</button>";
+	}
+
+	// What to do now. The first button is the one action; a sentence under it says what the press does.
+	function cardHtml(card) {
+		const buttons = card.buttons || [];
+		let html = '<div class="sg-next sg-' + esc(card.tone || "blue") + '"><h3>' + esc(card.title) + "</h3>";
+		if (card.why) html += "<p>" + esc(card.why) + "</p>";
+		if (card.tip) html += "<p>" + esc(card.tip) + "</p>";
+		if (card.who) html += '<p class="sg-who">' + esc(card.who) + "</p>";
+		if (buttons.length) {
+			html += '<div class="sg-buttons">' + buttons.map((button, index) => buttonHtml(button, "next:" + index, !index)).join("") + "</div>";
+			html += doesHtml(buttons[0]);
+		}
+		return html + "</div>";
+	}
+
+	function doesHtml(button) {
+		return button && button.does ? '<p class="sg-does">' + esc(button.does) + "</p>" : "";
+	}
+
+	// What else is open for this person, what waits for somebody else, and the way back.
+	function bottomHtml(path, options) {
+		let html = "";
+		(path.also || []).forEach(function (card, index) {
+			const button = (card.buttons || [])[0];
+			html += '<div class="sg-also"><p><strong>' + esc(t("Also open for you: {0}", [card.title])) + "</strong> " + esc(card.why || "") + "</p>";
+			if (button) html += '<div class="sg-buttons">' + buttonHtml(button, "also:" + index + ":0", false) + "</div>";
+			html += "</div>";
+		});
+		(path.others || []).forEach(function (line) {
+			html += '<p class="sg-others">' + esc(line) + "</p>";
+		});
+		const queue = options && options.noQueue ? null : queueOf(path);
+		if (!path.back && !queue) return html;
+		html += '<nav class="sg-ways" aria-label="' + esc(t("The way back")) + '">';
+		if (path.back) html += '<button type="button" class="sg-link" data-act="sg" data-sg="back">‹ ' + esc(path.back.label) + "</button>";
+		if (queue) html += '<button type="button" class="sg-link" data-act="sg" data-sg="queue">' + esc(t("Return to {0}", [queue.label])) + "</button>";
+		return html + "</nav>";
+	}
+
+	// All of it, for an ERPNext form.
+	function bannerHtml(path) {
+		return '<section class="sg" aria-label="' + esc(t("This order of the shop")) + '">' + topHtml(path) + cardHtml(path.next) + bottomHtml(path) + "</section>";
+	}
+
+	// A group of Orders and Shops whose rows are ERPNext documents: each opens its document in one press.
+	function tasksHtml(group) {
+		let html = '<section class="cb-card" data-group="' + esc(group.key) + '"><h2>' + esc(group.title) + ' <span class="cb-count">' + group.count + "</span></h2>";
+		if (group.note) html += '<p class="cb-muted">' + esc(group.note) + "</p>";
+		group.rows.forEach(function (row) {
+			html +=
+				'<a class="cb-row" href="' +
+				esc(address(row)) +
+				'" data-act="sg-open" data-doctype="' +
+				esc(row.doctype) +
+				'" data-name="' +
+				esc(row.name) +
+				'"><span class="cb-row-main"><span class="cb-row-name">' +
+				esc(row.title) +
+				'</span><span class="cb-muted">' +
+				esc(row.line) +
+				"</span></span>" +
+				(row.end ? '<span class="cb-row-end"><strong>' + esc(row.end) + "</strong></span>" : "") +
+				"</a>";
+		});
+		if (group.count > group.rows.length) {
+			html += '<p class="cb-muted">' + esc(t("The first {0} are shown.", [group.rows.length])) + "</p>";
+		}
+		return html + "</section>";
+	}
+
+	function address(record) {
+		if (record.doctype === ORDER) return "/desk/" + PAGE + "/order/" + encodeURIComponent(record.name);
+		return "/desk/" + String(record.doctype).toLowerCase().replace(/ /g, "-") + "/" + encodeURIComponent(record.name);
+	}
+
+	// ---- The list an order was opened from --------------------------------------------------------
+
+	function store() {
+		try {
+			return root.sessionStorage || null;
+		} catch (error) {
+			return null;
+		}
+	}
+
+	// Kept for this tab only, so that Return goes back to the list the person was working through,
+	// also after the order has moved on to another one.
+	function remember(name, key) {
+		const kept = store();
+		if (!kept || !name) return;
+		try {
+			kept.setItem(KEPT, JSON.stringify({ name: name, key: QUEUES[key] ? key : "" }));
+		} catch (error) {
+			// A full or closed store: Return then goes to the list the order is in now.
+		}
+	}
+
+	function queueOf(path) {
+		const kept = store();
+		let from = null;
+		try {
+			from = kept ? JSON.parse(kept.getItem(KEPT) || "null") : null;
+		} catch (error) {
+			from = null;
+		}
+		if (from && path.name && from.name === path.name && QUEUES[from.key]) {
+			return { key: from.key, label: t(QUEUES[from.key]), route: "orders/" + from.key };
+		}
+		return path.queue || null;
+	}
+
+	// ---- What a press does ------------------------------------------------------------------------
+
+	function open(frappe, record) {
+		if (!record || !record.name) return;
+		if (record.doctype === ORDER) frappe.set_route(PAGE, "order", record.name);
+		else frappe.set_route("Form", record.doctype, record.name);
+	}
+
+	function goTo(frappe, route) {
+		frappe.set_route.apply(frappe, [PAGE].concat(String(route || "").split("/").filter(Boolean)));
+	}
+
+	// The presses of the order's own page, made from a form. Each is the function the page calls.
+	function ways(path, note) {
+		return {
+			make: [ORDERS + "make_sales_orders", { names: JSON.stringify([path.name]) }],
+			accept_payment: [ORDERS + "accept_payment", { name: path.name, note: note }],
+			deal_with: [ORDERS + "deal_with", { name: path.name, note: note }],
+			delivery_note: [DELIVERY + "make_delivery_note", { name: path.name }],
+			ready_to_collect: [COLLECTION + "ready_to_collect", { name: path.name }],
+			not_ready_after_all: [COLLECTION + "not_ready_after_all", { name: path.name }],
+		};
+	}
+
+	function press(button, path, context, note) {
+		const frappe = context.frappe;
+		const way = ways(path, note)[button.action];
+		if (!way || !path.name) return;
+		frappe.call({
+			method: way[0],
+			args: way[1],
+			freeze: true,
+			callback: function (response) {
+				const answer = response && response.message;
+				if (button.action === "delivery_note" && answer && answer.name) {
+					return frappe.set_route("Form", "Delivery Note", answer.name);
+				}
+				frappe.show_alert({ message: t("Done"), indicator: "green" });
+				if (context.reload) context.reload();
+			},
+		});
+	}
+
+	// One button of the line. `context`: {frappe, frm, reload}. On a form, Submit and Save are the
+	// form's own, so ERPNext asks and checks as it always does.
+	function act(button, path, context) {
+		const frappe = context.frappe;
+		const frm = context.frm;
+		if (!button) return;
+		if (button.action === "open") return open(frappe, button);
+		if (button.action === "route") return frappe.set_route(button.route);
+		if (button.action === "submit_here") return frm && frm.savesubmit();
+		if (button.action === "save_here") return frm && frm.save();
+		if (button.action === "make_note") {
+			if (!frm) return open(frappe, button);
+			if (frm.cscript && frm.cscript.make_delivery_note_based_on_delivery_date) {
+				return frm.cscript.make_delivery_note_based_on_delivery_date(true);
+			}
+			return frappe.model.open_mapped_doc({ method: "erpnext.selling.doctype.sales_order.sales_order.make_delivery_note", frm: frm });
+		}
+		if (button.confirm) return frappe.confirm(esc(button.confirm), () => press(button, path, context));
+		if (button.ask) {
+			return frappe.prompt(
+				[{ fieldname: "note", fieldtype: "Small Text", label: button.ask, reqd: 1 }],
+				(values) => press(button, path, context, values.note),
+				button.label,
+				button.label
+			);
+		}
+		return press(button, path, context);
+	}
+
+	// A press inside the line. `at` is the element with `data-act`. True when it was one of ours.
+	function clicked(at, path, context) {
+		const data = at.dataset;
+		const frappe = context.frappe;
+		if (data.act === "sg-open") {
+			open(frappe, { doctype: data.doctype, name: data.name });
+			return true;
+		}
+		if (!path) return false;
+		if (data.act === "sg-step") {
+			const step = path.steps.find((row) => row.key === data.step);
+			if (step && step.record) open(frappe, step.record);
+			else frappe.show_alert({ message: t("This step has no record that you can open yet."), indicator: "blue" });
+			return true;
+		}
+		if (data.act !== "sg") return false;
+		const parts = String(data.sg || "").split(":");
+		if (parts[0] === "back") open(frappe, path.back);
+		else if (parts[0] === "queue") goTo(frappe, (queueOf(path) || {}).route);
+		else if (parts[0] === "next") act(path.next.buttons[Number(parts[1])], path, context);
+		else if (parts[0] === "also") act(path.also[Number(parts[1])].buttons[Number(parts[2])], path, context);
+		return true;
+	}
+
+	// ---- On an ERPNext form -----------------------------------------------------------------------
+
+	// The Sales Order a Delivery Note that is not saved yet was made from.
+	function madeFrom(frm) {
+		const row = (frm.doc.items || []).find((item) => item.against_sales_order);
+		return row ? row.against_sales_order : null;
+	}
+
+	function onForm(frm) {
+		const frappe = root.frappe;
+		const layout = frm.layout && frm.layout.wrapper;
+		if (!layout || !layout.length) return;
+		layout.children(".sg-holder").remove();
+		const fresh = frm.is_new();
+		const args = { doctype: frm.doctype, name: fresh ? null : frm.doc.name };
+		if (fresh) {
+			if (frm.doctype !== "Delivery Note" || !madeFrom(frm)) return;
+			args.sales_order = madeFrom(frm);
+		}
+		const ticket = (frm.__store_guided = (frm.__store_guided || 0) + 1);
+		frappe.call({
+			method: METHOD,
+			args: args,
+			callback: function (response) {
+				const path = response && response.message;
+				if (!path || ticket !== frm.__store_guided) return;
+				layout.children(".sg-holder").remove();
+				const holder = root.document.createElement("div");
+				holder.className = "sg-holder";
+				holder.innerHTML = bannerHtml(path);
+				holder.addEventListener("click", function (event) {
+					const at = event.target.closest("[data-act]");
+					if (!at || !holder.contains(at)) return;
+					event.preventDefault();
+					clicked(at, path, { frappe: frappe, frm: frm, reload: () => frm.reload_doc() });
+				});
+				layout.prepend(holder);
+			},
+		});
+	}
+
+	// Called by the forms' script (store_guided_form.js), once however many of the four are opened.
+	let wired = false;
+	function wire() {
+		if (wired || !root.frappe || !root.frappe.ui || !root.frappe.ui.form) return;
+		wired = true;
+		FORMS.forEach(function (doctype) {
+			root.frappe.ui.form.on(doctype, { refresh: onForm });
+		});
+	}
+
+	return {
+		FORMS: FORMS,
+		QUEUES: QUEUES,
+		act: act,
+		address: address,
+		bannerHtml: bannerHtml,
+		bottomHtml: bottomHtml,
+		cardHtml: cardHtml,
+		clicked: clicked,
+		doesHtml: doesHtml,
+		onForm: onForm,
+		queueOf: queueOf,
+		remember: remember,
+		tasksHtml: tasksHtml,
+		topHtml: topHtml,
+		wire: wire,
+	};
+});

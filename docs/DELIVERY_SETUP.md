@@ -131,6 +131,8 @@ For the store app to read each system's choices through an address, as section 8
 
 ## For whoever builds on it
 
+`guided/product_shops.py`: `delivery(product, surface)`, what the PIM's page of a product shows about delivery at one shop (`docs/FOR_THE_PIM.md`); it reads only and adds no rule.
+
 `delivery_setup.py`: `counts(setup)`, `counting_setups(store)`, `countries_of(store)`, `wish_of(product, store)` (the whole store's), `wishes_of`, `is_collected`, `wish_told(product, store)` (what a Medusa store is told), `channels_for_a_wish(store)` (for the page), `held_reason(change)` (asked by `sending/outbox.held_reason` after every other reason), `at_the_shop(change)`, `release(store)` (gives waiting changes their place in line back when a set-up, a wish, the box or the market changes), `confirm(name)`. `medusa/delivery_choices.py`: `read_choices(name)`, `choices_in(locations, country)`. `MedusaClient.delivery_sets()`. The two reasons are in `sending/__init__.py` (`HELD_NO_DELIVERY_SETUP`, `HELD_NO_PICK_UP`), with the other reasons about one change, which the worker leaves standing when a store opens.
 
 `medusa/products.carry_delivery_wish(store, product)` sends a product's last change again with its wish. Tests: `tests/test_delivery_setup.py`, `tests/js/test_delivery_set_up.js`, `tests/js/test_bridge_product_delivery.js`.
@@ -141,4 +143,4 @@ For the store app to read each system's choices through an address, as section 8
 - The set-up is not sent to a shop, and a storefront does not read the promise from it.
 - Nothing is read from the Delivery Engine.
 - A wish is told to a Medusa shop only. At WooCommerce it holds a new product, and nothing is sent.
-- The set-ups and wishes are not in the store app's menu: they are reached from the Store Connection. A wish is made from its list (`/app/bridge-product-delivery`); the PIM's product page does not show it yet.
+- The set-ups and wishes are not in the store app's menu: they are reached from the Store Connection. A wish is made from its list (`/app/bridge-product-delivery`). The PIM's product page can ask what a shop offers and what a product's wish is, and where a PIM Manager puts either right (the hook `pim_product_delivery`, `docs/FOR_THE_PIM.md`).
