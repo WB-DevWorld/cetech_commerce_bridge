@@ -101,6 +101,8 @@ READY = "ready_for_collection"
 COLLECTED = "collected"
 PICKUP_LADDER = ("awaiting_fulfilment", PROCESSING, READY, COLLECTED)
 PICKUP_TARGETS = (READY, COLLECTED)
+# The steps the engine takes a time with (occurred_at): dispatched from its 1.0.0-m3.0-dev.42 on.
+TIMED = (DISPATCHED, DONE)
 DELIVERY_CHOICE = "delivery"
 PICKUP_CHOICE = "store_pickup"
 # Where the change that tells an order ready stands (``told_ready``), and the code of the refusal
@@ -136,7 +138,13 @@ def on_shipment_submit(doc, method=None):
 	"""Shipment, on submit: tracking first, then dispatched; delivered too when it already says so."""
 	tracking = tracking_of(doc)
 	for note in _notes_of_shipment(doc):
-		_safely(tell, note, DISPATCHED, {"tracking": tracking, "shipment": doc.name})
+		# The moment it was submitted: the engine keeps it as the time the goods left.
+		_safely(
+			tell,
+			note,
+			DISPATCHED,
+			{"tracking": tracking, "shipment": doc.name, "occurred_at": with_offset(doc.get("modified"))},
+		)
 	on_shipment_update(doc)
 
 
@@ -495,12 +503,20 @@ def _advance(writer, change, shipment, target, payload, days):
 			return _trouble(exc, payload.get("order_id"), sent=True)
 	for step in todo:
 		body = {"status": step, "expected_status": current}
-		if step == DONE and payload.get("occurred_at"):
+		# The time belongs to the step the change is about: never a rider's delivery time on dispatched.
+		if step == target and step in TIMED and payload.get("occurred_at"):
 			body["occurred_at"] = payload["occurred_at"]
+		key = engine_key(base, shipment, step)
 		try:
-			answer = writer.engine_post(
-				f"shipments/{shipment}/status", body, engine_key(base, shipment, step)
-			)
+			try:
+				answer = writer.engine_post(f"shipments/{shipment}/status", body, key)
+			except StoreRefused as exc:
+				# An engine older than 1.0.0-m3.0-dev.42 takes no time with dispatched and says so; the
+				# step itself matters more than its time, and a refused write frees its key.
+				if step != DISPATCHED or "occurred_at" not in body or not _time_refused(exc):
+					raise
+				body.pop("occurred_at")
+				answer = writer.engine_post(f"shipments/{shipment}/status", body, key)
 		except (StoreUnreachable, StoreRefused, AnswerLost) as exc:
 			return _trouble(exc, payload.get("order_id"), sent=True)
 		current = step
@@ -512,6 +528,10 @@ def _advance(writer, change, shipment, target, payload, days):
 	else:
 		words = f"Shipment {now.get('shipment_number') or shipment} is now {current}."
 	return SendResult(OUTCOME_SENT, external_reference=str(shipment), message=words)
+
+
+def _time_refused(exc):
+	return getattr(exc, "status", 0) == 400 and "occurred_at" in str(exc)
 
 
 def _trouble(exc, order_id, sent):
