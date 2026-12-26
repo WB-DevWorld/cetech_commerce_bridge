@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **The Delivery Engine is told when the goods left** (26 Dec 2026, Bridge issue 96). A submitted ERPNext Shipment tells the engine `dispatched` with the moment it was submitted (`occurred_at`), which the engine keeps as its dispatch time from its version 1.0.0-m3.0-dev.42 on. An older engine refuses a time on that step; the store app then tells it `dispatched` without one, so the step is never lost. A delivery's time is never sent with another step. Only with **Tell the Delivery Engine How Deliveries Go** ticked. No migration. Code: `woocommerce/engine_progress.py`. Tests: `test_engine_progress`.
+
 ## 0.33.0 — 2026-12-26
 
 **Upgrade:** `bench migrate`, no patch, and no record that exists is changed. Works with cetech_pim 0.39.0 and later (the PIM's product page reads delivery and the shops from this release). **Staff see the first page, Orders and Shops, and the guided lines on ERPNext's buying, receiving and order forms differently at once**; no switch. Four new record types for company settings (Bridge Company Settings and its tables) and the role Company Settings Reader; nothing changes on a site until a person writes a value there, and the two new boxes for company delivery days start unticked. For "every minute", the site needs `scheduler_tick_interval` 60 in its common config.
