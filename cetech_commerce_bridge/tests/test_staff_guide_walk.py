@@ -96,6 +96,8 @@ class TestSalesStaffHaveAWayIn(PIMTestCase):
 			menu,
 			[
 				"My Work",
+				"Customer Requests",
+				"What Customers Asked For",
 				"Markets",
 				"Sales Regions",
 				"Store Orders",
@@ -114,14 +116,25 @@ class TestSalesStaffHaveAWayIn(PIMTestCase):
 			menu,
 			[
 				"My Work",
+				"Customer Requests",
+				"What Customers Asked For",
 				"Store Orders",
 				"Store Customers",
 				"All Counts",
 			],
 		)
 
+	def test_stock_and_buying_staff_have_the_tile_and_a_menu_of_customer_requests_only(self):
+		# 26 Dec 2026: they write requests down and buy for them, and had no way in but the search bar.
+		for role in ("Stock User", "Stock Manager", "Purchase User", "Purchase Manager"):
+			email = f"walk.{role.lower().replace(' ', '.')}@example.com"
+			tile, overview, _cards, menu = self.what_they_see(person(email, role))
+			self.assertTrue(tile, role)
+			self.assertFalse(overview, role)
+			self.assertEqual(menu, ["My Work", "Customer Requests", "What Customers Asked For"], role)
+
 	def test_someone_who_may_open_nothing_of_the_store_app_still_has_no_tile(self):
-		with AsPerson(person("walk.stock.user@example.com", "Stock User")):
+		with AsPerson(person("walk.accounts.user@example.com", "Accounts User")):
 			self.assertFalse(has_app_permission())
 
 	def test_a_pim_manager_keeps_every_card(self):
