@@ -45,6 +45,7 @@
 		send_stock_now: "cetech_commerce_bridge.medusa.stock.send_stock_now",
 		send_products_now: "cetech_commerce_bridge.medusa.products.send_products_now",
 		send_tax_lines_now: "cetech_commerce_bridge.medusa.tax_lines.send_tax_lines_now",
+		send_delivery_settings_now: "cetech_commerce_bridge.medusa.delivery_settings.send_now",
 		compare_now: "cetech_commerce_bridge.medusa.comparison.compare_now",
 	};
 	const WOOCOMMERCE = {
@@ -547,6 +548,29 @@
 				translate("Sending")
 			);
 		}
+		// Each company's delivery days and times, worked out for each shop of the store (26 Dec 2026).
+		if (is_medusa(frm.doc) && frm.doc.send_delivery_settings) {
+			frm.add_custom_button(
+				translate("Send delivery days and times now"),
+				function () {
+					frappe.call({
+						method: methods.send_delivery_settings_now,
+						args: { store: store },
+						freeze: true,
+						callback(r) {
+							if (r.message) {
+								frm.reload_doc();
+								frappe.show_alert({
+									message: listedWords("delivery_settings", r.message.listed),
+									indicator: "blue",
+								});
+							}
+						},
+					});
+				},
+				translate("Sending")
+			);
+		}
 		// What customers see at a Medusa store, held against what was sent (medusa/comparison.py).
 		if (is_medusa(frm.doc)) {
 			frm.add_custom_button(
@@ -630,6 +654,7 @@
 		prices: ["1 price put on the send list.", "{0} prices put on the send list."],
 		products: ["1 product put on the send list.", "{0} products put on the send list."],
 		tax_lines: ["1 company's tax lines put on the send list.", "{0} companies' tax lines put on the send list."],
+		delivery_settings: ["1 company's delivery days and times put on the send list.", "{0} companies' delivery days and times put on the send list."],
 		trade_prices: ["1 trade group's prices put on the send list.", "{0} trade groups' prices put on the send list."],
 		sale_prices: ["1 sale put on the send list.", "{0} sales put on the send list."],
 	};

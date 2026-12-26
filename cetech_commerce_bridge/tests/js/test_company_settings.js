@@ -332,6 +332,7 @@ test("a storefront's page says what each of its shops reads from here, and what 
 		{ store: "woo_main", kind: "woocommerce", reads: false },
 		{ store: "woo_north", kind: "woocommerce", reads: true },
 		{ store: "medusa_main", kind: "medusa", reads: false },
+		{ store: "medusa_north", kind: "medusa", reads: true },
 	];
 	const html = page.placeHtml(company({}), Object.assign({ shops }, base));
 	assert.match(html, /<h2>What the Shop Reads from Here<\/h2>/);
@@ -339,7 +340,11 @@ test("a storefront's page says what each of its shops reads from here, and what 
 	assert.match(html, /The reading is switched on for woo_north: its delivery plugin can fetch the closed days from here, about once an hour\./);
 	// The promise made to the Delivery Engine team: the page says what does not reach a WooCommerce shop yet.
 	assert.match(html, /Cut-off times and days of the week do not reach this shop yet: they are still set in the shop itself\./);
-	assert.match(html, /medusa_main is a Medusa store\. It is not given these values yet/);
+	assert.match(html, /medusa_main is a Medusa store\. It is not sent these values yet/);
+	assert.match(html, /A System Manager switches the sending on, on the store&#39;s Store Connection, once the people who look after the Medusa server say that it takes them\./);
+	// A Medusa store that is sent them: every value goes, and the send list says whether it arrived.
+	assert.match(html, /The sending is switched on for medusa_north, a Medusa store: it is sent the closed days, the days kept open, the days of the week and the cut-off times from here when they change, and once a day\./);
+	assert.match(html, /the send list says whether the store took it\./);
 	// The card stands before the settings, so that it is read before a value is changed.
 	assert.ok(html.indexOf("What the Shop Reads from Here") < html.indexOf("Closed Days"));
 	// No shop sells as the storefront, or the place is no storefront: no card.
