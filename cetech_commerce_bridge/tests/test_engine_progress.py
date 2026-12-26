@@ -45,6 +45,8 @@ class StandInEngine:
 		self.writes = []
 		self.trouble = None
 		self.replies = {}
+		# An engine before 1.0.0-m3.0-dev.42 refuses a time with dispatched.
+		self.old = False
 		# The last day a pick-up is kept, as the engine says it once a shipment is ready to collect
 		# (``collect_by``, CETECH-ERPNext issue 205): one text for every shipment, or one for each id.
 		self.collect_by = "2027-01-31"
@@ -62,6 +64,7 @@ class StandInEngine:
 			"tracking_number": None,
 			"tracking_url": None,
 			"delivered_at": None,
+			"dispatched_at": None,
 			"collect_by": None,
 		}
 
@@ -115,6 +118,10 @@ class StandInEngine:
 				return Answer(409, {"code": "cetech_de_rest_status_conflict"})
 			if json["status"] not in NEXT.get(shipment["status"], ()):
 				return Answer(409, {"code": "cetech_de_rest_invalid_transition"})
+			if self.old and json["status"] == "dispatched" and "occurred_at" in json:
+				return Answer(400, {"code": "cetech_de_rest_invalid_occurred_at"})
+			if json["status"] == "dispatched":
+				shipment["dispatched_at"] = json.get("occurred_at")
 			shipment["status"] = json["status"]
 			# Null in every status but ready_for_collection, as the engine's team wrote.
 			shipment["collect_by"] = self._last_day(shipment["id"]) if json["status"] == READY else None
@@ -303,6 +310,40 @@ class TestTheSender(EngineCase):
 		self.assertEqual(bodies[4]["occurred_at"], "2026-12-24T10:05:00+00:00")
 		self.assertEqual(self.engine.shipments[51]["delivered_at"], "2026-12-24T10:05:00+00:00")
 		self.assertEqual(len({key for _p, _b, key in self.engine.writes}), 5)
+		self.assertTrue(all(c.status == SENT for c in self.engine_changes()))
+
+	def test_dispatched_carries_the_time_the_shipment_was_submitted(self):
+		"""Bridge issue 96, 26 Dec 2026: the engine keeps it as dispatched_at."""
+		self.engine.add(4110, 60)
+		note = self.deliver(self.submitted_sales_order(4110))
+		shipment = frappe._dict(
+			name="SHIPMENT-D",
+			docstatus=1,
+			modified="2026-12-26 18:12:52",
+			shipment_delivery_note=[frappe._dict(delivery_note=note.name)],
+		)
+		engine_progress.on_shipment_submit(shipment)
+		self.send_all()
+		self.assertEqual(self.engine.shipments[60]["status"], "dispatched")
+		self.assertRegex(self.engine.shipments[60]["dispatched_at"], r"^2026-12-26T18:12:52[+-]")
+		sent = [body for _path, body, _key in self.engine.writes if body.get("status")]
+		self.assertNotIn("occurred_at", sent[0])  # processing takes no time
+
+	def test_a_delivery_s_time_never_goes_with_dispatched(self):
+		self.engine.add(4111, 61)
+		note = self.deliver(self.submitted_sales_order(4111))
+		engine_progress.tell(note.name, "delivered", {"occurred_at": "2026-12-24T10:05:00+00:00"})
+		self.send_all()
+		self.assertEqual(self.engine.shipments[61]["status"], "delivered")
+		self.assertIsNone(self.engine.shipments[61]["dispatched_at"])
+
+	def test_an_older_engine_that_refuses_the_time_is_told_dispatched_without_it(self):
+		self.engine.old = True
+		self.engine.add(4112, 62)
+		note = self.deliver(self.submitted_sales_order(4112))
+		engine_progress.tell(note.name, "dispatched", {"occurred_at": "2026-12-26T18:12:52+00:00"})
+		self.send_all()
+		self.assertEqual(self.engine.shipments[62]["status"], "dispatched")
 		self.assertTrue(all(c.status == SENT for c in self.engine_changes()))
 
 	def test_a_shipment_already_there_is_left_alone(self):
