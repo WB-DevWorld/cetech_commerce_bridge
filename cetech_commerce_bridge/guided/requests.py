@@ -1371,18 +1371,20 @@ def _on_order(form, behind):
 		from cetech_commerce_bridge.guided import buying
 
 		mine = _my_turn("place")
+		title = _("Check it, then place the order")
 		who = _("A buyer checks the draft Purchase Order and submits it.")
 		rule = buying.approval(form.company, form.total)
 		if rule and not rule["mine"]:
 			# ERPNext refuses the submitting to anybody else, so the press is not offered to them.
 			mine = False
+			title = _("This order waits for approval")
 			who = _(
 				"It is above what a buyer may place by ERPNext's approval rule: {0} checks it and places the order."
 			).format(rule["who"])
 		return _form_task(
 			"request",
 			"order",
-			_("Check it, then place the order"),
+			title,
 			_(
 				"Once it is submitted the goods are on order, and the storekeeper sees them under Goods to receive. Send it to the supplier as you usually do: nothing is sent from here."
 			),

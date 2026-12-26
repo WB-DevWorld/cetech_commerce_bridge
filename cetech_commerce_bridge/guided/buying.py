@@ -299,7 +299,7 @@ def _to_order_row(name):
 def _finish_row(row):
 	waits = row.approval and not row.approval["mine"]
 	return {
-		"title": _("Check it, then place the order"),
+		"title": _("Waits for approval") if waits else _("Check it, then place the order"),
 		"line": _line(_("Purchase Order {0}").format(row.name), row.supplier_name, _goods(ORDER, row.name)),
 		"late": _("It is above what you may place: {0} approves it.").format(row.approval["who"])
 		if waits

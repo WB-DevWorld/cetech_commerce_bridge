@@ -90,6 +90,8 @@ oldest first:
 | Goods to order for customers | Buying staff | One Material Request with goods not yet ordered: opens a new Purchase Order with them filled in. A draft Purchase Order: opens it |
 | Goods to receive for customers | Stock staff | One Purchase Order with goods to come: opens a new Purchase Receipt with them filled in. A draft Purchase Receipt: opens it. A Material Request that asks for goods to be moved from another store: opens it |
 
+On the first page the last three stand inside each person's own buying work (`guided/buying.py`): **Material Requests to check**, **Material Requests to order**, **Purchase Orders to finish** and **Goods to receive** hold every such record the person may read, with the rows customers wait for marked **A customer waits for this** and first. The lists above remain as pages of their own, reached from a form's **Return to**.
+
 A row for an ERPNext record says for how many customers it is. **Requests that wait for someone else**
 is one line with its count, and its list says for each request who has it now. A day the customer
 named that has passed is said on the row.

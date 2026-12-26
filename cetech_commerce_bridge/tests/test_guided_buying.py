@@ -306,7 +306,12 @@ class TestABuyersOwnWork(BuyingCase):
 		self.assertEqual(set(rows), {small, large})
 		self.assertIsNone(rows[small]["late"])
 		self.assertEqual(rows[large]["late"], f"It is above what you may place: {name} approves it.")
+		self.assertEqual(
+			(rows[small]["title"], rows[large]["title"]),
+			("Check it, then place the order", "Waits for approval"),
+		)
 		on_form = self.banner(self.buyer, PO, large)
+		self.assertEqual(on_form["task"]["title"], "This order waits for approval")
 		self.assertIsNone(on_form["task"]["action"])
 		self.assertIn(f"{name} checks it and places the order", on_form["task"]["who"])
 		self.assertEqual(self.banner(self.buyer, PO, small)["task"]["action"]["label"], "Place the order")
