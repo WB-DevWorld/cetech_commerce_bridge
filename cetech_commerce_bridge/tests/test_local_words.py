@@ -98,6 +98,58 @@ class TestLocalWords(test_search_fields.TestFromTheSealedListing):
 		self.assertEqual([row["key"] for row in document["meta_data"]], ["rank_math_title", local_words.META])
 		self.assertIn("Lomé", note)
 
+	def test_search_phrases_go_beside_the_text_and_a_row_without_any_is_as_before(self):
+		_built, profile, _connection, shop = self.shop_with("lwphrases", on=True)
+		togo = {
+			**LOME,
+			"place": "togo",
+			"place_name": "Togo",
+			"kind": "country",
+			"inside": None,
+			"text": {"title": "Perceuse"},
+			"search_words": ["perceuse lomé", "perceuse à percussion prix"],
+		}
+		this_shop = {
+			**LOME,
+			"place": None,
+			"place_name": None,
+			"kind": "everywhere",
+			"inside": None,
+			"country": None,
+			"only_here": True,
+			"text": {},
+			"search_words": ["perceuse pas chère"],
+		}
+		name, payload, _asked = self.listed(profile, [LOME, togo, this_shop])
+		rows = payload["document"][local_words.PLAN_KEY]
+		# Lomé's words were approved without phrases: the row is what it was before phrases were sent.
+		before = {
+			**{field: LOME[field] for field in local_words.FIELDS},
+			"text": {"title": LOME["text"]["title"]},
+		}
+		self.assertEqual(rows[0], before)
+		self.assertEqual(rows[1]["search_words"], ["perceuse lomé", "perceuse à percussion prix"])
+		self.assertEqual(rows[1]["text"], {"title": "Perceuse"})
+		# Phrases alone are worth a row too; the helper file passes over a row without text.
+		self.assertEqual((rows[2]["text"], rows[2]["search_words"]), ({}, ["perceuse pas chère"]))
+		self.assertEqual(process_change(name, commit=False), "sent")
+		((_method, _path, body),) = shop.writes
+		self.assertEqual(json.loads(body["meta_data"][0]["value"]), rows)
+
+	def test_with_its_box_ticked_only_the_words_for_the_shops_country_are_asked_for(self):
+		built, profile, connection, _shop = self.shop_with("lwcountry", on=True)
+		surface = frappe.db.get_value("PIM Listing", built["listing"].name, "sales_surface")
+		# A market row as bare as this needs: only its country is read here.
+		market = frappe.new_doc("Bridge Market")
+		market.update({"name": "Local words Togo", "market_name": "Local words Togo", "country": "Togo"})
+		market.db_insert()
+		_name, _payload, asked = self.listed(profile, [LOME])
+		asked.assert_called_once_with(built["model"].name, surface)
+		frappe.db.set_value(CONNECTION, connection, {"only_country_words": 1, "market": market.name})
+		_name, payload, asked = self.listed(profile, [LOME])
+		asked.assert_called_once_with(built["model"].name, surface, country="Togo")
+		self.assertEqual(len(payload["document"][local_words.PLAN_KEY]), 1)
+
 	def test_the_helper_file_reads_what_is_sent(self):
 		php = (Path(__file__).resolve().parents[2] / "shop_helpers" / "cetech-local-words.php").read_text()
 		self.assertIn(f"'{local_words.META}'", php)

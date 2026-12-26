@@ -64,6 +64,7 @@ from frappe.utils import escape_html, flt, get_datetime, get_system_timezone, ge
 
 from cetech_commerce_bridge.channels import line_cost_centres
 from cetech_commerce_bridge.channels import tag_draft as tag_channel
+from cetech_commerce_bridge.company_skus import owner_of as company_sku_owner
 from cetech_commerce_bridge.erasing import erased_record, erased_words, is_erased
 from cetech_commerce_bridge.markets import market_tax, order_problem, store_values
 from cetech_commerce_bridge.order_tags import platform_for_kind, tag_order
@@ -825,7 +826,9 @@ def _line_item(store, line):
 	sku = (line.get("sku") or "").strip()
 	if sku and frappe.db.exists("Item", sku):
 		return sku, 1
-	return None, 1
+	# A company's own SKU for an item (PIM D73): one unit of that item. Asked last, so every line
+	# that found its Item before finds it the same way (company_skus.py).
+	return company_sku_owner(sku)[0], 1
 
 
 def _customer(order, record):

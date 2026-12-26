@@ -53,12 +53,18 @@
 		send_exchange_rate: "The Medusa server must be able to take the rate, and somebody has to enter it each day.",
 		send_sale_prices: "The people who look after the Medusa server must first let the key make sales, and show them on product pages.",
 		send_trade_prices: "Try it on a practice store with one trade group first.",
+		// Each shop's own words, each company's SKU and where wholesale begins (shop_words.py).
+		send_shop_words: "Agree it first with everyone whose shop reads from this store: each product with words for one shop is sent once more.",
+		only_country_words: "Needs a Market with a country on this connection. Check first that no shop still shows another country's words on purpose.",
+		send_company_skus: "The people who look after the Medusa server must first say that their side reads each company's SKU.",
+		say_wholesale_from: "Agree it first with everyone whose shop reads from this store: above the last quantity price, customers then pay that price and not the price of one.",
 	};
 
-	const LATER_WOOCOMMERCE = ["tell_store_completed", "tell_engine_progress", "check_paystack", "seo_fields", "send_package_sizes", "send_local_words", "send_group_prices"];
+	const LATER_WOOCOMMERCE = ["tell_store_completed", "tell_engine_progress", "check_paystack", "seo_fields", "send_package_sizes", "send_local_words", "send_group_prices", "only_country_words"];
 	const LATER_MEDUSA = [
 		"tell_store_shipped", "check_paystack", "send_package_sizes", "send_packs", "send_categories", "send_product_facts", "send_key_features",
 		"send_page_details", "several_sellers", "send_exchange_rate", "send_sale_prices", "send_trade_prices",
+		"send_shop_words", "only_country_words", "send_company_skus", "say_wholesale_from",
 	];
 	const ORDERS = { read_orders_hourly: 1, read_orders_every_five_minutes: 1, make_payment_entries: 1 };
 	const WOOCOMMERCE_GOODS = { send_stock: 1, send_prices: 1, take_off_stopped: 1, compare_daily: 1 };
@@ -122,6 +128,11 @@
 		send_exchange_rate: { goes: 1, kind: MEDUSA, says: "The day's exchange rate." },
 		send_package_sizes: { goes: 1, says: "Packed sizes and weights, with each product sent." },
 		send_local_words: { goes: 1, kind: WOOCOMMERCE, says: "Words for places and for this shop, with each product sent." },
+		// Each shop's own words, each company's SKU and where wholesale begins (shop_words.py).
+		send_shop_words: { goes: 1, kind: MEDUSA, needs: "send_products", says: "Each shop's own words and search phrases, for every shop whose line names its sales surface." },
+		only_country_words: { goes: 1, says: "Of the words for places, only those for the country this shop sells in." },
+		send_company_skus: { goes: 1, kind: MEDUSA, needs: "several_sellers", says: "Each company's own SKU, beside each seller of an item." },
+		say_wholesale_from: { goes: 1, kind: MEDUSA, needs: "send_products", says: "Above the last quantity price that price still holds, and the shop is told where wholesale begins." },
 		take_off_stopped: { goes: 1, kind: WOOCOMMERCE, says: "Products stopped in the PIM come off sale." },
 		tell_store_completed: { goes: 1, says: "That an order was delivered." },
 		tell_store_shipped: { goes: 1, kind: MEDUSA, needs: "tell_store_completed", says: "That an order was shipped, and that it arrived." },
