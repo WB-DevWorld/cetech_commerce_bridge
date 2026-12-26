@@ -161,6 +161,12 @@ Then, when a person submits a Delivery Note and the Sales Order of a store order
 - The Store Order shows the change under Telling the Store It Is Completed.
 - Nothing about this can stop a Delivery Note being submitted or cancelled. Should it go wrong, the Delivery Note goes on and the cause is in the Error Log.
 
+## An order sent, invoiced or taken back in parts
+
+A store order's taxes, delivery fee and rounding are fixed amounts in its Sales Order. Each Delivery Note, invoice and credit note takes its share of them, by the value of its goods before tax, and the last one takes what is left, so that the parts add up to what the customer paid (`order_parts.py`). The share does not look at each line's own tax. The delivery fee is shared too: a person who does not give the fee back on a return types 0 in that row, and it stays. A document that also holds other goods is left as ERPNext makes it.
+
+A Sales Order that staff make at a quantity price keeps that price when it is sent in parts (`agreed_prices.py`).
+
 ## Not yet
 
 - Payment Entries submitted by the store app, refunds as credit notes, and Payment Entries for amended Sales Orders whose first one was already paid: a person does these.

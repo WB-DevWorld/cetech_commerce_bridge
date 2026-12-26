@@ -56,6 +56,19 @@ def tag_draft(sales_order, channel):
 	return field if tagged else None
 
 
+def tag_till_sale(doc, method=None):
+	"""Sales Invoice and POS Invoice ``validate``: a till sale gets its till's Sales Channel.
+
+	ERPNext has the box on the POS Profile and does not copy it to the sale, not at the till's own
+	screen either (16.60.0). A channel that stands there stays. Nothing here can stop a sale."""
+	if not (doc.get("is_pos") or doc.doctype == "POS Invoice") or not doc.get("pos_profile"):
+		return
+	field = tag_field()
+	if not field or doc.get(field) or not has_tag("POS Profile", field):
+		return
+	tag_draft(doc, frappe.db.get_value("POS Profile", doc.pos_profile, field))
+
+
 def carry_tags(sales_order, entry):
 	"""Put the Sales Order's Sales Channel and Sales Region on a Payment Entry made for it, and on its rows,
 	wherever ERPNext has given them the box: ERPNext does so for a Sales Invoice, not for a payment."""

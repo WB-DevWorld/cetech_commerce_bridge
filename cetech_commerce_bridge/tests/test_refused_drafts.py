@@ -65,6 +65,36 @@ class TestMedusaRefused(OrderCase):
 		self.assertTrue(good.sales_order)
 		self.assertTrue(frappe.db.exists("Error Log", {"method": ("like", f"%{ERROR_LOG}%")}))
 
+	def test_an_order_changed_by_another_at_the_same_moment_does_not_stop_the_reading(self):
+		"""Two readings, or a reading and a person, at one order: MariaDB refuses the later one."""
+		busy = frappe.QueryDeadlockError(1020, "Record has changed since last read")
+		keep, make = medusa_orders.keep_part, medusa_orders.make_sales_order
+		tries = {"kept": 0, "made": 0}
+
+		def keep_part(store, record, part):
+			tries["kept"] += 1
+			if tries["kept"] == 1:
+				raise busy
+			return keep(store, record, part)
+
+		def make_sales_order(name):
+			tries["made"] += 1
+			if tries["made"] == 1:
+				raise busy
+			return make(name)
+
+		with (
+			patch.object(medusa_orders, "keep_part", side_effect=keep_part),
+			patch.object(medusa_orders, "make_sales_order", side_effect=make_sales_order),
+			patch.object(frappe.db, "commit"),
+			patch.object(frappe.db, "rollback") as undone,
+		):
+			counts = medusa_orders.read_and_make(self.store.name)
+		self.assertEqual((counts["read"], counts["new"], counts["made"]), (2, 2, 1))
+		self.assertEqual(undone.call_count, 2)
+		# The one passed over waits, and the next reading makes its draft.
+		self.assertEqual(self.run_hour()["made"], 1)
+
 	def other_goods(self):
 		"""The second order sells the paint, so what is wrong with the drill is not wrong with it."""
 		self.medusa.orders[1]["items"][0]["variant_sku"] = self.paint

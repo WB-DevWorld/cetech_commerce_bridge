@@ -11,6 +11,7 @@ import json
 from unittest.mock import patch
 
 import frappe
+from frappe.app import make_form_dict
 from werkzeug.test import EnvironBuilder
 from werkzeug.wrappers import Request
 
@@ -111,6 +112,47 @@ class TestTheDoor(WebhookCase):
 		with patch(RECEIVERS, return_value={"orders_shop": RECEIVER}):
 			answer = door.receive(store=self.store)
 		return answer["status"]
+
+	def as_the_web_server(self, store, headers, body):
+		"""The whole way a shop's message takes: Frappe reads the request and calls the method itself."""
+		builder = EnvironBuilder(
+			method="POST",
+			path="/api/method/cetech_commerce_bridge.receiving.door.receive",
+			query_string={"store": store},
+			data=body,
+			headers={**headers, "Content-Type": "application/json"},
+		)
+		frappe.local.request = Request(builder.get_environ())
+		self.addCleanup(setattr, frappe.local, "request", None)
+		frappe.local.response = frappe._dict()
+		frappe.local.request_ip = "192.0.2.13"
+		make_form_dict(frappe.local.request)
+		frappe.local.form_dict.cmd = "cetech_commerce_bridge.receiving.door.receive"
+		with patch(RECEIVERS, return_value={"orders_shop": RECEIVER}):
+			return frappe.call(door.receive, **frappe.local.form_dict)["status"]
+
+	def test_the_address_names_the_store_of_a_json_message(self):
+		headers, body = self.signed({"id": 9300, "store": "another_shop"}, topic="order.created")
+		self.assertEqual(self.as_the_web_server("no_such_shop", headers, body), 401)
+		self.assertEqual(self.as_the_web_server(self.store, headers, body), 200)
+
+	def test_the_same_message_at_the_same_moment_is_answered_200(self):
+		headers, body = self.signed({"id": 9301}, topic="order.created")
+		kept = door.inbox.record_message
+		answers = [frappe.UniqueValidationError("kept by the other one"), None]
+
+		def busy(**values):
+			trouble = answers.pop(0)
+			if trouble:
+				raise trouble
+			return kept(**values)
+
+		with (
+			patch.object(door.inbox, "record_message", side_effect=busy),
+			patch.object(frappe.db, "rollback") as undone,
+		):
+			self.assertEqual(self.as_the_web_server(self.store, headers, body), 200)
+		undone.assert_called_once_with()
 
 	def answer(self, store, headers, body, stated=None):
 		"""The whole answer: what it says and its number."""

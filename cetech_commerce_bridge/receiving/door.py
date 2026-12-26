@@ -57,7 +57,9 @@ def receive(store=None):
 	headers = {key.lower(): value for key, value in frappe.request.headers.items()}
 	if is_test_call(headers, body):
 		return _answer(200, "Kept.", kept=0)
-	store = str(store or "").strip()
+	# The address names the store. Frappe gives a method the JSON body in place of the address's own
+	# values, so ``store`` is empty for every message a shop really sends.
+	store = str(frappe.request.args.get("store") or store or "").strip()
 	try:
 		arrivals = _receiver_for(store).read(store, headers, body)
 	except NotGenuine:
@@ -66,18 +68,30 @@ def receive(store=None):
 	for arrival in arrivals or ():
 		if not isinstance(arrival, Arrival):
 			raise TypeError("a receiver has to return Arrival records")
-		result = inbox.record_message(
-			external_instance=store,
-			topic=arrival.topic,
-			payload=arrival.payload,
-			event_id=arrival.event_id,
-			business_key=arrival.business_key,
-			occurred_on=arrival.occurred_on,
-			how=HOW_PUSHED,
-			genuine=True,
-		)
-		kept.append(result["name"])
+		kept.append(_keep(store, arrival)["name"])
 	return _answer(200, "Kept.", kept=len(kept))
+
+
+def _keep(store, arrival):
+	"""Put one message on the list. The same message at the same moment, twice, is one message.
+
+	A transaction reads the list as it was when it began, so the second cannot see the first: it is
+	put on again in a new transaction, once the first is there and nobody else is at it."""
+	message = {
+		"external_instance": store,
+		"topic": arrival.topic,
+		"payload": arrival.payload,
+		"event_id": arrival.event_id,
+		"business_key": arrival.business_key,
+	}
+	rest = {"occurred_on": arrival.occurred_on, "how": HOW_PUSHED, "genuine": True}
+	try:
+		return inbox.record_message(**message, **rest)
+	except (frappe.DuplicateEntryError, frappe.UniqueValidationError, frappe.QueryDeadlockError):
+		frappe.db.rollback()
+		frappe.clear_messages()
+		inbox.hold_the_same(**message)
+		return inbox.record_message(**message, **rest)
 
 
 def _receiver_for(store):

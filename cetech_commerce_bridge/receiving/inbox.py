@@ -225,8 +225,18 @@ def _title(topic, business_key, event_id):
 	return f"{topic} {about}".strip()[:140]
 
 
-def _by_key(key):
-	return frappe.db.get_value(MESSAGE, {"idempotency_key": key}, ["name", "status"], as_dict=True)
+def hold_the_same(*, external_instance, topic, payload, event_id=None, business_key=None):
+	"""Wait until nobody else is at this same message, and keep it for this transaction.
+
+	It has to be the first thing a transaction reads, so that what it reads next is not older."""
+	digest = payload_hash(canonical_json(without_secrets(payload)))
+	_by_key(repeat_guard(external_instance, topic, event_id, business_key, digest), for_update=True)
+
+
+def _by_key(key, for_update=False):
+	return frappe.db.get_value(
+		MESSAGE, {"idempotency_key": key}, ["name", "status"], as_dict=True, for_update=for_update
+	)
 
 
 def _count_repeat(name):
