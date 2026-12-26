@@ -23,7 +23,7 @@
    "reqd": 1,
    "in_list_view": 1,
    "columns": 2,
-   "description": "Business customers the sales team approved for these prices are put in this group in ERPNext."
+   "description": "Business customers the sales team approved for these prices are put in this group in ERPNext. Its name is also the group's name at the store, and a signed-in customer can read it there: choose a name they may see."
   },
   {
    "fieldname": "price_list",
