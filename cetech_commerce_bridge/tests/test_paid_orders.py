@@ -16,6 +16,7 @@ from cetech_pim.tests.factories import make_user
 from cetech_commerce_bridge import hooks, paid_orders
 from cetech_commerce_bridge.medusa import orders as medusa_orders
 from cetech_commerce_bridge.paid_orders import LEFT, SUBMITTED, look_at, submit_due_stores, submit_for_store
+from cetech_commerce_bridge.tests import erp
 from cetech_commerce_bridge.tests.test_medusa_payments import MedusaPaymentCase, paystack
 from cetech_commerce_bridge.tests.test_orders import CONNECTION, order
 from cetech_commerce_bridge.tests.test_payments import PaymentsCase
@@ -29,6 +30,20 @@ from cetech_commerce_bridge.woocommerce.orders import (
 
 LONG_AGO = "2026-01-01 00:00:00"
 JOB = "cetech_commerce_bridge.paid_orders.submit_due_stores"
+
+
+def goods_for(connection, pieces=1000):
+	"""The shelves hold enough for every draft of this shop, as on a day when nothing is short."""
+	drafts = frappe.get_all(
+		ORDER, filters={"external_instance": connection, "sales_order": ("is", "set")}, pluck="sales_order"
+	)
+	for row in frappe.get_all(
+		"Sales Order Item",
+		filters={"parent": ("in", drafts or [""]), "docstatus": 0},
+		fields=["item_code", "warehouse"],
+	):
+		if row.warehouse:
+			erp.stock(row.item_code, row.warehouse, pieces)
 
 
 class PaidCase(PaymentsCase):
@@ -49,6 +64,7 @@ class PaidCase(PaymentsCase):
 		"""A paid order read from the shop, with the draft Sales Order the store app made."""
 		self.read(order(number, **{"payment_method": "paystack", **extra}))
 		self.assertEqual(make_sales_order(self.name(number)), MADE)
+		goods_for(self.connection)
 		return frappe.get_doc("Sales Order", self.kept(number).sales_order)
 
 	def kept(self, number):
@@ -280,6 +296,43 @@ class TestAPaidOrderSubmitsItself(PaidCase):
 		sales_order.submit()
 		self.assertEqual(sales_order.docstatus, 1)
 
+	def test_erpnexts_reason_ends_with_a_full_stop_before_the_next_sentence(self):
+		sales_order = self.draft(6119)
+		frappe.db.set_value("Customer", sales_order.customer, "disabled", 1)
+		with patch.object(frappe, "log_error"):
+			self.round()
+		[said] = [text for text in self.comments(sales_order) if "did not submit this Sales Order" in text]
+		self.assertNotIn("disabled A person", said)
+		self.assertIn(". A person checks it and submits it.", said)
+
+	def test_goods_the_till_sold_meanwhile_leave_the_order_for_a_person(self):
+		"""ERPNext submits a Sales Order whatever the shelf holds: the store app looks first."""
+		sales_order = self.draft(6120)
+		row = sales_order.items[0]
+		erp.stock(row.item_code, row.warehouse, 0)
+		self.assertEqual(self.round(), {SUBMITTED: 0, LEFT: 1, "waits": 0})
+		self.left(6120, sales_order, "The goods are not all there")
+		self.assertIn(row.item_code, self.kept(6120).self_submit_note)
+		# Goods come in later: it was said once, and a person submits it.
+		erp.stock(row.item_code, row.warehouse, 50)
+		self.assertEqual(self.round(), {SUBMITTED: 0, LEFT: 0, "waits": 0})
+		sales_order.reload()
+		self.assertEqual(sales_order.docstatus, 0)
+
+	def test_goods_a_submitted_order_has_asked_for_do_not_count(self):
+		sales_order = self.draft(6121)
+		row = sales_order.items[0]
+		needed = row.stock_qty or row.qty
+		erp.stock(row.item_code, row.warehouse, needed + 1, reserved=2)
+		self.assertEqual(self.round(), {SUBMITTED: 0, LEFT: 1, "waits": 0})
+		self.left(6121, sales_order, "that no other order has asked for")
+
+	def test_exactly_enough_goods_are_enough(self):
+		sales_order = self.draft(6122)
+		for row in sales_order.items:
+			erp.stock(row.item_code, row.warehouse, row.stock_qty or row.qty)
+		self.assertEqual(self.round(), {SUBMITTED: 1, LEFT: 0, "waits": 0})
+
 	def test_a_database_that_was_busy_is_no_refusal(self):
 		from erpnext.selling.doctype.sales_order.sales_order import SalesOrder
 
@@ -345,6 +398,7 @@ class TestAPaidMedusaOrder(MedusaPaymentCase):
 		frappe.db.set_value(CONNECTION, self.connection, "submit_paid_orders_from", LONG_AGO)
 
 	def round(self):
+		goods_for(self.connection)
 		return submit_for_store(self.connection, commit=False)
 
 	def test_a_captured_order_whose_draft_is_the_shops_order_is_submitted(self):

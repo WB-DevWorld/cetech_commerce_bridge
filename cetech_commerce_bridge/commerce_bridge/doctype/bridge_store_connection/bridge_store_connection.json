@@ -660,7 +660,7 @@
    "fieldtype": "Int",
    "label": "Days Kept for Collection",
    "non_negative": 1,
-   "description": "How many days an order is kept for the customer, counted from the day it is made ready: the last day to collect is that day plus this number. Left at 0, no last day is said to anyone. Nothing is cancelled or put back in stock by itself when the day has passed: Orders and Shops names the order, and a person decides."
+   "description": "How many days an order is kept for the customer, counted from the day it is made ready: the last day to collect is that day plus this number. Left at 0, no last day is said to anyone. Used only where the shop's own delivery system names no last day: a Medusa store, or a WooCommerce shop without the Delivery Engine. For a WooCommerce order that the Delivery Engine handles, the engine keeps the day and tells the customer, so this number is not used: the engine's day is read and shown on the order once the engine has been told that the order is ready. Nothing is cancelled or put back in stock by itself when the day has passed: Orders and Shops names the order, and a person decides."
   },
   {
    "fieldname": "column_break_collection",
@@ -1302,7 +1302,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-26 17:00:00.000000",
+ "modified": "2026-12-26 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Connection",

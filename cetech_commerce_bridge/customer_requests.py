@@ -59,6 +59,22 @@ its customers stand behind it, with no name and no contact: it tells its own cus
    no longer change answers why in one word: ``ordered`` or ``finished``.
 8. ``status`` also names the request's Material Request and the day its row asks the goods for, while
    it waits on one. ``statuses`` answers for up to a hundred of the shop's own requests at once.
+9. **Goods that came without their Material Request.** Goods a submitted Material Request asks for may
+   be bought with a cash bill (a Purchase Invoice with Update Stock), which cannot name it: they come
+   in, the request is marked, and ERPNext goes on counting them as asked for, because the Material
+   Request stays Pending. So pieces the store app's own requests added to a submitted Material Request
+   no longer count as coming once those requests have arrived, been told or been closed, as far as its
+   row is still open, and never below nought. What another request still waits for there, a buyer's own
+   pieces and what is on a Purchase Order stay counted. The Material Request is never changed: at the
+   moment the request is marked it gets one comment, which says that it can be stopped if nothing more
+   is to be bought.
+10. **A shop takes a line back** (agreed with the Matlao team, CETECH-ERPNext issue 202). None of the
+   shop's customers wants the goods any more: it sends the same ``request_id`` with ``quantity`` 0. A
+   line it answers for itself is closed without goods, with a reason that says so, and what it added
+   comes off the draft Material Request, as when a person closes it. Once the goods are ordered or
+   here the answer is ``"changed": false, "why": "ordered"`` and nothing changes: the goods come and
+   are sold as stock, and a note on the request tells staff so. A request that names a customer is
+   not closed this way: staff close it.
 
 Nothing here sends the customer a message, takes a payment or holds goods back for anyone.
 """
@@ -108,6 +124,8 @@ READY = (*TO_TELL, *SHOP_TELLS)
 # Still without their goods.
 STILL_WAIT = (NEW, WAITS_FOR_PRODUCT, ON_REQUEST)
 FINISHED = (TOLD, CLOSED)
+# No longer waiting for goods of a Material Request: they are here, or are not wanted any more (rule 9).
+GOODS_NOT_AWAITED = (ARRIVED, ARRIVED_SHOP, TOLD, CLOSED)
 
 # What only the rules write, and what only the online door writes.
 SET_BY_THE_RULES = (
@@ -627,14 +645,60 @@ def draft_pieces(item, company):
 
 
 def coming_pieces(item, company):
-	"""What ERPNext says is asked for or on order of an Item in the company's warehouses (Bin)."""
+	"""What ERPNext says is asked for or on order of an Item in the company's warehouses (Bin), less
+	what will not come that way any more (rule 9). Never below nought."""
 	found = frappe.db.sql(
 		"""select sum(bin.indented_qty + bin.ordered_qty) from `tabBin` bin
 		join `tabWarehouse` warehouse on warehouse.name = bin.warehouse
 		where bin.item_code = %s and warehouse.company = %s""",
 		(item, company),
 	)
-	return max(flt(found[0][0]) if found else 0, 0)
+	coming = flt(found[0][0]) if found else 0
+	return max(coming - sum(_no_longer_coming(item, company).values()), 0)
+
+
+def _no_longer_coming(item, company):
+	"""Rule 9: ``{(Material Request, warehouse): pieces}`` of an Item that ERPNext still counts as asked
+	for, and that nobody waits for through that Material Request any more.
+
+	Only pieces the store app's own requests added, on a submitted Material Request that is not
+	stopped, and only as far as its row is still open (asked for, with no Purchase Order yet): goods
+	that came through their Purchase Order are counted off by ERPNext itself, and are not counted off
+	twice. What a request that still waits there added is left, and so is what a buyer added himself."""
+	done, still = {}, {}
+	for row in frappe.get_all(
+		REQUEST,
+		filters={
+			"item": item,
+			"company": company,
+			"material_request": ("is", "set"),
+			"added_qty": (">", 0),
+			"status": ("in", (ON_REQUEST, *GOODS_NOT_AWAITED)),
+		},
+		fields=["material_request", "warehouse", "status", "added_qty"],
+	):
+		pieces = still if row.status == ON_REQUEST else done
+		key = (row.material_request, row.warehouse)
+		pieces[key] = pieces.get(key, 0) + flt(row.added_qty)
+	if not done:
+		return {}
+	open_rows = frappe.db.sql(
+		"""select line.parent, line.warehouse, sum(line.stock_qty - line.ordered_qty)
+		from `tabMaterial Request Item` line
+		join `tabMaterial Request` mr on mr.name = line.parent
+		where line.item_code = %(item)s and line.parent in %(names)s and mr.docstatus = 1
+		and mr.status != 'Stopped' and mr.material_request_type = 'Purchase'
+		and line.stock_qty > line.ordered_qty
+		group by line.parent, line.warehouse""",
+		{"item": item, "names": sorted({name for name, _warehouse in done})},
+	)
+	gone = {}
+	for name, warehouse, still_open in open_rows:
+		key = (name, warehouse)
+		pieces = min(done.get(key, 0), max(flt(still_open) - still.get(key, 0), 0))
+		if pieces > TINY:
+			gone[key] = pieces
+	return gone
 
 
 def waiting_pieces(item, company, apart_from=None):
@@ -651,19 +715,24 @@ def _what_covers(item, company):
 	"""The Material Request or Purchase Order that still has this Item to come, in words, or None.
 
 	Only its number is kept, as text: a buyer's own record is never linked from here, so that it can
-	be changed and deleted as before."""
+	be changed and deleted as before. A Material Request whose pieces no longer count as coming
+	(rule 9) is passed over."""
 	found = frappe.db.sql(
-		"""select mr.name from `tabMaterial Request Item` line
+		"""select mr.name, line.warehouse, sum(line.stock_qty - line.ordered_qty)
+		from `tabMaterial Request Item` line
 		join `tabMaterial Request` mr on mr.name = line.parent
 		join `tabWarehouse` warehouse on warehouse.name = line.warehouse
 		where line.item_code = %s and warehouse.company = %s and mr.docstatus = 1
 		and mr.status != 'Stopped' and mr.material_request_type != 'Material Issue'
 		and line.stock_qty > line.ordered_qty
-		order by mr.creation asc limit 1""",
+		group by mr.name, line.warehouse
+		order by mr.creation asc, mr.name asc""",
 		(item, company),
 	)
-	if found:
-		return _("Material Request {0}").format(found[0][0])
+	gone = _no_longer_coming(item, company) if found else {}
+	for name, warehouse, still_open in found:
+		if flt(still_open) - gone.get((name, warehouse), 0) > TINY:
+			return _("Material Request {0}").format(name)
 	found = frappe.db.sql(
 		"""select po.name from `tabPurchase Order Item` line
 		join `tabPurchase Order` po on po.name = line.parent
@@ -898,6 +967,8 @@ def mark_arrived(item, warehouse, apart_from=None):
 			continue
 		free -= flt(row.stock_qty)
 		request = frappe.get_doc(REQUEST, row.name)
+		key = (request.material_request, warehouse)
+		before = _no_longer_coming(item, request.company).get(key, 0) if request.material_request else 0
 		if shop_tells(row):
 			# Rule 6: the shop reads that the goods are here and tells its own customers. No note under the bell.
 			request.db_set("status", ARRIVED_SHOP)
@@ -909,8 +980,28 @@ def mark_arrived(item, warehouse, apart_from=None):
 				_("The goods are at {0}. Tell the customer, then press Customer Told.").format(warehouse),
 			)
 			_tell_who_wrote_it(row, warehouse)
+		if request.material_request:
+			_say_it_came_without(request, before)
 		marked.append(row.name)
 	return marked
+
+
+def _say_it_came_without(request, before):
+	"""Rule 9: the goods of a request came in while its submitted Material Request still asks for them.
+	One comment there for a person, at the moment the request is marked, so once for a request.
+	``before`` is what that Material Request had counted off before this request was marked."""
+	gone = _no_longer_coming(request.item, request.company).get(
+		(request.material_request, request.warehouse), 0
+	)
+	pieces = gone - before
+	if pieces <= TINY:
+		return
+	frappe.get_doc(MATERIAL_REQUEST, request.material_request).add_comment(
+		"Comment",
+		_(
+			"Customer request {0}: its goods came into {1} without this Material Request, for example bought with a cash bill. {2} of {3} are still asked for here, and the store app no longer counts them as on the way: the next customer's goods are asked for afresh. If nothing more is to be bought on this Material Request, stop it (the button Stop)."
+		).format(request.name, request.warehouse, _number(pieces), request.item),
+	)
 
 
 def _tell_who_wrote_it(row, warehouse):
@@ -977,10 +1068,27 @@ def close_without_goods(name, why):
 			_('This request is finished already: it stands as "{0}".').format(_(doc.status)),
 			frappe.ValidationError,
 		)
-	said = _take_off(doc)
-	doc.db_set({"status": CLOSED, "closed_why": why})
+	said = _close(doc, why)
 	_note(doc, " ".join(filter(None, (_("Closed without goods: {0}").format(why), said))))
 	return {"status": CLOSED, "said": said}
+
+
+def _close(doc, why):
+	"""Close a request: what it added comes off its draft Material Request. Returns what happened there.
+
+	Once its pieces are off the draft, the request says that it has none on it, so that nothing is
+	counted off for it when that draft is submitted later (rule 9)."""
+	on_a_draft = (
+		doc.status == ON_REQUEST
+		and doc.material_request
+		and frappe.db.get_value(MATERIAL_REQUEST, doc.material_request, "docstatus") == 0
+	)
+	said = _take_off(doc)
+	values = {"status": CLOSED, "closed_why": why}
+	if on_a_draft:
+		values["added_qty"] = 0
+	doc.db_set(values)
+	return said
 
 
 # The online door
@@ -993,8 +1101,10 @@ def receive(**body):
 
 	Returns ``{"received": True, "reference": <name>}``. When the shop sends other numbers for a line
 	it answers for itself, the answer also has ``"changed"``, and ``"why"`` in one word when that is
-	False (rule 7)."""
+	False (rule 7). ``quantity`` 0 takes such a line back (rule 10)."""
 	store = _store_of_the_login()
+	if _is_nought(body.get("quantity")):
+		return _taken_back(store, body)
 	values = _checked(body)
 	found = frappe.db.get_value(
 		REQUEST, {"request_id": values["request_id"]}, ["name", "external_instance"], as_dict=True
@@ -1089,6 +1199,72 @@ def _new_numbers(name, store, values, body):
 	doc.flags.new_numbers_from_the_door = True
 	doc.save(ignore_permissions=True)
 	return {"changed": True}
+
+
+def _is_nought(value):
+	"""True when a shop sent ``quantity`` as nought, as a number or as text."""
+	if value is None or isinstance(value, bool):
+		return False
+	try:
+		return float(str(value).strip()) == 0
+	except ValueError:
+		return False
+
+
+def _taken_back(store, body):
+	"""Rule 10: the shop sent a ``request_id`` again with ``quantity`` 0, because none of its customers
+	wants the goods any more. The answer, in the shape of rule 7.
+
+	Only ``request_id`` is read. A line the shop answers for itself is closed without goods, and what
+	it added comes off its draft Material Request: ``{"changed": True}``. Once its goods are ordered
+	or here, or it is finished, nothing changes and the answer says why in one word. A request that
+	names a customer is CETECH's staff's to close, and is refused in words."""
+	number = str(body.get("request_id") or "").strip()
+	if not number:
+		frappe.throw(_("Missing: {0}.").format("request_id"), frappe.ValidationError)
+	if len(number) > SHORT or not REQUEST_NUMBER.match(number):
+		frappe.throw(_("request_id has letters, digits and _ . : - only."), frappe.ValidationError)
+	found = frappe.db.get_value(REQUEST, {"request_id": number}, ["name", "external_instance"], as_dict=True)
+	if not found:
+		frappe.throw(
+			_(
+				"quantity 0 takes a line back, and this shop has sent no line with that request_id. A new line needs a quantity above 0."
+			),
+			frappe.ValidationError,
+		)
+	if found.external_instance != store:
+		frappe.throw(_("That request number belongs to another shop."), frappe.ValidationError)
+	doc = frappe.get_doc(REQUEST, found.name)
+	if not shop_tells(doc):
+		frappe.throw(
+			_(
+				"quantity 0 takes back a line the shop added up for its own customers (one sent with customers). This request names a customer: CETECH's staff close it. Tell them that the customer no longer wants it."
+			),
+			frappe.ValidationError,
+		)
+	answer = {"received": True, "reference": doc.name}
+	if why := _why_not(doc):
+		if why == ORDERED:
+			_say_once(
+				doc,
+				_(
+					"The shop said that none of its customers wants this any more. The goods are ordered or here already, so the line stays as it is and nothing was changed: the goods are sold as stock. Press Close Without Goods, or The Shop Has Told Them once they are here, so that they are free for the next customer."
+				),
+			)
+		return {**answer, "changed": False, "why": why}
+	why = _("The shop took this line back: none of its customers wants it any more.")
+	said = _close(doc, why)
+	_note(doc, " ".join(filter(None, (why, said))))
+	return {**answer, "changed": True}
+
+
+def _say_once(doc, text):
+	"""A note on a request that is written once, however often its cause comes again."""
+	if not frappe.db.exists(
+		"Comment",
+		{"reference_doctype": doc.doctype, "reference_name": doc.name, "content": ("like", f"%{text}%")},
+	):
+		_note(doc, text)
 
 
 def _why_not(doc):

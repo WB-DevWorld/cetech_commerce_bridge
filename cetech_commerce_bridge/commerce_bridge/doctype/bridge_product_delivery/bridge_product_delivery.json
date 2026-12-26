@@ -9,6 +9,7 @@
   "product",
   "product_name",
   "external_instance",
+  "medusa_sales_channel",
   "column_break_wish",
   "wish",
   "note"
@@ -46,6 +47,15 @@
    "description": "The shop the wish is for. Another shop gets a line of its own."
   },
   {
+   "fieldname": "medusa_sales_channel",
+   "fieldtype": "Autocomplete",
+   "label": "For This Sales Channel Only",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "set_only_once": 1,
+   "description": "Optional, and only for a Medusa store that is several shops. Left empty, the wish is for every shop of the store. Choose one of the store's sales channels (the lines under Sales Channel for Each Medusa Sales Channel on its connection) and the wish is for that shop alone. A wish for the whole store beside it then counts for the store's other shops."
+  },
+  {
    "fieldname": "column_break_wish",
    "fieldtype": "Column Break"
   },
@@ -68,7 +78,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-26 10:00:00.000000",
+ "modified": "2026-12-26 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Product Delivery",

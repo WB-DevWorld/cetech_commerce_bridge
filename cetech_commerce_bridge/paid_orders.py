@@ -20,6 +20,11 @@ at, and one is submitted by the store app only when **all** of these hold:
 - every line of the shop's order found its Item, and the draft still holds exactly those Items and
   quantities: a draft a person changed is theirs to submit;
 - the draft's total is what the customer paid, to the cent, in the same currency;
+- the goods are there: each warehouse on the draft holds as many of each stock Item as the order
+  needs, not counting what submitted orders have already asked for. ERPNext itself submits a Sales
+  Order whatever the shelf holds and refuses only the Delivery Note, so without this rule an order
+  whose last piece the till sold meanwhile would look ready to pack (found on the practice system,
+  26 Dec 2026);
 - for a Medusa order: it is not an order in parts (goods of two companies), and the shop names no
   other owner for a line than its Item has.
 
@@ -176,6 +181,8 @@ def judge(order, sales_order):
 		return NO, why
 	if wanted != _draft_lines(sales_order):
 		return NO, _("The draft no longer holds exactly the Items and quantities of the shop's order.")
+	if short := _short_of_goods(sales_order):
+		return NO, short
 	return _paystack(order)
 
 
@@ -301,6 +308,29 @@ def _draft_lines(sales_order):
 	return _rounded(found)
 
 
+def _short_of_goods(sales_order):
+	"""Why not, where a warehouse on the draft holds fewer of a stock Item than the order needs once
+	what submitted orders have asked for is taken off (as the shops are told their stock); else None."""
+	wanted = {}
+	for row in sales_order.items:
+		if not row.warehouse or cint(row.get("delivered_by_supplier")):
+			continue
+		if not cint(frappe.get_cached_value("Item", row.item_code, "is_stock_item")):
+			continue
+		key = (row.item_code, row.warehouse)
+		wanted[key] = wanted.get(key, 0) + flt(row.stock_qty or row.qty)
+	for (item, warehouse), needed in wanted.items():
+		held = frappe.db.get_value(
+			"Bin", {"item_code": item, "warehouse": warehouse}, ["actual_qty", "reserved_qty"], as_dict=True
+		)
+		free = max(flt(held.actual_qty) - flt(held.reserved_qty), 0) if held else 0
+		if free + 1e-9 < needed:
+			return _(
+				"The goods are not all there: {0} holds {1} of {2} that no other order has asked for, and this order needs {3}."
+			).format(warehouse, f"{free:g}", item, f"{needed:g}")
+	return None
+
+
 # Inside
 # ------
 
@@ -343,6 +373,10 @@ def _placed_since(order):
 
 def _leave(order, why):
 	"""Once, then a person: the store order says why, the draft gets one comment, and it is not tried again."""
+	why = (why or "").strip()
+	if why and why[-1] not in ".!?":
+		# ERPNext's own reasons often end without one, and the next sentence follows on the comment.
+		why += "."
 	_mark(order.name, LEFT, why)
 	if frappe.db.exists("Sales Order", order.sales_order):
 		frappe.get_doc("Sales Order", order.sales_order).add_comment(

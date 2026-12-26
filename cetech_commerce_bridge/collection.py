@@ -19,9 +19,24 @@ are packed and set aside. It is offered only when both of these hold:
 Who may press: whoever may read the store order and may write its Sales Order in ERPNext. Nothing
 here gives anyone a right they did not have.
 
-The press writes who pressed, when, and the **last day to collect**: the day it was made ready plus
-**Days Kept for Collection** from the shop's connection. That box starts empty, and empty means no
-last day: none is written and none is told to anyone.
+The press writes who pressed and when. **The last day to collect** is said once, by whoever tells
+the customer:
+
+- for a WooCommerce order that the Delivery Engine handles, the engine keeps the day and its email
+  names it. The store app counts none of its own there: it reads ``collect_by`` from the engine's
+  answer to ``ready_for_collection`` and keeps that on the order (``keep_last_day``; CETECH-ERPNext
+  issue 205). Until the engine has answered, and where it is not told at all, the order has no last
+  day here;
+- everywhere else (a Medusa store, a WooCommerce shop without the engine) the shop's delivery system
+  gives none, so it is the day the order was made ready plus **Days Kept for Collection** from the
+  shop's connection. That box starts empty, and empty means no last day: none is written and none is
+  told to anyone.
+
+**Not ready after all.** Whoever may press can take the press back, while not all of the order is
+handed over and no shop was told (``not_ready_after_all``). A change still waiting on the send list
+is taken back with it, and a new press later lists a change of its own. Once the shop was told, or
+may have been, nothing is taken back anywhere: the shop may have told the customer, the store app
+cannot undo that, and nothing is cancelled at a shop on a guess. The answer says so and what to do.
 
 **The hand-over is the Delivery Note**, submitted at the counter, as for every order.
 
@@ -29,8 +44,10 @@ last day: none is written and none is told to anyone.
 
 - a Medusa store, under Tell the Store When an Order Is Ready to Collect (``medusa/collection.py``);
 - the Delivery Engine of a WooCommerce shop, under Tell the Delivery Engine How Deliveries Go
-  (``woocommerce/engine_progress.py``): ``ready_for_collection`` at the press, ``collected`` at
-  the Delivery Note that hands over the last of it.
+  (``woocommerce/engine_progress.py``): ``ready_for_collection`` at the press, with ``processing``
+  first where the shipment has not had it, and ``collected`` at the Delivery Note that hands over
+  the last of it. A shop that does not record pick-ups has no shipment for the order: nothing is
+  sent, and the change, a comment on the order and the order's page say so (``say_not_recorded``).
 
 The store app sends the customer no message: the shop does, from what it is told.
 
@@ -44,6 +61,7 @@ to the Error Log.
 """
 
 import json
+import re
 
 import frappe
 from frappe import _
@@ -63,6 +81,8 @@ STORE_PICKUP = "store_pickup"
 WOOCOMMERCE_PICK_UPS = ("local_pickup", "legacy_local_pickup", "pickup_location")
 PICK_UP = "Pick-up"
 SAVEPOINT = "bridge_collection"
+# A day as the Delivery Engine writes it in ``collect_by``: 2027-01-31.
+A_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 ROW_FIELDS = (
 	"name",
 	"external_instance",
@@ -81,15 +101,31 @@ ROW_FIELDS = (
 
 def is_pick_up(order):
 	"""True only when the shop's own record of this order says the customer collects all of it."""
-	try:
-		record = json.loads(order.get("store_record") or "{}")
-	except ValueError:
-		return False
-	if not isinstance(record, dict):
+	record = _record(order)
+	if not record:
 		return False
 	if kind_of(order.external_instance) == MEDUSA:
 		return _medusa_pick_up(order.external_instance, record)
 	return _woocommerce_pick_up(record)
+
+
+def shop_names_the_day(order):
+	"""True for an order whose last day to collect is the shop's delivery system's to say: a WooCommerce
+	order that the Delivery Engine handles. The engine keeps the day and names it to the customer, so
+	the store app counts none of its own for it (CETECH-ERPNext issue 205)."""
+	if kind_of(order.external_instance) == MEDUSA:
+		return False
+	from cetech_commerce_bridge.woocommerce.delivery import fulfilment_choices
+
+	return bool(fulfilment_choices(_record(order)))
+
+
+def _record(order):
+	try:
+		record = json.loads(order.get("store_record") or "{}")
+	except ValueError:
+		return {}
+	return record if isinstance(record, dict) else {}
 
 
 def _woocommerce_pick_up(record):
@@ -141,8 +177,8 @@ def standing(order):
 	"""Where a pick-up order stands, for its pages. None for an order that is not one.
 
 	``ready_on``, ``collect_by``, ``late`` (its last day has passed), ``waits`` (made ready and not
-	handed over yet), ``open`` (it can be made ready now), ``offer`` (and this login may press Ready
-	to Collect) and ``words``.
+	handed over yet), ``take_back`` (and this login may say it is not ready after all), ``open`` (it
+	can be made ready now), ``offer`` (and this login may press Ready to Collect) and ``words``.
 	"""
 	ready_on = order.get("ready_to_collect_on")
 	if not ready_on and not is_pick_up(order):
@@ -152,6 +188,7 @@ def standing(order):
 		"collect_by": order.get("collect_by"),
 		"late": False,
 		"waits": False,
+		"take_back": False,
 		"open": False,
 		"offer": False,
 		"words": None,
@@ -167,8 +204,9 @@ def standing(order):
 			found["words"] = _("It was ready to collect from {0} and has been handed over.").format(since)
 		else:
 			found["waits"] = True
+			found["take_back"] = may_press(order)
 			found["late"] = is_late(order.get("collect_by"))
-			found["words"] = _waiting_words(since, order.get("collect_by"), found["late"])
+			found["words"] = _waiting_words(order, since, order.get("collect_by"), found["late"])
 		return found
 	why = _why_not_now(order, sales_order)
 	if not why:
@@ -195,7 +233,10 @@ def is_late(collect_by):
 
 
 def last_day(store, ready_on):
-	"""The last day to collect for an order of this shop made ready then, or None when the shop keeps none."""
+	"""The last day to collect for an order of this shop made ready then, or None when the shop keeps none.
+
+	Counted by the store app, so only for an order whose shop's delivery system names no day of its own
+	(``shop_names_the_day``)."""
 	days = cint(frappe.db.get_value(CONNECTION, store, DAYS))
 	if days <= 0:
 		return None
@@ -248,8 +289,8 @@ def _why_not_now(order, sales_order):
 def ready_to_collect(name):
 	"""Say that a pick-up order is packed and set aside. Returns ``{"ready_on", "collect_by", "message"}``.
 
-	Writes who pressed, when and the last day; tells the shop when its connection asks for it. It
-	changes no Sales Order, no stock and no payment.
+	Writes who pressed, when and, where the store app counts it, the last day; tells the shop when its
+	connection asks for it. It changes no Sales Order, no stock and no payment.
 	"""
 	order = frappe.get_doc(ORDER, name)
 	order.check_permission("read")
@@ -273,7 +314,8 @@ def ready_to_collect(name):
 	if frappe.db.get_value(ORDER, name, "ready_to_collect_on", for_update=True):
 		frappe.throw(_("This order is already marked ready to collect."), frappe.ValidationError)
 	ready_on = now_datetime()
-	collect_by = last_day(order.external_instance, ready_on)
+	from_the_shop = shop_names_the_day(order)
+	collect_by = None if from_the_shop else last_day(order.external_instance, ready_on)
 	frappe.db.set_value(
 		ORDER,
 		name,
@@ -286,11 +328,7 @@ def ready_to_collect(name):
 	)
 	order.ready_to_collect_on, order.collect_by = ready_on, collect_by
 	order.ready_to_collect_by = frappe.session.user
-	words = (
-		_("Ready to collect. The last day to collect is {0}.").format(format_date(collect_by))
-		if collect_by
-		else _("Ready to collect. This shop keeps no last day for collection.")
-	)
+	words = " ".join([_("Ready to collect."), _last_day_words(order, collect_by)])
 	order.add_comment("Comment", words)
 	_safely(_tell_ready, order)
 	return {
@@ -308,6 +346,179 @@ def _tell_ready(order):
 	from cetech_commerce_bridge.woocommerce import engine_progress
 
 	return engine_progress.tell_collection(order, engine_progress.READY)
+
+
+# Not ready after all
+# -------------------
+
+
+@frappe.whitelist(methods=["POST"])
+def not_ready_after_all(name):
+	"""Take Ready to Collect back for an order that is not ready after all. Returns ``{"message"}``.
+
+	Only while not all of it is handed over, and only while no shop was told. A change that waits on
+	the send list is taken back with it. Once the shop was told, or may have been, this refuses in
+	words that say so and what to do, and changes nothing here or at the shop. It changes no Sales
+	Order, no stock and no payment.
+	"""
+	order = frappe.get_doc(ORDER, name)
+	order.check_permission("read")
+	if not order.ready_to_collect_on:
+		frappe.throw(
+			_("This order is not marked ready to collect, so there is nothing to take back."),
+			frappe.ValidationError,
+		)
+	if not may_press(order):
+		frappe.throw(
+			_(
+				"Your login may not change Sales Orders, so it cannot take Ready to Collect back. Ask someone with the Sales User role."
+			),
+			frappe.PermissionError,
+		)
+	if _delivered_in_full(order.sales_order):
+		frappe.throw(
+			_("All of this order has already been handed over, so Ready to Collect cannot be taken back."),
+			frappe.ValidationError,
+		)
+	# One at a time, also when two people press at the same moment.
+	ready_on = frappe.db.get_value(ORDER, name, "ready_to_collect_on", for_update=True)
+	if not ready_on:
+		frappe.throw(_("This order is no longer marked ready to collect."), frappe.ValidationError)
+	medusa = kind_of(order.external_instance) == MEDUSA
+	why = _(
+		"Taken back: the order was not ready to collect after all, said before this change went to the shop."
+	)
+	tried = False
+	if medusa:
+		from cetech_commerce_bridge.medusa import collection as medusa_collection
+
+		done = medusa_collection.take_back_ready(order, why)
+	else:
+		tried = _tried_in_part(order)
+		done = _take_back_engine(order, "ready_for_collection", None, why)
+	if done == "told":
+		frappe.throw(_told_words(medusa), frappe.ValidationError, title=_("The shop was already told"))
+	frappe.db.set_value(
+		ORDER,
+		name,
+		{"ready_to_collect_on": None, "ready_to_collect_by": None, "collect_by": None},
+		update_modified=False,
+	)
+	words = [
+		_("This order is no longer marked ready to collect (it had been since {0}).").format(
+			format_date(getdate(ready_on))
+		)
+	]
+	if done:
+		words.append(_("The shop had not been told yet, and it will not be."))
+	else:
+		words.append(_("No shop had been told."))
+	if done and tried:
+		words.append(
+			_(
+				"A try at telling the shop had failed before, so its shipment may have been moved part of the way: look at the order in WordPress."
+			)
+		)
+	words.append(_("Press Ready to Collect again once it is packed and set aside."))
+	words = " ".join(words)
+	order.add_comment("Comment", words)
+	return {"message": words}
+
+
+def _told_words(medusa):
+	words = [
+		_(
+			"The shop was already told that this order is ready, or may have been, and it may have told the customer. So it cannot be taken back here. Nothing was changed at the shop, and the order still waits to be collected."
+		),
+		_(
+			"Tell the customer that the order is not ready yet. Once it is ready, nothing more needs doing here."
+		),
+	]
+	if medusa:
+		words.append(
+			_(
+				"If it will not be collected at all, cancel its Sales Order: the store order then says what to do in Medusa."
+			)
+		)
+	else:
+		words.append(
+			_(
+				"If it will not be collected at all, cancel its Sales Order: the store order then says what to do in WordPress."
+			)
+		)
+	return " ".join(words)
+
+
+def _tried_in_part(order):
+	"""True when a try at telling the Delivery Engine began and failed after it may have written: the
+	change waits or stands for a person, was tried, and was not stopped before anything was sent."""
+	from cetech_commerce_bridge.sending import NEEDS_ATTENTION, WILL_RETRY
+	from cetech_commerce_bridge.woocommerce import engine_progress
+
+	change = engine_progress.ready_change(order)
+	return bool(
+		change
+		and change.status in (WILL_RETRY, NEEDS_ATTENTION)
+		and cint(change.attempts)
+		and change.last_error_code not in engine_progress.NOTHING_WRITTEN
+	)
+
+
+# What the shop's delivery system answered (woocommerce/engine_progress.py calls these)
+# ------------------------------------------------------------------------------------
+
+
+def keep_last_day(name, days):
+	"""Keep the last day to collect as the shop's delivery system named it. Returns the day kept, or None.
+
+	``days``: what the Delivery Engine said in ``collect_by`` for each pick-up shipment of the order,
+	as it came. Of several days the earliest is kept. Nothing readable among them, or an order that is
+	no longer marked ready, changes nothing: a day already kept is never taken away here.
+	"""
+	found = sorted(day for day in (_as_day(text) for text in days or []) if day)
+	if not found or not name:
+		return None
+	order = frappe.db.get_value(ORDER, name, ["ready_to_collect_on", "collect_by"], as_dict=True)
+	if not order or not order.ready_to_collect_on:
+		return None
+	day = found[0]
+	if order.collect_by and getdate(order.collect_by) == day:
+		return day
+	frappe.db.set_value(ORDER, name, "collect_by", day, update_modified=False)
+	frappe.get_doc(ORDER, name).add_comment(
+		"Comment",
+		_("The shop's delivery system says the last day to collect is {0}.").format(format_date(day)),
+	)
+	return day
+
+
+def say_not_recorded(name):
+	"""Say on the order, once, that the shop was not told because it holds no pick-up shipment for it."""
+	if not name or not frappe.db.exists(ORDER, name):
+		return
+	words = _not_recorded_words()
+	said = frappe.get_all(
+		"Comment",
+		filters={"reference_doctype": ORDER, "reference_name": name, "comment_type": "Comment"},
+		pluck="content",
+	)
+	if not any(words in (text or "") for text in said):
+		frappe.get_doc(ORDER, name).add_comment("Comment", words)
+
+
+def _not_recorded_words():
+	return _(
+		"The shop was not told that this order is ready: its Delivery Engine has no shipment for it, which is so when the shop does not record pick-ups. The shop sends the customer no message then. Tell the customer yourself that the order is ready."
+	)
+
+
+def _as_day(text):
+	if not isinstance(text, str) or not A_DAY.fullmatch(text.strip()):
+		return None
+	try:
+		return getdate(text.strip())
+	except Exception:
+		return None
 
 
 # The lists
@@ -446,6 +657,7 @@ def _take_back_engine(order, target, delivery_note, why):
 	from cetech_commerce_bridge.woocommerce import engine_progress
 
 	number = str(order.store_order_id or "").strip()
+	# The newest: an order made ready a second time has a change for each press.
 	change = frappe.db.get_value(
 		CHANGE,
 		{
@@ -456,6 +668,7 @@ def _take_back_engine(order, target, delivery_note, why):
 		["name", "status"],
 		as_dict=True,
 		for_update=True,
+		order_by="creation desc",
 	)
 	if not change:
 		return None
@@ -483,10 +696,32 @@ def _take_back_engine(order, target, delivery_note, why):
 # ------
 
 
-def _waiting_words(since, collect_by, late):
+def _last_day_words(order, collect_by):
+	"""The sentence on the last day of an order made ready and not past it."""
+	if collect_by:
+		return _("The last day to collect is {0}.").format(format_date(collect_by))
+	if not shop_names_the_day(order):
+		return _("This shop keeps no last day for collection.")
+	from cetech_commerce_bridge.woocommerce import engine_progress
+
+	told = engine_progress.told_ready(order)
+	if told == engine_progress.NO_SHIPMENT:
+		return _not_recorded_words()
+	if told == engine_progress.TOLD:
+		return _("The shop's delivery system named no last day to collect for this order.")
+	if told or engine_progress.is_on(order.external_instance):
+		return _(
+			"The shop's delivery system sets the last day to collect: it is written here once the shop has answered."
+		)
+	return _(
+		"The shop's delivery system sets the last day to collect. It is not known here, because the store app is not asked to tell this shop when an order is ready."
+	)
+
+
+def _waiting_words(order, since, collect_by, late):
 	words = [_("Ready to collect since {0}.").format(since)]
 	if not collect_by:
-		words.append(_("This shop keeps no last day for collection."))
+		words.append(_last_day_words(order, collect_by))
 	elif late:
 		words.append(
 			_(

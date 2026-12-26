@@ -134,13 +134,18 @@ def tell_ready(order):
 	}
 	if order.collect_by:
 		payload["collect_by"] = str(order.collect_by)
+	# An order made ready again after the press was taken back (collection.not_ready_after_all) gets a
+	# change of its own: 1 for the first press, as it always was, and one more for each press since.
+	earlier = frappe.db.count(
+		CHANGE, {"external_instance": order.external_instance, "operation": READY, "business_key": key}
+	)
 	return enqueue_change(
 		external_instance=order.external_instance,
 		operation=READY,
 		business_key=key,
 		payload=payload,
 		title=_("Order {0} at the store: ready to collect").format(order.order_number),
-		revision=1,
+		revision=1 + cint(earlier),
 		replaces_older=False,
 	)
 
@@ -366,24 +371,34 @@ def _guarded(action, writer, payload, word):
 				error_code=f"http_{status}",
 				message=(
 					f"The store did not let the store app's key mark the order as {word} ({exc}). Nothing changed "
-					f"in ERPNext. Mark it in Medusa by hand ({_by_hand(word)}), then say It arrived."
+					f"in ERPNext. {_what_next(word, key=True)}"
 				),
 			)
 		return SendResult(
 			OUTCOME_REFUSED,
 			error_code=f"http_{status}",
-			message=(
-				f"The store did not mark the order as {word} ({exc}). Look at the order in Medusa: a line may "
-				f"already be fulfilled, or not held at that location. Mark it there by hand ({_by_hand(word)}), "
-				"then say It arrived."
-			),
+			message=f"The store did not mark the order as {word} ({exc}). {_what_next(word)}",
 		)
 
 
-def _by_hand(word):
+def _what_next(word, key=False):
+	"""What a person does about a refusal, in the steps the send list offers for a change that stopped:
+	Try again now and Cancel this change. (It arrived is offered only for a change nobody is sure about.)
+	Kept short: the send list keeps 240 characters of a refusal.
+
+	Collected by hand shows on the fulfilment the store app made, so Try again now reads it and settles.
+	A fulfilment a person makes in Medusa does not carry the store app's mark, so the store app cannot
+	know it: ``docs/MEDUSA.md`` says what to do after one."""
 	if word == "collected":
-		return "on the order, Mark as picked up"
-	return "on the order, fulfil its items"
+		return (
+			"In Medusa, press Mark as picked up on the order, then Try again now here: nothing is sent twice."
+		)
+	if key:
+		return "Have the key allowed at Medusa, then press Try again now. Do not fulfil it by hand there."
+	return (
+		"A line may be fulfilled already, or not held at that location. Put that right in Medusa, then "
+		"press Try again now. Do not fulfil it by hand there."
+	)
 
 
 def fulfilment_of(order, key):
@@ -399,12 +414,14 @@ def fulfilment_of(order, key):
 
 
 def _take_back(order, operation, key, why):
+	# The newest: an order made ready a second time has a change for each press.
 	change = frappe.db.get_value(
 		CHANGE,
 		{"external_instance": order.external_instance, "operation": operation, "business_key": key},
 		["name", "status"],
 		as_dict=True,
 		for_update=True,
+		order_by="creation desc",
 	)
 	if not change:
 		return None

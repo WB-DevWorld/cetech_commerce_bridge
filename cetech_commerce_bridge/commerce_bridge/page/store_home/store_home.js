@@ -422,6 +422,7 @@
 				deal_with: [ORDERS + "deal_with", { name: order.name, note: note }],
 				delivery_note: [DELIVERY + "make_delivery_note", { name: order.name }],
 				ready_to_collect: [COLLECTION + "ready_to_collect", { name: order.name }],
+				not_ready_after_all: [COLLECTION + "not_ready_after_all", { name: order.name }],
 			};
 			busy(true);
 			const ticket = asked;
@@ -468,7 +469,8 @@
 			} else if (data.step) {
 				const step = view.order.next.buttons[Number(data.step)];
 				if (step.action === "open") return frappe.set_route("Form", step.doctype, step.name);
-				// A press the shop may tell the customer about is asked once more (Ready to Collect).
+				// A press the shop may tell the customer about is asked once more (Ready to Collect), and so
+				// is taking it back (Not Ready After All).
 				if (step.confirm) return frappe.confirm(esc(step.confirm), () => doStep(step));
 				if (!step.ask) return doStep(step);
 				const box = el.querySelector(".cb-ask");

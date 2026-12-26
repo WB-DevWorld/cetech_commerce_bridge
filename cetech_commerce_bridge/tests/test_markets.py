@@ -677,6 +677,32 @@ class TestTheMarketsOwnChecks(MarketCase):
 			doc.save(ignore_permissions=True)
 		self.assertIn("on the market Training (test)", str(caught.exception))
 
+	def test_a_payment_account_is_asked_for_the_market_s_company_from_the_first_save_on(self):
+		# The company was read from the stored record, which names no market at the first save: an account of
+		# another company went in then, and the connection could never be saved again (the walk of 26 Dec 2026).
+		def cash(company):
+			return frappe.db.get_value("Account", {"company": company, "account_type": "Cash", "is_group": 0})
+
+		def with_market(market, company, **more):
+			doc = frappe.get_doc(CONNECTION, self.ghana_connection)
+			doc.update({"market": market, "make_payment_entries": 1, **more})
+			doc.set("payment_accounts", [{"payment_method": "paystack", "account": cash(company)}])
+			return doc
+
+		frappe.db.set_value(CONNECTION, self.ghana_connection, "market", None)
+		with self.assertRaises(frappe.ValidationError) as caught:
+			with_market(self.ghana, SECOND).save(ignore_permissions=True)
+		self.assertIn(f"belongs to another company than {erp.COMPANY}", str(caught.exception))
+		doc = with_market(self.ghana, erp.COMPANY).save(ignore_permissions=True)
+		doc.reload()
+		doc.save(ignore_permissions=True)
+		# A market of another company chosen later: its accounts are asked for at that very save.
+		with self.assertRaises(frappe.ValidationError) as caught:
+			with_market(self.training, erp.COMPANY, store_main_currency=self.away).save(
+				ignore_permissions=True
+			)
+		self.assertIn(f"belongs to another company than {SECOND}", str(caught.exception))
+
 	def test_who_may_change_a_market(self):
 		meta = frappe.get_meta(MARKET)
 		writers = {row.role for row in meta.permissions if row.write or row.create}

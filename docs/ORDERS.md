@@ -76,7 +76,7 @@ For each draft Sales Order:
 
 Each order keeps how it was paid (the method and its name at the store), the payment reference, and what the store refunded.
 
-**Draft Payment Entries** (Frank, 17 December 2026, replacing "check references only" of 20 November; ADR-0010 in CETECH-ERPNext). Off by default, per Store Connection: under Payments, tick **Make Draft Payment Entries for Paid Orders** and list, in **Accounts for Payment Methods**, each payment method the store takes online (as the store names it, `paystack` or `Paystack`; capitals do not matter), the bank or cash account of the company for orders it is paid into, and optionally its Mode of Payment. Each method once.
+**Draft Payment Entries** (Frank, 17 December 2026, replacing "check references only" of 20 November; ADR-0010 in CETECH-ERPNext). Off by default, per Store Connection: under Payments, tick **Make Draft Payment Entries for Paid Orders** and list, in **Accounts for Payment Methods**, each payment method the store takes online (as the store names it, `paystack` or `Paystack`; capitals do not matter), the bank or cash account of the company for orders it is paid into, and optionally its Mode of Payment. Each method once. An account of another company is refused when the connection is saved; with a Market, the company is the market's, from the first save on (until 26 Dec 2026 a market's company was first asked at the second save). A Medusa store, which sells for several companies, lists a method once for each (`docs/MEDUSA.md`, Payments).
 
 When a person **submits** a Sales Order the store app made from a paid store order, the store app makes a **draft** Payment Entry against it: received from the customer, into the method's account, for what the store was paid (never more than is left to pay on the Sales Order), dated the day the store was paid, with the payment reference as its Reference No and the Sales Order's cost centre. The Store Order shows it under Draft Payment Entry, and a note on the Sales Order says it was made. **A person checks it and submits it**: the store app never submits a Payment Entry. ERPNext takes a payment against a Sales Order only once the order is submitted, which is why the draft comes then.
 
@@ -176,7 +176,14 @@ An order that does not say, or that goes in part each way, is never guessed at: 
 
 **Who.** Whoever may read the store order and may write its Sales Order in ERPNext: with ERPNext's own rights, a Sales User or a Sales Manager. Nothing here gives anyone a new right. A login with the Stock User role alone may do neither in ERPNext, so it is not offered the button; it hands over with the Delivery Note as before.
 
-**What it writes.** On the store order, under Delivery: Ready to Collect Since, Made Ready By and the **Last Day to Collect**. The last day is the day the order was made ready plus **Days Kept for Collection** on the shop's connection. That box starts empty. Empty, or 0, means the shop keeps no last day: none is written and none is told to anyone. A day already written does not move when the box is changed later.
+**What it writes.** On the store order, under Delivery: Ready to Collect Since, Made Ready By and the **Last Day to Collect**. The customer is to hear one last day only, so who names it depends on the shop:
+
+| The order | Its last day to collect |
+| --- | --- |
+| A WooCommerce order that the Delivery Engine handles | **The engine's.** The shop keeps a pick-up for a number of days that is set at the engine, and its email names the day. The store app counts none of its own: when the engine is told that the order is ready, its answer says the day (`collect_by`, for example `2027-01-31`), and that day is kept on the store order, with a comment. Until the engine has answered the order shows none, and where the engine is not told at all the order's page says the day is not known here. Days Kept for Collection is not used |
+| Any other order: a Medusa store, or a WooCommerce shop without the engine | The day the order was made ready plus **Days Kept for Collection** on the shop's connection. That box starts empty. Empty, or 0, means the shop keeps no last day: none is written and none is told to anyone. A day already written does not move when the box is changed later |
+
+The engine's day is read once, with its answer. If staff at the shop later agree to keep the goods longer, the day on the store order is not moved: look at the shipment in WordPress.
 
 **The hand-over** is the Delivery Note, submitted at the counter, as for every order. An order nobody made ready is handed over the same way.
 
@@ -185,15 +192,24 @@ An order that does not say, or that goes in part each way, is never guessed at: 
 | Shop | Tick on the connection | At the press | At the Delivery Note that hands over the last of it |
 | --- | --- | --- | --- |
 | Medusa | **Tell the Store When an Order Is Ready to Collect** (new, off) | A fulfilment of what is still to hand over, at the location it was sold from, with `metadata.cetech_collect_by` (YYYY-MM-DD) when there is a last day | No second fulfilment for those goods; the first one is marked delivered, which Medusa shows as picked up |
-| WooCommerce with the Delivery Engine | **Tell the Delivery Engine How Deliveries Go** (the tick there was) | Its pick-up shipments go to `ready_for_collection` | They go to `collected` |
+| WooCommerce with the Delivery Engine | **Tell the Delivery Engine How Deliveries Go** (the tick there was) | Its pick-up shipments go to `ready_for_collection`, with `processing` first where a shipment has not had it; the answer's `collect_by` is kept as the Last Day to Collect | They go to `collected` |
 
 - The store app sends the customer no message. The shop does, from what it is told.
 - Marking delivered at Medusa needs a right the store app's key does not have at every Medusa. A refusal stays on the send list and says what to press in Medusa. The Delivery Note is submitted before anything is sent and is never stopped.
-- The last day is not sent to the Delivery Engine: it has no agreed place for it yet. Its steps for a pick-up are taken as its team described them and have not been tried at a shop.
+- The Delivery Engine's team confirmed its side on 26 Dec 2026 (CETECH-ERPNext issue 205): the word for a pick-up is `store_pickup`; the steps are `awaiting_fulfilment`, `processing`, `ready_for_collection`, `collected`, and a skipped step is refused (409), so each shipment is read first and walked up one step at a time. The last day cannot be set through its API, so none is sent. None of this has been tried at a shop yet.
+- **A shop that does not record pick-ups.** Recording pick-ups is a switch of its own at the Delivery Engine. Without it a pick-up order has no shipment there. Nothing is then sent: the change stops on the send list at once, is not tried again by itself, and says "Nothing was sent. The Delivery Engine has no shipment for the pick-up of order ..."; the store order gets one comment, and its page says "The shop was not told that this order is ready ... Tell the customer yourself that the order is ready." The order stays ready here and is handed over with its Delivery Note as usual; that Delivery Note then has nothing to tell either.
 - A pick-up nobody made ready here stays with the shop, as before.
 - The Medusa stock figure stays right whichever comes first, the fulfilment, the stock round or the Delivery Note: the reasons are at the top of `medusa/collection.py`, and `test_medusa_collection` proves them with real stock.
 
 **On Orders and Shops**: one group, **Waiting to be collected**, with its count. The orders past their last day come first and say so. **Nothing is done by a clock**: no order is cancelled and nothing goes back into stock until a person does it.
+
+**Not ready after all.** Pressed for the wrong order, or the goods turn out not to be ready: **Not Ready After All**, on the store order and on its page in Orders and Shops, takes the press back. It asks once more first. Who: whoever may press Ready to Collect. When: while not all of the order is handed over.
+
+- *No shop was told* (telling is off, or the change still waited on the send list): the order is no longer marked ready, its last day is emptied, and a comment says so. A change that waited is taken back from the send list and never goes. The order can be made ready again later, and that press lists a change of its own.
+- *The shop was already told, or may have been*: nothing is taken back, here or at the shop. The shop may have told the customer, the store app cannot undo that, and nothing is cancelled at a shop on a guess. The answer says so and what to do: "Tell the customer that the order is not ready yet. Once it is ready, nothing more needs doing here. If it will not be collected at all, cancel its Sales Order: the store order then says what to do" at the shop. The order stays among those waiting to be collected, which is what the customer was told.
+- A try at telling a WooCommerce shop's Delivery Engine that failed half way may have moved its shipment as far as `processing`. The press is then taken back and the answer adds: look at the order in WordPress.
+
+It changes no Sales Order, no stock and no payment.
 
 **When it is not collected after all.** A Sales Order cancelled after the press, or a Delivery Note cancelled after the hand-over: what the shop has not been told yet is taken back from the send list, and what it has been told is never cancelled there on a guess. A comment on the store order says what to do at the shop.
 
@@ -211,7 +227,8 @@ With it ticked, every five minutes, a draft Sales Order the store app made is su
 4. Nothing was refunded, and nobody had to press The payment is right for it.
 5. Every line of the shop's order found its Item, and the draft still holds exactly those Items and quantities. A draft a person changed is theirs to submit.
 6. The draft's total is what the customer paid, to the cent, in the same currency.
-7. For a Medusa order: it is not an order in parts (goods of two companies with one payment), and the shop names no other owner for a line than its Item has.
+7. The goods are there: each warehouse on the draft holds as many of each stock Item as the order needs, not counting what submitted orders have already asked for. ERPNext itself submits a Sales Order whatever the shelf holds and refuses only the Delivery Note, so without this rule an order whose last piece the till sold meanwhile would look ready to pack. Such an order is left for a person, who decides whether the customer waits for goods or gets the money back.
+8. For a Medusa order: it is not an order in parts (goods of two companies with one payment), and the shop names no other owner for a line than its Item has.
 
 **An unpaid order is never submitted.** Cash on delivery, and a transfer or Mobile Money nobody has confirmed, have no day paid: they are not looked at and stay drafts for a person. A payment the shop's staff confirmed by hand has no payment reference: it is left for a person too.
 

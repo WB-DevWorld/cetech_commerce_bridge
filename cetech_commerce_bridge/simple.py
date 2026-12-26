@@ -622,7 +622,7 @@ def _date(value):
 
 def _collecting(doc, step):
 	"""The step of an order the customer collects: Ready to Collect while it is not, and the hand-over
-	once it is. Every other order keeps the step it had."""
+	once it is, with Not Ready After All for whoever may press. Every other order keeps the step it had."""
 	found = collection.standing(doc)
 	if not found:
 		return step
@@ -632,6 +632,13 @@ def _collecting(doc, step):
 			title=_("Past its last day to collect") if found["late"] else _("Waiting to be collected"),
 			why=found["words"],
 		)
+		if found["take_back"]:
+			# After the hand-over's own buttons: it is the rarer press.
+			button = _button("not_ready_after_all", _("Not Ready After All"))
+			button["confirm"] = _(
+				"Is this order not ready to collect after all? It then waits to be made ready again. A shop that was already told cannot be untold: you are then told what to do."
+			)
+			step["buttons"].append(button)
 	elif found["open"]:
 		# It can be made ready now. The Delivery Note stays offered as before: it is the hand-over.
 		step.update(title=_("Get it ready to collect"), why=found["words"])

@@ -24,7 +24,7 @@ from frappe import _
 from frappe.utils import flt, getdate
 
 from cetech_commerce_bridge.channels import carry_tags
-from cetech_commerce_bridge.markets import CONNECTION, store_values
+from cetech_commerce_bridge.markets import CONNECTION, MARKET
 from cetech_commerce_bridge.medusa.shared_payments import (
 	kept_of,
 	line_for,
@@ -219,8 +219,20 @@ def account_for(order, company=None):
 
 
 def check_payment_accounts(connection):
-	"""Store Connection, on save: each method once for each company, into a bank or cash account of the
-	order company (a Medusa store, selling for two companies, has none: it may list a method for each)."""
+	"""Store Connection, on save: each method once for each company, into a bank or cash account of a
+	company that sells at this store.
+
+	Which company that is, is asked of each row. A WooCommerce shop sells for one company: its Company
+	for Orders, or its market's, read from the market the connection names as it is being saved (read
+	from the stored record, a market's company was not asked at the first save and for ever after it).
+	A Medusa store's orders take their company from the store's stock locations and from who sells
+	(``medusa/orders.py``), so its Company for Orders, which it holds for customer requests and trade
+	prices, is not the only company that is paid there: it lists a method once for each company, and
+	the row whose account is of the Sales Order's company is taken (``account_for``). Only where the
+	connection's own lines name the Company for Orders as the one company that sells, an account of
+	another company is a slip, and is refused there too. Whatever is saved here, a Payment Entry is
+	never made into an account of another company than its Sales Order's (``make_draft_payment_entry``).
+	"""
 	rows = connection.get("payment_accounts") or []
 	if connection.make_payment_entries and not rows:
 		frappe.throw(
@@ -230,8 +242,12 @@ def check_payment_accounts(connection):
 			frappe.ValidationError,
 		)
 	company = (
-		store_values(connection.name, "order_company") if connection.market else connection.order_company
+		frappe.db.get_value(MARKET, connection.market, "order_company")
+		if connection.market
+		else connection.order_company
 	)
+	named = companies_named(connection)
+	several = connection.store_kind == "medusa" and (not named or bool(named - {company}))
 	seen = set()
 	for row in rows:
 		method = " ".join((row.payment_method or "").split()).lower()
@@ -253,13 +269,36 @@ def check_payment_accounts(connection):
 				),
 				frappe.ValidationError,
 			)
-		if company and account.company != company:
+		if not company or account.company == company or several:
+			continue
+		if connection.store_kind == "medusa":
 			frappe.throw(
-				_("The account {0} belongs to another company than {1}. Choose one of {1}'s.").format(
-					row.account, company
-				),
+				_(
+					"The account {0} belongs to {1}, and this connection names {2} alone as the company that sells at this store. Choose one of {2}'s accounts. If {1} sells there too, name it first under Which Company Each Sales Surface Sells For."
+				).format(row.account, account.company, company),
 				frappe.ValidationError,
 			)
+		frappe.throw(
+			_("The account {0} belongs to another company than {1}. Choose one of {1}'s.").format(
+				row.account, company
+			),
+			frappe.ValidationError,
+		)
+
+
+def companies_named(connection):
+	"""The companies a Medusa store's own lines say sell or are paid there: Which Company Each Sales
+	Surface Sells For, Who Sells in Each Shop and One Payment for Several Companies. A company that
+	sells from its stock location alone (paid plans) is in none of them: only the store knows it."""
+	named = set()
+	for table, fields in (
+		("medusa_surfaces", ("company",)),
+		("medusa_sellers", ("company",)),
+		("shared_payments", ("collecting_company", "company")),
+	):
+		for row in connection.get(table) or []:
+			named.update(row.get(field) for field in fields if row.get(field))
+	return named
 
 
 def forget_payment_entry(doc, method=None):

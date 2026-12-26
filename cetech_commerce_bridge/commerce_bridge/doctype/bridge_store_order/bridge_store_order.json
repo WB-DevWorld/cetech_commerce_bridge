@@ -499,7 +499,7 @@
    "fieldtype": "Date",
    "label": "Last Day to Collect",
    "read_only": 1,
-   "description": "The day it was made ready plus the shop's Days Kept for Collection. Empty when the shop gives no number. Nothing happens by itself after this day."
+   "description": "For a WooCommerce order that the Delivery Engine handles: the day the engine named when it was told that the order is ready, empty until it has answered. For every other order: the day it was made ready plus the shop's Days Kept for Collection, empty when the shop gives no number. Nothing happens by itself after this day."
   },
   {
    "fieldname": "paid_order_section",
@@ -684,7 +684,7 @@
    "description": "The order exactly as the store gave it, in the store's own form, kept for checking. Everything above is read from it; nothing here needs reading in the usual run of things."
   }
  ],
- "modified": "2026-12-26 15:00:00.000000",
+ "modified": "2026-12-26 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Order",

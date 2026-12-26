@@ -28,8 +28,11 @@
 	const ASK_PAYSTACK = "cetech_commerce_bridge.paystack.check.check_order";
 	const DELIVERY_NOTE = "cetech_commerce_bridge.woocommerce.delivery.make_delivery_note";
 	const READY_TO_COLLECT = "cetech_commerce_bridge.collection.ready_to_collect";
+	const NOT_READY_AFTER_ALL = "cetech_commerce_bridge.collection.not_ready_after_all";
 	const READY_QUESTION =
 		"Is this order packed and set aside for the customer? Where the shop is told, it may tell the customer that the order is ready.";
+	const NOT_READY_QUESTION =
+		"Is this order not ready to collect after all? It then waits to be made ready again. A shop that was already told cannot be untold: you are then told what to do.";
 
 	const TEXT = {
 		Waiting:
@@ -290,15 +293,15 @@
 		});
 	}
 
-	// An order the customer collects (collection.py, D79). The server sends where it stands, in words, and
-	// whether this login may press Ready to Collect now. For every other order it sends nothing, and
-	// the page is as it was.
+	// An order the customer collects (collection.py, D79). The server sends where it stands, in words,
+	// whether this login may press Ready to Collect now, and whether it may take that back (Not Ready
+	// After All). For every other order it sends nothing, and the page is as it was.
 	function collection(doc) {
 		const found = (doc.__onload && doc.__onload.collection) || null;
 		if (!found) {
-			return { text: "", offer: false };
+			return { text: "", offer: false, takeBack: false };
 		}
-		return { text: found.words || "", offer: Boolean(found.offer) };
+		return { text: found.words || "", offer: Boolean(found.offer), takeBack: Boolean(found.take_back) };
 	}
 
 	function mount(frm) {
@@ -311,6 +314,24 @@
 				frappe.confirm(translate(READY_QUESTION), function () {
 					frappe.call({
 						method: READY_TO_COLLECT,
+						args: { name: frm.doc.name },
+						freeze: true,
+						callback: function (r) {
+							const answer = r.message || {};
+							if (answer.message) {
+								frappe.show_alert({ message: answer.message, indicator: "green" }, 10);
+							}
+							frm.reload_doc();
+						},
+					});
+				});
+			});
+		}
+		if (collect.takeBack) {
+			frm.add_custom_button(translate("Not Ready After All"), function () {
+				frappe.confirm(translate(NOT_READY_QUESTION), function () {
+					frappe.call({
+						method: NOT_READY_AFTER_ALL,
 						args: { name: frm.doc.name },
 						freeze: true,
 						callback: function (r) {
@@ -428,6 +449,7 @@
 		ASK_PAYSTACK: ASK_PAYSTACK,
 		DELIVERY_NOTE: DELIVERY_NOTE,
 		READY_TO_COLLECT: READY_TO_COLLECT,
+		NOT_READY_AFTER_ALL: NOT_READY_AFTER_ALL,
 		collection: collection,
 		deliveryNoteMessage: deliveryNoteMessage,
 		TEXT: TEXT,

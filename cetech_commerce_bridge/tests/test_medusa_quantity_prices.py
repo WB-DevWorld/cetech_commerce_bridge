@@ -8,7 +8,7 @@ import frappe
 
 from cetech_commerce_bridge.medusa import comparison
 from cetech_commerce_bridge.medusa.products import queue_products
-from cetech_commerce_bridge.medusa.quantity_prices import quantity_steps
+from cetech_commerce_bridge.medusa.quantity_prices import dearer_for_more, quantity_steps
 from cetech_commerce_bridge.sending import SENT
 from cetech_commerce_bridge.tests import erp
 from cetech_commerce_bridge.tests.test_medusa_products import MATLAO, NEXTJS, ProductCase
@@ -117,6 +117,33 @@ class TestQuantityPricesToMedusa(ProductCase):
 			self.steps("MQ_INSIDE")[0],
 			[self.step(22.0, 10, 19), self.step(18.0, 20, 30), self.step(22.0, 31, 100)],
 		)
+
+	def test_a_price_that_rises_again_is_sent_as_the_rules_mean_it_and_counted_for_a_person(self):
+		"""The storefront's walk, 26 Dec 2026: "from 6" without an end and "13 to 30"."""
+		self.product("mq_again", "Hinges")
+		rate("MQ_AGAIN", 6, 0, 22)
+		rate("MQ_AGAIN", 13, 30, 18)
+		wanted = [self.step(22.0, 6, 12), self.step(18.0, 13, 30), self.step(22.0, 31, None)]
+		self.assertEqual(self.steps("MQ_AGAIN"), (wanted, 0))
+		self.assertTrue(dearer_for_more(wanted))
+		self.assertFalse(dearer_for_more(wanted[:2]))
+		connection = self.connect_shops(MATLAO, NEXTJS, say_wholesale_from=1)
+		counts = queue_products(connection, commit=False)
+		self.assertEqual((counts.quantity_prices, counts.quantity_prices_dearer), (1, 1))
+		self.assertEqual(self.sent_prices()[1:], wanted)
+		self.assertNotIn("cetech_wholesale_from", self.changes()[-1].payload)
+		note = frappe.db.get_value("Bridge Store Connection", connection, "last_products_note")
+		self.assertIn("1 item costs more for each piece at a higher quantity", note)
+		self.assertIn("Max Qty", note)
+
+	def test_prices_that_only_fall_are_not_counted(self):
+		self.product("mq_falls", "Bolts")
+		rate("MQ_FALLS", 10, 0, 22)
+		rate("MQ_FALLS", 50, 0, 20)
+		connection = self.connect_shops(MATLAO, NEXTJS)
+		self.assertEqual(queue_products(connection, commit=False).quantity_prices_dearer, 0)
+		note = frappe.db.get_value("Bridge Store Connection", connection, "last_products_note")
+		self.assertNotIn("costs more for each piece", note)
 
 	def test_a_rule_medusa_cannot_charge_the_same_way_is_left_out_and_counted(self):
 		self.product("mq_left", "Paint")

@@ -1,7 +1,8 @@
 # Copyright (c) 2026, CETECH Ghana
 # License: MIT. See license.txt
 
-"""A warehouse for goods that were turned down, or that are on the road, is no shop shelf (26 Dec 2026).
+"""A warehouse for goods that were turned down, that are on the road, or that wait to be checked, is
+no shop shelf (26 Dec 2026).
 
 A Store Connection names the warehouses a shop sells from: **Warehouse for Order Lines**, which its
 orders take their goods from, and **Warehouses Whose Stock the Store Shows**, which are added up into
@@ -17,13 +18,17 @@ would put goods on offer that are broken, not counted yet or not there.
   pick list never picks from such a warehouse.
 - **Warehouse Type Transit** is on "In Transit". ERPNext knows goods on the road by it, and its pick
   list leaves them out too.
-- **"Goods Received, To Check" carries no sign.** The set-up makes it an ordinary warehouse, so only
-  its name tells it apart, and a name is no rule: a shop may call its shelf anything. It is therefore
-  **not refused here**. Giving it a Warehouse Type of its own in the set-up would make it a sign this
-  module could read.
+- **Warehouse Type Receiving** is on "Goods Received, To Check": goods wait there from the delivery
+  until a person has counted and checked them. ERPNext gives that type no rule of its own (it knows
+  only Transit); the buying set-up makes the type and puts it on the warehouse, as the sign by which
+  this module can tell it from a shelf without reading its name.
 
-**The rule.** A warehouse with one of the two signs is refused on a Store Connection, with words that
-say why, only where it is **newly chosen**: Warehouse for Order Lines is changed to it, or it is added
+A name is never read: a shop may call its shelf anything. So a warehouse called "Goods Received, To
+Check" that has no type (a site whose set-up has not run since the type came, or a warehouse made by
+hand) is **not refused**, and neither is one a person gave another type.
+
+**The rule.** A warehouse with one of the three signs is refused on a Store Connection, with words
+that say why, only where it is **newly chosen**: Warehouse for Order Lines is changed to it, or it is added
 to the warehouses whose stock the store shows. A connection that already names one is saved as before,
 whatever else is changed on it: nothing that works today stops because of this. Nothing is switched
 on or off, and no record is changed by it.
@@ -33,6 +38,9 @@ import frappe
 from frappe import _
 
 TRANSIT = "Transit"
+# The type the suite's buying set-up gives "Goods Received, To Check" (CETECH-ERPNext,
+# erpnext/buying/buying_setup.py).
+RECEIVING = "Receiving"
 ORDER_WAREHOUSE = "order_warehouse"
 STOCK_WAREHOUSES = "stock_warehouses"
 
@@ -64,6 +72,10 @@ def why_no_shelf(warehouse):
 	if found.warehouse_type == TRANSIT:
 		return _(
 			"{0} is a warehouse for goods on the road: its Warehouse Type in ERPNext is Transit."
+		).format(warehouse)
+	if found.warehouse_type == RECEIVING:
+		return _(
+			"{0} is a warehouse for goods that have arrived and still wait to be counted and checked: its Warehouse Type in ERPNext is Receiving."
 		).format(warehouse)
 	return None
 

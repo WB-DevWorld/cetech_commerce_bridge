@@ -14,6 +14,7 @@ are ERPNext's own.
 import json
 
 import frappe
+from cetech_pim.api import safe_error_message
 from cetech_pim.tests.factories import make_user
 from frappe.utils import add_days, getdate, nowdate
 
@@ -21,7 +22,7 @@ from cetech_commerce_bridge import collection
 from cetech_commerce_bridge.delivery_setup import DELIVERY, PICK_UP, SETUP, confirm
 from cetech_commerce_bridge.medusa import collection as medusa_collection
 from cetech_commerce_bridge.medusa import orders as medusa_orders
-from cetech_commerce_bridge.medusa.client import MedusaWriter
+from cetech_commerce_bridge.medusa.client import MedusaWriter, StoreRefused
 from cetech_commerce_bridge.medusa.collection import COLLECTED, READY
 from cetech_commerce_bridge.medusa.sender import FULFIL
 from cetech_commerce_bridge.medusa.stock import STOCK, queue_stock
@@ -313,6 +314,27 @@ class TestCollectedAtTheStore(CollectCase):
 		self.assertIn("Nothing changed in ERPNext", said)
 		self.assertNotIn(KEY, said)
 		self.assertFalse(self.fulfilments()[0].get("delivered_at"))
+		# It names a step the page offers for a change that stopped, and the line is kept whole.
+		self.assertIn("Try again now", said)
+		self.assertNotIn("It arrived", said)
+		self.assertTrue(said.endswith("nothing is sent twice."), said)
+
+	def test_every_refusal_fits_the_send_list_and_names_a_step_that_is_offered(self):
+		"""The send list keeps 240 characters of a refusal (``cetech_pim.api.safe_error_message``)."""
+
+		def refuses(status):
+			def action(writer, payload):
+				raise StoreRefused(status, f"HTTP {status}: not_allowed")
+
+			return action
+
+		for word in ("ready to collect", "collected"):
+			for status in (401, 403, 400, 404, 409, 422):
+				said = medusa_collection._guarded(refuses(status), None, {}, word).message
+				self.assertLessEqual(len(said), 240, said)
+				self.assertEqual(safe_error_message(said), said)
+				self.assertIn("Try again now", said)
+				self.assertNotIn("It arrived", said)
 
 	def test_collected_waits_while_the_fulfilment_has_not_gone(self):
 		name, sales_order = self.submitted()
@@ -390,6 +412,37 @@ class TestAnOrderNoLongerCollected(CollectCase):
 		self.assertTrue(
 			any("cancel that fulfilment of the order first" in text for text in self.comments(name))
 		)
+
+	def test_not_ready_after_all_takes_back_a_fulfilment_that_has_not_gone(self):
+		name, _sales_order = self.submitted()
+		self.press(name)
+		answer = as_user(self.sales, collection.not_ready_after_all, name)
+		self.assertIn("had not been told", answer["message"])
+		[ready] = self.listed(READY)
+		self.assertEqual(ready.status, CANCELLED)
+		self.assertIsNone(frappe.db.get_value(ORDER, name, "ready_to_collect_on"))
+		self.assertEqual(self.medusa.writes(), [])
+		# Pressed again once it really is ready: a change of its own makes the fulfilment.
+		self.press(name)
+		[first, second] = self.listed(READY)
+		self.assertEqual((first.status, second.status), (CANCELLED, WAITING))
+		self.assertEqual(self.send(second), SENT)
+		self.assertEqual(len(self.fulfilments()), 1)
+
+	def test_not_ready_after_all_once_the_store_was_told_says_so_and_changes_nothing(self):
+		name, sales_order = self.submitted()
+		self.press(name)
+		self.send(self.listed(READY)[0])
+		with self.assertRaises(frappe.ValidationError) as refused:
+			as_user(self.sales, collection.not_ready_after_all, name)
+		self.assertIn("was already told", str(refused.exception))
+		self.assertIn("Nothing was changed at the shop", str(refused.exception))
+		self.assertTrue(frappe.db.get_value(ORDER, name, "ready_to_collect_on"))
+		self.assertEqual(len(self.medusa.writes()), 1)
+		self.assertFalse(self.fulfilments()[0].get("canceled_at"))
+		# The hand-over then goes as for every order made ready: no second fulfilment.
+		self.deliver(sales_order)
+		self.assertEqual(len(self.listed(COLLECTED)), 1)
 
 	def test_a_delivery_note_cancelled_after_collected_tells_a_person(self):
 		name, sales_order = self.submitted()

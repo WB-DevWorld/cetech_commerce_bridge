@@ -56,7 +56,8 @@ arrive.
 
 **Close Without Goods** (the customer no longer wants it, or the goods will not come) asks why. What the
 request added is taken off the draft Material Request. A Material Request that is already submitted is
-never changed: the message says so, and you tell the buyer.
+never changed: the message says so, and you tell the buyer. Its pieces no longer count as on the way
+for the next customer who asks (rule 5 below).
 
 Once a request is on a Material Request, its Item, How Many, Unit, Company and Shop or Store cannot be
 changed. Close it and write a new one.
@@ -84,6 +85,12 @@ telling is.
   submitted the Material Request, or the goods are here, the numbers stay as they are, and the shop sends
   the customers who joined later as a new line. A person at the screen still cannot change How Many of
   a placed request.
+- **The shop may take the line back** when none of its customers wants the goods any more. The request
+  then says **Closed without goods**, with "The shop took this line back" as the reason, and its pieces
+  are off the draft Material Request. Once a buyer has submitted the Material Request, or the goods are
+  here, nothing changes: the request's activity says that the shop's customers no longer want them, and
+  the goods are sold as stock. Press **Close Without Goods**, or **The Shop Has Told Them** once they
+  are here, so that they are free for the next customer who asks.
 - **Why the Shop Could Not Give It** (it was sold out, the version they wanted is not there, or the shop
   does not have this product) and **The Ways They Buy**, when the shop's customers buy in more than one
   way, are as the shop said them. Nobody types in these boxes.
@@ -118,6 +125,17 @@ yours to tell, like a request written down at the counter.
    request is marked only when all its pieces are there; one that asks for more is passed over, and a
    later, smaller one may be marked. Goods in another warehouse, such as goods received and still to be
    checked, do not count until they are moved. Once an hour every waiting request is looked at again.
+5. **Goods that came without their Material Request.** Goods a submitted Material Request asks for may be
+   bought at the market with a cash bill (a Purchase Invoice with Update Stock), which cannot name the
+   Material Request. They come in and the request is marked, but ERPNext goes on saying that they are
+   asked for, because the Material Request stays Pending. The store app counts them off: pieces its own
+   requests added to a submitted Material Request no longer count as "asked for or on order" once those
+   requests stand as Arrived, Customer told or Closed without goods, as far as the Material Request's
+   row is still open (asked for, with no Purchase Order). So the next customer's goods are asked for in
+   full. What another request still waits for on that Material Request, what a buyer added himself, and
+   what is on a Purchase Order stay counted, and the figure never goes below nought. The Material
+   Request is not changed: at the moment the request is marked it gets one comment that names the
+   request and says that it can be stopped if nothing more is to be bought on it.
 
 ### For whoever buys
 
@@ -130,6 +148,9 @@ yours to tell, like a request written down at the counter.
   lines whose goods are here: the shop tells its own customers.
 - If you take goods off the draft, or cancel a submitted Material Request or its order, the requests that
   leaned on it are not asked for again by themselves. Close them, or tell whoever wrote them down.
+- If you buy goods of a submitted Material Request with a cash bill, the Material Request stays Pending.
+  Its activity then says which customer request's goods came in without it. When nothing more is to be
+  bought on it, press **Stop** on the Material Request, so that nobody buys the goods a second time.
 
 ### Who may do what
 
@@ -185,6 +206,8 @@ The company and the shop or store are never taken from the message. They are the
 **Company for Orders** and **Warehouse for Order Lines**, or its market's. A Medusa shop's orders take
 their company from the sales channel, so for requests fill in the two on its connection, or give it a
 market. A shop that sells for several companies sends all its requests to that one company.
+The Company for Orders can be filled in on a Medusa connection that lists payment accounts of several
+companies (until 26 Dec 2026 the save was refused, so such a shop's door had nowhere to put a request).
 
 ### Send a request
 
@@ -202,7 +225,7 @@ JSON body. A shop sends one of two things to this one address:
 | `request_id` | required: the shop's own reference for this request or line, which stays the same. Letters, digits and `_ . : -`, at most 100 |
 | `sku` or `asked_for` | one of the two. `sku` is the product's code at the shop, matched to an ERPNext Item as a line of that shop's orders is matched. `asked_for` is the customer's own words, up to 1,000 characters |
 | `missing` | optional: `sold_out`, `version`, `unknown`. Why the shop could not give it. Kept for staff to read |
-| `quantity` | required: a number above 0, at most 100,000. Counted in the unit of `sku` and turned into single pieces (two of a pack of 6 are 12) |
+| `quantity` | required: a number above 0, at most 100,000. Counted in the unit of `sku` and turned into single pieces (two of a pack of 6 are 12). Only for a line sent before, `0` takes it back (below) |
 | `customers` | optional whole number, 1 or more: how many customers stand behind the line. With it, `customer_name`, `phone` and `email` may all be left out (and are not kept if sent empty): the shop tells its customers itself |
 | `customer_name`, `phone`, `email` | without `customers`: the name, and at least one of the phone and the email |
 | `needed_by`, `town` | optional. `needed_by` is a day, written like `2027-01-31`; a day that has passed is left out |
@@ -254,6 +277,8 @@ The same `request_id` sent again never makes a second request. What it does depe
 | The same numbers | `{"received": true, "reference": "ASK-00012"}`, as before. Nothing changes |
 | A line with another `quantity`, `customers`, `needed_by` or `buying_as` | `{"received": true, "reference": "ASK-00012", "changed": true}`. The line has the new numbers, and its row on the draft Material Request follows |
 | The same, once the numbers can no longer change | `{"received": true, "reference": "ASK-00012", "changed": false, "why": "ordered"}`, or `"why": "finished"`. Nothing changes |
+| A line with `"quantity": 0`: none of its customers wants it any more | `{"received": true, "reference": "ASK-00012", "changed": true}`. The line is closed without goods, and its pieces come off the draft Material Request |
+| `"quantity": 0` once the goods are ordered or here, or the line is finished | `{"received": true, "reference": "ASK-00012", "changed": false, "why": "ordered"}`, or `"why": "finished"`. Nothing changes, and nothing more is needed from the shop: the goods come and are sold as stock |
 
 - **`ordered`**: a buyer has submitted the Material Request the line's goods are on, or the goods are
   already here. Send the customers who joined since as a new line with its own `request_id`.
@@ -265,6 +290,11 @@ The same `request_id` sent again never makes a second request. What it does depe
   taken like more.
 - This is for a line the shop added up. One customer's request, sent with a name and without
   `customers`, stays as it was first sent: sent again, it answers as before and nothing changes.
+- **Taking a line back** (agreed with the Matlao team, issue 202): `{"request_id": "line_0042",
+  "quantity": 0}` is enough, and whatever else is sent with it is not read. Fewer customers, but not
+  none, are new numbers as above. A `request_id` the shop never sent answers 417: a new line needs a
+  quantity above 0. One customer's request is not closed this way and answers 417: CETECH's staff
+  close it, so tell them. Said again for a closed line, it answers `"why": "finished"`.
 
 ### Ask where a request stands
 

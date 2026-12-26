@@ -8,6 +8,8 @@ enabled, holds a choice and a person has checked it; the hold changes nothing wh
 unticked, never holds a product the shop has, and never a stock figure, a price or a stop.
 """
 
+import json
+
 import frappe
 import requests
 from cetech_pim.tests.factories import make_instance, make_mapping, make_user
@@ -45,7 +47,8 @@ from cetech_commerce_bridge.sending.outbox import enqueue_change, held_reason
 from cetech_commerce_bridge.sending.worker import process_change, process_due
 from cetech_commerce_bridge.tests import erp
 from cetech_commerce_bridge.tests.test_medusa import FRONT, OTHER
-from cetech_commerce_bridge.tests.test_medusa_products import ProductCase
+from cetech_commerce_bridge.tests.test_medusa_products import MATLAO, NEXTJS, ProductCase
+from cetech_commerce_bridge.tests.test_sales_channel import sales_channel
 from cetech_commerce_bridge.tests.test_sender import CONNECTION, MODEL, SenderCase
 from cetech_commerce_bridge.woocommerce.sender import CATEGORY, PRICE, PRODUCT, STOCK, STOP, VARIATION
 
@@ -96,7 +99,7 @@ class Helpers:
 		doc.hold_until_delivery = on
 		doc.save(ignore_permissions=True)
 
-	def wish(self, product, wish, store=None):
+	def wish(self, product, wish, store=None, channel=None):
 		return self.as_user(
 			self.manager,
 			lambda: (
@@ -105,6 +108,7 @@ class Helpers:
 						"doctype": WISH,
 						"product": product,
 						"external_instance": store or self.store.name,
+						"medusa_sales_channel": channel,
 						"wish": wish,
 					}
 				)
@@ -834,6 +838,13 @@ class TestTheHourlyRoundAtMedusa(Helpers, ProductCase):
 		super().setUp()
 		self.people()
 
+	def channel_lines(self):
+		"""The store's two shops, as the lines of Sales Channel for Each Medusa Sales Channel."""
+		return [
+			{"medusa_sales_channel": MATLAO, "sales_channel": sales_channel("Delivery wish app")},
+			{"medusa_sales_channel": NEXTJS, "sales_channel": sales_channel("Delivery wish web")},
+		]
+
 	def test_a_new_product_waits_for_the_set_up_and_one_the_shop_has_keeps_flowing(self):
 		self.product("md_hammer", "Claw Hammer")
 		self.connection = self.connect_products(hold_until_delivery=1)
@@ -864,24 +875,187 @@ class TestTheHourlyRoundAtMedusa(Helpers, ProductCase):
 		self.assertEqual(by_key["product:md_saw"].held_for, HELD_NO_DELIVERY_SETUP)
 		self.assertEqual(by_key["product:md_saw"].status, WAITING)
 
-	def test_the_shop_is_told_a_wish_that_is_not_the_usual_one_only_with_the_box_ticked(self):
+	def test_the_shop_is_told_a_wish_whenever_one_is_written_whatever_the_box_says(self):
 		model, _listings = self.product("md_tank", "Water Tank")
 		self.product("md_file", "Flat File")
 		self.wish(model.name, ASK_FIRST)
+		# The box that holds new products is unticked, and the shop has no delivery set-up at all.
 		self.connection = self.connect_products()
-		queue_products(self.connection, commit=False)
-		for change in self.changes():
-			self.assertNotIn(WISH_FIELD, frappe.parse_json(change.payload)["product"]["metadata"])
-		self.hold()
-		self.set_up()
 		queue_products(self.connection, commit=False)
 		self.send_all()
 		by_title = {row["title"]: row["metadata"] for row in self.medusa.catalogue}
 		self.assertEqual(by_title["Water Tank"][WISH_FIELD], "ask_first")
 		self.assertNotIn(WISH_FIELD, by_title["Flat File"])
+		# Ticking the box tells nothing more, and sends nothing again.
+		self.hold()
+		self.assertEqual(queue_products(self.connection, commit=False).listed, 0)
 		# Back to the shop's usual way: the word is taken back.
 		frappe.delete_doc(WISH, frappe.db.get_value(WISH, {"product": model.name}, "name"))
 		queue_products(self.connection, commit=False)
 		self.send_all()
 		tank = next(row for row in self.medusa.catalogue if row["title"] == "Water Tank")
 		self.assertIsNone(tank["metadata"][WISH_FIELD])
+
+	def test_a_product_that_never_had_a_wish_is_sent_exactly_as_before(self):
+		"""Byte for byte: what goes for a product without a wish is the same text with the box ticked or
+		not, with wishes written for other products and for this product at another store, and it holds
+		no word of a wish."""
+		model, _listings = self.product("md_plain", "Plain Chisel")
+		other, _listings = self.product("md_other", "Other Chisel")
+		self.connection = self.connect_products(medusa_channels=self.channel_lines())
+		queue_products(self.connection, commit=False)
+		before = {row.business_key: row.payload for row in self.changes()}
+		self.assertNotIn("delivery_wish", before["product:md_plain"])
+		elsewhere = make_instance(
+			"medusa_elsewhere", "Medusa Elsewhere", self.system, base_url="http://localhost:9000"
+		)
+		self.wish(other.name, PICK_UP_ONLY)
+		self.wish(other.name, ASK_FIRST, channel=NEXTJS)
+		self.wish(model.name, NOT_DELIVERED, store=elsewhere.name)
+		for box in (1, 0):
+			self.hold(box)
+			self.set_up(country=GHANA if box else TOGO)
+			queue_products(self.connection, commit=False)
+			[plain] = [row for row in self.changes() if row.business_key == "product:md_plain"]
+			self.assertEqual(plain.payload, before["product:md_plain"], box)
+		self.send_all()
+		made = next(row for row in self.medusa.catalogue if row["title"] == "Plain Chisel")
+		self.assertNotIn(WISH_FIELD, made["metadata"])
+		self.assertEqual(
+			json.dumps(made["metadata"], sort_keys=True),
+			json.dumps(frappe.parse_json(before["product:md_plain"])["product"]["metadata"], sort_keys=True),
+		)
+
+	def test_a_wish_for_one_sales_channel_is_told_as_a_word_for_each_channel(self):
+		model, _listings = self.product("md_drum", "Oil Drum")
+		self.connection = self.connect_products(medusa_channels=self.channel_lines())
+		told = lambda: delivery_setup.wish_told(model.name, self.store.name)  # noqa: E731
+		self.assertIsNone(told())
+		whole = self.wish(model.name, ASK_FIRST)
+		# One wish, for the whole store: one word, as before.
+		self.assertEqual(told(), "ask_first")
+		matlao = self.wish(model.name, PICK_UP_ONLY, channel=MATLAO)
+		# The whole store's wish fills the other channels of the connection.
+		self.assertEqual(told(), {MATLAO: "pick_up_only", NEXTJS: "ask_first"})
+		queue_products(self.connection, commit=False)
+		self.send_all()
+		[made] = self.medusa.catalogue
+		self.assertEqual(made["metadata"][WISH_FIELD], {MATLAO: "pick_up_only", NEXTJS: "ask_first"})
+		# Without one for the whole store, a channel with no wish is not in it.
+		frappe.delete_doc(WISH, whole)
+		self.assertEqual(told(), {MATLAO: "pick_up_only"})
+		# A channel whose own wish is the usual one is left out, also beside a wish for the whole store.
+		frappe.db.set_value(WISH, matlao, "wish", AS_THE_SHOP)
+		self.assertIsNone(told())
+		self.wish(model.name, NOT_DELIVERED)
+		self.assertEqual(told(), {NEXTJS: "not_delivered"})
+		self.send_all()
+		[made] = self.medusa.catalogue
+		self.assertEqual(made["metadata"][WISH_FIELD], {NEXTJS: "not_delivered"})
+
+	def test_a_sales_channel_is_one_of_the_connection_s_lines_and_has_one_wish(self):
+		model, _listings = self.product("md_pipe", "Steel Pipe")
+		self.connection = self.connect_products(medusa_channels=self.channel_lines())
+		with self.assertRaises(frappe.ValidationError) as refused:
+			self.wish(model.name, PICK_UP_ONLY, channel="sc_SOMEWHERE")
+		said = str(refused.exception)
+		self.assertIn("sc_SOMEWHERE is not one of the sales channels of Medusa Test Store", said)
+		self.assertIn(f"{MATLAO}, {NEXTJS}", said)
+		self.assertIn("leave the box empty for every shop of the store", said)
+		self.wish(model.name, PICK_UP_ONLY, channel=f" {MATLAO} ")
+		with self.assertRaises(frappe.ValidationError) as refused:
+			self.wish(model.name, ASK_FIRST, channel=MATLAO)
+		self.assertIn(f"already has a delivery wish for the sales channel {MATLAO}", str(refused.exception))
+		# One for the whole store and one for the other channel stand beside it.
+		self.wish(model.name, ASK_FIRST)
+		self.wish(model.name, ASK_FIRST, channel=NEXTJS)
+		with self.assertRaises(frappe.ValidationError) as refused:
+			self.wish(model.name, NOT_DELIVERED)
+		self.assertIn("already has a delivery wish for Medusa Test Store.", str(refused.exception))
+		# The page offers the shops by the name their orders get; somebody who may not read wishes, none.
+		offered = self.as_user(self.editor, delivery_setup.channels_for_a_wish, self.store.name)
+		self.assertEqual([row["value"] for row in offered], [MATLAO, NEXTJS])
+		self.assertEqual(offered[0]["label"], f"{self.channel_lines()[0]['sales_channel']} ({MATLAO})")
+		with self.assertRaises(frappe.PermissionError):
+			self.as_user(self.seller, delivery_setup.channels_for_a_wish, self.store.name)
+
+	def test_a_store_without_channel_lines_takes_a_wish_for_the_whole_store_only(self):
+		model, _listings = self.product("md_rod", "Steel Rod")
+		self.connection = self.connect_products()
+		with self.assertRaises(frappe.ValidationError) as refused:
+			self.wish(model.name, PICK_UP_ONLY, channel=MATLAO)
+		self.assertIn("lists no sales channel", str(refused.exception))
+		self.assertEqual(delivery_setup.channels_for_a_wish(self.store.name), [])
+		self.wish(model.name, PICK_UP_ONLY)
+
+	def test_collected_in_one_shop_of_the_store_needs_a_pick_up_choice_too(self):
+		model, _listings = self.product("md_safe", "Steel Safe")
+		self.connection = self.connect_products(medusa_channels=self.channel_lines(), hold_until_delivery=1)
+		self.set_up()
+		self.wish(model.name, ASK_FIRST)
+		self.wish(model.name, NOT_DELIVERED, channel=NEXTJS)
+		queue_products(self.connection, commit=False)
+		[change] = [row for row in self.changes() if row.status != "Replaced"]
+		self.assertEqual(held_reason(change.name), HELD_NO_PICK_UP)
+		self.set_up(country=TOGO, choices=(("Collect at the shop", PICK_UP),))
+		self.assertIsNone(held_reason(change.name))
+
+	def test_a_change_that_waits_carries_a_wish_written_after_it_was_worked_out(self):
+		"""The first walk: worked out, then the wish was written, then released from the hold: it reached
+		Medusa without the word, which came an hourly round later."""
+		model, _listings = self.product("md_lantern", "Solar Lantern")
+		self.connection = self.connect_products(hold_until_delivery=1)
+		queue_products(self.connection, commit=False)
+		[waiting] = self.changes()
+		self.assertEqual(waiting.held_for, HELD_NO_DELIVERY_SETUP)
+		self.wish(model.name, PICK_UP_ONLY)
+		newest = [row for row in self.changes() if row.status != "Replaced"]
+		self.assertEqual(len(newest), 1)
+		self.assertEqual(
+			frappe.parse_json(newest[0].payload)["product"]["metadata"][WISH_FIELD], "pick_up_only"
+		)
+		self.set_up(choices=(("Standard Delivery", DELIVERY),))
+		self.send_all()
+		self.assertEqual(self.medusa.catalogue, [])
+		self.assertEqual(self.held(newest[0].name), HELD_NO_PICK_UP)
+		self.set_up(country=TOGO, choices=(("Collect at the shop", PICK_UP),))
+		self.send_all()
+		# Made with the word, in the one change that went: no round in between.
+		[made] = self.medusa.catalogue
+		self.assertEqual(made["metadata"][WISH_FIELD], "pick_up_only")
+		self.assertEqual(queue_products(self.connection, commit=False).listed, 0)
+
+	def test_a_wish_for_a_product_the_shop_has_goes_at_once_and_only_when_it_says_something(self):
+		model, _listings = self.product("md_ladder", "Long Ladder")
+		unknown, _listings = self.product("md_never", "Never Worked Out", surface=self.second_surface)
+		self.connection = self.connect_products()
+		queue_products(self.connection, commit=False)
+		self.send_all()
+		listed = len(self.changes())
+		# The usual wish says nothing, and a product that was never worked out for this store waits
+		# for the hourly round.
+		usual = self.wish(model.name, AS_THE_SHOP)
+		self.wish(unknown.name, PICK_UP_ONLY)
+		self.assertEqual(len(self.changes()), listed)
+		doc = frappe.get_doc(WISH, usual)
+		doc.wish = NOT_DELIVERED
+		self.as_user(self.manager, doc.save)
+		self.assertEqual(len(self.changes()), listed + 1)
+		self.send_all()
+		[made] = self.medusa.catalogue
+		self.assertEqual(made["metadata"][WISH_FIELD], "not_delivered")
+		self.assertEqual(queue_products(self.connection, commit=False).listed, 0)
+		self.as_user(self.manager, frappe.delete_doc, WISH, usual)
+		self.send_all()
+		[made] = self.medusa.catalogue
+		self.assertIsNone(made["metadata"][WISH_FIELD])
+		self.assertEqual(queue_products(self.connection, commit=False).listed, 0)
+
+	def test_a_store_that_is_not_sent_products_is_told_nothing_by_a_wish(self):
+		model, _listings = self.product("md_cart", "Hand Cart")
+		self.connection = self.connect_products()
+		queue_products(self.connection, commit=False)
+		listed = len(self.changes())
+		frappe.db.set_value(CONNECTION, self.connection, "send_products", 0)
+		self.wish(model.name, PICK_UP_ONLY)
+		self.assertEqual(len(self.changes()), listed)

@@ -27,11 +27,24 @@ deliveries when ERPNext has delivered only part of it (which shipment went canno
 **An order the customer collects** (D79, CETECH-ERPNext issue 205) is left alone until a person
 presses Ready to Collect on its store order (``collection.py``). The press moves its pick-up
 shipments to ``ready_for_collection``, and the Delivery Note that hands over the last of it moves
-them to ``collected``. The steps taken for a pick-up are awaiting_fulfilment, processing,
-ready_for_collection, collected: as the engine team described them, not read in its code and not
-tried at a shop. A step the engine refuses stays on the send list in plain words. The last day to
-collect is not sent: the engine has no agreed place for it yet. A pick-up nobody made ready here
-stays with the shop, as before.
+them to ``collected``. What the engine's team wrote on 26 Dec 2026, and what is done with it:
+
+- the word for a pick-up is ``store_pickup``, on a choice, a shipment and the order's delivery
+  block; a delivery is ``delivery``;
+- the steps of a pick-up are awaiting_fulfilment, processing, ready_for_collection, collected, and
+  a skipped step answers 409. So ``processing`` goes first where the shipment has not had it, as
+  for a delivery: each change reads the shipment and walks it up step by step;
+- a shop records pick-ups only with a switch of its own at the engine. Without it a pick-up order
+  has no shipment: nothing is sent, the change stops for a person in plain words and is not tried
+  again by itself, and the order says so (``collection.say_not_recorded``);
+- the engine keeps the last day to collect and names it to the customer. It cannot be set through
+  the API, so none is sent and the store app counts none of its own for such an order: the day is
+  read from ``collect_by`` in the answer to ``ready_for_collection`` (or in the shipment as read,
+  when it is ready already) and kept on the order (``collection.keep_last_day``). It is read then
+  and not again: a day the shop moves later is not followed.
+
+None of this has been tried at a shop. A step the engine refuses stays on the send list in plain
+words. A pick-up nobody made ready here stays with the shop, as before.
 
 Each goes on the send list, so it also needs Sending to This Store Is Allowed and the store set to
 Live. This never changes the WooCommerce order's status, payment or totals (the engine's own rule),
@@ -47,9 +60,16 @@ from frappe import _
 from frappe.utils import cint, flt, get_datetime, get_system_timezone
 
 from cetech_commerce_bridge.sending import (
+	CHANGE,
+	NEEDS_ATTENTION,
+	NOT_CONFIRMED,
 	OUTCOME_FAILED,
 	OUTCOME_REFUSED,
 	OUTCOME_SENT,
+	SENDING,
+	SENT,
+	WAITING,
+	WILL_RETRY,
 )
 from cetech_commerce_bridge.sending.outbox import enqueue_change
 from cetech_commerce_bridge.sending.senders import SendResult
@@ -83,6 +103,22 @@ PICKUP_LADDER = ("awaiting_fulfilment", PROCESSING, READY, COLLECTED)
 PICKUP_TARGETS = (READY, COLLECTED)
 DELIVERY_CHOICE = "delivery"
 PICKUP_CHOICE = "store_pickup"
+# Where the change that tells an order ready stands (``told_ready``), and the code of the refusal
+# for a shop that holds no pick-up shipment.
+TOLD = "told"
+WAITS = "waits"
+NO_SHIPMENT = "no_pick_up_shipment"
+# What a try ended with when it certainly wrote nothing at the shop: it stopped before the first
+# shipment was touched. Every other ending may have moved a shipment part of the way.
+NOTHING_WRITTEN = (
+	NO_SHIPMENT,
+	"no_shipment_yet",
+	"which_shipment",
+	"bad_engine_change",
+	"no_connection",
+	"sending_not_allowed",
+	"store_address",
+)
 RETRY_SECONDS = 300
 NOT_A_KEY_CHARACTER = re.compile(r"[^A-Za-z0-9._:-]")
 
@@ -247,15 +283,21 @@ def tell_collection(order, target, delivery_note=None):
 	payload = {"order_id": int(number), "target": target, "store_order": order.name, "whole_order": True}
 	if delivery_note:
 		payload["delivery_note"] = delivery_note
+	key = collection_key(number, target, delivery_note)
+	# An order made ready again after the press was taken back gets a change of its own: 1 for the first
+	# press, as it always was, and one more for each press since.
+	earlier = frappe.db.count(
+		CHANGE, {"external_instance": order.external_instance, "operation": OPERATION, "business_key": key}
+	)
 	return enqueue_change(
 		external_instance=order.external_instance,
 		operation=OPERATION,
-		business_key=collection_key(number, target, delivery_note),
+		business_key=key,
 		payload=payload,
 		title=_("Order {0} at the Delivery Engine: {1}").format(
 			order.order_number or number, target.replace("_", " ")
 		),
-		revision=1,
+		revision=1 + cint(earlier),
 		replaces_older=False,
 	)
 
@@ -263,6 +305,45 @@ def tell_collection(order, target, delivery_note=None):
 def collection_key(number, target, delivery_note=None):
 	"""The send list's key for one such change: one for the press, one for each Delivery Note."""
 	return f"engine:{number}:{delivery_note or 'collect'}:{target}"[:140]
+
+
+def is_on(store):
+	"""True for a WooCommerce shop whose connection asks for the Delivery Engine to be told."""
+	return kind_of(store) == WOOCOMMERCE and bool(cint(frappe.db.get_value(CONNECTION, store, SWITCH)))
+
+
+def ready_change(order):
+	"""The newest change that tells this order ready (name, status, attempts, last_error_code), or None."""
+	number = str(order.get("store_order_id") or "").strip()
+	if not number:
+		return None
+	rows = frappe.get_all(
+		CHANGE,
+		filters={
+			"external_instance": order.external_instance,
+			"operation": OPERATION,
+			"business_key": collection_key(number, READY),
+		},
+		fields=["name", "status", "attempts", "last_error_code"],
+		order_by="creation desc",
+		limit=1,
+	)
+	return rows[0] if rows else None
+
+
+def told_ready(order):
+	"""Where the newest change that tells this order ready stands, for the order's page: ``told`` once
+	it has gone or may have gone, ``no_pick_up_shipment`` while it stands refused because the shop
+	holds no shipment for the pick-up, ``waits`` while it is still to go, and None when there is none
+	or it was taken back."""
+	change = ready_change(order)
+	if not change:
+		return None
+	if change.status in (SENT, SENDING, NOT_CONFIRMED):
+		return TOLD
+	if change.status == NEEDS_ATTENTION and change.last_error_code == NO_SHIPMENT:
+		return NO_SHIPMENT
+	return WAITS if change.status in (WAITING, WILL_RETRY, NEEDS_ATTENTION) else None
 
 
 # Sending (woocommerce/sender.py hands these over)
@@ -300,6 +381,8 @@ def send(writer, change):
 			message=f"Order {order_id} has no delivery at the Delivery Engine (a pickup, or not its order). Nothing to tell.",
 		)
 	shipments = [ref for g in deliveries for ref in g.get("shipments") or [] if isinstance(ref, dict)]
+	if not shipments and pick_up:
+		return _no_pick_up_shipment(payload, order_id, target)
 	if not shipments:
 		return SendResult(
 			OUTCOME_FAILED,
@@ -316,16 +399,69 @@ def send(writer, change):
 				"only part of it, so which one went cannot be told. Set them in WordPress, then Cancel this change."
 			),
 		)
-	said = []
+	said, days = [], []
 	for ref in shipments:
-		result = _advance(writer, change, int(ref.get("id")), target, payload)
+		result = _advance(writer, change, int(ref.get("id")), target, payload, days)
 		if result.outcome != OUTCOME_SENT:
 			return result
 		said.append(result.message)
+	if target == READY:
+		said.append(_keep_last_day(payload, days))
 	return SendResult(OUTCOME_SENT, external_reference=str(order_id), message=" ".join(said))
 
 
-def _advance(writer, change, shipment, target, payload):
+def _no_pick_up_shipment(payload, order_id, target):
+	"""A pick-up order for which the engine holds no shipment: the shop does not record pick-ups."""
+	if target == COLLECTED:
+		return SendResult(
+			OUTCOME_SENT,
+			message=(
+				f"The Delivery Engine has no shipment for the pick-up of order {order_id}: the shop does not "
+				"record pick-ups. Nothing to tell."
+			),
+		)
+	_aside(_say_not_recorded, payload.get("store_order"))
+	return SendResult(
+		OUTCOME_REFUSED,
+		error_code=NO_SHIPMENT,
+		# Short, because the send list keeps 240 characters of a refusal; the page says the rest.
+		message=(
+			f"Nothing was sent: the Delivery Engine has no shipment for the pick-up of order {order_id}, because "
+			"the shop does not record pick-ups there. Tell the customer yourself that the order is ready, then "
+			"Cancel this change."
+		),
+	)
+
+
+def _say_not_recorded(store_order):
+	from cetech_commerce_bridge import collection
+
+	collection.say_not_recorded(store_order)
+
+
+def _keep_last_day(payload, days):
+	"""Keep the day the engine named on the order, and say in the change's words what came of it."""
+	from cetech_commerce_bridge import collection
+
+	day = _aside(collection.keep_last_day, payload.get("store_order"), days)
+	if day:
+		return f"The Delivery Engine says the last day to collect is {day}."
+	return "The Delivery Engine named no last day to collect."
+
+
+def _aside(function, *args):
+	"""Something written here beside the change. The shop has its answer by now, so a fault in it is
+	written to the Error Log and never undoes or stops the change."""
+	frappe.db.savepoint(SAVEPOINT)
+	try:
+		return function(*args)
+	except Exception:
+		frappe.db.rollback(save_point=SAVEPOINT)
+		frappe.log_error(title="Bridge: keeping what the Delivery Engine answered")
+		return None
+
+
+def _advance(writer, change, shipment, target, payload, days):
 	try:
 		now = writer.engine_get(f"shipments/{shipment}").data or {}
 	except (StoreUnreachable, StoreRefused) as exc:
@@ -342,6 +478,9 @@ def _advance(writer, change, shipment, target, payload):
 				"Look at it in WordPress, then Cancel this change."
 			),
 		)
+	if target == READY and current == READY:
+		# Ready already (made so in WordPress, or told at a try whose answer was lost): its day is read.
+		days.append(now.get("collect_by"))
 	base = change.get("idempotency_key") or change.get("name") or ""
 	tracking = payload.get("tracking") or {}
 	changed = {field: value for field, value in tracking.items() if (now.get(field) or "") != value}
@@ -358,10 +497,15 @@ def _advance(writer, change, shipment, target, payload):
 		if step == DONE and payload.get("occurred_at"):
 			body["occurred_at"] = payload["occurred_at"]
 		try:
-			writer.engine_post(f"shipments/{shipment}/status", body, engine_key(base, shipment, step))
+			answer = writer.engine_post(
+				f"shipments/{shipment}/status", body, engine_key(base, shipment, step)
+			)
 		except (StoreUnreachable, StoreRefused, AnswerLost) as exc:
 			return _trouble(exc, payload.get("order_id"), sent=True)
 		current = step
+		if step == READY:
+			said = getattr(answer, "data", None)
+			days.append(said.get("collect_by") if isinstance(said, dict) else None)
 	if not todo and not changed:
 		words = f"Shipment {now.get('shipment_number') or shipment} is already {current}."
 	else:
