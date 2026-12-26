@@ -3,8 +3,9 @@
 
 """Install-time set-up for the record types this app owns: indexes, and the starting language.
 
-Roles and their rights come from CETECH PIM: this app adds no role. Nothing here opens a
-connection or writes a PIM, ERPNext or store record.
+Roles and their rights come from CETECH PIM. This app adds only the two roles a shop's own login has
+to send requests (Trade Request Sender, Customer Request Sender), which may read nothing. Nothing here
+opens a connection or writes a PIM, ERPNext or store record.
 """
 
 import frappe
@@ -64,10 +65,12 @@ def after_migrate():
 
 
 def ensure_bridge_setup():
+	from cetech_commerce_bridge import customer_requests
 	from cetech_commerce_bridge.trade_requests import ensure_role
 
 	ensure_indexes()
 	ensure_role()
+	customer_requests.ensure_role()
 	ensure_locale_default()
 	ensure_alerts_default()
 

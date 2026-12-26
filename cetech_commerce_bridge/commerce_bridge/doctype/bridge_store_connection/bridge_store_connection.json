@@ -54,6 +54,9 @@
   "market",
   "column_break_market",
   "store_main_currency",
+  "customer_requests_section",
+  "receive_customer_requests",
+  "customer_requests_from",
   "delivery_tab",
   "delivery_section",
   "keep_delivery_details",
@@ -466,6 +469,29 @@
    "label": "The Store's Main Currency",
    "read_only": 1,
    "description": "Read when the connection is tested, from the store's own settings: the currency its prices are kept in. A currency switcher at the store can show prices, and take payment, in other currencies as well."
+  },
+  {
+   "fieldname": "customer_requests_section",
+   "fieldtype": "Section Break",
+   "label": "What Customers Ask For",
+   "collapsible": 1,
+   "description": "A customer asks the shop for goods it cannot give them, and the shop passes the request on (docs/CUSTOMER_REQUESTS.md). Off until ticked. Nothing here sends anything to the store or to the customer."
+  },
+  {
+   "fieldname": "receive_customer_requests",
+   "fieldtype": "Check",
+   "label": "Receive Customer Requests from This Store",
+   "default": "0",
+   "description": "The shop sends what a customer asked for and could not get. It comes in as a Customer Request for the Company for Orders and the Warehouse for Order Lines above, or the market's, and follows the same rules as one written down by staff."
+  },
+  {
+   "fieldname": "customer_requests_from",
+   "fieldtype": "Link",
+   "options": "User",
+   "label": "The Shop's Login for Customer Requests",
+   "depends_on": "receive_customer_requests",
+   "mandatory_depends_on": "receive_customer_requests",
+   "description": "A login that has only the role Customer Request Sender. Its API key goes to the shop's team privately, never in a repository."
   },
   {
    "fieldname": "delivery_tab",
@@ -1148,7 +1174,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-25 16:00:00.000000",
+ "modified": "2026-12-26 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Connection",

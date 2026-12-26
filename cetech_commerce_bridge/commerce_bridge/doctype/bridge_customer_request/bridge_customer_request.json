@@ -1,0 +1,368 @@
+{
+ "actions": [],
+ "autoname": "format:ASK-{#####}",
+ "creation": "2026-12-26 12:00:00",
+ "description": "A customer asked for goods we could not give them: who asked, for what, and where they want it. It leads to ERPNext's own Material Request, which stays the buying document (docs/CUSTOMER_REQUESTS.md).",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "customer_name",
+  "phone",
+  "email",
+  "customer",
+  "column_break_who",
+  "buying_as",
+  "needed_by",
+  "asked_through",
+  "town",
+  "what_section",
+  "item",
+  "asked_for",
+  "new_product_hint",
+  "column_break_what",
+  "quantity",
+  "uom",
+  "stock_qty",
+  "where_it_is",
+  "where_section",
+  "company",
+  "warehouse",
+  "column_break_where",
+  "note",
+  "external_instance",
+  "request_id",
+  "state_section",
+  "status",
+  "material_request",
+  "added_qty",
+  "covered_by",
+  "column_break_state",
+  "told_on",
+  "told_by",
+  "closed_why"
+ ],
+ "fields": [
+  {
+   "fieldname": "customer_name",
+   "fieldtype": "Data",
+   "label": "Customer's Name",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "phone",
+   "fieldtype": "Data",
+   "label": "Phone",
+   "options": "Phone"
+  },
+  {
+   "fieldname": "email",
+   "fieldtype": "Data",
+   "label": "Email",
+   "options": "Email",
+   "description": "A phone number or an email is needed, so that somebody can tell the customer when the goods are here."
+  },
+  {
+   "fieldname": "customer",
+   "fieldtype": "Link",
+   "label": "Customer in ERPNext",
+   "options": "Customer",
+   "description": "Only when the customer is already known here. It can stay empty."
+  },
+  {
+   "fieldname": "column_break_who",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "buying_as",
+   "fieldtype": "Select",
+   "label": "Buying",
+   "options": "For themselves\nIn bulk\nFor a business",
+   "default": "For themselves"
+  },
+  {
+   "fieldname": "needed_by",
+   "fieldtype": "Date",
+   "label": "Needed By",
+   "description": "Leave empty when the customer named no day. The earliest day asked for goes on the Material Request."
+  },
+  {
+   "fieldname": "asked_through",
+   "fieldtype": "Select",
+   "label": "Asked",
+   "options": "At the shop\nBy phone or message\nAt the online shop",
+   "default": "At the shop"
+  },
+  {
+   "fieldname": "town",
+   "fieldtype": "Data",
+   "label": "Town"
+  },
+  {
+   "fieldname": "what_section",
+   "fieldtype": "Section Break",
+   "label": "What They Ask For"
+  },
+  {
+   "fieldname": "item",
+   "fieldtype": "Link",
+   "label": "Item",
+   "options": "Item",
+   "in_standard_filter": 1,
+   "search_index": 1,
+   "description": "Choose it when we sell this product already. Leave it empty for a product that is new to us."
+  },
+  {
+   "fieldname": "asked_for",
+   "fieldtype": "Small Text",
+   "label": "What the Customer Asked For",
+   "mandatory_depends_on": "eval:!doc.item",
+   "description": "In the customer's own words: what it is, the make, the size, the colour."
+  },
+  {
+   "fieldname": "new_product_hint",
+   "fieldtype": "HTML",
+   "depends_on": "eval:!doc.item",
+   "options": "<p class=\"text-muted small\">A product that is new to us has to be added before it can be bought. <a href=\"/desk/pim-home\">Add the product</a>, then choose its Item here and save: the request then goes on a Material Request by itself.</p>"
+  },
+  {
+   "fieldname": "column_break_what",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "quantity",
+   "fieldtype": "Float",
+   "label": "How Many",
+   "reqd": 1,
+   "default": "1",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "uom",
+   "fieldtype": "Link",
+   "label": "Unit",
+   "options": "UOM",
+   "description": "Leave empty to count in the Item's own unit."
+  },
+  {
+   "fieldname": "stock_qty",
+   "fieldtype": "Float",
+   "label": "Counted in the Item's Own Unit",
+   "read_only": 1,
+   "depends_on": "eval:doc.uom && doc.item"
+  },
+  {
+   "fieldname": "where_it_is",
+   "fieldtype": "HTML"
+  },
+  {
+   "fieldname": "where_section",
+   "fieldtype": "Section Break",
+   "label": "Where They Want It"
+  },
+  {
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "label": "Company",
+   "options": "Company",
+   "reqd": 1,
+   "in_standard_filter": 1,
+   "remember_last_selected_value": 1,
+   "description": "The business that would sell it."
+  },
+  {
+   "fieldname": "warehouse",
+   "fieldtype": "Link",
+   "label": "Shop or Store",
+   "options": "Warehouse",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "description": "Where the customer wants it. When the goods arrive there, this request says so."
+  },
+  {
+   "fieldname": "column_break_where",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "note",
+   "fieldtype": "Small Text",
+   "label": "Note"
+  },
+  {
+   "fieldname": "external_instance",
+   "fieldtype": "Link",
+   "label": "Online Shop It Came From",
+   "options": "PIM External Instance",
+   "read_only": 1,
+   "depends_on": "eval:doc.external_instance"
+  },
+  {
+   "fieldname": "request_id",
+   "fieldtype": "Data",
+   "label": "Request Number at the Shop",
+   "unique": 1,
+   "read_only": 1,
+   "no_copy": 1,
+   "depends_on": "eval:doc.request_id"
+  },
+  {
+   "fieldname": "state_section",
+   "fieldtype": "Section Break",
+   "label": "Where It Stands"
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "label": "Status",
+   "read_only": 1,
+   "no_copy": 1,
+   "default": "New",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "search_index": 1,
+   "options": "New\nWaits for the product to be added\nIn stock, tell the customer\nOn a Material Request\nArrived, tell the customer\nCustomer told\nClosed without goods",
+   "description": "The store app sets this. Nothing here sends the customer a message: a person tells them."
+  },
+  {
+   "fieldname": "material_request",
+   "fieldtype": "Link",
+   "label": "Material Request",
+   "options": "Material Request",
+   "read_only": 1,
+   "no_copy": 1,
+   "search_index": 1,
+   "description": "The draft the store app put these goods on. A buyer checks it and submits it."
+  },
+  {
+   "fieldname": "added_qty",
+   "fieldtype": "Float",
+   "label": "Pieces It Added to the Material Request",
+   "read_only": 1,
+   "no_copy": 1,
+   "depends_on": "eval:doc.added_qty"
+  },
+  {
+   "fieldname": "covered_by",
+   "fieldtype": "Data",
+   "label": "Already Asked For or on Order In",
+   "read_only": 1,
+   "no_copy": 1,
+   "depends_on": "eval:doc.covered_by"
+  },
+  {
+   "fieldname": "column_break_state",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "told_on",
+   "fieldtype": "Datetime",
+   "label": "Customer Told On",
+   "read_only": 1,
+   "no_copy": 1,
+   "depends_on": "eval:doc.told_on"
+  },
+  {
+   "fieldname": "told_by",
+   "fieldtype": "Link",
+   "label": "Told By",
+   "options": "User",
+   "read_only": 1,
+   "no_copy": 1,
+   "depends_on": "eval:doc.told_on"
+  },
+  {
+   "fieldname": "closed_why",
+   "fieldtype": "Small Text",
+   "label": "Why It Was Closed",
+   "read_only": 1,
+   "no_copy": 1,
+   "depends_on": "eval:doc.closed_why"
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-26 12:00:00",
+ "modified_by": "Administrator",
+ "module": "Commerce Bridge",
+ "name": "Bridge Customer Request",
+ "naming_rule": "Expression",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "report": 1,
+   "print": 1,
+   "delete": 1,
+   "export": 1,
+   "email": 1
+  },
+  {
+   "role": "Sales Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "report": 1,
+   "print": 1,
+   "delete": 1,
+   "export": 1,
+   "email": 1
+  },
+  {
+   "role": "Stock Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "report": 1,
+   "print": 1,
+   "delete": 1,
+   "export": 1,
+   "email": 1
+  },
+  {
+   "role": "Purchase Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "report": 1,
+   "print": 1,
+   "delete": 1,
+   "export": 1,
+   "email": 1
+  },
+  {
+   "role": "Sales User",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "report": 1,
+   "print": 1
+  },
+  {
+   "role": "Stock User",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "report": 1,
+   "print": 1
+  },
+  {
+   "role": "Purchase User",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "report": 1,
+   "print": 1
+  }
+ ],
+ "show_title_field_in_link": 1,
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "customer_name",
+ "track_changes": 1
+}
