@@ -240,6 +240,42 @@ With it ticked, every five minutes, a draft Sales Order the store app made is su
 
 Code: `paid_orders.py`. Tests: `test_paid_orders`.
 
+## 8. The guided way: each person's part of an order
+
+An order of a shop passes through several hands: sales staff check its Sales Order, accounts book its payment, a storekeeper packs it, and somebody hands it over or sends it out. Each of them is shown the same five things wherever the order appears: which order it is, of which shop and business; its named steps, each saying in words where it stands; the one action that comes next, named by what it brings about, with a sentence on what the press does; who acts when it is somebody else; and the way back. One function decides all of it (`guided/orders.py`, `path`), so the list, the order's page and the line over ERPNext's forms cannot disagree.
+
+**No rule and no status is new.** What may be pressed, and by whom, is decided where it was: parts 2 to 7 above, and ERPNext's own rights for its documents. The guided way reads those answers and the records and puts them in order. Looking is safe: opening a step, going back and drawing the page again never save, submit or send.
+
+The steps:
+
+| Step | Done when |
+| --- | --- |
+| Order from the shop | It is read and its draft Sales Order is made (parts 1 and 2) |
+| Sales Order checked | The Sales Order is submitted, by a person or by the store app (part 7) |
+| Payment booked | Its Payment Entry is submitted. The step is there only when a Payment Entry stands against the Sales Order, or the shop's connection makes draft Payment Entries (Payments, above). The store app never submits one |
+| Packed and set aside, then Handed over | For an order the customer collects (part 6): a person pressed Ready to Collect; then its Delivery Note is submitted, once |
+| Packed, then Sent out | For an order that is delivered: its draft Delivery Note is made; then that note is submitted when the goods leave |
+| Arrived | Only for a delivered order whose Delivery Note is named by a rider's run (a Delivery Trip; the rider marks the stop), by an ERPNext Shipment (its Tracking Status says Delivered), or that waits on the Dispatch Board where that is on. A Shipment that says Returned or Lost, with none after it, is a failed delivery: the step is blocked and the order says to send the goods again with a new Shipment or book them back with a return. An order that none of these names has no such step: nothing then says whether the customer has the goods |
+
+Payment and packing do not wait for each other: no rule orders them. Only one step says "You are here", the one shown as present: for somebody who may book the payment and pack, that is their step of the goods on the order's page (the payment reads "To do: its draft waits for you too") and the payment on the draft Payment Entry's own form; for accounts, who have nothing to do for the goods, it is the payment, and **Book the payment** leads. An order the shop cancelled or refunded after its Sales Order was made says **Cancelled or refunded at the shop**, leads with **Cancel or change the Sales Order** and then **Dealt With by Hand**, never with The payment is right; its steps still to come are "Blocked: the shop cancelled or refunded this order" and its draft Payment Entry is not offered for booking. An order that goes no further (cancelled at the shop, or its Sales Order cancelled) says "Not done: the order was cancelled" on every step that was still to come, and offers nothing to press.
+
+Where it shows:
+
+- **Orders and Shops** (`/desk/store-home`). Each row of a list of orders says what comes next on it: "Next: Check and submit the Sales Order" when it is this person's, else where it stands and who acts. The order's page names the order once, in its heading, and shows the whole way with Fulfilment marked, the steps, who did what, the one next action with what it does, "Back to" the step before and "Return to" the list it was opened from, by that list's name.
+- **Accounts** see one group there, **Payments to book**: the draft Payment Entries the store app made, each opened in one press. They are let in to Orders and Shops only where a shop's connection has Make Payment Entries ticked, and see no order, no customer and no shop there.
+- **A storekeeper** (Stock User), who may not read store orders, sees **Orders to pack** (each opens its Sales Order) and **Delivery Notes to hand over or send out** (each opens its draft). Neither names a customer.
+- **Over ERPNext's own forms** (Sales Order, Delivery Note, Payment Entry, Sales Invoice) of an order of a shop: the same line. Its main button is the form's own action named by its outcome: Submit the Sales Order, Make its Delivery Note (ERPNext's Create, Delivery Note), Save the draft Delivery Note, Hand it over or Send it out (the Delivery Note's Submit), Book the payment (the Payment Entry's Submit). Before a submit the person is asked in the button's own words ("Submit the Sales Order? After this, Sales Order SAL-ORD-… cannot be changed, only cancelled."), where ERPNext's own Submit button asks "Permanently Submit?"; the checks are ERPNext's, as always. A press of the order's own page (Ready to Collect, The payment is right) can be made from the form by whoever has it. Somebody who may read the document but not the store order is shown the steps without the customer's name and the total. A document of no shop's order shows nothing.
+
+A draft Delivery Note that already stands against the Sales Order is the one offered for the hand-over; no second one is made.
+
+Who may do what is unchanged, and three things follow that the owner may want to decide:
+
+- **Ready to Collect** needs a login that reads the store order and may change its Sales Order (part 6): a Sales User. A storekeeper with only Stock User packs, makes the Delivery Note and hands over, and is told that someone with the Sales User role presses Ready to Collect.
+- **A cashier** whose only role is the till's (`tills.py`) can open neither Orders and Shops nor a Delivery Note. The hand-over at the counter is made by a login with Sales User, Stock User or a delivery role.
+- **Accounts** are not shown store orders. Their line over a Payment Entry holds the order's number, shop and steps, not the customer.
+
+Who did what is read from the store order (who checked a payment, who pressed Ready to Collect, what the store app submitted) and from ERPNext's own record of a document's changes (who submitted the Sales Order, the Payment Entry, the Delivery Note). Where that record does not tell, the sentence names nobody.
+
 ## An order sent, invoiced or taken back in parts
 
 A store order's taxes, delivery fee and rounding are fixed amounts in its Sales Order. Each Delivery Note, invoice and credit note takes its share of them, by the value of its goods before tax, and the last one takes what is left, so that the parts add up to what the customer paid (`order_parts.py`). The share does not look at each line's own tax. The delivery fee is shared too: a person who does not give the fee back on a return types 0 in that row, and it stays. A document that also holds other goods is left as ERPNext makes it.
@@ -256,6 +292,8 @@ A Sales Order that staff make at a quantity price keeps that price when it is se
 ## For whoever builds on it
 
 `woocommerce/orders.py`: `bring_in_orders`, `read_due_stores` (hourly), `read_and_make`, `read_orders` (every reading with WooCommerce's `after`, those after the first also with `modified_after`, none without the day: `no_day_words`), `keep_order`, `make_sales_orders`, `make_sales_order`, `payment_problem`, `accept_payment`. Tests: `tests/test_orders.py`, with made-up orders and the tests' own company (`tests/erp.py`).
+
+`guided/orders.py` (part 8): `path(order, lines=(), here=None)` is the one function; `for_document(doctype, name=None, sales_order=None)` (whitelisted) gives it for an ERPNext form; `todo`, `todo_of` for a row; `home_groups` for the groups of accounts and a storekeeper; `order_of` finds the store order of a document. It calls `simple.next_step` for what was already decided and adds nothing to it but names and sentences. The line is drawn by `public/js/store_guided_orders.js` (`window.storeGuided`, loaded on every page) with `public/css/store_guided.css`; `public/js/store_guided_form.js` puts it over the four forms. Where the PIM's `window.pimJourney` is loaded it draws the whole way and the steps; without it the steps are a plain list. Tests: `tests/test_guided_orders.py`, `tests/js/test_store_guided_orders.js`.
 
 `payments.py`: `on_sales_order_submit` (a Sales Order's `on_submit`), `make_draft_payment_entry`, `account_for`, `check_payment_accounts` (the Store Connection's save), `forget_payment_entry` (a Payment Entry's `on_trash`). Tests: `tests/test_payments.py`, also for the cost centre.
 

@@ -27,7 +27,16 @@ add_to_apps_screen = [
 ]
 
 # One sentence over each list, in staff words; the PIM draws it (its pim_every_page.js).
-app_include_js = ["/assets/cetech_commerce_bridge/js/store_every_page.js"]
+# The way before the product: a request's own page inside store-home, and the banner that says what
+# a Material Request, Purchase Order or Purchase Receipt is for (guided/requests.py). It registers
+# itself on those forms, so no line is needed for them under doctype_js.
+app_include_js = [
+	"/assets/cetech_commerce_bridge/js/store_every_page.js",
+	"/assets/cetech_commerce_bridge/js/store_guided_requests.js",
+	# The line of an order of a shop, on its page and over ERPNext's forms (guided/orders.py).
+	"/assets/cetech_commerce_bridge/js/store_guided_orders.js",
+]
+app_include_css = ["/assets/cetech_commerce_bridge/css/store_guided.css"]
 
 # include js in doctype views
 doctype_js = {
@@ -43,6 +52,12 @@ doctype_js = {
 	],
 	# Erasing a customer's details when the customer asks (erasing.py).
 	"Bridge Store Order": "public/js/erase_customer.js",
+	# An order of a shop on ERPNext's own forms: its steps, the next action and the way back
+	# (guided/orders.py). A document of no shop's order shows nothing.
+	"Sales Order": "public/js/store_guided_form.js",
+	"Delivery Note": "public/js/store_guided_form.js",
+	"Payment Entry": "public/js/store_guided_form.js",
+	"Sales Invoice": "public/js/store_guided_form.js",
 	"Bridge Store Customer": "public/js/erase_customer.js",
 	"Bridge Trade Request": "public/js/erase_customer.js",
 	# A customer who asked for goods we did not have is erased from their requests too (D75).
@@ -62,7 +77,12 @@ pim_shops_may_keep_media = 1
 pim_counts_use_of = ["cetech_commerce_bridge"]
 pim_switches_on = ["Bridge Store Connection"]
 # Where a product stands at each shop, for the PIM's own page of the product. It reads records only.
+# Each shop's line also says how far the product has come there and who puts a failure right
+# (guided/product_shops.py; the contract is docs/FOR_THE_PIM.md).
 pim_product_in_shops = ["cetech_commerce_bridge.simple.product_in_shops"]
+# What one shop offers for delivery and pick-up, the product's own wish there, and whether a new
+# listing waits for it: for the step "Prepare a shop and market" of the PIM's page. It reads only.
+pim_product_delivery = ["cetech_commerce_bridge.guided.product_shops.delivery"]
 
 # The send list hands a change for a store of that kind to its sender. Nothing goes to a store
 # until its External Instance is Live and its Bridge Store Connection allows sending, with a key

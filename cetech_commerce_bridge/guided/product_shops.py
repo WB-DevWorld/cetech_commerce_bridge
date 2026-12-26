@@ -1,0 +1,731 @@
+# Copyright (c) 2026, CETECH Ghana
+# License: MIT. See license.txt
+
+"""Two answers for the PIM's page of a product: delivery at one shop, and how far the product has come
+at each shop.
+
+The PIM never imports the store app. It asks through hooks, and shows what it is told to a person who
+may read the product. Both answers read this site's own records only: no shop is asked, nothing is
+written, and nothing about a shop's key or the inner settings of its connection is ever in them.
+
+**Delivery at one shop** (hook ``pim_product_delivery``, function ``delivery``). Step 3 of preparing a
+product, "Prepare a shop and market", shows what the shop offers for delivery and pick-up where it
+sells, in words, the product's own wish where it has one, and whether a new listing waits for it. The
+rules are the ones of ``delivery_setup.py`` (PIM D76) and nothing is added to them: a set-up counts when
+it is enabled, holds a choice and a person has checked it; a new product is held only where the shop's
+connection has Hold New Products Until Delivery Is Set Up ticked; a product the shop has is never held.
+
+**How far it has come at each shop** (hook ``pim_product_in_shops``, function
+``simple.product_in_shops``, to whose lines ``reach`` adds). The line of each shop keeps the six words
+it always had. Beside them it now says the stage, the five steps a product passes at a shop in the
+shape the shared drawing of steps takes, the last thing that is known for certain and when, who puts a
+failure right, and a Try again for a login that may press it. The stages are read from what is kept:
+
+- *prepared*: the PIM lists the product for this shop, and nothing is on the send list yet;
+- *queued*: a change waits its turn on the send list, or is being sent;
+- *held*: it waits there for a reason a person ends (the shop is not switched on, no delivery set-up);
+- *failed*: the shop did not take it;
+- *unsure*: it went out and no answer came back, so nobody knows whether the shop has it;
+- *accepted*: the shop answered that it took it;
+- *seen*: a later reading of the shop found it there;
+- *visible*: that reading found it published, so customers could see it.
+
+Accepted is the shop's own answer on the day. Seen and visible are known only where the shop is read
+back afterwards (Compare Every Day on its connection, or Compare with the store now), and say so with
+the day of that reading; until then the line says that the shop has not been read since.
+
+**Try again** sends again only what this one shop did not take of this one product. A change nobody
+is sure about is never sent again from here: the shop may have it, and a person looks first.
+"""
+
+from urllib.parse import quote, urlencode
+
+import frappe
+from frappe import _
+from frappe.utils import cint, format_date, get_datetime
+
+from cetech_commerce_bridge import delivery_setup
+from cetech_commerce_bridge.markets import store_name
+from cetech_commerce_bridge.sending import (
+	CHANGE,
+	DUE_STATUSES,
+	HELD_BY_ANOTHER_CHANGE,
+	HELD_FOR_DELIVERY,
+	MANAGER_ROLES,
+	NEEDS_ATTENTION,
+	NOT_CONFIRMED,
+	SENDING,
+	SENT,
+	STOP_OPERATION,
+	WITHDRAWN_STATUSES,
+)
+from cetech_commerce_bridge.store_kinds import CONNECTION, MEDUSA, kind_of
+
+MODEL = "PIM Product Model"
+SURFACE = "PIM Sales Surface"
+SURFACE_ROW = "Bridge Medusa Surface"
+CHANNEL_ROW = "Bridge Medusa Channel"
+MAPPING = "PIM External Entity Mapping"
+STORE_PRODUCT = "Bridge Store Product"
+DIFFERENCE = "Bridge Difference"
+LISTING = "PIM Listing"
+
+# What `delivery` answers in `state`.
+READY, MISSING, NOT_CHECKED, HELD, OFF, UNKNOWN = "ready", "missing", "not_checked", "held", "off", "unknown"
+
+# What `reach` answers in `stage`, and the five steps of `stages`.
+NOT_FOR_SHOP, PREPARED, QUEUED, FAILED, UNSURE = "not_for_shop", "prepared", "queued", "failed", "unsure"
+ACCEPTED, SEEN, VISIBLE, OFF_SALE = "accepted", "seen", "visible", "off_sale"
+# The keys of `simple.product_in_shops` that say the product is kept back or taken off this shop.
+KEPT_BACK = ("off", "by_hand", "stop_waiting", "stop_refused", "off_sale")
+# What the daily comparison lists for a product that is at the shop and that customers do not see.
+GONE = "Gone from the Store"
+NOT_PUBLISHED = "Not Published at the Store"
+OTHER_CHANNELS = "Sales Channels Differ at the Store"
+
+TRY_AGAIN = "cetech_commerce_bridge.guided.product_shops.try_again"
+
+
+# Delivery at one shop
+# --------------------
+
+
+def delivery(product, surface):
+	"""What Step 3 shows about delivery for one product at one shop (a PIM Sales Surface's code).
+
+	Returns ``{"state", "title", "lines", "holds", "who", "fix", "shop", "wish", "change_wish"}``; the
+	page `docs/FOR_THE_PIM.md` says what each holds. A person who may not read the product, and a sales
+	surface the store app has no shop for, get the state ``unknown`` and no line. It reads only.
+	"""
+	answer = {
+		"state": UNKNOWN,
+		"title": _("Delivery is not known here for this shop"),
+		"lines": [],
+		"holds": False,
+		"who": None,
+		"fix": None,
+		"shop": None,
+		"wish": None,
+		"change_wish": None,
+	}
+	if not (product and surface) or not frappe.db.exists(MODEL, product):
+		return answer
+	if not frappe.has_permission(MODEL, "read", doc=product):
+		return answer
+	store = store_of(surface)
+	if not store:
+		answer["lines"] = [
+			_("The store app sends nothing to this sales surface, so it keeps no delivery set-up for it.")
+		]
+		return answer
+	shop = store_name(store)
+	answer["shop"] = shop
+	wish = _wish_at(product, store, surface)
+	answer["wish"] = None if wish == delivery_setup.AS_THE_SHOP else _(wish)
+	countries = delivery_setup.countries_of(store)
+	counting = delivery_setup.counting_setups(store)
+	written = _written(store, countries)
+	collected = delivery_setup.is_collected(product, store)
+	hold = delivery_setup.hold_is_on(store)
+	waits = _waits_for_delivery(product, store)
+	no_pick_up = bool(counting) and collected and not delivery_setup.offers_pick_up(counting)
+
+	if waits:
+		state = HELD
+		title = _("This product waits for the delivery set-up of {0}").format(shop)
+	elif counting and not no_pick_up:
+		state, title = READY, _("Delivery is set up for {0}").format(shop)
+	elif no_pick_up:
+		state, title = MISSING, _("No pick-up choice at {0} yet").format(shop)
+	elif written:
+		state, title = NOT_CHECKED, _("The delivery set-up for {0} is not checked yet").format(shop)
+	elif hold:
+		state, title = MISSING, _("No delivery set-up for {0} yet").format(shop)
+	else:
+		state, title = OFF, _("Delivery set-ups are not in use at {0}").format(shop)
+
+	lines = [_setup_words(name) for name in (counting or written)]
+	if not (counting or written):
+		lines.append(
+			_("Nobody has written down what {0} offers for delivery in {1}.").format(shop, _places(countries))
+			if countries
+			else _("Nobody has written down what {0} offers for delivery.").format(shop)
+		)
+	for name in [] if counting else written:
+		why = delivery_setup.why_not(frappe.get_doc(delivery_setup.SETUP, name))
+		if why:
+			lines.append(why)
+	lines.append(_wish_words(wish))
+	if no_pick_up:
+		lines.append(
+			_(
+				"The customer collects this product, and the checked set-up has no pick-up choice. Add one and check the set-up again, or change the wish."
+			)
+		)
+	holds = bool(waits) or (hold and state in (MISSING, NOT_CHECKED) and not _at_the_shop(product, store))
+	if waits:
+		lines.append(delivery_setup.held_words(waits))
+	elif holds:
+		lines.append(
+			_(
+				"New products are held at this shop until this is put right: the listing waits on the send list, and goes by itself afterwards."
+			)
+		)
+	elif state in (MISSING, NOT_CHECKED, OFF):
+		lines.append(
+			_(
+				"Nothing waits for it: this shop does not hold new products for delivery, or it already has this product."
+			)
+		)
+	answer.update(state=state, title=title, lines=[line for line in lines if line], holds=holds)
+	if state not in (READY,):
+		answer["who"] = _("A PIM Manager")
+	if delivery_setup.may_manage():
+		answer["fix"] = _fix(state, store, shop, countries, counting, written, no_pick_up)
+		answer["change_wish"] = _wish_task(product, store, surface)
+	return answer
+
+
+def store_of(surface):
+	"""The shop (its External Instance) a PIM Sales Surface is sold at, where the store app has a
+	connection for it: the surface's own shop, or the Medusa store whose connection names the surface."""
+	own = frappe.db.get_value(SURFACE, surface, "external_instance")
+	if own and frappe.db.exists(CONNECTION, own):
+		return own
+	for row in (SURFACE_ROW, CHANNEL_ROW):
+		found = frappe.get_all(
+			row, filters={"sales_surface": surface, "parenttype": CONNECTION}, pluck="parent", limit=1
+		)
+		if found:
+			return found[0]
+	return None
+
+
+def surfaces_of(store):
+	"""The codes of the PIM Sales Surfaces that are this shop's, or that its connection names."""
+	found = set(frappe.get_all(SURFACE, filters={"external_instance": store}, pluck="name"))
+	for row in (SURFACE_ROW, CHANNEL_ROW):
+		found.update(
+			frappe.get_all(row, filters={"parent": store, "parenttype": CONNECTION}, pluck="sales_surface")
+		)
+	found.discard(None)
+	found.discard("")
+	return sorted(found)
+
+
+def _channels_of(store, surface):
+	"""The Medusa sales channels of a store that sell what this surface lists."""
+	return [
+		(channel or "").strip()
+		for channel in frappe.get_all(
+			CHANNEL_ROW,
+			filters={"parent": store, "parenttype": CONNECTION, "sales_surface": surface},
+			pluck="medusa_sales_channel",
+			order_by="idx asc",
+		)
+		if (channel or "").strip()
+	]
+
+
+def _wish_at(product, store, surface):
+	"""The product's wish for this shop: the one written for its own sales channel, else the one for
+	the whole store, else the usual one (as a Medusa store is told it, ``delivery_setup.wish_told``)."""
+	wishes = delivery_setup.wishes_of(product, store)
+	for channel in _channels_of(store, surface):
+		if wishes.get(channel):
+			return wishes[channel]
+	return wishes.get("") or delivery_setup.AS_THE_SHOP
+
+
+def _wish_words(wish):
+	if wish == delivery_setup.AS_THE_SHOP:
+		return _("This product has no delivery wish of its own here: it follows the shop's set-up.")
+	meaning = {
+		delivery_setup.PICK_UP_ONLY: _("The customer collects it."),
+		delivery_setup.NOT_DELIVERED: _("It is not delivered from this shop: the customer collects it."),
+		delivery_setup.ASK_FIRST: _("The customer is asked to get in touch before ordering."),
+	}.get(wish, "")
+	return " ".join(filter(None, (_("This product's own delivery wish here: {0}.").format(_(wish)), meaning)))
+
+
+def _written(store, countries):
+	"""The shop's set-ups for where it sells, counting or not, the whole country before its places."""
+	filters = {"external_instance": store}
+	if countries:
+		filters["country"] = ("in", countries)
+	return frappe.get_all(
+		delivery_setup.SETUP, filters=filters, pluck="name", order_by="country asc, place asc"
+	)
+
+
+# How many delivery or pick-up choices of one set-up a sentence names before it counts the rest.
+MOST_NAMED = 3
+
+
+def _setup_words(name):
+	"""One set-up in a sentence: where it is for, then each choice with its promise."""
+	doc = frappe.get_doc(delivery_setup.SETUP, name)
+	where = (
+		_("{0}, {1}").format(doc.country, doc.place)
+		if doc.place
+		else _("{0}, the whole country").format(doc.country)
+	)
+	kinds = []
+	for kind, label in ((delivery_setup.DELIVERY, _("Delivery")), (delivery_setup.PICK_UP, _("Pick-up"))):
+		choices = [
+			f"{row.title} ({row.promise})" if row.promise else row.title
+			for row in doc.choices
+			if row.kind == kind and row.title
+		]
+		if len(choices) > MOST_NAMED:
+			# A shop with many choices: the first few by name and how many more, so that the card on a
+			# product's page stays a sentence. The set-up's own page has them all.
+			named = ", ".join(choices[:MOST_NAMED])
+			kinds.append(_("{0}: {1} and {2} more").format(label, named, len(choices) - MOST_NAMED))
+		elif choices:
+			kinds.append(f"{label}: {', '.join(choices)}")
+	if not kinds:
+		return _("{0}: no choice is written down yet.").format(where)
+	words = f"{where}. {'. '.join(kinds)}."
+	if delivery_setup.counts(doc):
+		words += " " + _("Checked on {0}.").format(format_date(doc.confirmed_on))
+	return words
+
+
+def _places(countries):
+	return ", ".join(countries)
+
+
+def _waits_for_delivery(product, store):
+	"""The reason, as the send list keeps it, when a change of this product waits there for the shop's
+	delivery set-up; else None."""
+	found = frappe.get_all(
+		CHANGE,
+		filters={
+			"external_instance": store,
+			"status": ("in", DUE_STATUSES),
+			"held_for": ("in", HELD_FOR_DELIVERY),
+			"subject_name": ("in", _subjects(product)),
+		},
+		pluck="held_for",
+		limit=1,
+	)
+	return found[0] if found else None
+
+
+def _subjects(product):
+	"""The names a product's own change can be kept against: the product, or one of its listings."""
+	return [product, *frappe.get_all(LISTING, filters={"product_model": product}, pluck="name")]
+
+
+def _at_the_shop(product, store):
+	"""True when the shop has the product, or may have it, so that the hold never touches it: the PIM
+	holds the shop's number for it, or a change of it reached the shop, is on its way or went out with
+	no answer (the same reading as ``delivery_setup.at_the_shop``, without a change in hand)."""
+	subjects = _subjects(product)
+	if frappe.db.exists(
+		MAPPING,
+		{
+			"external_instance": store,
+			"internal_doctype": ("in", (MODEL, LISTING)),
+			"internal_name": ("in", subjects),
+		},
+	):
+		return True
+	return bool(
+		frappe.db.exists(
+			CHANGE,
+			{
+				"external_instance": store,
+				"operation": delivery_setup.PRODUCT_OPERATION,
+				"subject_name": ("in", subjects),
+				"status": ("in", (SENT, SENDING, NOT_CONFIRMED)),
+			},
+		)
+	)
+
+
+def _fix(state, store, shop, countries, counting, written, no_pick_up):
+	"""The one task that puts delivery right for this shop, for a login that may do it; None when
+	nothing is wrong."""
+	if state == READY:
+		return None
+	if no_pick_up and counting:
+		return {
+			"label": _("Add a pick-up choice for {0}").format(shop),
+			"route": _form(delivery_setup.SETUP, counting[0]),
+		}
+	if written:
+		return {
+			"label": _("Check the delivery set-up for {0}").format(shop),
+			"route": _form(delivery_setup.SETUP, written[0]),
+		}
+	values = {"external_instance": store}
+	if countries:
+		values["country"] = countries[0]
+	return {
+		"label": _("Add a delivery set-up for {0}").format(shop),
+		"route": _new(delivery_setup.SETUP, values),
+	}
+
+
+def _wish_task(product, store, surface):
+	"""Where a PIM Manager writes or changes this product's wish at this shop, with both chosen."""
+	wishes = frappe.get_all(
+		delivery_setup.WISH,
+		filters={"product": product, "external_instance": store},
+		fields=["name", "medusa_sales_channel"],
+		order_by="creation asc",
+	)
+	channels = _channels_of(store, surface)
+	own = [row for row in wishes if (row.medusa_sales_channel or "").strip() in channels]
+	whole = [row for row in wishes if not (row.medusa_sales_channel or "").strip()]
+	if own or whole:
+		return {
+			"label": _("Change this product's delivery wish"),
+			"route": _form(delivery_setup.WISH, (own or whole)[0].name),
+		}
+	return {
+		"label": _("Write a delivery wish for this product"),
+		"route": _new(delivery_setup.WISH, {"product": product, "external_instance": store}),
+	}
+
+
+def _slug(doctype):
+	return frappe.scrub(doctype).replace("_", "-")
+
+
+def _form(doctype, name):
+	"""The Desk address of one record."""
+	return f"/desk/{_slug(doctype)}/{quote(str(name), safe='')}"
+
+
+def _new(doctype, values):
+	"""The Desk address of a new record with these boxes filled in already."""
+	return f"/desk/{_slug(doctype)}/new?{urlencode(values)}"
+
+
+# How far a product has come at one shop
+# --------------------------------------
+
+
+def reach(product, store, records, row):
+	"""What the line of one shop says beside its six words: ``surfaces``, ``stage``, ``stages``,
+	``last``, ``who`` and ``retry`` (`docs/FOR_THE_PIM.md`).
+
+	``records``: the PIM records of the product that a change can be about, as ``simple`` gathers them.
+	``row``: the line ``simple`` worked out. The stage follows that line and never contradicts it; this
+	only looks closer at what waits, and at what a later reading of the shop found.
+	"""
+	changes = _changes(store, records)
+	latest = {}
+	for change in changes:
+		latest.setdefault(change.business_key, change)
+	waiting = [change for change in latest.values() if change.status in (*DUE_STATUSES, SENDING)]
+	held = [change for change in waiting if change.held_for]
+	failed = [change for change in latest.values() if change.status == NEEDS_ATTENTION]
+	arrived = [change for change in changes if change.status == SENT and change.sent_on]
+	accepted_on = max((get_datetime(change.sent_on) for change in arrived), default=None)
+	key = row.get("key")
+	looked = _looked(product, store, records, accepted_on) if key in ("sent", "there") else None
+
+	if key in KEPT_BACK:
+		stage = OFF_SALE
+	elif key == "stopped":
+		stage = FAILED
+	elif key == "unsure":
+		stage = UNSURE
+	elif key == "waiting":
+		stage = HELD if waiting and len(held) == len(waiting) else QUEUED
+	elif key in ("sent", "there"):
+		stage = VISIBLE if looked and looked.visible else SEEN if looked and looked.seen else ACCEPTED
+	elif key == "not_sent":
+		stage = PREPARED
+	else:
+		stage = NOT_FOR_SHOP
+
+	reason = _held_words(held[0].held_for) if held else None
+	return {
+		"surfaces": surfaces_of(store),
+		"stage": stage,
+		"stages": _stages(stage, row, reason, accepted_on, looked),
+		"last": _last(accepted_on, looked),
+		"who": _who(stage, held),
+		"retry": _retry(product, store, failed) if stage == FAILED else None,
+	}
+
+
+def _changes(store, records):
+	"""The product's changes for this shop that still count, the newest first, without its stops."""
+	found = []
+	for doctype, names in records.items():
+		if names:
+			found += frappe.get_all(
+				CHANGE,
+				filters={
+					"external_instance": store,
+					"subject_doctype": doctype,
+					"subject_name": ("in", names),
+					"operation": ("!=", STOP_OPERATION),
+					"status": ("not in", WITHDRAWN_STATUSES),
+				},
+				fields=["name", "status", "held_for", "sent_on", "business_key", "creation", "operation"],
+				order_by="creation desc",
+				limit=200,
+			)
+	return sorted(found, key=lambda change: (change.creation, change.name), reverse=True)
+
+
+def _stages(stage, row, reason, accepted_on, looked):
+	"""The five steps of a product at a shop, as the shared drawing of steps takes them
+	(``pimJourney.steps``): ``key``, ``label``, ``number``, ``state`` and ``note``."""
+	done, todo = "done", "todo"
+	steps = {
+		PREPARED: [todo, None],
+		QUEUED: [todo, None],
+		ACCEPTED: [todo, None],
+		SEEN: [todo, None],
+		VISIBLE: [todo, None],
+	}
+
+	def reached(*keys):
+		for key in keys:
+			steps[key][0] = done
+
+	if stage == PREPARED:
+		reached(PREPARED)
+		steps[QUEUED][1] = _("Not sent yet")
+	elif stage in (QUEUED, HELD, FAILED, UNSURE):
+		reached(PREPARED)
+		steps[QUEUED] = {
+			QUEUED: ["waiting", _("Waits its turn on the send list")],
+			HELD: ["blocked", reason or _("Waits on the send list")],
+			FAILED: ["blocked", _("The shop did not take it")],
+			UNSURE: ["open", _("Not sure it arrived")],
+		}[stage]
+	elif stage in (ACCEPTED, SEEN, VISIBLE):
+		reached(PREPARED, QUEUED, ACCEPTED)
+		if looked and looked.seen:
+			reached(SEEN)
+			steps[SEEN][1] = _("Found there on {0}").format(_day(looked.when))
+			if looked.visible:
+				reached(VISIBLE)
+				steps[VISIBLE][1] = _("Published when last read")
+			else:
+				steps[VISIBLE] = ["open", looked.why or _("Not published when last read")]
+		elif looked and looked.gone:
+			steps[SEEN] = ["blocked", _("Not found at the shop on {0}").format(_day(looked.when))]
+		else:
+			steps[SEEN][1] = _("The shop has not been read since")
+	if accepted_on and steps[ACCEPTED][0] == done:
+		steps[ACCEPTED][1] = _("The shop took it on {0}").format(_day(accepted_on))
+	elif accepted_on and stage in (QUEUED, HELD, FAILED, UNSURE):
+		# An older version is at the shop while a newer one waits, failed or is not confirmed.
+		steps[ACCEPTED][1] = _("It has the version of {0}").format(_day(accepted_on))
+	labels = {
+		PREPARED: _("Prepared"),
+		QUEUED: _("On the send list"),
+		ACCEPTED: _("Accepted by the shop"),
+		SEEN: _("Seen at the shop"),
+		VISIBLE: _("Visible to buy"),
+	}
+	return [
+		{"key": key, "label": labels[key], "number": number, "state": state, "note": note}
+		for number, (key, (state, note)) in enumerate(steps.items(), start=1)
+	]
+
+
+def _last(accepted_on, looked):
+	"""The last thing known for certain about the product at this shop, and when; None when nothing is."""
+	if looked and (looked.seen or looked.gone):
+		if looked.gone:
+			result = _("A reading of the shop did not find it there")
+		elif looked.visible:
+			result = _("A reading of the shop found it published")
+		else:
+			result = _("A reading of the shop found it, not published")
+		return {"result": result, "when": _day(looked.when), "on": str(looked.when)}
+	if accepted_on:
+		return {"result": _("The shop took it"), "when": _day(accepted_on), "on": str(accepted_on)}
+	return None
+
+
+def _who(stage, held):
+	"""Who puts it right when it does not go on by itself; None when nobody has to."""
+	if stage in (FAILED, UNSURE):
+		return _("A PIM Manager")
+	if stage == HELD and held:
+		reason = held[0].held_for
+		if reason in HELD_BY_ANOTHER_CHANGE:
+			return None
+		return _("A PIM Manager") if reason in HELD_FOR_DELIVERY else _("A System Manager")
+	return None
+
+
+def _held_words(reason):
+	from cetech_commerce_bridge.simple import held_words
+
+	return held_words(reason)
+
+
+def _retry(product, store, failed):
+	"""Try again, for a login that may decide about a change, when this shop did not take the product."""
+	if not failed or not _may_decide():
+		return None
+	shop = store_name(store)
+	return {
+		"label": _("Try again"),
+		"method": TRY_AGAIN,
+		"args": {"product": product, "shop": store},
+		"confirm": _(
+			"Send this product to {0} again? Only what {0} did not take is sent again. Nothing goes to any other shop."
+		).format(shop),
+	}
+
+
+def _may_decide():
+	user = frappe.session.user
+	return user == "Administrator" or bool(MANAGER_ROLES & set(frappe.get_roles(user)))
+
+
+@frappe.whitelist(methods=["POST"])
+def try_again(product, shop):
+	"""Send again what one shop did not take of one product. Returns ``{"again", "message"}``.
+
+	Only the product's changes for this shop that stand at Needs Attention are given another round, the
+	oldest first, through the send list's own Try again now (``sending/outbox.try_again``), which
+	checks once more that the login may decide. A change that is Not Confirmed is left alone: the shop
+	may have it. Nothing of another shop or another product is touched, and nothing is sent here: the
+	send list sends in its next round, under its own locks.
+	"""
+	from cetech_commerce_bridge.sending import outbox
+	from cetech_commerce_bridge.simple import _records_of
+
+	if not frappe.db.exists(MODEL, product):
+		frappe.throw(_("This product does not exist. Load the page again."), frappe.DoesNotExistError)
+	frappe.has_permission(MODEL, "read", doc=product, throw=True)
+	if not frappe.db.exists(CONNECTION, shop):
+		frappe.throw(
+			_("The store app has no shop of this name. Load the page again."), frappe.DoesNotExistError
+		)
+	if not _may_decide():
+		frappe.throw(
+			_("Your login may not send a product to a shop again. Ask a PIM Manager."), frappe.PermissionError
+		)
+	latest = {}
+	for change in _changes(shop, _records_of(product)):
+		latest.setdefault(change.business_key, change)
+	failed = sorted(
+		(change for change in latest.values() if change.status == NEEDS_ATTENTION),
+		key=lambda change: (change.creation, change.name),
+	)
+	if not failed:
+		frappe.throw(
+			_(
+				"Nothing of this product stopped at {0}, so there is nothing to send again. Load the page again to see where it stands."
+			).format(store_name(shop)),
+			frappe.ValidationError,
+		)
+	note = _("Try again, pressed on the product's page.")
+	for change in failed:
+		outbox.try_again(change.name, note)
+	count = len(failed)
+	return {
+		"again": count,
+		"message": (
+			_("1 update goes to {0} again at the send list's next round.").format(store_name(shop))
+			if count == 1
+			else _("{0} updates go to {1} again at the send list's next round.").format(
+				count, store_name(shop)
+			)
+		),
+	}
+
+
+# What a later reading of the shop found
+# --------------------------------------
+
+
+def _looked(product, store, records, accepted_on):
+	"""What a reading of the shop made after it took the product found: ``seen``, ``visible``,
+	``gone``, ``when`` and ``why`` (why customers do not see it). None when the shop has not been read
+	since, or when nothing here can tell."""
+	if kind_of(store) == MEDUSA:
+		return _looked_at_medusa(product, store, accepted_on)
+	return _looked_at_woocommerce(store, records, accepted_on)
+
+
+def _looked_at_medusa(product, store, accepted_on):
+	"""The daily comparison reads every product of a Medusa store and lists what differs. A product it
+	compared and lists nothing for is there as it was sent."""
+	compared = frappe.db.get_value(CONNECTION, store, "last_compared_on")
+	if not (compared and accepted_on) or get_datetime(compared) <= accepted_on:
+		return None
+	kinds = set(
+		frappe.get_all(
+			DIFFERENCE,
+			filters={
+				"external_instance": store,
+				"pim_record": product,
+				"state": ("in", ("Open", "Seen")),
+				"kind": ("in", (GONE, NOT_PUBLISHED, OTHER_CHANNELS)),
+			},
+			pluck="kind",
+		)
+	)
+	found = frappe._dict(seen=GONE not in kinds, gone=GONE in kinds, visible=False, when=compared, why=None)
+	if found.seen:
+		if NOT_PUBLISHED in kinds:
+			found.why = _("A draft at the shop: no customer sees it")
+		elif OTHER_CHANNELS in kinds:
+			found.why = _("Sold in other sales channels than it was sent for")
+		else:
+			found.visible = True
+	return found
+
+
+def _looked_at_woocommerce(store, records, accepted_on):
+	"""A WooCommerce shop's products are read into the holding list (Store Products), each with the
+	shop's own status and when it was last seen."""
+	numbers = []
+	for doctype, names in records.items():
+		if names:
+			numbers += frappe.get_all(
+				MAPPING,
+				filters={
+					"external_instance": store,
+					"internal_doctype": doctype,
+					"internal_name": ("in", names),
+					"external_entity_type": "product",
+				},
+				pluck="external_id",
+			)
+	if not numbers or not accepted_on:
+		return None
+	rows = frappe.get_all(
+		STORE_PRODUCT,
+		filters={"external_instance": store, "store_id": ("in", numbers)},
+		fields=["store_status", "gone_from_store", "last_seen_on"],
+		order_by="last_seen_on desc",
+		limit=1,
+	)
+	if not rows or not rows[0].last_seen_on or get_datetime(rows[0].last_seen_on) <= accepted_on:
+		return None
+	row = rows[0]
+	found = frappe._dict(
+		seen=not cint(row.gone_from_store),
+		gone=bool(cint(row.gone_from_store)),
+		visible=False,
+		when=row.last_seen_on,
+		why=None,
+	)
+	if found.seen:
+		if row.store_status == "publish":
+			found.visible = True
+		else:
+			found.why = _('The shop marks it "{0}": no customer sees it').format(row.store_status or "-")
+	return found
+
+
+def _day(value):
+	return frappe.utils.format_datetime(get_datetime(value), "d MMM, HH:mm") if value else None
