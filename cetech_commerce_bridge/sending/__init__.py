@@ -45,9 +45,16 @@ HELD_WAITS_FOR = "Its Main Record Is Not at the Store Yet"
 HELD_NO_CONNECTION = "No Connection to This Store"
 HELD_SENDING_NOT_ALLOWED = "Sending Not Allowed for This Store"
 
+# A product the store does not have yet, at a store that holds new products until its delivery is set
+# up (delivery_setup.py). Stock figures, prices, stops and products the store has are never held by these.
+HELD_NO_DELIVERY_SETUP = "No Delivery Set-up for This Shop Yet"
+HELD_NO_PICK_UP = "No Pick-up Choice at This Shop Yet"
+
 # Reasons about one change. Every other reason is about its whole store, and is gone for all its
 # changes at once when the store opens.
 HELD_BY_ANOTHER_CHANGE = (HELD_EARLIER_CHANGE, HELD_WAITS_FOR)
+HELD_FOR_DELIVERY = (HELD_NO_DELIVERY_SETUP, HELD_NO_PICK_UP)
+HELD_ABOUT_ONE_CHANGE = (*HELD_BY_ANOTHER_CHANGE, *HELD_FOR_DELIVERY)
 
 # Whose turn comes first at one store (the box Turn on a change). A lower number goes first.
 TURN_STOP = 0  # take a product off sale

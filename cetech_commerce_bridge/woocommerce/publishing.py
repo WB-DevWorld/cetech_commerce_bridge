@@ -27,6 +27,9 @@ product again, so that a product already at the store gets them too (`woocommerc
 When the connection sends words for places, a product's change carries its approved ones
 (`woocommerce/local_words.py`).
 
+Where the store's connection holds new products until its delivery is set up, a product the store
+does not have yet waits on the list, and the answer to the press says so (`delivery_setup.py`).
+
 Putting a change on the list sends nothing. The send list's worker sends it, when the store
 allows it (see `woocommerce/sender.py`).
 """
@@ -35,6 +38,7 @@ import frappe
 from cetech_pim.api import canonical_json, latest_snapshot, payload_hash
 from frappe import _
 
+from cetech_commerce_bridge import delivery_setup
 from cetech_commerce_bridge.package_sizes import package_of, sends_sizes
 from cetech_commerce_bridge.picture_store import copies
 from cetech_commerce_bridge.picture_store.shop_choice import keeps_documents
@@ -121,6 +125,8 @@ def send_to_store(profile_name):
 		"listed": len([row for row in listed if row["created"]]),
 		"already": len([row for row in listed if not row["created"]]),
 		"changes": [row["name"] for row in listed],
+		# Said at once when the product waits for the shop's delivery set-up (delivery_setup.py).
+		"waits": delivery_setup.why_it_waits([row["name"] for row in listed]),
 	}
 
 
