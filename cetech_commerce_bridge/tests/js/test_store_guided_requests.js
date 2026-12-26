@@ -5,8 +5,9 @@ const path = require("node:path");
 
 const APP = path.resolve(__dirname, "..", "..");
 const guided = require(path.join(APP, "public", "js", "store_guided_requests.js"));
+const form = require(path.join(APP, "public", "js", "store_guided_requests_form.js"));
 const python = fs.readFileSync(path.join(APP, "guided", "requests.py"), "utf8");
-const source = fs.readFileSync(path.join(APP, "public", "js", "store_guided_requests.js"), "utf8");
+const source = ["store_guided_requests.js", "store_guided_requests_form.js"].map((file) => fs.readFileSync(path.join(APP, "public", "js", file), "utf8")).join("\n");
 
 const MAKE_ORDER = "erpnext.stock.doctype.material_request.material_request.make_purchase_order";
 const MAKE_RECEIPT = "erpnext.buying.doctype.purchase_order.purchase_order.make_purchase_receipt";
@@ -71,7 +72,7 @@ test("the pages work where the PIM's picture of the way is not there, and show n
 	assert.equal(html.split('data-act="rq-step"').length - 1, 5);
 	assert.match(html, /Tell Ama Mensah/);
 	assert.match(html, /Return to Customers to tell/);
-	assert.ok(!guided.bannerHtml(banner()).includes("undefined"));
+	assert.ok(!form.bannerHtml(banner()).includes("undefined"));
 });
 
 test("where it is there, the whole way and the request's steps are drawn by it", () => {
@@ -79,7 +80,7 @@ test("where it is there, the whole way and the request's steps are drawn by it",
 		const html = guided.requestHtml(request(), null, null);
 		assert.match(html, /class="pim-way" data-station="request"/);
 		assert.match(html, /class="pim-steps" data-act="rq-step"/);
-		assert.match(guided.bannerHtml(banner({}, { station: "receiving" })), /data-station="receiving"/);
+		assert.match(form.bannerHtml(banner({}, { station: "receiving" })), /data-station="receiving"/);
 	});
 });
 
@@ -88,7 +89,7 @@ test("what a customer or a member of staff typed is never read as markup", () =>
 	assert.ok(!row.includes("<b>Ama") && !row.includes("<script>"));
 	const page = guided.requestHtml(request({ goods: "<img src=x>", happened: [{ when: "1 Dec", who: "<i>Kofi</i>", text: "<script>x</script>" }] }), null, null);
 	assert.ok(!page.includes("<img") && !page.includes("<i>Kofi") && !page.includes("<script>"));
-	assert.ok(!guided.bannerHtml(banner({ title: "<b>x</b>" })).includes("<b>x</b>"));
+	assert.ok(!form.bannerHtml(banner({ title: "<b>x</b>" })).includes("<b>x</b>"));
 });
 
 test("a row carries its whole press: a task opens in one press from the first page", () => {
@@ -170,7 +171,7 @@ test("after the last customer is told, the next one is one press away", () => {
 });
 
 test("the banner on a form has one main button, the step before and the way back to the request", () => {
-	const html = guided.bannerHtml(banner());
+	const html = form.bannerHtml(banner());
 	assert.equal(html.match(/btn-primary/g).length, 1);
 	assert.match(html, /data-rq="do">Place the order/);
 	assert.match(html, /data-rq="back">‹ Back to Material Request MAT-MR-1/);
@@ -180,7 +181,7 @@ test("the banner on a form has one main button, the step before and the way back
 });
 
 test("the banner of a step that is somebody else's names them and offers only the ways back", () => {
-	const html = guided.bannerHtml(banner({ mine: false, action: null, who: "A storekeeper receives the goods when they come.", then: "Nothing for you to do here." }));
+	const html = form.bannerHtml(banner({ mine: false, action: null, who: "A storekeeper receives the goods when they come.", then: "Nothing for you to do here." }));
 	assert.ok(!html.includes("btn-primary") && !html.includes('data-rq="do"'));
 	assert.match(html, /What happens next/);
 	assert.match(html, /A storekeeper receives the goods when they come\. Nothing for you to do here\./);
@@ -200,7 +201,7 @@ test("a button that submits asks in its own words, and gives ERPNext its questio
 			frappe.confirm("Permanently Submit MAT-PRE-2026-00001?", () => (this.submitted += 1));
 		},
 	};
-	guided.act(frm, { frappe: frappe }, { kind: "submit", label: "Put the goods into stock" });
+	form.act(frm, { frappe: frappe }, { kind: "submit", label: "Put the goods into stock" });
 	assert.deepEqual(asked, ["Put the goods into stock? After this, Purchase Receipt MAT-PRE-2026-00001 cannot be changed, only cancelled."]);
 	assert.equal(frm.submitted, 1);
 	assert.equal(frappe.confirm, confirm, "ERPNext's question is its own again");
@@ -232,11 +233,11 @@ test("the banner's button does what ERPNext's own buttons do, and nothing else",
 	const calls = [];
 	const frm = { savesubmit: () => calls.push("submit"), save: () => calls.push("save"), events: { make_purchase_order: () => calls.push("order") } };
 	const scope = { frappe: { model: { open_mapped_doc: (args) => calls.push(args) }, set_route: (...parts) => calls.push(parts) } };
-	guided.act(frm, scope, { kind: "submit" });
-	guided.act(frm, scope, { kind: "save" });
-	guided.act(frm, scope, { kind: "make", method: MAKE_ORDER });
-	guided.act(frm, scope, { kind: "make", method: MAKE_RECEIPT });
-	guided.act(frm, scope, { kind: "link", href: "/desk/pim-home/product/claw_hammer" });
+	form.act(frm, scope, { kind: "submit" });
+	form.act(frm, scope, { kind: "save" });
+	form.act(frm, scope, { kind: "make", method: MAKE_ORDER });
+	form.act(frm, scope, { kind: "make", method: MAKE_RECEIPT });
+	form.act(frm, scope, { kind: "link", href: "/desk/pim-home/product/claw_hammer" });
 	assert.deepEqual(calls.slice(0, 3), ["submit", "save", "order"]);
 	// A receipt is opened as the Purchase Order's own Create button opens it: no links looked up again.
 	assert.deepEqual(calls[3], { method: MAKE_RECEIPT, frm: frm });
@@ -246,15 +247,15 @@ test("the banner's button does what ERPNext's own buttons do, and nothing else",
 test("a request that was just written down goes to its own page, a later save stays", () => {
 	const routes = [];
 	const scope = { setTimeout: (run) => run(), frappe: { set_route: (...parts) => routes.push(parts) } };
-	guided.afterFirstSave({ cetech_first_save: true, is_new: () => false, doc: { name: "ASK-1" } }, scope);
-	guided.afterFirstSave({ cetech_first_save: false, is_new: () => false, doc: { name: "ASK-2" } }, scope);
+	form.afterFirstSave({ cetech_first_save: true, is_new: () => false, doc: { name: "ASK-1" } }, scope);
+	form.afterFirstSave({ cetech_first_save: false, is_new: () => false, doc: { name: "ASK-2" } }, scope);
 	assert.deepEqual(routes, [["store-home", "request", "ASK-1"]]);
 });
 
 test("the request's full form says what to do on a new one and leads back from a saved one", () => {
-	assert.match(guided.onRequestHtml({ __islocal: 1 }), /then save/);
-	assert.match(guided.onRequestHtml({ __islocal: 1 }), /data-go="">Return to Orders and Shops/);
-	assert.match(guided.onRequestHtml({ name: "ASK-1" }), /data-go="request\/ASK-1">‹ Return to this request&#39;s page/);
+	assert.match(form.onRequestHtml({ __islocal: 1 }), /then save/);
+	assert.match(form.onRequestHtml({ __islocal: 1 }), /data-go="">Return to Orders and Shops/);
+	assert.match(form.onRequestHtml({ name: "ASK-1" }), /data-go="request\/ASK-1">‹ Return to this request&#39;s page/);
 });
 
 test("the pages ask the server's own functions, and make new records by ERPNext's own", () => {
@@ -267,7 +268,7 @@ test("the pages ask the server's own functions, and make new records by ERPNext'
 	assert.ok(open("check_again") && python.includes('"cetech_commerce_bridge.guided.requests.check_again"'));
 	assert.ok(python.includes('"' + MAKE_ORDER + '"') && python.includes('"' + MAKE_RECEIPT + '"'));
 	assert.ok(source.includes('"' + MAKE_ORDER + '"') && source.includes('"' + MAKE_RECEIPT + '"'));
-	assert.deepEqual(guided.FORMS, ["Material Request", "Purchase Order", "Purchase Receipt"]);
+	assert.deepEqual(form.FORMS, ["Material Request", "Purchase Order", "Purchase Receipt"]);
 });
 
 test("the pages inside the first page are the request and the lists", () => {
@@ -282,4 +283,25 @@ test("the pages inside the first page are the request and the lists", () => {
 		["cetech_commerce_bridge.guided.requests.queue", { group: "tell" }],
 		["cetech_commerce_bridge.guided.requests.queue", { group: "" }],
 	]);
+});
+
+test("the forms' part is loaded by the forms it serves and by no other page", () => {
+	const hooks = fs.readFileSync(path.join(APP, "hooks.py"), "utf8");
+	const everyPage = hooks.slice(hooks.indexOf("app_include_js"), hooks.indexOf("doctype_js"));
+	assert.ok(!everyPage.includes("store_guided_requests_form.js"));
+	const forms = hooks.slice(hooks.indexOf("doctype_js"));
+	form.FORMS.concat(["Bridge Customer Request"]).forEach((doctype) => {
+		assert.match(forms, new RegExp('"' + doctype + '": [^\\n]*store_guided_requests_form\\.js'), doctype);
+	});
+	// Every name it takes from the shared file is there: a missing one would stop the banner.
+	const taken = source.match(/const \{ ([^}]+) \} = shared/)[1].split(", ");
+	taken.forEach((name) => assert.notEqual(guided[name], undefined, name));
+	const on = [];
+	globalThis.frappe = { ui: { form: { on: (doctype) => on.push(doctype) } } };
+	try {
+		form.wire();
+	} finally {
+		delete globalThis.frappe;
+	}
+	assert.deepEqual(on, ["Material Request", "Purchase Order", "Purchase Receipt", "Bridge Customer Request"]);
 });

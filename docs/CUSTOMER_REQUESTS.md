@@ -66,7 +66,8 @@ changed. Close it and write a new one.
 
 Asked for by Frank on 26 December 2026 (the staff workflow, "From customer demand to check-in"): nobody
 should have to search, guess or go back to find the next thing to do. Code: `guided/requests.py`, which
-holds no rule (rules 1 to 11 stay in `customer_requests.py`), `public/js/store_guided_requests.js` and
+holds no rule (rules 1 to 11 stay in `customer_requests.py`), `public/js/store_guided_requests.js`,
+`public/js/store_guided_requests_form.js` (the banner on ERPNext's forms) and
 `public/css/store_guided.css`. Tests: `test_guided_requests` and
 `tests/js/test_store_guided_requests.js`.
 
