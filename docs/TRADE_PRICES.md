@@ -10,6 +10,11 @@ is named under **Trade Groups** on the Store Connection (the storefront team's r
 decision; a working basis that is easy to change). Each such group has a selling price list,
 usually written before VAT ("<group> (before VAT)", as `erpnext/bridge/ghana_setup.py` makes them).
 
+**The group's name is seen by its customers.** The Medusa customer group takes the ERPNext Customer
+Group's name, and a signed-in customer can read the names of their groups at the shop
+(`GET /store/customers/me/groups`, CETECH_Medusa issue 64, T6). Give trade groups names a customer
+may read, never an inside label.
+
 ## What the Bridge does (T2, T3: `medusa/trade_prices.py`)
 
 Off until a System Manager ticks **Send Trade Prices to This Store**. Every hour, and with **Send
@@ -37,6 +42,11 @@ holds and adds, changes and takes off prices to match, in one request
 
 If the answer is lost while the store makes the group or the list, the change stops for a person,
 because another try could make a second one: look in Medusa and type its number on the row.
+
+**A price that changes while a basket is open.** Medusa looks the prices up again when a payment
+starts and tells the shop (`total_changed`); once a payment has started the customer keeps that
+price (T7). The draft Sales Order keeps the price the store charged, so an order can carry the price
+from before a change. That is intended.
 
 ## What the store's side has to do first
 
