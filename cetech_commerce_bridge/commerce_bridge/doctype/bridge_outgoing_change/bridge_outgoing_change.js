@@ -91,6 +91,7 @@
 		"order.fulfillment.create": "Delivery of an order",
 		"tax.lines.save": "Tax lines",
 		"exchange.rate.save": "Exchange rate",
+		"delivery.settings.save": "Delivery days and times",
 	};
 
 	function kindWords(code) {

@@ -90,6 +90,14 @@ GROUP_CUSTOMERS_PATH = re.compile(r"^customer-groups/cusgroup_[A-Za-z0-9]{1,60}/
 # From 24 Dec 2026 (off until the connection asks for it): a product category made or changed from
 # the PIM's. Never deleted.
 CATEGORY_PATH = re.compile(r"^product-categories(/pcat_[A-Za-z0-9]{1,60})?$")
+# From 26 Dec 2026 (the owner: for a shop connected to ERPNext, the ERPNext admins have the final
+# say): one company's delivery days and times, worked out for each shop of the store, at
+# CETECH_Medusa's own address for the Bridge (docs/COMPANY_SETTINGS_FOR_SHOPS.md). It is not among
+# WRITE_PATHS: a new address to write to waits for the owner's word, and the list is held by
+# tests/test_bridge_app.py. Until it is there nothing can leave for it, and the box on the
+# connection cannot be ticked (`may_send_delivery_settings`).
+DELIVERY_SETTINGS = "bridge/delivery-settings"
+DELIVERY_SETTINGS_PATH = re.compile(r"^bridge/delivery-settings$")
 WRITE_PATHS = (
 	STOCK_LEVEL_PATH,
 	FULFILMENT_PATH,
@@ -115,6 +123,22 @@ MOST_TAX_LINES = 10
 PRICE_FIELDS = frozenset({"id", "variant_id", "currency_code", "amount", "min_quantity", "max_quantity"})
 RATE_FIELDS = frozenset({"from", "to", "rate", "date", "valid_until", "source"})
 RATE_NUMBER = re.compile(r"^[0-9]{1,6}(\.[0-9]{1,9})?$")
+# A company's delivery days and times, as docs/COMPANY_SETTINGS_FOR_SHOPS.md writes them. Nothing
+# else may be in the document: what is not named here never leaves.
+DAYS_AND_TIMES_FIELDS = frozenset({"version", "company", "as_of", "channels"})
+SHOP_SET_FIELDS = frozenset(
+	{"timezone", "closed_weekdays", "closed", "open", "same_day", "next_day", "countries"}
+)
+SAME_DAY_FIELDS = frozenset({"order_by", "free_before", "counted_from", "included"})
+NEXT_DAY_FIELDS = frozenset({"order_by", "counted_from", "included"})
+NAMED_DAY_FIELDS = frozenset({"date", "name"})
+WEEKDAY_NAMES = frozenset({"monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"})
+EVERY_CHANNEL = "*"
+SALES_CHANNEL = re.compile(r"^sc_[A-Za-z0-9]{1,60}$")
+COUNTRY_CODE = re.compile(r"^[A-Z]{2}$")
+PLAIN_DATE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+HOUR = re.compile(r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
+MOMENT = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")
 # What a product's change may carry. `variants` is left out on purpose: Medusa replaces a
 # product's whole list of variants with it, and deletes the ones left out. `status` goes only
 # when a product is made.
@@ -766,6 +790,13 @@ class MedusaWriter(MedusaClient):
 		answer = self._call("POST", "bridge/exchange-rate", body=rate)
 		return (answer.data or {}).get("exchange_rate"), bool((answer.data or {}).get("changed"))
 
+	def set_delivery_settings(self, body):
+		"""Give Medusa one company's delivery days and times. Returns Medusa's answer: ``kept`` is
+		false when Medusa already holds a newer document for that company."""
+		_check_delivery_settings(body)
+		answer = self._call("POST", DELIVERY_SETTINGS, body=body)
+		return answer.data if isinstance(answer.data, dict) else {}
+
 	def create_stock_level(self, item_id, location_id):
 		"""Give an inventory item a stock level of nought at a location. Returns the item's levels."""
 		_check_id(item_id)
@@ -781,6 +812,69 @@ class MedusaWriter(MedusaClient):
 		)
 		item = (answer.data or {}).get("inventory_item") or {}
 		return item.get("location_levels") or []
+
+
+def may_send_delivery_settings():
+	"""Whether the store app may write to Medusa's address for a company's delivery days and times."""
+	return any(shape.match(DELIVERY_SETTINGS) for shape in WRITE_PATHS)
+
+
+def _check_delivery_settings(body):
+	"""The form of docs/COMPANY_SETTINGS_FOR_SHOPS.md, and nothing beside it."""
+	_check_body(body, DAYS_AND_TIMES_FIELDS, "a company's delivery days and times")
+	if set(body) != DAYS_AND_TIMES_FIELDS or body["version"] != 1:
+		raise ValueError("delivery days and times say version 1, company, as_of and channels")
+	if not COMPANY_WORD.match(str(body["company"] or "")):
+		raise ValueError("a company's short word at Medusa is expected")
+	if not isinstance(body["as_of"], str) or not MOMENT.match(body["as_of"]):
+		raise ValueError("as_of is a moment in UTC, such as 2026-12-26T18:40:00Z")
+	channels = body["channels"]
+	if not isinstance(channels, dict) or EVERY_CHANNEL not in channels:
+		raise ValueError('channels holds "*" for every shop, and one entry for each sales channel')
+	for key, found in channels.items():
+		if key != EVERY_CHANNEL and not SALES_CHANNEL.match(str(key)):
+			raise ValueError(
+				f"a sales channel of Medusa is written sc_ and then letters and digits, and {str(key)[:80]} is not"
+			)
+		_check_delivery_set(found, countries=True)
+
+
+def _check_delivery_set(found, countries=False):
+	if not isinstance(found, dict) or not set(found) <= SHOP_SET_FIELDS:
+		raise ValueError("a shop's delivery days and times carry only what the contract names")
+	if set(found) | {"countries"} != SHOP_SET_FIELDS or ("countries" in found and not countries):
+		raise ValueError("a shop's delivery days and times are always whole")
+	if not isinstance(found["timezone"], str) or not found["timezone"]:
+		raise ValueError("a time zone is expected")
+	weekdays = found["closed_weekdays"]
+	if not isinstance(weekdays, list) or not set(weekdays) <= WEEKDAY_NAMES:
+		raise ValueError("days of the week are written in English small letters")
+	for days in (found["closed"], found["open"]):
+		if not isinstance(days, list):
+			raise ValueError("closed and open are lists of days")
+		for day in days:
+			if (
+				not isinstance(day, dict)
+				or set(day) != NAMED_DAY_FIELDS
+				or not PLAIN_DATE.match(str(day["date"]))
+				or not isinstance(day["name"], str)
+			):
+				raise ValueError("a day says its date and its name")
+	for key, fields, hours in (
+		("same_day", SAME_DAY_FIELDS, ("order_by", "free_before")),
+		("next_day", NEXT_DAY_FIELDS, ("order_by",)),
+	):
+		times = found[key]
+		if not isinstance(times, dict) or set(times) != fields:
+			raise ValueError("cut-off times carry only what the contract names")
+		if not all(HOUR.match(str(times[hour])) for hour in hours):
+			raise ValueError("a cut-off time is written as 15:00")
+		if times["counted_from"] != "payment" or times["included"] not in (True, False):
+			raise ValueError("a cut-off time is counted from payment, and says whether its minute counts")
+	for code, there in (found.get("countries") or {}).items():
+		if not COUNTRY_CODE.match(str(code)):
+			raise ValueError("a country is written by its two capital letters")
+		_check_delivery_set(there)
 
 
 def _check_rate(rate):

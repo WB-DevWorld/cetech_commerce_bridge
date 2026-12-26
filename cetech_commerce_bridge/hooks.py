@@ -267,6 +267,13 @@ doc_events = {
 	},
 	# A day's rate entered: a Medusa store that asks for it is told soon. Only a note: it stops no save.
 	"Currency Exchange": {"on_update": "cetech_commerce_bridge.medusa.exchange_rate.on_rate_change"},
+	# A company's delivery days or times changed, or a holiday list: a Medusa store that is sent them
+	# is told soon (medusa/delivery_settings.py). Only a note: it stops no save.
+	"Bridge Company Settings": {
+		"on_update": "cetech_commerce_bridge.medusa.delivery_settings.on_change",
+		"on_trash": "cetech_commerce_bridge.medusa.delivery_settings.on_change",
+	},
+	"Holiday List": {"on_update": "cetech_commerce_bridge.medusa.delivery_settings.on_change"},
 	# A Customer made from a trade request is linked to its store's customer number; one whose group
 	# changed is put in its trade group at a Medusa store that asks (medusa/trade_customers.py).
 	"Customer": {"on_update": "cetech_commerce_bridge.medusa.trade_customers.on_customer_change"},
@@ -342,6 +349,9 @@ scheduler_events = {
 		"cetech_commerce_bridge.medusa.tax_lines.queue_due_stores",
 		# The day's exchange rate, under Send the Day's Exchange Rate to This Store.
 		"cetech_commerce_bridge.medusa.exchange_rate.queue_due_stores",
+		# Each company's delivery days and times, under Send the Company's Delivery Days and Times to
+		# This Store: when they changed, and once a day.
+		"cetech_commerce_bridge.medusa.delivery_settings.queue_due_stores",
 		# Sale prices, under Send Sale Prices to This Store. Before the trade prices, which look at them.
 		"cetech_commerce_bridge.medusa.sale_prices.queue_due_stores",
 		"cetech_commerce_bridge.medusa.trade_prices.queue_due_stores",

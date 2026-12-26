@@ -61,6 +61,8 @@
 		only_country_words: "Needs a Market with a country on this connection. Check first that no shop still shows another country's words on purpose.",
 		send_company_skus: "The people who look after the Medusa server must first say that their side reads each company's SKU.",
 		say_wholesale_from: "Agree it first with everyone whose shop reads from this store: above the last quantity price, customers then pay that price and not the price of one.",
+		// A company's delivery days and times, sent to a Medusa store (medusa/delivery_settings.py).
+		send_delivery_settings: "The people who look after the Medusa server must first say that their side takes them. Until then the store keeps its own days and times.",
 	};
 
 	const LATER_WOOCOMMERCE = ["tell_store_completed", "tell_engine_progress", "check_paystack", "seo_fields", "send_package_sizes", "send_local_words", "send_group_prices", "submit_paid_orders", "only_country_words"];
@@ -68,7 +70,7 @@
 		"tell_store_shipped", "check_paystack", "send_package_sizes", "send_packs", "send_categories", "send_product_facts", "send_key_features",
 		"send_page_details", "several_sellers", "send_exchange_rate", "send_sale_prices", "send_trade_prices",
 		"tell_store_ready_to_collect", "submit_paid_orders",
-		"send_shop_words", "only_country_words", "send_company_skus", "say_wholesale_from",
+		"send_shop_words", "only_country_words", "send_company_skus", "say_wholesale_from", "send_delivery_settings",
 	];
 	const ORDERS = { read_orders_hourly: 1, read_orders_every_five_minutes: 1, make_payment_entries: 1 };
 	const WOOCOMMERCE_GOODS = { send_stock: 1, send_prices: 1, take_off_stopped: 1, compare_daily: 1 };
@@ -159,6 +161,7 @@
 		receive_customer_requests: { says: "What customers asked the shop for and could not get comes in as Customer Requests." },
 		// The shop reads; nothing is sent (company_settings/for_shops.py).
 		give_company_settings: { kind: WOOCOMMERCE, says: "The shop reads the company's closed days and delivery times, as ERPNext worked them out for it." },
+		send_delivery_settings: { goes: 1, kind: MEDUSA, says: "Each company's closed days and delivery times, as ERPNext worked them out for each shop of the store." },
 		compare_daily: { says: "Once a day the shop is compared with what was sent, and what differs is listed." },
 		hold_until_delivery: { says: "A product the shop does not have yet waits until a delivery set-up for the shop has been checked." },
 		remove_old_records: { says: "Old records of stock figures and prices sent are removed." },
