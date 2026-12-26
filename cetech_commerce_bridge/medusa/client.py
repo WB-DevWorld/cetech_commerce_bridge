@@ -17,8 +17,8 @@ against one address shape before it leaves (``WRITE_PATHS``):
 - a product from the PIM's approved listings: made, or its words, pictures, channels and company
   changed; its variants made or changed one at a time, with their prices; a new value of one of
   its choices; and the stock level of a variant it made, at its company's location (18 Dec 2026);
-- one company's tax lines (18 Dec 2026), and the day's exchange rate (24 Dec 2026), each at an address
-  CETECH_Medusa made for the Bridge.
+- one company's tax lines (18 Dec 2026), the day's exchange rate (24 Dec 2026) and one company's
+  delivery days and times (26 Dec 2026), each at an address CETECH_Medusa made for the Bridge.
 
 A writer is refused for a store whose connection does not allow sending. Nothing here can delete
 anything, cancel or refund an order, change a product's status after it is made, or replace a
@@ -92,10 +92,10 @@ GROUP_CUSTOMERS_PATH = re.compile(r"^customer-groups/cusgroup_[A-Za-z0-9]{1,60}/
 CATEGORY_PATH = re.compile(r"^product-categories(/pcat_[A-Za-z0-9]{1,60})?$")
 # From 26 Dec 2026 (the owner: for a shop connected to ERPNext, the ERPNext admins have the final
 # say): one company's delivery days and times, worked out for each shop of the store, at
-# CETECH_Medusa's own address for the Bridge (docs/COMPANY_SETTINGS_FOR_SHOPS.md). It is not among
-# WRITE_PATHS: a new address to write to waits for the owner's word, and the list is held by
-# tests/test_bridge_app.py. Until it is there nothing can leave for it, and the box on the
-# connection cannot be ticked (`may_send_delivery_settings`).
+# CETECH_Medusa's own address for the Bridge (docs/COMPANY_SETTINGS_FOR_SHOPS.md). Among WRITE_PATHS
+# by the owner's word, as every address the store app writes to: tests/test_bridge_app.py holds the
+# list. Off until the connection asks for it; the box on the connection is refused wherever the
+# address is not on the list (`may_send_delivery_settings`).
 DELIVERY_SETTINGS = "bridge/delivery-settings"
 DELIVERY_SETTINGS_PATH = re.compile(r"^bridge/delivery-settings$")
 WRITE_PATHS = (
@@ -114,6 +114,7 @@ WRITE_PATHS = (
 	PRICE_LIST_PATH,
 	PRICE_LIST_PRICES_PATH,
 	GROUP_CUSTOMERS_PATH,
+	DELIVERY_SETTINGS_PATH,
 )
 TAX_LINES_FIELDS = frozenset({"company", "enabled", "included_in_price", "lines", "source"})
 TAX_LINE_FIELDS = frozenset({"code", "name", "rate"})
@@ -470,7 +471,7 @@ class MedusaClient:
 			method == "POST" and not any(shape.match(str(path)) for shape in WRITE_PATHS)
 		):
 			raise ValueError(
-				"the store app only reads, sets stock levels, fulfils orders, marks them shipped and delivered, sends products, tax lines and the exchange rate to a Medusa store"
+				"the store app only reads, sets stock levels, fulfils orders, marks them shipped and delivered, sends products, tax lines, the exchange rate and delivery days and times to a Medusa store"
 			)
 		url = self._url(path)
 		auth = self._auth()
