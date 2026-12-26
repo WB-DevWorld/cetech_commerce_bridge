@@ -45,6 +45,8 @@ class TestPromisedDay(OrderCase):
 	def test_next_day_by_five(self):
 		self.assertEqual(self.day(NEXT, "2026-12-23 17:00:00"), "2026-12-24")
 		self.assertEqual(self.day(NEXT, "2026-12-23 17:01:00"), "2026-12-25")
+		# "By 5 pm" is the whole minute, as the shops count it: a receipt shows 5:00 pm for both.
+		self.assertEqual(self.day(NEXT, "2026-12-23 17:00:59"), "2026-12-24")
 
 	def test_sundays_are_passed_over(self):
 		# Saturday the 26th, Sunday the 27th.
@@ -136,6 +138,22 @@ class TestPromisedDay(OrderCase):
 		self.assertEqual(promise.closed_days({"metadata": {"cetech_delivery": {"closed": []}}}), set())
 		# Medusa's staging once sent the weekly day off under the same name: not a holiday list.
 		self.assertIsNone(promise.closed_days({"metadata": {"cetech_delivery": {"closed": ["sunday"]}}}))
+
+	def test_a_closed_day_is_read_as_a_plain_date_too(self):
+		"""The two forms the shops read (CETECH storefront team, Delivery Engine issue 285, 26 Dec 2026)."""
+
+		def closed(entries):
+			return promise.closed_days({"metadata": {"cetech_delivery": {"closed": entries}}})
+
+		new_year = {getdate("2027-01-01")}
+		self.assertEqual(closed(["2027-01-01"]), new_year)
+		self.assertEqual(closed(["2027-01-01", {"date": "2027-01-01", "name": "New Year's Day"}]), new_year)
+		self.assertEqual(self.medusa_day(NEXT, "2026-12-31 10:00:00", ["2027-01-01"]), "2027-01-02")
+		# Only a date written out in full is one. A word, a number or a day that does not exist is
+		# passed over, and a list with nothing but those is no holiday list.
+		self.assertEqual(closed(["2027-01-01", "sunday", "2027-02-30", 20270101, None]), new_year)
+		for not_a_list_of_days in (["sunday", "monday"], ["tomorrow"], ["2027-02-30"], ["01/01/2027"], [5]):
+			self.assertIsNone(closed(not_a_list_of_days), not_a_list_of_days)
 
 	def test_other_choices_and_an_unpaid_order_promise_no_day(self):
 		for name in ("Pick up at the store", "Outside Greater Accra, by bus", "Delivery", "", None):

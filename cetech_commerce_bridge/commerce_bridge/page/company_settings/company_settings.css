@@ -49,6 +49,8 @@ a.cs-row:hover .cs-name { text-decoration: underline; }
 .cs-differs { font-size: 14px; color: var(--text-on-blue, #0b5cad); }
 .cs-differs a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 .cs-passed { font-size: 14px; color: var(--text-on-orange, #a33e00); }
+/* What counts beside the winner: the location the goods leave from. */
+.cs-also { font-size: 14px; color: var(--text-on-blue, #0b5cad); }
 
 .cs-pill { display: inline-block; padding: 2px 10px; border-radius: 99px; font-size: 13px; font-weight: 500; }
 .cs-pill.cs-gray { background: var(--bg-gray, #f3f3f3); color: var(--text-on-gray, #525252); }

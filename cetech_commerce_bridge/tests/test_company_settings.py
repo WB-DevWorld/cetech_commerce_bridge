@@ -285,6 +285,126 @@ class TestClosedDays(SettingsCase):
 			company_settings.rules(self.company, storefront=self.web, country="Ghana").works("2027-03-06")
 		)
 
+	def test_a_day_closed_where_the_goods_leave_from_stays_closed_whoever_opens_it(self):
+		"""The POII team's review, 26 Dec 2026: a warehouse closed for a stock count, and a web store
+		marked Open on that day, promised a day on which nobody packs."""
+		whole = settings(days={"2027-01-05": "Closed"})
+		settings(LOCATION, self.branch, days={"2027-01-05": "Closed"})
+		settings(STOREFRONT, self.web, days={"2027-01-05": "Open"})
+		settings(COUNTRY, "Ghana", days={"2027-01-05": "Open"})
+		case = {"storefront": self.web, "location": self.branch, "country": "Ghana"}
+		# Whichever level the company puts first: changing the order does not open the warehouse.
+		for first in (None, COUNTRY, LOCATION, MARKET):
+			if first:
+				whole.set("level_order", [{"level": first}])
+				whole.save(ignore_permissions=True)
+			day = company_settings.rules(self.company, **case).day("2027-01-05")
+			self.assertEqual((day.open, day.level, day.target), (False, LOCATION, self.branch), first)
+			self.assertEqual(
+				sorted((entry["level"], entry["open"]) for entry in day.passed_over),
+				[(COUNTRY, True), (STOREFRONT, True), (WHOLE, False)],
+			)
+			# Said only where somebody's Open was set aside for it.
+			self.assertEqual(day.location_decides, first != LOCATION, first)
+		# From another warehouse, the storefront's word holds as before.
+		elsewhere = company_settings.rules(
+			self.company, storefront=self.web, location=erp.warehouse("Settings Other Branch")
+		).day("2027-01-05")
+		self.assertEqual(
+			(elsewhere.open, elsewhere.level, elsewhere.location_decides), (True, STOREFRONT, False)
+		)
+
+	def test_only_the_location_itself_opens_a_day_of_its_own(self):
+		group = frappe.get_doc(
+			{
+				"doctype": "Warehouse",
+				"warehouse_name": "Settings Closed Region",
+				"company": self.company,
+				"is_group": 1,
+			}
+		).insert(ignore_permissions=True)
+		inside = frappe.get_doc(
+			{
+				"doctype": "Warehouse",
+				"warehouse_name": "Settings Open Shop",
+				"company": self.company,
+				"parent_warehouse": group.name,
+			}
+		).insert(ignore_permissions=True)
+		beside = frappe.get_doc(
+			{
+				"doctype": "Warehouse",
+				"warehouse_name": "Settings Shut Shop",
+				"company": self.company,
+				"parent_warehouse": group.name,
+			}
+		).insert(ignore_permissions=True)
+		settings(LOCATION, group.name, days={"2027-01-05": "Closed"})
+		settings(LOCATION, inside.name, days={"2027-01-05": "Open"})
+		settings(STOREFRONT, self.web, days={"2027-01-05": "Open"})
+		# The group is closed for every warehouse under it, whatever the storefront says ...
+		shut = company_settings.rules(self.company, storefront=self.web, location=beside.name).day(
+			"2027-01-05"
+		)
+		self.assertEqual((shut.open, shut.level, shut.target), (False, LOCATION, group.name))
+		# ... except the one warehouse that says of itself that it works that day.
+		works = company_settings.rules(self.company, storefront=self.web, location=inside.name).day(
+			"2027-01-05"
+		)
+		self.assertTrue(works.open)
+		# And where the storefront closes the day, an open warehouse does not open the storefront.
+		settings(STOREFRONT, self.app, days={"2027-01-05": "Closed"})
+		self.assertFalse(
+			company_settings.rules(self.company, storefront=self.app, location=inside.name).works(
+				"2027-01-05"
+			)
+		)
+
+	def test_the_days_of_the_week_written_for_a_location_count_beside_the_winner_s(self):
+		"""A storefront that adds Sunday does not make a warehouse work on Sunday."""
+		settings(
+			STOREFRONT,
+			self.app,
+			values={DAYS: "Mon, Tue, Wed, Thu, Fri, Sat, Sun"},
+			days={"2027-01-02": "Open"},
+		)
+		settings(LOCATION, self.branch, values={DAYS: "Mon, Tue, Wed, Thu, Fri"})
+		rules = company_settings.rules(self.company, storefront=self.app, location=self.branch)
+		found = rules.found(DAYS)
+		self.assertEqual((found.level, found.words, found.passed_over), (STOREFRONT, "Every day", []))
+		self.assertEqual(
+			[(entry["level"], entry["target"], entry["words"]) for entry in found.also_counts],
+			[(LOCATION, self.branch, "Monday to Friday")],
+		)
+		# Friday the 25th of December 2026 has both; Saturday and Sunday lack the warehouse.
+		self.assertTrue(rules.works("2026-12-25"))
+		for weekend in ("2026-12-26", "2026-12-27"):
+			day = rules.day(weekend)
+			self.assertEqual(
+				(day.open, day.why, day.level, day.target, day.location_decides),
+				(False, company_settings.BY_WEEKDAY, LOCATION, self.branch, True),
+			)
+		# The storefront opens Saturday the 2nd of January by name: still not the warehouse's day.
+		named = rules.day("2027-01-02")
+		self.assertEqual((named.open, named.why, named.level), (False, company_settings.BY_WEEKDAY, LOCATION))
+		self.assertEqual(
+			[(entry["level"], entry["open"]) for entry in named.passed_over], [(STOREFRONT, True)]
+		)
+		# From a warehouse that writes no days of its own, the storefront's days hold.
+		free = company_settings.rules(self.company, storefront=self.app)
+		self.assertTrue(free.works("2026-12-27") and free.works("2027-01-02"))
+		self.assertEqual(free.found(DAYS).also_counts, [])
+		# The storefront with fewer days than the warehouse keeps its fewer days.
+		settings(STOREFRONT, self.web, values={DAYS: "Mon, Tue"})
+		few = company_settings.rules(self.company, storefront=self.web, location=self.branch)
+		self.assertTrue(few.works("2026-12-22"))
+		self.assertEqual(few.day("2026-12-23").level, STOREFRONT)
+		# A cut-off time is a choice, not something a place cannot do: the order of the levels decides.
+		settings(MARKET, self.ghana, values={SAME_DAY: "11:00", DAYS: "Mon, Tue, Wed"})
+		chosen = company_settings.rules(self.company, storefront=self.app, market=self.ghana)
+		self.assertEqual([entry["level"] for entry in chosen.found(DAYS).passed_over], [MARKET])
+		self.assertEqual(chosen.found(DAYS).also_counts, [])
+
 	def test_a_weekly_day_off_in_the_holiday_list_is_not_a_holiday(self):
 		listed = frappe.get_doc(
 			{
@@ -509,6 +629,32 @@ class TestThePage(SettingsCase):
 		)
 		self.assertEqual(answer["order"], list(company_settings.LEVELS))
 
+	def test_a_case_says_when_the_place_the_goods_leave_from_decided(self):
+		soon = str(add_days(nowdate(), 5))
+		page.keep_day(self.company, LOCATION, soon, "Closed", target=self.branch, description="Stock count")
+		page.keep_day(self.company, STOREFRONT, soon, "Open", target=self.web)
+		page.keep(self.company, STOREFRONT, DAYS, "Mon, Tue, Wed, Thu, Fri, Sat, Sun", target=self.web)
+		page.keep(self.company, LOCATION, DAYS, "Mon, Tue, Wed, Thu, Fri", target=self.branch)
+		answer = page.check(self.company, storefront=self.web, location=self.branch, market="", country="")
+		[day] = answer["days"]
+		self.assertEqual(
+			(day["day"], day["open"], day["level"], day["target"], day["location_decides"]),
+			(soon, False, LOCATION, self.branch, True),
+		)
+		self.assertEqual(
+			[(entry["level"], entry["open"]) for entry in day["passed_over"]], [(STOREFRONT, True)]
+		)
+		days = next(row for row in answer["settings"] if row["key"] == DAYS)
+		self.assertEqual((days["level"], days["words"], days["passed_over"]), (STOREFRONT, "Every day", []))
+		self.assertEqual(
+			[(entry["level"], entry["target"], entry["words"]) for entry in days["also_counts"]],
+			[(LOCATION, self.branch, "Monday to Friday")],
+		)
+		# The storefront's own page still shows the day as it wrote it: its word is not lost, and
+		# counts again for goods that leave from elsewhere.
+		[at_web] = page.place(self.company, STOREFRONT, self.web)["days"]
+		self.assertEqual((at_web["open"], at_web["here"], at_web["location_decides"]), (True, True, False))
+
 	def test_the_order_of_who_wins_is_changed_from_the_page(self):
 		page.keep(self.company, COUNTRY, SAME_DAY, "11:00", target="Ghana")
 		page.keep(self.company, STOREFRONT, SAME_DAY, "14:00", target=self.app)
@@ -583,6 +729,28 @@ class TestThePromisedDay(OrderCase):
 		self.assertEqual(self.day(SAME, "2026-12-23 09:00:00"), "2026-12-25")
 		self.assertEqual(self.day(SAME, "2026-12-23 23:30:00"), "2026-12-25")
 		self.assertEqual(self.day(NEXT, "2026-12-22 10:00:00"), "2026-12-25")
+
+	def test_a_closed_warehouse_moves_the_promise_and_the_order_is_still_promised(self):
+		"""The POII team's two tests: storefront Open with location Closed gives the next working
+		day whatever order the company chose, and the order is taken all the same."""
+		branch = erp.warehouse("Settings Branch")
+		whole = settings(values={SAME_DAY: "15:00"})
+		settings(LOCATION, branch, days={"2026-12-23": "Closed"})
+		settings(STOREFRONT, self.web, days={"2026-12-23": "Open"})
+		for first in (None, COUNTRY, LOCATION):
+			if first:
+				whole.set("level_order", [{"level": first}])
+				whole.save(ignore_permissions=True)
+			# Paid on the closed Wednesday, in the morning and at night: promised, for Thursday.
+			for paid in ("2026-12-23 09:00:00", "2026-12-23 23:30:00"):
+				self.assertEqual(
+					self.day(SAME, paid, storefront=self.web, location=branch), "2026-12-24", first
+				)
+			self.assertEqual(
+				self.day(NEXT, "2026-12-22 10:00:00", storefront=self.web, location=branch), "2026-12-24"
+			)
+		# The same storefront, goods leaving from elsewhere: the day it opened holds.
+		self.assertEqual(self.day(SAME, "2026-12-23 09:00:00", storefront=self.web), "2026-12-23")
 
 	def test_a_shop_s_own_list_stands_in_for_erpnext_s_and_what_is_written_here_comes_first(self):
 		"""All teams, 25 Dec 2026: a Medusa shop keeps its holidays and puts them on each order."""

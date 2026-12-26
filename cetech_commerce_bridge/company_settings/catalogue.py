@@ -53,6 +53,9 @@ class Setting:
 	built_in: str
 	group: str
 	about: str
+	# True for what a place can or cannot do, as against what it chooses: the value written for the
+	# location the goods leave from then counts as well as the winner's (`company_settings.Rules`).
+	location_counts: bool = False
 
 
 SETTINGS = (
@@ -63,6 +66,7 @@ SETTINGS = (
 		"Mon, Tue, Wed, Thu, Fri, Sat",
 		DELIVERY,
 		"A day of the week that is left out is passed over when the day promised to a customer is worked out.",
+		location_counts=True,
 	),
 	Setting(
 		"same_day_until",
