@@ -14,6 +14,7 @@ are ERPNext's own.
 import json
 
 import frappe
+from cetech_pim.api import safe_error_message
 from cetech_pim.tests.factories import make_user
 from frappe.utils import add_days, getdate, nowdate
 
@@ -21,7 +22,7 @@ from cetech_commerce_bridge import collection
 from cetech_commerce_bridge.delivery_setup import DELIVERY, PICK_UP, SETUP, confirm
 from cetech_commerce_bridge.medusa import collection as medusa_collection
 from cetech_commerce_bridge.medusa import orders as medusa_orders
-from cetech_commerce_bridge.medusa.client import MedusaWriter
+from cetech_commerce_bridge.medusa.client import MedusaWriter, StoreRefused
 from cetech_commerce_bridge.medusa.collection import COLLECTED, READY
 from cetech_commerce_bridge.medusa.sender import FULFIL
 from cetech_commerce_bridge.medusa.stock import STOCK, queue_stock
@@ -313,6 +314,27 @@ class TestCollectedAtTheStore(CollectCase):
 		self.assertIn("Nothing changed in ERPNext", said)
 		self.assertNotIn(KEY, said)
 		self.assertFalse(self.fulfilments()[0].get("delivered_at"))
+		# It names a step the page offers for a change that stopped, and the line is kept whole.
+		self.assertIn("Try again now", said)
+		self.assertNotIn("It arrived", said)
+		self.assertTrue(said.endswith("nothing is sent twice."), said)
+
+	def test_every_refusal_fits_the_send_list_and_names_a_step_that_is_offered(self):
+		"""The send list keeps 240 characters of a refusal (``cetech_pim.api.safe_error_message``)."""
+
+		def refuses(status):
+			def action(writer, payload):
+				raise StoreRefused(status, f"HTTP {status}: not_allowed")
+
+			return action
+
+		for word in ("ready to collect", "collected"):
+			for status in (401, 403, 400, 404, 409, 422):
+				said = medusa_collection._guarded(refuses(status), None, {}, word).message
+				self.assertLessEqual(len(said), 240, said)
+				self.assertEqual(safe_error_message(said), said)
+				self.assertIn("Try again now", said)
+				self.assertNotIn("It arrived", said)
 
 	def test_collected_waits_while_the_fulfilment_has_not_gone(self):
 		name, sales_order = self.submitted()

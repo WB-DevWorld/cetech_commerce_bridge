@@ -377,31 +377,27 @@ def _guarded(action, writer, payload, word):
 		return SendResult(
 			OUTCOME_REFUSED,
 			error_code=f"http_{status}",
-			message=(
-				f"The store did not mark the order as {word} ({exc}). Look at the order in Medusa: a line may "
-				f"already be fulfilled, or not held at that location. {_what_next(word)}"
-			),
+			message=f"The store did not mark the order as {word} ({exc}). {_what_next(word)}",
 		)
 
 
 def _what_next(word, key=False):
-	"""What a person does about a refusal, in steps the send list offers for a change that stopped: Try
-	again now and Cancel this change. (It arrived is offered only for a change nobody is sure about.)
+	"""What a person does about a refusal, in the steps the send list offers for a change that stopped:
+	Try again now and Cancel this change. (It arrived is offered only for a change nobody is sure about.)
+	Kept short: the send list keeps 240 characters of a refusal.
 
 	Collected by hand shows on the fulfilment the store app made, so Try again now reads it and settles.
-	A fulfilment a person makes in Medusa does not carry the store app's mark: the store app cannot know
-	it, so that change is cancelled here and the hand-over is marked in Medusa by hand as well."""
-	again = "press Try again now here: the store app reads the order first and sends nothing twice"
+	A fulfilment a person makes in Medusa does not carry the store app's mark, so the store app cannot
+	know it: ``docs/MEDUSA.md`` says what to do after one."""
 	if word == "collected":
-		first = "Mark it in Medusa by hand (on the order, Mark as picked up)"
-		if key:
-			first += ", or have the key allowed to mark it"
-		return f"{first}, then {again}."
-	first = "Have the key allowed to make fulfilments at Medusa" if key else "Put that right in Medusa"
+		return (
+			"In Medusa, press Mark as picked up on the order, then Try again now here: nothing is sent twice."
+		)
+	if key:
+		return "Have the key allowed at Medusa, then press Try again now. Do not fulfil it by hand there."
 	return (
-		f"{first}, then {again}. If you fulfil the order by hand in Medusa instead, press Cancel this "
-		"change here, and mark the hand-over in Medusa by hand too: the store app does not know a "
-		"fulfilment it did not make."
+		"A line may be fulfilled already, or not held at that location. Put that right in Medusa, then "
+		"press Try again now. Do not fulfil it by hand there."
 	)
 
 

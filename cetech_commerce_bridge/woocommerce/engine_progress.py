@@ -424,11 +424,11 @@ def _no_pick_up_shipment(payload, order_id, target):
 	return SendResult(
 		OUTCOME_REFUSED,
 		error_code=NO_SHIPMENT,
+		# Short, because the send list keeps 240 characters of a refusal; the page says the rest.
 		message=(
-			f"Nothing was sent. The Delivery Engine has no shipment for the pick-up of order {order_id}, which is "
-			"so when the shop does not record pick-ups (a switch of the Delivery Engine in WordPress). The shop "
-			"sends the customer no message then: tell the customer yourself that the order is ready, then Cancel "
-			"this change."
+			f"Nothing was sent: the Delivery Engine has no shipment for the pick-up of order {order_id}, because "
+			"the shop does not record pick-ups there. Tell the customer yourself that the order is ready, then "
+			"Cancel this change."
 		),
 	)
 

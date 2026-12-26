@@ -477,6 +477,8 @@ class TestWhatTheDeliveryEngineAnswered(CollectCase):
 		# It stops for a person at once: it is not tried again by itself.
 		self.assertEqual((ready.status, ready.next_attempt_after), (NEEDS_ATTENTION, None))
 		self.assertIn("does not record pick-ups", ready.last_error)
+		# Kept whole on the send list, with the step that settles it.
+		self.assertTrue(ready.last_error.endswith("then Cancel this change."), ready.last_error)
 		self.assertIn("Nothing was sent", ready.last_error)
 		self.assertEqual(self.engine.writes, [])
 		self.assertEqual(sum("does not record pick-ups" in text for text in self.comments(5511)), 1)
