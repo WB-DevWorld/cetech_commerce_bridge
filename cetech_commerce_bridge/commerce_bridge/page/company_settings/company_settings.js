@@ -403,6 +403,25 @@
 
 	// ---- One place ---------------------------------------------------------------------------
 
+	// What reaches the shops that sell as this storefront, said for each of them, so that nobody takes
+	// a change here for a change in the shop (company_settings/for_shops.py).
+	function shopsHtml(place) {
+		if (!(place.shops || []).length) return "";
+		let html = '<section class="cs-card cs-shops"><h2>' + esc(t("What the Shop Reads from Here")) + "</h2>";
+		place.shops.forEach(function (shop) {
+			let words;
+			if (shop.kind === "medusa") {
+				words = "{0} is a Medusa store. It is not given these values yet: it shows the times in fixed words of its own and keeps a holiday list of its own. For its orders ERPNext counts with the values here and with both holiday lists, and the draft order says when the customer read an earlier day.";
+			} else if (shop.reads) {
+				words = "The reading is switched on for {0}: its delivery plugin can fetch the closed days from here, about once an hour. What is closed here is then closed in the shop, and what is kept open here stays open there. Cut-off times and days of the week do not reach this shop yet: they are still set in the shop itself.";
+			} else {
+				words = "{0} reads nothing from here yet: its closed days and times are set in the shop itself. A System Manager switches the reading on, on the shop's Store Connection.";
+			}
+			html += '<p class="cs-muted">' + esc(t(words, [shop.store])) + "</p>";
+		});
+		return html + "</section>";
+	}
+
 	function placeHtml(data, place) {
 		const words = LEVELS[place.level];
 		let html = topHtml(data, place.level);
@@ -410,6 +429,7 @@
 		html += "<h2 class=\"cs-place\">" + esc(place.target) + "</h2>";
 		html += '<p class="cs-muted">' + esc(t("A {0} of {1}. It follows the company in everything, except where it says Differs here.", [t(words.one), place.company])) + "</p>";
 		if (!place.enabled) html += '<p class="cs-warn" role="status">' + esc(t("The exceptions of this place are set aside, so none of them counts. Tick Enabled on its record to use them again.")) + "</p>";
+		html += shopsHtml(place);
 		html += groupsHtml(place.settings, "place", place.can_write, data.about_groups);
 
 		html += '<section class="cs-card"><h2>' + esc(t("Closed Days")) + "</h2>";
@@ -678,7 +698,7 @@
 							t("Closed: no delivery is promised for this day. Open: there is delivery on this day here, although the company is closed or the day of the week has none.") +
 							(at.level === WHOLE || at.level === "Location" ? "" : " " + t("Open does not open the location the goods leave from: where that is closed, the day stays closed.")),
 					},
-					{ fieldname: "description", fieldtype: "Data", label: t("What the Day Is"), default: (preset && preset.description) || "", description: t("For example Independence Day or Stock count.") },
+					{ fieldname: "description", fieldtype: "Data", label: t("What the Day Is"), default: (preset && preset.description) || "", description: t("For example Independence Day or Stock count. A shop that reads its days from here is given these words and may show them, so write nothing private.") },
 				],
 				primary_action_label: t("Save"),
 				primary_action: function (values) {

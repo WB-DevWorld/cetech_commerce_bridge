@@ -326,6 +326,27 @@ test("each place's page says what a closed location does, in the words that fit 
 	assert.match(page.companyHtml(company({})), /One thing stands outside this order: a day closed at the location the goods leave from stays closed/);
 });
 
+test("a storefront's page says what each of its shops reads from here, and what it does not", () => {
+	const base = { company: "CETECH Ghana", level: "Storefront", target: "Web store", record: null, enabled: true, can_write: true, settings: [], days: [] };
+	const shops = [
+		{ store: "woo_main", kind: "woocommerce", reads: false },
+		{ store: "woo_north", kind: "woocommerce", reads: true },
+		{ store: "medusa_main", kind: "medusa", reads: false },
+	];
+	const html = page.placeHtml(company({}), Object.assign({ shops }, base));
+	assert.match(html, /<h2>What the Shop Reads from Here<\/h2>/);
+	assert.match(html, /woo_main reads nothing from here yet: its closed days and times are set in the shop itself\. A System Manager switches the reading on, on the shop&#39;s Store Connection\./);
+	assert.match(html, /The reading is switched on for woo_north: its delivery plugin can fetch the closed days from here, about once an hour\./);
+	// The promise made to the Delivery Engine team: the page says what does not reach a WooCommerce shop yet.
+	assert.match(html, /Cut-off times and days of the week do not reach this shop yet: they are still set in the shop itself\./);
+	assert.match(html, /medusa_main is a Medusa store\. It is not given these values yet/);
+	// The card stands before the settings, so that it is read before a value is changed.
+	assert.ok(html.indexOf("What the Shop Reads from Here") < html.indexOf("Closed Days"));
+	// No shop sells as the storefront, or the place is no storefront: no card.
+	assert.doesNotMatch(page.placeHtml(company({}), Object.assign({ shops: [] }, base)), /What the Shop Reads from Here/);
+	assert.doesNotMatch(page.placeHtml(company({}), base), /What the Shop Reads from Here/);
+});
+
 function opened(kept) {
 	const asked = [];
 	const listeners = {};

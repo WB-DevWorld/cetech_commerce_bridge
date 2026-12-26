@@ -242,6 +242,26 @@ class TestWhatIsListed(EngineCase):
 		self.assertTrue(payload["whole_order"])
 		self.assertEqual(self.engine.writes, [])
 
+	def test_a_courier_s_shipment_marked_delivered_carries_the_time_it_was_marked(self):
+		"""Delivery Engine, Bridge issue 96 (26 Dec 2026): delivered_at is then that time, not the call's."""
+		self.engine.add(4010, 50)
+		note = self.deliver(self.submitted_sales_order(4010))
+		shipment = frappe._dict(
+			name="SHIPMENT-T",
+			docstatus=1,
+			tracking_status="Delivered",
+			modified="2026-12-26 18:16:41",
+			shipment_delivery_note=[frappe._dict(delivery_note=note.name)],
+		)
+		engine_progress.on_shipment_update(shipment)
+		delivered = [
+			frappe.parse_json(change.payload)
+			for change in self.engine_changes()
+			if frappe.parse_json(change.payload)["target"] == "delivered"
+		]
+		self.assertEqual(len(delivered), 1)
+		self.assertRegex(delivered[0]["occurred_at"], r"^2026-12-26T18:16:41[+-]\d\d:\d\d$")
+
 	def test_a_fault_never_stops_the_delivery_note(self):
 		with (
 			patch.object(engine_progress, "enqueue_change", side_effect=RuntimeError("broken")),
