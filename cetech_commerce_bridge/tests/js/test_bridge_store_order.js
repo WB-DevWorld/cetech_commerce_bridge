@@ -448,11 +448,11 @@ test("a waiting order's line holds for cash on delivery too", () => {
 
 test("Ready to Collect is offered only when the server says so, and its words join the line at the top", () => {
 	// An order that is delivered: the server sends nothing, and the page is as it was.
-	assert.deepEqual(page.collection({ intake_state: "Made" }), { text: "", offer: false });
-	assert.deepEqual(page.collection({ __onload: { collection: null } }), { text: "", offer: false });
+	assert.deepEqual(page.collection({ intake_state: "Made" }), { text: "", offer: false, takeBack: false });
+	assert.deepEqual(page.collection({ __onload: { collection: null } }), { text: "", offer: false, takeBack: false });
 	const words = "The customer collects this order. Once it is packed and set aside, press Ready to Collect.";
 	const pickUp = { intake_state: "Made", sales_order: "SO-1", __onload: { sales_order_docstatus: 1, collection: { offer: true, words: words } } };
-	assert.deepEqual(page.collection(pickUp), { text: words, offer: true });
+	assert.deepEqual(page.collection(pickUp), { text: words, offer: true, takeBack: false });
 	const intros = [];
 	const buttons = [];
 	global.__ = (text) => text;
@@ -475,5 +475,30 @@ test("Ready to Collect is offered only when the server says so, and its words jo
 	page.mount(frm({ intake_state: "Waiting" }));
 	assert.equal(intros[2], page.describe({ intake_state: "Waiting" }, { sell: false, connection: false }).text);
 	assert.equal(page.READY_TO_COLLECT, "cetech_commerce_bridge.collection.ready_to_collect");
+	global.frappe = { ui: { form: { on() {} } } };
+});
+
+test("Not Ready After All is offered only while the server says this login may take the press back", () => {
+	const waiting = "Ready to collect since 26-12-2026. When the customer comes, submit its Delivery Note: that is the hand-over.";
+	const made = { intake_state: "Made", sales_order: "SO-1", __onload: { sales_order_docstatus: 1, collection: { offer: false, take_back: true, words: waiting } } };
+	assert.deepEqual(page.collection(made), { text: waiting, offer: false, takeBack: true });
+	const buttons = [];
+	global.__ = (text) => text;
+	global.frappe = {
+		ui: { form: { on() {} } },
+		session: { user: "sales@example.test" },
+		user: { has_role: (role) => role === "Sales User" },
+	};
+	const frm = (doc) => ({ doc: doc, set_intro() {}, set_df_property() {}, add_custom_button: (label) => buttons.push(label) });
+	page.mount(frm(made));
+	assert.ok(buttons.includes("Not Ready After All"));
+	assert.ok(!buttons.includes("Ready to Collect"));
+	// A reader, an order still to be made ready, and every other order: no such button.
+	for (const found of [{ offer: false, take_back: false, words: waiting }, { offer: true, words: "press Ready to Collect." }, null]) {
+		buttons.length = 0;
+		page.mount(frm({ intake_state: "Made", sales_order: "SO-1", __onload: { sales_order_docstatus: 1, collection: found } }));
+		assert.ok(!buttons.includes("Not Ready After All"));
+	}
+	assert.equal(page.NOT_READY_AFTER_ALL, "cetech_commerce_bridge.collection.not_ready_after_all");
 	global.frappe = { ui: { form: { on() {} } } };
 });

@@ -32,6 +32,12 @@ the customer:
   shop's connection. That box starts empty, and empty means no last day: none is written and none is
   told to anyone.
 
+**Not ready after all.** Whoever may press can take the press back, while not all of the order is
+handed over and no shop was told (``not_ready_after_all``). A change still waiting on the send list
+is taken back with it, and a new press later lists a change of its own. Once the shop was told, or
+may have been, nothing is taken back anywhere: the shop may have told the customer, the store app
+cannot undo that, and nothing is cancelled at a shop on a guess. The answer says so and what to do.
+
 **The hand-over is the Delivery Note**, submitted at the counter, as for every order.
 
 **Telling the shop**, each behind a tick that starts off, each through the send list:
@@ -171,8 +177,8 @@ def standing(order):
 	"""Where a pick-up order stands, for its pages. None for an order that is not one.
 
 	``ready_on``, ``collect_by``, ``late`` (its last day has passed), ``waits`` (made ready and not
-	handed over yet), ``open`` (it can be made ready now), ``offer`` (and this login may press Ready
-	to Collect) and ``words``.
+	handed over yet), ``take_back`` (and this login may say it is not ready after all), ``open`` (it
+	can be made ready now), ``offer`` (and this login may press Ready to Collect) and ``words``.
 	"""
 	ready_on = order.get("ready_to_collect_on")
 	if not ready_on and not is_pick_up(order):
@@ -182,6 +188,7 @@ def standing(order):
 		"collect_by": order.get("collect_by"),
 		"late": False,
 		"waits": False,
+		"take_back": False,
 		"open": False,
 		"offer": False,
 		"words": None,
@@ -197,6 +204,7 @@ def standing(order):
 			found["words"] = _("It was ready to collect from {0} and has been handed over.").format(since)
 		else:
 			found["waits"] = True
+			found["take_back"] = may_press(order)
 			found["late"] = is_late(order.get("collect_by"))
 			found["words"] = _waiting_words(order, since, order.get("collect_by"), found["late"])
 		return found
@@ -338,6 +346,122 @@ def _tell_ready(order):
 	from cetech_commerce_bridge.woocommerce import engine_progress
 
 	return engine_progress.tell_collection(order, engine_progress.READY)
+
+
+# Not ready after all
+# -------------------
+
+
+@frappe.whitelist(methods=["POST"])
+def not_ready_after_all(name):
+	"""Take Ready to Collect back for an order that is not ready after all. Returns ``{"message"}``.
+
+	Only while not all of it is handed over, and only while no shop was told. A change that waits on
+	the send list is taken back with it. Once the shop was told, or may have been, this refuses in
+	words that say so and what to do, and changes nothing here or at the shop. It changes no Sales
+	Order, no stock and no payment.
+	"""
+	order = frappe.get_doc(ORDER, name)
+	order.check_permission("read")
+	if not order.ready_to_collect_on:
+		frappe.throw(
+			_("This order is not marked ready to collect, so there is nothing to take back."),
+			frappe.ValidationError,
+		)
+	if not may_press(order):
+		frappe.throw(
+			_(
+				"Your login may not change Sales Orders, so it cannot take Ready to Collect back. Ask someone with the Sales User role."
+			),
+			frappe.PermissionError,
+		)
+	if _delivered_in_full(order.sales_order):
+		frappe.throw(
+			_("All of this order has already been handed over, so Ready to Collect cannot be taken back."),
+			frappe.ValidationError,
+		)
+	# One at a time, also when two people press at the same moment.
+	ready_on = frappe.db.get_value(ORDER, name, "ready_to_collect_on", for_update=True)
+	if not ready_on:
+		frappe.throw(_("This order is no longer marked ready to collect."), frappe.ValidationError)
+	medusa = kind_of(order.external_instance) == MEDUSA
+	why = _(
+		"Taken back: the order was not ready to collect after all, said before this change went to the shop."
+	)
+	tried = False
+	if medusa:
+		from cetech_commerce_bridge.medusa import collection as medusa_collection
+
+		done = medusa_collection.take_back_ready(order, why)
+	else:
+		tried = _tried_in_part(order)
+		done = _take_back_engine(order, "ready_for_collection", None, why)
+	if done == "told":
+		frappe.throw(_told_words(medusa), frappe.ValidationError, title=_("The shop was already told"))
+	frappe.db.set_value(
+		ORDER,
+		name,
+		{"ready_to_collect_on": None, "ready_to_collect_by": None, "collect_by": None},
+		update_modified=False,
+	)
+	words = [
+		_("This order is no longer marked ready to collect (it had been since {0}).").format(
+			format_date(getdate(ready_on))
+		)
+	]
+	if done:
+		words.append(_("The shop had not been told yet, and it will not be."))
+	else:
+		words.append(_("No shop had been told."))
+	if done and tried:
+		words.append(
+			_(
+				"A try at telling the shop had failed before, so its shipment may have been moved part of the way: look at the order in WordPress."
+			)
+		)
+	words.append(_("Press Ready to Collect again once it is packed and set aside."))
+	words = " ".join(words)
+	order.add_comment("Comment", words)
+	return {"message": words}
+
+
+def _told_words(medusa):
+	words = [
+		_(
+			"The shop was already told that this order is ready, or may have been, and it may have told the customer. So it cannot be taken back here. Nothing was changed at the shop, and the order still waits to be collected."
+		),
+		_(
+			"Tell the customer that the order is not ready yet. Once it is ready, nothing more needs doing here."
+		),
+	]
+	if medusa:
+		words.append(
+			_(
+				"If it will not be collected at all, cancel its Sales Order: the store order then says what to do in Medusa."
+			)
+		)
+	else:
+		words.append(
+			_(
+				"If it will not be collected at all, cancel its Sales Order: the store order then says what to do in WordPress."
+			)
+		)
+	return " ".join(words)
+
+
+def _tried_in_part(order):
+	"""True when a try at telling the Delivery Engine began and failed after it may have written: the
+	change waits or stands for a person, was tried, and was not stopped before anything was sent."""
+	from cetech_commerce_bridge.sending import NEEDS_ATTENTION, WILL_RETRY
+	from cetech_commerce_bridge.woocommerce import engine_progress
+
+	change = engine_progress.ready_change(order)
+	return bool(
+		change
+		and change.status in (WILL_RETRY, NEEDS_ATTENTION)
+		and cint(change.attempts)
+		and change.last_error_code not in engine_progress.NOTHING_WRITTEN
+	)
 
 
 # What the shop's delivery system answered (woocommerce/engine_progress.py calls these)
@@ -533,6 +657,7 @@ def _take_back_engine(order, target, delivery_note, why):
 	from cetech_commerce_bridge.woocommerce import engine_progress
 
 	number = str(order.store_order_id or "").strip()
+	# The newest: an order made ready a second time has a change for each press.
 	change = frappe.db.get_value(
 		CHANGE,
 		{
@@ -543,6 +668,7 @@ def _take_back_engine(order, target, delivery_note, why):
 		["name", "status"],
 		as_dict=True,
 		for_update=True,
+		order_by="creation desc",
 	)
 	if not change:
 		return None

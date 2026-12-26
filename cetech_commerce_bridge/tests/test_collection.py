@@ -514,6 +514,170 @@ class TestWhatTheDeliveryEngineAnswered(CollectCase):
 		self.assertEqual(sum("says the last day to collect is" in text for text in self.comments(5513)), 1)
 
 
+class TestNotReadyAfterAll(CollectCase):
+	"""Whoever may press Ready to Collect can take it back, while the goods are not handed over and no
+	shop was told."""
+
+	def take_back(self, number, user=None):
+		return as_user(user or self.sales, collection.not_ready_after_all, self.name(number))
+
+	def comments(self, number):
+		return frappe.get_all(
+			"Comment",
+			filters={"reference_doctype": ORDER, "reference_name": self.name(number)},
+			pluck="content",
+		)
+
+	def test_it_is_taken_back_and_the_order_can_be_made_ready_again(self):
+		frappe.db.set_value(CONNECTION, self.connection, "days_kept_for_collection", 5)
+		sales_order = self.pick_up(5601)
+		self.press(5601)
+		self.assertTrue(collection.standing(self.kept(5601))["waits"])
+		answer = self.take_back(5601)
+		self.assertIn("no longer marked ready to collect", answer["message"])
+		kept = self.kept(5601)
+		self.assertEqual(
+			(kept.ready_to_collect_on, kept.ready_to_collect_by, kept.collect_by), (None, None, None)
+		)
+		self.assertTrue(any("no longer marked ready to collect" in text for text in self.comments(5601)))
+		self.assertEqual(collection.waiting(), [])
+		# Nothing else moved: the Sales Order still holds the goods, and no shop was told anything.
+		sales_order.reload()
+		self.assertEqual((sales_order.docstatus, sales_order.per_delivered), (1, 0))
+		self.assertEqual(self.every_change(), [])
+		standing = as_user(self.sales, collection.standing, self.kept(5601))
+		self.assertTrue(standing["offer"])
+		self.assertFalse(standing["take_back"])
+		self.press(5601)
+		self.assertEqual(self.kept(5601).collect_by, add_days(getdate(nowdate()), 5))
+
+	def test_who_may_take_it_back(self):
+		self.pick_up(5602)
+		self.press(5602)
+		# Reads the store order, but may not write a Sales Order.
+		with self.assertRaises(frappe.PermissionError) as refused:
+			self.take_back(5602, self.manager)
+		self.assertIn("Ask someone with the Sales User role", str(refused.exception))
+		# May not read a store order at all.
+		self.assertRaises(frappe.PermissionError, self.take_back, 5602, self.stock)
+		self.assertTrue(self.kept(5602).ready_to_collect_on)
+		self.assertFalse(as_user(self.manager, collection.standing, self.kept(5602))["take_back"])
+		self.assertTrue(as_user(self.sales, collection.standing, self.kept(5602))["take_back"])
+		self.take_back(5602, self.sales)
+		self.assertIsNone(self.kept(5602).ready_to_collect_on)
+
+	def test_an_order_not_made_ready_or_handed_over_is_refused(self):
+		sales_order = self.pick_up(5603)
+		with self.assertRaises(frappe.ValidationError) as refused:
+			self.take_back(5603)
+		self.assertIn("is not marked ready to collect", str(refused.exception))
+		self.press(5603)
+		# Part of it handed over: the rest still waits, and can be taken back.
+		self.deliver(sales_order, quantity=1)
+		self.assertTrue(as_user(self.sales, collection.standing, self.kept(5603))["take_back"])
+		self.deliver(sales_order)
+		with self.assertRaises(frappe.ValidationError) as refused:
+			self.take_back(5603)
+		self.assertIn("already been handed over", str(refused.exception))
+		self.assertTrue(self.kept(5603).ready_to_collect_on)
+		self.assertFalse(as_user(self.sales, collection.standing, self.kept(5603))["take_back"])
+
+	def test_a_change_that_has_not_gone_is_taken_back_with_it_and_a_new_press_tells_the_shop(self):
+		frappe.db.set_value(CONNECTION, self.connection, "tell_engine_progress", 1)
+		self.engine.add(5604, 92, choice="store_pickup")
+		self.pick_up(5604, meta_data=engine_says("store_pickup"))
+		self.press(5604)
+		answer = self.take_back(5604)
+		self.assertIn("had not been told", answer["message"])
+		[first] = self.collect_changes()
+		self.assertEqual(first.status, CANCELLED)
+		self.send_all()
+		self.assertEqual(self.engine.writes, [])
+		self.assertEqual(self.engine.shipments[92]["status"], "awaiting_fulfilment")
+		# Pressed again once it really is ready: a change of its own, and the shop is told.
+		self.press(5604)
+		[first, second] = self.collect_changes()
+		self.assertEqual((first.status, second.status), (CANCELLED, WAITING))
+		self.send_all()
+		self.assertEqual(self.engine.shipments[92]["status"], "ready_for_collection")
+		self.assertTrue(self.kept(5604).collect_by)
+
+	def test_once_the_shop_was_told_it_says_so_and_nothing_changes_anywhere(self):
+		frappe.db.set_value(CONNECTION, self.connection, "tell_engine_progress", 1)
+		self.engine.add(5605, 93, choice="store_pickup")
+		sales_order = self.pick_up(5605, meta_data=engine_says("store_pickup"))
+		self.press(5605)
+		self.send_all()
+		before = (len(self.engine.writes), self.kept(5605).ready_to_collect_on, self.kept(5605).collect_by)
+		with self.assertRaises(frappe.ValidationError) as refused:
+			self.take_back(5605)
+		words = str(refused.exception)
+		self.assertIn("was already told", words)
+		self.assertIn("Nothing was changed at the shop", words)
+		self.assertIn("Tell the customer", words)
+		kept = self.kept(5605)
+		self.assertEqual((len(self.engine.writes), kept.ready_to_collect_on, kept.collect_by), before)
+		self.assertEqual(self.engine.shipments[93]["status"], "ready_for_collection")
+		self.assertEqual([change.status for change in self.collect_changes()], [SENT])
+		# It stays an order that waits to be collected, and the hand-over is told as usual.
+		self.assertEqual(len(collection.waiting()), 1)
+		self.deliver(sales_order)
+		self.send_all()
+		self.assertEqual(self.engine.shipments[93]["status"], "collected")
+
+	def test_a_shop_that_holds_no_shipment_was_told_nothing_so_it_is_taken_back(self):
+		frappe.db.set_value(CONNECTION, self.connection, "tell_engine_progress", 1)
+		self.engine.orders[5606] = [(None, "store_pickup")]
+		self.pick_up(5606, meta_data=engine_says("store_pickup"))
+		self.press(5606)
+		self.send_all()
+		self.assertEqual(self.collect_changes()[0].status, NEEDS_ATTENTION)
+		answer = self.take_back(5606)
+		self.assertNotIn("part of the way", answer["message"])
+		self.assertEqual(self.collect_changes()[0].status, CANCELLED)
+		self.assertIsNone(self.kept(5606).ready_to_collect_on)
+
+	def test_a_try_that_failed_half_way_is_said(self):
+		frappe.db.set_value(CONNECTION, self.connection, "tell_engine_progress", 1)
+		# An engine that takes processing and then refuses the next step.
+		with patch.dict(test_engine_progress.NEXT, {"processing": ("dispatched",)}):
+			self.engine.add(5607, 94, choice="store_pickup")
+			self.pick_up(5607, meta_data=engine_says("store_pickup"))
+			self.press(5607)
+			self.send_all()
+		self.assertEqual(self.engine.shipments[94]["status"], "processing")
+		answer = self.take_back(5607)
+		self.assertIn("part of the way", answer["message"])
+		self.assertIn("WordPress", answer["message"])
+		self.assertEqual(self.collect_changes()[0].status, CANCELLED)
+		self.assertIsNone(self.kept(5607).ready_to_collect_on)
+
+	def test_orders_and_shops_offers_it_while_the_order_waits(self):
+		self.pick_up(5608)
+		self.press(5608)
+		step = as_user(self.sales, simple.order, self.name(5608))["next"]
+		[button] = [button for button in step["buttons"] if button["action"] == "not_ready_after_all"]
+		self.assertEqual(button["label"], "Not Ready After All")
+		self.assertTrue(button["confirm"])
+		reader = as_user(self.manager, simple.order, self.name(5608))["next"]
+		self.assertNotIn("not_ready_after_all", [button["action"] for button in reader["buttons"]])
+		self.take_back(5608)
+		step = as_user(self.sales, simple.order, self.name(5608))["next"]
+		self.assertEqual(step["title"], "Get it ready to collect")
+		self.assertNotIn("not_ready_after_all", [button["action"] for button in step["buttons"]])
+		# The full page is sent the same.
+		self.press(5608)
+		frappe.set_user(self.sales.name)
+		try:
+			doc = frappe.get_doc(ORDER, self.name(5608))
+			doc.run_method("onload")
+			sent = doc.get_onload().get("collection")
+		finally:
+			frappe.set_user("Administrator")
+		self.assertTrue(sent["take_back"])
+		self.assertFalse(sent["offer"])
+
+
 class TestAnOrderNoLongerCollected(CollectCase):
 	def test_a_cancelled_sales_order_tells_a_person_and_changes_nothing_at_the_shop(self):
 		frappe.db.set_value(CONNECTION, self.connection, "tell_engine_progress", 1)

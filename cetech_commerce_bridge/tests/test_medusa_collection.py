@@ -391,6 +391,37 @@ class TestAnOrderNoLongerCollected(CollectCase):
 			any("cancel that fulfilment of the order first" in text for text in self.comments(name))
 		)
 
+	def test_not_ready_after_all_takes_back_a_fulfilment_that_has_not_gone(self):
+		name, _sales_order = self.submitted()
+		self.press(name)
+		answer = as_user(self.sales, collection.not_ready_after_all, name)
+		self.assertIn("had not been told", answer["message"])
+		[ready] = self.listed(READY)
+		self.assertEqual(ready.status, CANCELLED)
+		self.assertIsNone(frappe.db.get_value(ORDER, name, "ready_to_collect_on"))
+		self.assertEqual(self.medusa.writes(), [])
+		# Pressed again once it really is ready: a change of its own makes the fulfilment.
+		self.press(name)
+		[first, second] = self.listed(READY)
+		self.assertEqual((first.status, second.status), (CANCELLED, WAITING))
+		self.assertEqual(self.send(second), SENT)
+		self.assertEqual(len(self.fulfilments()), 1)
+
+	def test_not_ready_after_all_once_the_store_was_told_says_so_and_changes_nothing(self):
+		name, sales_order = self.submitted()
+		self.press(name)
+		self.send(self.listed(READY)[0])
+		with self.assertRaises(frappe.ValidationError) as refused:
+			as_user(self.sales, collection.not_ready_after_all, name)
+		self.assertIn("was already told", str(refused.exception))
+		self.assertIn("Nothing was changed at the shop", str(refused.exception))
+		self.assertTrue(frappe.db.get_value(ORDER, name, "ready_to_collect_on"))
+		self.assertEqual(len(self.medusa.writes()), 1)
+		self.assertFalse(self.fulfilments()[0].get("canceled_at"))
+		# The hand-over then goes as for every order made ready: no second fulfilment.
+		self.deliver(sales_order)
+		self.assertEqual(len(self.listed(COLLECTED)), 1)
+
 	def test_a_delivery_note_cancelled_after_collected_tells_a_person(self):
 		name, sales_order = self.submitted()
 		self.press(name)

@@ -108,6 +108,17 @@ PICKUP_CHOICE = "store_pickup"
 TOLD = "told"
 WAITS = "waits"
 NO_SHIPMENT = "no_pick_up_shipment"
+# What a try ended with when it certainly wrote nothing at the shop: it stopped before the first
+# shipment was touched. Every other ending may have moved a shipment part of the way.
+NOTHING_WRITTEN = (
+	NO_SHIPMENT,
+	"no_shipment_yet",
+	"which_shipment",
+	"bad_engine_change",
+	"no_connection",
+	"sending_not_allowed",
+	"store_address",
+)
 RETRY_SECONDS = 300
 NOT_A_KEY_CHARACTER = re.compile(r"[^A-Za-z0-9._:-]")
 
@@ -272,15 +283,21 @@ def tell_collection(order, target, delivery_note=None):
 	payload = {"order_id": int(number), "target": target, "store_order": order.name, "whole_order": True}
 	if delivery_note:
 		payload["delivery_note"] = delivery_note
+	key = collection_key(number, target, delivery_note)
+	# An order made ready again after the press was taken back gets a change of its own: 1 for the first
+	# press, as it always was, and one more for each press since.
+	earlier = frappe.db.count(
+		CHANGE, {"external_instance": order.external_instance, "operation": OPERATION, "business_key": key}
+	)
 	return enqueue_change(
 		external_instance=order.external_instance,
 		operation=OPERATION,
-		business_key=collection_key(number, target, delivery_note),
+		business_key=key,
 		payload=payload,
 		title=_("Order {0} at the Delivery Engine: {1}").format(
 			order.order_number or number, target.replace("_", " ")
 		),
-		revision=1,
+		revision=1 + cint(earlier),
 		replaces_older=False,
 	)
 
@@ -295,11 +312,8 @@ def is_on(store):
 	return kind_of(store) == WOOCOMMERCE and bool(cint(frappe.db.get_value(CONNECTION, store, SWITCH)))
 
 
-def told_ready(order):
-	"""Where the newest change that tells this order ready stands, for the order's page: ``told`` once
-	it has gone or may have gone, ``no_pick_up_shipment`` while it stands refused because the shop
-	holds no shipment for the pick-up, ``waits`` while it is still to go, and None when there is none
-	or it was taken back."""
+def ready_change(order):
+	"""The newest change that tells this order ready (name, status, attempts, last_error_code), or None."""
 	number = str(order.get("store_order_id") or "").strip()
 	if not number:
 		return None
@@ -310,13 +324,21 @@ def told_ready(order):
 			"operation": OPERATION,
 			"business_key": collection_key(number, READY),
 		},
-		fields=["status", "last_error_code"],
+		fields=["name", "status", "attempts", "last_error_code"],
 		order_by="creation desc",
 		limit=1,
 	)
-	if not rows:
+	return rows[0] if rows else None
+
+
+def told_ready(order):
+	"""Where the newest change that tells this order ready stands, for the order's page: ``told`` once
+	it has gone or may have gone, ``no_pick_up_shipment`` while it stands refused because the shop
+	holds no shipment for the pick-up, ``waits`` while it is still to go, and None when there is none
+	or it was taken back."""
+	change = ready_change(order)
+	if not change:
 		return None
-	change = rows[0]
 	if change.status in (SENT, SENDING, NOT_CONFIRMED):
 		return TOLD
 	if change.status == NEEDS_ATTENTION and change.last_error_code == NO_SHIPMENT:

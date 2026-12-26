@@ -134,13 +134,18 @@ def tell_ready(order):
 	}
 	if order.collect_by:
 		payload["collect_by"] = str(order.collect_by)
+	# An order made ready again after the press was taken back (collection.not_ready_after_all) gets a
+	# change of its own: 1 for the first press, as it always was, and one more for each press since.
+	earlier = frappe.db.count(
+		CHANGE, {"external_instance": order.external_instance, "operation": READY, "business_key": key}
+	)
 	return enqueue_change(
 		external_instance=order.external_instance,
 		operation=READY,
 		business_key=key,
 		payload=payload,
 		title=_("Order {0} at the store: ready to collect").format(order.order_number),
-		revision=1,
+		revision=1 + cint(earlier),
 		replaces_older=False,
 	)
 
@@ -399,12 +404,14 @@ def fulfilment_of(order, key):
 
 
 def _take_back(order, operation, key, why):
+	# The newest: an order made ready a second time has a change for each press.
 	change = frappe.db.get_value(
 		CHANGE,
 		{"external_instance": order.external_instance, "operation": operation, "business_key": key},
 		["name", "status"],
 		as_dict=True,
 		for_update=True,
+		order_by="creation desc",
 	)
 	if not change:
 		return None

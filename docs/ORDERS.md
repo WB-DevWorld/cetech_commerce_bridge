@@ -203,6 +203,14 @@ The engine's day is read once, with its answer. If staff at the shop later agree
 
 **On Orders and Shops**: one group, **Waiting to be collected**, with its count. The orders past their last day come first and say so. **Nothing is done by a clock**: no order is cancelled and nothing goes back into stock until a person does it.
 
+**Not ready after all.** Pressed for the wrong order, or the goods turn out not to be ready: **Not Ready After All**, on the store order and on its page in Orders and Shops, takes the press back. It asks once more first. Who: whoever may press Ready to Collect. When: while not all of the order is handed over.
+
+- *No shop was told* (telling is off, or the change still waited on the send list): the order is no longer marked ready, its last day is emptied, and a comment says so. A change that waited is taken back from the send list and never goes. The order can be made ready again later, and that press lists a change of its own.
+- *The shop was already told, or may have been*: nothing is taken back, here or at the shop. The shop may have told the customer, the store app cannot undo that, and nothing is cancelled at a shop on a guess. The answer says so and what to do: "Tell the customer that the order is not ready yet. Once it is ready, nothing more needs doing here. If it will not be collected at all, cancel its Sales Order: the store order then says what to do" at the shop. The order stays among those waiting to be collected, which is what the customer was told.
+- A try at telling a WooCommerce shop's Delivery Engine that failed half way may have moved its shipment as far as `processing`. The press is then taken back and the answer adds: look at the order in WordPress.
+
+It changes no Sales Order, no stock and no payment.
+
 **When it is not collected after all.** A Sales Order cancelled after the press, or a Delivery Note cancelled after the hand-over: what the shop has not been told yet is taken back from the send list, and what it has been told is never cancelled there on a guess. A comment on the store order says what to do at the shop.
 
 Code: `collection.py`, `medusa/collection.py`, `woocommerce/engine_progress.py`. Tests: `test_collection`, `test_medusa_collection`.
