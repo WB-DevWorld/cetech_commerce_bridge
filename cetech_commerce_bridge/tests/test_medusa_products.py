@@ -854,8 +854,56 @@ class TestWhereThePimSaysNo(ProductCase):
 		doc.save()
 		counts = queue_products(connection, commit=False)
 		self.assertEqual((counts.two_companies, counts.stopped), (1, 1))
+		note = frappe.db.get_value(CONNECTION, connection, "last_products_note")
+		# Stopped everywhere: nothing is left for a person to do, so no advice is given.
+		self.assertIn("one Medusa product sells for one company. It was left out.", note)
+		self.assertNotIn("Not Sold On list", note)
 		self.send_all()
 		self.assertEqual(self.medusa.catalogue[0]["sales_channels"], [])
+
+	def for_two_companies(self, code, title):
+		"""A product of the first company, approved for the app's surface as well, which the second company
+		sells on: the model, and Which Company Each Sales Surface Sells For."""
+		model, [listing] = self.product(code, title)
+		second = make_listing(
+			listing.sellable_offer, self.app_surface.name, locale="en-GH", audiences=["retail"]
+		)
+		self.approve(second)
+		prepare_publication_snapshot(second.name)
+		rows = [
+			{"sales_surface": self.first_surface.name, "company": erp.COMPANY},
+			{"sales_surface": self.app_surface.name, "company": SECOND},
+		]
+		return model, rows
+
+	def test_kept_off_the_other_companys_surface_it_goes_on_for_its_own_company(self):
+		"""Not Sold On is how an approved product is taken off a surface. Found on the practice system
+		on 26 Dec 2026: such a product was still left out, and told to be taken off one surface."""
+		model, rows = self.for_two_companies("mp_theirs", "Kept off theirs")
+		connection = self.connect_products(rows, medusa_channels=self.lines)
+		counts = queue_products(connection, commit=False)
+		self.assertEqual((counts.two_companies, counts.listed), (1, 0))
+		note = frappe.db.get_value(CONNECTION, connection, "last_products_note")
+		self.assertIn("put the surface of one company on the product's Not Sold On list", note)
+		self.keep_off(model, self.app_surface)
+		counts = queue_products(connection, commit=False)
+		self.assertEqual((counts.two_companies, counts.listed), (0, 1))
+		self.assertNotIn("two companies", frappe.db.get_value(CONNECTION, connection, "last_products_note"))
+		# Its own company sells it, and the channel that answers to the surface it is kept off stays closed.
+		self.assertEqual(self.channels(), [NEXTJS])
+		sent = frappe.parse_json(self.changes()[-1].payload)["product"]["metadata"]
+		self.assertEqual(sent["company_name"], erp.COMPANY)
+
+	def test_kept_off_a_surface_no_channel_answers_to_says_what_is_missing(self):
+		"""The Not Sold On list already names the other company's surface: the advice is not given twice."""
+		model, rows = self.for_two_companies("mp_noline", "No line for theirs")
+		connection = self.connect_products(rows)
+		self.keep_off(model, self.app_surface)
+		counts = queue_products(connection, commit=False)
+		self.assertEqual((counts.two_companies, counts.listed), (1, 0))
+		note = frappe.db.get_value(CONNECTION, connection, "last_products_note")
+		self.assertIn("no line under Sales Channel for Each Medusa Sales Channel names that surface", note)
+		self.assertNotIn("put the surface of one company", note)
 
 	def test_a_stop_needs_no_approval(self):
 		"""Edited and not approved again, and kept off the app: the app's channel closes at once."""

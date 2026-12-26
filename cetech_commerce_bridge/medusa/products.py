@@ -366,13 +366,11 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 				# the other, so only the channel it is kept off closes (_stop_without_working_out).
 				continue
 			stopped.add(code)
-		if lines is None and len({line.place.company for line in found}) > 1:
+		# A surface the PIM keeps the product off is one it was taken off, where a channel of the
+		# connection answers to it: only the companies of the surfaces that let it in count.
+		if lines is None and len({line.place.company for line in _where_let_in(found, gates)[0]}) > 1:
 			counts.two_companies += 1
-			problems.append(
-				_(
-					"The product {0} is listed on sales surfaces of two companies; one Medusa product sells for one company. It was left out: take it off one surface."
-				).format(code)
-			)
+			problems.append(_two_companies_words(code, found, gates))
 			continue
 		if lines is None:
 			found, barred = _where_let_in(found, gates)
@@ -834,6 +832,33 @@ def _where_let_in(found, gates):
 	if open_lines and _each_has_a_line(found, gates):
 		return open_lines, False
 	return found, True
+
+
+def _two_companies_words(code, found, gates):
+	"""Why a product listed for two companies was left out, and what a person can still do about it."""
+	said = _(
+		"The product {0} is listed on sales surfaces of two companies; one Medusa product sells for one company."
+	).format(code)
+	still_sold_by = {line.place.company for line in found if not line.barred}
+	if not still_sold_by:
+		# Kept off every one of them: it is stopped, and nothing is left for a person to do.
+		return said + " " + _("It was left out.")
+	if len(still_sold_by) == 1 and not _each_has_a_line(found, gates):
+		# Its Not Sold On list already names the other company's surface, and that did not help.
+		return (
+			said
+			+ " "
+			+ _(
+				"It is on the Not Sold On list for one of them, but no line under Sales Channel for Each Medusa Sales Channel names that surface, so nothing would keep it out of that shop. It was left out: name the surface on the shop's line there."
+			)
+		)
+	return (
+		said
+		+ " "
+		+ _(
+			"It was left out: put the surface of one company on the product's Not Sold On list (Where It Is Sold, in the PIM)."
+		)
+	)
 
 
 def _each_has_a_line(found, gates):
