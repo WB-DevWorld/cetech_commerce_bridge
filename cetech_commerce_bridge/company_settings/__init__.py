@@ -251,6 +251,18 @@ class Rules:
 			return Day(day, False, BY_WEEKDAY, days.level, days.target, days.record)
 		return self._closed_by_location_weekday(day) or Day(day, True)
 
+	def weekdays_without_delivery(self):
+		"""The days of the week without delivery for this case, Monday 0: those the winner of Days of
+		the Week with Delivery leaves out, and those the location the goods leave from leaves out
+		where it writes them itself (`_closed_by_location_weekday`)."""
+		setting = catalogue.BY_KEY["delivery_days"]
+		with_delivery = set(self.found("delivery_days").value)
+		for layer in self.layers:
+			if layer["level"] == LOCATION and setting.label in layer["values"]:
+				with_delivery &= set(catalogue.value_of(setting, layer["values"][setting.label]))
+				break
+		return [number for number in range(7) if number not in with_delivery]
+
 	def _closed_by_location_weekday(self, day):
 		"""``day`` as closed by the Days of the Week with Delivery written for the location the goods
 		leave from (the nearest warehouse of its chain that writes them); None when the location

@@ -887,7 +887,9 @@ class TestThePromisedDay(OrderCase):
 class TestBuyingIsNeverTiedToHours(PIMTestCase):
 	"""The owner, 26 Dec 2026: an online shop takes orders and payments at every hour of every day.
 	Closed days, the days of the week and cut-off times change the day that is promised and nothing
-	else. So the only code that may ask for them is the code that works out the promised day."""
+	else. So the only code that may ask for them is the code that works out the promised day. A shop
+	that follows ERPNext is given them for the same purpose (`company_settings/for_shops.py`), and
+	its contract says the same of the shop's side."""
 
 	def test_only_the_promised_day_asks_for_a_company_s_days_and_times(self):
 		root = Path(cetech_commerce_bridge.__file__).resolve().parent
@@ -909,6 +911,12 @@ class TestBuyingIsNeverTiedToHours(PIMTestCase):
 				"medusa/promise.py": ["from cetech_commerce_bridge import company_settings"],
 				# Only the name of the customer's country, to choose which settings hold.
 				"medusa/orders.py": ["from cetech_commerce_bridge.company_settings import country_called"],
+				# Neither of these two asks for a day or a time. The first checks, on save, the login
+				# a shop reads its own days and times with; the second makes that login's role.
+				"commerce_bridge/doctype/bridge_store_connection/bridge_store_connection.py": [
+					"from cetech_commerce_bridge.company_settings import for_shops"
+				],
+				"install.py": ["from cetech_commerce_bridge.company_settings import for_shops"],
 			},
 		)
 

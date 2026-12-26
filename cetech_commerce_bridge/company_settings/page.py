@@ -31,6 +31,7 @@ from cetech_commerce_bridge.company_settings import (
 	WHOLE,
 	Rules,
 	catalogue,
+	for_shops,
 	order_of,
 )
 
@@ -88,6 +89,8 @@ def place(company, level, target):
 			for found in rules.everything()
 		],
 		"days": [{**_day(day), "here": day.level == level and day.target == target} for day in _ahead(rules)],
+		# The shops that sell as this storefront, and whether each reads its days and times from here.
+		"shops": for_shops.shops_of(target) if level == STOREFRONT else [],
 	}
 
 
