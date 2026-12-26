@@ -6,6 +6,8 @@
 No store is reached and no real order is read: the orders here are made up for the test.
 """
 
+import json
+
 import frappe
 from cetech_pim.tests.base import PIMTestCase
 from cetech_pim.tests.factories import (
@@ -21,6 +23,7 @@ from cetech_pim.tests.factories import (
 	make_user,
 )
 
+from cetech_commerce_bridge.receiving import MESSAGE, inbox
 from cetech_commerce_bridge.tests import erp
 from cetech_commerce_bridge.woocommerce.client import Answer
 from cetech_commerce_bridge.woocommerce.orders import (
@@ -999,3 +1002,118 @@ class TestDeliveryMethodAndNote(OrdersCase):
 		(comment,) = self.comments(kept.sales_order)
 		self.assertIn("Local pickup", comment)
 		self.assertIn("Call first", comment)
+
+
+TILL = {"created_via": "pos-rest-api"}
+
+
+class TestSalesAtTheShopsTill(OrdersCase):
+	"""A sale at the shop's own till is not a web order: the customer has the goods."""
+
+	comments = TestDeliveryMethodAndNote.comments
+
+	def note(self):
+		return frappe.db.get_value(CONNECTION, self.connection, "last_orders_note")
+
+	def till_sales_too(self, ticked):
+		frappe.db.set_value(CONNECTION, self.connection, "till_sales_too", ticked)
+
+	def test_a_till_sale_is_left_out_and_the_note_says_how_many(self):
+		counts = self.read(
+			order(8001, created_via="checkout"),
+			order(8002, "completed", **TILL),
+			order(8003, "completed", **TILL),
+			order(8004, created_via="admin"),
+		)
+		self.assertEqual((counts["read"], counts["new"], counts["till"]), (4, 2, 2))
+		# Nothing of a till sale is kept, the customer's name least of all.
+		self.assertIsNone(self.state(8002))
+		self.assertIsNone(self.state(8003))
+		for number in (8001, 8004):
+			self.assertEqual(self.state(number).intake_state, WAITING)
+		self.assertEqual(
+			self.note(),
+			"4 orders read: 2 new, 0 changed. 2 of them are sales at the shop's till and were left out: "
+			"no Sales Order is made for a till sale (Orders, Make Draft Sales Orders for Till Sales Too).",
+		)
+		self.read(order(8005, "completed", **TILL))
+		self.assertIn("1 of them is a sale at the shop's till and was left out", self.note())
+		self.read(order(8006))
+		self.assertEqual(self.note(), "1 order read: 1 new, 0 changed.")
+
+	def test_an_order_that_says_nothing_of_how_it_was_made_is_read_as_before(self):
+		for number, said in ((8011, {}), (8012, {"created_via": ""}), (8013, {"created_via": "store-api"})):
+			self.assertEqual(self.read(order(number, **said))["till"], 0)
+			self.assertEqual(self.state(number).intake_state, WAITING)
+
+	def test_ticked_a_till_sale_becomes_a_draft_that_says_the_customer_has_the_goods(self):
+		self.till_sales_too(1)
+		counts = self.read(
+			order(8021, "completed", **TILL), order(8022, "completed", **TILL, shipping_lines=PICKUP)
+		)
+		self.assertEqual((counts["new"], counts["till"]), (2, 0))
+		self.assertEqual(make_sales_order(f"{self.store}-o-8021"), MADE)
+		self.assertEqual(make_sales_order(f"{self.store}-o-8022"), MADE)
+		self.assertEqual(frappe.db.get_value("Sales Order", self.state(8021).sales_order, "docstatus"), 0)
+		self.assertEqual(
+			self.comments(self.state(8021).sales_order),
+			["From the store: sold at the shop's till, so the customer already has the goods."],
+		)
+		self.assertEqual(
+			self.comments(self.state(8022).sales_order),
+			[
+				"From the store: sold at the shop's till, so the customer already has the goods; "
+				"delivery method Local pickup."
+			],
+		)
+		# A web order's draft says nothing of a till.
+		self.read(order(8023))
+		self.assertEqual(make_sales_order(f"{self.store}-o-8023"), MADE)
+		self.assertEqual(self.comments(self.state(8023).sales_order), [])
+
+	def test_a_till_sale_kept_while_the_box_was_ticked_is_followed_after_it_is_unticked(self):
+		self.till_sales_too(1)
+		self.read(order(8031, "completed", **TILL))
+		self.assertEqual(make_sales_order(f"{self.store}-o-8031"), MADE)
+		self.till_sales_too(0)
+		counts = self.read(order(8031, "refunded", **TILL), order(8032, "completed", **TILL))
+		self.assertEqual((counts["changed"], counts["till"]), (1, 1))
+		refunded = self.state(8031)
+		self.assertEqual(refunded.intake_state, NEEDS_A_PERSON)
+		self.assertIn(refunded.sales_order, refunded.problem)
+		self.assertIsNone(self.state(8032))
+
+	def test_a_message_from_the_shop_about_a_till_sale_is_not_kept_either(self):
+		from cetech_commerce_bridge.woocommerce.order_messages import order_changed
+
+		frappe.db.set_value(
+			CONNECTION,
+			self.connection,
+			{"read_orders_hourly": 1, "hourly_orders_from": "2026-01-01 00:00:00"},
+		)
+		sale = order(8041, "completed", date_created_gmt="2026-12-20T10:00:00", **TILL)
+		kept = inbox.record_message(
+			external_instance=self.store,
+			topic="order.created",
+			payload=sale,
+			event_id="till-8041",
+			business_key="order:8041",
+		)
+		said = order_changed(
+			{"name": kept["name"], "store": self.store, "topic": "order.created", "payload": sale}
+		)
+		self.assertIn("Not kept: a sale at the shop's till.", said.message)
+		self.assertIsNone(self.state(8041))
+		# The message keeps the sale's number, its state and how it was made, and nobody's name.
+		self.assertEqual(
+			json.loads(frappe.db.get_value(MESSAGE, kept["name"], "payload")),
+			{"id": 8041, "number": "8041", "status": "completed", "created_via": "pos-rest-api"},
+		)
+		web = order(8042, date_created_gmt="2026-12-20T10:00:00", created_via="checkout")
+		said = order_changed({"store": self.store, "topic": "order.created", "payload": web})
+		self.assertIn("Order kept (new).", said.message)
+		self.assertEqual(self.state(8042).intake_state, MADE)
+		self.till_sales_too(1)
+		said = order_changed({"store": self.store, "topic": "order.updated", "payload": sale})
+		self.assertIn("Order kept (new).", said.message)
+		self.assertEqual(self.state(8041).intake_state, MADE)

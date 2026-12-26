@@ -115,6 +115,8 @@ A Sales User may read store orders and store customers. The buttons on a store o
 
 To narrow the list, use the State box, type an order number in the Order Number box, or type part of a store's name in the **Store Name** box.
 
+A sale at a shop's own till is not in this list: the customer has the goods, so there is nothing to pack. A shop whose till sales are to be booked here has **Make Draft Sales Orders for Till Sales Too** ticked on its Store Connection by a System Manager. Such an order's draft Sales Order then says "sold at the shop's till, so the customer already has the goods": do not send it again.
+
 ### Make the draft Sales Order
 
 1. Open the store order (State Waiting).

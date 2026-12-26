@@ -34,6 +34,11 @@ submits; the store's total is kept as the store accepted it.
    changed it presses The payment is right. So does an order in a state the store app does not know
    (another plugin's). A Sales Manager who has dealt with such an order presses Dealt With by
    Hand; nothing more is made from it.
+4. A sale at the shop's own till is not a web order: the customer has the goods. WooCommerce's
+   Point of Sale writes such a sale as an order, marked in `created_via` (`TILL_MARKS`). It is left
+   out, with nothing of it kept, unless the connection has Make Draft Sales Orders for Till Sales
+   Too ticked; the note of the reading says how many were left out. Ticked, a till sale is kept
+   and made into a draft like any order, and the draft's comment says the customer has the goods.
 
 Every hour (Frank's choice of 23 Nov 2026), for a store whose connection has Read Orders Every Hour
 ticked, the store app does steps 1 and 2 by itself, but makes drafts only of the orders placed from
@@ -111,6 +116,10 @@ DROPPED = ("_links", "customer_ip_address", "customer_user_agent", "payment_url"
 REFERENCE_EXPECTED = ("paystack",)
 # The longest customer's note kept from the store's checkout.
 NOTE_LENGTH = 1000
+# How a shop's own till marks a sale, in the order's `created_via`. WooCommerce's Point of Sale (the
+# till of its phone and tablet app) writes pos-rest-api: its PointOfSaleOrderUtil, read in WooCommerce
+# 11.4.1. Another till writes a word of its own; it goes here once it has been read on a shop.
+TILL_MARKS = frozenset({"pos-rest-api"})
 
 
 # Reading
@@ -230,7 +239,7 @@ def read_orders(store, client=None, commit=True):
 	them changed since the last reading, so that an older order is never read, even when the store
 	changes it later. Without that day nothing is asked of the store, and the connection's note says
 	why. Returns counts of what was found."""
-	counts = {"read": 0, "new": 0, "changed": 0}
+	counts = {"read": 0, "new": 0, "changed": 0, "till": 0}
 	connection = frappe.db.get_value(CONNECTION, store, ["orders_read_until", "drafts_from"], as_dict=True)
 	if not connection or not connection.drafts_from:
 		# Never every order the store ever had, with its customers' details (5 Dec 2026).
@@ -278,16 +287,22 @@ def read_orders(store, client=None, commit=True):
 			commit,
 		)
 		return counts
-	_note(
-		store,
-		_("{0}: {1} new, {2} changed.").format(
-			in_words(counts["read"], _("1 order read"), _("{0} orders read")),
-			counts["new"],
-			counts["changed"],
-		),
-		started,
-		commit,
+	found = _("{0}: {1} new, {2} changed.").format(
+		in_words(counts["read"], _("1 order read"), _("{0} orders read")),
+		counts["new"],
+		counts["changed"],
 	)
+	if counts["till"]:
+		found += " " + _(
+			"{0}: no Sales Order is made for a till sale (Orders, Make Draft Sales Orders for Till Sales Too)."
+		).format(
+			in_words(
+				counts["till"],
+				_("1 of them is a sale at the shop's till and was left out"),
+				_("{0} of them are sales at the shop's till and were left out"),
+			)
+		)
+	_note(store, found, started, commit)
 	return counts
 
 
@@ -301,15 +316,28 @@ def no_day_words():
 	)
 
 
+def sold_at_the_till(record):
+	"""Whether the shop made this order at its own till: the customer has the goods."""
+	return str(record.get("created_via") or "").strip().lower() in TILL_MARKS
+
+
 def keep_order(store, record):
-	"""Keep one order as the store has it. Returns new, changed or read."""
+	"""Keep one order as the store has it. Returns new, changed or read; or till for a sale at the
+	shop's own till that is left out, of which nothing is kept."""
 	record = {key: value for key, value in record.items() if key not in DROPPED}
 	record = without_secrets(record)
 	number = str(record.get("id") or "")
+	name = f"{store}-o-{number}"
+	if (
+		sold_at_the_till(record)
+		and not cint(frappe.db.get_value(CONNECTION, store, "till_sales_too"))
+		# One kept while the box was ticked is followed to its end.
+		and not frappe.db.exists(ORDER, name)
+	):
+		return "till"
 	erased = is_erased(store, number)
 	if erased:
 		record = erased_record(record)
-	name = f"{store}-o-{number}"
 	billing = record.get("billing") or {}
 	status = str(record.get("status") or "")
 	values = {
@@ -685,6 +713,8 @@ def _tell_sales_order(sales_order, order, record):
 	order.delivery_method = order.delivery_method or _delivery_method(record)
 	order.customer_note = order.customer_note or _customer_note(record)
 	parts = []
+	if sold_at_the_till(record):
+		parts.append(_("sold at the shop's till, so the customer already has the goods"))
 	if order.delivery_method:
 		parts.append(_("delivery method {0}").format(escape_html(order.delivery_method)))
 	if order.customer_note:

@@ -56,6 +56,7 @@
 		// Orders the customer collects, and paid orders that submit themselves (D79).
 		tell_store_ready_to_collect: "The shop then tells the customer that the order is ready. Agree that message with whoever looks after the shop first.",
 		submit_paid_orders: "Nobody looks at such an order before its Sales Order is submitted. The owner decides it for each shop.",
+		till_sales_too: "Only for a shop with a till of its own. The owner decides whether its till sales are booked in ERPNext.",
 		// Each shop's own words, each company's SKU and where wholesale begins (shop_words.py).
 		send_shop_words: "Agree it first with everyone whose shop reads from this store: each product with words for one shop is sent once more.",
 		only_country_words: "Needs a Market with a country on this connection. Check first that no shop still shows another country's words on purpose.",
@@ -63,7 +64,7 @@
 		say_wholesale_from: "Agree it first with everyone whose shop reads from this store: above the last quantity price, customers then pay that price and not the price of one.",
 	};
 
-	const LATER_WOOCOMMERCE = ["tell_store_completed", "tell_engine_progress", "check_paystack", "seo_fields", "send_package_sizes", "send_local_words", "send_group_prices", "submit_paid_orders", "only_country_words"];
+	const LATER_WOOCOMMERCE = ["tell_store_completed", "tell_engine_progress", "check_paystack", "seo_fields", "send_package_sizes", "send_local_words", "send_group_prices", "submit_paid_orders", "only_country_words", "till_sales_too"];
 	const LATER_MEDUSA = [
 		"tell_store_shipped", "check_paystack", "send_package_sizes", "send_packs", "send_categories", "send_product_facts", "send_key_features",
 		"send_page_details", "several_sellers", "send_exchange_rate", "send_sale_prices", "send_trade_prices",
@@ -150,6 +151,7 @@
 		},
 		// Said with the reading above, which it only makes faster.
 		read_orders_every_five_minutes: {},
+		till_sales_too: { kind: WOOCOMMERCE, says: "Sales at the shop's own till become draft Sales Orders too." },
 		keep_delivery_details: { kind: WOOCOMMERCE, says: "What the Delivery Engine recorded is kept with each order." },
 		read_customer_groups: { kind: WOOCOMMERCE, says: "A customer's wholesale group at the shop sets their Customer Group here." },
 		make_payment_entries: { says: "Paid orders get a draft Payment Entry, for a person to check." },
