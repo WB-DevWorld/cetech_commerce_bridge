@@ -76,7 +76,8 @@ Authorization: token <api key>:<api secret>
 - **The key says who asks.** Nothing in the address and no field names a shop or a company. Each shop has an ERPNext login of its own, and the answer is that shop's document.
 - **The answer** comes in Frappe's usual envelope: `{ "message": { the document } }`. It holds `"*"` and your own entry, and no other shop's.
 - **The login** has one role, **Company Settings Reader**, which may read no record and cannot open ERPNext. Its key and secret reach the shop's team privately, through the owner. They are never written in a repository, an issue or a log. `Bearer` is read by Frappe as an OAuth token: send `token`.
-- **HTTPS only.**
+- **What a key looks like.** ERPNext makes the key and the secret itself (Generate Keys on the login): 15 characters each, digits and the small letters a to f. Neither holds a colon, since ERPNext splits the line at it. A reader that allows letters, digits, `-` and `_` is safe.
+- **HTTPS only.** The address has no slash at the end and answers a `GET` directly: JSON with 200, 401 or 403, never a sign-in page or a redirect.
 - **Refusals.** 401: the key is wrong or was withdrawn. 403: the login has no such role, the box is unticked for the shop, or the request is not a `GET`.
 - **Pace.** About one reading an hour, on a schedule, never while a customer waits.
 
