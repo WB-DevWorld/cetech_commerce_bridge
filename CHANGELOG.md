@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **An order past the Delivery Engine's last day says: ask the shop first** (26 Dec 2026; from the engine team's answer on CETECH-ERPNext issue 205). For a WooCommerce order that the Delivery Engine handles, the last day to collect is the engine's and is read once. Staff at the shop can keep a ready pick-up longer afterwards; the customer sees the new day there, and the day kept here stays the earlier one. So that nobody puts the goods back too soon, an order that is past such a day now says "ask the shop before putting the goods back" on its page in Orders and Shops, on the store order and in the list Waiting to be collected. An order whose last day the store app counted itself (a Medusa store, a WooCommerce shop without the engine) reads as before. Words only: nothing is sent, nothing is read from the shop, no new field, no patch. Not built: following a day the shop moved. Code: `collection.py` (`_waiting_words`, `waiting`), `simple.py`. Tests: `test_collection` (2 new, 1 widened). Pages: `docs/ORDERS.md` part 6, `docs/STAFF_GUIDE.md`.
+
 ## 0.31.0 — 2026-12-26
 
 Works with cetech_pim 0.35.0 and later; each shop's words and company SKUs need cetech_pim 0.37.0. Everything new starts off.
