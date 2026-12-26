@@ -65,7 +65,7 @@ With it ticked, a **product the shop does not have yet** waits on the send list:
 
 | While | Held Because |
 | --- | --- |
-| The shop has no set-up that counts for the country it sells in: the country of its **Market**; for a shop with no market, any set-up of the shop that counts | **No Delivery Set-up for This Shop Yet** |
+| The shop has no set-up that counts for the country it sells in: the country of its **Market**, whether the set-up is for the whole country or for one place in it; for a shop with no market, any set-up of the shop that counts | **No Delivery Set-up for This Shop Yet** |
 | Its wish is Pick-up only or Not delivered from this shop, and no set-up that counts has a pick-up choice | **No Pick-up Choice at This Shop Yet** |
 
 It goes by itself, at the next round of the send list, once that is put right: a set-up is checked, a pick-up choice is added and checked, the wish is changed, or the box is unticked.
