@@ -1259,13 +1259,22 @@ def _book_group():
 	orders = frappe.get_all(
 		ORDER,
 		filters={"payment_entry": ("is", "set")},
-		fields=["order_number", "store_name", "external_instance", "payment_entry", "transaction_id"],
+		fields=[
+			"order_number",
+			"store_name",
+			"external_instance",
+			"payment_entry",
+			"transaction_id",
+			"intake_state",
+			"store_status",
+			"sales_order",
+		],
 		order_by="date_created asc",
 		limit=MOST_LOOKED_AT,
 	)
 	if not orders:
 		return None
-	from cetech_commerce_bridge.simple import _money
+	from cetech_commerce_bridge.simple import _money, withdrawn_at_the_shop
 
 	drafts = {
 		row.name: row
@@ -1281,12 +1290,18 @@ def _book_group():
 		draft = drafts.get(order.payment_entry)
 		if not draft:
 			continue
+		# An order the shop took back after its Sales Order: its draft is not for booking as it is.
+		back = order.intake_state == NEEDS_A_PERSON and order.sales_order and withdrawn_at_the_shop(order)
 		rows.append(
 			_row(
-				_("Order {0}: check and book the payment").format(order.order_number),
+				_("Order {0}: do not book this payment as it is").format(order.order_number)
+				if back
+				else _("Order {0}: check and book the payment").format(order.order_number),
 				(
 					order.store_name or order.external_instance,
-					_("paid on {0}").format(_date(draft.posting_date)),
+					_("the shop cancelled or refunded this order")
+					if back
+					else _("paid on {0}").format(_date(draft.posting_date)),
 					order.transaction_id,
 				),
 				PAYMENT_ENTRY,
@@ -1296,7 +1311,9 @@ def _book_group():
 		)
 	return _group(
 		"book",
-		_("Each is a draft the store app made. Check it against the shop's payment, then submit it."),
+		_(
+			"Each is a draft the store app made. Check it against the shop's payment, then submit it. A row says when the shop took the order back: that draft is deleted, or the refund is booked."
+		),
 		rows,
 	)
 

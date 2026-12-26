@@ -469,6 +469,13 @@ class TestAnOrderTheShopTookBack(GuidedCase):
 		books = self.on_form(self.accounts, "Payment Entry", payment)
 		self.assertEqual(books["next"]["title"], "Do not book this payment as it is")
 		self.assertEqual(books["next"]["buttons"], [])
+		# The row among Payments to book says the same, and still opens the draft.
+		[group] = [
+			found for found in as_user(self.accounts, guided.home_groups, False) if found["key"] == "book"
+		]
+		[row] = [found for found in group["rows"] if found["name"] == payment]
+		self.assertEqual(row["title"], "Order 7326: do not book this payment as it is")
+		self.assertIn("the shop cancelled or refunded this order", row["line"])
 		self.assertEqual(frappe.db.get_value("Payment Entry", payment, "docstatus"), 0)
 
 	def test_a_part_refunded_order_keeps_its_payment_check(self):
