@@ -398,6 +398,35 @@ class TestWhatTheDeliveryEngineAnswered(CollectCase):
 		[row] = collection.waiting()
 		self.assertEqual(getdate(row.collect_by), self.day)
 
+	def test_late_by_the_engines_day_says_ask_the_shop_before_putting_the_goods_back(self):
+		# The day is read once. Staff at the shop can move it later afterwards, so the day kept here
+		# may be the earlier one (the engine team's answer of 26 Dec 2026, 07:30 UTC).
+		self.engine.add(5520, 95, choice="store_pickup")
+		self.pick_up(5520, meta_data=engine_says("store_pickup"))
+		self.press(5520)
+		self.send_all()
+		frappe.db.set_value(ORDER, self.name(5520), "collect_by", add_days(nowdate(), -2))
+		standing = collection.standing(self.kept(5520))
+		self.assertTrue(standing["late"])
+		self.assertIn("as the shop's delivery system first said", standing["words"])
+		self.assertIn("ask the shop before putting the goods back", standing["words"])
+		self.assertIn("Nothing happens by itself", standing["words"])
+		[row] = collection.waiting()
+		self.assertTrue(row.ask_the_shop)
+		[listed] = as_user(self.sales, simple.orders, group="collect")["rows"]
+		self.assertTrue(
+			listed["why"].endswith("Ask the shop before putting the goods back: it may keep them longer.")
+		)
+
+	def test_an_order_not_yet_late_is_not_told_to_ask_the_shop(self):
+		self.engine.add(5521, 96, choice="store_pickup")
+		self.pick_up(5521, meta_data=engine_says("store_pickup"))
+		self.press(5521)
+		self.send_all()
+		self.assertNotIn("ask the shop", collection.standing(self.kept(5521))["words"])
+		[row] = collection.waiting()
+		self.assertFalse(row.ask_the_shop)
+
 	def test_processing_goes_first_only_where_the_shipment_has_not_had_it(self):
 		self.engine.add(5502, 82, choice="store_pickup")
 		self.engine.add(5503, 83, status="processing", choice="store_pickup")
@@ -750,6 +779,9 @@ class TestOrdersAndShops(CollectCase):
 		self.assertEqual(group["note"], "1 is past its last day to collect")
 		self.assertEqual(group["rows"][0]["number"], "5403")
 		self.assertIn("Past its last day to collect", group["rows"][0]["why"])
+		# This shop counts its own days, so the day kept here is the only one there is.
+		self.assertNotIn("Ask the shop", group["rows"][0]["why"])
+		self.assertNotIn("ask the shop", collection.standing(self.kept(5403))["words"])
 		self.assertIsNone(group["rows"][1]["why"])
 		listed = as_user(self.sales, simple.orders, group="collect")["rows"]
 		self.assertEqual(listed[0]["number"], "5403")

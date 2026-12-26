@@ -527,8 +527,9 @@ def _as_day(text):
 
 def waiting():
 	"""The orders made ready that still wait to be collected: the late ones first, the longest late
-	first, then the others, the longest waiting first. Each has ``name``, ``ready_on``, ``collect_by``
-	and ``late``."""
+	first, then the others, the longest waiting first. Each has ``name``, ``ready_on``, ``collect_by``,
+	``late`` and ``ask_the_shop`` (late by a day that the shop's delivery system named and may have
+	moved since)."""
 	order = frappe.qb.DocType(ORDER)
 	sales_order = frappe.qb.DocType("Sales Order")
 	rows = (
@@ -550,10 +551,13 @@ def waiting():
 			ready_on=row.ready_to_collect_on,
 			collect_by=row.collect_by,
 			late=is_late(row.collect_by),
+			ask_the_shop=False,
 		)
 		for row in rows
 	]
 	late = sorted((row for row in found if row.late), key=lambda row: getdate(row.collect_by))
+	for row in late:
+		row.ask_the_shop = _the_shop_may_keep_it_longer(row.name)
 	return late + [row for row in found if not row.late]
 
 
@@ -722,6 +726,12 @@ def _waiting_words(order, since, collect_by, late):
 	words = [_("Ready to collect since {0}.").format(since)]
 	if not collect_by:
 		words.append(_last_day_words(order, collect_by))
+	elif late and shop_names_the_day(order):
+		words.append(
+			_(
+				"Its last day to collect was {0}, as the shop's delivery system first said, and that day has passed. The shop may have agreed to keep the goods longer, which is not read here: ask the shop before putting the goods back. Nothing happens by itself: phone the customer, then decide what becomes of the order."
+			).format(format_date(collect_by))
+		)
 	elif late:
 		words.append(
 			_(
@@ -732,6 +742,14 @@ def _waiting_words(order, since, collect_by, late):
 		words.append(_("The last day to collect is {0}.").format(format_date(collect_by)))
 	words.append(_("When the customer comes, submit its Delivery Note: that is the hand-over."))
 	return " ".join(words)
+
+
+def _the_shop_may_keep_it_longer(name):
+	"""True for an order whose last day the shop's delivery system named. That day is read once, with
+	the engine's answer, and staff at the shop can move it later afterwards (CETECH-ERPNext issue
+	205): the day kept here may then be the earlier one."""
+	order = frappe.db.get_value(ORDER, name, ["external_instance", "store_record"], as_dict=True)
+	return bool(order) and shop_names_the_day(order)
 
 
 def _sales_order(order):
