@@ -161,3 +161,31 @@ test("the form says plainly that nobody here has to ring anyone for a shop's lin
 	assert.ok(!field("customer_name").reqd);
 	assert.equal(field("customer_name").mandatory_depends_on, "eval:!doc.customers && !doc.details_erased_on");
 });
+
+// Seen on the practice system, 26 Dec 2026: a sales login pressed "Add the product" under What the
+// Customer Asked For and met "Not permitted", with nobody named.
+test("the hint about a new product offers the way to the PIM only to a person who may add a product", () => {
+	const own = meta.fields.find((field) => field.fieldname === "new_product_hint").options;
+	assert.match(own, /<a href="\/desk\/pim-home">Add the product<\/a>/, "the form's own words keep the link for who may");
+	assert.equal(form.hintWords(true), null, "who may add a product reads the form's own words");
+	const words = form.hintWords(false);
+	assert.match(words, /Somebody with the PIM Editor role adds it\./);
+	assert.ok(!/<a |href|Add the product/.test(words), "no link and no press that ends at Not permitted");
+
+	const may = (allowed) => ({ model: { can_create: (doctype) => allowed.includes(doctype) } });
+	assert.equal(form.mayAddProducts(may(["PIM Product Model", "PIM Check In"])), true);
+	assert.equal(form.mayAddProducts(may(["PIM Product Model"])), false, "both are needed, as the request's own page asks");
+	assert.equal(form.mayAddProducts(may([])), false);
+	assert.equal(form.mayAddProducts({}), false);
+
+	const set = [];
+	const frm = { fields_dict: { new_product_hint: {} }, set_df_property: (...args) => set.push(args) };
+	form.hint(frm, may([]));
+	assert.equal(set.length, 1);
+	assert.deepEqual(set[0].slice(0, 2), ["new_product_hint", "options"]);
+	assert.ok(!set[0][2].includes("<a "), set[0][2]);
+	form.hint(frm, may(["PIM Product Model", "PIM Check In"]));
+	assert.equal(set.length, 1, "nothing is changed for who may add a product");
+	form.hint({ set_df_property: (...args) => set.push(args) }, may([]));
+	assert.equal(set.length, 1, "a form without the hint is left alone");
+});
