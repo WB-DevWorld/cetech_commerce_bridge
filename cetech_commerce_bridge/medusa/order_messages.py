@@ -4,7 +4,7 @@
 """The handler for an order a Medusa store named in a signed webhook (medusa/receiver.py).
 
 A message says only which order changed. The handler reads that one order from the store, as it
-is now, and keeps it exactly as Bring in orders keeps it (``orders.split_by_company`` and
+is now, and keeps it exactly as Bring in orders keeps it (``orders.order_parts`` and
 ``orders.keep_part``), under the same rules, so a message and the hourly reading of the same
 order make the same Store Orders and never a second Sales Order:
 
@@ -41,7 +41,7 @@ from cetech_commerce_bridge.medusa.orders import (
 	day_start_utc,
 	keep_part,
 	make_sales_order,
-	split_by_company,
+	order_parts,
 )
 from cetech_commerce_bridge.medusa.receiver import ORDER_ID
 from cetech_commerce_bridge.receiving import OUTCOME_FAILED, OUTCOME_HANDLED, OUTCOME_REFUSED
@@ -76,7 +76,7 @@ def order_changed(message, client=None):
 				OUTCOME_HANDLED,
 				message=_("Not kept: the order was placed before the day in Only Orders Placed From."),
 			)
-		parts = split_by_company(client, record, location_map(client))
+		parts = order_parts(client, store, record, location_map(client))
 	except NoKey:
 		return HandleResult(OUTCOME_REFUSED, message=no_key_words())
 	except StoreUnreachable as exc:
