@@ -17,7 +17,7 @@ that rule is written in `docs/COMPANY_SETTINGS_FOR_SHOPS.md`, which is the contr
 
     {
       "version": 1,
-      "company": "<the company's name in ERPNext>",
+      "company": "<the company's name in ERPNext; for a Medusa store its short word there>",
       "as_of": "2026-12-26T18:40:00Z",
       "shop": "<the key of the reader's own entry>",
       "channels": {
@@ -52,8 +52,8 @@ joins it with ``"*"``.
 that has one role and may read nothing else; the key says who asks, and nothing in the address
 names a shop or a company. Off until the box on its Store Connection is ticked. A Medusa store holds
 several shops and is paid for several companies, so it has one document for each company, with one
-entry for each Medusa sales channel (`for_store`); those are sent, not read, and the sending is not
-built: it waits for Medusa's side.
+entry for each Medusa sales channel (`for_store`); those are sent, not read
+(`medusa/delivery_settings.py`), under a box of their own on the Store Connection.
 """
 
 from datetime import UTC, datetime, timedelta, timezone
@@ -79,6 +79,8 @@ SELLER_ROW = "Bridge Medusa Seller"
 ROLE = "Company Settings Reader"
 SWITCH = "give_company_settings"
 LOGIN = "company_settings_reader"
+# A Medusa store's own box: it is sent its documents (medusa/delivery_settings.py).
+SENDING = "send_delivery_settings"
 
 
 def whole_set(rules, today=None):
@@ -206,22 +208,23 @@ def read():
 
 def shops_of(storefront):
 	"""The stores that sell as this storefront (Sales Channel), for the page Company Settings: each as
-	``{store, kind, reads}``, where ``reads`` says that the store reads its document at the door."""
+	``{store, kind, reads}``, where ``reads`` says that the store is given its days and times: a
+	WooCommerce shop reads its document at the door, and a Medusa store is sent its documents."""
 	stores = set(frappe.get_all(CONNECTION, filters={"sales_channel": storefront}, pluck="name"))
 	stores.update(
 		frappe.get_all(
 			CHANNEL_ROW, filters={"sales_channel": storefront, "parenttype": CONNECTION}, pluck="parent"
 		)
 	)
-	return [
-		{
-			"store": store,
-			# A store of any other kind is taken as a WooCommerce store (`store_kinds`).
-			"kind": MEDUSA if kind_of(store) == MEDUSA else WOOCOMMERCE,
-			"reads": bool(cint(frappe.db.get_value(CONNECTION, store, SWITCH))),
-		}
-		for store in sorted(stores)
-	]
+	found = []
+	for store in sorted(stores):
+		# A store of any other kind is taken as a WooCommerce store (`store_kinds`).
+		kind = MEDUSA if kind_of(store) == MEDUSA else WOOCOMMERCE
+		box = SENDING if kind == MEDUSA else SWITCH
+		found.append(
+			{"store": store, "kind": kind, "reads": bool(cint(frappe.db.get_value(CONNECTION, store, box)))}
+		)
+	return found
 
 
 def check_connection(connection):
@@ -232,7 +235,7 @@ def check_connection(connection):
 	if connection.get("store_kind") == MEDUSA:
 		frappe.throw(
 			_(
-				"A Medusa store is sent the company's delivery days and times, and that sending is not built yet. Untick Let This Shop Read the Company's Delivery Days and Times."
+				"A Medusa store does not read the company's delivery days and times: it is sent them, under Send the Company's Delivery Days and Times to This Store. Untick Let This Shop Read the Company's Delivery Days and Times."
 			),
 			frappe.ValidationError,
 		)
