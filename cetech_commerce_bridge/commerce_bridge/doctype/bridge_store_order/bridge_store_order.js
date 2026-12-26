@@ -27,6 +27,9 @@
 	const MAKE = "cetech_commerce_bridge.woocommerce.orders.make_sales_orders";
 	const ASK_PAYSTACK = "cetech_commerce_bridge.paystack.check.check_order";
 	const DELIVERY_NOTE = "cetech_commerce_bridge.woocommerce.delivery.make_delivery_note";
+	const READY_TO_COLLECT = "cetech_commerce_bridge.collection.ready_to_collect";
+	const READY_QUESTION =
+		"Is this order packed and set aside for the customer? Where the shop is told, it may tell the customer that the order is ready.";
 
 	const TEXT = {
 		Waiting:
@@ -287,10 +290,40 @@
 		});
 	}
 
+	// An order the customer collects (collection.py, D79). The server sends where it stands, in words, and
+	// whether this login may press Ready to Collect now. For every other order it sends nothing, and
+	// the page is as it was.
+	function collection(doc) {
+		const found = (doc.__onload && doc.__onload.collection) || null;
+		if (!found) {
+			return { text: "", offer: false };
+		}
+		return { text: found.words || "", offer: Boolean(found.offer) };
+	}
+
 	function mount(frm) {
 		showFullNames(frm);
 		const view = describe(frm.doc, { sell: maySell(), connection: mayOpenConnection() });
-		frm.set_intro(translate(view.text), view.colour);
+		const collect = collection(frm.doc);
+		frm.set_intro([translate(view.text), collect.text].filter(Boolean).join(" "), view.colour);
+		if (collect.offer) {
+			frm.add_custom_button(translate("Ready to Collect"), function () {
+				frappe.confirm(translate(READY_QUESTION), function () {
+					frappe.call({
+						method: READY_TO_COLLECT,
+						args: { name: frm.doc.name },
+						freeze: true,
+						callback: function (r) {
+							const answer = r.message || {};
+							if (answer.message) {
+								frappe.show_alert({ message: answer.message, indicator: "green" }, 10);
+							}
+							frm.reload_doc();
+						},
+					});
+				});
+			});
+		}
 		if (view.salesOrderHelp && frm.set_df_property) {
 			frm.set_df_property("sales_order", "description", translate(view.salesOrderHelp));
 		}
@@ -394,6 +427,8 @@
 		MAKE: MAKE,
 		ASK_PAYSTACK: ASK_PAYSTACK,
 		DELIVERY_NOTE: DELIVERY_NOTE,
+		READY_TO_COLLECT: READY_TO_COLLECT,
+		collection: collection,
 		deliveryNoteMessage: deliveryNoteMessage,
 		TEXT: TEXT,
 		READER_TEXT: READER_TEXT,

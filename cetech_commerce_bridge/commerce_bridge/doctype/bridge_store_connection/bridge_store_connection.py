@@ -119,6 +119,10 @@ class BridgeStoreConnection(Document):
 		from cetech_commerce_bridge import shop_shelves
 
 		shop_shelves.check_connection(self)
+		# The moment from which a paid order may submit itself, kept with its tick (paid_orders.py, D79).
+		from cetech_commerce_bridge.paid_orders import check_connection as check_paid_orders
+
+		check_paid_orders(self)
 
 	def on_update(self):
 		# Group prices still waiting to go are taken back when Send Group Prices is unticked,

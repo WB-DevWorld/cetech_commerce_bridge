@@ -20,6 +20,10 @@ nothing is cancelled at Medusa on a guess: a comment on the store order tells a 
 
 A Delivery Note item the order's lines do not account for (another item, more than was ordered) is
 left out, and a comment on the store order says so. This never stops a Delivery Note.
+
+A pick-up order that a person made ready to collect was fulfilled at the store at that moment, when
+its connection asks for it (``medusa/collection.py``). The Delivery Note that hands it over then makes
+no second fulfilment for what the first one covered.
 """
 
 import json
@@ -56,7 +60,15 @@ def tell_medusa_sent(order, delivery_note):
 	location = part.get("held_at") or (part.get("location") or {}).get("id")
 	if not location or not order.store_order_id:
 		return None
-	lines, left_over = lines_sent(record, _delivered(delivery_note, order.sales_order))
+	delivered = _delivered(delivery_note, order.sales_order)
+	# A pick-up order a person made ready was fulfilled at the store then (medusa/collection.py): what
+	# that fulfilment covered is not told a second time. With no such fulfilment, nothing changes here.
+	from cetech_commerce_bridge.medusa.collection import left_to_tell
+
+	told_before = left_to_tell(order, delivery_note, delivered)
+	if not told_before and delivered:
+		return None
+	lines, left_over = lines_sent(record, told_before)
 	if left_over:
 		frappe.get_doc(ORDER, order.name).add_comment(
 			"Comment",

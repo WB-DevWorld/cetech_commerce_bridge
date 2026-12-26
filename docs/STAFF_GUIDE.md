@@ -11,7 +11,7 @@ What it never does, whatever is switched on:
 - It never deletes anything at a store. It has no way to.
 - It never puts a product on sale. A product's sending leaves its status and visibility alone: one on sale stays on sale, a hidden draft stays a hidden draft. The one exception: with **Take Stopped Products off Sale** ticked on the Store Connection, a product marked Not Sold Online, Not Sold On, Discontinued or Archived in the PIM is made private at the shop. To sell it again, untick it in the PIM and publish it at the shop.
 - It never sends a change again on a guess. When nobody knows whether a change arrived, a person looks at the store first.
-- It never submits anything. It makes **draft** Sales Orders and **draft** Delivery Notes, and a **draft** Material Request for goods customers asked for; a person checks each one and submits it.
+- It never submits anything. It makes **draft** Sales Orders and **draft** Delivery Notes, and a **draft** Material Request for goods customers asked for; a person checks each one and submits it. The one exception, off until a System Manager ticks it for a shop: **Submit a Paid Order by Itself** ("A paid order that submits itself", below). It never submits a Payment Entry or an invoice.
 - It never writes ERPNext stock, a price or an accounts entry, and it makes no ERPNext Item itself (the PIM makes one for a new product taken in, when a PIM Manager has switched that on). Prices and stock are kept in ERPNext, as before.
 
 Everything that reads from a store or sends to one starts switched off. "What is switched off, and who switches it on" lists each switch.
@@ -45,7 +45,7 @@ On the apps screen, the tile **CETECH Commerce Bridge** (its name may show cut s
 
 ### The short way: one page for what needs you
 
-- **The first page** lists what waits for you, most urgent first: payments to check, orders that need help, paid orders to start, Sales Orders to check, orders to deliver. A PIM Manager also sees what waits at the shops. What somebody else does is one line with its count. When nothing waits, the page says so.
+- **The first page** lists what waits for you, most urgent first: payments to check, orders that need help, paid orders to start, Sales Orders to check, orders to deliver, orders waiting to be collected. A PIM Manager also sees what waits at the shops. What somebody else does is one line with its count. When nothing waits, the page says so.
 - **Find an order** by typing its number, the customer's name or their phone in the box at the top.
 - **A customer asks for something we do not have** opens a new Customer Request, and **What customers asked for** the list of them. **Customers to tell** shows among what waits for you once the goods of a request are here, with their count. Sales, stock and buying staff see the three; the part of that name below says what to do. The menu on the left has **Customer Requests** and **What Customers Asked For** too.
 - **An order's page** says at the top where the order stands, why, and what to do, with the buttons there. They are the same buttons as on the Store Order, with the same names. Below are what was bought, the customer and the delivery, and buttons that open its Sales Order and other records. **Every detail** opens the full Store Order.
@@ -78,6 +78,8 @@ Each switch is off until the person named switches it on, on Frank's word. Untic
 | The daily comparison with the store | Store Connection, Regular Comparison: **Compare Every Day** | System Manager |
 | The Delivery Engine's details on each order | Store Connection, Delivery: **Keep the Delivery Engine's Details** | System Manager |
 | Telling the store an order is delivered | Store Connection, Delivery: **Tell the Store When an Order Is Delivered** | System Manager |
+| Telling a Medusa store that an order is ready to collect, and that it was collected | Store Connection, Orders the Customer Collects: **Tell the Store When an Order Is Ready to Collect** | System Manager |
+| A paid order's Sales Order submitted by the store app | Store Connection, Paid Orders: **Submit a Paid Order by Itself** | System Manager |
 | Holding a new product until the shop has a checked delivery set-up | Store Connection, Delivery Set-ups: **Hold New Products Until Delivery Is Set Up** | System Manager |
 | Wholesale group prices to the store | Store Connection, Wholesale and Quantity Prices: **Send Group Prices to This Store** | System Manager |
 | Customers' wholesale groups from the store | Store Connection, Wholesale and Quantity Prices: **Set Customers' Groups from the Store** | System Manager |
@@ -114,7 +116,7 @@ To narrow the list, use the State box, type an order number in the Order Number 
 2. Press **Make its draft Sales Order**, top right. The State becomes Made, and the **Sales Order** box names the draft.
 3. Open the Sales Order from that box. Check the customer, the lines and the total. **Customer's Purchase Order** says "Store order" and the store's order number. When the store said how the customer chose to receive the order, or the customer wrote a note, the Sales Order's activity, at the foot of the form, says so: "From the store: delivery method ..." and, where the Delivery Engine's details are kept, "From the Delivery Engine: ...". These notes change nothing in the lines or the total.
    For a Medusa order sent Same-day or Next-day, **Delivery Date** is the day the customer was promised, worked out from when they paid (Sundays and your company's holidays are passed over), and the activity says "Promised for ...". Any other choice shows the order's own day: agree the day with the customer.
-4. Submit it as usual. The store app never submits it for you.
+4. Submit it as usual. The store app does not submit it for you, unless a System Manager has ticked Submit a Paid Order by Itself for the shop ("A paid order that submits itself", below).
 
 Every store order says where it came from, on the Sales Order and on everything made from it: **Sales Channel** (the storefront, for example CETECH web store, Matlao app or CETECH Woo), **Commerce platform** (Medusa or WooCommerce; ERPNext till or ERPNext desk for sales typed in ERPNext) and **Store order number** (the platform's own number; type it in the list's filter to find every document of that order).
 
@@ -193,6 +195,30 @@ Only where a System Manager has ticked Keep the Delivery Engine's Details on the
 - It needs ERPNext's **Sales User** or **Stock User** role as well. Without one, the button is not there, and the line at the top says: "Ask someone with the Sales User or Stock User role to make its Delivery Note: your login may not make Delivery Notes in ERPNext." The on hold and closed answers then end the same way, in place of "press this button again".
 
 When a System Manager has also ticked Tell the Store When an Order Is Delivered, submitting the Delivery Note that delivers the whole order tells the store the order is completed, through the send list. **The store then emails the customer its Completed order email.** A part delivery tells the store nothing.
+
+### An order the customer collects
+
+For an order the customer collects from the shop. The store app knows it from the shop's own record of the order; where that record does not say so, nothing below is offered and the order is delivered as usual.
+
+1. Submit its Sales Order as usual. From then on the goods are held for this customer.
+2. Pack the order and set it aside.
+3. On the store order, or on its page in Orders and Shops, press **Ready to Collect**. It asks "Is this order packed and set aside for the customer?", because a shop that is told may tell the customer. The order now shows **Ready to Collect Since**, **Made Ready By** and, where the shop keeps one, the **Last Day to Collect**.
+4. When the customer comes, submit its **Delivery Note**: that is the hand-over.
+
+- Ready to Collect needs ERPNext's **Sales User** or **Sales Manager** role: whoever may change the Sales Order. Anyone else who opens the order is told "someone with the Sales User role presses Ready to Collect".
+- Pressed before the Sales Order is submitted, it answers "Its Sales Order is still a draft. Check it and submit it first: the goods are held for this customer only from then on."
+- **Waiting to be collected**, on the first page of Orders and Shops, counts these orders. The ones past their last day come first and say "Past its last day to collect". **Nothing happens by itself**: phone the customer, then decide what becomes of the order. Nothing is cancelled and nothing goes back on the shelf until a person does it.
+- If the Sales Order is cancelled after the press, a comment on the store order says what to do at the shop. Nothing is cancelled there for you.
+- The store app sends the customer no message. Where a System Manager has switched it on, the shop is told that the order is ready and, at the Delivery Note, that it was collected, and the shop tells the customer.
+
+### A paid order that submits itself
+
+Only where a System Manager has ticked **Submit a Paid Order by Itself** on the shop's connection. Then a paid order's draft Sales Order is submitted by the store app, within about five minutes, when the shop says it is paid in full through a payment service, every line found its Item, the draft's total is what the customer paid to the cent, and the store app wrote no warning on the order.
+
+- The Sales Order's activity then says "Submitted by the store app". Go on with the delivery as usual.
+- When one of the rules does not hold, the draft stays a draft and its activity says why: "The store app did not submit this Sales Order by itself. ... A person checks it and submits it." The store app does not try that order again: check it and submit it yourself.
+- An order that is not paid yet (cash on delivery, a transfer or Mobile Money nobody has confirmed) is never submitted for you.
+- **No money is booked.** The payment's draft Payment Entry is made as before, where that is switched on, and a person in Accounts checks it and submits it.
 
 ### Store customers
 
@@ -471,6 +497,8 @@ Under **Orders** on the connection:
 5. **Orders > Make draft Sales Orders** makes the drafts of the store's waiting orders from that day. Nothing is submitted. Its answer counts the drafts made, the orders waiting for a person, the orders not paid yet and the older orders left as they are, for example "Draft Sales Orders made: 3. Waiting for a person: 1. Not paid yet: 2. Left as Store Orders, placed before (the day chosen): 7. Nothing was submitted." Open **Store Orders** to see what was made.
 6. **Read Orders Every Hour** does steps 4 and 5 by itself, for orders placed from the moment it was ticked. It is saved only with the day of step 2 chosen.
 
+7. **Submit a Paid Order by Itself** (under Paid Orders): off until ticked, and only on Frank's word for each shop. From the moment it is ticked, a paid order whose draft is exactly the shop's order is submitted by the store app; every other draft waits for a person as before (`docs/ORDERS.md`, part 7). No Payment Entry is ever submitted. Unticking it stops it at once.
+
 Nothing clears customers' details by a clock: the store app keeps what it read (`docs/PERSONAL_DATA.md`).
 
 ### What customers ask the shop for
@@ -500,6 +528,8 @@ Both go only while sending is allowed. Until then they wait on the send list, an
 
 - **Keep the Delivery Engine's Details**: each order read from then on keeps what the Delivery Engine recorded at checkout, and Make its draft Delivery Note is offered on the store order. It only reads.
 - **Tell the Store When an Order Is Delivered**: once the submitted Delivery Notes deliver all of a store order, the store is told the order is completed, through the send list. **The store then emails the customer.** It needs sending allowed and the store Live.
+- **Days Kept for Collection** (under Orders the Customer Collects): how many days an order stays at the shop once a person has pressed Ready to Collect. It starts empty, and empty means no last day is written or told to anyone. Type the number the shop really keeps to.
+- **Tell the Store When an Order Is Ready to Collect** (a Medusa store): at the press the order is fulfilled at Medusa, with the last day where there is one, and at the Delivery Note that fulfilment is marked delivered. **The shop may then tell the customer.** Agree that message with whoever looks after the shop first. A WooCommerce shop's Delivery Engine is told the same under Tell the Delivery Engine How Deliveries Go.
 - **Hold New Products Until Delivery Is Set Up** (under Delivery Set-ups): off until ticked. Then a product this shop does not have yet waits on the send list until a PIM Manager has checked a delivery set-up for the shop's country ("Delivery set-ups for a shop", under PIM Manager). Tick it only once the set-up is there, or every new product waits. Products the shop has, stock figures, prices and stops are never held, and unticking it lets the waiting products go at the next round.
 
 ### Wholesale and quantity prices
