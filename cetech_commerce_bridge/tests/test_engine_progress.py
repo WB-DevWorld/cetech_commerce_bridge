@@ -25,6 +25,7 @@ from cetech_commerce_bridge.woocommerce.engine_progress import OPERATION, steps
 GET = "cetech_commerce_bridge.woocommerce.client.requests.get"
 WRITE = "cetech_commerce_bridge.woocommerce.client.requests.request"
 ENGINE = "/wp-json/cetech-de/v1/"
+READY = "ready_for_collection"
 NEXT = {
 	"awaiting_fulfilment": ("processing",),
 	"processing": ("dispatched",),
@@ -44,6 +45,9 @@ class StandInEngine:
 		self.writes = []
 		self.trouble = None
 		self.replies = {}
+		# The last day a pick-up is kept, as the engine says it once a shipment is ready to collect
+		# (``collect_by``, CETECH-ERPNext issue 205): one text for every shipment, or one for each id.
+		self.collect_by = "2027-01-31"
 
 	def add(self, order_id, shipment_id, status="awaiting_fulfilment", choice="delivery"):
 		self.orders.setdefault(order_id, []).append((shipment_id, choice))
@@ -58,7 +62,13 @@ class StandInEngine:
 			"tracking_number": None,
 			"tracking_url": None,
 			"delivered_at": None,
+			"collect_by": None,
 		}
+
+	def _last_day(self, shipment_id):
+		if isinstance(self.collect_by, dict):
+			return self.collect_by.get(shipment_id)
+		return self.collect_by
 
 	def get(self, url, params=None, **kwargs):
 		if ENGINE not in url:
@@ -106,6 +116,8 @@ class StandInEngine:
 			if json["status"] not in NEXT.get(shipment["status"], ()):
 				return Answer(409, {"code": "cetech_de_rest_invalid_transition"})
 			shipment["status"] = json["status"]
+			# Null in every status but ready_for_collection, as the engine's team wrote.
+			shipment["collect_by"] = self._last_day(shipment["id"]) if json["status"] == READY else None
 			if json["status"] == "delivered":
 				shipment["delivered_at"] = json.get("occurred_at") or "now"
 		reply = Answer(200, dict(shipment))

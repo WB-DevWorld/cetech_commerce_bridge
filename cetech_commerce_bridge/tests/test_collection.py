@@ -4,8 +4,9 @@
 """An order the customer collects: Ready to Collect, its last day and the hand-over (collection.py, D79).
 
 No shop is reached: the stand-ins of the order and Delivery Engine tests answer, and the engine's
-stand-in is given the steps of a pick-up as the engine team described them (awaiting_fulfilment,
-processing, ready_for_collection, collected). Sales Orders and Delivery Notes are ERPNext's own.
+stand-in is given the steps of a pick-up as the engine team wrote them (awaiting_fulfilment,
+processing, ready_for_collection, collected; CETECH-ERPNext issue 205) and names the last day to
+collect in ``collect_by``. Sales Orders and Delivery Notes are ERPNext's own.
 """
 
 import json
@@ -16,7 +17,7 @@ from cetech_pim.tests.factories import make_user
 from frappe.utils import add_days, getdate, nowdate
 
 from cetech_commerce_bridge import collection, simple
-from cetech_commerce_bridge.sending import CANCELLED, CHANGE, SENT, WAITING
+from cetech_commerce_bridge.sending import CANCELLED, CHANGE, NEEDS_ATTENTION, SENT, WAITING
 from cetech_commerce_bridge.sending.worker import process_change
 from cetech_commerce_bridge.tests import test_engine_progress
 from cetech_commerce_bridge.tests.test_engine_progress import EngineCase
@@ -356,6 +357,161 @@ class TestTellingTheDeliveryEngine(CollectCase):
 		self.assertEqual(note.docstatus, 1)
 		self.assertTrue(self.kept(5208).ready_to_collect_on)
 		logged.assert_called()
+
+
+class TestWhatTheDeliveryEngineAnswered(CollectCase):
+	"""CETECH-ERPNext issue 205, the engine team's answer of 26 Dec 2026: the word, the steps, a shop
+	that does not record pick-ups, and the last day, which is the engine's to say."""
+
+	def setUp(self):
+		super().setUp()
+		frappe.db.set_value(
+			CONNECTION, self.connection, {"tell_engine_progress": 1, "days_kept_for_collection": 5}
+		)
+		self.day = add_days(getdate(nowdate()), 7)
+		self.engine.collect_by = str(self.day)
+
+	def comments(self, number):
+		return frappe.get_all(
+			"Comment",
+			filters={"reference_doctype": ORDER, "reference_name": self.name(number)},
+			pluck="content",
+		)
+
+	def test_the_last_day_is_read_from_the_engines_answer_and_none_of_our_own_is_counted(self):
+		self.engine.add(5501, 81, choice="store_pickup")
+		self.pick_up(5501, meta_data=engine_says("store_pickup"))
+		answer = self.press(5501)
+		# The shop's connection says 5 days: they are not counted for an order the engine handles.
+		self.assertIsNone(answer["collect_by"])
+		self.assertIsNone(self.kept(5501).collect_by)
+		self.assertIn("once the shop has answered", answer["message"])
+		self.assertIn("once the shop has answered", collection.standing(self.kept(5501))["words"])
+		[ready] = self.collect_changes()
+		self.assertNotIn("collect_by", json.loads(ready.payload))
+		self.assertEqual(process_change(ready.name, commit=False), "sent")
+		self.assertEqual(self.kept(5501).collect_by, self.day)
+		self.assertEqual(sum("says the last day to collect is" in text for text in self.comments(5501)), 1)
+		standing = collection.standing(self.kept(5501))
+		self.assertIn("The last day to collect is", standing["words"])
+		self.assertFalse(standing["late"])
+		[row] = collection.waiting()
+		self.assertEqual(getdate(row.collect_by), self.day)
+
+	def test_processing_goes_first_only_where_the_shipment_has_not_had_it(self):
+		self.engine.add(5502, 82, choice="store_pickup")
+		self.engine.add(5503, 83, status="processing", choice="store_pickup")
+		for number in (5502, 5503):
+			self.pick_up(number, meta_data=engine_says("store_pickup"))
+			self.press(number)
+		self.send_all()
+		sent = [(path, body["status"], body["expected_status"]) for path, body, _key in self.engine.writes]
+		self.assertEqual(
+			sent,
+			[
+				("shipments/82/status", "processing", "awaiting_fulfilment"),
+				("shipments/82/status", "ready_for_collection", "processing"),
+				("shipments/83/status", "ready_for_collection", "processing"),
+			],
+		)
+		self.assertEqual(self.kept(5503).collect_by, self.day)
+
+	def test_a_shipment_that_is_ready_already_gives_its_day_and_is_not_written(self):
+		# Made ready in WordPress, or told at a try whose answer was lost.
+		self.engine.add(5504, 84, status="ready_for_collection", choice="store_pickup")
+		self.engine.shipments[84]["collect_by"] = str(self.day)
+		self.pick_up(5504, meta_data=engine_says("store_pickup"))
+		self.press(5504)
+		self.send_all()
+		self.assertEqual(self.engine.writes, [])
+		self.assertEqual(self.kept(5504).collect_by, self.day)
+
+	def test_an_engine_that_names_no_day_or_no_readable_one_leaves_none(self):
+		for number, shipment, said in ((5505, 85, None), (5506, 86, "in a week"), (5507, 87, "2027-02-31")):
+			self.engine.collect_by = said
+			self.engine.add(number, shipment, choice="store_pickup")
+			self.pick_up(number, meta_data=engine_says("store_pickup"))
+			self.press(number)
+			[ready] = [c for c in self.collect_changes() if json.loads(c.payload)["order_id"] == number]
+			self.assertEqual(process_change(ready.name, commit=False), "sent")
+			self.assertEqual(self.engine.shipments[shipment]["status"], "ready_for_collection")
+			self.assertIsNone(self.kept(number).collect_by, said)
+			self.assertFalse(collection.standing(self.kept(number))["late"])
+
+	def test_of_several_pick_up_shipments_the_earliest_day_is_kept(self):
+		later = add_days(self.day, 2)
+		self.engine.collect_by = {88: str(later), 89: str(self.day)}
+		self.engine.add(5508, 88, choice="store_pickup")
+		self.engine.add(5508, 89, choice="store_pickup")
+		self.pick_up(5508, meta_data=engine_says("store_pickup", "store_pickup"))
+		self.press(5508)
+		self.send_all()
+		self.assertEqual(self.kept(5508).collect_by, self.day)
+
+	def test_with_the_engine_not_told_no_day_is_counted_either(self):
+		frappe.db.set_value(CONNECTION, self.connection, "tell_engine_progress", 0)
+		self.engine.add(5509, 90, choice="store_pickup")
+		self.pick_up(5509, meta_data=engine_says("store_pickup"))
+		answer = self.press(5509)
+		self.assertIsNone(self.kept(5509).collect_by)
+		self.assertIn("not known here", answer["message"])
+		self.assertIn("not known here", collection.standing(self.kept(5509))["words"])
+		self.assertEqual(self.every_change(), [])
+
+	def test_a_shop_without_the_engine_keeps_its_own_days(self):
+		self.pick_up(5510)
+		answer = self.press(5510)
+		self.assertEqual(self.kept(5510).collect_by, add_days(getdate(nowdate()), 5))
+		self.assertIn("The last day to collect is", answer["message"])
+
+	def test_a_shop_that_does_not_record_pick_ups_is_said_plainly_and_nothing_is_sent(self):
+		# The engine holds the order as a pick-up and has made no shipment for it.
+		self.engine.orders[5511] = [(None, "store_pickup")]
+		sales_order = self.pick_up(5511, meta_data=engine_says("store_pickup"))
+		self.press(5511)
+		[ready] = self.collect_changes()
+		process_change(ready.name, commit=False)
+		ready = frappe.db.get_value(
+			CHANGE, ready.name, ["status", "last_error", "next_attempt_after"], as_dict=1
+		)
+		# It stops for a person at once: it is not tried again by itself.
+		self.assertEqual((ready.status, ready.next_attempt_after), (NEEDS_ATTENTION, None))
+		self.assertIn("does not record pick-ups", ready.last_error)
+		self.assertIn("Nothing was sent", ready.last_error)
+		self.assertEqual(self.engine.writes, [])
+		self.assertEqual(sum("does not record pick-ups" in text for text in self.comments(5511)), 1)
+		# The order stays ready here, and its page says what to do.
+		kept = self.kept(5511)
+		self.assertTrue(kept.ready_to_collect_on)
+		self.assertIsNone(kept.collect_by)
+		words = as_user(self.sales, simple.order, self.name(5511))["next"]["why"]
+		self.assertIn("does not record pick-ups", words)
+		self.assertIn("Tell the customer yourself", words)
+		# The hand-over has nothing to tell either, and asks nothing more of anyone.
+		self.deliver(sales_order)
+		collected = self.collect_changes()[-1]
+		self.assertEqual(process_change(collected.name, commit=False), "sent")
+		self.assertEqual(self.engine.writes, [])
+		self.assertEqual(sum("does not record pick-ups" in text for text in self.comments(5511)), 1)
+
+	def test_a_delivery_with_no_shipment_yet_is_still_tried_again(self):
+		self.engine.orders[5512] = [(None, "delivery")]
+		self.deliver(self.pick_up(5512, shipping_lines=FLAT_RATE))
+		self.send_all()
+		[change] = self.engine_changes()
+		self.assertNotIn(change.status, (SENT, NEEDS_ATTENTION))
+
+	def test_a_day_that_comes_for_an_order_no_longer_marked_ready_is_not_kept(self):
+		self.engine.add(5513, 91, choice="store_pickup")
+		self.pick_up(5513, meta_data=engine_says("store_pickup"))
+		self.assertIsNone(collection.keep_last_day(self.name(5513), [str(self.day)]))
+		self.assertIsNone(self.kept(5513).collect_by)
+		self.press(5513)
+		self.assertEqual(collection.keep_last_day(self.name(5513), [None, "soon", str(self.day)]), self.day)
+		self.assertEqual(self.kept(5513).collect_by, self.day)
+		# The same day once more says nothing twice.
+		collection.keep_last_day(self.name(5513), [str(self.day)])
+		self.assertEqual(sum("says the last day to collect is" in text for text in self.comments(5513)), 1)
 
 
 class TestAnOrderNoLongerCollected(CollectCase):

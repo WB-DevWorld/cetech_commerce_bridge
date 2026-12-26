@@ -38,7 +38,7 @@ At the end of the connection's page, two ticks, both off until a System Manager 
 
 On the same tab, from decision D79 (26 Dec 2026, not released; `docs/ORDERS.md`, parts 6 and 7). One box that starts empty and two ticks that start off:
 
-- **Days Kept for Collection**: a whole number. The last day to collect is the day a person pressed Ready to Collect plus these days. Empty, or 0, means the shop keeps no last day: none is written and none is told to anyone.
+- **Days Kept for Collection**: a whole number. The last day to collect is the day a person pressed Ready to Collect plus these days. Empty, or 0, means the shop keeps no last day: none is written and none is told to anyone. It is used only where the shop's delivery system names no last day of its own (a Medusa store, or a WooCommerce shop without the Delivery Engine). For a WooCommerce order that the Delivery Engine handles, the engine's own day is read from its answer and kept on the order, and this number is not used (`docs/ORDERS.md`, part 6).
 - **Tell the Store When an Order Is Ready to Collect** (shown for a Medusa store): at the press, a fulfilment of the order at Medusa, with `cetech_collect_by` in its metadata when there is a last day; at the Delivery Note that hands it over, that fulfilment marked delivered. The shop may then tell the customer. It needs sending allowed and the store set to Live.
 - **Submit a Paid Order by Itself**: a paid order whose draft Sales Order is exactly the shop's order is submitted by the store app, every five minutes. **Only Orders Placed From**, beside it, is the moment the tick was set, written by the store app; unticking clears it. No Payment Entry and no invoice is ever submitted.
 

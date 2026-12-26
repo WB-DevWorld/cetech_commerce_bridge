@@ -207,7 +207,7 @@ For an order the customer collects from the shop. The store app knows it from th
 
 1. Submit its Sales Order as usual. From then on the goods are held for this customer.
 2. Pack the order and set it aside.
-3. On the store order, or on its page in Orders and Shops, press **Ready to Collect**. It asks "Is this order packed and set aside for the customer?", because a shop that is told may tell the customer. The order now shows **Ready to Collect Since**, **Made Ready By** and, where the shop keeps one, the **Last Day to Collect**.
+3. On the store order, or on its page in Orders and Shops, press **Ready to Collect**. It asks "Is this order packed and set aside for the customer?", because a shop that is told may tell the customer. The order now shows **Ready to Collect Since**, **Made Ready By** and, where the shop keeps one, the **Last Day to Collect**. For an order of a WooCommerce shop with the Delivery Engine, that day is the shop's own: it appears a little later, once the shop has answered.
 4. When the customer comes, submit its **Delivery Note**: that is the hand-over.
 
 - Ready to Collect needs ERPNext's **Sales User** or **Sales Manager** role: whoever may change the Sales Order. Anyone else who opens the order is told "someone with the Sales User role presses Ready to Collect".
@@ -215,6 +215,7 @@ For an order the customer collects from the shop. The store app knows it from th
 - **Waiting to be collected**, on the first page of Orders and Shops, counts these orders. The ones past their last day come first and say "Past its last day to collect". **Nothing happens by itself**: phone the customer, then decide what becomes of the order. Nothing is cancelled and nothing goes back on the shelf until a person does it.
 - If the Sales Order is cancelled after the press, a comment on the store order says what to do at the shop. Nothing is cancelled there for you.
 - The store app sends the customer no message. Where a System Manager has switched it on, the shop is told that the order is ready and, at the Delivery Note, that it was collected, and the shop tells the customer.
+- If the order's page says "The shop was not told that this order is ready: its Delivery Engine has no shipment for it", the shop does not record pick-ups and sends the customer no message. **Tell the customer yourself that the order is ready.** Hand it over with its Delivery Note as usual.
 
 ### A paid order that submits itself
 
@@ -534,7 +535,7 @@ Both go only while sending is allowed. Until then they wait on the send list, an
 
 - **Keep the Delivery Engine's Details**: each order read from then on keeps what the Delivery Engine recorded at checkout, and Make its draft Delivery Note is offered on the store order. It only reads.
 - **Tell the Store When an Order Is Delivered**: once the submitted Delivery Notes deliver all of a store order, the store is told the order is completed, through the send list. **The store then emails the customer.** It needs sending allowed and the store Live.
-- **Days Kept for Collection** (under Orders the Customer Collects): how many days an order stays at the shop once a person has pressed Ready to Collect. It starts empty, and empty means no last day is written or told to anyone. Type the number the shop really keeps to.
+- **Days Kept for Collection** (under Orders the Customer Collects): how many days an order stays at the shop once a person has pressed Ready to Collect. It starts empty, and empty means no last day is written or told to anyone. Type the number the shop really keeps to. It is used only where the shop's own delivery system names no last day: a Medusa store, or a WooCommerce shop without the Delivery Engine. Where the Delivery Engine handles the order, the engine keeps the day and tells the customer, and the store app shows the engine's day; to change that number, ask whoever looks after the Delivery Engine.
 - **Tell the Store When an Order Is Ready to Collect** (a Medusa store): at the press the order is fulfilled at Medusa, with the last day where there is one, and at the Delivery Note that fulfilment is marked delivered. **The shop may then tell the customer.** Agree that message with whoever looks after the shop first. A WooCommerce shop's Delivery Engine is told the same under Tell the Delivery Engine How Deliveries Go.
 - **Hold New Products Until Delivery Is Set Up** (under Delivery Set-ups): off until ticked. Then a product this shop does not have yet waits on the send list until a PIM Manager has checked a delivery set-up for the shop's country ("Delivery set-ups for a shop", under PIM Manager). Tick it only once the set-up is there, or every new product waits. Products the shop has, stock figures, prices and stops are never held, and unticking it lets the waiting products go at the next round.
 
