@@ -7,13 +7,19 @@ Only a System Manager does it, for one customer at a time, by pressing a button 
 (docs/PERSONAL_DATA.md; Frank, 5 Dec 2026: on a person's request, never by a clock). Nothing here is
 on a timer, and nothing here is called by one.
 
-- ``look`` shows what the store app holds about the customer of one Store Order, Store Customer or
-  Trade Account Request. It changes nothing.
+- ``look`` shows what the store app holds about the customer of one Store Order, Store Customer,
+  Trade Account Request or Customer Request. It changes nothing.
 - ``erase`` blanks it, once the word is typed and what was shown is still what is there.
 
 **Whose records.** Those of the same customer number at the same store, and those with the same
 email at any store. Orders that share only a phone number or an ERPNext Customer may be somebody
 else's (a household, a business), so they are named for the person to look at and never erased with it.
+
+**Customer Requests** (customer_requests.py) are found the same way: those with one of the customer's
+emails are theirs, and those that share only a phone number or an ERPNext Customer are named and left.
+A request loses the name, phone, email and town, and keeps what was asked for, how many and where it
+stands. One that is still open is finished first, as an order that waits is: after the erasure nobody
+could be told. A line an online shop added up names nobody, so it is never found and has nothing to erase.
 
 **What stays**, because the books need it: the order's number, dates, amounts, what was bought, how
 and with which reference it was paid, its Sales Order and its links to ERPNext. ERPNext's own records
@@ -39,8 +45,11 @@ ORDER = "Bridge Store Order"
 STORE_CUSTOMER = "Bridge Store Customer"
 REQUEST = "Bridge Trade Request"
 TRADE_CUSTOMER = "Bridge Trade Customer"
+# What a customer asked for and could not get (customer_requests.py).
+ASK = "Bridge Customer Request"
+ASK_FINISHED = ("Customer told", "Closed without goods")
 LOG = "Bridge Erasure"
-STARTS = (ORDER, STORE_CUSTOMER, REQUEST)
+STARTS = (ORDER, STORE_CUSTOMER, REQUEST, ASK)
 
 WORD = "ERASE"
 ERASED = "(erased)"
@@ -78,11 +87,14 @@ PERSONAL = {
 	),
 	STORE_CUSTOMER: (),
 	TRADE_CUSTOMER: (),
+	# What was asked for, how many, where and how it stands are kept: they name nobody.
+	ASK: ("customer_name", "phone", "email", "town"),
 }
 # Words people and stores wrote, where the customer's name, email and phone are taken out.
 FREE_TEXT = {
 	ORDER: ("problem", "dealt_with_note", "payment_check_note", "paystack_note"),
 	REQUEST: ("why_check",),
+	ASK: ("note", "closed_why"),
 	STORE_CUSTOMER: ("group_note",),
 	TRADE_CUSTOMER: ("last_note",),
 	MESSAGE: ("result_note", "last_error", "decision_note"),
@@ -134,6 +146,10 @@ def erase(doctype, name, seen, typed):
 		_blank(STORE_CUSTOMER, customer, without, title=_("Customer {0}").format(number)[:140])
 	for customer in held.trade_customers:
 		_blank(TRADE_CUSTOMER, customer, without)
+	for ask in held.asks:
+		_blank(ASK, ask.name, without, details_erased_on=now)
+		# The note under the bell to whoever wrote the request down names the customer.
+		frappe.db.delete("Notification Log", {"document_type": ASK, "document_name": ask.name})
 	log = frappe.get_doc(
 		{
 			"doctype": LOG,
@@ -143,6 +159,7 @@ def erase(doctype, name, seen, typed):
 			"incoming_messages": len(held.messages),
 			"store_customers": len(held.customers),
 			"trade_requests": len(held.requests),
+			"customer_requests": len(held.asks),
 			"left_in_erpnext": ", ".join(f"{row['label']}: {row['total']}" for row in held.erpnext) or None,
 		}
 	)
@@ -208,7 +225,17 @@ def _held(doctype, name):
 	if doctype not in STARTS or not frappe.db.exists(doctype, name):
 		frappe.throw(_("This record does not exist. Load the page again."), frappe.DoesNotExistError)
 	numbers, emails, start = set(), set(), None
-	if doctype == ORDER:
+	if doctype == ASK:
+		start = frappe.db.get_value(ASK, name, ["customer_name", "phone", "email"], as_dict=True)
+		if not (start.customer_name or start.phone or start.email):
+			frappe.throw(
+				_(
+					"This request names no customer, so there is nothing to erase. A line an online shop added up holds no name, phone or email."
+				),
+				frappe.ValidationError,
+			)
+		emails.add(start.email)
+	elif doctype == ORDER:
 		start = frappe.db.get_value(
 			ORDER, name, ["external_instance", "store_customer_id", "customer_email"], as_dict=True
 		)
@@ -226,6 +253,7 @@ def _held(doctype, name):
 
 	orders = {name} if doctype == ORDER else set()
 	requests = {name} if doctype == REQUEST else set()
+	asks = {name} if doctype == ASK else set()
 	for store, number in numbers:
 		of_number = {"external_instance": store, "store_customer_id": number}
 		orders.update(frappe.get_all(ORDER, filters=of_number, pluck="name"))
@@ -241,8 +269,16 @@ def _held(doctype, name):
 	if emails:
 		orders.update(frappe.get_all(ORDER, filters={"customer_email": ("in", emails)}, pluck="name"))
 		requests.update(frappe.get_all(REQUEST, filters={"email": ("in", emails)}, pluck="name"))
+		asks.update(frappe.get_all(ASK, filters={"email": ("in", emails)}, pluck="name"))
 
 	held = frappe._dict(numbers=numbers, emails=emails, requests=sorted(requests))
+	held.asks = frappe.get_all(
+		ASK,
+		filters={"name": ("in", sorted(asks) or [""])},
+		fields=["name", "customer_name", "phone", "email", "customer", "status", "creation"],
+		order_by="creation asc, name asc",
+		limit=0,
+	)
 	held.orders = frappe.get_all(
 		ORDER,
 		filters={"name": ("in", sorted(orders) or [""])},
@@ -273,11 +309,13 @@ def _held(doctype, name):
 		)
 	held.messages = _messages(held)
 	held.maybe = _maybe(held)
+	held.maybe_asks = _maybe_asks(held)
 	held.erpnext = _in_erpnext(held)
 	held.blocked = _blocked(held)
 	names = [
 		*(row.name for row in held.orders),
 		*(row.name for row in held.messages),
+		*(row.name for row in held.asks),
 		*held.requests,
 		*held.customers,
 		*held.trade_customers,
@@ -318,12 +356,45 @@ def _messages(held):
 	return sorted(found.values(), key=lambda row: row.name)
 
 
+def _phones(held):
+	"""The phone numbers of the records that are surely this customer's, each as its last digits."""
+	phones = {_last_digits(row.customer_phone) for row in held.orders}
+	phones.update(_last_digits(row.phone) for row in held.asks)
+	return phones - {""}
+
+
+def _erpnext_customers(held):
+	return sorted({row.customer for row in (*held.orders, *held.asks) if row.customer})
+
+
+def _maybe_asks(held):
+	"""Customer Requests that share a phone number or an ERPNext Customer with these, and nothing surer."""
+	ours = [row.name for row in held.asks] or [""]
+	fields = ["name", "customer_name", "creation"]
+	found = {}
+	for digits in _phones(held):
+		for row in frappe.db.sql(
+			f"""select {", ".join(fields)} from `tab{ASK}`
+			where regexp_replace(ifnull(phone, ''), '[^0-9]', '') like %s and name not in %s""",
+			(f"%{digits}", ours),
+			as_dict=True,
+		):
+			found[row.name] = row
+	customers = _erpnext_customers(held)
+	if customers:
+		for row in frappe.get_all(
+			ASK, filters={"customer": ("in", customers), "name": ("not in", ours)}, fields=fields, limit=0
+		):
+			found[row.name] = row
+	return sorted(found.values(), key=lambda row: row.name)
+
+
 def _maybe(held):
 	"""Orders that share a phone number or an ERPNext Customer with these, and nothing surer."""
 	ours = [row.name for row in held.orders] or [""]
 	fields = ["name", "order_number", "customer_name", "external_instance"]
 	found = {}
-	for digits in {_last_digits(row.customer_phone) for row in held.orders} - {""}:
+	for digits in _phones(held):
 		for row in frappe.db.sql(
 			f"""select {", ".join(fields)} from `tab{ORDER}`
 			where regexp_replace(ifnull(customer_phone, ''), '[^0-9]', '') like %s and name not in %s""",
@@ -331,7 +402,7 @@ def _maybe(held):
 			as_dict=True,
 		):
 			found[row.name] = row
-	customers = sorted({row.customer for row in held.orders if row.customer})
+	customers = _erpnext_customers(held)
 	if customers:
 		for row in frappe.get_all(
 			ORDER,
@@ -357,6 +428,13 @@ def _blocked(held):
 				"Store orders still waiting to be dealt with: {0}. Make their Sales Orders or press Dealt With by Hand first."
 			).format(_some(waiting))
 		)
+	open_asks = [row.name for row in held.asks if row.status not in ASK_FINISHED]
+	if open_asks:
+		blocked.append(
+			_(
+				"Customer requests still open: {0}. Tell the customer and press Customer Told, or press Close Without Goods, on each first."
+			).format(_some(open_asks))
+		)
 	unfinished = [row for row in held.messages if row.status not in (HANDLED, SET_ASIDE)]
 	if unfinished:
 		blocked.append(
@@ -381,7 +459,7 @@ def _unpaid(row):
 def _in_erpnext(held):
 	"""ERPNext's records that hold this customer, which only a person changes: ``[{doctype, label, total, names}]``."""
 	emails = held.emails or [""]
-	customers = {row.customer for row in held.orders if row.customer}
+	customers = set(_erpnext_customers(held))
 	customers.update(_values(STORE_CUSTOMER, held.customers, "customer"))
 	customers.update(_values(TRADE_CUSTOMER, held.trade_customers, "customer"))
 	customers.update(_values(REQUEST, held.requests, "customer"))
@@ -403,7 +481,7 @@ def _in_erpnext(held):
 	addresses = set(linked("Address"))
 	addresses.update(frappe.get_all("Address", filters={"email_id": ("in", emails)}, pluck="name"))
 	of_customer = {"customer": ("in", customers)}
-	ours = [row.name for row in held.orders] + held.requests
+	ours = [row.name for row in (*held.orders, *held.asks)] + held.requests
 	rows = (
 		("Customer", _("Customers"), set(customers)),
 		("Contact", _("Contacts"), contacts),
@@ -458,6 +536,7 @@ def _in_erpnext(held):
 
 def _shown(held):
 	names = {" ".join(str(row.customer_name or "").lower().split()) for row in held.orders} - {""}
+	maybe = len(held.maybe) + len(held.maybe_asks)
 	return {
 		"seen": held.seen,
 		"word": WORD,
@@ -466,14 +545,16 @@ def _shown(held):
 		"emails": held.emails,
 		"several_names": len(names) if len(names) > 1 else 0,
 		"orders": [_order_shown(row) for row in held.orders],
+		"requests": [_ask_shown(row) for row in held.asks],
 		"maybe": [_order_shown(row) for row in held.maybe[:MOST_SHOWN]],
+		"maybe_requests": [_ask_shown(row) for row in held.maybe_asks[:MOST_SHOWN]],
 		"maybe_words": in_words(
-			len(held.maybe),
+			maybe,
 			_(
-				"1 other order has the same phone number or the same ERPNext Customer. It may be somebody else's, so it is not erased with these. If it is this customer's, open it and erase from there."
+				"1 other order or customer request has the same phone number or the same ERPNext Customer. It may be somebody else's, so it is not erased with these. If it is this customer's, open it and erase from there."
 			),
 			_(
-				"{0} other orders have the same phone number or the same ERPNext Customer. They may be somebody else's, so they are not erased with these. If one is this customer's, open it and erase from there."
+				"{0} other orders or customer requests have the same phone number or the same ERPNext Customer. They may be somebody else's, so they are not erased with these. If one is this customer's, open it and erase from there."
 			),
 		),
 		"erpnext": held.erpnext,
@@ -490,6 +571,14 @@ def _order_shown(row):
 	}
 
 
+def _ask_shown(row):
+	return {
+		"name": row.name,
+		"who": row.customer_name,
+		"asked": format_date(row.creation) if row.get("creation") else None,
+	}
+
+
 def _words(held):
 	parts = [
 		in_words(len(held.orders), _("1 store order"), _("{0} store orders")),
@@ -501,6 +590,8 @@ def _words(held):
 		parts.append(
 			in_words(len(held.requests), _("1 trade account request"), _("{0} trade account requests"))
 		)
+	if held.asks:
+		parts.append(in_words(len(held.asks), _("1 customer request"), _("{0} customer requests")))
 	return ", ".join(parts)
 
 
@@ -601,6 +692,7 @@ def _taker_out(held):
 	"""A function that takes this customer's names, emails and phones out of a text."""
 	names, emails, phones = set(), set(held.emails), set()
 	blocks = [{"name": row.customer_name, "phone": row.customer_phone, "email": None} for row in held.orders]
+	blocks += [{"name": row.customer_name, "phone": row.phone, "email": row.email} for row in held.asks]
 	for row in held.orders:
 		record = frappe.parse_json(row.store_record or "{}") or {}
 		blocks += [

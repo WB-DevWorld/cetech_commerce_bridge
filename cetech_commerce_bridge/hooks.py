@@ -45,6 +45,8 @@ doctype_js = {
 	"Bridge Store Order": "public/js/erase_customer.js",
 	"Bridge Store Customer": "public/js/erase_customer.js",
 	"Bridge Trade Request": "public/js/erase_customer.js",
+	# A customer who asked for goods we did not have is erased from their requests too (D75).
+	"Bridge Customer Request": "public/js/erase_customer.js",
 }
 
 # Kinds of store

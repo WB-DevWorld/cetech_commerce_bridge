@@ -4,8 +4,10 @@
 // What a customer asked for and could not get. Once an Item and a company are chosen, the form says
 // where the Item is free to sell, and what customers already wait for and what is asked for or on
 // order, so that the person can answer the customer before saving. The buttons Customer Told and
-// Close Without Goods call customer_requests.py, which checks again who may do what. `offered`,
-// `whereWords`, `askedWords` and `filters` decide everything and touch no screen.
+// Close Without Goods call customer_requests.py, which checks again who may do what. A line an online
+// shop answers for itself has The Shop Has Told Them in place of Customer Told, and it is not the
+// coloured button: nobody here has to ring anyone for it. `offered`, `whereWords`, `askedWords` and
+// `filters` decide everything and touch no screen.
 (function (root, factory) {
 	const api = factory();
 	if (typeof module === "object" && module.exports) {
@@ -39,8 +41,10 @@
 
 	const METHOD = "cetech_commerce_bridge.customer_requests.";
 	const TOLD = "Customer Told";
+	const SHOP_TOLD = "The Shop Has Told Them";
 	const CLOSE = "Close Without Goods";
 	const TO_TELL = ["In stock, tell the customer", "Arrived, tell the customer"];
+	const SHOP_TELLS = ["In stock, the shop tells its customers", "Arrived, the shop tells its customers"];
 	const FINISHED = ["Customer told", "Closed without goods"];
 
 	function translate(text, args) {
@@ -77,6 +81,7 @@
 	// The buttons for where the request stands: the first is the usual one.
 	function offered(doc) {
 		if (!doc || doc.__islocal || FINISHED.includes(doc.status)) return [];
+		if (SHOP_TELLS.includes(doc.status)) return [SHOP_TOLD, CLOSE];
 		return TO_TELL.includes(doc.status) ? [TOLD, CLOSE] : [CLOSE];
 	}
 
@@ -158,6 +163,15 @@
 				press(frm, frappe, "customer_told", { name: frm.doc.name });
 			}).addClass("btn-primary");
 		}
+		if (labels.includes(SHOP_TOLD)) {
+			// Not the coloured button: the shop says so itself, and this is only for when it never does.
+			frm.add_custom_button(translate("The Shop Has Told Them"), function () {
+				frappe.confirm(
+					translate("The shop tells its own customers and then says so here by itself. Press this only when the shop has told them and the line still waits. Has the shop told its customers?"),
+					() => press(frm, frappe, "customer_told", { name: frm.doc.name })
+				);
+			});
+		}
 		if (labels.includes(CLOSE)) {
 			frm.add_custom_button(translate("Close Without Goods"), function () {
 				frappe.prompt(
@@ -208,6 +222,7 @@
 
 	return {
 		TOLD: TOLD,
+		SHOP_TOLD: SHOP_TOLD,
 		CLOSE: CLOSE,
 		askedWords: askedWords,
 		buttons: buttons,
