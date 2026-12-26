@@ -160,6 +160,7 @@ Read **What Needs a Person**. The usual causes:
 | No account for a delivery charge or a tax | A System Manager chooses the account on the Store Connection (or on its market). Then press **Make its draft Sales Order** again |
 | The totals differ | Read both totals. Make the Sales Order by hand if needed, then **Dealt With by Hand** |
 | Cancelled or refunded at the store after the draft was made | The order says **Cancelled or refunded at the shop**. Press **Cancel or change the Sales Order** and follow "When money goes back to a customer" below, then **Dealt With by Hand**. **The payment is right** is not offered for such an order, and accounts do not book its draft Payment Entry as it is |
+| The store changed this order after its Sales Order ... was made | Somebody at the shop changed the order (a piece more, another product, another delivery charge), which a shop allows while an order waits for its payment. The Sales Order still says what was first ordered, and the store app does not change it. Compare the order at the shop with the Sales Order, change the Sales Order (or cancel it and make it again), then press **The payment is right** and say what you changed |
 | Paid in another currency than the market's, or the store's currency is not known yet | Check the order at the store. A System Manager or PIM Manager presses Test the connection on the Store Connection when the message asks for it; make the Sales Order by hand if it is a sale for ERPNext, then **Dealt With by Hand** |
 
 **Dealt With by Hand.** Once you have done what the order needs, by hand in ERPNext or at the store, press **Dealt With by Hand** on the order. It asks "What did you do?": write it in a few words and press Submit. The State becomes Dealt With by Hand, the order leaves the count of orders waiting for a person, and no Sales Order is made from it. Who, when and what are kept on the order. Where its Sales Order is submitted (you put it right and submitted it yourself), **Make its draft Delivery Note** is still offered on the order, with the delivery details, and the line at the top says so; where its Sales Order is cancelled, or there is none, the line says nothing more is made from it.
@@ -168,7 +169,7 @@ Read **What Needs a Person**. The usual causes:
 
 ### Payments to check
 
-An order waits with **Payment Needs Checking** ticked when its payment reference is also on another order, when the store refunded part of it, or when it says it was paid by Paystack but holds no payment reference. Where a System Manager has switched the Paystack check on, it also waits when Paystack does not hold the payment or took another amount; the order says which, and **Check the payment with Paystack** asks again. Cash on delivery does not wait for this.
+An order waits with **Payment Needs Checking** ticked when its payment reference is also on another order, when the store refunded part of it, when the store's staff changed it after its Sales Order was made, or when it says it was paid by Paystack but holds no payment reference. Where a System Manager has switched the Paystack check on, it also waits when Paystack does not hold the payment or took another amount; the order says which, and **Check the payment with Paystack** asks again. Cash on delivery does not wait for this.
 
 1. Check the payment in Paystack.
 2. On the store order, press **The payment is right**. It asks "What did you check?": write it and press Submit.
@@ -396,7 +397,7 @@ What can hold a waiting change, and what ends it:
 
 A held change is not thrown away: it goes when the store is switched on. If you no longer want it, cancel it first.
 
-- **Try again now** puts a change that stopped back on the list as Waiting, with more attempts allowed. It goes at the next round, usually within a minute or two, unless something holds it or many changes wait before it. Use it once the cause in Last Error is put right. After a longer outage, use the list: filter by **Store** and **Status**, tick the changes, then **Actions**, **Try again now** sends them all again.
+- **Try again now** puts a change that stopped back on the list as Waiting, with more attempts allowed. It goes at the next round, usually within a few minutes, unless something holds it or many changes wait before it. Use it once the cause in Last Error is put right. After a longer outage, use the list: filter by **Store** and **Status**, tick the changes, then **Actions**, **Try again now** sends them all again.
 - **Cancel this change** asks for a **Note**: what you saw and why. Press Cancel this change in the box. It is never sent.
 - **It arrived**: you looked at the store and the change is there. Type the store's number for it in **Store's Reference** if you can see it (leave it empty if you cannot), write a Note, press **Mark as sent**. The change becomes Sent.
 - **It did not arrive**: you looked and it is not there. Write a Note and press **Send it again**. The change goes back to Waiting and is sent again. Never press it without looking: the store could end up with the change twice.
@@ -407,6 +408,8 @@ A held change is not thrown away: it goes when the store is switched on. If you 
 ### Sending a product to a store
 
 Once a product and its listings are approved and prepared, and its store plan is captured (the PIM's staff guide, Manager steps 3 and 4): on the store plan (**Store plans > Store Profiles**), **Publication > Send to the store**, and say yes. A product with choices is listed as its main product and one change for each choice. If the store lacks one of the product's categories, **Publication > Send missing categories** lists those first. Nothing goes until every switch in "Sending anything to a store" is on; until then the changes wait and say why. Prices and stock figures go as changes of their own, from the Store Connection's switches.
+
+**Then somebody puts it on sale at the shop.** The store app never does. A new product arrives at a WooCommerce shop as a hidden draft: in the shop's admin, look at it, set it to **Published** and its catalogue visibility to **Shop and search results**. A product with choices needs one step more, because each choice arrives as a draft too: open its **Variations**, tick **Enabled** on each choice and press **Save changes**. Until then its page says "This product is currently out of stock and unavailable", whatever the stock is. You do this once; later sendings leave it as you set it.
 
 Where a System Manager ticked **Hold New Products Until Delivery Is Set Up** for the shop, a product the shop does not have yet also waits until the shop has a checked delivery set-up, and the answer to Send to the store says so. A product the shop has is never held.
 
