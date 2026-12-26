@@ -508,7 +508,8 @@ def next_step(doc, lines=()):
 			if standing and standing.docstatus != 2:
 				step["buttons"].append(_open("Sales Order", doc.sales_order, _("Open the Sales Order")))
 			step["buttons"].append(_dealt_button())
-	elif doc.payment_problem:
+	elif doc.payment_problem and state != DEALT_WITH:
+		# An order a person dealt with by hand asks for nothing more, whatever its payment still shows.
 		step.update(tone="orange", title=_("Check the payment"), why=doc.problem)
 		if decides:
 			step["buttons"].append(

@@ -9,6 +9,8 @@ Request, the Purchase Order and the Purchase Receipt. The customers, the supplie
 made up. No store is reached and nothing is sent to anyone.
 """
 
+from unittest.mock import patch
+
 import frappe
 from cetech_pim.tests.factories import (
 	make_attribute,
@@ -34,6 +36,7 @@ from cetech_commerce_bridge.customer_requests import (
 	TOLD,
 	WAITS_FOR_PRODUCT,
 )
+from cetech_commerce_bridge.guided import addresses
 from cetech_commerce_bridge.guided import requests as guided
 from cetech_commerce_bridge.tests import erp
 from cetech_commerce_bridge.tests.test_customer_requests import RequestsCase, as_user
@@ -243,6 +246,11 @@ class TestWhoseTurnItIs(PathCase):
 		buyer = self.task(doc, self.buyer)
 		self.assertFalse(buyer["mine"])
 		self.assertEqual(buyer["who"], "A storekeeper receives the goods when they come.")
+		# A storekeeper whom ERPNext would refuse for the supplier's address gets no press: who does it.
+		with patch.object(addresses, "closed", return_value=["an address"]):
+			refused = self.task(doc, self.keeper)
+		self.assertEqual((refused["mine"], refused["action"]), (False, None))
+		self.assertEqual(refused["who"], addresses.purchase_receipt_words())
 
 		# 5. A draft Purchase Receipt is checked before the goods count as here.
 		receipt = self.receipt(order)

@@ -133,7 +133,7 @@ For the store app to read each system's choices through an address, as section 8
 
 ## For whoever builds on it
 
-`guided/product_shops.py`: `delivery(product, surface)`, what the PIM's page of a product shows about delivery at one shop (`docs/FOR_THE_PIM.md`); it reads only and adds no rule.
+`guided/product_shops.py`: `delivery(product, surface, country=None)`, what the PIM's page of a product shows about delivery at one shop, and for one destination country where the PIM names the market being prepared (`docs/FOR_THE_PIM.md`); it reads only and adds no rule. The hold stays a shop's: for a country the box does not look at, the answer says that nothing waits, in those words.
 
 `delivery_setup.py`: `counts(setup)`, `counting_setups(store)`, `countries_of(store)`, `wish_of(product, store)` (the whole store's), `wishes_of`, `is_collected`, `wish_told(product, store)` (what a Medusa store is told), `channels_for_a_wish(store)` (for the page), `held_reason(change)` (asked by `sending/outbox.held_reason` after every other reason), `at_the_shop(change)`, `release(store)` (gives waiting changes their place in line back when a set-up, a wish, the box or the market changes), `confirm(name)`. `medusa/delivery_choices.py`: `read_choices(name)`, `choices_in(locations, country)`. `MedusaClient.delivery_sets()`. The two reasons are in `sending/__init__.py` (`HELD_NO_DELIVERY_SETUP`, `HELD_NO_PICK_UP`), with the other reasons about one change, which the worker leaves standing when a store opens.
 

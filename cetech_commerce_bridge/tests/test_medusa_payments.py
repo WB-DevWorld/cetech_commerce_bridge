@@ -511,6 +511,72 @@ class TestTheStoreChangesAnOrderAfterItsDraft(MedusaPaymentCase):
 		medusa_orders.read_orders(self.store.name, commit=False)
 		self.assertEqual(self.state(part).intake_state, medusa_orders.MADE)
 
+	def test_an_order_dealt_with_by_hand_is_not_asked_about_again_when_it_is_read_again(self):
+		# Found on the practice system, 26 Dec 2026: staff dealt with a refunded order by hand, the
+		# shop changed something else on it, and its page asked for the payment check once more, with
+		# a button that would have put the order back to work.
+		from cetech_commerce_bridge import simple
+		from cetech_commerce_bridge.woocommerce.orders import deal_with
+
+		record = self.paid()
+		[part], _states = self.made()
+		payment = record["payment_collections"][0]["payments"][0]
+		payment["refunds"] = [{"id": "ref_1", "amount": 100}]
+		record["payment_status"] = "partially_refunded"
+		medusa_orders.read_orders(self.store.name, commit=False)
+		self.assertEqual(self.state(part).intake_state, medusa_orders.NEEDS_A_PERSON)
+		deal_with(part.name, "Credit note made by hand")
+		found = self.state(part)
+		self.assertEqual((found.intake_state, found.payment_problem), (medusa_orders.DEALT_WITH, 0))
+		# Something else changes at the store: the refund that was dealt with is not a new question.
+		record["fulfillment_status"] = "fulfilled"
+		medusa_orders.read_orders(self.store.name, commit=False)
+		found = self.state(part)
+		self.assertEqual((found.intake_state, found.payment_problem), (medusa_orders.DEALT_WITH, 0))
+		step = simple.next_step(frappe.get_doc(ORDER, part.name))
+		self.assertNotEqual(step["title"], "Check the payment")
+		self.assertNotIn("accept_payment", [button.get("action") for button in step["buttons"]])
+		# A second refund is a new question, also for an order that was dealt with.
+		payment["refunds"].append({"id": "ref_2", "amount": 50})
+		medusa_orders.read_orders(self.store.name, commit=False)
+		found = self.state(part)
+		self.assertEqual(
+			(found.intake_state, found.payment_problem, found.refunded_total),
+			(medusa_orders.NEEDS_A_PERSON, 1, 150),
+		)
+
+	def test_a_dealt_with_order_that_an_older_reading_left_with_a_payment_check_asks_for_nothing(self):
+		from cetech_commerce_bridge import simple
+		from cetech_commerce_bridge.guided import orders as guided_orders
+		from cetech_commerce_bridge.woocommerce.orders import deal_with
+
+		# An order nobody collected: its Sales Order cancelled, then cancelled and refunded at the shop.
+		record = self.paid()
+		[part], _states = self.made()
+		sales_order = self.sales_order(part)
+		sales_order.submit()
+		sales_order.cancel()
+		payment = record["payment_collections"][0]["payments"][0]
+		payment["refunds"] = [{"id": "ref_1", "amount": 930}]
+		record.update(status="canceled", payment_status="refunded")
+		medusa_orders.read_orders(self.store.name, commit=False)
+		self.assertEqual(self.state(part).intake_state, medusa_orders.NEEDS_A_PERSON)
+		deal_with(part.name, "Never collected: cancelled here and at the shop")
+		# As a reading before this repair left it: dealt with, and its payment to check again.
+		frappe.db.set_value(ORDER, part.name, "payment_problem", 1, update_modified=False)
+		order = frappe.get_doc(ORDER, part.name)
+		step = simple.next_step(order)
+		self.assertEqual(step["title"], "Dealt with by hand")
+		self.assertEqual(step["why"], "Never collected: cancelled here and at the shop")
+		self.assertEqual(step["buttons"], [])
+		first = guided_orders.path(order)["steps"][0]
+		self.assertNotIn("its payment needs checking", first["note"])
+		# The press itself is refused too, and the order stays where the person left it.
+		with self.assertRaises(frappe.ValidationError) as refused:
+			accept_payment(part.name, "Pressed from an old page")
+		self.assertIn("dealt with by hand", str(refused.exception))
+		self.assertEqual(self.state(part).intake_state, medusa_orders.DEALT_WITH)
+
 
 class TestEveryFiveMinutes(MedusaPaymentCase):
 	def tick(self, **values):

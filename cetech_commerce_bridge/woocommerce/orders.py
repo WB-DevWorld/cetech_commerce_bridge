@@ -856,6 +856,12 @@ def accept_payment(name, note):
 	order = frappe.get_doc(ORDER, name)
 	if not order.payment_problem:
 		frappe.throw(_("This order's payment has nothing to check."), frappe.ValidationError)
+	if order.intake_state == DEALT_WITH:
+		# Nothing is made from an order a person dealt with by hand: it does not go back to work.
+		frappe.throw(
+			_("This order was dealt with by hand, so nothing is left to check on it. Nothing was changed."),
+			frappe.ValidationError,
+		)
 	order.payment_problem = 0
 	order.payment_checked_by = frappe.session.user
 	order.payment_checked_on = now_datetime()

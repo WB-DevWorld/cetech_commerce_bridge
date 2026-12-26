@@ -599,6 +599,11 @@ def keep_part(store, record, part):
 			values["intake_state"] = NOT_FOR_ERPNEXT
 		elif existing.intake_state == NOT_FOR_ERPNEXT:
 			values["intake_state"] = WAITING
+	if existing.intake_state == DEALT_WITH and "intake_state" not in values:
+		# A person dealt with this order by hand, and the shop says nothing new that asks for a person
+		# again. What its payment shows (a refund, say) was there when they did: reading the order
+		# again does not ask for a check that Dealt With by Hand already answered.
+		values["payment_problem"] = 0
 	if existing.store_status == status and existing.store_record == values["store_record"]:
 		return "unchanged"
 	doc = frappe.get_doc(ORDER, name)
