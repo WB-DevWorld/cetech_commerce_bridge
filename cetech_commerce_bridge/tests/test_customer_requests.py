@@ -337,7 +337,6 @@ class TestKnownProductNotInStock(RequestsCase):
 			({"item": None}, "what the customer asked for"),
 			({"quantity": 0}, "more than nought"),
 			({"warehouse": f"Medusa Other - {SECOND_ABBR}"}, "is not a shop or store of"),
-			({"quantity": 1.5}, "whole"),
 		):
 			with self.assertRaises(frappe.ValidationError) as refused:
 				self.ask(**values)
@@ -345,6 +344,24 @@ class TestKnownProductNotInStock(RequestsCase):
 		frappe.db.set_value("Item", self.item, "disabled", 1)
 		with self.assertRaises(frappe.ValidationError):
 			self.ask()
+
+	def test_half_a_piece_is_refused_only_where_the_unit_is_counted_whole(self):
+		# ERPNext's tick Must be Whole Number on the stock unit decides. The test makes its own two
+		# units: what a site holds for a shared one such as "Nos" depends on who made it first.
+		# ERPNext's own list ticks it; a test of another app that makes the unit itself, and keeps
+		# it, does not, and then one and a half "Nos" is rightly taken.
+		piece, metre = ensure_uom("Ask Whole Piece"), ensure_uom("Ask Metre")
+		frappe.db.set_value("UOM", piece, "must_be_whole_number", 1)
+		frappe.db.set_value("UOM", metre, "must_be_whole_number", 0)
+		nail = make_item("ASK-NAIL", item_name="Roofing Nail", stock_uom=piece).name
+		rope = make_item("ASK-ROPE", item_name="Rope", stock_uom=metre).name
+		with self.assertRaises(frappe.ValidationError) as refused:
+			self.ask(item=nail, quantity=1.5)
+		self.assertIn(f"counted in whole {piece}", str(refused.exception))
+		self.assertEqual(self.drafts(), [])
+		doc = self.ask(item=rope, quantity=1.5)
+		self.assertEqual((doc.status, doc.stock_qty), (ON_REQUEST, 1.5))
+		self.assertEqual(self.rows(doc.material_request), [(rope, self.shop, 1.5)])
 
 	def test_what_is_asked_for_cannot_change_once_it_is_on_a_material_request(self):
 		doc = self.ask()
