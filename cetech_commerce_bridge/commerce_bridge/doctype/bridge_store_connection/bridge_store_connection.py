@@ -115,6 +115,10 @@ class BridgeStoreConnection(Document):
 		from cetech_commerce_bridge.customer_requests import check_connection
 
 		check_connection(self)
+		# The login a shop reads the company's delivery days and times with (company_settings/for_shops.py).
+		from cetech_commerce_bridge.company_settings import for_shops
+
+		for_shops.check_connection(self)
 		# A newly chosen warehouse for goods that were turned down or are on the road (shop_shelves.py).
 		from cetech_commerce_bridge import shop_shelves
 
