@@ -159,9 +159,9 @@ def standing(order):
 	sales_order = _sales_order(order)
 	if ready_on:
 		since = format_date(getdate(ready_on))
-		if not sales_order or sales_order.docstatus != 1:
+		if not sales_order or sales_order.docstatus != 1 or sales_order.status == "Closed":
 			found["words"] = _(
-				"This order was marked ready to collect on {0}. Its Sales Order is no longer there to hand over. If the customer will not collect it, put the goods back and cancel the order at the shop by hand."
+				"This order was marked ready to collect on {0}. Its Sales Order has since been cancelled or closed, so there is nothing to hand over. If the customer will not collect it, put the goods back and cancel the order at the shop by hand."
 			).format(since)
 		elif flt(sales_order.per_delivered) >= 100:
 			found["words"] = _("It was ready to collect from {0} and has been handed over.").format(since)

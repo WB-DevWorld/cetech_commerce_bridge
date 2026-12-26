@@ -375,8 +375,19 @@ class TestAnOrderNoLongerCollected(CollectCase):
 		)
 		self.assertTrue(any("has now been cancelled" in text and "by hand" in text for text in comments))
 		self.assertEqual(self.engine.shipments[71]["status"], "ready_for_collection")
-		self.assertIn("no longer there to hand over", collection.standing(self.kept(5301))["words"])
+		self.assertIn("cancelled or closed", collection.standing(self.kept(5301))["words"])
 		self.assertEqual(collection.waiting(), [])
+
+	def test_a_closed_sales_order_no_longer_waits_and_says_what_to_do(self):
+		sales_order = self.pick_up(5303)
+		self.press(5303)
+		self.assertEqual(len(collection.waiting()), 1)
+		sales_order.reload()
+		sales_order.update_status("Closed")
+		self.assertEqual(collection.waiting(), [])
+		standing = collection.standing(self.kept(5303))
+		self.assertFalse(standing["waits"])
+		self.assertIn("cancel the order at the shop by hand", standing["words"])
 
 	def test_cancelled_before_the_shop_was_told_takes_the_change_back(self):
 		frappe.db.set_value(CONNECTION, self.connection, "tell_engine_progress", 1)

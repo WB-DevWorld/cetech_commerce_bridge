@@ -80,7 +80,7 @@ Until that tick is on, mark orders fulfilled in Medusa by hand once they are del
   - The reference is "Medusa order N, ABBR". One Medusa order can make two Sales Orders for the same customer, and ERPNext refuses two with the same reference.
   - If the draft's total differs from the store's, it waits for a person. The store's total is never changed.
   - **Whose goods each line is.** One Matlao basket is one Medusa order and one draft for the shop, whoever owns its goods (Frank, 21 Dec 2026). Matlao copies each product's owner onto the cart line (`metadata.owner`). The Item's **Owning business** stays the record: the orders to supplying businesses, the weekly settlement and the report Shop Sales of Our Goods follow it. A line that names another owner than its Item is noted on the draft (a comment), for a person to check the Item or the product at Medusa; the draft is still made.
-- Nothing is submitted, paid, delivered or posted.
+- Nothing is submitted, paid, delivered or posted. The one exception, off until ticked: with **Submit a Paid Order by Itself**, a captured order whose draft is exactly the shop's order is submitted by the store app (`docs/ORDERS.md`, part 7). No payment is ever booked.
 
 ### Shipped and delivered
 
@@ -90,6 +90,15 @@ With **Tell the Store When an Order Is Delivered** ticked, each submitted Delive
 - the Shipment's **Tracking Status** set to Delivered, or a **Delivery Trip** stop for the note marked Visited, marks it delivered (`.../mark-as-delivered`).
 
 Medusa itself sends the customer no message for any of this: it has no part that sends messages (Delivery Engine issue 285, 25 Dec 2026). A shop shows the status it reads. A Delivery Trip marks a fulfilment delivered only; it never marks it shipped, so "on its way" comes only from an ERPNext Shipment. The order is read first: what the store already shows is not sent again; a fulfilment not at the store yet is tried again in five minutes. A fulfilment cancelled at the store stops for a person. Nothing is cancelled at Medusa.
+
+### Ready to collect and collected
+
+With **Tell the Store When an Order Is Ready to Collect** ticked (D79, off by default; `medusa/collection.py`, `docs/ORDERS.md` part 6), for an order whose delivery choice is a Pick-up line of a checked delivery set-up of the shop:
+
+- a person's press of **Ready to Collect** on the store order makes one fulfilment of what is still to hand over (`POST /admin/orders/<order>/fulfillments`), at the location the part was sold from. Its metadata carries `cetech_ready_to_collect` (the store app's own mark, by which a second try sees it) and, when the shop keeps a last day, `cetech_collect_by` as YYYY-MM-DD (CETECH-ERPNext issue 204);
+- the Delivery Note that hands the goods over makes no second fulfilment for them. When the Sales Order is then delivered in full, that fulfilment is marked delivered (`.../mark-as-delivered`), which Medusa shows as picked up.
+
+The press is only offered for a submitted Sales Order, so that ERPNext holds the goods while Medusa lets go of them: what a customer can buy at Medusa stays what ERPNext has free less the buffer (the reasons are at the top of `medusa/collection.py`). A key that may not mark a fulfilment delivered (CETECH_Medusa answered 403 on 26 Dec 2026) leaves a plain refusal on the send list, saying to mark it picked up in Medusa by hand; the Delivery Note is never stopped. Medusa does not let a picked-up fulfilment be cancelled, so a Delivery Note cancelled afterwards leaves a comment for a person. Nothing is cancelled at Medusa.
 
 ## Payments
 

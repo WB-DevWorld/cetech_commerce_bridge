@@ -445,3 +445,35 @@ test("a waiting order's line holds for cash on delivery too", () => {
 		assert.doesNotMatch(text, /has been paid/);
 	}
 });
+
+test("Ready to Collect is offered only when the server says so, and its words join the line at the top", () => {
+	// An order that is delivered: the server sends nothing, and the page is as it was.
+	assert.deepEqual(page.collection({ intake_state: "Made" }), { text: "", offer: false });
+	assert.deepEqual(page.collection({ __onload: { collection: null } }), { text: "", offer: false });
+	const words = "The customer collects this order. Once it is packed and set aside, press Ready to Collect.";
+	const pickUp = { intake_state: "Made", sales_order: "SO-1", __onload: { sales_order_docstatus: 1, collection: { offer: true, words: words } } };
+	assert.deepEqual(page.collection(pickUp), { text: words, offer: true });
+	const intros = [];
+	const buttons = [];
+	global.__ = (text) => text;
+	global.frappe = {
+		ui: { form: { on() {} } },
+		session: { user: "sales@example.test" },
+		user: { has_role: (role) => role === "Sales User" },
+	};
+	const frm = (doc) => ({ doc: doc, set_intro: (text) => intros.push(text), set_df_property() {}, add_custom_button: (label) => buttons.push(label) });
+	page.mount(frm(pickUp));
+	assert.ok(intros[0].endsWith(words));
+	assert.ok(buttons.includes("Ready to Collect"));
+	// Someone who may not press is told who does, and has no button.
+	buttons.length = 0;
+	const reader = { intake_state: "Made", sales_order: "SO-1", __onload: { sales_order_docstatus: 1, collection: { offer: false, words: "someone with the Sales User role presses Ready to Collect." } } };
+	page.mount(frm(reader));
+	assert.ok(!buttons.includes("Ready to Collect"));
+	assert.match(intros[1], /someone with the Sales User role presses Ready to Collect/);
+	// Every other order has the line it had, with nothing added.
+	page.mount(frm({ intake_state: "Waiting" }));
+	assert.equal(intros[2], page.describe({ intake_state: "Waiting" }, { sell: false, connection: false }).text);
+	assert.equal(page.READY_TO_COLLECT, "cetech_commerce_bridge.collection.ready_to_collect");
+	global.frappe = { ui: { form: { on() {} } } };
+});
