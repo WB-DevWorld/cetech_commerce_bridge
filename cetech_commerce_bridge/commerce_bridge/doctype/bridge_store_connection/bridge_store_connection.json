@@ -114,6 +114,12 @@
   "send_package_sizes",
   "local_words_section",
   "send_local_words",
+  "shop_words_section",
+  "send_shop_words",
+  "only_country_words",
+  "column_break_shop_words",
+  "send_company_skus",
+  "say_wholesale_from",
   "stops_section",
   "take_off_stopped",
   "column_break_stops",
@@ -873,6 +879,46 @@
    "description": "Off: only the product's own text goes. On: each product sent from then on also carries its approved words for a country, region or city, and for this shop alone. Customers see them only when the shop has the helper file cetech-local-words.php (shop_helpers/README.md). A product already at the store gets them when Send to the store is pressed on it again."
   },
   {
+   "fieldname": "shop_words_section",
+   "fieldtype": "Section Break",
+   "label": "Each Shop's Words, Each Company's SKU and Wholesale"
+  },
+  {
+   "default": "0",
+   "depends_on": "eval:doc.store_kind=='medusa'",
+   "fieldname": "send_shop_words",
+   "fieldtype": "Check",
+   "label": "Send Each Shop's Own Words",
+   "description": "Off until ticked. Then each product also carries the words approved in the PIM for one shop alone, for each shop whose line under Sales Channel for Each Medusa Sales Channel names its PIM sales surface, with that shop's search phrases. Each product that has such words is sent once more. Agree it first with everyone whose shop reads from this store."
+  },
+  {
+   "default": "0",
+   "fieldname": "only_country_words",
+   "fieldtype": "Check",
+   "label": "Send Only the Words for This Shop's Country",
+   "description": "Off: the words for every place go. On: of the words for places, only those for the country of this connection's Market go, so that a shop in one country never carries another country's words. Words for this shop alone always go. Needs a Market with a country."
+  },
+  {
+   "fieldname": "column_break_shop_words",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "0",
+   "depends_on": "eval:doc.store_kind=='medusa'",
+   "fieldname": "send_company_skus",
+   "fieldtype": "Check",
+   "label": "Send Each Company's SKU",
+   "description": "Off until ticked, and used only while Several Companies May Sell the Same Product is ticked. Then the shop is told, beside each seller of an item, the SKU the PIM gave that company for it. A company without one is named as before. The item's own SKU at the store does not change. Tick it only when the people who look after the Medusa server say their side is ready."
+  },
+  {
+   "default": "0",
+   "depends_on": "eval:doc.store_kind=='medusa'",
+   "fieldname": "say_wholesale_from",
+   "fieldtype": "Check",
+   "label": "Say Where Wholesale Begins",
+   "description": "Off until ticked, and used only where quantity prices are sent. When an item's last quantity price ends at a quantity in ERPNext, such as 21 to 30, that price is then sent without an end, so 31 pieces keep it, and the shop is told that wholesale begins at 31. Without the tick the shop charges 31 pieces the price of one."
+  },
+  {
    "fieldname": "stops_section",
    "fieldtype": "Section Break",
    "label": "Products the PIM Keeps Back",
@@ -1256,7 +1302,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-26 15:00:00.000000",
+ "modified": "2026-12-26 17:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Connection",

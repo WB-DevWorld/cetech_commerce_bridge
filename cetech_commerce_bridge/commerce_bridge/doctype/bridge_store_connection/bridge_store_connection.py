@@ -123,6 +123,10 @@ class BridgeStoreConnection(Document):
 		from cetech_commerce_bridge.paid_orders import check_connection as check_paid_orders
 
 		check_paid_orders(self)
+		# Each shop's own words, each company's SKU and where wholesale begins (shop_words.py).
+		from cetech_commerce_bridge.shop_words import check_connection as check_shop_words
+
+		check_shop_words(self)
 
 	def on_update(self):
 		# Group prices still waiting to go are taken back when Send Group Prices is unticked,

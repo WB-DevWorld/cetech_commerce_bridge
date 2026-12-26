@@ -30,6 +30,17 @@ prices leave out all of the Item's steps: a person has to say which one is right
 not below the price of one is left out, because Medusa would charge the lower price anyway.
 
 An order keeps the price Medusa charged: the draft Sales Order ignores Pricing Rules.
+
+**Where wholesale begins** (PIM D80; the box **Say Where Wholesale Begins** on the Store Connection,
+off). The owner's rule: above the last bulk price a customer may still buy, at the price of that
+last step, and the shop says that wholesale prices begin there. Medusa does otherwise by itself: a
+step that ends at 30 leaves 31 pieces at the price of one. So with the box ticked, when the last
+step of an Item has an end in ERPNext (21 to 30), that step is sent without its end, and the variant
+carries ``metadata.cetech_wholesale_from``: the end plus one (31), a whole number of pieces. A
+pack's steps follow, as they follow every step, and a pack carries the same number, in pieces: the
+shop multiplies the packs in the basket by ``cetech_units_in_pack``. Nothing changes for an Item
+whose last step has no end, and nothing where the item is sold in two currencies whose last steps
+end at different quantities, because one number cannot be true of both.
 """
 
 import math
@@ -44,6 +55,34 @@ from cetech_commerce_bridge.woocommerce.price_lines import (
 	PERCENT_OFF,
 	erpnext_tiers,
 )
+
+CONNECTION = "Bridge Store Connection"
+WHOLESALE_SWITCH = "say_wholesale_from"
+# The variant's metadata field: the number of pieces from which wholesale prices begin.
+WHOLESALE_FROM = "cetech_wholesale_from"
+
+
+def says_wholesale(store):
+	return bool(cint(frappe.db.get_value(CONNECTION, store, WHOLESALE_SWITCH)))
+
+
+def last_step_runs_on(steps):
+	"""``(steps, where wholesale begins)`` for one variant with Say Where Wholesale Begins ticked.
+
+	``steps``: its quantity steps in every currency, as ``quantity_steps`` and ``sellers.steps_of_all``
+	give them. Where the last step of each currency ends at the same quantity, the steps come back
+	with those last ones running on, and that quantity plus one. Otherwise the steps as they were, and None."""
+	last = {}
+	for step in steps:
+		held = last.get(step["currency_code"])
+		if held is None or step["min_quantity"] > held["min_quantity"]:
+			last[step["currency_code"]] = step
+	ends = {step["max_quantity"] for step in last.values()}
+	if len(ends) != 1 or None in ends:
+		return steps, None
+	return [
+		{**step, "max_quantity": None} if step is last[step["currency_code"]] else step for step in steps
+	], cint(ends.pop()) + 1
 
 
 def quantity_steps(item, price, price_list, currency, company, customer_group=None):

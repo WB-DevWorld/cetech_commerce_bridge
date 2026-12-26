@@ -23,7 +23,8 @@ Where each part comes from (the contract of CETECH_Medusa, ``docs/handover/``):
   Company's name. Its variants' stock levels are made at that location.
 - **Several sellers.** With **Several Companies May Sell the Same Product** ticked, a product may be
   listed for more than one company; who sells it in which shop and currency, at which price, comes
-  from **Who Sells in Each Shop** (``medusa/sellers.py``).
+  from **Who Sells in Each Shop** (``medusa/sellers.py``). With **Send Each Company's SKU** ticked
+  too, each seller is named with its company's own SKU for the item (``company_skus.py``).
 - **Owner.** ``metadata.owner`` and ``metadata.owner_name`` name the business that owns the goods
   (the Item's Owning business), beside the selling company; each variant names its own Item's
   owner too. Matlao keeps them on every cart line, so one basket of many businesses' goods is still
@@ -49,11 +50,17 @@ Where each part comes from (the contract of CETECH_Medusa, ``docs/handover/``):
   an approved text for a country, region or city, or for this surface only, the product's
   ``metadata.cetech_local_texts`` carries it: only the boxes that differ there. The storefront
   chooses by the customer's place (docs/MEDUSA.md); one that does not know the field shows the
-  main words as before.
+  main words as before. With **Send Each Shop's Own Words** ticked, the words of every shop whose
+  channel line names its surface go, each row for one shop saying which channels are that shop,
+  and ``metadata.cetech_words_by_channel`` gives each shop its own words for everywhere; with
+  **Send Only the Words for This Shop's Country** ticked, the words for places of other countries
+  stay behind (``shop_words.py``).
 - **Prices.** The variant's price in cedis (the store's currency) from the store's price list (its
   market's, or its own), for the item's own unit, as for WooCommerce. A variant with no price is
   left out: Matlao hides one anyway. With **Send Quantity Prices to This Store** ticked, ERPNext's
-  quantity prices for everyone follow it as steps (``medusa/quantity_prices.py``). A price does not wait
+  quantity prices for everyone follow it as steps (``medusa/quantity_prices.py``); with **Say Where
+  Wholesale Begins** ticked, a last step that ends runs on, and the variant says from how many
+  pieces wholesale begins. A price does not wait
   for the PIM: a product open for changes there goes again as it was sent last, with today's prices.
 - **Categories.** With Send Categories ticked, the PIM's categories the product is in, as Medusa's
   own (``medusa/categories.py``).
@@ -88,7 +95,7 @@ from cetech_pim.api import (
 from frappe import _
 from frappe.utils import cint, get_url, now_datetime
 
-from cetech_commerce_bridge import delivery_setup
+from cetech_commerce_bridge import company_skus, delivery_setup, shop_words
 from cetech_commerce_bridge.google_feed.feed import gtin_of
 from cetech_commerce_bridge.markets import market_problem, store_values
 from cetech_commerce_bridge.medusa.categories import MAIN_CATEGORY, categories_of
@@ -115,13 +122,19 @@ from cetech_commerce_bridge.medusa.product_facts import (
 	related,
 )
 from cetech_commerce_bridge.medusa.product_facts import SWITCH as PRODUCT_FACTS
-from cetech_commerce_bridge.medusa.quantity_prices import quantity_steps
+from cetech_commerce_bridge.medusa.quantity_prices import (
+	WHOLESALE_FROM,
+	last_step_runs_on,
+	quantity_steps,
+	says_wholesale,
+)
 from cetech_commerce_bridge.medusa.sale_prices import SALE_ENDS, sale_ends, setting_of
 from cetech_commerce_bridge.medusa.sellers import (
 	SELLERS,
 	agree,
 	is_on,
 	offers,
+	skus_are_sent,
 	steps_of_all,
 	told,
 	usable_lines,
@@ -221,6 +234,7 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 		prices_alone=0,
 		quantity_prices=0,
 		quantity_rules_left_out=0,
+		words_without_shop=0,
 	)
 	problems = []
 	if problem := market_problem(store):
@@ -292,6 +306,10 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 	sales = setting_of(store)
 	gates = channel_gates(store)
 	tells_wishes = delivery_setup.hold_is_on(store)
+	# Each shop's own words, each company's SKU and where wholesale begins (PIM D80): all off at first.
+	words_setting = shop_words.setting_of(store)
+	company_codes = is_on(store) and skus_are_sent(store)
+	wholesale = says_wholesale(store)
 	lines = None
 	if is_on(store):
 		lines, why = usable_lines(store, locations, setting)
@@ -379,6 +397,8 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 			details=details,
 			quantity_shops=quantity_shops,
 			sales=sales,
+			company_codes=company_codes,
+			wholesale=wholesale,
 		)
 		if not body:
 			continue
@@ -407,11 +427,20 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 		if not model:
 			continue
 		key = f"product:{code}"
-		words = _local_texts(model, place.surface)
+		by_shop = {}
+		if words_setting.each_shop:
+			words, by_shop, without_shop = shop_words.of_product(
+				model, place.surface, gates, words_setting.country
+			)
+			counts.words_without_shop += without_shop
+		else:
+			words = _local_texts(model, place.surface, words_setting.country)
 		# An empty list takes the words back at a store that has them; a product that never had any
 		# keeps the change it had before this field came.
 		if words or _sent_field(store, key, LOCAL_TEXTS):
 			body["product"]["metadata"][LOCAL_TEXTS] = words
+		if by_shop or _sent_field(store, key, shop_words.WORDS_BY_CHANNEL):
+			body["product"]["metadata"][shop_words.WORDS_BY_CHANNEL] = by_shop
 		if features:
 			body["product"]["metadata"][KEY_FEATURES] = key_features([line.payload for line in found])
 		if tells_wishes and (wish := delivery_setup.wish_code(model, store)):
@@ -442,6 +471,10 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 			body["product"]["metadata"][SELLERS] = {}
 			for variant in body["variants"]:
 				variant[SELLERS] = {}
+		if _sent_field(store, key, WHOLESALE_FROM):
+			# No end any more, or the box unticked: the number is taken back at a store that has it.
+			for variant in body["variants"]:
+				variant.setdefault(WHOLESALE_FROM, None)
 		digest = payload_hash(canonical_json(body))
 		if _last_digest(store, key) == digest and not (again and _last_change(store, key, "status") == SENT):
 			counts.unchanged += 1
@@ -466,7 +499,18 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 	)
 	# Before the stops, which take the last change as it is and must have the last word.
 	_prices_without_working_out(
-		store, waiting, settled, price_list, currency, lines, quantity_shops, sales, packs, counts
+		store,
+		waiting,
+		settled,
+		price_list,
+		currency,
+		lines,
+		quantity_shops,
+		sales,
+		packs,
+		counts,
+		company_codes=company_codes,
+		wholesale=wholesale,
 	)
 	counts.taken_off = _take_off_unlisted(store, set(products), product)
 	counts.stopped = _stop_without_working_out(store, worked_out, stopped, gates, product)
@@ -513,7 +557,18 @@ def _take_off_unlisted(store, codes, product=None):
 
 
 def _prices_without_working_out(
-	store, waiting, settled, price_list, currency, lines, quantity_shops, sales, packs, counts
+	store,
+	waiting,
+	settled,
+	price_list,
+	currency,
+	lines,
+	quantity_shops,
+	sales,
+	packs,
+	counts,
+	company_codes=False,
+	wholesale=False,
 ):
 	"""Carry today's prices to products the store has whose approval is out of date in the PIM.
 
@@ -569,11 +624,22 @@ def _prices_without_working_out(
 				variant["prices"] = today
 				priced.append(variant)
 				if sold is not None:
-					variant[SELLERS] = told(sold[variant["sku"]], channels)
+					variant[SELLERS] = told(
+						sold[variant["sku"]], channels, _company_codes(variant) if company_codes else None
+					)
 		if sold is not None:
 			product["metadata"][SELLERS] = variants[0][SELLERS]
 		_steps_and_sales(
-			priced, channels, price_list, currency, company, quantity_shops, sales, counts, sold=sold
+			priced,
+			channels,
+			price_list,
+			currency,
+			company,
+			quantity_shops,
+			sales,
+			counts,
+			sold=sold,
+			wholesale=wholesale,
 		)
 		if canonical_json(body) == canonical_json(frappe.parse_json(text)):
 			continue
@@ -754,6 +820,8 @@ def product_change(
 	details=False,
 	quantity_shops=(),
 	sales=None,
+	company_codes=False,
+	wholesale=False,
 ):
 	"""What one product's change carries: the product, and each variant it may have. None when none may go.
 
@@ -765,6 +833,8 @@ def product_change(
 	``quantity_shops``: the channels that charge ERPNext's quantity prices. Medusa keeps those on the
 	variant, for every channel, so they follow the price of one only when every channel of the product is one.
 	``sales`` (from ``sale_prices.setting_of``): each variant says when its sale ends, or null.
+	``company_codes``: each seller is named with its company's own SKU for the item (``company_skus.py``).
+	``wholesale``: a last quantity step that ends runs on, and the variant says where wholesale begins.
 	``facts``: the product carries its specifications, search words and handling, and with
 	``details`` its short description, model, uses, picture words, barcodes and units (``product_facts``)."""
 	# In the order they came in for one Store SKU: the surface named first on the connection leads.
@@ -872,6 +942,7 @@ def product_change(
 		sales,
 		counts,
 		sold=sold if sellers else None,
+		wholesale=wholesale,
 	)
 	if len(channels) < len(sells_in):
 		counts.kept_out += 1
@@ -917,7 +988,9 @@ def product_change(
 	}
 	if sellers:
 		for variant in variants:
-			variant[SELLERS] = told(sold.get(variant["sku"], {}), channels)
+			variant[SELLERS] = told(
+				sold.get(variant["sku"], {}), channels, _company_codes(variant) if company_codes else None
+			)
 		# The product's own: of its first variant. Each variant says its own.
 		body["product"]["metadata"][SELLERS] = variants[0][SELLERS]
 	if pictures.sizes:
@@ -964,11 +1037,27 @@ def _price_lines(by_currency):
 	return [_price_line(money, line.price) for money, line in sorted(by_currency.items())]
 
 
+def _company_codes(variant):
+	"""``{Company: its own SKU}`` for one variant's Item. A pack has none: the code stands for one unit."""
+	return {} if variant.get("pack") else company_skus.codes_of(variant.get("item"))
+
+
 def _steps_and_sales(
-	variants, channels, price_list, currency, company, quantity_shops, sales, counts, sold=None
+	variants,
+	channels,
+	price_list,
+	currency,
+	company,
+	quantity_shops,
+	sales,
+	counts,
+	sold=None,
+	wholesale=False,
 ):
 	"""Put on the variants, each with its price of one, what follows from it in these sales channels: the
-	quantity steps, and when its sale ends. ``sold`` (from ``sellers.offers``): several companies sell it."""
+	quantity steps, and when its sale ends. ``sold`` (from ``sellers.offers``): several companies sell it.
+	``wholesale``: a last step that ends runs on, and the variant says where wholesale begins."""
+	begins = {}
 	if channels and set(channels) <= set(quantity_shops):
 		for variant in variants:
 			units = _units(variant)
@@ -977,6 +1066,8 @@ def _steps_and_sales(
 			else:
 				one = variant["prices"][0]["amount"] / units
 				steps, left_out = quantity_steps(variant["item"], one, price_list, currency, company)
+			if wholesale:
+				steps, begins[variant["sku"]] = last_step_runs_on(steps)
 			if variant.get("pack"):
 				# ERPNext's rules count single units, and Medusa counts packs. Its single unit is counted in the note.
 				variant["prices"] = _pack_prices(variant["prices"], steps, units)
@@ -984,6 +1075,12 @@ def _steps_and_sales(
 			variant["prices"].extend(steps)
 			counts.quantity_prices += bool(steps)
 			counts.quantity_rules_left_out += left_out
+	for variant in variants:
+		if begins.get(variant["sku"]):
+			variant[WHOLESALE_FROM] = begins[variant["sku"]]
+		elif WHOLESALE_FROM in variant:
+			# It said so when it was sent last, and no longer does: null takes the number back.
+			variant[WHOLESALE_FROM] = None
 	if sales:
 		ends = sale_ends(sales, channels, [variant["sku"] for variant in variants])
 		for variant in variants:
@@ -1317,14 +1414,13 @@ def _default_profile(profiles):
 	return (profiles or [{}])[0].get("id") if profiles else None
 
 
-def _local_texts(model, surface):
-	"""The PIM's approved words of a product for places, and for this surface alone."""
-	try:
-		from cetech_pim.api import approved_local_texts
-	except ImportError:
-		return []
-	fields = ("place", "place_name", "kind", "inside", "country", "only_here", "locale", "text")
-	return [{field: row[field] for field in fields} for row in approved_local_texts(model, surface)]
+def _local_texts(model, surface, country=None):
+	"""The PIM's approved words of a product for places, and for this surface alone. ``country``
+	(from ``shop_words.setting_of``): only that country's places, or None for every place."""
+	return [
+		{field: row[field] for field in shop_words.ROW}
+		for row in shop_words.approved(model, surface, country)
+	]
 
 
 def _sent_field(store, key, field):
@@ -1443,6 +1539,16 @@ def _words(counts, problems):
 		)
 		text += " " + _(
 			"Check that each names the store's price list, its currency and the item's own unit, asks for nothing but a quantity, is below the price of one, and does not start where another one does."
+		)
+	if counts.words_without_shop:
+		text += " " + in_words(
+			counts.words_without_shop,
+			_(
+				"1 product has words for one shop alone whose sales surface no line under Sales Channel for Each Medusa Sales Channel names, so no shop is told to show them. Choose that surface on the shop's line."
+			),
+			_(
+				"{0} products have words for one shop alone whose sales surface no line under Sales Channel for Each Medusa Sales Channel names, so no shop is told to show them. Choose that surface on the shop's line."
+			),
 		)
 	if counts.kept_out:
 		text += " " + _(

@@ -17,6 +17,7 @@ import math
 import frappe
 from frappe.utils import cint, flt
 
+from cetech_commerce_bridge.company_skus import owner_of
 from cetech_commerce_bridge.medusa.stock import erpnext_item
 
 PACK_CHOICE = "Pack size"
@@ -31,13 +32,25 @@ def units_in(quantity):
 
 def sold_item(sku):
 	"""``(ERPNext Item, units of it)`` a Medusa SKU stands for; ``(None, 1)`` when it stands for none."""
+	item, units, _company = sold_as(sku)
+	return item, units
+
+
+def sold_as(sku):
+	"""``(ERPNext Item, units of it, Company)`` a Medusa SKU stands for.
+
+	The company is None unless the Item was found through a company's own SKU (PIM D73), which is
+	asked only where nothing else was found: a code that found its Item before finds it the same way."""
 	if item := erpnext_item(sku):
-		return item, 1
+		return item, 1, None
 	if not sku:
-		return None, 1
+		return None, 1, None
 	pack = frappe.db.get_value(OFFER, {"store_sku": sku}, ["item_code", "quantity"], as_dict=True)
 	units = units_in(pack.quantity) if pack else None
-	return (pack.item_code, units) if units and pack.item_code else (None, 1)
+	if units and pack.item_code:
+		return pack.item_code, units, None
+	item, company = owner_of(sku)
+	return item, 1, company if item else None
 
 
 def singles_of(listings):

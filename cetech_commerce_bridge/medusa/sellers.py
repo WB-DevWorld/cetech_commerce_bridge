@@ -26,7 +26,9 @@ could pay there and nobody would be the seller. Quantity prices go only where ev
 currency has the same ones.
 
 **What the store is told.** ``metadata.cetech_sellers`` on the product and on each variant:
-``{sales channel id: {currency: {"company": short word, "company_name": Company}}}``.
+``{sales channel id: {currency: {"company": short word, "company_name": Company}}}``. With **Send
+Each Company's SKU** ticked (off), a seller whose company has its own SKU for the item in the PIM
+carries it as ``sku`` too (PIM D73, ``company_skus.py``).
 
 **Orders** (``medusa/orders.py``). A line's seller is read from its variant's ``cetech_sellers``,
 by the order's sales channel and currency: what the shop showed the customer. Medusa's stock
@@ -52,6 +54,7 @@ from cetech_commerce_bridge.woocommerce.prices import store_price
 from cetech_commerce_bridge.woocommerce.stock import on_shelf
 
 SWITCH = "several_sellers"
+SKU_SWITCH = "send_company_skus"
 SELLER_ROW = "Bridge Medusa Seller"
 SURFACE_ROW = "Bridge Medusa Surface"
 LISTING = "PIM Listing"
@@ -246,16 +249,27 @@ def steps_of_all(item, by_channel, channels, units=1):
 	return steps, left_out
 
 
-def told(by_channel, channels):
-	"""What the store is told of who sells one item: the metadata's form."""
+def told(by_channel, channels, skus=None):
+	"""What the store is told of who sells one item: the metadata's form.
+
+	``skus`` (from ``company_skus.codes_of``, only with Send Each Company's SKU ticked):
+	``{Company: its own SKU for the item}``; a seller whose company has one carries it as ``sku``."""
 	return {
 		channel: {
-			currency.lower(): {"company": line.company_key, "company_name": line.company}
+			currency.lower(): {
+				"company": line.company_key,
+				"company_name": line.company,
+				**({"sku": skus[line.company]} if skus and skus.get(line.company) else {}),
+			}
 			for currency, line in sorted(by_channel[channel].items())
 		}
 		for channel in sorted(channels)
 		if channel in by_channel
 	}
+
+
+def skus_are_sent(store):
+	return bool(cint(frappe.db.get_value(CONNECTION, store, SKU_SWITCH)))
 
 
 # Orders
