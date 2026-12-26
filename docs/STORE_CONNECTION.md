@@ -70,13 +70,14 @@ On the staging shop, on 6 December 2026, both plugins were switched on (Yoast SE
 
 ## Which warehouses a shop sells from
 
-**Warehouse for Order Lines** (Orders) and **Warehouses Whose Stock the Store Shows** (Stock and Prices) are the shop's own shelves. A warehouse for goods that were turned down, or for goods on the road, is refused when it is newly chosen in either box, with words that say why (`shop_shelves.py`, 26 Dec 2026):
+**Warehouse for Order Lines** (Orders) and **Warehouses Whose Stock the Store Shows** (Stock and Prices) are the shop's own shelves. A warehouse for goods that were turned down, for goods on the road, or for goods that still wait to be checked, is refused when it is newly chosen in either box, with words that say why (`shop_shelves.py`, 26 Dec 2026):
 
 | The warehouse | How ERPNext marks it | On a connection |
 |---|---|---|
 | Damaged on Arrival, Returns Quarantine | **Is Rejected Warehouse** is ticked | Refused when newly chosen |
 | In Transit | **Warehouse Type** is Transit | Refused when newly chosen |
-| Goods Received, To Check | No mark: an ordinary warehouse | Not refused. Only its name tells it apart, and a name is no rule. Do not choose it |
+| Goods Received, To Check | **Warehouse Type** is Receiving, a type the suite's buying set-up makes and gives it | Refused when newly chosen: "... is a warehouse for goods that have arrived and still wait to be counted and checked" |
+| The same, on a site where it has no type yet, or where a person gave it another | No mark | Not refused: only its name tells it apart, and a name is no rule. Do not choose it; run the buying set-up's step `warehouses`, which gives it the type |
 
 A connection that named such a warehouse before the rule is saved as before, whatever else is changed on it. Only changing Warehouse for Order Lines to one, or adding one to the stock warehouses, is refused. A market's warehouses are not looked at here. Tests: `test_shop_shelves`.
 
