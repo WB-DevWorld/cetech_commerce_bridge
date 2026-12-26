@@ -57,9 +57,13 @@
 
 	// Which order this is: its number, shop and business, how it reaches the customer, and, for
 	// somebody who may read the store order, the customer and the total.
-	function whatHtml(path) {
-		const facts = [path.shop, path.company, path.kind_words, path.customer, path.total].filter(Boolean);
-		return '<p class="sg-what"><strong>' + esc(t("Order {0}", [path.number])) + "</strong> " + esc(facts.join(" · ")) + "</p>";
+	// `options.named`: the page's own heading names the order already, so it is not named a second time.
+	// `options.placed`: when it was ordered, for that page.
+	function whatHtml(path, options) {
+		const o = options || {};
+		const facts = [path.shop, path.company, path.kind_words, path.customer, path.total, o.placed ? t("ordered {0}", [o.placed]) : null].filter(Boolean);
+		const name = o.named ? "" : "<strong>" + esc(t("Order {0}", [path.number])) + "</strong> ";
+		return '<p class="sg-what">' + name + esc(facts.join(" · ")) + "</p>";
 	}
 
 	function stepsHtml(path) {
@@ -96,9 +100,9 @@
 	}
 
 	// The whole way, which order, its steps and what was done: the top of every place an order is shown.
-	function topHtml(path) {
+	function topHtml(path, options) {
 		const way = root.pimJourney && root.pimJourney.strip ? root.pimJourney.strip("fulfilment") : "";
-		return way + whatHtml(path) + stepsHtml(path) + didHtml(path);
+		return way + whatHtml(path, options) + stepsHtml(path) + didHtml(path);
 	}
 
 	function buttonHtml(button, at, main) {

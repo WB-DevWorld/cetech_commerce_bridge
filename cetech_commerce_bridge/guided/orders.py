@@ -141,12 +141,14 @@ def _decide(order, lines=(), here=None):
 
 	facts = _facts(order)
 	card = simple.next_step(order, lines)
+	facts.withdrawn = card.get("case") == simple.WITHDRAWN_AFTER
 	_name_by_outcome(card, facts)
 	booking = _booking(facts)
 	also, others, goods = [], [], card
 	on_payment = bool(here and here[0] == PAYMENT_ENTRY and facts.payment and here[1] == facts.payment.name)
-	if booking and booking["mine"] and on_payment:
-		# On the draft Payment Entry itself, booking it is what there is to do here.
+	if booking and booking["mine"] and (on_payment or not card.get("buttons")):
+		# On the draft Payment Entry itself, booking it is what there is to do here. The same for a
+		# person who has nothing to press for the goods: their own part of the order leads.
 		others.append(_then(card))
 		card = booking["card"]
 	elif booking and booking["mine"]:
@@ -411,9 +413,9 @@ def _steps(order, facts, card, booking, here):
 		steps += _collect_steps(order, facts, after, delivered)
 	else:
 		steps += _deliver_steps(facts, after, delivered)
-	_stopped(steps, order, sales_order)
+	_stopped(steps, order, sales_order, facts.get("withdrawn"))
 	_mark_current(steps, card)
-	shown = _step_of(here, facts) if here else _current(steps)
+	shown = _one_present(steps, _step_of(here, facts) if here else _current(steps), booking, bool(here))
 	for number, step in enumerate(steps, start=1):
 		step["number"] = number
 		step["shown"] = step["key"] == shown
@@ -423,6 +425,28 @@ def _steps(order, facts, card, booking, here):
 			words = state_words(step["state"])
 			step["note"] = f"{words}: {step['note']}" if step["note"] else words
 	return steps
+
+
+def _one_present(steps, shown, booking, on_form):
+	"""Only one step says "You are here": the one shown as present. A draft payment that waits for
+	this person is that step when they have it open, or when nothing of the goods is theirs to do;
+	beside a step of the goods that is theirs it is said as one more thing to do. Returns the key
+	of the step shown as present."""
+	mine = bool(booking and booking["mine"] and not booking.get("taken_back"))
+	paid = next((step for step in steps if step["key"] == PAID and step["state"] == OPEN and mine), None)
+	goods = any(step["state"] == HERE for step in steps)
+	if paid and (shown == PAID or not (on_form or goods)):
+		paid["state"] = HERE
+		shown = PAID
+	for step in steps:
+		if step["state"] == HERE and step["key"] != shown:
+			step.update(
+				state=TODO,
+				note=". ".join(filter(None, (_("you do this next"), step["note"]))),
+			)
+	if paid and paid["state"] == OPEN and any(step["state"] == HERE for step in steps):
+		paid.update(state=TODO, note=_("its draft waits for you too"))
+	return shown
 
 
 def _current(steps):
@@ -516,6 +540,8 @@ def _payment_step(facts, booking):
 	step["opens"] = (PAYMENT_ENTRY, payment.name)
 	if payment.docstatus == 1:
 		step.update(state=DONE, note=_("booked on {0}").format(_date(payment.posting_date)))
+	elif booking and booking.get("taken_back"):
+		step.update(state=BLOCKED, note=_("not to be booked: the shop cancelled or refunded this order"))
 	elif booking and booking["mine"]:
 		step.update(state=OPEN, note=_("its draft waits for you"))
 	else:
@@ -616,9 +642,15 @@ def _handed_words(facts, words):
 	return words.format(_date(last.posting_date)) if last else None
 
 
-def _stopped(steps, order, sales_order):
+def _stopped(steps, order, sales_order, withdrawn=False):
 	"""An order that goes no further says so on every step that was still to come."""
 	gone = order.intake_state == NOT_FOR_ERPNEXT or bool(sales_order and sales_order.docstatus == 2)
+	if not gone and withdrawn:
+		# Its Sales Order still stands, and nothing more is to be packed or handed over for it.
+		for step in steps:
+			if step["state"] in (TODO, WAITS, OPEN):
+				step.update(state=BLOCKED, note=_("the shop cancelled or refunded this order"))
+		return
 	if not gone:
 		return
 	for step in steps:
@@ -677,6 +709,17 @@ def _name_by_outcome(card, facts):
 	for button in card.get("buttons") or []:
 		if button.get("action") != "open":
 			button["does"] = _what_a_press_does(button.get("action"))
+			continue
+		if facts.get("withdrawn"):
+			# The shop took the order back: the Sales Order is opened to undo it, not to go on with it.
+			if sales_order and sales_order.docstatus == 0:
+				button["label"] = _("Change or delete the draft Sales Order")
+				button["does"] = _("It opens the draft. Nothing is deleted or changed until you do it there.")
+			else:
+				button["label"] = _("Cancel or change the Sales Order")
+				button["does"] = _(
+					"It opens the Sales Order. Nothing is cancelled until you cancel it there."
+				)
 			continue
 		if (
 			draft
@@ -753,6 +796,8 @@ def _booking(facts):
 	if not payment or payment.docstatus != 0:
 		return None
 	mine = bool(frappe.has_permission(PAYMENT_ENTRY, "submit", doc=payment.name))
+	if facts.get("withdrawn"):
+		return _booking_taken_back(payment, mine)
 	why = _(
 		"The store app made a draft Payment Entry for what the shop was paid. Check it against the shop's payment, then submit it: that books the money."
 	)
@@ -777,6 +822,35 @@ def _booking(facts):
 		"Accounts book the payment: its draft Payment Entry waits for someone with the Accounts User role."
 	)
 	return {"mine": mine, "card": card, "sentence": sentence}
+
+
+def _booking_taken_back(payment, mine):
+	"""The draft Payment Entry of an order the shop cancelled or refunded: it is not to be booked as
+	it stands. Nothing here presses anything; the person decides on the draft itself."""
+	card = {
+		"tone": "orange",
+		"title": _("Do not book this payment as it is"),
+		"why": _(
+			"The shop cancelled or refunded this order. Delete the draft Payment Entry if no money came in. If money came in and went back, book the refund."
+		),
+		"tip": None,
+		"who": None,
+		"case": "taken_back",
+		"buttons": [
+			{
+				"action": "open",
+				"label": _("Open the draft Payment Entry"),
+				"doctype": PAYMENT_ENTRY,
+				"name": payment.name,
+				"ask": None,
+				"does": _("It opens the draft. Nothing is booked or deleted until you do it there."),
+			}
+		],
+	}
+	sentence = _(
+		"Its draft Payment Entry is not to be booked as it is: someone with the Accounts User role deletes it or books the refund."
+	)
+	return {"mine": mine, "card": card, "sentence": sentence, "taken_back": True}
 
 
 def _then(card):
@@ -862,6 +936,17 @@ def _act_here(card, here, facts):
 	for button in card.get("buttons") or []:
 		if button.get("action") != "open" or button.get("doctype") != doctype or button.get("name") != name:
 			continue
+		if card.get("case") == "taken_back":
+			# On the draft itself there is nothing to open, and it is not offered for booking.
+			card["buttons"] = [other for other in card["buttons"] if other is not button]
+			return
+		if facts.get("withdrawn") and doctype == SALES_ORDER:
+			# On the Sales Order itself there is nothing to open: what to do is said in words.
+			card["buttons"] = [other for other in card["buttons"] if other is not button]
+			card["tip"] = _(
+				"Cancel or change it on this form, with ERPNext's own menu. Then press Dealt With by Hand."
+			)
+			return
 		if frappe.db.get_value(doctype, name, "docstatus") != 0:
 			if button.get("make_note"):
 				if card.get("why") == _("On the Sales Order, choose Create, then Delivery Note."):

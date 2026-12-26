@@ -215,3 +215,14 @@ test("the order's page shows its path over the one next action, and its rows say
 	delete data.path;
 	assert.match(page.orderHtml(data), /‹ Orders</);
 });
+
+test("the order's own page names the order once: its heading does, the line under it says whose it is", () => {
+	const html = guided.topHtml(order(), { named: true, placed: "20 Nov, 08:00" });
+	const what = html.slice(html.indexOf('<p class="sg-what">'), html.indexOf("</p>", html.indexOf('<p class="sg-what">')));
+	assert.ok(!what.includes("<strong>"), what);
+	assert.ok(!what.includes("Order " + order().number), what);
+	assert.ok(what.includes(order().company), what);
+	assert.ok(what.includes("ordered 20 Nov, 08:00"), what);
+	// An ERPNext form has no such heading: there the line names the order.
+	assert.ok(guided.topHtml(order()).includes("<strong>Order " + order().number + "</strong>"));
+});

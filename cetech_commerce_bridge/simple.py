@@ -54,6 +54,8 @@ from cetech_commerce_bridge.woocommerce.orders import (
 from cetech_commerce_bridge.wording import in_words
 
 INSTANCE = "PIM External Instance"
+# The card of an order the shop cancelled or refunded after its Sales Order was made.
+WITHDRAWN_AFTER = "withdrawn"
 MODEL = "PIM Product Model"
 LISTING = "PIM Listing"
 SKU = "PIM SKU"
@@ -454,7 +456,20 @@ def next_step(doc, lines=()):
 	step = {"tone": "blue", "title": "", "why": None, "tip": None, "buttons": [], "who": None}
 	standing = _sales_order(doc)
 
-	if doc.payment_problem:
+	if state == NEEDS_A_PERSON and doc.sales_order and withdrawn_at_the_shop(doc):
+		# The shop cancelled or refunded the whole order after its Sales Order was made. No payment is
+		# left to accept: what there is to do is on the Sales Order, and after that the note of it.
+		step.update(
+			tone="orange",
+			title=_("Cancelled or refunded at the shop"),
+			why=doc.problem,
+			case=WITHDRAWN_AFTER,
+		)
+		if decides:
+			if standing and standing.docstatus != 2:
+				step["buttons"].append(_open("Sales Order", doc.sales_order, _("Open the Sales Order")))
+			step["buttons"].append(_dealt_button())
+	elif doc.payment_problem:
 		step.update(tone="orange", title=_("Check the payment"), why=doc.problem)
 		if decides:
 			step["buttons"].append(
@@ -499,6 +514,20 @@ def next_step(doc, lines=()):
 	if not decides:
 		step["who"] = _("A Sales Manager does this.")
 	return step
+
+
+def withdrawn_at_the_shop(doc):
+	"""Whether the shop says the whole order was cancelled or refunded. It is read from the status
+	the shop sent: one word from WooCommerce, "order status / payment status" from Medusa. A part
+	refunded is not this: that order goes on with a changed Sales Order."""
+	from cetech_commerce_bridge.medusa.orders import WITHDRAWN_ORDER, WITHDRAWN_PAYMENT
+	from cetech_commerce_bridge.woocommerce.orders import WITHDRAWN
+
+	status = str(doc.store_status or "").strip()
+	if " / " in status:
+		order_status, payment = (part.strip() for part in status.split(" / ", 1))
+		return order_status in WITHDRAWN_ORDER or payment in WITHDRAWN_PAYMENT
+	return status in WITHDRAWN
 
 
 def _after_sales_order(doc, standing, step):

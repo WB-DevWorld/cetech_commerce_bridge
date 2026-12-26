@@ -263,8 +263,11 @@
 		const path = guided() && order.path;
 		const queue = path ? guided().queueOf(path) : null;
 		let html = queue ? back(queue.route, t("Return to {0}", [queue.label])) : back("orders", t("Orders"));
-		html += "<h1>" + esc(t("Order {0}", [order.number])) + '</h1><p class="cb-muted">' + esc([order.shop, order.placed].filter(Boolean).join(" · ")) + "</p>";
-		if (path) html += guided().topHtml(path);
+		// The heading names the order once; the line under it says whose it is (with its path) or,
+		// without one, the shop and the day.
+		html += "<h1>" + esc(t("Order {0}", [order.number])) + "</h1>";
+		if (path) html += guided().topHtml(path, { named: true, placed: order.placed });
+		else html += '<p class="cb-muted">' + esc([order.shop, order.placed].filter(Boolean).join(" · ")) + "</p>";
 		html += nextHtml(path ? path.next : order.next);
 		if (path) html += guided().bottomHtml(path, { noQueue: true });
 
