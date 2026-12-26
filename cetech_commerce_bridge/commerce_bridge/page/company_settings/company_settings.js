@@ -268,6 +268,10 @@
 		html += muted(day.description);
 		html += muted(mode === "place" && day.here ? t("Differs here") : dayFromWords(day));
 		if (mode === "company") {
+			// A day of ERPNext's holiday list that the company keeps open for deliveries: say both.
+			if (day.open && (day.passed_over || []).some((entry) => entry.why === "holiday_list")) {
+				html += muted(t("The company's holiday list in ERPNext closes this day. It is kept open here, so deliveries run. Remove takes that away again."));
+			}
 			(day.differs || []).forEach(function (entry) {
 				const same = entry.open === day.open;
 				const words = entry.open ? (same ? "Open at {0} too" : "Open at {0}") : same ? "Closed at {0} too" : "Closed at {0}";
@@ -288,6 +292,9 @@
 		html += '</div><div class="cs-row-end">' + (day.open ? pill("green", t("Open")) : pill("orange", t("Closed")));
 		if (canWrite && mode === "company" && day.why === "place" && day.level === WHOLE) {
 			html += '<span class="cs-buttons">' + button("follow-day", t("Remove"), { day: day.day }, "link") + "</span>";
+		} else if (canWrite && mode === "company" && day.why === "holiday_list") {
+			// A day of ERPNext's own list, which also serves staff holidays: one press keeps delivering on it.
+			html += '<span class="cs-buttons">' + button("flip-day", t("Deliver on this day all the same"), { day: day.day, what: "Open", description: day.description || "" }) + "</span>";
 		} else if (canWrite && mode === "place") {
 			html += '<span class="cs-buttons">';
 			if (day.here) html += button("follow-day", t("Follow the company again"), { day: day.day }, "link");
@@ -329,10 +336,10 @@
 		html +=
 			'<p class="cs-muted cs-foot">' +
 			(data.holiday_list
-				? esc(t("The days of the company's holiday list in ERPNext ({0}) are closed too. They are changed there:", [data.holiday_list])) + ' <a href="/desk/holiday-list/' + encodeURIComponent(data.holiday_list) + '">' + esc(t("Open the holiday list")) + "</a>"
+				? esc(t("The days of the company's holiday list in ERPNext ({0}) have no delivery either, in every shop. ERPNext uses the same list for staff holidays, so a day added there for staff stops deliveries too. To deliver on one of them all the same, mark it Open here. The list itself is changed there:", [data.holiday_list])) + ' <a href="/desk/holiday-list/' + encodeURIComponent(data.holiday_list) + '">' + esc(t("Open the holiday list")) + "</a>"
 				: esc(t("The company has no holiday list in ERPNext. The days written here are all its closed days."))) +
 			'</p><p class="cs-muted">' +
-			esc(t("A Medusa shop keeps a holiday list of its own, which comes with each of its orders. For that order it stands in for the company's holiday list in ERPNext. A day written on this page still comes first.")) +
+			esc(t("A Medusa shop keeps a holiday list of its own, which comes with each of its orders. Both lists count for that order: a day is closed when either closes it, so the shop's list cannot open a day that ERPNext closes. A day written on this page still comes first.")) +
 			"</p></section>";
 
 		html += '<section class="cs-card"><h2>' + esc(t("When Two Exceptions Disagree")) + "</h2>";
