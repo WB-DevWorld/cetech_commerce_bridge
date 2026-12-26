@@ -130,6 +130,10 @@ class TestWhatNeedsThisPerson(SimpleCase):
 				"Stock User",
 				"Purchase Manager",
 				"Purchase User",
+				# Accounts, for the payments of shops' orders that they check and book
+				# (guided/orders.py). `simple.home` lets them in only where a shop makes them.
+				"Accounts Manager",
+				"Accounts User",
 			},
 		)
 
@@ -248,5 +252,11 @@ class TestIsItInTheShops(SimpleCase):
 			"cetech_commerce_bridge.simple.product_in_shops", frappe.get_hooks("pim_product_in_shops")
 		)
 		answer = as_user(self.editor, simple.product_in_shops, self.model)
-		self.assertEqual(set(answer[0]), {"shop", "title", "key", "label", "tone", "note"})
+		# The six words the PIM has always read, and beside them how far the product has come at the
+		# shop (guided/product_shops.py; `test_guided_product_shops` holds those).
+		self.assertLessEqual({"shop", "title", "key", "label", "tone", "note"}, set(answer[0]))
+		self.assertEqual(
+			set(answer[0]) - {"shop", "title", "key", "label", "tone", "note"},
+			{"surfaces", "stage", "stages", "last", "who", "retry"},
+		)
 		self.assertEqual(as_user(self.sales, simple.product_in_shops, self.model), [])

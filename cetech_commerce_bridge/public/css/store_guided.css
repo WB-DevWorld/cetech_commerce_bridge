@@ -1,0 +1,98 @@
+/* The guided pages of the store app. Two files draw them: store_guided_requests.js (before the
+   product: a request, buying, receiving) and store_guided_orders.js (after it: an order from paid to
+   handed over). Each has its rules below; these few are for both. */
+
+/* The whole way and the steps, as the PIM's pimJourney draws them, on a page of Orders and Shops. */
+.cb-simple .pim-way { margin: 4px 0 6px; }
+.cb-simple .pim-path { margin: 10px 0 16px; }
+
+/* The way before the product (public/js/store_guided_requests.js): a request's own page inside
+   store-home, and the banner on ERPNext's buying forms. Colours and type come from the Desk theme,
+   light and dark. A state is always said in words too, never by colour alone. */
+.cb-kicker { margin: 0 0 2px; font-size: 13px; color: var(--text-muted); }
+.cb-receipt { display: inline-block; margin: 0 0 10px; padding: 4px 12px; border-radius: 99px; background: var(--bg-green, #e4f5e9); color: var(--text-on-green, #16794c); font-size: 14px; font-weight: 500; }
+.cb-who { margin: 10px 0 4px; }
+.cb-does { margin-top: 8px; }
+.cb-step:focus { outline: none; }
+.cb-step:focus-visible { outline: 2px solid var(--blue-500, #0289f7); outline-offset: 2px; }
+.cb-onward { margin: 0 0 16px; }
+.cb-item-pick { margin-top: 12px; max-width: 460px; }
+.cb-happened { list-style: none; margin: 0; padding: 0; }
+.cb-happened li { display: flex; flex-direction: column; padding: 8px 0; border-top: 1px solid var(--border-color); overflow-wrap: anywhere; }
+.cb-happened li:first-child { border-top: 0; padding-top: 0; }
+.cb-way.cb-start { width: 100%; margin: 16px 0 0; border-color: var(--btn-primary, var(--primary)); }
+
+.cb-guide { margin: 12px var(--padding-md, 15px) 4px; padding: 12px 16px; border: 1px solid var(--border-color); border-left: 4px solid var(--blue-500, #0289f7); border-radius: 12px; background: var(--card-bg, var(--bg-color)); color: var(--text-color); font-size: 14px; line-height: 1.5; }
+.cb-guide p { margin: 0 0 6px; overflow-wrap: anywhere; }
+.cb-guide .pim-way { margin-bottom: 8px; }
+.cb-guide-title { font-size: 16px; font-weight: 600; }
+.cb-guide-requests, .cb-guide-help { margin: 0 0 8px; padding-left: 20px; }
+.cb-guide-requests a { text-decoration: underline; text-underline-offset: 3px; }
+.cb-guide-ways { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 6px; }
+.cb-guide-ways .btn { min-height: 32px; }
+.cb-guide .cb-muted { color: var(--text-muted); }
+@media (max-width: 640px) {
+	.cb-guide { margin-left: 8px; margin-right: 8px; }
+	.cb-guide-ways .btn { min-height: 44px; flex: 1 1 100%; }
+}
+
+/* The ERPNext records of a step, one to a line. */
+.cb-records {
+	list-style: none;
+	margin: 8px 0 0;
+	padding: 0;
+}
+.cb-records li {
+	margin: 0 0 6px;
+}
+
+/* A long list name wraps on a phone: it stays at the left, where the eye looks for the way back. */
+.cb-btn.link.cb-back {
+	text-align: left;
+}
+
+/* The line of an order of a shop (public/js/store_guided_orders.js): on its page of Orders and Shops
+   and over ERPNext's own forms. Colours and type come from the Desk theme, light and dark, and the
+   sizes are those of the simple pages. Where a step stands is always said in words as well. */
+.sg-holder { margin: 0 0 16px; }
+.sg { border: 1px solid var(--border-color); border-radius: 14px; background: var(--card-bg, var(--bg-color)); padding: 14px 16px; font-size: 15px; line-height: 1.5; color: var(--text-color); }
+.sg p, .cb-simple .sg-what { margin: 0 0 8px; overflow-wrap: anywhere; }
+.sg-what { color: var(--text-muted); }
+.sg-what strong { color: var(--text-color); font-weight: 600; margin-right: 6px; }
+.sg .pim-way { margin-bottom: 6px; }
+.sg .pim-path, .sg-steps { margin: 0 0 10px; }
+.sg-steps { padding-left: 22px; }
+.sg-steps li[aria-current] { font-weight: 500; }
+/* A request's steps where the PIM's picture of them is not there: a plain numbered row of buttons. */
+.cb-plain-steps { margin: 8px 0 12px; }
+.cb-plain-steps .cb-btn.link { display: inline; padding: 3px 0; text-align: left; font-weight: 400; text-decoration: none; }
+.cb-plain-steps .cb-btn.link strong { font-weight: 500; text-decoration: underline; }
+.cb-plain-steps .cb-btn.link[aria-current] strong { font-weight: 700; }
+.sg-did { margin: 0 0 10px; font-size: 14px; color: var(--text-muted); }
+.sg-did summary { cursor: pointer; overflow-wrap: anywhere; }
+.sg-did .sg-more { text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
+.sg-did ol { margin: 6px 0 0; padding-left: 22px; }
+.sg-next { border-left: 4px solid var(--blue-500, #0289f7); padding: 2px 0 2px 12px; margin: 0 0 10px; }
+.sg-next.sg-orange { border-left-color: var(--orange-500, #e86c13); }
+.sg-next.sg-green { border-left-color: var(--green-500, #30a66d); }
+.sg-next.sg-gray { border-left-color: var(--gray-500, #999); }
+.sg-next h3 { font-size: 16px; font-weight: 600; margin: 0 0 4px; }
+.sg-who, .sg-others, .sg-does, .cb-simple .cb-does { color: var(--text-muted); font-size: 14px; }
+.sg-does, .cb-simple .cb-does { margin-top: 8px; }
+.sg-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.sg-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 8px 16px; border-radius: 10px; border: 1px solid var(--border-color); background: var(--card-bg, var(--bg-color)); color: var(--text-color); font-size: 15px; font-weight: 500; text-align: center; cursor: pointer; }
+.sg-btn:hover { background: var(--subtle-fg); }
+.sg-btn.primary { background: var(--btn-primary, var(--primary)); border-color: transparent; color: var(--neutral, #fff); }
+.sg-btn.primary:hover { opacity: 0.88; }
+.sg-also { border-top: 1px solid var(--border-color); padding-top: 10px; margin: 0 0 10px; }
+.sg-ways { display: flex; flex-wrap: wrap; gap: 4px 20px; border-top: 1px solid var(--border-color); padding-top: 6px; }
+.sg-link { min-height: 44px; padding: 8px 0; border: 0; background: none; color: var(--text-color); font-size: 15px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; text-align: left; }
+.sg :is(button, summary):focus-visible, .sg-link:focus-visible { outline: 2px solid var(--blue-500, #0289f7); outline-offset: 2px; }
+/* A row of a list of orders says what comes next on it. */
+.cb-todo { font-size: 14px; color: var(--text-muted); }
+.cb-todo.mine { color: var(--text-color); }
+@media (max-width: 640px) {
+	.sg { padding: 12px; }
+	.sg-btn { width: 100%; }
+	.sg-ways { flex-direction: column; gap: 0; }
+}

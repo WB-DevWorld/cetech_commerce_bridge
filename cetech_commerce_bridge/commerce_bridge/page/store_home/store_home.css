@@ -32,6 +32,9 @@ a.cb-row:hover .cb-row-name, button.cb-row:hover .cb-row-name { text-decoration:
 .cb-row-name { font-weight: 500; }
 .cb-row-end { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex: none; }
 .cb-why { color: var(--text-on-orange, #a33e00); font-size: 14px; }
+/* A row that a customer waits for says so in words; the tint only helps the eye. */
+.cb-mark { align-self: flex-start; font-size: 12px; font-weight: 500; padding: 1px 8px; border-radius: 999px; background: var(--bg-blue, #e6f4ff); color: var(--text-on-blue, #0b5cad); }
+.cb-more { margin: 8px 0 2px; }
 .cb-line { display: flex; align-items: baseline; gap: 8px; color: var(--text-muted); font-size: 14px; }
 .cb-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
 .cb-dot.cb-green { background: var(--green-500, #30a66d); }

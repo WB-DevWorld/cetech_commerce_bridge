@@ -31,7 +31,7 @@ stock, or something we have never sold.
    and not pieces).
 5. **Company** (the business that would sell it) and **Shop or Store** (where the customer wants it).
 6. Optional: **Buying** (for themselves, in bulk, for a business), **Needed By**, **Town**, a **Note**.
-7. Save.
+7. Save. The request's own page opens (below) and says what happens next.
 
 Once an Item and a company are chosen, the form says where the Item is free to sell ("Free to sell: 3 at
 Stores, 0 at Front Shop") and what customers already wait for. If it is at another of your shops, you
@@ -43,16 +43,16 @@ can say so to the customer at once, or choose that shop.
 | --- | --- | --- |
 | **In stock, tell the customer** | The shop or store you chose holds enough that nobody else waits for. No Material Request was made | Tell the customer, then press **Customer Told** |
 | **On a Material Request** | The goods were put on the company's **draft** Material Request, or they are already asked for or on order. The request's activity, at the foot of the form, says which | Nothing. A buyer checks the draft and submits it |
-| **Waits for the product to be added** | No Item was chosen: ERPNext cannot ask for a product it does not know | Add the product (the form links to the PIM's page for it). Then choose its **Item** on the request and save: it goes on a Material Request by itself |
+| **Waits for the product to be added** | No Item was chosen: ERPNext cannot ask for a product it does not know | Add the product in the PIM. Then press **Choose its Item** on the request's page (or choose the Item on the full form and save): it goes on a Material Request by itself |
 | **Arrived, tell the customer** | The goods came into the shop or store the customer wants them at | Tell the customer, then press **Customer Told** |
 | **In stock, the shop tells its customers** or **Arrived, the shop tells its customers** | The goods are here for a line an online shop sent for its own customers (below) | Nothing: nobody here has to ring anyone. The shop tells its customers and says so |
 | **Customer told** | Somebody told them; the form says who and when | Nothing. The sale is made as any other |
 | **Closed without goods** | Closed with a reason | Nothing |
 | **New** | Written down, and not on any list yet. ERPNext refused its Material Request, or the draft was deleted. The activity says why | Put right what it says, then save the request again; or close it |
 
-**Customers to tell** shows on Orders and Shops once the goods of a request are here, with the count of
-those you may see. Press it for the list. Whoever wrote the request down also gets a note under the bell when its goods
-arrive.
+**Customers to tell** shows on Orders and Shops once the goods of a request are here, with a row for
+each of those you may see. Press a row for the request's page. Whoever wrote the request down also gets
+a note under the bell when its goods arrive.
 
 **Close Without Goods** (the customer no longer wants it, or the goods will not come) asks why. What the
 request added is taken off the draft Material Request. A Material Request that is already submitted is
@@ -61,6 +61,68 @@ for the next customer who asks (rule 5 below).
 
 Once a request is on a Material Request, its Item, How Many, Unit, Company and Shop or Store cannot be
 changed. Close it and write a new one.
+
+### From the request to the goods, guided
+
+Asked for by Frank on 26 December 2026 (the staff workflow, "From customer demand to check-in"): nobody
+should have to search, guess or go back to find the next thing to do. Code: `guided/requests.py`, which
+holds no rule (rules 1 to 11 stay in `customer_requests.py`), `public/js/store_guided_requests.js` and
+`public/css/store_guided.css`. Tests: `test_guided_requests` and
+`tests/js/test_store_guided_requests.js`.
+
+**One place decides what is next.** For a request, `guided.requests.next_task` says the step it stands
+at, the one thing to do, whose turn it is and, when it is another person's, who has it and how this
+person will know the outcome. The lists on the first page, the request's page and the box on ERPNext's
+forms all ask it. Whose turn a buying or receiving task is comes from the role that does this work
+together with ERPNext's own permission (`TURNS`): a buyer who may make a Purchase Receipt in ERPNext is
+still told that receiving is the storekeeper's.
+
+**The first page** (Orders and Shops). For whoever may write a request down, **A customer asks for
+something we do not have** stands at the top. Under it each person's own lists, one row for each task,
+oldest first:
+
+| List | Whose | A row |
+| --- | --- | --- |
+| Customers to tell | Sales staff, and whoever wrote the request down | One request: opens its page |
+| Requests that wait for a product to be added | Sales and buying staff, and whoever wrote it down | One request: opens its page |
+| Requests to look at again | Sales and buying staff, and whoever wrote it down | One request: opens its page |
+| Material Requests to check for customers | Buying staff | One draft Material Request: opens it |
+| Goods to order for customers | Buying staff | One Material Request with goods not yet ordered: opens a new Purchase Order with them filled in. A draft Purchase Order: opens it |
+| Goods to receive for customers | Stock staff | One Purchase Order with goods to come: opens a new Purchase Receipt with them filled in. A draft Purchase Receipt: opens it. A Material Request that asks for goods to be moved from another store: opens it |
+
+On the first page the last three stand inside each person's own buying work (`guided/buying.py`): **Material Requests to check**, **Material Requests to order**, **Purchase Orders to finish** and **Goods to receive** hold every such record the person may read, with the rows customers wait for marked **A customer waits for this** and first. The lists above remain as pages of their own, reached from a form's **Return to**.
+
+A row for an ERPNext record says for how many customers it is. **Requests that wait for someone else**
+is one line with its count, and its list says for each request who has it now. A day the customer
+named that has passed is said on the row.
+
+**A request's own page** (`/desk/store-home/request/<number>`) shows the whole way from request to
+support with this station marked, the goods, the customer, the company and the shop or store; five
+named steps (Asked for, Checked against stock, Ordered, Goods came, Customer told), each with its state
+in words; the one button with a sentence on what it does, or who has it now; what happened at the step
+looked at, with its ERPNext records for whoever may open them; every note on the request with who and
+when; **Return to** the list; **Every detail** (the full form, which leads back here) and **Close
+Without Goods**. Pressing a step only shows it. After Customer Told the page says what the server
+answered and offers the next customer to tell.
+
+**The box on ERPNext's forms.** A Material Request and a Purchase Order that customers' requests stand
+behind, and every Purchase Receipt, carry a box at the top: which customers wait (each opens their
+request), what this form is for, one button, **Back to** the record before it and **Return to** the
+request or the list. The return needs no browser history. The buttons do what ERPNext's own Save,
+Submit and Create do, and nothing else, so ERPNext's own checks and its question before a submit stay.
+A request stands behind its own Material Request, the Purchase Orders made from it and their Purchase
+Receipts; a request that is covered by what was already asked for or on order stands behind every
+record of its company with its Item on it. On a Purchase Receipt the box says how to count accepted,
+short and damaged goods and cartons, and once the goods are in stock it leads to the product in the
+PIM: its page where it is not approved yet, **Start the product from photos** where it has none, or the
+words of who prepares it next for somebody who may not open the PIM.
+
+**What it does not do.** Nothing here submits, orders, receives or moves stock by itself, and no
+existing rule changed. Free stock at another shop or store of the company is said in words on the
+request's page; moving it is ERPNext's own Material Transfer, as before. A market purchase with a cash
+bill is ERPNext's own Purchase Invoice with Update Stock, named in words on the Material Request's box.
+The pages show the whole way and the named steps through the PIM's `pimJourney`; where that is not
+there they show everything else.
 
 ### A line an online shop sends for its own customers
 
@@ -421,6 +483,11 @@ Nothing is sent to the shop: it asks when it wants to know.
   come off the draft. A Material Request that is no longer a draft is never changed.
 - **The calls are tested as a shop makes them**: `test_customer_request_lines` passes each one through
   Frappe's own reading of the JSON body and the address, and checks that each takes only its method.
+- **The guided pages add no record, box, switch, patch or round.** `guided/requests.py` reads; its two
+  presses (`choose_item`, `check_again`) save the request as the full form does, for a person who may
+  write it. `hooks.py` loads `store_guided_requests.js` and `store_guided.css` on every desk page, for
+  the box on ERPNext's three forms. Which product an Item belongs to is read from the PIM's stock items
+  (`PIM SKU.erp_item`), because `cetech_pim.api` has no function for it yet.
 - **Upgrading:** `bench migrate`: one record type, one report, one role and two boxes on the Store
   Connection, one unticked and one empty. The second part adds five boxes to the Customer Request (all
   empty on a request that exists) and two statuses, one count to Erased Customers' Details, two lines
