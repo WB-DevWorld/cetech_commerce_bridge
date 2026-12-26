@@ -228,10 +228,15 @@ def check_payment_accounts(connection):
 	A Medusa store's orders take their company from the store's stock locations and from who sells
 	(``medusa/orders.py``), so its Company for Orders, which it holds for customer requests and trade
 	prices, is not the only company that is paid there: it lists a method once for each company, and
-	the row whose account is of the Sales Order's company is taken (``account_for``). Only where the
-	connection's own lines name the Company for Orders as the one company that sells, an account of
-	another company is a slip, and is refused there too. Whatever is saved here, a Payment Entry is
-	never made into an account of another company than its Sales Order's (``make_draft_payment_entry``).
+	the row whose account is of the Sales Order's company is taken (``account_for``). So on a Medusa
+	store an account of another company is never refused. Until 26 Dec 2026 it was, where the
+	connection's own lines named the Company for Orders as the one company that sells: that took a
+	store for a slip whose other companies sell from their stock locations alone (one its own goods,
+	one the plans), which no line here names, and the staging store could not be given a Company for
+	Orders. Nothing here can tell such a company from a slip; only the store knows who sells from a
+	location. Whatever is saved here, a Payment Entry is never made into an account of another company
+	than its Sales Order's (``make_draft_payment_entry``), and a row of a company that never sells at
+	the store is never taken.
 	"""
 	rows = connection.get("payment_accounts") or []
 	if connection.make_payment_entries and not rows:
@@ -246,8 +251,8 @@ def check_payment_accounts(connection):
 		if connection.market
 		else connection.order_company
 	)
-	named = companies_named(connection)
-	several = connection.store_kind == "medusa" and (not named or bool(named - {company}))
+	if connection.store_kind == "medusa":
+		company = None
 	seen = set()
 	for row in rows:
 		method = " ".join((row.payment_method or "").split()).lower()
@@ -269,36 +274,14 @@ def check_payment_accounts(connection):
 				),
 				frappe.ValidationError,
 			)
-		if not company or account.company == company or several:
+		if not company or account.company == company:
 			continue
-		if connection.store_kind == "medusa":
-			frappe.throw(
-				_(
-					"The account {0} belongs to {1}, and this connection names {2} alone as the company that sells at this store. Choose one of {2}'s accounts. If {1} sells there too, name it first under Which Company Each Sales Surface Sells For."
-				).format(row.account, account.company, company),
-				frappe.ValidationError,
-			)
 		frappe.throw(
 			_("The account {0} belongs to another company than {1}. Choose one of {1}'s.").format(
 				row.account, company
 			),
 			frappe.ValidationError,
 		)
-
-
-def companies_named(connection):
-	"""The companies a Medusa store's own lines say sell or are paid there: Which Company Each Sales
-	Surface Sells For, Who Sells in Each Shop and One Payment for Several Companies. A company that
-	sells from its stock location alone (paid plans) is in none of them: only the store knows it."""
-	named = set()
-	for table, fields in (
-		("medusa_surfaces", ("company",)),
-		("medusa_sellers", ("company",)),
-		("shared_payments", ("collecting_company", "company")),
-	):
-		for row in connection.get(table) or []:
-			named.update(row.get(field) for field in fields if row.get(field))
-	return named
 
 
 def forget_payment_entry(doc, method=None):
