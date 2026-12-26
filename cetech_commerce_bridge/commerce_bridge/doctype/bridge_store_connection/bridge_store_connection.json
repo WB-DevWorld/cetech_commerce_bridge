@@ -54,6 +54,9 @@
   "market",
   "column_break_market",
   "store_main_currency",
+  "customer_requests_section",
+  "receive_customer_requests",
+  "customer_requests_from",
   "delivery_tab",
   "delivery_section",
   "keep_delivery_details",
@@ -61,6 +64,10 @@
   "tell_store_completed",
   "tell_store_shipped",
   "tell_engine_progress",
+  "delivery_setups_section",
+  "hold_until_delivery",
+  "column_break_delivery_setups",
+  "delivery_setups",
   "payments_section",
   "make_payment_entries",
   "payment_accounts",
@@ -468,6 +475,29 @@
    "description": "Read when the connection is tested, from the store's own settings: the currency its prices are kept in. A currency switcher at the store can show prices, and take payment, in other currencies as well."
   },
   {
+   "fieldname": "customer_requests_section",
+   "fieldtype": "Section Break",
+   "label": "What Customers Ask For",
+   "collapsible": 1,
+   "description": "A customer asks the shop for goods it cannot give them, and the shop passes the request on (docs/CUSTOMER_REQUESTS.md). Off until ticked. Nothing here sends anything to the store or to the customer."
+  },
+  {
+   "fieldname": "receive_customer_requests",
+   "fieldtype": "Check",
+   "label": "Receive Customer Requests from This Store",
+   "default": "0",
+   "description": "The shop sends what a customer asked for and could not get. It comes in as a Customer Request for the Company for Orders and the Warehouse for Order Lines above, or the market's, and follows the same rules as one written down by staff."
+  },
+  {
+   "fieldname": "customer_requests_from",
+   "fieldtype": "Link",
+   "options": "User",
+   "label": "The Shop's Login for Customer Requests",
+   "depends_on": "receive_customer_requests",
+   "mandatory_depends_on": "receive_customer_requests",
+   "description": "A login that has only the role Customer Request Sender. Its API key goes to the shop's team privately, never in a repository."
+  },
+  {
    "fieldname": "delivery_tab",
    "fieldtype": "Tab Break",
    "label": "Delivery and Payments"
@@ -509,6 +539,27 @@
    "label": "Tell the Delivery Engine How Deliveries Go",
    "default": "0",
    "description": "Off until ticked. For a WooCommerce shop with the Delivery Engine: a submitted Delivery Note makes the order's shipments processing; a submitted Shipment sets the carrier, tracking number and link, then dispatched; a submitted Delivery Trip makes them out for delivery; a stop marked Visited, or a Shipment's Tracking Status of Delivered, makes them delivered, with the rider's time. The engine emails the customer at each status it is set to email. It needs the engine's REST API on at the shop (package 1.0.0-m3.0-dev.9 or later) and a Read and Write key whose WordPress user has manage_shipments and update_shipment_status. It never changes the order's status, payment or totals. It goes on the send list, so it needs Sending to This Store Is Allowed and the store set to Live."
+  },
+  {
+   "fieldname": "delivery_setups_section",
+   "fieldtype": "Section Break",
+   "label": "Delivery Set-ups"
+  },
+  {
+   "fieldname": "hold_until_delivery",
+   "fieldtype": "Check",
+   "label": "Hold New Products Until Delivery Is Set Up",
+   "default": "0",
+   "description": "Off until ticked. Then a product this shop does not have yet waits on the send list until a person has checked a delivery set-up for the shop's country (the country of its Market; with no Market, any set-up of the shop). A product whose delivery wish says customers collect it waits until a checked set-up has a pick-up choice. Products the shop already has, stock figures, prices and stops are never held. Nothing here prices a delivery: the delivery system does that."
+  },
+  {
+   "fieldname": "column_break_delivery_setups",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "delivery_setups",
+   "fieldtype": "HTML",
+   "label": "This Shop's Delivery Set-ups"
   },
   {
    "fieldname": "payments_section",
@@ -1148,7 +1199,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-25 16:00:00.000000",
+ "modified": "2026-12-26 13:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Connection",

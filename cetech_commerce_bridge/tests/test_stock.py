@@ -472,9 +472,10 @@ class TestWithinAMinute(NotYetBookedCase):
 		self.assertIn(
 			"cetech_commerce_bridge.woocommerce.stock.refresh_due_stores", hooks.scheduler_events["hourly"]
 		)
-		self.assertEqual(
-			hooks.doc_events["Stock Ledger Entry"]["on_submit"],
+		# Beside it stands the note for customers who asked for the goods (customer_requests.py).
+		self.assertIn(
 			"cetech_commerce_bridge.woocommerce.stock.on_stock_ledger_entry",
+			hooks.doc_events["Stock Ledger Entry"]["on_submit"],
 		)
 
 	def test_a_note_never_stops_a_stock_movement(self):

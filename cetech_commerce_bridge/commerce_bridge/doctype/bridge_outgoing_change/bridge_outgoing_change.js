@@ -48,6 +48,10 @@
 			"The store app has no connection to this store. The change waits until a System Manager adds the store's Store Connection, with its key.",
 		"Sending Not Allowed for This Store":
 			"Sending to this store is not allowed yet. The change waits until a System Manager enters a key made for Read and Write on the store's Store Connection and ticks Sending to This Store Is Allowed.",
+		"No Delivery Set-up for This Shop Yet":
+			"This shop does not have this product yet, and it holds new products until its delivery is set up. The change waits until a PIM Manager has checked a delivery set-up for the country the shop sells in: open the shop's Store Connection and look under Delivery Set-ups. It then goes by itself.",
+		"No Pick-up Choice at This Shop Yet":
+			"This shop does not have this product yet, and the product's delivery wish says customers collect it. The change waits until a checked delivery set-up of the shop has a pick-up choice, or the wish is changed. It then goes by itself.",
 	};
 
 	const TEXT = {

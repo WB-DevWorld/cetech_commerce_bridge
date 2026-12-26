@@ -24,4 +24,12 @@ Which branch of the PIM is tested against is the first line of [`dev/PIM_REF`](.
 
 Install this app, then migrate, in that order. On a site that used the WooCommerce records inside `cetech_pim` up to 0.13, the records then change owner in one step and nothing is lost ([how it was tried](history/DELIVERY_practice_site_2026-11.md#the-first-time-this-app-goes-onto-a-site)).
 
+## Delivery to customers is another page
+
+This page is about delivering a change to the site. Delivering goods to customers is in [`DELIVERY_SETUP.md`](DELIVERY_SETUP.md), [`DELIVERY_HQ.md`](DELIVERY_HQ.md), [`DISPATCH.md`](DISPATCH.md) and [`DELIVERY_ENGINE_FIELDS.md`](DELIVERY_ENGINE_FIELDS.md). In short, from 26 Dec 2026 (not released):
+
+- **Who owns what stays as it is.** The delivery system keeps the areas, the offers, the rate cards, the prices and the promise rules: the Delivery Engine at a WooCommerce shop, the shop's own delivery choices at Medusa, Delivery HQ later. The store app never prices a delivery and never writes to either.
+- **A delivery set-up** writes down, in words, which delivery and pick-up choices one shop gives its customers in one country or place. It counts once it is enabled, holds a choice and a person has checked it. It is not a rule, a rate card or a price.
+- **The hold.** With Hold New Products Until Delivery Is Set Up ticked on a Store Connection (off by default), a product the shop does not have yet waits on the send list until the shop has a set-up that counts for the country it sells in. A product the shop has, a stock figure, a price and a stop are never held.
+
 **If the work stops:** whatever is on `main` is a working version. To carry on, start from the [handover](https://github.com/WB-DevWorld/CETECH-ERPNext/blob/main/docs/knowledge/HANDOVER.md).

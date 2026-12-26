@@ -30,7 +30,7 @@
 	// Whatever a list below says, a set-up leaves these alone: only a person opens a store or types a key.
 	const NEVER = [
 		"external_instance", "key_access", "sending_allowed", "consumer_key", "consumer_secret", "medusa_secret_key",
-		"paystack_secret_key", "webhook_secret", "trade_requests_from",
+		"paystack_secret_key", "webhook_secret", "trade_requests_from", "customer_requests_from",
 	];
 
 	// The boxes left out on purpose, each with what has to happen first.
@@ -139,7 +139,9 @@
 		make_payment_entries: { says: "Paid orders get a draft Payment Entry, for a person to check." },
 		check_paystack: { says: "New payments are looked up at Paystack." },
 		receive_trade_requests: { kind: MEDUSA, says: "Requests for a trade account come in as Leads." },
+		receive_customer_requests: { says: "What customers asked the shop for and could not get comes in as Customer Requests." },
 		compare_daily: { says: "Once a day the shop is compared with what was sent, and what differs is listed." },
+		hold_until_delivery: { says: "A product the shop does not have yet waits until a delivery set-up for the shop has been checked." },
 		remove_old_records: { says: "Old records of stock figures and prices sent are removed." },
 	};
 

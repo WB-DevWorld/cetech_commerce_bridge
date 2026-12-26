@@ -2,7 +2,7 @@
 # License: MIT. See license.txt
 
 """The simple pages of the store app (`store-home`): what needs this person, one order on one page,
-and whether a product has reached each shop.
+whether a product has reached each shop, and the way to write down what a customer asked for.
 
 It holds no rule of its own. It reads the ordinary records with the person's own rights, and the
 buttons of its pages call the same functions the full pages call (woocommerce/orders.py,
@@ -15,13 +15,15 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, get_datetime
 
-from cetech_commerce_bridge import off_sale
+from cetech_commerce_bridge import customer_requests, delivery_setup, off_sale
 from cetech_commerce_bridge.medusa.stock import erpnext_item
 from cetech_commerce_bridge.permissions import has_app_permission
 from cetech_commerce_bridge.sending import (
 	CHANGE,
 	HELD_EARLIER_CHANGE,
 	HELD_NO_CONNECTION,
+	HELD_NO_DELIVERY_SETUP,
+	HELD_NO_PICK_UP,
 	HELD_NO_SENDER,
 	HELD_SENDING_NOT_ALLOWED,
 	HELD_STORE_NOT_LIVE,
@@ -58,6 +60,7 @@ MAPPING = "PIM External Entity Mapping"
 MESSAGE = "Bridge Incoming Message"
 DIFFERENCE = "Bridge Difference"
 STORE_PRODUCT = "Bridge Store Product"
+REQUEST = customer_requests.REQUEST
 
 ROWS_ON_HOME = 5
 ROWS_ON_LIST = 20
@@ -89,13 +92,15 @@ ROW_FIELDS = (
 def home():
 	"""What needs this person, most urgent first. A group with nothing in it is left out."""
 	_require_user()
-	groups = [group for group in [*_order_groups(), *_shop_groups()] if group["count"]]
+	groups = [group for group in [*_order_groups(), *_request_groups(), *_shop_groups()] if group["count"]]
 	return {
 		"first_name": frappe.db.get_value("User", frappe.session.user, "first_name") or "",
 		"groups": groups,
 		"shops": _shops(),
 		"sees_orders": _may(ORDER),
 		"sees_products": _may(MODEL),
+		# Whoever may write down what a customer asked for and could not get (customer_requests.py).
+		"takes_requests": bool(frappe.has_permission(REQUEST, "create")),
 	}
 
 
@@ -138,6 +143,27 @@ def _orders_group(key, title, filters, mine=True):
 		"note": None,
 		"kind": "orders",
 	}
+
+
+def _request_groups():
+	"""Customers whose goods are here and who have not been told, among the requests this person may see."""
+	if not _may(REQUEST):
+		return []
+	filters = {"status": ("in", customer_requests.TO_TELL)}
+	found = frappe.get_list(REQUEST, filters=filters, pluck="name", limit_page_length=MOST_LOOKED_AT)
+	return [
+		{
+			"key": "tell",
+			"title": _("Customers to tell"),
+			"note": _("Their goods are here. Tell each one, then press Customer Told."),
+			"count": len(found),
+			"rows": [],
+			"mine": True,
+			"kind": "list",
+			"list": REQUEST,
+			"filters": {"status": ["in", list(customer_requests.TO_TELL)]},
+		}
+	]
 
 
 def _shop_groups():
@@ -205,6 +231,9 @@ def _shop_groups():
 				},
 			}
 		)
+	if _may(CHANGE) and _may(CONNECTION):
+		# New products that wait for a shop's delivery set-up, a line for each such shop.
+		groups += delivery_setup.home_groups()
 	return groups
 
 
@@ -243,6 +272,8 @@ def held_words(reason):
 		HELD_NO_SENDER: _("This kind of shop cannot be sent to yet"),
 		HELD_EARLIER_CHANGE: _("Waits for an earlier update to finish"),
 		HELD_WAITS_FOR: _("Waits until its main product is at the shop"),
+		HELD_NO_DELIVERY_SETUP: _("Waits until a delivery set-up for this shop has been checked"),
+		HELD_NO_PICK_UP: _("Waits until this shop's delivery set-up has a pick-up choice"),
 	}.get(reason, reason)
 
 

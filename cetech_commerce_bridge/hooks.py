@@ -38,6 +38,8 @@ doctype_js = {
 		"public/js/store_connection_prices.js",
 		# What is on, in plain words, and the ready-made set-ups (D67).
 		"public/js/store_connection_set_ups.js",
+		# The shop's delivery set-ups, and how many new products wait for one (delivery_setup.py).
+		"public/js/store_connection_delivery.js",
 	],
 	# Erasing a customer's details when the customer asks (erasing.py).
 	"Bridge Store Order": "public/js/erase_customer.js",
@@ -121,7 +123,11 @@ doc_events = {
 	# A store product's suggested PIM product is only the store app's guess. When that PIM
 	# product is deleted, the guess goes with it, so that it never stands in the way.
 	"PIM Product Model": {
-		"on_trash": "cetech_commerce_bridge.woocommerce.intake.forget_suggestions_of",
+		"on_trash": [
+			"cetech_commerce_bridge.woocommerce.intake.forget_suggestions_of",
+			# Its delivery wishes for a shop go with it too (delivery_setup.py).
+			"cetech_commerce_bridge.delivery_setup.forget_wishes_of",
+		],
 		# One the PIM keeps back comes off sale at a WooCommerce shop that asks for it (woocommerce/stops.py).
 		# In the same way a Medusa shop's sales channels follow it at once (medusa/stops.py).
 		"on_update": [
@@ -152,7 +158,17 @@ doc_events = {
 	# Stock to the store (0.14.1): what moves stock, or sells it before ERPNext books it, notes its
 	# Items, and the round of every minute works out their figures. Only a note: nothing here can
 	# stop a stock movement, a sale or an order.
-	"Stock Ledger Entry": {"on_submit": "cetech_commerce_bridge.woocommerce.stock.on_stock_ledger_entry"},
+	"Stock Ledger Entry": {
+		"on_submit": [
+			"cetech_commerce_bridge.woocommerce.stock.on_stock_ledger_entry",
+			# Goods that come in are noted for the customers who asked for them (customer_requests.py).
+			# Only a note too: the round of every minute does the work.
+			"cetech_commerce_bridge.customer_requests.on_stock_ledger_entry",
+		]
+	},
+	# A draft Material Request the store app made for customers' requests can be deleted as usual:
+	# its requests forget it (customer_requests.py).
+	"Material Request": {"on_trash": "cetech_commerce_bridge.customer_requests.forget_material_request"},
 	"Sales Order": {
 		**{
 			event: "cetech_commerce_bridge.woocommerce.stock.on_selling_document"
@@ -282,6 +298,8 @@ has_permission = {
 # Every hour, PIM Managers are told when a count of what needs a person has gone up
 # (cetech_commerce_bridge.monitoring). Every day, each store with Compare Every Day ticked is
 # compared with the holding list and the PIM (cetech_commerce_bridge.woocommerce.comparison).
+# Every minute, goods that came in are looked at for the customers who asked for them, and once an
+# hour every waiting request (cetech_commerce_bridge.customer_requests). Nothing is sent to anyone.
 # Customers' details are never cleared by a clock (Frank, 5 Dec 2026): they are erased on a
 # person's request (erasing.py), and nothing here may run it by days (docs/PERSONAL_DATA.md).
 scheduler_events = {
@@ -292,6 +310,8 @@ scheduler_events = {
 			# The send list and the incoming list. Frappe starts no second round while one is running.
 			"cetech_commerce_bridge.sending.worker.process_due",
 			"cetech_commerce_bridge.receiving.worker.process_due",
+			# Goods that came in since the last minute, for the customers who asked for them.
+			"cetech_commerce_bridge.customer_requests.look_at_arrivals",
 		],
 		"*/5 * * * *": [
 			"cetech_commerce_bridge.woocommerce.stock.queue_due_stores",
@@ -324,6 +344,8 @@ scheduler_events = {
 		"cetech_commerce_bridge.medusa.sale_prices.queue_due_stores",
 		"cetech_commerce_bridge.medusa.trade_prices.queue_due_stores",
 		"cetech_commerce_bridge.medusa.trade_customers.queue_due_stores",
+		# Every customer request that waits for goods, in case a note of the minute's round was lost.
+		"cetech_commerce_bridge.customer_requests.look_at_all_waiting",
 	],
 	"daily": [
 		# The PIM's main picture on ERPNext Items, where Picture Store asks for it.

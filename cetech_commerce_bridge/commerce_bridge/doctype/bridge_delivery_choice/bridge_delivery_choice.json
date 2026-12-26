@@ -1,0 +1,73 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-12-26 10:00:00",
+ "description": "One delivery or pick-up choice a shop offers its customers in one country or place, in words. It holds no price.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "title",
+  "kind",
+  "promise",
+  "note",
+  "shop_reference"
+ ],
+ "fields": [
+  {
+   "fieldname": "title",
+   "fieldtype": "Data",
+   "label": "Choice",
+   "in_list_view": 1,
+   "reqd": 1,
+   "columns": 3,
+   "description": "As the customer reads it at the shop, such as Standard Delivery or Collect at the Shop."
+  },
+  {
+   "fieldname": "kind",
+   "fieldtype": "Select",
+   "label": "Kind",
+   "options": "Delivery\nPick-up",
+   "default": "Delivery",
+   "in_list_view": 1,
+   "reqd": 1,
+   "columns": 2
+  },
+  {
+   "fieldname": "promise",
+   "fieldtype": "Data",
+   "label": "Promise in Words",
+   "in_list_view": 1,
+   "columns": 3,
+   "description": "What the customer is told about when, such as Next working day. A person types it. No price goes here."
+  },
+  {
+   "fieldname": "note",
+   "fieldtype": "Data",
+   "label": "Note",
+   "in_list_view": 1,
+   "columns": 2,
+   "description": "For staff only."
+  },
+  {
+   "fieldname": "shop_reference",
+   "fieldtype": "Data",
+   "label": "The Shop's Number",
+   "read_only": 1,
+   "no_copy": 1,
+   "description": "Filled in when the choice was read from the shop. Empty for one typed by hand."
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-26 10:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Commerce Bridge",
+ "name": "Bridge Delivery Choice",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "creation",
+ "sort_order": "ASC",
+ "states": [],
+ "istable": 1,
+ "editable_grid": 1
+}

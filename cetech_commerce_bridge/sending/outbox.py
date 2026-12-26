@@ -17,12 +17,14 @@ from cetech_pim.api import assert_no_secrets, canonical_json, payload_hash
 from frappe import _
 from frappe.utils import cint, flt, now_datetime
 
+from cetech_commerce_bridge import delivery_setup
 from cetech_commerce_bridge.sending import (
 	CANCELLED,
 	CHANGE,
 	DEFAULT_MAX_ATTEMPTS,
 	DUE_STATUSES,
 	HELD_EARLIER_CHANGE,
+	HELD_FOR_DELIVERY,
 	HELD_NO_SENDER,
 	HELD_STORE_NOT_LIVE,
 	HELD_STORE_OFF,
@@ -54,6 +56,17 @@ INSTANCE = "PIM External Instance"
 SYSTEM = "PIM External System"
 # How many ticked changes may be sent again in one go (the list page says the same number).
 MOST_AT_ONCE = 500
+# What says which thing at the store a change is about, and which PIM record.
+SUBJECT_FIELDS = (
+	"name",
+	"external_instance",
+	"operation",
+	"business_key",
+	"subject_doctype",
+	"subject_name",
+	"store_entity_type",
+	"locale",
+)
 
 
 def enqueue_change(
@@ -197,9 +210,7 @@ def turn_of(operation, payload, takes_off_sale=False):
 
 def held_reason(name):
 	"""Why this change may not go out now, in the words of the Held Because box, or None."""
-	change = frappe.db.get_value(
-		CHANGE, name, ["external_instance", "operation", "business_key", "creation"], as_dict=True
-	)
+	change = frappe.db.get_value(CHANGE, name, ["creation", *SUBJECT_FIELDS], as_dict=True)
 	if not change:
 		return None
 	held = store_held_reason(change.external_instance)
@@ -210,7 +221,9 @@ def held_reason(name):
 	waits = waits_for(name)
 	if waits and not store_ids.reference_of(change.external_instance, **waits):
 		return HELD_WAITS_FOR
-	return None
+	# A product the store does not have yet, at a store that holds new products until a person has
+	# checked its delivery set-up. Never anything else, and nothing at all while that box is unticked.
+	return delivery_setup.held_reason(change)
 
 
 def waits_for(name):
@@ -268,6 +281,15 @@ def still_held(external_instance, names):
 		if record not in at_store:
 			at_store[record] = store_ids.reference_of(external_instance, **waits)
 		if not at_store[record]:
+			held.add(row.name)
+	known = {}
+	for row in frappe.get_all(
+		CHANGE,
+		filters={"name": ("in", names), "held_for": ("in", HELD_FOR_DELIVERY)},
+		fields=["held_for", *SUBJECT_FIELDS],
+	):
+		# Still held for the same reason. Another reason, or none, is written down by the worker.
+		if delivery_setup.held_reason(row, known) == row.held_for:
 			held.add(row.name)
 	return held
 

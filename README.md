@@ -50,7 +50,9 @@ ERPNext stays the authority for Items, stock, prices and accounts. Neither app w
 | Wholesale and quantity prices | `woocommerce/b2bking.py`, `woocommerce/woodmart.py`, `medusa/quantity_prices.py` | [`docs/WHOLESALE.md`](docs/WHOLESALE.md), [`docs/QUANTITY_PRICES.md`](docs/QUANTITY_PRICES.md) |
 | Markets | `markets.py` | Country, currency and warehouses of a shop. [`docs/MARKETS.md`](docs/MARKETS.md) |
 | Packing and delivery | `dispatch/`, `delivery_hq/` | Plan of an order, dispatch board, rider page; Delivery HQ, a preview only. [`docs/DISPATCH.md`](docs/DISPATCH.md), [`docs/DELIVERY_HQ.md`](docs/DELIVERY_HQ.md) |
+| Delivery set-ups | `delivery_setup.py`, `medusa/delivery_choices.py` | What a shop offers in a country, in words and with no price; a product's delivery wish; new products held until a set-up is checked, off by default. [`docs/DELIVERY_SETUP.md`](docs/DELIVERY_SETUP.md) |
 | Where a sale came from | `order_tags.py` | Storefront, platform and store order number. [`docs/ORDER_TAGS.md`](docs/ORDER_TAGS.md), [`docs/SALES_CHANNELS.md`](docs/SALES_CHANNELS.md) |
+| What customers ask for | `customer_requests.py` | Who asked for goods we do not have, the company's one draft Material Request for them, and who is to be told when they arrive. A shop may send requests too, off by default. [`docs/CUSTOMER_REQUESTS.md`](docs/CUSTOMER_REQUESTS.md) |
 | Helpers inside a shop | `shop_helpers/` | WordPress plugins for things WooCommerce cannot do alone. [`shop_helpers/README.md`](shop_helpers/README.md) |
 | For any new shop | | What a shop must do, with its acceptance cases. [`docs/SHOP_CONTRACT.md`](docs/SHOP_CONTRACT.md) |
 
@@ -100,6 +102,7 @@ python3 scripts/check_public_safe.py
 | [docs/WATCHING.md](docs/WATCHING.md), [docs/PERSONAL_DATA.md](docs/PERSONAL_DATA.md) | Alerts and comparison; customers' details |
 | [docs/PICTURE_STORE.md](docs/PICTURE_STORE.md) | Pictures on a public store |
 | [docs/DELIVERY_ENGINE_FIELDS.md](docs/DELIVERY_ENGINE_FIELDS.md) | What the delivery plugin records on an order |
+| [docs/DELIVERY_SETUP.md](docs/DELIVERY_SETUP.md) | A shop's delivery set-ups, and the hold on new products |
 | [docs/DELIVERY.md](docs/DELIVERY.md) | How a change reaches staging and production |
 | [docs/quality/](docs/quality/STANDARD.md) | The standard, the [gate](docs/quality/QUALITY-GATE.md) and the [audit](docs/quality/EXPERIENCE-AUDIT.md) |
 | [docs/test_sheets/](docs/test_sheets/README.md) | Sheets for a person who tests by hand |

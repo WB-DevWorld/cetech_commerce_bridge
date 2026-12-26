@@ -1,0 +1,195 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-12-26 10:00:00",
+ "description": "What one shop offers its customers for delivery and pick-up in one country, or in one region or town of it, in words. The delivery system keeps the areas, the prices and the rules: nothing here prices a delivery, and nothing here is sent to a shop. A set-up counts once it is enabled, holds at least one choice and a person has checked it.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "title",
+  "shop_section",
+  "external_instance",
+  "country",
+  "place",
+  "column_break_shop",
+  "managed_by",
+  "enabled",
+  "choices_section",
+  "choices",
+  "reading_section",
+  "last_read_on",
+  "column_break_reading",
+  "last_read_note",
+  "checked_section",
+  "confirmed_by",
+  "column_break_checked",
+  "confirmed_on"
+ ],
+ "fields": [
+  {
+   "fieldname": "title",
+   "fieldtype": "Data",
+   "label": "Set-up",
+   "read_only": 1,
+   "hidden": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "shop_section",
+   "fieldtype": "Section Break",
+   "label": "The Shop and the Place"
+  },
+  {
+   "fieldname": "external_instance",
+   "fieldtype": "Link",
+   "label": "Store",
+   "options": "PIM External Instance",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "search_index": 1,
+   "set_only_once": 1,
+   "description": "The shop this set-up is for. It cannot be changed afterwards: make another set-up for another shop."
+  },
+  {
+   "fieldname": "country",
+   "fieldtype": "Link",
+   "label": "Country",
+   "options": "Country",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "description": "The country the customers are in."
+  },
+  {
+   "fieldname": "place",
+   "fieldtype": "Data",
+   "label": "Region or Town",
+   "in_list_view": 1,
+   "description": "Leave empty for the whole country. Fill it in when the shop offers something else in one region or town, such as Greater Accra."
+  },
+  {
+   "fieldname": "column_break_shop",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "managed_by",
+   "fieldtype": "Select",
+   "label": "Who Keeps the Delivery Rules",
+   "options": "\nThe Delivery Engine at the shop\nThe shop's own delivery choices (Medusa)\nBy hand",
+   "description": "Where the areas, prices and promises are kept and changed. This page only writes down what the shop offers, so that staff can see it and check it."
+  },
+  {
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "label": "Enabled",
+   "default": "1",
+   "in_list_view": 1,
+   "description": "Untick to set this set-up aside without deleting it. It then counts for nothing."
+  },
+  {
+   "fieldname": "choices_section",
+   "fieldtype": "Section Break",
+   "label": "What the Shop Offers Here"
+  },
+  {
+   "fieldname": "choices",
+   "fieldtype": "Table",
+   "label": "Delivery and Pick-up Choices",
+   "options": "Bridge Delivery Choice",
+   "description": "One line for each choice the customer has. No prices: the delivery system works those out."
+  },
+  {
+   "fieldname": "reading_section",
+   "fieldtype": "Section Break",
+   "label": "Read from the Shop",
+   "depends_on": "last_read_on"
+  },
+  {
+   "fieldname": "last_read_on",
+   "fieldtype": "Datetime",
+   "label": "Choices Last Read On",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "column_break_reading",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "last_read_note",
+   "fieldtype": "Small Text",
+   "label": "What the Reading Found",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "checked_section",
+   "fieldtype": "Section Break",
+   "label": "Checked by a Person"
+  },
+  {
+   "fieldname": "confirmed_by",
+   "fieldtype": "Link",
+   "label": "Checked By",
+   "options": "User",
+   "read_only": 1,
+   "no_copy": 1,
+   "description": "Filled in by the button I have checked this set-up. Emptied again when the shop, the place or a choice is changed."
+  },
+  {
+   "fieldname": "column_break_checked",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "confirmed_on",
+   "fieldtype": "Datetime",
+   "label": "Checked On",
+   "read_only": 1,
+   "no_copy": 1,
+   "in_list_view": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-26 10:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Commerce Bridge",
+ "name": "Bridge Delivery Set-up",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "email": 0,
+   "export": 0,
+   "permlevel": 0,
+   "print": 0,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "create": 1,
+   "delete": 1,
+   "write": 1
+  },
+  {
+   "email": 0,
+   "export": 0,
+   "permlevel": 0,
+   "print": 0,
+   "read": 1,
+   "report": 1,
+   "role": "PIM Manager",
+   "create": 1,
+   "delete": 1,
+   "write": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "autoname": "hash",
+ "naming_rule": "Random",
+ "title_field": "title",
+ "show_title_field_in_link": 1,
+ "search_fields": "title",
+ "track_changes": 1
+}

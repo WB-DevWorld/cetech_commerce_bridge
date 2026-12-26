@@ -1,6 +1,7 @@
 // The simple pages of the store app: what needs this person, the orders, one order on one page, and
 // whether a product is in each shop. Everything is read through cetech_commerce_bridge/simple.py; the
-// buttons call the same functions as the full pages, which stay where they are.
+// buttons call the same functions as the full pages, which stay where they are. Whoever may write down
+// what a customer asked for and could not get has the way to that form and its list.
 //
 // Addresses: store-home, store-home/orders, store-home/orders/<group>, store-home/order/<name>,
 // store-home/products.
@@ -22,6 +23,8 @@
 	const ORDERS = "cetech_commerce_bridge.woocommerce.orders.";
 	const DELIVERY = "cetech_commerce_bridge.woocommerce.delivery.";
 	const PAGE = "store-home";
+	// What a customer asked for and could not get (customer_requests.py): its own form and list.
+	const REQUEST = "Bridge Customer Request";
 
 	const GROUPS = {
 		payments: "Check these payments",
@@ -113,6 +116,10 @@
 		html += '<nav class="cb-ways" aria-label="' + esc(t("Look something up")) + '">';
 		if (data.sees_orders) html += way("orders", t("All orders"), t("Newest first"));
 		if (data.sees_products) html += way("products", t("Is a product in the shops?"), t("See where each one stands"));
+		if (data.takes_requests) {
+			html += does("ask", t("A customer asks for something we do not have"), t("Write it down, so that buying can start"));
+			html += does("asked", t("What customers asked for"), t("Every request and where it stands"));
+		}
 		html += "</nav>";
 		if (data.shops.length) {
 			html += '<section class="cb-card"><h2>' + esc(t("Your shops")) + "</h2>";
@@ -135,6 +142,11 @@
 
 	function way(to, title, hint) {
 		return '<button class="cb-way" data-go="' + to + '"><strong>' + esc(title) + "</strong>" + muted(hint) + "</button>";
+	}
+
+	// A way that opens a full page of Frappe's, not one of this page's own.
+	function does(act, title, hint) {
+		return '<button class="cb-way" data-act="' + act + '"><strong>' + esc(title) + "</strong>" + muted(hint) + "</button>";
 	}
 
 	function orderGroup(group) {
@@ -474,6 +486,10 @@
 					.finally(() => busy(false));
 			} else if (data.act === "full") {
 				frappe.set_route("Form", "Bridge Store Order", view.order.name);
+			} else if (data.act === "ask") {
+				frappe.new_doc(REQUEST);
+			} else if (data.act === "asked") {
+				frappe.set_route("List", REQUEST, "List");
 			}
 		});
 

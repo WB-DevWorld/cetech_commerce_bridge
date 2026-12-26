@@ -277,6 +277,12 @@ class MedusaClient:
 			row.get("id"): {channel.get("id") for channel in row.get("sales_channels") or []} for row in rows
 		}
 
+	def delivery_sets(self):
+		"""Every stock location with its fulfilment sets (delivery or pick-up), their service zones, each
+		zone's areas and its shipping options: what the shop offers its customers, and where. As Medusa's
+		own Locations page asks for them. No price is asked for."""
+		return self.all_pages("stock-locations", "stock_locations", {"fields": DELIVERY_SET_FIELDS})
+
 	def inventory_items(self):
 		"""Every inventory item, each with its stock at every location."""
 		return self.all_pages(
@@ -822,6 +828,11 @@ COMPARED_FIELDS = ",".join(
 )
 
 CATEGORY_READ_FIELDS = "id,name,description,handle,external_id,parent_category_id"
+# A location's delivery and pick-up sets, with each zone's areas and options (medusa/delivery_choices.py).
+DELIVERY_SET_FIELDS = (
+	"id,name,*fulfillment_sets,*fulfillment_sets.service_zones,"
+	"*fulfillment_sets.service_zones.geo_zones,*fulfillment_sets.service_zones.shipping_options"
+)
 
 FULFILMENT_FIELDS = "id,display_id,status,fulfillment_status,*items,*items.detail,*fulfillments"
 # A web address a tracking label may carry.
