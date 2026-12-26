@@ -6,7 +6,7 @@ Two hooks, both registered in `cetech_commerce_bridge/hooks.py`. Both read this 
 
 | Hook | Function | For |
 | --- | --- | --- |
-| `pim_product_delivery` | `cetech_commerce_bridge.guided.product_shops.delivery(product, surface)` | Step 3 of preparing a product, "Prepare a shop and market": delivery for this product at this shop |
+| `pim_product_delivery` | `cetech_commerce_bridge.guided.product_shops.delivery(product, surface, country=None)` | Step 3 of preparing a product, "Prepare a shop and market": delivery for this product at this shop, and for one country where the PIM names the market's |
 | `pim_product_in_shops` | `cetech_commerce_bridge.simple.product_in_shops(product)` | "Review and publish": how far the product has come at each shop |
 
 One function the page may call by name, because a line of the second answer gives that name:
@@ -17,12 +17,13 @@ One function the page may call by name, because a line of the second answer give
 
 ## 1. Delivery at one shop: `pim_product_delivery`
 
-`delivery(product, surface)`
+`delivery(product, surface, country=None)`
 
 - `product`: the name of a PIM Product Model.
 - `surface`: the code of a PIM Sales Surface (its name).
+- `country`: nothing, or the one country to answer for (26 Dec 2026; "For one country" below).
 
-It returns one object with exactly these nine keys:
+Without a country it returns one object with exactly these nine keys:
 
 | Key | What it holds |
 | --- | --- |
@@ -46,6 +47,41 @@ It returns one object with exactly these nine keys:
 | `unknown` | The store app cannot say: it sends nothing to this sales surface, the surface or the product does not exist, or the person may not read the product. Then `lines` is empty or one sentence, and nothing else is told |
 
 The rules are those of `docs/DELIVERY_SETUP.md` (PIM D76); this answer adds none. A shop is found from the sales surface: the surface's own shop, or the Medusa store whose connection names the surface. A wish written for the surface's own sales channel is said before one for the whole store.
+
+### For one country
+
+Step 3 prepares one shop and one market, and the market has a country. Asked for the shop as a whole, the answer above showed the set-ups of the country of the shop's own market, also to a person preparing words for another country. With `country` the answer is for that destination and no other.
+
+**How the country is named.** By the name of an ERPNext Country record ("Togo"). The PIM's places and sales surfaces link to that record type and so does a delivery set-up, so the PIM hands over the name it holds and nothing is translated on the way. The record's two-letter code is understood as well ("tg", in either case). Nothing, an empty text, or a country this site has no record of: the answer is the one for the shop as a whole, exactly as above, with nine keys.
+
+**How the caller knows which answer it got.** An answer for one country has a tenth key, `country`: the name of the Country record it answered for. An answer without that key is for the shop as a whole. A caller that asked about a country and reads no `country` back says so to the person, and does not show the answer as that market's.
+
+**What the answer holds.** The same keys, said for that country:
+
+| `state` | When, for the country asked about |
+| --- | --- |
+| `ready` | The shop has a set-up for this country that counts, and a product the customer collects finds a pick-up choice in it |
+| `not_checked` | A set-up is written for this country and does not count yet |
+| `missing` | Nothing is written for this country, and the shop holds new products for delivery or has checked set-ups for other countries; or the customer collects the product and this country's checked set-up has no pick-up choice |
+| `held` | A listing of this product waits on the send list for the shop's delivery set-up at this moment |
+| `off` | Nothing is written for any country and the shop does not hold new products for delivery |
+| `unknown` | As above; then there is no key `country` |
+
+`title` names the country and the shop ("Delivery to Togo is set up for Matlao", "No delivery set-up for Togo at Matlao yet"). `lines` holds only this country's set-ups. Where nothing is written for it, a line says so, and where the shop has checked set-ups for other countries they are named and nothing more: "Its checked set-ups are for Ghana. They say nothing about Togo." Another country's choices are never in the answer. `fix` opens this country's set-up, or a new one with the shop and this country filled in.
+
+**What happens to a new product is said as it is.** The box **Hold New Products Until Delivery Is Set Up** belongs to a shop, not to a country (`docs/DELIVERY_SETUP.md`): it looks at the country of the shop's market, or, for a shop with no market, at any checked set-up whichever country it is for. It never looks at the country asked about here. So `holds` and the last of the `lines` are read from the send list's own decision (`delivery_setup.held_reason`) and say one of these:
+
+| What is so | What the line says | `holds` |
+| --- | --- | --- |
+| A listing of this product waits now | The send list's own sentence for it | `true` |
+| The box is ticked, the shop does not have the product, and no set-up the box looks at is checked | "New products are held at this shop until a delivery set-up for Ghana is checked: the listing waits on the send list, and goes by itself afterwards." For a shop with no market: "... until one of its delivery set-ups is checked, for whichever country: ..." Where the box looks at another country than the one asked about, one more line: "The hold looks at Ghana, the country of this shop's market. A set-up for Togo does not end it." | `true` |
+| The box is ticked, the customer collects the product, and no checked set-up the box looks at has a pick-up choice | The same, said for the pick-up choice | `true` |
+| The state is `ready` and nothing holds | No line | `false` |
+| The shop already has the product | "Nothing waits for it: the shop already has this product, and a product the shop has is never held." | `false` |
+| The box is not ticked | "Nothing waits for it: Hold New Products Until Delivery Is Set Up is not ticked for this shop, so a new product goes there without a checked set-up for Togo." | `false` |
+| The box is ticked and another checked set-up is enough for it | "Nothing waits for it, though Hold New Products Until Delivery Is Set Up is ticked for this shop: ..." with which set-up is enough for it, and "A new product goes there without a checked set-up for Togo." | `false` |
+
+So a country with no set-up is never called held when the send list would let the product through, and a country whose set-up is ready is still called held where the shop's own hold looks at another country that has none. A hold for each destination would be a new rule; this answer adds none (PIM D76, D81 point 13).
 
 **Who sees what.** Until now only a PIM Manager or System Manager saw a shop's delivery set-ups. Through this answer, anybody who may read the product is shown the set-up's choices in words on the product's page. They hold no price and no rule.
 

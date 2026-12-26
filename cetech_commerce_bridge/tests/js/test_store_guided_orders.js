@@ -143,6 +143,38 @@ test("a press of the order's page made from a form asks first, calls the page's 
 	assert.equal(done.length, before);
 });
 
+test("whoever packs an order presses Ready to Collect by its Sales Order, and nothing else of the store order", () => {
+	const { done, frappe, frm } = desk();
+	let drawn = 0;
+	// A storekeeper may not read the store order: the page has no name for it, and the Sales Order they read.
+	const theirs = order({ name: null, customer: null, total: null, sales_order: "SO-7" });
+	const calls = () => done.filter((entry) => entry[0] === "call");
+	guided.act({ action: "ready_to_collect", label: "Ready to Collect" }, theirs, { frappe, frm, reload: () => drawn++ });
+	assert.deepEqual(calls()[0], ["call", "cetech_commerce_bridge.collection.ready_to_collect", { sales_order: "SO-7" }]);
+	guided.act({ action: "not_ready_after_all", label: "Not Ready After All" }, theirs, { frappe, frm, reload: () => drawn++ });
+	assert.deepEqual(calls()[1], ["call", "cetech_commerce_bridge.collection.not_ready_after_all", { sales_order: "SO-7" }]);
+	assert.equal(drawn, 2);
+	// The other presses of the store order stay closed to them: nothing is asked and nothing is called.
+	const before = done.length;
+	guided.act({ action: "deal_with", label: "Dealt With by Hand", ask: "What did you do?" }, theirs, { frappe, frm });
+	guided.act({ action: "delivery_note", label: "Make its draft Delivery Note" }, theirs, { frappe, frm });
+	assert.equal(done.length, before);
+	// Somebody who reads the store order presses by its name, as before.
+	guided.act({ action: "ready_to_collect", label: "Ready to Collect" }, order({ sales_order: "SO-7" }), { frappe, frm });
+	assert.deepEqual(calls()[2][2], { name: "s-o-7" });
+});
+
+test("a press that takes something back is never drawn as the one thing to do", () => {
+	const back = { action: "not_ready_after_all", label: "Not Ready After All", minor: 1 };
+	const alone = guided.cardHtml({ tone: "blue", title: "Waiting to be collected", why: null, who: "Someone with the Sales User role makes and submits the Delivery Note.", buttons: [back] });
+	assert.ok(alone.includes("Not Ready After All"));
+	assert.ok(!alone.includes("sg-btn primary"));
+	assert.match(alone, /Someone with the Sales User role makes and submits the Delivery Note\./);
+	const beside = guided.cardHtml({ tone: "blue", title: "Waiting to be collected", why: null, who: null, buttons: [{ action: "make_note", label: "Make its Delivery Note" }, back] });
+	assert.equal(beside.split("sg-btn primary").length, 2);
+	assert.ok(beside.indexOf("sg-btn primary") < beside.indexOf("Make its Delivery Note"));
+});
+
 test("making the Delivery Note from the Sales Order's form is ERPNext's own Create, Delivery Note", () => {
 	const { done, frappe, frm } = desk();
 	const button = { action: "make_note", label: "Make its Delivery Note", doctype: "Sales Order", name: "SO-7" };

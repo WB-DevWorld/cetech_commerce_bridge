@@ -51,6 +51,7 @@ from cetech_commerce_bridge.customer_requests import (
 	TOLD,
 	WAITS_FOR_PRODUCT,
 )
+from cetech_commerce_bridge.guided import addresses
 from cetech_commerce_bridge.wording import in_words
 
 ORDER = "Purchase Order"
@@ -385,7 +386,7 @@ def _buy(doc, memo):
 		)
 		task["record"] = _record(ORDER, order)
 	elif stage == "to_receive":
-		mine = _my_turn("receive")
+		mine, refused = _not_refused("receive", ORDER, order)
 		task = _task(
 			stage,
 			"came",
@@ -405,7 +406,7 @@ def _buy(doc, memo):
 			),
 			queue="receive",
 			mine=mine,
-			who=_("A storekeeper receives the goods when they come."),
+			who=refused or _("A storekeeper receives the goods when they come."),
 			then=_know(doc),
 			action=_make(
 				MAKE_RECEIPT,
@@ -420,7 +421,7 @@ def _buy(doc, memo):
 		)
 		task["record"] = _record(ORDER, order)
 	elif stage == "receipt_draft":
-		mine = _my_turn("put_in")
+		mine, refused = _not_refused("put_in", RECEIPT, receipt)
 		task = _task(
 			stage,
 			"came",
@@ -431,7 +432,7 @@ def _buy(doc, memo):
 			),
 			queue="receive",
 			mine=mine,
-			who=_("A storekeeper checks the count and submits the Purchase Receipt."),
+			who=refused or _("A storekeeper checks the count and submits the Purchase Receipt."),
 			then=_know(doc),
 			action=_open(
 				RECEIPT,
@@ -612,6 +613,18 @@ TURNS = {
 def _my_turn(turn):
 	roles, doctype, what = TURNS[turn]
 	return bool(_has(roles) and _may(doctype, what))
+
+
+def _not_refused(turn, doctype, name):
+	"""Whether receiving is this person's turn on this Purchase Order or draft Purchase Receipt, and
+	the words for a login whose turn it would be but which ERPNext would refuse, because it may not
+	read the supplier's address (``guided/addresses.py``). Such a login gets those words and no
+	button: a press would end in ERPNext's refusal."""
+	if not _my_turn(turn):
+		return False, None
+	if addresses.of_buying(doctype, name):
+		return False, addresses.purchase_receipt_words()
+	return True, None
 
 
 def _may_write():
@@ -1409,7 +1422,7 @@ def _on_order(form, behind):
 			None,
 		)
 	if any(row.asked - row.received > TINY for row in form.rows):
-		mine = _my_turn("receive")
+		mine, refused = _not_refused("receive", ORDER, form.name)
 		return _form_task(
 			"receiving",
 			"receive",
@@ -1418,7 +1431,7 @@ def _on_order(form, behind):
 				"The goods are on order. When they come, count them and make the Purchase Receipt from this order: the goods are filled in, and what did not come stays here as still to come."
 			),
 			mine,
-			_("A storekeeper receives the goods when they come."),
+			refused or _("A storekeeper receives the goods when they come."),
 			{
 				"kind": "make",
 				"method": MAKE_RECEIPT,
@@ -1469,7 +1482,7 @@ def _on_receipt(form, behind):
 		task["help"] = counting
 		return task
 	if form.docstatus == 0:
-		mine = _my_turn("put_in")
+		mine, refused = _not_refused("put_in", RECEIPT, form.name)
 		task = _form_task(
 			"receiving",
 			"receive",
@@ -1480,7 +1493,7 @@ def _on_receipt(form, behind):
 			if behind
 			else _("Once it is submitted the accepted goods are in stock."),
 			mine,
-			_("A storekeeper checks the count and submits the Purchase Receipt."),
+			refused or _("A storekeeper checks the count and submits the Purchase Receipt."),
 			{
 				"kind": "submit",
 				"label": _("Put the goods into stock"),

@@ -15,6 +15,11 @@ rules are the ones of ``delivery_setup.py`` (PIM D76) and nothing is added to th
 it is enabled, holds a choice and a person has checked it; a new product is held only where the shop's
 connection has Hold New Products Until Delivery Is Set Up ticked; a product the shop has is never held.
 
+Asked with a country, it answers for that one destination: the shop's set-ups written for that country
+and no other, and what the shop's hold really does with a new product, which is decided for the shop
+as a whole and not for the country that was asked about. Where the two differ the answer says so in
+words; it never calls a new product held that the send list would let through, or the other way round.
+
 **How far it has come at each shop** (hook ``pim_product_in_shops``, function
 ``simple.product_in_shops``, to whose lines ``reach`` adds). The line of each shop keeps the six words
 it always had. Beside them it now says the stage, the five steps a product passes at a shop in the
@@ -90,8 +95,13 @@ TRY_AGAIN = "cetech_commerce_bridge.guided.product_shops.try_again"
 # --------------------
 
 
-def delivery(product, surface):
+def delivery(product, surface, country=None):
 	"""What Step 3 shows about delivery for one product at one shop (a PIM Sales Surface's code).
+
+	``country``: the destination being prepared, as the name of an ERPNext Country (what the PIM's
+	places and shops hold; its two-letter code is understood too). With it the answer is for that
+	country alone and carries one more key, ``country``. Without it, or with a country nobody knows,
+	the answer is for the shop as a whole, as it always was.
 
 	Returns ``{"state", "title", "lines", "holds", "who", "fix", "shop", "wish", "change_wish"}``; the
 	page `docs/FOR_THE_PIM.md` says what each holds. A person who may not read the product, and a sales
@@ -122,6 +132,9 @@ def delivery(product, surface):
 	answer["shop"] = shop
 	wish = _wish_at(product, store, surface)
 	answer["wish"] = None if wish == delivery_setup.AS_THE_SHOP else _(wish)
+	destination = country_named(country)
+	if destination:
+		return _for_one_country(answer, product, store, surface, shop, wish, destination)
 	countries = delivery_setup.countries_of(store)
 	counting = delivery_setup.counting_setups(store)
 	written = _written(store, countries)
@@ -184,6 +197,166 @@ def delivery(product, surface):
 		answer["fix"] = _fix(state, store, shop, countries, counting, written, no_pick_up)
 		answer["change_wish"] = _wish_task(product, store, surface)
 	return answer
+
+
+# Delivery for one destination
+# ----------------------------
+
+# The box on a shop's Store Connection, by the name staff read on it.
+HOLD_BOX = "Hold New Products Until Delivery Is Set Up"
+AND_GOES = "the listing waits on the send list, and goes by itself afterwards."
+
+
+def country_named(country):
+	"""The ERPNext Country a destination names: by its name, as the PIM's places and shops hold it, or
+	by its two-letter code. None when nothing is named, or nobody here knows such a country."""
+	named = (country or "").strip() if isinstance(country, str) else ""
+	if not named:
+		return None
+	return frappe.db.get_value("Country", named, "name") or frappe.db.get_value(
+		"Country", {"code": named.lower()}, "name"
+	)
+
+
+def _for_one_country(answer, product, store, surface, shop, wish, country):
+	"""The answer for one destination country.
+
+	Two things are read apart and never mixed. What the shop offers there: its set-ups written for
+	this country, and no other country's. And what happens to a new product: the hold, exactly as
+	``delivery_setup.held_reason`` decides it, which looks at the shop as a whole (the country of its
+	market, or with no market any checked set-up) and never at the country asked about here.
+	"""
+	here = _written(store, [country])
+	counting = [name for name in here if delivery_setup.counts(name)]
+	collected = delivery_setup.is_collected(product, store)
+	no_pick_up = bool(counting) and collected and not delivery_setup.offers_pick_up(counting)
+	elsewhere = _checked_elsewhere(store, country)
+	waits = _waits_for_delivery(product, store)
+	hold = delivery_setup.hold_is_on(store)
+
+	if waits:
+		state = HELD
+		title = _("This product waits for the delivery set-up of {0}").format(shop)
+	elif counting and not no_pick_up:
+		state, title = READY, _("Delivery to {0} is set up for {1}").format(country, shop)
+	elif no_pick_up:
+		state, title = MISSING, _("No pick-up choice for {0} at {1} yet").format(country, shop)
+	elif here:
+		state = NOT_CHECKED
+		title = _("The delivery set-up for {0} at {1} is not checked yet").format(country, shop)
+	elif hold or elsewhere:
+		state, title = MISSING, _("No delivery set-up for {0} at {1} yet").format(country, shop)
+	else:
+		state, title = OFF, _("Delivery set-ups are not in use at {0}").format(shop)
+
+	lines = [_setup_words(name) for name in (counting or here)]
+	if not here:
+		lines.append(_("Nobody has written down what {0} offers for delivery in {1}.").format(shop, country))
+		if elsewhere:
+			# Named, and nothing more: another country's choices are never shown as this one's.
+			lines.append(
+				_("Its checked set-ups are for {0}. They say nothing about {1}.").format(
+					_places(elsewhere), country
+				)
+			)
+	for name in [] if counting else here:
+		why = delivery_setup.why_not(frappe.get_doc(delivery_setup.SETUP, name))
+		if why:
+			lines.append(why)
+	lines.append(_wish_words(wish))
+	if no_pick_up:
+		lines.append(
+			_(
+				"The customer collects this product, and the checked set-up has no pick-up choice. Add one and check the set-up again, or change the wish."
+			)
+		)
+	hold_lines, holds = _what_the_hold_does(product, store, country, state, waits, hold, collected)
+	lines += hold_lines
+	answer.update(
+		state=state, title=title, lines=[line for line in lines if line], holds=holds, country=country
+	)
+	if state != READY:
+		answer["who"] = _("A PIM Manager")
+	if delivery_setup.may_manage():
+		answer["fix"] = _fix(state, store, shop, [country], counting, here, no_pick_up)
+		answer["change_wish"] = _wish_task(product, store, surface)
+	return answer
+
+
+def _checked_elsewhere(store, country):
+	"""The other countries this shop has a counting set-up for, each once, by name."""
+	rows = frappe.get_all(
+		delivery_setup.SETUP,
+		filters={"external_instance": store, "enabled": 1, "country": ("!=", country)},
+		fields=["name", "country"],
+		order_by="country asc",
+	)
+	return list(dict.fromkeys(row.country for row in rows if row.country and delivery_setup.counts(row.name)))
+
+
+def _what_the_hold_does(product, store, country, state, waits, hold, collected):
+	"""What really happens to a new listing of this product at this shop, in sentences, and whether it
+	is held. The same reading as the send list's own (``delivery_setup.held_reason``), said for a
+	person who asked about one country.
+	"""
+	if waits:
+		return [delivery_setup.held_words(waits)], True
+	looked_at = delivery_setup.countries_of(store)
+	for_the_hold = delivery_setup.counting_setups(store)
+	at_the_shop = _at_the_shop(product, store)
+	if hold and not at_the_shop:
+		lines = []
+		if not for_the_hold:
+			lines.append(
+				_(
+					"New products are held at this shop until a delivery set-up for {0} is checked: {1}"
+				).format(_places(looked_at), _(AND_GOES))
+				if looked_at
+				else _(
+					"New products are held at this shop until one of its delivery set-ups is checked, for whichever country: {0}"
+				).format(_(AND_GOES))
+			)
+		elif collected and not delivery_setup.offers_pick_up(for_the_hold):
+			lines.append(
+				_(
+					"The customer collects this product, and no checked set-up the hold looks at has a pick-up choice: {0}"
+				).format(_(AND_GOES))
+			)
+		if lines:
+			if looked_at and country not in looked_at:
+				lines.append(
+					_(
+						"The hold looks at {0}, the country of this shop's market. A set-up for {1} does not end it."
+					).format(_places(looked_at), country)
+				)
+			return lines, True
+	if state == READY:
+		return [], False
+	if at_the_shop:
+		return [
+			_(
+				"Nothing waits for it: the shop already has this product, and a product the shop has is never held."
+			)
+		], False
+	if not hold:
+		return [
+			_(
+				"Nothing waits for it: {0} is not ticked for this shop, so a new product goes there without a checked set-up for {1}."
+			).format(_(HOLD_BOX), country)
+		], False
+	if looked_at:
+		why = _(
+			"the box looks at {0}, the country of this shop's market, and a set-up for it is checked"
+		).format(_places(looked_at))
+	else:
+		why = _(
+			"any checked set-up of the shop is enough for the box, whichever country it is for, and the shop has one"
+		)
+	return [
+		_(
+			"Nothing waits for it, though {0} is ticked for this shop: {1}. A new product goes there without a checked set-up for {2}."
+		).format(_(HOLD_BOX), why, country)
+	], False
 
 
 def store_of(surface):

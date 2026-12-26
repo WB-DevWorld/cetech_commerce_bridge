@@ -9,11 +9,13 @@ the first page as a storekeeper, a buyer, a head of buying, a sales person and a
 are ERPNext's own, made as their forms make them.
 """
 
+from unittest.mock import patch
+
 import frappe
 from cetech_pim.tests.factories import make_user
 
 from cetech_commerce_bridge import simple
-from cetech_commerce_bridge.guided import buying
+from cetech_commerce_bridge.guided import addresses, buying
 from cetech_commerce_bridge.guided import requests as guided
 from cetech_commerce_bridge.tests import erp
 from cetech_commerce_bridge.tests.test_customer_requests import as_user
@@ -155,6 +157,43 @@ class TestGoodsToReceive(BuyingCase):
 		# All of it received: nothing is left to do.
 		as_user(self.keeper, frappe.get_doc(PR, receipt).submit)
 		self.assertEqual(self.groups(self.keeper), {})
+
+	def test_a_login_erpnext_would_refuse_for_the_suppliers_address_is_told_who_receives(self):
+		"""ERPNext refuses a Purchase Receipt to a login that may not read the supplier's address. The
+		answer of ``guided/addresses.py`` is given here; its own tests ask it with real addresses."""
+		order = self.plain_order()
+		refused = patch.object(addresses, "closed", return_value=["an address"])
+		with refused:
+			[row] = self.groups(self.keeper)["receive"]["rows"]
+			on_order = self.banner(self.keeper, PO, order)["task"]
+		# The row opens the order and makes nothing; the words say who does it.
+		self.assertEqual(
+			(row["action"]["kind"], row["action"]["doctype"], row["action"]["name"]), ("open", PO, order)
+		)
+		self.assertEqual(row["stuck"], addresses.purchase_receipt_words())
+		self.assertFalse(on_order["mine"])
+		self.assertIsNone(on_order["action"])
+		self.assertEqual(on_order["who"], addresses.purchase_receipt_words())
+
+		# A draft somebody else counted: the row says it, and the form offers no submit.
+		receipt = self.receipt(order)
+		with refused:
+			[row] = self.groups(self.keeper)["receive"]["rows"]
+			on_receipt = self.banner(self.keeper, PR, receipt)["task"]
+		self.assertEqual(row["stuck"], addresses.purchase_receipt_words())
+		self.assertIsNone(on_receipt["action"])
+		self.assertEqual(on_receipt["who"], addresses.purchase_receipt_words())
+
+		# Without that refusal nothing of it is said, and the press is theirs.
+		[row] = self.groups(self.keeper)["receive"]["rows"]
+		self.assertIsNone(row["stuck"])
+		self.assertEqual(self.banner(self.keeper, PR, receipt)["task"]["action"]["kind"], "submit")
+		# A buyer, whose turn it is not, is told what was said before: the address is not their matter.
+		with refused:
+			self.assertEqual(
+				self.banner(self.buyer, PO, order)["task"]["who"],
+				"A storekeeper receives the goods when they come.",
+			)
 
 	def test_what_a_customer_waits_for_is_marked_and_first_and_stands_once(self):
 		asked = self.ask(quantity=2)

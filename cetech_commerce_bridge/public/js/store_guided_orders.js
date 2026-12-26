@@ -117,7 +117,8 @@
 		if (card.tip) html += "<p>" + esc(card.tip) + "</p>";
 		if (card.who) html += '<p class="sg-who">' + esc(card.who) + "</p>";
 		if (buttons.length) {
-			html += '<div class="sg-buttons">' + buttons.map((button, index) => buttonHtml(button, "next:" + index, !index)).join("") + "</div>";
+			// A press that takes something back ("minor") is never the dark one, also when it stands alone.
+			html += '<div class="sg-buttons">' + buttons.map((button, index) => buttonHtml(button, "next:" + index, !index && !button.minor)).join("") + "</div>";
 			html += doesHtml(buttons[0]);
 		}
 		return html + "</div>";
@@ -232,21 +233,31 @@
 	}
 
 	// The presses of the order's own page, made from a form. Each is the function the page calls.
+	// Whoever packs an order may say it is ready to collect, and may not read the store order: that
+	// person's press names the order's Sales Order (collection.py, `packs`).
+	const BY_SALES_ORDER = ["ready_to_collect", "not_ready_after_all"];
+
 	function ways(path, note) {
+		const which = path.name ? { name: path.name } : { sales_order: path.sales_order };
 		return {
 			make: [ORDERS + "make_sales_orders", { names: JSON.stringify([path.name]) }],
 			accept_payment: [ORDERS + "accept_payment", { name: path.name, note: note }],
 			deal_with: [ORDERS + "deal_with", { name: path.name, note: note }],
 			delivery_note: [DELIVERY + "make_delivery_note", { name: path.name }],
-			ready_to_collect: [COLLECTION + "ready_to_collect", { name: path.name }],
-			not_ready_after_all: [COLLECTION + "not_ready_after_all", { name: path.name }],
+			ready_to_collect: [COLLECTION + "ready_to_collect", which],
+			not_ready_after_all: [COLLECTION + "not_ready_after_all", which],
 		};
+	}
+
+	// Whether this press can be made for this person: the order has a name they may use for it.
+	function pressable(button, path) {
+		return Boolean(path.name || (BY_SALES_ORDER.indexOf(button.action) >= 0 && path.sales_order));
 	}
 
 	function press(button, path, context, note) {
 		const frappe = context.frappe;
 		const way = ways(path, note)[button.action];
-		if (!way || !path.name) return;
+		if (!way || !pressable(button, path)) return;
 		frappe.call({
 			method: way[0],
 			args: way[1],
@@ -284,6 +295,8 @@
 			}
 			return frappe.model.open_mapped_doc({ method: "erpnext.selling.doctype.sales_order.sales_order.make_delivery_note", frm: frm });
 		}
+		// Nothing is asked for a press that cannot be made.
+		if (!pressable(button, path)) return;
 		if (button.confirm) return frappe.confirm(esc(button.confirm), () => press(button, path, context));
 		if (button.ask) {
 			return frappe.prompt(
