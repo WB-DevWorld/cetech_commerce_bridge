@@ -103,8 +103,10 @@ class TestPromisedDay(OrderCase):
 		method = {"name": name, "total": 50, "metadata": {"cetech_delivery": {"closed": closed}}}
 		return str(promise.promised_day(erp.COMPANY, [method], in_utc))
 
-	def test_medusa_s_days_without_delivery_count_instead_of_erpnext_s(self):
-		"""Delivery Engine issue 285: Medusa holds the list; the order carries it."""
+	def test_medusa_s_days_without_delivery_count_beside_erpnext_s(self):
+		"""Delivery Engine issue 285: Medusa holds its shops' list and the order carries it. For a
+		shop connected to ERPNext the ERPNext admins have the final say (the owner, 26 Dec 2026), so
+		the order's list adds closed days and never opens one that ERPNext's list closes."""
 		listed = frappe.get_doc(
 			{
 				"doctype": "Holiday List",
@@ -119,11 +121,13 @@ class TestPromisedDay(OrderCase):
 		self.assertEqual(self.medusa_day(NEXT, "2026-12-30 17:01:00", new_year), "2027-01-02")
 		self.assertEqual(self.medusa_day(NEXT, "2026-12-31 09:00:00", new_year), "2027-01-02")
 		self.assertEqual(self.medusa_day(SAME, "2027-01-01 10:00:00", new_year), "2027-01-02")
-		# A day only ERPNext lists is a delivery day when Medusa sent its list, an empty one too.
-		self.assertEqual(self.medusa_day(NEXT, "2026-12-29 10:00:00", new_year), "2026-12-30")
-		self.assertEqual(self.medusa_day(NEXT, "2026-12-29 10:00:00", []), "2026-12-30")
+		# A day only ERPNext lists stays closed when Medusa sent its list, an empty one too:
+		# the shop's list cannot open what ERPNext closes.
+		self.assertEqual(self.medusa_day(NEXT, "2026-12-29 10:00:00", new_year), "2026-12-31")
+		self.assertEqual(self.medusa_day(NEXT, "2026-12-29 10:00:00", []), "2026-12-31")
+		# A day neither list closes is a delivery day.
 		self.assertEqual(self.medusa_day(NEXT, "2026-12-31 10:00:00", []), "2027-01-01")
-		# Missing, or not a list: ERPNext's list counts, as before.
+		# Missing, or not a list: ERPNext's list counts alone, as before.
 		self.assertEqual(self.day(NEXT, "2026-12-29 10:00:00"), "2026-12-31")
 		self.assertEqual(self.medusa_day(NEXT, "2026-12-29 10:00:00", None), "2026-12-31")
 		# A Sunday stays without delivery; a broken entry beside a good one is passed over.

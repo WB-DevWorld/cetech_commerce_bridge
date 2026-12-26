@@ -11,7 +11,7 @@ Nothing in this part changes who decides about delivery (CETECH-ERPNext ADR-0012
 | Areas, offers, rate cards, prices, surcharges and promise rules | The delivery system: the Delivery Engine at a WooCommerce shop, the shop's own delivery choices (shipping options) at Medusa, Delivery HQ later (`docs/DELIVERY_HQ.md`) |
 | Packed weight and size, delivery class, battery, flammable, fragile, sent abroad | The PIM |
 | Warehouses, pickup points, couriers, riders | ERPNext |
-| Holidays | A Medusa shop's own list at Medusa, one for each selling company (all teams, 25 Dec 2026). ERPNext's Default Holiday List for an order that brings none. A closed or open day for one storefront, location, market or country: Company Settings (`docs/COMPANY_SETTINGS.md`) |
+| Holidays | The company's Default Holiday List in ERPNext, and a Medusa shop's own list at Medusa, one for each selling company (all teams, 25 Dec 2026): a day is closed when either closes it, because for a connected shop the ERPNext admins have the final say (the owner, 26 Dec 2026). A day kept open against a list, or a closed or open day for one storefront, location, market or country: Company Settings (`docs/COMPANY_SETTINGS.md`) |
 | Cut-off times and the days of the week with delivery, for the day ERPNext counts | Company Settings (`docs/COMPANY_SETTINGS.md`). The words a customer reads stay with the shop |
 | What a customer chose and what it cost | The shop, at checkout; the store app reads it with the order (`docs/ORDERS.md`, `docs/DELIVERY_ENGINE_FIELDS.md`) |
 
