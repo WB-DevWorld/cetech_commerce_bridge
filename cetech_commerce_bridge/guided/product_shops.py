@@ -258,6 +258,10 @@ def _written(store, countries):
 	)
 
 
+# How many delivery or pick-up choices of one set-up a sentence names before it counts the rest.
+MOST_NAMED = 3
+
+
 def _setup_words(name):
 	"""One set-up in a sentence: where it is for, then each choice with its promise."""
 	doc = frappe.get_doc(delivery_setup.SETUP, name)
@@ -273,7 +277,12 @@ def _setup_words(name):
 			for row in doc.choices
 			if row.kind == kind and row.title
 		]
-		if choices:
+		if len(choices) > MOST_NAMED:
+			# A shop with many choices: the first few by name and how many more, so that the card on a
+			# product's page stays a sentence. The set-up's own page has them all.
+			named = ", ".join(choices[:MOST_NAMED])
+			kinds.append(_("{0}: {1} and {2} more").format(label, named, len(choices) - MOST_NAMED))
+		elif choices:
 			kinds.append(f"{label}: {', '.join(choices)}")
 	if not kinds:
 		return _("{0}: no choice is written down yet.").format(where)

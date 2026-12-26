@@ -117,6 +117,18 @@ class TestDeliveryAtOneShop(ShopsCase):
 		self.assertIn("it follows the shop's set-up", answer["lines"][1])
 		self.assertIsNone(answer["wish"])
 
+	def test_a_set_up_with_many_choices_names_the_first_three_and_counts_the_rest(self):
+		titles = [f"Delivery {number}" for number in range(1, 6)]
+		name = self.set_up(
+			choices=(*((title, DELIVERY) for title in titles), ("Collect at the Shop", PICK_UP))
+		)
+		self.as_user(self.manager, confirm, name)
+		words = self.as_user(self.editor, delivery, self.product, self.surface)["lines"][0]
+		self.assertIn("Delivery: Delivery 1, Delivery 2, Delivery 3 and 2 more.", words)
+		self.assertNotIn("Delivery 4", words)
+		# Three or fewer are all named, as before.
+		self.assertIn("Pick-up: Collect at the Shop.", words)
+
 	def test_the_products_own_wish_is_said_and_a_collected_product_needs_a_pick_up_choice(self):
 		self.hold()
 		self.set_up()
