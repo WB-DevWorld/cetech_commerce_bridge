@@ -145,7 +145,8 @@ def on_shipment_update(doc, method=None):
 	if doc.get("tracking_status") != DELIVERED or cint(doc.get("docstatus")) != 1:
 		return
 	for note in _notes_of_shipment(doc):
-		_safely(tell, note, DONE, {"shipment": doc.name})
+		# The moment a person marked it Delivered: nearer the truth than the moment the call arrives.
+		_safely(tell, note, DONE, {"shipment": doc.name, "occurred_at": with_offset(doc.get("modified"))})
 
 
 def on_delivery_trip_update(doc, method=None):
