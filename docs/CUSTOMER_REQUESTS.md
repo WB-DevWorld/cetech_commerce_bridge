@@ -85,6 +85,12 @@ telling is.
   submitted the Material Request, or the goods are here, the numbers stay as they are, and the shop sends
   the customers who joined later as a new line. A person at the screen still cannot change How Many of
   a placed request.
+- **The shop may take the line back** when none of its customers wants the goods any more. The request
+  then says **Closed without goods**, with "The shop took this line back" as the reason, and its pieces
+  are off the draft Material Request. Once a buyer has submitted the Material Request, or the goods are
+  here, nothing changes: the request's activity says that the shop's customers no longer want them, and
+  the goods are sold as stock. Press **Close Without Goods**, or **The Shop Has Told Them** once they
+  are here, so that they are free for the next customer who asks.
 - **Why the Shop Could Not Give It** (it was sold out, the version they wanted is not there, or the shop
   does not have this product) and **The Ways They Buy**, when the shop's customers buy in more than one
   way, are as the shop said them. Nobody types in these boxes.
@@ -219,7 +225,7 @@ JSON body. A shop sends one of two things to this one address:
 | `request_id` | required: the shop's own reference for this request or line, which stays the same. Letters, digits and `_ . : -`, at most 100 |
 | `sku` or `asked_for` | one of the two. `sku` is the product's code at the shop, matched to an ERPNext Item as a line of that shop's orders is matched. `asked_for` is the customer's own words, up to 1,000 characters |
 | `missing` | optional: `sold_out`, `version`, `unknown`. Why the shop could not give it. Kept for staff to read |
-| `quantity` | required: a number above 0, at most 100,000. Counted in the unit of `sku` and turned into single pieces (two of a pack of 6 are 12) |
+| `quantity` | required: a number above 0, at most 100,000. Counted in the unit of `sku` and turned into single pieces (two of a pack of 6 are 12). Only for a line sent before, `0` takes it back (below) |
 | `customers` | optional whole number, 1 or more: how many customers stand behind the line. With it, `customer_name`, `phone` and `email` may all be left out (and are not kept if sent empty): the shop tells its customers itself |
 | `customer_name`, `phone`, `email` | without `customers`: the name, and at least one of the phone and the email |
 | `needed_by`, `town` | optional. `needed_by` is a day, written like `2027-01-31`; a day that has passed is left out |
@@ -271,6 +277,8 @@ The same `request_id` sent again never makes a second request. What it does depe
 | The same numbers | `{"received": true, "reference": "ASK-00012"}`, as before. Nothing changes |
 | A line with another `quantity`, `customers`, `needed_by` or `buying_as` | `{"received": true, "reference": "ASK-00012", "changed": true}`. The line has the new numbers, and its row on the draft Material Request follows |
 | The same, once the numbers can no longer change | `{"received": true, "reference": "ASK-00012", "changed": false, "why": "ordered"}`, or `"why": "finished"`. Nothing changes |
+| A line with `"quantity": 0`: none of its customers wants it any more | `{"received": true, "reference": "ASK-00012", "changed": true}`. The line is closed without goods, and its pieces come off the draft Material Request |
+| `"quantity": 0` once the goods are ordered or here, or the line is finished | `{"received": true, "reference": "ASK-00012", "changed": false, "why": "ordered"}`, or `"why": "finished"`. Nothing changes, and nothing more is needed from the shop: the goods come and are sold as stock |
 
 - **`ordered`**: a buyer has submitted the Material Request the line's goods are on, or the goods are
   already here. Send the customers who joined since as a new line with its own `request_id`.
@@ -282,6 +290,11 @@ The same `request_id` sent again never makes a second request. What it does depe
   taken like more.
 - This is for a line the shop added up. One customer's request, sent with a name and without
   `customers`, stays as it was first sent: sent again, it answers as before and nothing changes.
+- **Taking a line back** (agreed with the Matlao team, issue 202): `{"request_id": "line_0042",
+  "quantity": 0}` is enough, and whatever else is sent with it is not read. Fewer customers, but not
+  none, are new numbers as above. A `request_id` the shop never sent answers 417: a new line needs a
+  quantity above 0. One customer's request is not closed this way and answers 417: CETECH's staff
+  close it, so tell them. Said again for a closed line, it answers `"why": "finished"`.
 
 ### Ask where a request stands
 

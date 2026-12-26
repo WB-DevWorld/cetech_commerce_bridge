@@ -68,6 +68,13 @@ its customers stand behind it, with no name and no contact: it tells its own cus
    pieces and what is on a Purchase Order stay counted. The Material Request is never changed: at the
    moment the request is marked it gets one comment, which says that it can be stopped if nothing more
    is to be bought.
+10. **A shop takes a line back** (agreed with the Matlao team, CETECH-ERPNext issue 202). None of the
+   shop's customers wants the goods any more: it sends the same ``request_id`` with ``quantity`` 0. A
+   line it answers for itself is closed without goods, with a reason that says so, and what it added
+   comes off the draft Material Request, as when a person closes it. Once the goods are ordered or
+   here the answer is ``"changed": false, "why": "ordered"`` and nothing changes: the goods come and
+   are sold as stock, and a note on the request tells staff so. A request that names a customer is
+   not closed this way: staff close it.
 
 Nothing here sends the customer a message, takes a payment or holds goods back for anyone.
 """
@@ -1094,8 +1101,10 @@ def receive(**body):
 
 	Returns ``{"received": True, "reference": <name>}``. When the shop sends other numbers for a line
 	it answers for itself, the answer also has ``"changed"``, and ``"why"`` in one word when that is
-	False (rule 7)."""
+	False (rule 7). ``quantity`` 0 takes such a line back (rule 10)."""
 	store = _store_of_the_login()
+	if _is_nought(body.get("quantity")):
+		return _taken_back(store, body)
 	values = _checked(body)
 	found = frappe.db.get_value(
 		REQUEST, {"request_id": values["request_id"]}, ["name", "external_instance"], as_dict=True
@@ -1190,6 +1199,72 @@ def _new_numbers(name, store, values, body):
 	doc.flags.new_numbers_from_the_door = True
 	doc.save(ignore_permissions=True)
 	return {"changed": True}
+
+
+def _is_nought(value):
+	"""True when a shop sent ``quantity`` as nought, as a number or as text."""
+	if value is None or isinstance(value, bool):
+		return False
+	try:
+		return float(str(value).strip()) == 0
+	except ValueError:
+		return False
+
+
+def _taken_back(store, body):
+	"""Rule 10: the shop sent a ``request_id`` again with ``quantity`` 0, because none of its customers
+	wants the goods any more. The answer, in the shape of rule 7.
+
+	Only ``request_id`` is read. A line the shop answers for itself is closed without goods, and what
+	it added comes off its draft Material Request: ``{"changed": True}``. Once its goods are ordered
+	or here, or it is finished, nothing changes and the answer says why in one word. A request that
+	names a customer is CETECH's staff's to close, and is refused in words."""
+	number = str(body.get("request_id") or "").strip()
+	if not number:
+		frappe.throw(_("Missing: {0}.").format("request_id"), frappe.ValidationError)
+	if len(number) > SHORT or not REQUEST_NUMBER.match(number):
+		frappe.throw(_("request_id has letters, digits and _ . : - only."), frappe.ValidationError)
+	found = frappe.db.get_value(REQUEST, {"request_id": number}, ["name", "external_instance"], as_dict=True)
+	if not found:
+		frappe.throw(
+			_(
+				"quantity 0 takes a line back, and this shop has sent no line with that request_id. A new line needs a quantity above 0."
+			),
+			frappe.ValidationError,
+		)
+	if found.external_instance != store:
+		frappe.throw(_("That request number belongs to another shop."), frappe.ValidationError)
+	doc = frappe.get_doc(REQUEST, found.name)
+	if not shop_tells(doc):
+		frappe.throw(
+			_(
+				"quantity 0 takes back a line the shop added up for its own customers (one sent with customers). This request names a customer: CETECH's staff close it. Tell them that the customer no longer wants it."
+			),
+			frappe.ValidationError,
+		)
+	answer = {"received": True, "reference": doc.name}
+	if why := _why_not(doc):
+		if why == ORDERED:
+			_say_once(
+				doc,
+				_(
+					"The shop said that none of its customers wants this any more. The goods are ordered or here already, so the line stays as it is and nothing was changed: the goods are sold as stock. Press Close Without Goods, or The Shop Has Told Them once they are here, so that they are free for the next customer."
+				),
+			)
+		return {**answer, "changed": False, "why": why}
+	why = _("The shop took this line back: none of its customers wants it any more.")
+	said = _close(doc, why)
+	_note(doc, " ".join(filter(None, (why, said))))
+	return {**answer, "changed": True}
+
+
+def _say_once(doc, text):
+	"""A note on a request that is written once, however often its cause comes again."""
+	if not frappe.db.exists(
+		"Comment",
+		{"reference_doctype": doc.doctype, "reference_name": doc.name, "content": ("like", f"%{text}%")},
+	):
+		_note(doc, text)
 
 
 def _why_not(doc):
