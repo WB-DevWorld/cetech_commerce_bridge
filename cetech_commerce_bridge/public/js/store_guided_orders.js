@@ -263,14 +263,19 @@
 	}
 
 	// One button of the line. `context`: {frappe, frm, reload}. On a form, Submit and Save are the
-	// form's own, so ERPNext asks and checks as it always does.
+	// form's own, so ERPNext checks as it always does; before a submit it asks in the button's words
+	// where the requests' script is loaded (its `submitAsking`), and in its own words where it is not.
 	function act(button, path, context) {
 		const frappe = context.frappe;
 		const frm = context.frm;
 		if (!button) return;
 		if (button.action === "open") return open(frappe, button);
 		if (button.action === "route") return frappe.set_route(button.route);
-		if (button.action === "submit_here") return frm && frm.savesubmit();
+		if (button.action === "submit_here") {
+			if (!frm) return;
+			const requests = root.storeGuidedRequests;
+			return requests && requests.submitAsking ? requests.submitAsking(frm, frappe, button.label) : frm.savesubmit();
+		}
 		if (button.action === "save_here") return frm && frm.save();
 		if (button.action === "make_note") {
 			if (!frm) return open(frappe, button);

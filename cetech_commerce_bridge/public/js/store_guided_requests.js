@@ -536,10 +536,30 @@
 		return args;
 	}
 
+	// Before it submits, ERPNext asks "Permanently Submit <number>?". A person who pressed a button
+	// named by what it brings about is asked in that button's words instead. Only the question is
+	// ours: the checks before it and everything after the yes are ERPNext's own `savesubmit`, and its
+	// question is given back as soon as that one call has asked. The store app's line over an order's
+	// forms asks the same way (store_guided_orders.js).
+	function submitAsking(frm, frappe, label) {
+		const ask = frappe && frappe.confirm;
+		if (!label || typeof ask !== "function") return frm.savesubmit();
+		const question = t("{0}? After this, {1} {2} cannot be changed, only cancelled.", [esc(label), esc(t(frm.doctype || "")), esc(frm.docname || "")]);
+		frappe.confirm = function (message, yes, no) {
+			frappe.confirm = ask;
+			return ask.call(frappe, question, yes, no);
+		};
+		try {
+			return frm.savesubmit();
+		} finally {
+			frappe.confirm = ask;
+		}
+	}
+
 	// What a form's one action does: ERPNext's own save, submit and "Create" paths, nothing else.
 	function act(frm, scope, action) {
 		const frappe = scope.frappe;
-		if (action.kind === "submit") return frm.savesubmit();
+		if (action.kind === "submit") return submitAsking(frm, frappe, action.label);
 		if (action.kind === "save") return frm.save();
 		if (action.kind === "link") return toRoute(frappe, action.href);
 		if (action.kind === "make") {
@@ -670,6 +690,7 @@
 		FORMS: FORMS,
 		REQUEST: REQUEST,
 		act: act,
+		submitAsking: submitAsking,
 		actionAttrs: actionAttrs,
 		afterFirstSave: afterFirstSave,
 		bannerHtml: bannerHtml,

@@ -180,6 +180,47 @@ test("the banner of a step that is somebody else's names them and offers only th
 	assert.match(html, /Return to the request of Ama Mensah/);
 });
 
+test("a button that submits asks in its own words, and gives ERPNext its question back", () => {
+	const asked = [];
+	const confirm = (words, yes) => (asked.push(words), yes && yes());
+	const frappe = { confirm: confirm };
+	// ERPNext's own savesubmit: it asks its question, then submits on a yes.
+	const frm = {
+		doctype: "Purchase Receipt",
+		docname: "MAT-PRE-2026-00001",
+		submitted: 0,
+		savesubmit() {
+			frappe.confirm("Permanently Submit MAT-PRE-2026-00001?", () => (this.submitted += 1));
+		},
+	};
+	guided.act(frm, { frappe: frappe }, { kind: "submit", label: "Put the goods into stock" });
+	assert.deepEqual(asked, ["Put the goods into stock? After this, Purchase Receipt MAT-PRE-2026-00001 cannot be changed, only cancelled."]);
+	assert.equal(frm.submitted, 1);
+	assert.equal(frappe.confirm, confirm, "ERPNext's question is its own again");
+	// The form's own Submit button, pressed afterwards, asks as ERPNext always does.
+	frm.savesubmit();
+	assert.equal(asked[1], "Permanently Submit MAT-PRE-2026-00001?");
+});
+
+test("ERPNext's question is given back when it refuses before it asks, and a button without a name asks as ERPNext does", () => {
+	const confirm = () => {};
+	const frappe = { confirm: confirm };
+	const refused = {
+		doctype: "Purchase Order",
+		docname: "PUR-ORD-2026-00001",
+		savesubmit() {
+			throw new Error("No permission to Submit");
+		},
+	};
+	assert.throws(() => guided.submitAsking(refused, frappe, "Place the order"), /No permission/);
+	assert.equal(frappe.confirm, confirm);
+	const asked = [];
+	const plain = { savesubmit: () => frappe2.confirm("Permanently Submit X?") };
+	const frappe2 = { confirm: (words) => asked.push(words) };
+	guided.submitAsking(plain, frappe2, "");
+	assert.deepEqual(asked, ["Permanently Submit X?"]);
+});
+
 test("the banner's button does what ERPNext's own buttons do, and nothing else", () => {
 	const calls = [];
 	const frm = { savesubmit: () => calls.push("submit"), save: () => calls.push("save"), events: { make_purchase_order: () => calls.push("order") } };

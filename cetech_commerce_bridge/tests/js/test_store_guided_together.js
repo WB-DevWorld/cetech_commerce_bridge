@@ -111,3 +111,19 @@ test("the way to a new request is not on the page of somebody who may not write 
 	// Buying work alone is something that waits.
 	assert.ok(!page.homeHtml(home({ lead: "stock", buying: [RECEIVE] })).includes("Nothing is waiting for you"));
 });
+
+test("the line over an order's form asks before a submit in its button's words too", () => {
+	const asked = [];
+	const frappe = { confirm: (words, yes) => (asked.push(words), yes()) };
+	const frm = {
+		doctype: "Sales Order",
+		docname: "SAL-ORD-2026-00001",
+		submitted: 0,
+		savesubmit() {
+			frappe.confirm("Permanently Submit SAL-ORD-2026-00001?", () => (this.submitted += 1));
+		},
+	};
+	orders.act({ action: "submit_here", label: "Submit the Sales Order" }, {}, { frappe: frappe, frm: frm });
+	assert.deepEqual(asked, ["Submit the Sales Order? After this, Sales Order SAL-ORD-2026-00001 cannot be changed, only cancelled."]);
+	assert.equal(frm.submitted, 1);
+});
