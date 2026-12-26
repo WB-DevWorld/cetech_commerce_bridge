@@ -230,6 +230,8 @@ def _receipt_row(name):
 	return {
 		"title": _("Check the count, then put the goods into stock"),
 		"line": _line(_("Purchase Receipt {0}").format(name), doc.supplier_name, _goods(RECEIPT, name)),
+		# Said on the row for a login ERPNext would refuse at the submit; the form says it again.
+		"stuck": guided._not_refused("put_in", RECEIPT, name)[1],
 		"action": guided._open(
 			RECEIPT,
 			name,
@@ -241,7 +243,8 @@ def _receipt_row(name):
 
 def _order_row(name):
 	doc = frappe.db.get_value(ORDER, name, ["supplier_name", "schedule_date"], as_dict=True)
-	if guided._my_turn("receive"):
+	mine, refused = guided._not_refused("receive", ORDER, name)
+	if mine:
 		action = guided._make(
 			guided.MAKE_RECEIPT,
 			ORDER,
@@ -259,6 +262,8 @@ def _order_row(name):
 		else _("Receive the goods"),
 		"line": _line(_("Purchase Order {0}").format(name), _goods(ORDER, name, left=True)),
 		**_by(doc.schedule_date, _("Expected by {0}"), _("Expected by {0}: that day has passed.")),
+		# For a login ERPNext would refuse: the row opens the order and says who receives the goods.
+		"stuck": refused,
 		"action": action,
 	}
 

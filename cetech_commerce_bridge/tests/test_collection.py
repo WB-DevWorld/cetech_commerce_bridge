@@ -58,6 +58,7 @@ class CollectCase(EngineCase):
 		self.sales = make_user("collect.sales@example.test", "Sales User")
 		self.manager = make_user("collect.pim@example.test", "PIM Manager")
 		self.stock = make_user("collect.stock@example.test", "Stock User")
+		self.accounts = make_user("collect.accounts@example.test", "Accounts User")
 
 	def name(self, number):
 		return f"{self.store}-o-{number}"
@@ -208,17 +209,58 @@ class TestThePress(CollectCase):
 
 	def test_who_may_press(self):
 		self.pick_up(5109)
-		# Reads the store order, but may not write a Sales Order.
+		# Reads the store order, but may neither write a Sales Order nor make a Delivery Note.
 		with self.assertRaises(frappe.PermissionError) as refused:
 			self.press(5109, self.manager)
-		self.assertIn("Ask someone with the Sales User role", str(refused.exception))
-		# May not read a store order at all.
-		self.assertRaises(frappe.PermissionError, self.press, 5109, self.stock)
+		self.assertIn("Ask someone with the Sales User or the Stock User role", str(refused.exception))
+		# May not read a store order at all, and does not pack either.
+		self.assertRaises(frappe.PermissionError, self.press, 5109, self.accounts)
 		self.assertIsNone(self.kept(5109).ready_to_collect_on)
 		self.assertFalse(as_user(self.manager, collection.standing, self.kept(5109))["offer"])
+		self.assertFalse(as_user(self.accounts, collection.may_press, self.kept(5109)))
 		self.assertTrue(as_user(self.sales, collection.standing, self.kept(5109))["offer"])
 		self.press(5109, self.sales)
 		self.assertEqual(self.kept(5109).ready_to_collect_by, self.sales.name)
+
+	def test_whoever_packs_the_order_may_press_by_its_sales_order(self):
+		"""The owner, 26 Dec 2026: "any of them should be able to do it" (D79 point 7)."""
+		sales_order = self.pick_up(5112)
+		# A storekeeper may not read the store order, and reads its Sales Order.
+		self.assertFalse(as_user(self.stock, frappe.has_permission, ORDER, "read", self.name(5112)))
+		self.assertTrue(as_user(self.stock, collection.packs, self.kept(5112)))
+		self.assertTrue(as_user(self.stock, collection.may_press, self.kept(5112)))
+		self.assertTrue(as_user(self.stock, collection.standing, self.kept(5112))["offer"])
+		answer = as_user(self.stock, collection.ready_to_collect, sales_order=sales_order.name)
+		self.assertIn("Ready to collect.", answer["message"])
+		kept = self.kept(5112)
+		self.assertEqual(kept.ready_to_collect_by, self.stock.name)
+		self.assertTrue(kept.ready_to_collect_on)
+		# No stock moved and the Sales Order is as it was.
+		self.assertEqual(frappe.db.get_value("Sales Order", sales_order.name, "per_delivered"), 0)
+		# And it may take it back the same way.
+		self.assertTrue(as_user(self.stock, collection.standing, self.kept(5112))["take_back"])
+		as_user(self.stock, collection.not_ready_after_all, sales_order=sales_order.name)
+		self.assertIsNone(self.kept(5112).ready_to_collect_on)
+
+	def test_a_press_names_an_order_of_a_shop_that_the_login_may_reach(self):
+		sales_order = self.pick_up(5113)
+		# Nothing named.
+		with self.assertRaises(frappe.ValidationError) as refused:
+			as_user(self.stock, collection.ready_to_collect)
+		self.assertIn("Say which order this is for", str(refused.exception))
+		# A Sales Order that no order of a shop stands behind.
+		with self.assertRaises(frappe.ValidationError) as refused:
+			as_user(self.stock, collection.ready_to_collect, sales_order="SAL-ORD-NOT-THERE")
+		self.assertIn("No order of a shop was found for this Sales Order", str(refused.exception))
+		# A login that reads the Sales Order, neither packs nor reads the store order: Frappe's own refusal.
+		self.assertRaises(
+			frappe.PermissionError,
+			as_user,
+			self.accounts,
+			collection.ready_to_collect,
+			sales_order=sales_order.name,
+		)
+		self.assertIsNone(self.kept(5113).ready_to_collect_on)
 
 	def test_the_hand_over_is_the_delivery_note_with_or_without_a_press(self):
 		pressed = self.pick_up(5110)
@@ -585,13 +627,15 @@ class TestNotReadyAfterAll(CollectCase):
 	def test_who_may_take_it_back(self):
 		self.pick_up(5602)
 		self.press(5602)
-		# Reads the store order, but may not write a Sales Order.
+		# Reads the store order, but may neither write a Sales Order nor make a Delivery Note.
 		with self.assertRaises(frappe.PermissionError) as refused:
 			self.take_back(5602, self.manager)
-		self.assertIn("Ask someone with the Sales User role", str(refused.exception))
-		# May not read a store order at all.
-		self.assertRaises(frappe.PermissionError, self.take_back, 5602, self.stock)
+		self.assertIn("Ask someone with the Sales User or the Stock User role", str(refused.exception))
+		# May not read a store order at all, and does not pack either.
+		self.assertRaises(frappe.PermissionError, self.take_back, 5602, self.accounts)
 		self.assertTrue(self.kept(5602).ready_to_collect_on)
+		# Whoever packs may take it back, as they may press it (D79 point 7).
+		self.assertTrue(as_user(self.stock, collection.standing, self.kept(5602))["take_back"])
 		self.assertFalse(as_user(self.manager, collection.standing, self.kept(5602))["take_back"])
 		self.assertTrue(as_user(self.sales, collection.standing, self.kept(5602))["take_back"])
 		self.take_back(5602, self.sales)
@@ -822,7 +866,7 @@ class TestOrdersAndShops(CollectCase):
 		# A PIM Manager reads the order, and is told who presses.
 		reader = as_user(self.manager, simple.order, self.name(5406))["next"]
 		self.assertNotIn("ready_to_collect", [button["action"] for button in reader["buttons"]])
-		self.assertIn("someone with the Sales User role", reader["why"])
+		self.assertIn("someone with the Sales User or the Stock User role", reader["why"])
 		self.press(5406)
 		step = as_user(self.sales, simple.order, self.name(5406))["next"]
 		self.assertEqual(step["title"], "Waiting to be collected")

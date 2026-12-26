@@ -32,7 +32,7 @@ from cetech_commerce_bridge.sending import (
 	SENT,
 	WAITING,
 )
-from cetech_commerce_bridge.tests.test_delivery_setup import GHANA, DeliveryCase
+from cetech_commerce_bridge.tests.test_delivery_setup import GHANA, TOGO, DeliveryCase
 from cetech_commerce_bridge.tests.test_sender import CONNECTION, MODEL
 
 DELIVERY_KEYS = {"state", "title", "lines", "holds", "who", "fix", "shop", "wish", "change_wish"}
@@ -209,6 +209,208 @@ class TestDeliveryAtOneShop(ShopsCase):
 			for doctype in (SETUP, CHANGE, CONNECTION, "Bridge Product Delivery")
 		}
 		self.as_user(self.manager, delivery, self.product, self.surface)
+		after = {
+			doctype: frappe.get_all(doctype, fields=["name", "modified"], order_by="name")
+			for doctype in before
+		}
+		self.assertEqual(before, after)
+
+
+class TestDeliveryForOneCountry(ShopsCase):
+	"""Asked with the country of the market being prepared, the answer is for that destination: the
+	shop's set-ups for that country and no other, and what the shop's hold really does."""
+
+	BOX = "Hold New Products Until Delivery Is Set Up"
+
+	def ask(self, country, user=None, product=None):
+		return self.as_user(user or self.editor, delivery, product or self.product, self.surface, country)
+
+	def really_held(self, product=None):
+		"""What the send list itself does with a new listing of the product: the reason, or nothing."""
+		return self.held(self.product_change(product or self.product)) or None
+
+	def test_without_a_country_the_answer_is_as_it_always_was(self):
+		self.hold()
+		self.set_up(check=False)
+		plain = self.as_user(self.editor, delivery, self.product, self.surface)
+		self.assertEqual(set(plain), DELIVERY_KEYS)
+		for nothing in (None, "", "   ", "No Such Country", 7):
+			self.assertEqual(self.ask(nothing), plain)
+
+	def test_a_checked_set_up_for_the_country_is_ready_and_the_answer_names_the_country(self):
+		self.set_up(country=TOGO, choices=(("Standard Delivery", DELIVERY), ("Collect at the Shop", PICK_UP)))
+		answer = self.ask(TOGO)
+		self.assertEqual(set(answer), DELIVERY_KEYS | {"country"})
+		self.assertEqual((answer["state"], answer["holds"], answer["who"]), ("ready", False, None))
+		self.assertEqual(answer["country"], TOGO)
+		self.assertEqual(answer["title"], "Delivery to Togo is set up for Sender Store")
+		self.assertTrue(
+			answer["lines"][0].startswith("Togo, the whole country. Delivery: Standard Delivery.")
+		)
+		self.assertFalse(any("Nothing waits" in line or "held" in line for line in answer["lines"]))
+
+	def test_the_two_letter_code_names_the_country_too(self):
+		self.set_up(country=TOGO)
+		self.assertEqual(self.ask("tg")["country"], TOGO)
+		self.assertEqual(self.ask("TG")["state"], "ready")
+
+	def test_another_countrys_set_up_is_never_shown_as_this_ones(self):
+		self.set_up(country=GHANA, choices=(("Accra Same Day", DELIVERY),))
+		answer = self.ask(TOGO)
+		self.assertEqual((answer["state"], answer["holds"]), ("missing", False))
+		self.assertEqual(answer["title"], "No delivery set-up for Togo at Sender Store yet")
+		text = " ".join(answer["lines"])
+		self.assertNotIn("Accra Same Day", text)
+		self.assertNotIn("Ghana, the whole country", text)
+		self.assertIn(
+			"Nobody has written down what Sender Store offers for delivery in Togo.", answer["lines"]
+		)
+		self.assertIn("Its checked set-ups are for Ghana. They say nothing about Togo.", answer["lines"])
+		# The same shop asked about Ghana shows Ghana's, and only Ghana's.
+		ghana = self.ask(GHANA)
+		self.assertEqual(ghana["state"], "ready")
+		self.assertIn("Accra Same Day", ghana["lines"][0])
+
+	def test_with_the_box_unticked_nothing_is_held_and_the_answer_says_which_box(self):
+		self.set_up(country=GHANA)
+		answer = self.ask(TOGO)
+		self.assertFalse(answer["holds"])
+		self.assertIn(
+			f"Nothing waits for it: {self.BOX} is not ticked for this shop, so a new product goes there without a checked set-up for Togo.",
+			answer["lines"],
+		)
+		# And that is what the send list does.
+		self.assertIsNone(self.really_held())
+
+	def test_a_shop_with_no_set_up_at_all_and_the_box_unticked_does_not_use_them(self):
+		answer = self.ask(TOGO)
+		self.assertEqual((answer["state"], answer["holds"]), ("off", False))
+		self.assertEqual(answer["title"], "Delivery set-ups are not in use at Sender Store")
+		self.assertEqual(answer["country"], TOGO)
+
+	def test_with_the_box_ticked_and_nothing_checked_a_new_listing_is_held(self):
+		self.hold()
+		answer = self.ask(TOGO)
+		self.assertEqual((answer["state"], answer["holds"]), ("missing", True))
+		self.assertTrue(
+			any(
+				line.startswith(
+					"New products are held at this shop until one of its delivery set-ups is checked, for whichever country:"
+				)
+				for line in answer["lines"]
+			)
+		)
+		self.assertEqual(self.really_held(), HELD_NO_DELIVERY_SETUP)
+		# Once it waits, the answer says that it waits.
+		self.assertEqual(self.ask(TOGO)["state"], "held")
+
+	def test_with_the_box_ticked_another_countrys_set_up_lets_a_new_listing_through_and_the_answer_says_so(
+		self,
+	):
+		# The shop has no market, so any checked set-up of the shop is enough for the hold. Nothing
+		# is written for Togo: the answer does not pretend that the listing waits for it.
+		self.hold()
+		self.set_up(country=GHANA)
+		answer = self.ask(TOGO)
+		self.assertEqual((answer["state"], answer["holds"]), ("missing", False))
+		line = next(line for line in answer["lines"] if line.startswith("Nothing waits for it"))
+		self.assertIn(f"though {self.BOX} is ticked for this shop", line)
+		self.assertIn("any checked set-up of the shop is enough for the box", line)
+		self.assertTrue(line.endswith("A new product goes there without a checked set-up for Togo."))
+		self.assertIsNone(self.really_held())
+
+	def test_the_hold_looks_at_the_country_of_the_shops_market_and_the_answer_says_so(self):
+		self.hold()
+		self.set_up(country=TOGO)
+		with patch.object(delivery_setup, "countries_of", return_value=[GHANA]):
+			togo = self.ask(TOGO)
+			ghana = self.ask(GHANA)
+			held = self.really_held()
+		# Togo is set up, and a new listing waits all the same: the hold asks for Ghana's.
+		self.assertEqual((togo["state"], togo["holds"]), ("ready", True))
+		self.assertTrue(
+			any(
+				line.startswith(
+					"New products are held at this shop until a delivery set-up for Ghana is checked:"
+				)
+				for line in togo["lines"]
+			)
+		)
+		self.assertIn(
+			"The hold looks at Ghana, the country of this shop's market. A set-up for Togo does not end it.",
+			togo["lines"],
+		)
+		self.assertEqual((ghana["state"], ghana["holds"]), ("missing", True))
+		self.assertFalse(any("does not end it" in line for line in ghana["lines"]))
+		self.assertIn("Its checked set-ups are for Togo. They say nothing about Ghana.", ghana["lines"])
+		self.assertEqual(held, HELD_NO_DELIVERY_SETUP)
+
+	def test_a_market_whose_country_is_set_up_lets_through_what_another_country_lacks(self):
+		self.hold()
+		self.set_up(country=GHANA)
+		with patch.object(delivery_setup, "countries_of", return_value=[GHANA]):
+			answer = self.ask(TOGO)
+			held = self.really_held()
+		self.assertEqual((answer["state"], answer["holds"]), ("missing", False))
+		line = next(line for line in answer["lines"] if line.startswith("Nothing waits for it"))
+		self.assertIn(
+			"the box looks at Ghana, the country of this shop's market, and a set-up for it is checked", line
+		)
+		self.assertIsNone(held)
+
+	def test_a_set_up_for_the_country_that_nobody_checked_says_what_to_press(self):
+		self.hold()
+		name = self.set_up(country=TOGO, check=False)
+		answer = self.ask(TOGO, self.manager)
+		self.assertEqual((answer["state"], answer["holds"]), ("not_checked", True))
+		self.assertEqual(answer["title"], "The delivery set-up for Togo at Sender Store is not checked yet")
+		self.assertTrue(any("Nobody has checked it yet" in line for line in answer["lines"]))
+		self.assertEqual(answer["fix"]["route"], f"/desk/bridge-delivery-set-up/{name}")
+
+	def test_a_product_the_customer_collects_needs_a_pick_up_choice_in_that_country(self):
+		self.hold()
+		self.set_up(country=TOGO)
+		self.wish(self.product, PICK_UP_ONLY)
+		answer = self.ask(TOGO, self.manager)
+		self.assertEqual((answer["state"], answer["holds"]), ("missing", True))
+		self.assertEqual(answer["title"], "No pick-up choice for Togo at Sender Store yet")
+		self.assertTrue(
+			any(
+				"no checked set-up the hold looks at has a pick-up choice" in line for line in answer["lines"]
+			)
+		)
+		self.assertEqual(answer["fix"]["label"], "Add a pick-up choice for Sender Store")
+
+	def test_a_product_the_shop_has_is_never_held_and_the_answer_says_why(self):
+		self.hold()
+		make_mapping(self.store.name, MODEL, self.product, "7002", entity_type="product")
+		answer = self.ask(TOGO)
+		self.assertEqual((answer["state"], answer["holds"]), ("missing", False))
+		self.assertIn(
+			"Nothing waits for it: the shop already has this product, and a product the shop has is never held.",
+			answer["lines"],
+		)
+
+	def test_the_new_set_up_is_started_for_the_country_asked_about(self):
+		self.hold()
+		answer = self.ask(TOGO, self.manager)
+		self.assertTrue(answer["fix"]["route"].endswith("external_instance=sender_store&country=Togo"))
+		self.assertIsNone(self.ask(TOGO)["fix"])
+
+	def test_someone_who_may_not_read_the_product_learns_nothing_with_a_country_either(self):
+		self.set_up(country=TOGO)
+		nobody = self.ask(TOGO, self.seller)
+		self.assertEqual((nobody["state"], nobody["lines"], nobody["shop"]), ("unknown", [], None))
+		self.assertNotIn("country", nobody)
+
+	def test_it_reads_only_with_a_country(self):
+		self.hold()
+		self.set_up(country=TOGO, check=False)
+		before = {
+			doctype: frappe.get_all(doctype, fields=["name", "modified"], order_by="name")
+			for doctype in (SETUP, CHANGE, CONNECTION, "Bridge Product Delivery")
+		}
+		self.ask(TOGO, self.manager)
 		after = {
 			doctype: frappe.get_all(doctype, fields=["name", "modified"], order_by="name")
 			for doctype in before

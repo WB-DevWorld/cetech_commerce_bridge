@@ -111,6 +111,7 @@
 			"</span>" +
 			(row.mark ? '<span class="cb-mark">' + esc(row.mark) + "</span>" : "") +
 			(row.late ? '<span class="cb-why">' + esc(row.late) + "</span>" : "") +
+			(row.stuck ? '<span class="cb-why">' + esc(row.stuck) + "</span>" : "") +
 			muted([row.line, row.needed].filter(Boolean).join(" · ")) +
 			'</span><span class="cb-count" aria-hidden="true">›</span></button>'
 		);

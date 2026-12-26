@@ -218,7 +218,7 @@ def standing(order):
 			)
 		else:
 			found["words"] = _(
-				"The customer collects this order. Once it is packed and set aside, someone with the Sales User role presses Ready to Collect."
+				"The customer collects this order. Once it is packed and set aside, someone with the Sales User or the Stock User role presses Ready to Collect."
 			)
 	elif not sales_order or sales_order.docstatus == 0:
 		found["words"] = _(
@@ -244,14 +244,52 @@ def last_day(store, ready_on):
 
 
 def may_press(order):
-	"""Whether this login may say that this order is ready: it reads the store order and may write its
-	Sales Order."""
+	"""Whether this login may say that this order is ready: whoever sells it, or whoever packs it.
+
+	The owner, 26 Dec 2026, asked whether the storekeeper who packed an order may press it too: "any
+	of them should be able to do it" (D79 point 7). Whoever sells it reads the store order and may
+	write its Sales Order. Whoever packs it is asked by ``packs``."""
 	if not order.get("sales_order"):
 		return False
+	if frappe.has_permission(ORDER, "read", doc=order.name) and frappe.has_permission(
+		"Sales Order", "write", doc=order.sales_order
+	):
+		return True
+	return packs(order)
+
+
+def packs(order):
+	"""Whether this login packs this order: ERPNext lets it make Delivery Notes, and it reads the
+	order's Sales Order. Stock staff, who may not read the store order itself: its customer's details
+	and its payment stay closed to them, and they press on the Sales Order or on its Delivery Note."""
+	sales_order = order.get("sales_order")
 	return bool(
-		frappe.has_permission(ORDER, "read", doc=order.name)
-		and frappe.has_permission("Sales Order", "write", doc=order.sales_order)
+		sales_order
+		and frappe.has_permission("Delivery Note", "create")
+		and frappe.has_permission("Sales Order", "read", doc=sales_order)
 	)
+
+
+def _order_of_a_press(name, sales_order):
+	"""The store order a press is for. Whoever packs names the order's Sales Order, which they read;
+	the store order's own name is not given to them. Whoever may neither read the store order nor
+	pack it is refused by Frappe's own check."""
+	if not name and sales_order:
+		if frappe.db.exists("Sales Order", sales_order) and frappe.has_permission(
+			"Sales Order", "read", doc=sales_order
+		):
+			name = frappe.db.get_value(ORDER, {"sales_order": sales_order}, "name")
+		if not name:
+			frappe.throw(
+				_("No order of a shop was found for this Sales Order, so nothing was changed."),
+				frappe.ValidationError,
+			)
+	if not name:
+		frappe.throw(_("Say which order this is for."), frappe.ValidationError)
+	order = frappe.get_doc(ORDER, name)
+	if not packs(order):
+		order.check_permission("read")
+	return order
 
 
 def why_not(order, sales_order=None):
@@ -286,14 +324,17 @@ def _why_not_now(order, sales_order):
 
 
 @frappe.whitelist(methods=["POST"])
-def ready_to_collect(name):
+def ready_to_collect(name=None, sales_order=None):
 	"""Say that a pick-up order is packed and set aside. Returns ``{"ready_on", "collect_by", "message"}``.
 
 	Writes who pressed, when and, where the store app counts it, the last day; tells the shop when its
 	connection asks for it. It changes no Sales Order, no stock and no payment.
+
+	``name``: the store order. ``sales_order``: in its place, the order's Sales Order, for whoever
+	packs and may not read the store order (``packs``).
 	"""
-	order = frappe.get_doc(ORDER, name)
-	order.check_permission("read")
+	order = _order_of_a_press(name, sales_order)
+	name = order.name
 	if order.ready_to_collect_on:
 		frappe.throw(
 			_("This order is already marked ready to collect, since {0}.").format(
@@ -306,7 +347,7 @@ def ready_to_collect(name):
 	if not may_press(order):
 		frappe.throw(
 			_(
-				"Your login may not change Sales Orders, so it cannot mark this order ready to collect. Ask someone with the Sales User role."
+				"Your login may neither change Sales Orders nor make Delivery Notes, so it cannot mark this order ready to collect. Ask someone with the Sales User or the Stock User role."
 			),
 			frappe.PermissionError,
 		)
@@ -353,7 +394,7 @@ def _tell_ready(order):
 
 
 @frappe.whitelist(methods=["POST"])
-def not_ready_after_all(name):
+def not_ready_after_all(name=None, sales_order=None):
 	"""Take Ready to Collect back for an order that is not ready after all. Returns ``{"message"}``.
 
 	Only while not all of it is handed over, and only while no shop was told. A change that waits on
@@ -361,8 +402,8 @@ def not_ready_after_all(name):
 	words that say so and what to do, and changes nothing here or at the shop. It changes no Sales
 	Order, no stock and no payment.
 	"""
-	order = frappe.get_doc(ORDER, name)
-	order.check_permission("read")
+	order = _order_of_a_press(name, sales_order)
+	name = order.name
 	if not order.ready_to_collect_on:
 		frappe.throw(
 			_("This order is not marked ready to collect, so there is nothing to take back."),
@@ -371,7 +412,7 @@ def not_ready_after_all(name):
 	if not may_press(order):
 		frappe.throw(
 			_(
-				"Your login may not change Sales Orders, so it cannot take Ready to Collect back. Ask someone with the Sales User role."
+				"Your login may neither change Sales Orders nor make Delivery Notes, so it cannot take Ready to Collect back. Ask someone with the Sales User or the Stock User role."
 			),
 			frappe.PermissionError,
 		)

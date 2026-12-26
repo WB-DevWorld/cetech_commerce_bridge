@@ -107,6 +107,13 @@ test("a day that has passed is a warning, a day that has not is a plain fact", (
 	assert.match(soon, /class="cb-muted">2 × Hammer · Needed by 9 Dec/);
 });
 
+test("a row this person cannot finish says who does it, on the row", () => {
+	const words = "Someone with the Purchase User role makes and submits the Purchase Receipt. <ERPNext> refuses it.";
+	const stuck = guided.rowHtml({ title: "Receive the goods", line: "Purchase Order PO-1", late: null, needed: "Expected by 9 Dec", stuck: words, action: { kind: "open", doctype: "Purchase Order", name: "PO-1", label: "Open the Purchase Order" } });
+	assert.match(stuck, /class="cb-why">Someone with the Purchase User role makes and submits the Purchase Receipt\. &lt;ERPNext&gt; refuses it\./);
+	assert.ok(!guided.rowHtml({ title: "Receive the goods", line: "Purchase Order PO-1", stuck: null, go: "x" }).includes("cb-why"));
+});
+
 test("the first page shows a person's lists, the way to all of a long one, and one line for what others have", () => {
 	const group = { key: "tell", title: "Customers to tell", count: 9, rows: [{ title: "Tell Ama", line: "", go: "request/ASK-1" }] };
 	const html = guided.homeHtml({ takes: true, mine: 9, groups: [group], waiting: { key: "waiting", title: "Requests that wait for someone else", count: 4 } });
