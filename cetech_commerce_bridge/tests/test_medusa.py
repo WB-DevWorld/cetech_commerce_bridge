@@ -1035,6 +1035,24 @@ class TestDraftSalesOrders(OrderCase):
 		self.assertEqual(order.intake_state, medusa_orders.NEEDS_A_PERSON)
 		self.assertIn(order.sales_order, order.problem)
 
+	def test_a_cancellation_after_a_person_cancelled_the_sales_order_does_not_ask_for_that_again(self):
+		# An order nobody collected: staff cancel its Sales Order first and the order at the shop
+		# afterwards, as the store order tells them. The next reading finds it cancelled there.
+		record = self.order(paint=False)
+		medusa_orders.read_orders(self.store.name, commit=False)
+		[part] = self.parts()
+		medusa_orders.make_sales_order(part.name)
+		sales_order = frappe.get_doc("Sales Order", frappe.db.get_value(ORDER, part.name, "sales_order"))
+		sales_order.submit()
+		sales_order.cancel()
+		record["status"] = "canceled"
+		medusa_orders.read_orders(self.store.name, commit=False)
+		order = frappe.get_doc(ORDER, part.name)
+		self.assertEqual(order.intake_state, medusa_orders.NEEDS_A_PERSON)
+		self.assertIn(f"Its Sales Order {order.sales_order} is already cancelled", order.problem)
+		self.assertNotIn("Cancel or change the Sales Order", order.problem)
+		self.assertTrue(order.problem.endswith("Then press Dealt With by Hand."))
+
 	def test_the_woocommerce_buttons_hand_a_medusa_order_to_its_own_folder(self):
 		from cetech_commerce_bridge.woocommerce import orders as woo_orders
 

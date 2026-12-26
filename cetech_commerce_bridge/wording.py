@@ -4,6 +4,7 @@
 """Words on screen (rule 12): numbers that agree with them (1 order, 2 orders), and people by name."""
 
 import frappe
+from frappe import _
 
 
 def in_words(number, one, many):
@@ -13,6 +14,22 @@ def in_words(number, one, many):
 	``in_words(count, _("1 order read"), _("{0} orders read"))``.
 	"""
 	return one if number == 1 else many.format(number)
+
+
+def withdrawn_after_its_sales_order(status, sales_order):
+	"""What a store order says for a person when the shop cancelled or refunded the order after its
+	Sales Order was made.
+
+	Where a person has cancelled that Sales Order already, they are not sent to cancel it a second
+	time: an order that nobody collected is cancelled here first and at the shop afterwards, as the
+	store order itself says (collection.py), and the next reading then finds it cancelled there."""
+	if frappe.db.get_value("Sales Order", sales_order, "docstatus") == 2:
+		return _(
+			"The store says this order is now {0}. Its Sales Order {1} is already cancelled, so nothing is left to cancel here. If a Payment Entry was made for this order, delete its draft or book the refund. Then press Dealt With by Hand."
+		).format(status, sales_order)
+	return _(
+		"The store says this order is now {0}, after its Sales Order {1} was made. Cancel or change the Sales Order."
+	).format(status, sales_order)
 
 
 def full_names(doc, fieldnames):

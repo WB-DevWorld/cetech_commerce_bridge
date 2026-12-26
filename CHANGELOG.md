@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Fixed: an order cancelled at the shop after its Sales Order was cancelled here asked for that cancelling again** (found by walking an order nobody collected, on the practice system with a real Medusa, 26 Dec 2026). When a shop cancels or refunds an order after its Sales Order was made, the store order needs a person and said "Cancel or change the Sales Order". It said so too when a person had cancelled that Sales Order already, which is the order of work the store app itself gives for an order that is never collected: the Sales Order first, the shop afterwards. The store order now reads "Its Sales Order … is already cancelled, so nothing is left to cancel here. If a Payment Entry was made for this order, delete its draft or book the refund. Then press Dealt With by Hand." For a Medusa store and a WooCommerce shop alike (`wording.withdrawn_after_its_sales_order`). Where the Sales Order still stands, the words are as they were. No field, no patch.
+
 ## 0.31.1 — 2026-12-26
 
 No migration, field or switch since 0.31.0. Works with cetech_pim 0.35.0 and later.
