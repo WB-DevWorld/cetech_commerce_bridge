@@ -282,6 +282,10 @@ class TestBridgeApp(PIMTestCase):
 				medusa.PRICE_LIST_PRICES_PATH,
 				# A trade customer in or out of such a group (T4). A customer's own record stays closed.
 				medusa.GROUP_CUSTOMERS_PATH,
+				# From 26 Dec 2026 (the owner: for a shop connected to ERPNext, the ERPNext admins have
+				# the final say): one company's delivery days and times, at CETECH_Medusa's own address
+				# for the Bridge. It tells when goods are delivered, and stops no order or payment.
+				medusa.DELIVERY_SETTINGS_PATH,
 			),
 		)
 		for allowed in (
@@ -295,6 +299,8 @@ class TestBridgeApp(PIMTestCase):
 			"bridge/tax-lines",
 			# From 24 Dec 2026: the day's exchange rate, at CETECH_Medusa's own address for the Bridge.
 			"bridge/exchange-rate",
+			# From 26 Dec 2026: a company's delivery days and times, at its own address there.
+			"bridge/delivery-settings",
 			"orders/order_A1/fulfillments/ful_B2/shipments",
 			"orders/order_A1/fulfillments/ful_B2/mark-as-delivered",
 			"customer-groups",
@@ -333,6 +339,8 @@ class TestBridgeApp(PIMTestCase):
 			"product-categories/pcat_A1/products",
 			"product-categories/batch",
 			"bridge/exchange-rate/delete",
+			"bridge/delivery-settings/delete",
+			"bridge/delivery-settings/cb",
 			# A price list and a group are never changed or deleted whole, and no customer is touched here.
 			"price-lists/plist_A1",
 			"price-lists/plist_A1/delete",

@@ -15,8 +15,9 @@ and for which delivery choices it shows.
 
 Off until a System Manager ticks Send the Company's Delivery Days and Times to This Store on the
 connection; and, as for everything sent, nothing leaves until the store is Live, its key is Read and
-Write and Sending to This Store Is Allowed is ticked. The box cannot be ticked at all until the
-store app may write to the address (`medusa/client.py`), which waits for the owner's word.
+Write and Sending to This Store Is Allowed is ticked. The store app may write to the address by
+the owner's word (`medusa/client.py`, `WRITE_PATHS`); were it ever taken off that list, the box
+would be refused on save and nothing could leave.
 
 - **Where it goes.** To CETECH_Medusa's own address for it, ``POST /admin/bridge/delivery-settings``,
   one document in each request, with the key the store app already uses. Until Medusa's side lets

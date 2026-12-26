@@ -1,0 +1,232 @@
+// Copyright (c) 2026, CETECH Ghana
+// License: MIT. See license.txt
+
+// The way before the product, on ERPNext's own forms (guided/requests.py, which decides everything):
+//
+//   On a Material Request, Purchase Order and Purchase Receipt   a banner: what this form is for, the
+//                                    one action, and "Return to the request", which needs no
+//                                    browser history
+//   On a Bridge Customer Request     what to do on the full form, and the way back to its own page
+//
+// Only these forms load it (doctype_js in hooks.py), so that no other page carries its weight. What it
+// shares with the pages inside store-home comes from store_guided_requests.js, which every page has.
+(function (root, factory) {
+	const shared =
+		typeof module === "object" && module.exports ? require("./store_guided_requests.js") : root.storeGuidedRequests;
+	const api = factory(root, shared);
+	if (typeof module === "object" && module.exports) module.exports = api;
+	// Once, however many of the forms are opened.
+	if (shared && !root.storeGuidedRequestsForm) api.wire();
+	root.storeGuidedRequestsForm = api;
+})(typeof globalThis !== "undefined" ? globalThis : this, function (root, shared) {
+	"use strict";
+
+	const { REQUEST, esc, mapped, muted, strip, submitAsking, t, toRoute } = shared || {};
+	const METHOD = "cetech_commerce_bridge.guided.requests.";
+	const FORMS = ["Material Request", "Purchase Order", "Purchase Receipt"];
+	const PAGE = "store-home";
+	const MAKE_ORDER = "erpnext.stock.doctype.material_request.material_request.make_purchase_order";
+
+	// ---- The banner on ERPNext's forms --------------------------------------------------------
+
+	function bannerHtml(banner) {
+		const task = banner.task;
+		let html = '<div class="cb-guide" role="region" aria-label="' + esc(t("Where this form stands on the way")) + '">' + strip(banner.station);
+		if (banner.about) {
+			html += '<p class="cb-guide-about"><strong>' + esc(t("For customers who asked.")) + "</strong> " + esc(banner.about) + "</p>";
+			html += '<ul class="cb-guide-requests">';
+			banner.requests.forEach(function (request) {
+				html += '<li><a href="/desk/' + PAGE + "/" + esc(request.go) + '" data-go="' + esc(request.go) + '">' + esc(request.title) + "</a> " + muted(request.status) + "</li>";
+			});
+			if (banner.more) html += "<li>" + muted(t("and {0} more", [banner.more])) + "</li>";
+			html += "</ul>";
+		}
+		html += '<p class="cb-kicker">' + esc(task.who ? t("What happens next") : t("What to do here")) + '</p><p class="cb-guide-title">' + esc(task.title) + "</p>";
+		if (task.why) html += "<p>" + esc(task.why) + "</p>";
+		if (task.help && task.help.length) {
+			html += '<ul class="cb-guide-help">' + task.help.map((line) => "<li>" + esc(line) + "</li>").join("") + "</ul>";
+		}
+		const ways = [];
+		if (task.action) ways.push('<button type="button" class="btn btn-primary btn-sm" data-rq="do">' + esc(task.action.label) + "</button>");
+		(task.also || []).forEach(function (also, index) {
+			ways.push('<button type="button" class="btn btn-default btn-sm" data-rq="also" data-index="' + index + '">' + esc(also.label) + "</button>");
+		});
+		if (banner.back) ways.push('<button type="button" class="btn btn-default btn-sm" data-rq="back">‹ ' + esc(banner.back.label) + "</button>");
+		ways.push('<button type="button" class="btn btn-default btn-sm" data-go="' + esc(banner.return.go) + '">' + esc(banner.return.label) + "</button>");
+		html += '<div class="cb-guide-ways">' + ways.join("") + "</div>";
+		if (task.action && task.action.does) html += '<p class="cb-muted">' + esc(task.action.does) + "</p>";
+		if (task.who) html += '<p class="cb-who"><strong>' + esc(t("Who has it now")) + ":</strong> " + esc(task.who) + (task.then ? " " + esc(task.then) : "") + "</p>";
+		if (task.products && task.products.length) {
+			html += '<p class="cb-muted">' + esc(t("The products on this receipt:")) + " ";
+			html += task.products
+				.map((row) => '<a href="/desk/pim-home/product/' + encodeURIComponent(row.product) + '">' + esc(row.title) + "</a>" + (row.approved ? " " + esc(t("(approved)")) : ""))
+				.join(", ");
+			html += "</p>";
+		}
+		return html + "</div>";
+	}
+
+	// What a form's one action does: ERPNext's own save, submit and "Create" paths, nothing else.
+	function act(frm, scope, action) {
+		const frappe = scope.frappe;
+		if (action.kind === "submit") return submitAsking(frm, frappe, action.label);
+		if (action.kind === "save") return frm.save();
+		if (action.kind === "link") return toRoute(frappe, action.href);
+		if (action.kind === "make") {
+			// The Material Request's own button asks for the supplier where its Items have several.
+			if (action.method === MAKE_ORDER && frm.events && frm.events.make_purchase_order) return frm.events.make_purchase_order(frm);
+			return frappe.model.open_mapped_doc(mapped(action.method, { frm: frm }));
+		}
+		return undefined;
+	}
+
+	function place(frm) {
+		const wrapper = frm.$wrapper || (frm.wrapper && root.$ && root.$(frm.wrapper));
+		if (!wrapper) return null;
+		wrapper.find(".cb-guide").remove();
+		return wrapper.find(".form-layout").first();
+	}
+
+	// Asked afresh on every refresh, so that after a save or a submit the banner says what is next.
+	function mount(frm, scope) {
+		const frappe = scope.frappe;
+		const at = place(frm);
+		if (!at || !at.length) return;
+		frm.cetech_guide = (frm.cetech_guide || 0) + 1;
+		const ticket = frm.cetech_guide;
+		const fresh = frm.is_new();
+		const args = { doctype: frm.doctype };
+		if (fresh) {
+			args.company = frm.doc.company;
+			args.items = JSON.stringify(
+				(frm.doc.items || []).map(function (row) {
+					return {
+						item_code: row.item_code,
+						warehouse: row.warehouse,
+						material_request: row.material_request,
+						purchase_order: row.purchase_order,
+						// For the sentence on how a pack or a carton is counted.
+						qty: row.qty,
+						uom: row.uom,
+						stock_uom: row.stock_uom,
+						conversion_factor: row.conversion_factor,
+					};
+				})
+			);
+		} else {
+			args.name = frm.doc.name;
+		}
+		frappe.call({
+			method: METHOD + "banner",
+			args: args,
+			callback: function (r) {
+				const banner = r.message;
+				if (ticket !== frm.cetech_guide || !banner) return;
+				const target = place(frm);
+				if (!target || !target.length) return;
+				const box = scope.$(bannerHtml(banner));
+				target.prepend(box);
+				box.on("click", "[data-rq], [data-go]", function (event) {
+					event.preventDefault();
+					const data = event.currentTarget.dataset;
+					if (data.go !== undefined) return frappe.set_route.apply(frappe, [PAGE].concat(data.go.split("/").filter(Boolean)));
+					if (data.rq === "back") return frappe.set_route("Form", banner.back.doctype, banner.back.name);
+					if (data.rq === "also") return act(frm, scope, banner.task.also[Number(data.index)]);
+					return act(frm, scope, banner.task.action);
+				});
+			},
+			error: function () {
+				// The form works without its banner.
+			},
+		});
+	}
+
+	// ---- The request's own full form ----------------------------------------------------------
+
+	function onRequestHtml(doc) {
+		if (!doc || doc.__islocal) {
+			return (
+				'<div class="cb-guide">' +
+				strip("request") +
+				'<p class="cb-kicker">' +
+				esc(t("What to do here")) +
+				'</p><p class="cb-guide-title">' +
+				esc(t("Write down who asked, for what and where they want it, then save")) +
+				"</p><p>" +
+				esc(t("Saving checks the stock at once. You are then shown what happens next: tell the customer, or who buys the goods.")) +
+				'</p><div class="cb-guide-ways"><button type="button" class="btn btn-default btn-sm" data-go="">' +
+				esc(t("Return to Orders and Shops")) +
+				"</button></div></div>"
+			);
+		}
+		return (
+			'<div class="cb-guide">' +
+			strip("request") +
+			'<p class="cb-guide-title">' +
+			esc(t("Every detail of this request")) +
+			"</p><p>" +
+			esc(t("Its own page says where it stands, what is next and who has it. Correct a detail here, save, and go back.")) +
+			'</p><div class="cb-guide-ways"><button type="button" class="btn btn-primary btn-sm" data-go="request/' +
+			esc(doc.name) +
+			'">‹ ' +
+			esc(t("Return to this request's page")) +
+			"</button></div></div>"
+		);
+	}
+
+	function mountOnRequest(frm, scope) {
+		const at = place(frm);
+		if (!at || !at.length) return;
+		const box = scope.$(onRequestHtml(frm.doc));
+		at.prepend(box);
+		box.on("click", "[data-go]", function (event) {
+			event.preventDefault();
+			const go = event.currentTarget.dataset.go;
+			scope.frappe.set_route.apply(scope.frappe, [PAGE].concat(go.split("/").filter(Boolean)));
+		});
+	}
+
+	// A request that was just written down goes to its own page, which says what is next.
+	function afterFirstSave(frm, scope) {
+		if (!frm.cetech_first_save || frm.is_new()) return;
+		frm.cetech_first_save = false;
+		const name = frm.doc.name;
+		scope.setTimeout(function () {
+			scope.frappe.set_route(PAGE, "request", name);
+		}, 0);
+	}
+
+	function wire() {
+		const form = root.frappe && root.frappe.ui && root.frappe.ui.form;
+		if (!form || typeof form.on !== "function") return;
+		FORMS.forEach(function (doctype) {
+			form.on(doctype, {
+				refresh(frm) {
+					mount(frm, root);
+				},
+			});
+		});
+		form.on(REQUEST, {
+			refresh(frm) {
+				mountOnRequest(frm, root);
+			},
+			before_save(frm) {
+				frm.cetech_first_save = Boolean(frm.is_new());
+			},
+			after_save(frm) {
+				afterFirstSave(frm, root);
+			},
+		});
+	}
+
+	return {
+		FORMS: FORMS,
+		act: act,
+		afterFirstSave: afterFirstSave,
+		bannerHtml: bannerHtml,
+		mount: mount,
+		mountOnRequest: mountOnRequest,
+		onRequestHtml: onRequestHtml,
+		wire: wire,
+	};
+});
