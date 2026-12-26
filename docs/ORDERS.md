@@ -227,7 +227,8 @@ With it ticked, every five minutes, a draft Sales Order the store app made is su
 4. Nothing was refunded, and nobody had to press The payment is right for it.
 5. Every line of the shop's order found its Item, and the draft still holds exactly those Items and quantities. A draft a person changed is theirs to submit.
 6. The draft's total is what the customer paid, to the cent, in the same currency.
-7. For a Medusa order: it is not an order in parts (goods of two companies with one payment), and the shop names no other owner for a line than its Item has.
+7. The goods are there: each warehouse on the draft holds as many of each stock Item as the order needs, not counting what submitted orders have already asked for. ERPNext itself submits a Sales Order whatever the shelf holds and refuses only the Delivery Note, so without this rule an order whose last piece the till sold meanwhile would look ready to pack. Such an order is left for a person, who decides whether the customer waits for goods or gets the money back.
+8. For a Medusa order: it is not an order in parts (goods of two companies with one payment), and the shop names no other owner for a line than its Item has.
 
 **An unpaid order is never submitted.** Cash on delivery, and a transfer or Mobile Money nobody has confirmed, have no day paid: they are not looked at and stay drafts for a person. A payment the shop's staff confirmed by hand has no payment reference: it is left for a person too.
 

@@ -371,7 +371,7 @@ def _guarded(action, writer, payload, word):
 				error_code=f"http_{status}",
 				message=(
 					f"The store did not let the store app's key mark the order as {word} ({exc}). Nothing changed "
-					f"in ERPNext. Mark it in Medusa by hand ({_by_hand(word)}), then say It arrived."
+					f"in ERPNext. {_what_next(word, key=True)}"
 				),
 			)
 		return SendResult(
@@ -379,16 +379,30 @@ def _guarded(action, writer, payload, word):
 			error_code=f"http_{status}",
 			message=(
 				f"The store did not mark the order as {word} ({exc}). Look at the order in Medusa: a line may "
-				f"already be fulfilled, or not held at that location. Mark it there by hand ({_by_hand(word)}), "
-				"then say It arrived."
+				f"already be fulfilled, or not held at that location. {_what_next(word)}"
 			),
 		)
 
 
-def _by_hand(word):
+def _what_next(word, key=False):
+	"""What a person does about a refusal, in steps the send list offers for a change that stopped: Try
+	again now and Cancel this change. (It arrived is offered only for a change nobody is sure about.)
+
+	Collected by hand shows on the fulfilment the store app made, so Try again now reads it and settles.
+	A fulfilment a person makes in Medusa does not carry the store app's mark: the store app cannot know
+	it, so that change is cancelled here and the hand-over is marked in Medusa by hand as well."""
+	again = "press Try again now here: the store app reads the order first and sends nothing twice"
 	if word == "collected":
-		return "on the order, Mark as picked up"
-	return "on the order, fulfil its items"
+		first = "Mark it in Medusa by hand (on the order, Mark as picked up)"
+		if key:
+			first += ", or have the key allowed to mark it"
+		return f"{first}, then {again}."
+	first = "Have the key allowed to make fulfilments at Medusa" if key else "Put that right in Medusa"
+	return (
+		f"{first}, then {again}. If you fulfil the order by hand in Medusa instead, press Cancel this "
+		"change here, and mark the hand-over in Medusa by hand too: the store app does not know a "
+		"fulfilment it did not make."
+	)
 
 
 def fulfilment_of(order, key):

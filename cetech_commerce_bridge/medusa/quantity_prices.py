@@ -29,6 +29,11 @@ without an end: 50 pieces get the second). Two rules that start at the same quan
 prices leave out all of the Item's steps: a person has to say which one is right. A step that is
 not below the price of one is left out, because Medusa would charge the lower price anyway.
 
+An open rule holds again where a later one ends: with "from 6" without an end and "13 to 30", the
+price from 6 is charged again from 31 pieces, so 31 cost more each than 30. That is what the rules
+mean, in ERPNext as in the store, and it is sent as it is; the note on the connection counts each
+such item (``dearer_for_more``), so that a person gives the earlier rule its last quantity.
+
 An order keeps the price Medusa charged: the draft Sales Order ignores Pricing Rules.
 
 **Where wholesale begins** (PIM D80; the box **Say Where Wholesale Begins** on the Store Connection,
@@ -83,6 +88,19 @@ def last_step_runs_on(steps):
 	return [
 		{**step, "max_quantity": None} if step is last[step["currency_code"]] else step for step in steps
 	], cint(ends.pop()) + 1
+
+
+def dearer_for_more(steps):
+	"""True where a step asks more for each piece than the step before it in its currency: an open rule
+	that holds again after a later one has ended. Then no last bulk price ends either, so nothing says
+	where wholesale begins. Asked of the steps as ERPNext's rules give them."""
+	before = {}
+	for step in sorted(steps, key=lambda step: step["min_quantity"]):
+		earlier = before.get(step["currency_code"])
+		if earlier is not None and step["amount"] > earlier["amount"]:
+			return True
+		before[step["currency_code"]] = step
+	return False
 
 
 def quantity_steps(item, price, price_list, currency, company, customer_group=None):

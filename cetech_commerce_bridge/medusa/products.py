@@ -129,6 +129,7 @@ from cetech_commerce_bridge.medusa.product_facts import (
 from cetech_commerce_bridge.medusa.product_facts import SWITCH as PRODUCT_FACTS
 from cetech_commerce_bridge.medusa.quantity_prices import (
 	WHOLESALE_FROM,
+	dearer_for_more,
 	last_step_runs_on,
 	quantity_steps,
 	says_wholesale,
@@ -239,6 +240,7 @@ def queue_products(store, client=None, commit=True, product=None, again=False):
 		prices_alone=0,
 		quantity_prices=0,
 		quantity_rules_left_out=0,
+		quantity_prices_dearer=0,
 		words_without_shop=0,
 	)
 	problems = []
@@ -1105,6 +1107,7 @@ def _steps_and_sales(
 			else:
 				one = variant["prices"][0]["amount"] / units
 				steps, left_out = quantity_steps(variant["item"], one, price_list, currency, company)
+			dearer = dearer_for_more(steps)
 			if wholesale:
 				steps, begins[variant["sku"]] = last_step_runs_on(steps)
 			if variant.get("pack"):
@@ -1114,6 +1117,7 @@ def _steps_and_sales(
 			variant["prices"].extend(steps)
 			counts.quantity_prices += bool(steps)
 			counts.quantity_rules_left_out += left_out
+			counts.quantity_prices_dearer += dearer
 	for variant in variants:
 		if begins.get(variant["sku"]):
 			variant[WHOLESALE_FROM] = begins[variant["sku"]]
@@ -1578,6 +1582,16 @@ def _words(counts, problems):
 		)
 		text += " " + _(
 			"Check that each names the store's price list, its currency and the item's own unit, asks for nothing but a quantity, is below the price of one, and does not start where another one does."
+		)
+	if counts.quantity_prices_dearer:
+		text += " " + in_words(
+			counts.quantity_prices_dearer,
+			_(
+				"1 item costs more for each piece at a higher quantity than at a lower one: a Pricing Rule that starts at a lower quantity holds again where a later one ends. Give the earlier rule a Max Qty just below where the next one starts."
+			),
+			_(
+				"{0} items cost more for each piece at a higher quantity than at a lower one: a Pricing Rule that starts at a lower quantity holds again where a later one ends. Give the earlier rule a Max Qty just below where the next one starts."
+			),
 		)
 	if counts.words_without_shop:
 		text += " " + in_words(

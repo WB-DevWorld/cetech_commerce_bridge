@@ -213,7 +213,9 @@ def _fulfil(writer, payload):
 			error_code=f"http_{status}",
 			message=(
 				f"The store did not take the fulfilment ({exc}). Look at the order in Medusa: a line may already be "
-				"fulfilled, or not held at that location. Fulfil it there by hand, then say It arrived."
+				"fulfilled, or not held at that location. Put that right there, then press Try again now here: "
+				"the store app reads the order first and sends nothing twice. If you fulfil it by hand in Medusa "
+				"instead, press Cancel this change here: the store app does not know a fulfilment it did not make."
 			),
 		)
 	shown = _fulfilment_of(after, note)
@@ -373,7 +375,7 @@ def _shipping_news(writer, operation, payload):
 			error_code=f"http_{status}",
 			message=(
 				f"The store did not mark the fulfilment for {note} as {word} ({exc}). Mark it in Medusa by hand, "
-				"then say It arrived."
+				"then press Try again now here: the store app reads the order first and sends nothing twice."
 			),
 		)
 	return SendResult(

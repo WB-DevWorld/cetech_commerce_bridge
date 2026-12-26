@@ -74,7 +74,7 @@ Each switch is off until the person named switches it on, on Frank's word. Untic
 | Each shop's own words and search phrases to a Medusa store | Store Connection, Products, Each Shop's Words, Each Company's SKU and Wholesale: **Send Each Shop's Own Words** (`docs/MEDUSA.md`) | System Manager |
 | Only the words for the country a shop sells in | the same section: **Send Only the Words for This Shop's Country**; the connection needs a Market | System Manager |
 | Each company's own SKU beside each seller, to a Medusa store | the same section: **Send Each Company's SKU**; only with Several Companies May Sell the Same Product | System Manager |
-| Above the last quantity price, that price still holds, and the shop is told where wholesale begins | the same section: **Say Where Wholesale Begins**; only where quantity prices are sent | System Manager |
+| Above the last quantity price, that price still holds, and the shop is told where wholesale begins. Give every quantity price before the last one its last quantity (Max Qty) too: one left open holds again where a later one ends, so that more pieces cost more each, and no wholesale begins. The connection's note **What Was Found** counts such items | the same section: **Say Where Wholesale Begins**; only where quantity prices are sent | System Manager |
 | Copying approved pictures to the public picture store | **Channels > Picture Store**: **Copy Approved Pictures to This Store** | System Manager |
 | Reading the store's orders every hour | Store Connection, Orders: **Read Orders Every Hour** | System Manager |
 | Stock figures to the store | Store Connection, Stock: **Send Stock Figures to This Store** | System Manager |
