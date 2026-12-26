@@ -134,6 +134,17 @@ test("the words after sending say when nothing new was listed", function () {
 	assert.match(profile.sentWords(null), /put on the send list/);
 });
 
+test("the words after sending say so when the product waits for the shop's delivery set-up", function () {
+	// The server's own sentence (delivery_setup.why_it_waits), after the usual words and never in their place.
+	const waits = "This shop has no checked delivery set-up for the country it sells in.";
+	assert.equal(
+		profile.sentWords({ listed: 1, already: 0, waits: waits }),
+		"1 change put on the send list. It goes to the store when it is Live and its connection allows sending; until then it waits, and the list says why. " + waits
+	);
+	assert.match(profile.sentWords({ listed: 0, already: 1, waits: waits }), /Nothing new was added\. This shop has no checked delivery set-up/);
+	assert.doesNotMatch(profile.sentWords({ listed: 1, already: 0, waits: null }), /delivery/);
+});
+
 test("the missing-categories button is for a Manager, asks first, and says what it listed", function () {
 	const added = [];
 	const calls = [];
