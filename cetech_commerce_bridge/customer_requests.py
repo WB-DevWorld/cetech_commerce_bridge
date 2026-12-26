@@ -75,6 +75,16 @@ its customers stand behind it, with no name and no contact: it tells its own cus
    here the answer is ``"changed": false, "why": "ordered"`` and nothing changes: the goods come and
    are sold as stock, and a note on the request tells staff so. A request that names a customer is
    not closed this way: staff close it.
+11. **A shop finishes a line whose goods came only in part** (asked by the storefront team,
+   CETECH-ERPNext issue 206). A line is marked as arrived only when all its pieces are there (rule 4).
+   Where the last pieces never come, for example because they arrived broken and nobody sends new
+   ones, the shop may have told and served all its customers from the rest. Only the shop knows that,
+   so ``told`` is also taken for a line it answers for itself whose goods are ordered and of which
+   some have come into its warehouse since the line was written down. The line is finished as
+   Customer told, a note says how it was finished, and what still comes for it is sold as stock.
+   Where its pieces are still asked for on a submitted Material Request they no longer count as coming
+   (rule 9), and that Material Request gets one comment. With none of its goods here ``told`` is
+   refused as before: a line nobody wants any more is rule 10's, and after the order it is staff's.
 
 Nothing here sends the customer a message, takes a payment or holds goods back for anyone.
 """
@@ -990,10 +1000,7 @@ def _say_it_came_without(request, before):
 	"""Rule 9: the goods of a request came in while its submitted Material Request still asks for them.
 	One comment there for a person, at the moment the request is marked, so once for a request.
 	``before`` is what that Material Request had counted off before this request was marked."""
-	gone = _no_longer_coming(request.item, request.company).get(
-		(request.material_request, request.warehouse), 0
-	)
-	pieces = gone - before
+	pieces = _newly_counted_off(request, before)
 	if pieces <= TINY:
 		return
 	frappe.get_doc(MATERIAL_REQUEST, request.material_request).add_comment(
@@ -1002,6 +1009,29 @@ def _say_it_came_without(request, before):
 			"Customer request {0}: its goods came into {1} without this Material Request, for example bought with a cash bill. {2} of {3} are still asked for here, and the store app no longer counts them as on the way: the next customer's goods are asked for afresh. If nothing more is to be bought on this Material Request, stop it (the button Stop)."
 		).format(request.name, request.warehouse, _number(pieces), request.item),
 	)
+
+
+def _say_the_shop_finished_it(request, before):
+	"""Rules 9 and 11: the shop finished a line while its submitted Material Request still asks for
+	pieces of it. One comment there for a person, at the moment the line is finished."""
+	pieces = _newly_counted_off(request, before)
+	if pieces <= TINY:
+		return
+	frappe.get_doc(MATERIAL_REQUEST, request.material_request).add_comment(
+		"Comment",
+		_(
+			"Customer request {0}: the shop has told its customers and finished this line before all its goods had come into {1}. {2} of {3} are still asked for here, and the store app no longer counts them as on the way: the next customer's goods are asked for afresh. If nothing more is to be bought on this Material Request, stop it (the button Stop)."
+		).format(request.name, request.warehouse, _number(pieces), request.item),
+	)
+
+
+def _newly_counted_off(request, before):
+	"""How many pieces a Material Request no longer counts as coming for this request's Item and
+	warehouse, beyond ``before``, which is what it had counted off before the request changed."""
+	gone = _no_longer_coming(request.item, request.company).get(
+		(request.material_request, request.warehouse), 0
+	)
+	return gone - before
 
 
 def _tell_who_wrote_it(row, warehouse):
@@ -1302,10 +1332,10 @@ def _customers_in_words(count):
 
 @frappe.whitelist(methods=["POST"])
 def told(request_id=None):
-	"""The shop says it has told its customers that the goods of a line are here (rule 6).
+	"""The shop says it has told its customers that the goods of a line are here (rules 6 and 11).
 
-	Returns ``{"status": "told"}``. Only for a line the shop answers for itself, and only once its
-	goods are here. Said a second time, it answers the same."""
+	Returns ``{"status": "told"}``. Only for a line the shop answers for itself, once its goods are
+	here, or once they are ordered and some of them have come. Said a second time, it answers the same."""
 	store = _store_of_the_login()
 	number = str(request_id or "").strip()
 	name = number and frappe.db.get_value(REQUEST, {"request_id": number, "external_instance": store}, "name")
@@ -1319,13 +1349,70 @@ def told(request_id=None):
 			_("This request names one customer, whom staff tell. The shop cannot finish it."),
 			frappe.ValidationError,
 		)
+	if doc.status == ON_REQUEST and doc.item and doc.warehouse:
+		# All its goods may have come within the last minute, before the round has looked (rule 4).
+		mark_arrived(doc.item, doc.warehouse)
+		doc.reload()
 	if doc.status not in SHOP_TELLS:
-		frappe.throw(
-			_("The goods of this request are not here: its status is {0}.").format(FOR_THE_SHOP[doc.status]),
-			frappe.ValidationError,
-		)
+		if not _came_in_part(doc):
+			frappe.throw(_why_not_told(doc), frappe.ValidationError)
+		return _finish_with_a_part(doc)
 	doc.db_set({"status": TOLD, "told_on": now_datetime(), "told_by": frappe.session.user})
 	_note(doc, _("The shop said that it has told its customers that the goods are here."))
+	return {"status": FOR_THE_SHOP[TOLD]}
+
+
+def _came_in_part(doc):
+	"""Rule 11: True for a line whose goods are ordered and not all here, of which some have come into
+	its warehouse since it was written down. What the warehouse holds now is not asked: the shop's
+	customers may have bought every piece that came."""
+	if doc.status != ON_REQUEST or _why_not(doc) != ORDERED or not doc.item or not doc.warehouse:
+		return False
+	return bool(
+		frappe.db.exists(
+			"Stock Ledger Entry",
+			{
+				"item_code": doc.item,
+				"warehouse": doc.warehouse,
+				"actual_qty": (">", 0),
+				"is_cancelled": 0,
+				"creation": (">=", doc.creation),
+			},
+		)
+	)
+
+
+def _why_not_told(doc):
+	"""Why ``told`` is refused for a line whose goods are not here, with what the shop can do."""
+	words = [_("The goods of this request are not here: its status is {0}.").format(FOR_THE_SHOP[doc.status])]
+	if doc.status == ON_REQUEST and _why_not(doc) == ORDERED:
+		words.append(
+			_(
+				"They are ordered and none of them has come yet. Once some have come and your customers are served, told finishes the line. If your customers no longer want it, tell CETECH's staff, who close it."
+			)
+		)
+	elif doc.status in STILL_WAIT:
+		words.append(
+			_(
+				"The line can still be changed: send it again with other numbers, or with quantity 0 to take it back."
+			)
+		)
+	return " ".join(words)
+
+
+def _finish_with_a_part(doc):
+	"""Rule 11: finish a line the shop has served although not all its goods came."""
+	key = (doc.material_request, doc.warehouse)
+	before = _no_longer_coming(doc.item, doc.company).get(key, 0)
+	free = min(free_pieces(doc.item, doc.warehouse), flt(doc.stock_qty))
+	doc.db_set({"status": TOLD, "told_on": now_datetime(), "told_by": frappe.session.user})
+	_note(
+		doc,
+		_(
+			"The shop said that it has told its customers, although not all {0} pieces of this line had come: {1} are free at {2} now. The line is finished. What still comes for it is sold as stock."
+		).format(_number(doc.stock_qty), _number(free), doc.warehouse),
+	)
+	_say_the_shop_finished_it(doc, before)
 	return {"status": FOR_THE_SHOP[TOLD]}
 
 

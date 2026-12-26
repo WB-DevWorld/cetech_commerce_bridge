@@ -79,6 +79,14 @@ telling is.
   says **Customer told**, with the shop's login and the time.
 - **If the shop never says so**, press **The Shop Has Told Them** once you know it has. It is not the
   coloured button, and it asks first. **Close Without Goods** works as on any request.
+- **When only part of the goods came.** A line is marked as arrived only when all its pieces are here.
+  If the last pieces never come, for example because they arrived broken and nobody sends new ones,
+  the shop may have served all its customers from the rest. The shop can then finish the line itself:
+  the request says **Customer told**, and a note says that not all its pieces had come and how many are
+  free now. What still comes for it is sold as stock. Where its Material Request still asks for the
+  missing pieces, that Material Request gets a comment: stop it if nothing more is to be bought. If
+  the shop does not finish such a line and you know nothing more will come, **Close Without Goods**,
+  with the reason.
 - **More customers may join.** The shop then sends the line again with other numbers: How Many, Customers
   Behind This Line, Needed By and Buying change by themselves, and the row on the draft Material Request
   follows in the same moment. The request's activity says what it had and what it has. Once a buyer has
@@ -136,6 +144,13 @@ yours to tell, like a request written down at the counter.
    what is on a Purchase Order stay counted, and the figure never goes below nought. The Material
    Request is not changed: at the moment the request is marked it gets one comment that names the
    request and says that it can be stopped if nothing more is to be bought on it.
+6. **A line whose goods came only in part.** A shop may finish a line it answers for itself although
+   not all its pieces are here, when its goods are ordered (on a Material Request that is no longer a
+   draft) and some of them have come into its shop or store since the line was written down. What
+   the shelf holds at that moment is not asked: the shop's customers may have bought every piece that
+   came. The line then stands as Customer told and waits for nothing; rule 5 applies to what its
+   Material Request still asks for. With none of its goods here the shop cannot finish it: before
+   the order it takes the line back with quantity 0, and after the order staff close it.
 
 ### For whoever buys
 
@@ -338,7 +353,15 @@ More than 100 numbers, or something that is no JSON list, answers 417.
 once the shop has told the customers behind a line whose `status` is `in_stock` or `arrived`. Answer:
 `{"message": {"status": "told"}}`. Said again, it answers the same.
 
-- A line whose goods are not here yet answers 417, with its status named.
+- **A line whose goods came only in part** can be finished the same way. A line reads `arrived` only
+  when all its pieces are here, so it can stay `on_order` for good when the last pieces never come.
+  If you have told and served all its customers from the pieces that did come, call `told`: it is
+  taken while the line is `on_order`, its goods are ordered, and at least some of them have come into
+  your shop or store since you sent the line. The answer is the same, and the line then reads `told`.
+  We do not ask how many are on the shelf at that moment: your customers may have bought them all.
+- A line whose goods are not here yet, and of which none has come, answers 417, with its status named
+  and what you can do instead: before the goods are ordered send other numbers or `quantity` 0, after
+  that tell CETECH's staff.
 - One customer's request answers 417: staff tell that customer, so the shop cannot finish it.
 - A number this shop did not send answers 404.
 

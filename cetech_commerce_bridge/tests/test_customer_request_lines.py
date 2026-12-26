@@ -603,6 +603,166 @@ class TestAShopTakesALineBack(LinesCase):
 		self.assertIn("quantity is a number above 0", str(refused.exception))
 
 
+class TestALineWhoseGoodsCameOnlyInPart(LinesCase):
+	"""Rule 11, from the storefront team's question on CETECH-ERPNext issue 206 (26 Dec 2026): the last
+	pieces of a line never come, and the shop has served its customers from the rest."""
+
+	def ordered(self, **extra):
+		"""A line for ten pieces whose Material Request a buyer has submitted."""
+		doc = self.made(quantity=10, customers=2, **extra)
+		frappe.get_doc(MR, doc.material_request).submit()
+		return self.again(doc)
+
+	def came(self, pieces, looked_at=True):
+		"""Goods that really come into the shop's warehouse, then the round of every minute."""
+		entry = frappe.get_doc(
+			{
+				"doctype": "Stock Entry",
+				"company": erp.COMPANY,
+				"stock_entry_type": "Material Receipt",
+				"purpose": "Material Receipt",
+				"items": [
+					{
+						"item_code": self.item,
+						"qty": pieces,
+						"t_warehouse": self.shop,
+						"basic_rate": 10,
+						"allow_zero_valuation_rate": 1,
+					}
+				],
+			}
+		)
+		entry.insert(ignore_permissions=True)
+		entry.submit()
+		return requests.look_at_arrivals(commit=False) if looked_at else None
+
+	def said_on(self, name):
+		"""What the Material Request was told about a line finished early (it also holds one comment
+		for each request that was put on it)."""
+		said = frappe.get_all(
+			"Comment",
+			filters={"reference_doctype": MR, "reference_name": name, "comment_type": "Comment"},
+			pluck="content",
+		)
+		return [text for text in said if "finished this line" in text]
+
+	def test_the_shop_finishes_a_line_it_served_from_the_part_that_came(self):
+		doc = self.ordered()
+		# Eight of ten come: the line is not marked, because not all its pieces are there.
+		self.assertEqual(self.came(8), [])
+		self.assertEqual(self.standing()["status"], "on_order")
+		self.assertEqual(requests.coming_pieces(self.item, erp.COMPANY), 10)
+		before = frappe.db.get_value(MR, doc.material_request, "modified")
+		self.assertEqual(as_user(self.sender, requests.told, "line_1"), {"status": "told"})
+		doc = self.again(doc)
+		self.assertEqual((doc.status, doc.told_by), (TOLD, self.sender.name))
+		self.assertTrue(doc.told_on)
+		self.assertIn("although not all 10 pieces of this line had come: 8 are free", self.words(doc))
+		self.assertIn("What still comes for it is sold as stock", self.words(doc))
+		self.assertEqual(self.standing(), {"status": "told"})
+		# Nobody waits for it any more, and what its Material Request still asks for is not counted
+		# as on the way. The Material Request itself is not changed: it gets one comment.
+		self.assertEqual(requests.waiting_pieces(self.item, erp.COMPANY), 0)
+		self.assertEqual(requests.coming_pieces(self.item, erp.COMPANY), 0)
+		self.assertEqual(
+			frappe.db.get_value(MR, doc.material_request, ["modified", "docstatus"]), (before, 1)
+		)
+		self.assertEqual(self.rows(doc.material_request), [(self.item, self.shop, 10)])
+		[comment] = self.said_on(doc.material_request)
+		self.assertIn("finished this line before all its goods had come", comment)
+		self.assertIn(f"10 of {self.item} are still asked for here", comment)
+		# Said again, it answers the same and writes nothing more.
+		self.assertEqual(as_user(self.sender, requests.told, "line_1"), {"status": "told"})
+		self.assertEqual(len(self.said_on(doc.material_request)), 1)
+		# The pieces that came are free for the next customer, and the rest is not waited for.
+		self.assertEqual(requests.free_pieces(self.item, self.shop), 8)
+		self.assertEqual(self.came(5), [])
+		self.assertEqual(self.again(doc).status, TOLD)
+
+	def test_goods_that_all_came_a_moment_ago_are_seen_before_the_round_has_looked(self):
+		doc = self.ordered()
+		self.came(10, looked_at=False)
+		self.assertEqual(self.again(doc).status, ON_REQUEST)
+		self.assertEqual(as_user(self.sender, requests.told, "line_1"), {"status": "told"})
+		doc = self.again(doc)
+		self.assertEqual(doc.status, TOLD)
+		self.assertIn("The shop said that it has told its customers that the goods are here", self.words(doc))
+		self.assertNotIn("although not all", self.words(doc))
+		self.assertEqual(self.said_on(doc.material_request), [])
+
+	def test_the_pieces_that_came_may_all_be_sold_by_then(self):
+		doc = self.ordered()
+		self.came(8)
+		# The shop's customers bought every piece: the shelf is empty again.
+		erp.stock(self.item, self.shop, 0)
+		self.assertEqual(as_user(self.sender, requests.told, "line_1"), {"status": "told"})
+		self.assertIn("0 are free", self.words(self.again(doc)))
+
+	def test_with_none_of_its_goods_here_the_line_is_not_finished(self):
+		doc = self.ordered()
+		with self.assertRaises(frappe.ValidationError) as refused:
+			as_user(self.sender, requests.told, "line_1")
+		self.assertIn("on_order", str(refused.exception))
+		self.assertIn("none of them has come yet", str(refused.exception))
+		self.assertIn("tell CETECH's staff", str(refused.exception))
+		self.assertEqual(self.again(doc).status, ON_REQUEST)
+		self.assertEqual(self.said_on(doc.material_request), [])
+
+	def test_goods_that_came_before_the_line_was_written_do_not_count(self):
+		self.came(1)
+		doc = self.ordered()
+		self.assertEqual(doc.status, ON_REQUEST)
+		with self.assertRaises(frappe.ValidationError) as refused:
+			as_user(self.sender, requests.told, "line_1")
+		self.assertIn("none of them has come yet", str(refused.exception))
+
+	def test_goods_in_another_warehouse_do_not_count(self):
+		doc = self.ordered()
+		entry = frappe.get_doc(
+			{
+				"doctype": "Stock Entry",
+				"company": erp.COMPANY,
+				"stock_entry_type": "Material Receipt",
+				"purpose": "Material Receipt",
+				"items": [
+					{
+						"item_code": self.item,
+						"qty": 8,
+						"t_warehouse": self.stores,
+						"basic_rate": 10,
+						"allow_zero_valuation_rate": 1,
+					}
+				],
+			}
+		)
+		entry.insert(ignore_permissions=True)
+		entry.submit()
+		with self.assertRaises(frappe.ValidationError):
+			as_user(self.sender, requests.told, "line_1")
+		self.assertEqual(self.again(doc).status, ON_REQUEST)
+
+	def test_a_line_that_is_not_ordered_yet_is_told_what_it_can_do_instead(self):
+		doc = self.made(quantity=10, customers=2)
+		self.came(8)
+		with self.assertRaises(frappe.ValidationError) as refused:
+			as_user(self.sender, requests.told, "line_1")
+		self.assertIn("can still be changed", str(refused.exception))
+		self.assertIn("quantity 0", str(refused.exception))
+		self.assertEqual(self.again(doc).status, ON_REQUEST)
+
+	def test_one_customers_request_is_still_staffs_to_finish(self):
+		self.line(
+			request_id="named_1", quantity=10, customers=None, customer_name="Ama Mensah", phone="0200000000"
+		)
+		doc = frappe.get_doc(REQUEST, {"request_id": "named_1"})
+		frappe.get_doc(MR, doc.material_request).submit()
+		self.came(8)
+		with self.assertRaises(frappe.ValidationError) as refused:
+			as_user(self.sender, requests.told, "named_1")
+		self.assertIn("whom staff tell", str(refused.exception))
+		self.assertEqual(self.again(doc).status, ON_REQUEST)
+
+
 class TestWhereALineStands(LinesCase):
 	def test_the_shop_is_told_the_material_request_and_the_day_while_it_waits_on_one(self):
 		day = add_days(nowdate(), 12)
