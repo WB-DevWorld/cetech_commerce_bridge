@@ -110,12 +110,9 @@ The Medusa team named its side on Delivery Engine issue 285 (26 Dec 2026), and t
 
 A System Manager ticks **Send the Company's Delivery Days and Times to This Store** on the store's Store Connection, tab **Delivery and Payments**, section **The Company's Delivery Days and Times**. As for everything sent, nothing leaves until the store is Live, its key is Read and Write and Sending to This Store Is Allowed is ticked. Beside the box the connection says what was last worked out, and for which companies.
 
-Two things come first, and the box stays unticked on every store until both are there:
+One thing comes first, and the box stays unticked on every store until it is there: **Medusa's receiving side.** Its team builds it after the launch and says on issue 285 when it is on its staging. The store app may write to the address by the owner's word, as to every address it writes to at a Medusa store (`medusa/client.py`, held by `tests/test_bridge_app.py`); were the address ever taken off that list, saving would refuse the tick and nothing could leave.
 
-1. **The owner's word for the address.** The store app writes to a Medusa store only at addresses on a short list that the owner approves (`medusa/client.py`, held by `tests/test_bridge_app.py`). This address is not on it yet. Until it is, saving refuses the tick and nothing can leave for it.
-2. **Medusa's receiving side.** Its team builds it after the launch and says on issue 285 when it is on its staging.
-
-Until both are there nothing changes for a Medusa shop: it shows the times in fixed words of its own and keeps its own holiday list, the store app counts an order with ERPNext's values and with both holiday lists, and the draft Sales Order says when the customer read an earlier day (`docs/MEDUSA.md`). So for a company that sells through Medusa, change no time and no day of the week in ERPNext yet.
+Until Medusa's side is there nothing changes for a Medusa shop: it shows the times in fixed words of its own and keeps its own holiday list, the store app counts an order with ERPNext's values and with both holiday lists, and the draft Sales Order says when the customer read an earlier day (`docs/MEDUSA.md`). So for a company that sells through Medusa, change no time and no day of the week in ERPNext yet.
 
 ## What is not built
 
