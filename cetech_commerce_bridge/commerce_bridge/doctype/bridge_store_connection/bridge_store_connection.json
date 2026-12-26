@@ -430,7 +430,7 @@
    "label": "Make Draft Sales Orders for Till Sales Too",
    "default": "0",
    "depends_on": "eval:doc.store_kind!='medusa'",
-   "description": "WooCommerce shops only, and only for a shop that sells at a till of its own (WooCommerce's Point of Sale), which writes each sale among the shop's orders. Off: a till sale is left out when orders are read. Nothing of it is kept and no Sales Order is made, because the customer has the goods; What the Last Reading Found says how many were left out. On: from the next reading, a till sale is kept and becomes a draft Sales Order like a web order, and the draft says that the customer has the goods. Tick it before this shop's stock figures come from ERPNext: a till sale takes goods off the shelf that ERPNext counts."
+   "description": "WooCommerce shops only, and only for a shop that sells at a till of its own (WooCommerce's Point of Sale, or the plugin Vitepos), which writes each sale among the shop's orders. Off: a till sale is left out when orders are read. Nothing of it is kept and no Sales Order is made, because the customer has the goods; What the Last Reading Found says how many were left out. On: from the next reading, a till sale is kept and becomes a draft Sales Order like a web order, and the draft says that the customer has the goods. Tick it before this shop's stock figures come from ERPNext: a till sale takes goods off the shelf that ERPNext counts."
   },
   {
    "fieldname": "column_break_orders",
@@ -1342,7 +1342,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-26 19:35:00.000000",
+ "modified": "2026-12-26 21:10:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Connection",

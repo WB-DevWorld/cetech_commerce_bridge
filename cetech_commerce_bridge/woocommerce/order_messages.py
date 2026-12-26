@@ -27,11 +27,13 @@ from cetech_commerce_bridge.receiving.handlers import HandleResult
 from cetech_commerce_bridge.woocommerce.client import CONNECTION
 from cetech_commerce_bridge.woocommerce.orders import (
 	ORDER,
+	TILL_FIELDS,
 	WAITING,
 	_when,
 	in_gmt,
 	keep_order,
 	make_sales_order,
+	till_mark,
 )
 
 
@@ -81,6 +83,13 @@ def order_changed(message):
 
 
 def _without_the_sale(record):
-	"""A till sale's message with its number, its state and how it was made, and nothing else."""
+	"""A till sale's message with its number, its state and the till's mark, and nothing else."""
 	kept = {key: record.get(key) for key in ("id", "number", "status", "created_via")}
+	mark = till_mark(record)
+	if mark in TILL_FIELDS:
+		kept["meta_data"] = [
+			{"key": field.get("key"), "value": field.get("value")}
+			for field in record.get("meta_data") or []
+			if isinstance(field, dict) and str(field.get("key") or "").strip().lower() == mark
+		]
 	return json.dumps(kept, sort_keys=True, separators=(",", ":"), ensure_ascii=False)

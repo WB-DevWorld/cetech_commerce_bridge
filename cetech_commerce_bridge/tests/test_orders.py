@@ -39,6 +39,7 @@ from cetech_commerce_bridge.woocommerce.orders import (
 	make_sales_order,
 	make_sales_orders,
 	read_orders,
+	till_mark,
 )
 
 CONNECTION = "Bridge Store Connection"
@@ -1005,6 +1006,15 @@ class TestDeliveryMethodAndNote(OrdersCase):
 
 
 TILL = {"created_via": "pos-rest-api"}
+# A sale as the plugin Vitepos leaves it: nothing in `created_via`, and its own hidden fields.
+PLUGIN_TILL = {
+	"created_via": "",
+	"meta_data": [
+		{"id": 901, "key": "_vt_tax_method", "value": "woo"},
+		{"id": 902, "key": "_is_vitepos", "value": "Y"},
+		{"id": 903, "key": "_vtp_outlet_id", "value": "1"},
+	],
+}
 
 
 class TestSalesAtTheShopsTill(OrdersCase):
@@ -1045,6 +1055,31 @@ class TestSalesAtTheShopsTill(OrdersCase):
 		for number, said in ((8011, {}), (8012, {"created_via": ""}), (8013, {"created_via": "store-api"})):
 			self.assertEqual(self.read(order(number, **said))["till"], 0)
 			self.assertEqual(self.state(number).intake_state, WAITING)
+
+	def test_a_sale_at_a_till_plugin_is_known_by_its_hidden_field(self):
+		counts = self.read(
+			order(8051, "completed", **PLUGIN_TILL),
+			order(8052, "completed", meta_data=[{"id": 1, "key": "_IS_VITEPOS", "value": " y "}]),
+			order(8053, created_via="checkout", meta_data=[{"id": 2, "key": "_is_vitepos", "value": "N"}]),
+			order(8054, meta_data=[{"id": 3, "key": "_is_vitepos", "value": ""}, "not a field"]),
+			order(8055, meta_data=[{"id": 4, "key": "is_vitepos", "value": "Y"}]),
+		)
+		self.assertEqual((counts["read"], counts["new"], counts["till"]), (5, 3, 2))
+		self.assertIsNone(self.state(8051))
+		self.assertIsNone(self.state(8052))
+		for number in (8053, 8054, 8055):
+			self.assertEqual(self.state(number).intake_state, WAITING)
+		self.assertIn("2 of them are sales at the shop's till and were left out", self.note())
+		self.assertEqual(till_mark(order(8051, **PLUGIN_TILL)), "_is_vitepos")
+		self.assertEqual(till_mark(order(8002, **TILL)), "pos-rest-api")
+		self.assertIsNone(till_mark(order(8053)))
+		self.till_sales_too(1)
+		self.assertEqual(self.read(order(8056, "completed", **PLUGIN_TILL))["till"], 0)
+		self.assertEqual(make_sales_order(f"{self.store}-o-8056"), MADE)
+		self.assertEqual(
+			self.comments(self.state(8056).sales_order),
+			["From the store: sold at the shop's till, so the customer already has the goods."],
+		)
 
 	def test_ticked_a_till_sale_becomes_a_draft_that_says_the_customer_has_the_goods(self):
 		self.till_sales_too(1)
@@ -1109,6 +1144,33 @@ class TestSalesAtTheShopsTill(OrdersCase):
 			json.loads(frappe.db.get_value(MESSAGE, kept["name"], "payload")),
 			{"id": 8041, "number": "8041", "status": "completed", "created_via": "pos-rest-api"},
 		)
+		# A till plugin's sale keeps its one hidden field that says so, and none of its other fields.
+		sale_by_plugin = order(8043, "completed", date_created_gmt="2026-12-20T10:00:00", **PLUGIN_TILL)
+		kept = inbox.record_message(
+			external_instance=self.store,
+			topic="order.created",
+			payload=sale_by_plugin,
+			event_id="till-8043",
+			business_key="order:8043",
+		)
+		said = order_changed(
+			{"name": kept["name"], "store": self.store, "topic": "order.created", "payload": sale_by_plugin}
+		)
+		self.assertIn("Not kept: a sale at the shop's till.", said.message)
+		self.assertIsNone(self.state(8043))
+		reduced = json.loads(frappe.db.get_value(MESSAGE, kept["name"], "payload"))
+		self.assertEqual(
+			reduced,
+			{
+				"id": 8043,
+				"number": "8043",
+				"status": "completed",
+				"created_via": "",
+				"meta_data": [{"key": "_is_vitepos", "value": "Y"}],
+			},
+		)
+		# What is left of the message still says it was a till sale.
+		self.assertEqual(till_mark(reduced), "_is_vitepos")
 		web = order(8042, date_created_gmt="2026-12-20T10:00:00", created_via="checkout")
 		said = order_changed({"store": self.store, "topic": "order.created", "payload": web})
 		self.assertIn("Order kept (new).", said.message)

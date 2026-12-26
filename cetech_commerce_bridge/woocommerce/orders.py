@@ -34,8 +34,9 @@ submits; the store's total is kept as the store accepted it.
    changed it presses The payment is right. So does an order in a state the store app does not know
    (another plugin's). A Sales Manager who has dealt with such an order presses Dealt With by
    Hand; nothing more is made from it.
-4. A sale at the shop's own till is not a web order: the customer has the goods. WooCommerce's
-   Point of Sale writes such a sale as an order, marked in `created_via` (`TILL_MARKS`). It is left
+4. A sale at the shop's own till is not a web order: the customer has the goods. A till writes
+   such a sale as an order with a mark of its own: WooCommerce's Point of Sale in `created_via`
+   (`TILL_MARKS`), the plugin Vitepos in a hidden field of the order (`TILL_FIELDS`). It is left
    out, with nothing of it kept, unless the connection has Make Draft Sales Orders for Till Sales
    Too ticked; the note of the reading says how many were left out. Ticked, a till sale is kept
    and made into a draft like any order, and the draft's comment says the customer has the goods.
@@ -120,6 +121,12 @@ NOTE_LENGTH = 1000
 # till of its phone and tablet app) writes pos-rest-api: its PointOfSaleOrderUtil, read in WooCommerce
 # 11.4.1. Another till writes a word of its own; it goes here once it has been read on a shop.
 TILL_MARKS = frozenset({"pos-rest-api"})
+# A till that is a plugin inside the shop may leave `created_via` empty and mark the sale in a hidden
+# field of the order instead: the field's name, and the value that says yes, both in small letters.
+# Vitepos writes `_is_vitepos` with Y on every sale (its class-pos-payment.php and
+# class-pos-order-api.php, read in Vitepos 3.6.2), and WooCommerce gives the field in the order's
+# `meta_data` (tried with WooCommerce 11.4.1). Another plugin's field goes here once it has been read.
+TILL_FIELDS = {"_is_vitepos": "y"}
 
 
 # Reading
@@ -318,7 +325,22 @@ def no_day_words():
 
 def sold_at_the_till(record):
 	"""Whether the shop made this order at its own till: the customer has the goods."""
-	return str(record.get("created_via") or "").strip().lower() in TILL_MARKS
+	return till_mark(record) is not None
+
+
+def till_mark(record):
+	"""The mark that says the shop made this order at its own till, or None: what `created_via`
+	says (`TILL_MARKS`), or the name of the till plugin's hidden field (`TILL_FIELDS`)."""
+	made = str(record.get("created_via") or "").strip().lower()
+	if made in TILL_MARKS:
+		return made
+	for field in record.get("meta_data") or []:
+		if not isinstance(field, dict):
+			continue
+		name = str(field.get("key") or "").strip().lower()
+		if name in TILL_FIELDS and str(field.get("value") or "").strip().lower() == TILL_FIELDS[name]:
+			return name
+	return None
 
 
 def keep_order(store, record):
