@@ -26,6 +26,11 @@ trade prices now**:
    VAT, NHIL and GETFund added when **Prices in This List Include VAT** is unticked (the shop shows
    every price with tax), and the group's own quantity prices (its selling Pricing Rules on the
    item, read as everyone's are; see `docs/QUANTITY_PRICES.md`).
+   **A list before VAT waits until the VAT is known** (27 December 2026). Which VAT, NHIL and GETFund to add
+   comes from the company: the connection's Company for Orders, or its market's. A store that sells for
+   several companies leaves that box empty, and prices from a list before VAT then went out as they stood,
+   without their VAT. Such a group is now left out, its row says why, and a preview is refused with the same
+   words: choose the Company for Orders (or a Market with one), or use a list that includes VAT.
 3. **Never above everyone's price.** At each quantity where either price changes, the group's price
    is held against the price everyone pays (the store's price list and everyone's quantity prices).
    An item where the group would pay more gets no group price at all, and is named on the row's
