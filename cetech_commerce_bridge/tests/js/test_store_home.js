@@ -27,6 +27,14 @@ test("what somebody else does is one line with its count, not a list of work", (
 	assert.ok(!html.includes("data-order"));
 });
 
+test("orders that wait for their money are one line with its count, and the line opens their list", () => {
+	const html = page.homeHtml(home({ groups: [{ key: "money", title: "Orders that wait for their money", note: "Pack nothing yet.", count: 2, rows: [], mine: true, kind: "line" }] }));
+	assert.match(html, /data-go="orders\/money"/);
+	assert.match(html, /Pack nothing yet\./);
+	assert.ok(!html.includes("Waiting for a Sales Manager"));
+	assert.equal(html.split("Orders that wait for their money").length, 2);
+});
+
 test("a group shows its first orders and the way to all of them", () => {
 	const group = { key: "stopped", title: "Orders that need help", count: 9, rows: [ROW], mine: true, kind: "orders" };
 	const html = page.homeHtml(home({ groups: [group] }));

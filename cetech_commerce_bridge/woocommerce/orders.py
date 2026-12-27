@@ -453,7 +453,8 @@ def keep_order(store, record):
 		)
 	elif not existing.sales_order:
 		if status in WITHDRAWN:
-			values["intake_state"] = NOT_FOR_ERPNEXT
+			# Why it waited is over with it.
+			values.update(intake_state=NOT_FOR_ERPNEXT, problem=None)
 		elif existing.intake_state == NOT_FOR_ERPNEXT:
 			values["intake_state"] = WAITING
 		elif (

@@ -15,7 +15,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, get_datetime
 
-from cetech_commerce_bridge import collection, customer_requests, delivery_setup, off_sale
+from cetech_commerce_bridge import collection, customer_requests, delivery_setup, off_sale, waiting_money
 from cetech_commerce_bridge.guided import buying as guided_buying
 from cetech_commerce_bridge.guided import orders as guided_orders
 from cetech_commerce_bridge.guided import product_shops
@@ -69,6 +69,9 @@ MESSAGE = "Bridge Incoming Message"
 DIFFERENCE = "Bridge Difference"
 STORE_PRODUCT = "Bridge Store Product"
 REQUEST = customer_requests.REQUEST
+
+# The group of orders whose money nobody at the shop has confirmed yet (waiting_money.py).
+MONEY = "money"
 
 ROWS_ON_HOME = 5
 ROWS_ON_LIST = 20
@@ -173,6 +176,7 @@ def _order_groups():
 			mine=decides,
 		),
 		_orders_group("paid", _("Paid orders to start"), _paid_filters(), mine=decides),
+		_money_group(),
 	]
 	if frappe.has_permission("Sales Order", "submit"):
 		groups.append(_orders_group("submit", _("Sales Orders to check"), _names(_at_stage("submit"))))
@@ -195,6 +199,22 @@ def _orders_group(key, title, filters, mine=True):
 		"mine": bool(mine),
 		"note": None,
 		"kind": "orders",
+	}
+
+
+def _money_group():
+	"""Orders whose money a person still has to confirm at the shop: one line, for whoever sees orders.
+	Nothing is pressed for them here, so they have no rows on the first page."""
+	return {
+		"key": MONEY,
+		"title": _("Orders that wait for their money"),
+		"note": _(
+			"Mobile Money or a transfer that nobody has confirmed. Look for the money, then confirm or refuse the payment in the shop's own admin. Pack nothing yet."
+		),
+		"count": len(waiting_money.names(MOST_LOOKED_AT)),
+		"rows": [],
+		"mine": True,
+		"kind": "line",
 	}
 
 
@@ -346,6 +366,8 @@ def orders(group=None, search=None, start=0):
 		filters = {"intake_state": NEEDS_A_PERSON, "payment_problem": 0}
 	elif group == "paid":
 		filters = _paid_filters()
+	elif group == MONEY:
+		filters = _names(waiting_money.names(MOST_LOOKED_AT))
 	elif group in ("submit", "deliver"):
 		filters = _names(_at_stage(group))
 	elif group == COLLECT:
@@ -438,6 +460,8 @@ def _short_state(row):
 	if row.intake_state == WAITING:
 		if _is_paid(row):
 			return {"label": _("Ready to start"), "tone": "blue"}
+		if waiting_money.waits(row):
+			return {"label": _("Waits for its money"), "tone": "gray"}
 		return {"label": _("Not paid yet"), "tone": "gray"}
 	if row.intake_state == MADE:
 		return {"label": _("Sales Order made"), "tone": "green"}
@@ -541,7 +565,7 @@ def next_step(doc, lines=()):
 		else:
 			step.update(
 				tone="gray",
-				title=_("Not paid yet"),
+				title=_("Waits for its money") if waiting_money.waits(doc) else _("Not paid yet"),
 				why=doc.problem or _("Nothing to do until the shop says the money is there."),
 			)
 			return step

@@ -172,6 +172,13 @@ class TestThePress(CollectCase):
 		self.assertIsNone(self.kept(5103).ready_to_collect_on)
 		self.assertIsNone(collection.standing(self.kept(5103)))
 
+	def test_an_order_cancelled_at_the_shop_is_not_said_to_be_made_ready_later(self):
+		self.read(order(5114, status="cancelled", date_paid_gmt=None, shipping_lines=LOCAL_PICKUP))
+		kept = self.kept(5114)
+		self.assertEqual(kept.intake_state, "Not for ERPNext")
+		standing = collection.standing(kept)
+		self.assertEqual((standing["words"], standing["open"], standing["offer"]), (None, False, False))
+
 	def test_a_draft_sales_order_holds_no_goods_so_the_press_waits_for_the_submit(self):
 		sales_order = self.kept_order(5104)
 		with self.assertRaises(frappe.ValidationError) as refused:
