@@ -680,3 +680,37 @@ test("a press on a form about the customer's request leads to that request's pag
 	calls[0].callback();
 	assert.deepEqual(calls[1], ["store-home", "request", "ASK-1"]);
 });
+
+// Goods that orders wait for (guided/for_orders.py).
+test("a form whose goods are for orders names them, each with the page this person may open", () => {
+	const html = form.bannerHtml(
+		banner({}, {
+			heading: "For orders that wait.",
+			about: "Order 56 waits for 5 × <Pump>.",
+			requests: [
+				{ go: "order/shop-o-56", form: null, title: "Order 56", status: "Waits for its goods" },
+				{ go: null, form: "SAL-ORD-1", title: "Order 57", status: "Taken back" },
+				{ go: null, form: null, title: "Order 58", status: "Its goods are there" },
+			],
+		})
+	);
+	assert.match(html, /<strong>For orders that wait\.<\/strong> Order 56 waits for 5 × &lt;Pump&gt;\./);
+	assert.match(html, /data-go="order\/shop-o-56">Order 56/);
+	assert.match(html, /href="\/desk\/sales-order\/SAL-ORD-1">Order 57/);
+	assert.match(html, /<li>Order 58 /);
+});
+
+test("a press that changes the draft shows it again, and goes to the first page where nothing is left of it", () => {
+	const calls = [];
+	const scope = {
+		frappe: { call: (options) => calls.push(options), set_route: (...parts) => calls.push(parts), model: { clear_doc: (...parts) => calls.push(parts) } },
+	};
+	const frm = { doctype: "Material Request", doc: { name: "MAT-MR-1" }, reload_doc: () => calls.push("again") };
+	form.act(frm, scope, { kind: "call", method: "cetech_commerce_bridge.guided.for_orders.take_off", args: { name: "MAT-MR-1" } });
+	assert.deepEqual(calls[0].args, { name: "MAT-MR-1" });
+	calls[0].callback({ message: { kept: true } });
+	// ERPNext's own Stop and Re-open answer nothing.
+	calls[0].callback({});
+	calls[0].callback({ message: { kept: false } });
+	assert.deepEqual(calls.slice(1), ["again", "again", ["Material Request", "MAT-MR-1"], ["store-home"]]);
+});

@@ -33,7 +33,7 @@ class TestLateGoods(BuyingCase):
 		self.assertTrue(row["title"].endswith(" when the goods come"), row["title"])
 		self.assertIn(f"4 {X} Claw Hammer", row["line"])
 		self.assertEqual(row["late"], f"Expected by {guided._date(day)}: that day has passed.")
-		self.assertIsNone(row["mark"])
+		self.assertNotIn("mark", row)
 		self.assertEqual((row["action"]["kind"], row["action"]["name"]), ("open", order))
 		self.assertNotIn("late", self.groups(self.keeper))
 		self.assertNotIn("late", self.groups(self.seller))

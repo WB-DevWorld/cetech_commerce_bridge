@@ -9,9 +9,11 @@ are packed and set aside. It is offered only when both of these hold:
 - the shop's own record of the order says the customer collects all of it. A WooCommerce order
   says so through the Delivery Engine's details (``store_pickup`` for every group), or, without the
   engine, through WooCommerce's own pick-up methods on every shipping line. A Medusa order names
-  only its shipping options, so each of them has to be a Pick-up choice of a delivery set-up of that
-  shop that a person has checked (``delivery_setup.py``). An order that does not say, or that goes
-  in part each way, is never guessed at: the press is not offered;
+  only its shipping options. What each of them is, the shop itself says: it keeps an option in a
+  set for pick-up or in one for delivery, and that is read with the order (``medusa/orders.py``).
+  Where a delivery set-up of that shop that a person has checked (``delivery_setup.py``) names the
+  option, the set-up's word stands before the shop's. An order that does not say, or that goes in
+  part each way, is never guessed at: the press is not offered;
 - its Sales Order is submitted, not closed or on hold, and not delivered in full. A draft holds no
   goods for the customer, so nothing is promised from it (``medusa/collection.py`` says why this
   matters for the stock figure).
@@ -81,6 +83,9 @@ DELIVERABLE = (MADE, DEALT_WITH)
 STORE_PICKUP = "store_pickup"
 WOOCOMMERCE_PICK_UPS = ("local_pickup", "legacy_local_pickup", "pickup_location")
 PICK_UP = "Pick-up"
+# On a delivery line of a Medusa order as the store app keeps it: the shop itself has this shipping
+# option in a set that customers collect from.
+SHOP_SAYS_PICK_UP = "cetech_pick_up"
 SAVEPOINT = "bridge_collection"
 # On the note that Not Ready After All leaves on an order (the note's own subject).
 TAKEN_BACK = "not_ready_after_all"
@@ -146,15 +151,15 @@ def _woocommerce_pick_up(record):
 
 
 def _medusa_pick_up(store, record):
-	options = [
-		str(method.get("shipping_option_id") or "")
-		for method in record.get("shipping_methods") or []
-		if isinstance(method, dict)
-	]
-	if not options or not all(options):
+	methods = [method for method in record.get("shipping_methods") or [] if isinstance(method, dict)]
+	if not methods or not all(method.get("shipping_option_id") for method in methods):
 		return False
 	kinds = _kinds_of_choices(store)
-	return all(kinds.get(option) == {PICK_UP} for option in options)
+	return all(
+		kinds.get(str(method["shipping_option_id"]), {PICK_UP} if method.get(SHOP_SAYS_PICK_UP) else None)
+		== {PICK_UP}
+		for method in methods
+	)
 
 
 @once_a_page
@@ -747,7 +752,7 @@ def _take_back_engine(order, target, delivery_note, why):
 			"operation": engine_progress.OPERATION,
 			"business_key": engine_progress.collection_key(number, target, delivery_note),
 		},
-		["name", "status"],
+		["name", "status", "nothing_told"],
 		as_dict=True,
 		for_update=True,
 		order_by="creation desc",
@@ -769,6 +774,9 @@ def _take_back_engine(order, target, delivery_note, why):
 			},
 		)
 		return CANCELLED
+	if change.nothing_told:
+		# Closed without a word to the shop: there is nothing to put right there.
+		return None
 	if change.status in (SENDING, SENT, NOT_CONFIRMED):
 		return "told"
 	return None

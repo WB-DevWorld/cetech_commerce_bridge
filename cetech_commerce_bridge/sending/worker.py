@@ -493,6 +493,7 @@ def _record(change, attempt_number, started_on, duration_ms, result):
 			next_attempt_after=None,
 			last_error_code=None,
 			last_error=None,
+			nothing_told=message if result.nothing_told else None,
 		)
 	elif result.outcome == OUTCOME_FAILED:
 		allowed = cint(frappe.db.get_value(CHANGE, change.name, "max_attempts"))

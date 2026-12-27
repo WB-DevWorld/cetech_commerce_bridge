@@ -39,7 +39,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, getdate, nowdate
 
-from cetech_commerce_bridge.guided import bills, bring, checking, damaged, late, prices
+from cetech_commerce_bridge.guided import bills, bring, checking, damaged, for_orders, late, prices
 from cetech_commerce_bridge.guided import requests as guided
 from cetech_commerce_bridge.guided.late import TO_RECEIVE
 from cetech_commerce_bridge.guided.requests import BILL, MATERIAL_REQUEST, ORDER, PAYMENT, RECEIPT
@@ -490,6 +490,16 @@ def _receipt_row(name):
 	}
 
 
+def _waits(doctype, name, customers=0):
+	"""The mark of a row whose goods customers or orders wait for, or nothing."""
+	mark = (
+		guided.in_words(customers, _("A customer waits for this"), _("{0} customers wait for this"))
+		if customers
+		else for_orders.mark(doctype, name)
+	)
+	return {"mark": mark} if mark else {}
+
+
 def _order_row(name):
 	doc = frappe.db.get_value(ORDER, name, ["supplier_name"], as_dict=True)
 	mine, refused = guided._not_refused("receive", ORDER, name)
@@ -510,6 +520,7 @@ def _order_row(name):
 		if doc.supplier_name
 		else _("Receive the goods"),
 		"line": _line(_("Purchase Order {0}").format(name), _goods(ORDER, name, left=True)),
+		**_waits(ORDER, name),
 		**_by(late.day_of(name), _("Expected by {0}"), _("Expected by {0}: that day has passed.")),
 		# For a login ERPNext would refuse: the row opens the order and says who receives the goods.
 		"stuck": refused,
@@ -525,9 +536,7 @@ def _late_row(name):
 		if supplier
 		else _("Ask the supplier when the goods come"),
 		"line": _line(_("Purchase Order {0}").format(name), _goods(ORDER, name, left=True)),
-		"mark": guided.in_words(waiting, _("A customer waits for this"), _("{0} customers wait for this"))
-		if waiting
-		else None,
+		**_waits(ORDER, name, waiting),
 		**_by(late.day_of(name), _("Expected by {0}"), _("Expected by {0}: that day has passed.")),
 		"action": guided._open(
 			ORDER, name, _("Open the Purchase Order"), _("There you write the day the supplier names now.")
@@ -554,7 +563,11 @@ def _came_row(what):
 
 def _bring_row(name):
 	row = bring.row(name)
-	return {**row, **_by(row.pop("day"), _("Needed by {0}"), _("Needed by {0}: that day has passed."))}
+	return {
+		**row,
+		**_waits(MATERIAL_REQUEST, name),
+		**_by(row.pop("day"), _("Needed by {0}"), _("Needed by {0}: that day has passed.")),
+	}
 
 
 def _damaged_row(what):
@@ -603,6 +616,7 @@ def _check_row(name):
 	return {
 		"title": _("Check each line, then pass it to buying"),
 		"line": _line(_("Material Request {0}").format(name), _goods(MATERIAL_REQUEST, name)),
+		**_waits(MATERIAL_REQUEST, name),
 		**_by(day, _("Needed by {0}"), _("Needed by {0}: that day has passed.")),
 		"action": guided._open(
 			MATERIAL_REQUEST,
@@ -648,9 +662,25 @@ def _loose_row(name):
 
 def _to_order_row(name):
 	day = frappe.db.get_value(MATERIAL_REQUEST, name, "schedule_date")
+	if for_orders.nobody_waits(name):
+		return {
+			"title": _("Nobody waits for these goods any more"),
+			"line": _line(
+				_("Material Request {0}").format(name), _goods(MATERIAL_REQUEST, name, ordered=True)
+			),
+			"late": None,
+			"needed": None,
+			"action": guided._open(
+				MATERIAL_REQUEST,
+				name,
+				_("Open the Material Request"),
+				_("There you stop it, or order the goods for the shop."),
+			),
+		}
 	return {
 		"title": _("Order these goods"),
 		"line": _line(_("Material Request {0}").format(name), _goods(MATERIAL_REQUEST, name, ordered=True)),
+		**_waits(MATERIAL_REQUEST, name),
 		**_by(day, _("Needed by {0}"), _("Needed by {0}: that day has passed.")),
 		"action": guided._make(
 			guided.MAKE_ORDER,

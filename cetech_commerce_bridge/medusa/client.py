@@ -272,7 +272,7 @@ class MedusaClient:
 		self.base = (doc.store_address or "").rstrip("/")
 		if not address_allowed(self.base):
 			raise StoreRefused(0, "The store's address does not start with https://.")
-		self._option_locations = {}
+		self._options = {}
 
 	# Reading
 	# -------
@@ -446,25 +446,33 @@ class MedusaClient:
 
 	def shipping_option_location(self, option_id):
 		"""The stock location a shipping option sends from, or None. Asked once for each option."""
-		if option_id not in self._option_locations:
-			self._option_locations[option_id] = self._read_option_location(option_id)
-		return self._option_locations[option_id]
+		return self._option(option_id)["location"]
+
+	def customer_collects(self, option_id):
+		"""True when the shop itself keeps this shipping option as a pick-up (``medusa/delivery_choices.py``
+		says where). Asked together with its stock location, so it costs no reading of its own."""
+		return self._option(option_id)["set"] == PICKUP_SET
 
 	# Inside
 	# ------
 
-	def _read_option_location(self, option_id):
+	def _option(self, option_id):
+		if option_id not in self._options:
+			self._options[option_id] = self._read_option(option_id)
+		return self._options[option_id]
+
+	def _read_option(self, option_id):
 		_check_id(option_id)
 		try:
-			answer = self.get(
-				f"shipping-options/{option_id}", {"fields": "id,*service_zone.fulfillment_set.location"}
-			)
+			answer = self.get(f"shipping-options/{option_id}", {"fields": OPTION_FIELDS})
 		except StoreRefused:
-			return None
+			return {"location": None, "set": None}
 		option = (answer.data or {}).get("shipping_option") or {}
-		zone = option.get("service_zone") or {}
-		location = (zone.get("fulfillment_set") or {}).get("location") or {}
-		return location.get("id")
+		found = (option.get("service_zone") or {}).get("fulfillment_set") or {}
+		return {
+			"location": (found.get("location") or {}).get("id"),
+			"set": str(found.get("type") or "").strip().lower(),
+		}
 
 	def _call(self, method, path, params=None, body=None):
 		if method not in METHODS or (
@@ -961,6 +969,13 @@ COMPARED_FIELDS = ",".join(
 )
 
 CATEGORY_READ_FIELDS = "id,name,description,handle,external_id,parent_category_id"
+
+# Medusa's word for a fulfilment set that customers collect from. Any other set delivers.
+PICKUP_SET = "pickup"
+
+# What one shipping option is asked for: the kind of its fulfilment set and where that set sends from.
+OPTION_FIELDS = "id,service_zone.fulfillment_set.type,*service_zone.fulfillment_set.location"
+
 # A location's delivery and pick-up sets, with each zone's areas and options (medusa/delivery_choices.py).
 DELIVERY_SET_FIELDS = (
 	"id,name,*fulfillment_sets,*fulfillment_sets.service_zones,"

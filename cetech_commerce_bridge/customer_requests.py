@@ -484,6 +484,8 @@ def _join_material_request(doc):
 
 	A line that is placed afresh (rule 7) stays on the draft it is on. What it added before is counted
 	off and its row is set to what it needs now, in one save, so the draft keeps its number."""
+	from cetech_commerce_bridge.guided import for_orders
+
 	# One request at a time for a company, so that two saved at the same moment share one draft.
 	frappe.db.get_value("Company", doc.company, "name", for_update=True)
 	mine = flt(doc.stock_qty)
@@ -491,9 +493,10 @@ def _join_material_request(doc):
 	waiting = waiting_pieces(doc.item, doc.company, apart_from=doc.name)
 	held = draft_pieces(doc.item, doc.company) - before
 	coming = coming_pieces(doc.item, doc.company)
-	# What is asked for or on order beyond what earlier requests wait for counts for this one. What is
-	# brought for another customer stands on both sides.
-	spare = max(held + coming - waiting, 0)
+	# What is asked for or on order beyond what earlier requests wait for counts for this one, and beyond
+	# what orders wait for that the shelf cannot fill. What is brought for another customer stands on both
+	# sides.
+	spare = max(held + coming - waiting - for_orders.spoken_for(doc.item, doc.company), 0)
 	add = max(mine - spare, 0)
 	if add <= TINY:
 		said = None
@@ -661,10 +664,10 @@ def _earliest_day(doc, request):
 	return max(min(days), getdate(request.transaction_date or nowdate()))
 
 
-# A move that the store app asked for, for one request alone (rule 14).
+# A move that the store app asked for, for one request alone (rule 14) or for one order (guided/for_orders.py).
 FOR_ONE_CUSTOMER = (
-	"mr.material_request_type = 'Material Transfer' and exists "
-	f"(select 1 from `tab{REQUEST}` asked where asked.material_request = mr.name)"
+	"mr.material_request_type = 'Material Transfer' and (ifnull(line.sales_order, '') != '' or exists "
+	f"(select 1 from `tab{REQUEST}` asked where asked.material_request = mr.name))"
 )
 OURS = f"exists (select 1 from `tab{REQUEST}` asked where asked.material_request = mr.name)"
 
@@ -917,6 +920,11 @@ def where_is_it(item, company):
 	_check_reader(company)
 	if not item or not frappe.db.exists("Item", item):
 		return []
+	return places_of(item, company)
+
+
+def places_of(item, company):
+	"""The same without asking who reads it, for a page that this person may see anyway."""
 	rows = frappe.db.sql(
 		"""select warehouse.name, warehouse.warehouse_name,
 			coalesce(bin.actual_qty, 0) - coalesce(bin.reserved_qty, 0), warehouse.warehouse_type

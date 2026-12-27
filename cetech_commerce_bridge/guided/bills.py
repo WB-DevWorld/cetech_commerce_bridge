@@ -23,8 +23,9 @@ from urllib.parse import urlencode
 
 import frappe
 from frappe import _
-from frappe.utils import cint, flt, fmt_money, getdate, nowdate
+from frappe.utils import cint, flt, getdate, nowdate
 
+from cetech_commerce_bridge.amounts import amount_said
 from cetech_commerce_bridge.guided import market, once
 from cetech_commerce_bridge.guided import requests as guided
 from cetech_commerce_bridge.guided.requests import BILL, PAYMENT, RECEIPT
@@ -355,7 +356,7 @@ def payment_for(source_name, target_doc=None):
 
 
 def money(amount, currency):
-	return fmt_money(abs(flt(amount)), currency=currency)
+	return amount_said(abs(flt(amount)), currency)
 
 
 def on_bill(form):

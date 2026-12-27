@@ -34,6 +34,7 @@ from cetech_commerce_bridge import delivery_setup
 from cetech_commerce_bridge.delivery_setup import DELIVERY, PICK_UP
 from cetech_commerce_bridge.markets import store_name
 from cetech_commerce_bridge.medusa.client import (
+	PICKUP_SET,
 	MedusaClient,
 	NoKey,
 	StoreRefused,
@@ -43,9 +44,6 @@ from cetech_commerce_bridge.medusa.client import (
 )
 from cetech_commerce_bridge.store_kinds import MEDUSA, kind_of
 from cetech_commerce_bridge.wording import in_words
-
-# Medusa's word for a fulfilment set that customers collect from. Any other set delivers.
-PICKUP_SET = "pickup"
 
 
 class UnknownShape(Exception):

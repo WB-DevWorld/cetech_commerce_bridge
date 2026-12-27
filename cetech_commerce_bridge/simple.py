@@ -16,9 +16,10 @@ from frappe import _
 from frappe.utils import cint, cstr, flt, get_datetime
 
 from cetech_commerce_bridge import collection, customer_requests, delivery_setup, off_sale, waiting_money
+from cetech_commerce_bridge.amounts import amount_said
 from cetech_commerce_bridge.dispatch import board as dispatch_board
+from cetech_commerce_bridge.guided import abroad, came_back, cash, product_shops
 from cetech_commerce_bridge.guided import buying as guided_buying
-from cetech_commerce_bridge.guided import came_back, product_shops
 from cetech_commerce_bridge.guided import market as guided_market
 from cetech_commerce_bridge.guided import orders as guided_orders
 from cetech_commerce_bridge.guided import requests as guided_requests
@@ -43,7 +44,7 @@ from cetech_commerce_bridge.sending import (
 )
 from cetech_commerce_bridge.sending.outbox import store_held_reason
 from cetech_commerce_bridge.store_kinds import CONNECTION, MEDUSA, kind_of
-from cetech_commerce_bridge.woocommerce import delivery
+from cetech_commerce_bridge.woocommerce import admin_pages, delivery
 from cetech_commerce_bridge.woocommerce.orders import (
 	DEALT_WITH,
 	MADE,
@@ -54,6 +55,7 @@ from cetech_commerce_bridge.woocommerce.orders import (
 	TO_MAKE,
 	WAITING,
 	_line_item,
+	_numbered_item,
 	waits_for_its_money,
 )
 from cetech_commerce_bridge.wording import in_words
@@ -103,6 +105,9 @@ ROW_FIELDS = (
 	"currency",
 	"date_created",
 	"date_paid",
+	"payment_method",
+	"de_cash_on_delivery",
+	"refunded_total",
 )
 
 
@@ -389,6 +394,7 @@ def held_words(reason):
 
 
 @frappe.whitelist()
+@one_page()
 def orders(group=None, search=None, start=0):
 	"""One group of the first page, whoever has waited longest first; or all orders, or the ones whose
 	number, customer or phone holds the words searched for, the newest first."""
@@ -536,6 +542,7 @@ def _order_rows(filters, limit, or_filters=None, start=0, oldest_first=False):
 			"total": _money(row.total, row.currency),
 			"placed": _day(row.date_created),
 			"why": row.problem if row.intake_state == NEEDS_A_PERSON else None,
+			"collect": cash.for_a_row(row),
 			"state": _short_state(row),
 			"todo": todo[row.name],
 		}
@@ -596,6 +603,7 @@ def order(name):
 		},
 		"delivery": _delivery(doc, record),
 		"papers": _papers(doc),
+		"at_the_shop": admin_pages.order_page(doc),
 		# Its steps, who did what, the one next action and the way back (guided/orders.py). `next`
 		# above stays as it was for whoever reads it.
 		"path": guided_orders.path(doc, lines),
@@ -702,6 +710,9 @@ def next_step(doc, lines=()):
 				title=_("Waits for its money") if waiting_money.waits(doc) else _("Not paid yet"),
 				why=doc.problem or _("Nothing to do until the shop says the money is there."),
 			)
+			if decides and waiting_money.waits(doc):
+				# Whoever looks after payments confirms this one at the shop, so the page leads there.
+				step.update(buttons=admin_pages.money_button(doc), case=waiting_money.CASE)
 			return step
 	elif state == NOT_FOR_ERPNEXT:
 		step.update(tone="gray", title=_("Cancelled at the shop"), why=_("Nothing needs doing."))
@@ -731,7 +742,8 @@ def withdrawn_at_the_shop(doc):
 def _after_sales_order(doc, standing, step):
 	"""The same for an order whose Sales Order is made, or that a person dealt with by hand."""
 	dealt = doc.intake_state == DEALT_WITH
-	if not standing or standing.docstatus == 2:
+	undone = standing and standing.status == "Closed" and dealt and withdrawn_at_the_shop(doc)
+	if not standing or standing.docstatus == 2 or undone:
 		if dealt:
 			step.update(
 				tone="gray",
@@ -934,18 +946,20 @@ def _record(doc):
 
 
 def _lines(doc, record):
-	"""What was bought. `known` is False for a product ERPNext has no Item for."""
+	"""What was bought. `item` is its ERPNext Item, and `known` is False where there is none."""
 	rows = []
 	if kind_of(doc.external_instance) == MEDUSA:
 		for line in record.get("items") or []:
 			sku = str(line.get("variant_sku") or "").strip()
+			item = erpnext_item(sku)
 			rows.append(
 				{
 					"name": " ".join(filter(None, (line.get("title"), _other_words(line)))),
 					"code": sku,
 					"quantity": flt(line.get("quantity")),
 					"total": _money(line.get("total"), doc.currency),
-					"known": bool(erpnext_item(sku)),
+					"item": item,
+					"known": bool(item),
 				}
 			)
 		return rows
@@ -957,7 +971,13 @@ def _lines(doc, record):
 				"code": line.get("sku"),
 				"quantity": flt(line.get("quantity")),
 				"total": _money(flt(line.get("total")) + flt(line.get("total_tax")), doc.currency),
+				"item": item,
 				"known": bool(item),
+				# What the shop itself calls it: the version's number, then the product's.
+				"numbers": [str(line[key]) for key in ("variation_id", "product_id") if line.get(key)],
+				"shop_product": line.get("product_id"),
+				# Two Items it may be, where the shop's number and its SKU lead to different ones.
+				"either": [] if item else list(_numbered_item(doc.external_instance, line)[1] or []),
 			}
 		)
 	return rows
@@ -986,15 +1006,19 @@ def _money_lines(doc):
 
 
 def _delivery(doc, record):
-	address = record.get("shipping_address") or record.get("shipping") or {}
-	if not any(address.get(key) for key in ("address_1", "city")):
-		address = record.get("billing_address") or record.get("billing") or {}
+	address = abroad.address_of(record)
 	parts = [address.get(key) for key in ("address_1", "address_2", "city", "province", "state")]
+	company = doc.sales_order and frappe.db.get_value("Sales Order", doc.sales_order, "company")
+	company = company or frappe.db.get_value(
+		"Bridge Store Connection", doc.external_instance, "order_company"
+	)
+	if there := abroad.country(doc, company):
+		parts += [address.get("postcode") or address.get("postal_code"), there]
 	return {
 		"how": doc.de_delivery_option or doc.delivery_method,
 		"when": doc.de_estimate,
 		"where": doc.de_pickup_location or ", ".join(str(part) for part in parts if part),
-		"collect": _money(doc.total, doc.currency) if cint(doc.de_cash_on_delivery) else None,
+		"collect": cash.to_collect(doc),
 	}
 
 
@@ -1190,7 +1214,7 @@ def _has_number(store, records):
 
 
 def _money(amount, currency):
-	return f"{currency or ''} {flt(amount):,.2f}".strip()
+	return amount_said(amount, currency)
 
 
 def _day(value):

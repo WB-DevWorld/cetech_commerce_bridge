@@ -30,8 +30,9 @@ taken off by the same press, and the page says who hears nothing from here (``_l
 
 import frappe
 from frappe import _
-from frappe.utils import add_days, cint, flt, fmt_money, getdate, nowdate
+from frappe.utils import add_days, cint, flt, getdate, nowdate
 
+from cetech_commerce_bridge.amounts import amount_said
 from cetech_commerce_bridge.customer_requests import MATERIAL_REQUEST
 from cetech_commerce_bridge.guided import once
 from cetech_commerce_bridge.guided import requests as guided
@@ -733,12 +734,12 @@ def _table(found, rows, best=None, ways=True):
 def _price(answer, ours):
 	if not answer.priced:
 		return _("no price")
-	total = fmt_money(answer.total, currency=ours)
+	total = amount_said(answer.total, ours)
 	if answer.part and flt(answer.base_total_taxes_and_charges):
 		# The tax of an answer is written for all of it, not for each line.
 		return _("{0} before tax").format(total)
 	if not answer.part and answer.currency and answer.currency != ours:
-		return _("{0}, asked in {1}").format(total, fmt_money(answer.grand_total, currency=answer.currency))
+		return _("{0}, asked in {1}").format(total, amount_said(answer.grand_total, answer.currency))
 	return total
 
 
@@ -854,7 +855,7 @@ def on_answer(form, behind):
 			if free
 			else _(
 				"It is {0} for all of it. Nothing is ordered by keeping a price: you choose afterwards."
-			).format(fmt_money(doc.grand_total, currency=doc.currency)),
+			).format(amount_said(doc.grand_total, doc.currency)),
 			guided._my_turn("keep_price"),
 			_("A buyer checks the draft Supplier Quotation and submits it."),
 			{"kind": "submit", "label": _("Keep this price"), "does": _("Submits this Supplier Quotation.")},

@@ -92,6 +92,14 @@ test("a reason for holding is shown only while the change waits", () => {
 	assert.equal(view.text, page.TEXT.Sent);
 });
 
+test("a change closed without a word to the store never says that it reached the store", () => {
+	const view = page.describe({ status: "Sent", nothing_told: "Order 12 is a delivery. Nothing to tell." }, true);
+	assert.match(view.text, /^Nothing was sent to the store/);
+	assert.match(view.text, /Nothing Was Sent, below, says why/);
+	assert.equal(view.colour, "gray");
+	assert.deepEqual(view.buttons, []);
+});
+
 test("each stage offers only the steps that apply to it", () => {
 	const expected = {
 		Waiting: ["cancel"],

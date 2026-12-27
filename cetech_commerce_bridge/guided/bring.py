@@ -139,7 +139,7 @@ def still_open(names):
 
 def promised(item, places):
 	"""``{warehouse: pieces}`` of an Item that are to be brought from there for a customer who asked
-	elsewhere. They still stand there, and are promised."""
+	elsewhere, or for an order that is sent from elsewhere. They still stand there, and are promised."""
 	if not places:
 		return {}
 	return {
@@ -150,8 +150,8 @@ def promised(item, places):
 			where line.item_code = %(item)s and line.from_warehouse in %(places)s and mr.docstatus = 1
 			and mr.status != 'Stopped' and mr.material_request_type = %(kind)s
 			and line.stock_qty > line.ordered_qty
-			and exists (select 1 from `tab{REQUEST}` asked
-				where asked.material_request = mr.name and asked.status = %(waits)s)
+			and (ifnull(line.sales_order, '') != '' or exists (select 1 from `tab{REQUEST}` asked
+				where asked.material_request = mr.name and asked.status = %(waits)s))
 			group by line.from_warehouse""",
 			{"item": item, "places": tuple(places), "kind": TRANSFER, "waits": ON_REQUEST},
 		)
@@ -765,6 +765,7 @@ def _moves_of(form):
 
 def on_request(form, behind):
 	"""A submitted Material Request for a move: bring the goods."""
+	from cetech_commerce_bridge.guided import for_orders
 	from cetech_commerce_bridge.guided import requests as guided
 
 	stands = how_it_stands(form.name)
@@ -794,8 +795,10 @@ def on_request(form, behind):
 			None,
 			None,
 		)
+	if form.orders and not behind and all(order.gone for order in form.orders):
+		return _nobody_waits(form.name)
 	mine, short = guided._my_turn("move"), _short(stands.rows)
-	others = _instead(behind, [form.name])
+	others = _instead(behind, [form.name]) or for_orders.instead([form.name])
 	press = None if short and not stands.begun else book(stands)
 	if mine and not press and others:
 		press = others.pop(0)
@@ -829,8 +832,25 @@ def ways(rows):
 	return [*said, _("and more")] if len(rows) > guided.MOST_NAMED else said
 
 
+def _nobody_waits(move):
+	"""Every order that the goods were to be brought for was taken back: the box says so, with the one press."""
+	from cetech_commerce_bridge.guided import for_orders
+	from cetech_commerce_bridge.guided import requests as guided
+
+	return guided._form_task(
+		"receiving",
+		"bring",
+		_("Nobody waits for these goods any more"),
+		_("The order they were to be brought for was taken back. Leave them where they are."),
+		for_orders.may_ask(),
+		_("Sales, buying or stock staff stop this move."),
+		for_orders.leave_them(move),
+	)
+
+
 def on_move(form, behind):
 	"""The Stock Entry that brings the goods: take them, save, and book it when they are there."""
+	from cetech_commerce_bridge.guided import for_orders
 	from cetech_commerce_bridge.guided import requests as guided
 
 	if form.docstatus == 2:
@@ -853,19 +873,22 @@ def on_move(form, behind):
 		)
 	mine = guided._my_turn("move") and guided._may(MOVE, "submit")
 	who = _("A storekeeper brings the goods and books the move.")
-	stopped = [name for name in _moves_of(form) if (how_it_stands(name) or {}).get("stopped")]
+	asked = _moves_of(form)
+	stopped = [name for name in asked if _is_over(name)]
 	if stopped:
 		return guided._form_task(
 			"receiving",
 			"bring",
 			_("These goods are not to be brought any more"),
 			_(
-				"Material Request {0} was stopped after this draft was made. Leave the goods where they are and delete this draft: the menu with the three dots, then Delete."
+				"Material Request {0} was taken back after this draft was made. Leave the goods where they are and delete this draft: the menu with the three dots, then Delete."
 			).format(", ".join(stopped)),
 			False,
 			None,
 			None,
 		)
+	if len(asked) == 1 and not behind and form.orders and all(order.gone for order in form.orders):
+		return _nobody_waits(asked[0])
 	rows = [
 		frappe._dict(
 			item=row.item_code,
@@ -877,7 +900,7 @@ def on_move(form, behind):
 		for row in form.rows
 	]
 	goes = _("{0}.").format("; ".join(ways(rows)))
-	others = _instead(behind, _moves_of(form))
+	others = _instead(behind, asked) or for_orders.instead(asked)
 	if short := _short(_together(rows)):
 		return guided._form_task(
 			"receiving",
@@ -936,6 +959,12 @@ def on_move(form, behind):
 	)
 
 
+def _is_over(move):
+	"""Whether nothing is brought with this Material Request any more: stopped or cancelled."""
+	docstatus, status = frappe.db.get_value(MATERIAL_REQUEST, move, ["docstatus", "status"]) or (2, None)
+	return docstatus == 2 or status == "Stopped"
+
+
 def _together(rows):
 	"""The rows of one Item from one place as one: they come off the same shelf."""
 	found = {}
@@ -951,7 +980,23 @@ def _together(rows):
 
 def row(name):
 	"""One row under Goods to bring: a move that ERPNext's reorder or a colleague asked for."""
+	from cetech_commerce_bridge.guided import for_orders
+	from cetech_commerce_bridge.guided import requests as guided
+
 	stands = how_it_stands(name)
+	if for_orders.all_taken_back(name):
+		return {
+			"title": _("Nobody waits for these goods any more"),
+			"line": " · ".join((_("Material Request {0}").format(name), "; ".join(ways(stands.rows)))),
+			"stuck": None,
+			"action": guided._open(
+				MATERIAL_REQUEST,
+				name,
+				_("Open the Material Request"),
+				_("There you stop the move. The goods stay where they are."),
+			),
+			"day": stands.day,
+		}
 	return {
 		"title": _("Finish the move") if stands.begun else _("Bring the goods, then book the move"),
 		"line": " · ".join((_("Material Request {0}").format(name), "; ".join(ways(stands.rows)))),

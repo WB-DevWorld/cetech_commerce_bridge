@@ -15,6 +15,8 @@ from cetech_commerce_bridge.woocommerce.orders import HELD_FOR_MONEY, ORDER, WAI
 
 # How Medusa ends the state of an order whose payment was promised and not seen.
 PROMISED = "/ authorized"
+# The card's case: what is to be done is done at the shop, so a row of a list says that the order waits.
+CASE = "waits_for_its_money"
 
 
 def waits(order):

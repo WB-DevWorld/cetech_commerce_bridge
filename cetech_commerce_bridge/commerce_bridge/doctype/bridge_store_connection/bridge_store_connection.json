@@ -146,6 +146,7 @@
   "send_stock",
   "stock_warehouses",
   "stock_hold_back",
+  "estimate_cost_divisor",
   "column_break_stock",
   "last_stock_on",
   "last_stock_note",
@@ -1105,6 +1106,14 @@
    "description": "Optional. For each item of a family named here, this many units are left out of what the store may sell, as a margin for stock counted wrong or sold at the till. None by default."
   },
   {
+   "description": "Only for goods that are counted from an order (They are there: count them) and whose cost ERPNext does not know. 1.5 makes an estimated cost of 20.00 out of a selling price of 30.00, and the window and the document call it an estimate. Empty: whoever counts types what one piece cost.",
+   "fieldname": "estimate_cost_divisor",
+   "fieldtype": "Float",
+   "label": "Estimated Cost: Selling Price Divided By",
+   "non_negative": 1,
+   "precision": "4"
+  },
+  {
    "fieldname": "column_break_stock",
    "fieldtype": "Column Break"
   },
@@ -1419,7 +1428,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-27 21:00:00.000000",
+ "modified": "2026-12-27 22:30:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Connection",

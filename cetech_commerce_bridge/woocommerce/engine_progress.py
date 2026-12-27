@@ -383,11 +383,13 @@ def send(writer, change):
 		return SendResult(
 			OUTCOME_SENT,
 			message=f"Order {order_id} has nothing to collect at the Delivery Engine (a delivery, or not its order). Nothing to tell.",
+			nothing_told=True,
 		)
 	if not deliveries:
 		return SendResult(
 			OUTCOME_SENT,
 			message=f"Order {order_id} has no delivery at the Delivery Engine (a pickup, or not its order). Nothing to tell.",
+			nothing_told=True,
 		)
 	shipments = [ref for g in deliveries for ref in g.get("shipments") or [] if isinstance(ref, dict)]
 	if not shipments and pick_up:
@@ -428,6 +430,7 @@ def _no_pick_up_shipment(payload, order_id, target):
 				f"The Delivery Engine has no shipment for the pick-up of order {order_id}: the shop does not "
 				"record pick-ups. Nothing to tell."
 			),
+			nothing_told=True,
 		)
 	_aside(_say_not_recorded, payload.get("store_order"))
 	return SendResult(

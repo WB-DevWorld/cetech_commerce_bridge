@@ -74,10 +74,15 @@
 		const task = banner.task;
 		let html = '<div class="cb-guide" role="region" aria-label="' + esc(t("Where this form stands on the way")) + '">' + strip(banner.station);
 		if (banner.about) {
-			html += '<p class="cb-guide-about"><strong>' + esc(t("For customers who asked.")) + "</strong> " + esc(banner.about) + "</p>";
+			html += '<p class="cb-guide-about"><strong>' + esc(banner.heading || t("For customers who asked.")) + "</strong> " + esc(banner.about) + "</p>";
 			html += '<ul class="cb-guide-requests">';
 			banner.requests.forEach(function (request) {
-				html += '<li><a href="/desk/' + PAGE + "/" + esc(request.go) + '" data-go="' + esc(request.go) + '">' + esc(request.title) + "</a> " + muted(request.status) + "</li>";
+				const title = request.go
+					? '<a href="/desk/' + PAGE + "/" + esc(request.go) + '" data-go="' + esc(request.go) + '">' + esc(request.title) + "</a>"
+					: request.form
+						? '<a href="/desk/sales-order/' + encodeURIComponent(request.form) + '">' + esc(request.title) + "</a>"
+						: esc(request.title);
+				html += "<li>" + title + " " + muted(request.status) + "</li>";
 			});
 			if (banner.more) html += "<li>" + muted(t("and {0} more", [banner.more])) + "</li>";
 			html += "</ul>";
@@ -94,9 +99,9 @@
 			ways.push('<button type="button" class="btn btn-default btn-sm" data-rq="also" data-index="' + index + '">' + esc(also.label) + "</button>");
 		});
 		if (banner.back) ways.push('<button type="button" class="btn btn-default btn-sm" data-rq="back">‹ ' + esc(banner.back.label) + "</button>");
-		// The way back to the one request behind it stands beside the way back to the list. Of two lists the
+		// The way back to the one request or order behind it stands beside the way back to the list. Of two lists the
 		// one it was opened from is enough.
-		const backs = list ? [banner.return, worked.wayBack(list)].filter((way) => way.list || way.go.startsWith("request/")) : [banner.return];
+		const backs = list ? [banner.return, worked.wayBack(list)].filter((way) => way.list || /^(request|order)\//.test(way.go)) : [banner.return];
 		backs.forEach(function (way) {
 			ways.push('<button type="button" class="btn btn-default btn-sm" data-go="' + esc(way.go) + '"' + (way.list ? ' data-list="1"' : "") + ">" + esc(way.label) + "</button>");
 		});
@@ -131,6 +136,7 @@
 		if (action.kind === "which") return pieces().askWhich(frm, scope);
 		if (action.kind === "numbers") return pieces().open(frm, scope);
 		if (action.kind === "press") return pressed(frm, frappe, action);
+		if (action.kind === "call") return called(frm, frappe, action);
 		if (action.kind === "make") {
 			const own = !action.name || action.name === frm.doc.name;
 			// The Material Request's own button asks for the supplier where its Items have several.
@@ -154,6 +160,20 @@
 					root.removeEventListener("beforeunload", frm.beforeUnloadListener, { capture: true });
 				}
 				return frappe.set_route(PAGE, "request", action.request);
+			},
+		});
+	}
+
+	// A press that changes the draft on the screen. Where nothing was left of it, it is deleted.
+	function called(frm, frappe, action) {
+		return frappe.call({
+			method: action.method,
+			args: action.args,
+			freeze: true,
+			callback: function (response) {
+				if (!response || !response.message || response.message.kept) return frm.reload_doc();
+				frappe.model.clear_doc(frm.doctype, frm.doc.name);
+				return frappe.set_route(PAGE);
 			},
 		});
 	}

@@ -20,6 +20,7 @@
   "next_attempt_after",
   "column_break_sending",
   "sent_on",
+  "nothing_told",
   "external_reference",
   "reference_recorded",
   "last_error_code",
@@ -147,6 +148,14 @@
    "fieldname": "sent_on",
    "fieldtype": "Datetime",
    "label": "Sent On",
+   "read_only": 1
+  },
+  {
+   "depends_on": "nothing_told",
+   "description": "The store app closed this change without a word to the store: there was nothing to tell it. This says why.",
+   "fieldname": "nothing_told",
+   "fieldtype": "Small Text",
+   "label": "Nothing Was Sent",
    "read_only": 1
   },
   {
@@ -373,7 +382,7 @@
    "link_fieldname": "outgoing_change"
   }
  ],
- "modified": "2026-12-25 09:00:00.000000",
+ "modified": "2026-12-27 20:30:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Outgoing Change",

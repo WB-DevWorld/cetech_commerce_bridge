@@ -69,7 +69,8 @@ def rows(days, store=None):
 	lines = {}
 	for shop, operation, seconds in frappe.db.sql(
 		f"""select external_instance, operation, timestampdiff(second, creation, sent_on)
-		from `tab{CHANGE}` where status = 'Sent' and sent_on >= %(since)s {where}""",
+		from `tab{CHANGE}` where status = 'Sent' and sent_on >= %(since)s
+			and coalesce(nothing_told, '') = '' {where}""",
 		values,
 	):
 		_line(lines, shop, operation).seconds.append(max(cint(seconds), 0))

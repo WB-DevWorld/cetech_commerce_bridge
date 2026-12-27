@@ -208,3 +208,22 @@
 		},
 	};
 });
+
+// A page and a form open at their top. Frappe means that too, but it moves the window, and the Desk
+// scrolls in a frame of its own: whoever pressed a row far down a list landed in the middle of the
+// form, below the line that says what to do. Lists keep their place, as Frappe has it, and a page
+// that only changes its own address (the PIM's product page) moves itself.
+(function (root) {
+	if (!root.jQuery || !root.document || !root.frappe) return;
+	let last = "";
+	root.jQuery(root.document).on("page-change", function (event, page) {
+		const route = root.frappe.get_route() || [];
+		const by_address = route[0] === "Form" || route[0] === "store-home";
+		const here = by_address ? route.slice(0, 4).join("/") : route[0] + " " + ((page && page.id) || "");
+		const same = here === last;
+		last = here;
+		if (same || !page || page.disable_scroll_to_top) return;
+		const frame = root.document.querySelector(".main-section");
+		if (frame) frame.scrollTop = 0;
+	});
+})(typeof globalThis !== "undefined" ? globalThis : this);

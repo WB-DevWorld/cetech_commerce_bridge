@@ -11,7 +11,7 @@
 	}
 	if (root.frappe && root.frappe.listview_settings) {
 		root.frappe.listview_settings["Bridge Outgoing Change"] = {
-			add_fields: ["status", "held_for", "id_problem"],
+			add_fields: ["status", "held_for", "id_problem", "nothing_told"],
 			get_indicator: api.indicator,
 			onload(listview) {
 				api.mount(listview);
@@ -39,6 +39,10 @@
 		if (doc.status === "Sent" && doc.id_problem) {
 			// It reached the store, but a person has to look at the store's reference.
 			return [translate("Sent, Reference Problem"), "orange", "status,=,Sent"];
+		}
+		if (doc.status === "Sent" && doc.nothing_told) {
+			// Closed, but the store was told nothing: calling that Sent would send somebody looking for it there.
+			return [translate("Nothing to Send"), "gray", "status,=,Sent"];
 		}
 		return [translate(doc.status), COLOUR[doc.status] || "gray", "status,=," + doc.status];
 	}

@@ -75,6 +75,11 @@
 	const TAKEN_BACK =
 		"The store app took this change back before it went to the store, so it was not sent. The Note under Decision says why. Nothing is needed from you.";
 
+	// Closed without a word to the store. The box Nothing Was Sent holds the reason (the walk of 27 Dec
+	// 2026: the page said that the change had reached the store).
+	const NOTHING_TOLD =
+		"Nothing was sent to the store, because there was nothing to tell it. Nothing Was Sent, below, says why. Nothing is needed from you.";
+
 	// Kind of Change in words. The sending code (order.status.save) only identifies; staff read the
 	// words (the re-run of 4 Dec 2026, D.29). A code not known here is shown as it is.
 	const KIND = {
@@ -146,6 +151,10 @@
 		}
 		let colour = COLOUR[status] || "gray";
 		let buttons = (BUTTONS[status] || []).slice();
+		if (status === "Sent" && doc && doc.nothing_told) {
+			text = NOTHING_TOLD;
+			colour = "gray";
+		}
 		if (status === "Sent" && doc && doc.id_problem) {
 			text = REFERENCE_PROBLEM;
 			colour = "orange";
