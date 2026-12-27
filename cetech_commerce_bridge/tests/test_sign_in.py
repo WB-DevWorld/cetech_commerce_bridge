@@ -17,7 +17,7 @@ from cetech_pim.tests.base import PIMTestCase
 from cetech_pim.tests.factories import make_user
 from cryptography.hazmat.primitives.asymmetric import rsa
 from frappe.utils import set_request
-from werkzeug.exceptions import ServiceUnavailable
+from werkzeug.exceptions import HTTPException, ServiceUnavailable
 
 from cetech_commerce_bridge.signin import (
 	BASE,
@@ -314,9 +314,41 @@ class TestTheWayIn(SignInCase):
 			("desk", None),
 			(None, None),
 			(["/desk"], None),
+			("/desk/item/Two Words é", "/desk/item/Two%20Words%20%C3%A9"),
+			("/desk/item/Two%20Words?x=%26", "/desk/item/Two%20Words?x=%26"),
+			(" /desk", None),
 		):
 			with self.subTest(value=value):
 				self.assertEqual(flow.safe_path(value), wanted)
+
+	def test_there_are_thirty_minutes_to_come_back(self):
+		self.connected()
+		for minutes, reason in ((29, None), (31, "too_slow")):
+			cookie, state = self.go(redirect_to="/desk/item")
+			with (
+				self.subTest(minutes=minutes),
+				patch.object(sessions, "open_session"),
+				patch.object(flow.time, "time", return_value=time.time() + minutes * 60),
+				patch.object(tokens, "read_id_token", return_value={"sub": "subject-1", "sid": "sid-1"}),
+				patch.object(tokens, "check_access_token", return_value=0),
+			):
+				if reason:
+					self.assertStops(reason, self.come_back, cookie, state)
+				else:
+					self.come_back(cookie, state)
+
+	def test_the_wanted_page_outlives_the_sign_in_and_is_shown_to_its_browser_only(self):
+		cookie, state = self.go(redirect_to="/desk/item?x=1&y=2")
+		# After half an hour the sign-in itself is no longer kept.
+		frappe.cache.delete_value(flow._flow_key(state))
+		self.assertStops("state_unknown", self.come_back, cookie, state)
+		self.assertEqual(flow.wanted_page(state), "/desk/item?x=1&y=2")
+		with patch.object(flow, "MINUTES", -1):
+			self.assertStops("too_slow", self.come_back, cookie, state)
+		self.request("GET", f"/{BASE}/callback", cookie="x" * 43)
+		self.assertIsNone(flow.wanted_page(state))
+		for state in (None, "made-up", "x" * 101):
+			self.assertIsNone(flow.wanted_page(state))
 
 
 class TestConnecting(SignInCase):
@@ -326,6 +358,15 @@ class TestConnecting(SignInCase):
 		self.assertEqual(self.come_back(cookie, state)[0], "connect")
 		link = frappe.get_doc(LINK, {"user": self.staff})
 		self.assertEqual((link.person_id, link.subject, link.issuer), (PERSON, "subject-1", ISSUER))
+
+	def test_connecting_remembers_where_the_person_was_going(self):
+		self.as_user(self.staff)
+		cookie, state = self.go("connect", redirect_to="/desk/item?x=1&y=2")
+		self.assertEqual(
+			self.come_back(cookie, state),
+			("connect", f"/{BASE}?redirect-to=%2Fdesk%2Fitem%3Fx%3D1%26y%3D2"),
+		)
+		self.assertEqual(flow.home_path("/desk/" + "&" * 990), f"/{BASE}")
 
 	def test_the_password_is_asked_again(self):
 		self.as_user(self.staff)
@@ -501,6 +542,14 @@ class TestSessions(SignInCase):
 				sessions.check()
 			self.assertEqual(stopped.exception.response.status_code, 503)
 			self.assertIn("Cannot Be Confirmed", stopped.exception.response.get_data(as_text=True))
+			# "Try again" asks for the same page.
+			self.request("GET", "/desk/item/Two Words", query={"x": "1", "y": "'<b>"})
+			with self.assertRaises(ServiceUnavailable) as stopped:
+				sessions.check()
+			page = stopped.exception.response.get_data(as_text=True)
+			self.assertIn('href="/desk/item/Two%20Words?x=1&amp;y=', page)
+			self.assertNotIn("'<b>", page)
+			self.assertIn("Try again", page)
 			for path in ("/login", "/api/method/logout", f"/{BASE}", f"/{BASE}/sign-out"):
 				self.request("GET", path)
 				sessions.check()
@@ -548,9 +597,9 @@ class TestSessions(SignInCase):
 
 
 class TestPages(SignInCase):
-	def answer(self, method, page, form=None):
+	def answer(self, method, page, form=None, query=None, cookie=None):
 		path = f"{BASE}/{page}".strip("/")
-		self.request(method, f"/{path}", form=form)
+		self.request(method, f"/{path}", form=form, query=query, cookie=cookie)
 		renderer = pages.SignInPage(path)
 		self.assertTrue(renderer.can_render())
 		return renderer.render()
@@ -571,6 +620,115 @@ class TestPages(SignInCase):
 		self.assertEqual([button["name"] for button in buttons], ["other", "accesslobby"])
 		self.assertEqual(buttons[1]["auth_url"], f"/{BASE}/start?redirect-to=%2Fdesk%2Fitem")
 		self.assertIsNone(pages.login_button({"path": "about"}))
+
+	WANTED = "/desk/pim-home/product/A-1/step-3?shop=one&place=two"
+	KEPT = "%2Fdesk%2Fpim-home%2Fproduct%2FA-1%2Fstep-3%3Fshop%3Done%26place%3Dtwo"
+
+	def failed(self, purpose="sign_in", **query):
+		"""The page a person reads after leaving for the wanted page and coming back like this."""
+		cookie, state = self.go(purpose, redirect_to=self.WANTED)
+		answer = {"state": state, "code": "a-code", **query}
+		return self.answer("GET", "callback", query=answer, cookie=cookie).get_data(as_text=True)
+
+	def test_try_again_leads_to_the_wanted_page(self):
+		self.connected()
+		self.as_user("Guest")
+		again = f'href="/{BASE}/start?redirect-to={self.KEPT}"'
+		password = f'href="/login?redirect-to={self.KEPT}"'
+		for change, query in (
+			({"entry": (403, {"error": "application_entry_denied"})}, {}),
+			({"down": True}, {}),
+			({}, {"error": "access_denied"}),
+			({}, {"error": "server_error"}),
+			({}, {"code": ""}),
+		):
+			with self.subTest(change=change, query=query):
+				before = vars(self.there).copy()
+				client.metadata()
+				with patch.object(flow, "finish", side_effect=self.finish_with(change)):
+					page = self.failed(**query)
+				vars(self.there).update({name: before[name] for name in change})
+				self.assertIn(again, page)
+				self.assertIn(password, page)
+
+	def finish_with(self, change):
+		finish = flow.finish
+
+		def finishing(*args):
+			vars(self.there).update(change)
+			return finish(*args)
+
+		return finishing
+
+	def test_a_page_that_was_not_asked_for_is_not_made_up(self):
+		self.as_user("Guest")
+		page = self.answer("GET", "callback", query={"state": "made-up", "code": "x"})
+		self.assertIn(f'href="/{BASE}/start"', page.get_data(as_text=True))
+
+	def test_an_outage_at_the_start_keeps_the_page_too(self):
+		self.as_user("Guest")
+		self.there.down = True
+		page = self.answer("GET", "start", query={"redirect-to": self.WANTED}).get_data(as_text=True)
+		self.assertIn(f'href="/{BASE}/start?redirect-to={self.KEPT}"', page)
+
+	def test_who_is_not_connected_yet_connects_and_goes_on(self):
+		self.as_user("Guest")
+		page = self.failed()
+		home = flow.home_path(self.WANTED)
+		self.assertIn(f'href="{flow.with_wanted("/login", home)}"', page)
+		self.assertNotIn("Try again", page)
+		self.as_user(self.staff)
+		page = self.answer("GET", "", query={"redirect-to": self.WANTED}).get_data(as_text=True)
+		self.assertIn(f'name="redirect-to" value="{frappe.utils.escape_html(self.WANTED)}"', page)
+		self.assertIn(f'href="{frappe.utils.escape_html(self.WANTED)}"', page)
+
+	def test_who_was_not_let_in_can_ask(self):
+		self.connected()
+		self.as_user("Guest")
+		self.there.entry = (403, {"error": "application_entry_denied"})
+		self.assertNotIn("Ask to be let in", self.failed())
+		frappe.db.set_single_value(SETTINGS, "ask_url", "https://staff.example.com/apps/enter/erp-test")
+		page = self.failed()
+		self.assertIn('href="https://staff.example.com/apps/enter/erp-test"', page)
+		self.assertIn("Try again", page)
+		self.there.entry = (403, {"error": "identity_suspended"})
+		self.assertNotIn("Ask to be let in", self.failed())
+
+	def test_without_a_wanted_page_a_person_lands_where_their_password_leads(self):
+		for home, page in (
+			("/desk/pim-home", "/desk/pim-home"),
+			("helpdesk", "/helpdesk"),
+			(None, "/desk"),
+			("//other.example.com", "/other.example.com"),
+		):
+			with self.subTest(home=home), patch.object(flow, "finish", return_value=("sign_in", None)):
+				frappe.local.response["home_page"] = home
+				self.assertEqual(self.answer("GET", "callback").headers["Location"], page)
+		frappe.local.response.pop("home_page")
+
+	def test_a_visitors_address_keeps_its_query_on_the_way_to_the_sign_in_page(self):
+		self.as_user("Guest")
+		self.request("GET", "/desk/item/Two Words", query={"x": "1", "y": "2"})
+		with self.assertRaises(HTTPException) as sent:
+			pages.keep_the_whole_address()
+		self.assertEqual(
+			sent.exception.response.headers["Location"],
+			"/login?redirect-to=%2Fdesk%2Fitem%2FTwo%2520Words%3Fx%3D1%26y%3D2",
+		)
+
+		def goes_on(method="GET", path="/desk/item", query=(("x", "1"),)):
+			self.request(method, path, query=dict(query or {}))
+			pages.keep_the_whole_address()
+
+		goes_on(query=None)
+		goes_on(method="POST")
+		goes_on(path="/deskless")
+		goes_on(path="/api/method/ping")
+		self.as_user(self.staff)
+		goes_on()
+		self.as_user("Guest")
+		frappe.db.set_single_value(SETTINGS, "enabled", 0)
+		goes_on()
 
 	def test_changes_are_made_by_post_only(self):
 		for page in ("connect", "disconnect", "sign-out", "backchannel-logout"):
@@ -606,10 +764,13 @@ class TestPages(SignInCase):
 class TestTheSettings(SignInCase):
 	def test_addresses_are_https(self):
 		conf = frappe.get_doc(SETTINGS)
-		for wrong in ("http://api.example.com", "https://a:b@api.example.com", "https://api.example.com?x=1"):
-			conf.api_url = wrong
-			with self.subTest(wrong=wrong), self.assertRaises(frappe.ValidationError):
-				conf.save()
+		wrongs = ("http://api.example.com", "https://a:b@api.example.com", "https://api.example.com?x=1")
+		for field in ("api_url", "ask_url"):
+			for wrong in (*wrongs, "javascript:alert(1)"):
+				conf.set(field, wrong)
+				with self.subTest(field=field, wrong=wrong), self.assertRaises(frappe.ValidationError):
+					conf.save()
+			conf.reload()
 
 	def test_it_is_not_turned_on_half_filled(self):
 		conf = frappe.get_doc(SETTINGS)

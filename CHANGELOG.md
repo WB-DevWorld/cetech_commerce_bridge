@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **A sign-in with AccessLobby that does not work out no longer costs people their page** (27 Dec 2026; asked for by the AccessLobby team after reading our code). Only where Let Staff Sign In with AccessLobby is ticked. Upgrading: `bench migrate`, for one new field, empty by default.
+  - **Before**, a late, refused or failed sign-in led to the plain sign-in page, there were 10 minutes to finish, "Your Sign-In Cannot Be Confirmed" offered only Sign out, and a person without access met a dead end.
+  - **Now** every such page has **Try again** or **Sign in with your password**, both leading on to the page the person wanted, with its whole address; there are 30 minutes; and **Ask to be let in** stands on the refusal once **Where to Ask for Access** is filled in on AccessLobby Settings.
+  - Two faults found on the way: Frappe drops what stands behind the question mark when a visitor opens a page of the desk, so the store app sends them to the sign-in page itself for such an address; and after a sign-in without a wanted page people landed on the Desk instead of the first page of their role.
+  - Code: `signin/flow.py`, `signin/pages.py`. Tests: `test_sign_in` (ten new). Docs: `docs/SIGN_IN.md`.
 - **ERPNext's Sales Order opens again where the CRM app is installed** (27 Dec 2026; walked on staging as sales staff). No field, right, box or switch is new, and nothing on the server changed.
   - **The fault.** Frappe joins the scripts of all apps for one form into one text. The CRM app's script for the Sales Order ends without a semicolon, and ours, joined behind it, began with a bracket: the browser read both as one call and stopped. The form showed the customer's name and Submit, and no items. The practice system has no CRM app, so the tests and the walks there did not see it.
   - **Now** every script that we join to a form or page of others begins with a semicolon of its own.

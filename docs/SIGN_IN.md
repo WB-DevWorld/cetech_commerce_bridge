@@ -12,6 +12,14 @@ ERPNext's own Social Login Key cannot be used for AccessLobby: it sends no PKCE 
 
 The password goes on working all the time. The Administrator, website users and switched-off users can only use, or be refused by, the password page.
 
+## Back to the page they wanted
+
+Whoever opens a page while signed out comes to that page after signing in, with its whole address: the filter of a list or the shop on a product's page stays. Without such a page they land where their password would have led them.
+
+This also holds when a sign-in comes to nothing. There are 30 minutes to finish one, as long as the link in AccessLobby's own email works. After a sign-in that was late, stopped, refused or met an outage, **Try again** and **Sign in with your password** both lead on to the wanted page, for up to 8 hours and only in the same browser. Somebody who has yet to connect their account does that first and goes on with **Back to work**.
+
+A person whom nobody has let in yet gets the button **Ask to be let in**, if **Where to Ask for Access** is filled in. It opens in another tab, so that **Try again** is still there after the yes.
+
 ## What always holds
 
 - No user is ever made through AccessLobby, and no role is given by it. What a person may do stays with their ERPNext User.
@@ -24,7 +32,7 @@ The password goes on working all the time. The Administrator, website users and 
 
 Up to 12 hours, and at most 2 hours without use, or less when AccessLobby says so. While the person works, the Bridge asks AccessLobby at most every 30 seconds whether the session still stands, so taking away a person's access there ends their session here within about 30 seconds. A sign-out at AccessLobby ends it at once. Sessions opened with a password are never asked about.
 
-If AccessLobby does not answer, people work on for up to 90 seconds after the last good answer. Then they see "Your Sign-In Cannot Be Confirmed" until it answers, or sign out and use the password. An AccessLobby that gives only the older kind of receipt allows about 15 minutes; **Test the connection** says so.
+If AccessLobby does not answer, people work on for up to 90 seconds after the last good answer. Then they see "Your Sign-In Cannot Be Confirmed" until it answers, with **Try again** for the same page, or sign out and use the password. An AccessLobby that gives only the older kind of receipt allows about 15 minutes; **Test the connection** says so.
 
 Unticking the setting ends every session opened with AccessLobby. Password sessions go on.
 
@@ -33,7 +41,7 @@ Unticking the setting ends every session opened with AccessLobby. Password sessi
 1. Open **AccessLobby Settings**. Under *Addresses to Register at AccessLobby* are the three addresses of this site. They follow the site's `host_name`, which must be right first.
 2. Register the application at AccessLobby with exactly those three addresses, one registration for each site, access only by grant. They cannot be changed there after activation. Another person has to approve it.
 3. Fill in the sign-in service, the API and the client ID; the client secret only if AccessLobby gives one, typed there and nowhere else. Save, then **Test the connection**.
-4. At AccessLobby, let the staff in who should use it.
+4. At AccessLobby, let the staff in who should use it. **Where to Ask for Access** takes the address of AccessLobby's page where a person asks for that, `/apps/enter/` and this site's client ID on AccessLobby's website; empty means no button.
 5. Tick **Let Staff Sign In with AccessLobby**. Try with one person: connect, sign out, sign in, sign out at AccessLobby.
 
 Staging first. Production has its own registration, its own client ID and other addresses, and needs Frank's word.
@@ -53,6 +61,6 @@ A page that refuses shows a reference and a short reason, such as `application_e
 
 Code: `cetech_commerce_bridge/signin/` (its head comment is the map). `client.py` is the only file that calls AccessLobby. Tests: `tests/test_sign_in.py`; no service is reached. The contract is AccessLobby's `docs/integration-contract-v0.1.md`. The addresses below `/signin/accesslobby` are registered there: never rename them.
 
-Tried on 24 December 2026 against AccessLobby's own code run locally (its Keycloak set-up and its API): connecting, signing in, the refusals, sign-out from both sides, access taken away, an outage.
+Tried on 24 December 2026 against AccessLobby's own code run locally (its Keycloak set-up and its API): connecting, signing in, the refusals, sign-out from both sides, access taken away, an outage. Walked again on 27 December in a browser, each time with an address that has a query: refused and then let in, 31 minutes late, stopped, not connected yet, an outage during a sign-in and during work, a session ended while working.
 
 On staging since the same day, against AccessLobby's staging: the owner connected an account, signed out and signed in again. Not yet tried there: an account without a grant, and a sign-out of all apps at AccessLobby. On that day AccessLobby's production still gave the older receipt (about 15 minutes a session): look again before production is set up.

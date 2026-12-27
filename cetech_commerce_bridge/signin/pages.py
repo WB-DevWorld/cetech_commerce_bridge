@@ -19,12 +19,13 @@ While AccessLobby sign-in is off, all of them answer "not found".
 
 import json
 import time
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 import frappe
 from frappe import _
 from frappe.sessions import get_csrf_token
 from frappe.utils import escape_html
+from werkzeug.exceptions import HTTPException
 from werkzeug.wrappers import Response
 
 from cetech_commerce_bridge.signin import (
@@ -44,6 +45,10 @@ STARTS_PER_MINUTE = 60
 
 STATUS = {"refused": 403, "ended": 401, "limit": 429, "invalid": 400, "setup": 500, "unavailable": 503}
 
+# Where the same account may well get in at the next try. Elsewhere only the password helps.
+AGAIN = ("ended", "invalid", "limit", "unavailable", "setup")
+AGAIN_THOUGH_REFUSED = ("application_entry_denied", "email_not_verified")
+
 
 def _texts():
 	"""What a person reads: by the exact reason where they can do something about it, else by kind."""
@@ -56,7 +61,9 @@ def _texts():
 		),
 		"application_entry_denied": (
 			_("You Have Not Been Given Access Yet"),
-			_("Ask the person who looks after AccessLobby to let you into this application."),
+			_("Ask to be let in. Once somebody has said yes, try again: you come to the page you wanted.")
+			if settings().get("ask_url")
+			else _("Ask the person who looks after AccessLobby to let you into this application."),
 		),
 		"user_not_allowed": (
 			_("This User Signs In with a Password"),
@@ -82,7 +89,7 @@ def _texts():
 		"limit": (_("Too Many Sign-Ins"), _("Wait a few minutes, then try again.")),
 		"invalid": (
 			_("The Sign-In Could Not Be Finished"),
-			_("The answer was old or had been used already. Start again from the sign-in page."),
+			_("The answer was old or had been used already. Start again."),
 		),
 		"setup": (
 			_("AccessLobby Sign-In Needs Attention"),
@@ -126,10 +133,10 @@ class SignInPage:
 		try:
 			response = answer(reference)
 		except SignInError as trouble:
-			response = _trouble(trouble, reference)
+			response = _trouble(trouble, reference, _wanted(page))
 		except frappe.AuthenticationError:
 			# Frappe's own rules for this user: allowed hours, allowed addresses.
-			response = _trouble(SignInError("refused", "user_rules"), reference)
+			response = _trouble(SignInError("refused", "user_rules"), reference, _wanted(page))
 		response.headers["Cache-Control"] = "no-store"
 		response.headers["Referrer-Policy"] = "no-referrer"
 		response.headers["X-Robots-Tag"] = "noindex, nofollow"
@@ -148,11 +155,41 @@ def login_button(context):
 			{
 				"name": "accesslobby",
 				"provider_name": "AccessLobby",
-				"auth_url": f"/{BASE}/start" + (f"?{urlencode({'redirect-to': wanted})}" if wanted else ""),
+				"auth_url": flow.with_wanted(f"/{BASE}/start", wanted),
 				"icon": None,
 			},
 		],
 	}
+
+
+def keep_the_whole_address():
+	"""Hook ``before_request``: a visitor who opens a page of the desk is sent to the sign-in page.
+
+	Frappe does that by itself, but hands on the path alone: what stands behind the question mark is
+	lost, and with it the filter of a list or the shop on a product's page. Only for such an address,
+	and only while AccessLobby sign-in is on.
+	"""
+	request = frappe.request
+	if request.method != "GET" or not request.path.startswith("/desk") or not request.query_string:
+		return
+	if (request.path == "/desk" or request.path.startswith("/desk/")) and frappe.session.user == "Guest":
+		wanted = flow.safe_path(_this_address()) if is_on() else None
+		if wanted:
+			raise HTTPException(response=_go(flow.with_wanted("/login", wanted)))
+
+
+def _this_address():
+	"""The page that is being asked for, with its query, as it stood in the address line."""
+	query = frappe.request.query_string.decode("latin-1")
+	return quote(frappe.request.path) + (f"?{query}" if query else "")
+
+
+def _wanted(page):
+	"""Where the person was going when something went wrong on ``page``."""
+	if page == "callback":
+		return flow.wanted_page(frappe.request.args.get("state"))
+	asked = flow.safe_path(frappe.form_dict.get("redirect-to"))
+	return flow.home_path(asked) if page == "connect" else asked
 
 
 def _start(_reference):
@@ -161,16 +198,20 @@ def _start(_reference):
 
 
 def _callback(reference):
-	purpose, redirect_to = flow.finish(frappe.request.args, reference)
-	if purpose == "connect":
-		return _go(f"/{BASE}")
-	return _go(redirect_to or "/desk")
+	_purpose, redirect_to = flow.finish(frappe.request.args, reference)
+	return _go(redirect_to or _first_page())
+
+
+def _first_page():
+	"""Where Frappe sends this person after their password: the PIM, for one, for its own staff."""
+	home = frappe.local.response.get("home_page") or "/desk"
+	return flow.safe_path("/" + home.lstrip("/")) or "/desk"
 
 
 def _connect(_reference):
 	_signed_in()
 	_not_too_many()
-	return _go(flow.begin("connect"))
+	return _go(flow.begin("connect", frappe.form_dict.get("redirect-to")))
 
 
 def _disconnect(_reference):
@@ -208,8 +249,7 @@ def _signed_out(_reference):
 				"This browser is signed out here. If AccessLobby asked you to confirm and you did, it is signed out there too."
 			)
 		),
-		_("Sign In"),
-		"/login",
+		_link(_("Sign In"), "/login", main=True),
 	)
 
 
@@ -237,9 +277,9 @@ def _home(_reference):
 				),
 				_button("sign-out", _("Sign out of AccessLobby")),
 			),
-			_("Sign In"),
-			"/login",
+			_link(_("Sign In"), "/login", main=True),
 		)
+	wanted = flow.safe_path(frappe.form_dict.get("redirect-to"))
 	link = frappe.db.get_value(LINK, {"user": frappe.session.user}, ["connected_on"], as_dict=True)
 	if link:
 		text = _("Your AccessLobby account is connected. You can sign in with it or with your password.")
@@ -248,22 +288,22 @@ def _home(_reference):
 		text = _(
 			"Connect your AccessLobby account to sign in with it from now on. AccessLobby will ask for its password. Your password here goes on working."
 		)
-		buttons = _button("connect", _("Connect my AccessLobby account"), main=True)
+		buttons = _button("connect", _("Connect my AccessLobby account"), main=True, wanted=wanted)
 	who = _("You are signed in as {0}.").format(frappe.utils.get_fullname(frappe.session.user))
 	return _page(
 		_("AccessLobby"),
 		f"<p>{escape_html(who)}</p><p>{escape_html(text)}</p>{buttons}"
 		+ _button("sign-out", _("Sign out here and of AccessLobby")),
-		_("Back to work"),
-		"/desk",
+		_link(_("Back to work"), wanted or "/desk", main=True),
 	)
 
 
-def _button(page, label, main=False):
+def _button(page, label, main=False, wanted=None):
 	look = "btn-primary" if main else "btn-default"
+	keep = f'<input type="hidden" name="redirect-to" value="{escape_html(wanted)}">' if wanted else ""
 	return (
 		f'<form method="post" action="/{BASE}/{page}" style="margin-bottom: 12px">'
-		f'<input type="hidden" name="csrf_token" value="{escape_html(get_csrf_token() if frappe.session.user != "Guest" else "")}">'
+		f'<input type="hidden" name="csrf_token" value="{escape_html(get_csrf_token() if frappe.session.user != "Guest" else "")}">{keep}'
 		f'<button type="submit" class="btn {look} btn-sm btn-block">{escape_html(label)}</button></form>'
 	)
 
@@ -282,7 +322,17 @@ def _not_too_many():
 		raise SignInError("limit", "too_many_starts")
 
 
-def _trouble(trouble, reference):
+def _link(label, address, beside=False, main=False):
+	"""A button that leads somewhere. ``beside``: in another tab, so that this page stays."""
+	look = "btn-primary" if main else "btn-default"
+	tab = ' target="_blank" rel="noopener"' if beside else ""
+	return (
+		f'<a href="{escape_html(address)}" class="btn {look} btn-sm btn-block" '
+		f'style="margin-bottom: 12px"{tab}>{escape_html(label)}</a>'
+	)
+
+
+def _trouble(trouble, reference, wanted=None):
 	frappe.db.rollback()
 	frappe.logger("accesslobby").info(f"{reference} {trouble.kind} {trouble.reason}")
 	if trouble.kind in ("setup", "unavailable"):
@@ -294,32 +344,56 @@ def _trouble(trouble, reference):
 	texts = _texts()
 	title, text = texts.get(trouble.reason) or texts[trouble.kind]
 	mark = _("Reference: {0}").format(f"{reference} ({trouble.reason})")
-	signed_in = frappe.session.user != "Guest"
-	# After the password, someone who is not connected yet lands on the page that connects them.
-	sign_in = f"/login?redirect-to=/{BASE}" if trouble.reason == "not_connected" else "/login"
-	return _page(
-		title,
-		f"<p>{escape_html(text)}</p><p class='text-muted small'>{escape_html(mark)}</p>",
-		_("Back") if signed_in else _("Sign In"),
-		f"/{BASE}" if signed_in else sign_in,
-		STATUS[trouble.kind],
-	)
+	html = f"<p>{escape_html(text)}</p><p class='text-muted small'>{escape_html(mark)}</p>"
+	return _page(title, html, _ways_on(trouble, wanted), STATUS[trouble.kind])
+
+
+def _ways_on(trouble, wanted):
+	"""The buttons below a refusal, the main one first. Each leads on to the wanted page."""
+	ask = settings().get("ask_url") if trouble.reason == "application_entry_denied" else None
+	ways = [(_("Ask to be let in"), ask, True)] if ask else []
+	if frappe.session.user != "Guest":
+		ways.append((_("Back"), wanted or f"/{BASE}"))
+		return _links(ways)
+	to_connect = bool(wanted) and wanted.startswith(f"/{BASE}")
+	if trouble.reason == "not_connected" and not to_connect:
+		# After the password, someone who is not connected yet lands on the page that connects them.
+		wanted, to_connect = flow.home_path(wanted), True
+	password = (_("Sign in with your password"), flow.with_wanted("/login", wanted))
+	again = (_("Try again"), flow.with_wanted(f"/{BASE}/start", wanted))
+	if to_connect or not (trouble.kind in AGAIN or trouble.reason in AGAIN_THOUGH_REFUSED):
+		ways.append(password)
+	elif trouble.kind == "setup":
+		ways += [password, again]
+	else:
+		ways += [again, password]
+	return _links(ways)
+
+
+def _links(ways):
+	return "".join(_link(*way, main=not place) for place, way in enumerate(ways))
 
 
 def wait_page(title, text):
 	"""Instead of any page, while a session cannot be confirmed (``sessions.check``)."""
-	response = _page(title, f"<p>{escape_html(text)}</p>", _("Sign out"), f"/{BASE}", 503)
+	here = flow.safe_path(_this_address()) if frappe.request.method == "GET" else None
+	response = _page(
+		title,
+		f"<p>{escape_html(text)}</p>",
+		_links([(_("Try again"), here or "/desk"), (_("Sign out"), f"/{BASE}")]),
+		503,
+	)
 	response.headers["Cache-Control"] = "no-store"
 	response.headers["Retry-After"] = "30"
 	return response
 
 
-def _page(title, html, label, action, status=200):
+def _page(title, html, buttons, status=200):
 	from frappe.website.serve import get_response
 
-	frappe.respond_as_web_page(
-		title, html, primary_label=label, primary_action=action, context={"no_cache": 1}
-	)
+	# Frappe's own button puts its address on the page as it is; one of ours may come from an
+	# address that somebody typed.
+	frappe.respond_as_web_page(title, html + buttons, primary_action="", context={"no_cache": 1})
 	return get_response("message", status)
 
 

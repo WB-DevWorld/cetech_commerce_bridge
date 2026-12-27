@@ -13,6 +13,7 @@
   "service_column",
   "client_id",
   "client_secret",
+  "ask_url",
   "addresses_section",
   "addresses"
  ],
@@ -61,6 +62,12 @@
    "description": "Leave empty until AccessLobby asks this site for one. Type it here only, never in a message."
   },
   {
+   "fieldname": "ask_url",
+   "fieldtype": "Data",
+   "label": "Where to Ask for Access",
+   "description": "The page at AccessLobby where a person asks to be let into this site. Somebody who signs in without access gets a button to it. Each site has its own page. Leave empty for no button."
+  },
+  {
    "fieldname": "addresses_section",
    "fieldtype": "Section Break",
    "label": "Addresses to Register at AccessLobby"
@@ -73,7 +80,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-24 12:30:00.000000",
+ "modified": "2026-12-27 22:30:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "AccessLobby Settings",
