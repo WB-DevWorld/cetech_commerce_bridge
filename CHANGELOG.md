@@ -61,6 +61,10 @@
   - What was refunded, and what is booked on the Sales Order, is taken off the amount. Nothing is said once the shop has a day on which the order was paid, once its invoice is paid, or for an order the shop took back. It stops nothing.
   - The note over Orders to pack says "Checked by sales staff" instead of "Paid and checked".
   - Code: `guided/cash.py` (new), `guided/orders.py`, `simple.py`, `store_home.js`; `docs/STAFF_GUIDE.md`. Tests: `test_guided_cash` (new), `test_store_home.js`.
+- **A shop helper so that a card payment takes the goods off the shop's stock once** (27 Dec 2026; seen on the staging shop with the first test card through Paystack's own plugin). On no shop until the owner says so; nothing in the store app changed.
+  - **The fault.** Paystack's message and the customer's return reached the shop in the same second. The plugin (5.9.0, the newest) looks at the order without a lock, so both marked it paid: one piece sold, two taken off the shop's stock. The money, the order and the Sales Order were right.
+  - **The file** lets the second one wait until the first is through. It is in the CETECH Store Connector from version 1.2.0.
+  - Code: `shop_helpers/cetech-one-payment-at-a-time.php` (new). Tests: `test_picture_store` holds that the connector has every helper; the journey `a_payment_through_paystacks_own_plugin` in CETECH-ERPNext. Docs: `shop_helpers/README.md`.
 - **A paid order that the WooCommerce shop later calls failed waits for a person** (27 Dec 2026; found on the practice shop with Paystack's own plugin). No field, box, right or switch is new.
   - **Before**, a customer who paid on one payment page and was refused on a second one, still open, left an order that the shop calls Failed. With its Sales Order made, ERPNext said nothing; read afterwards, it waited as an unpaid order. The money was at Paystack.
   - **Now** it needs a person with **Payment Needs Checking**: the reference to look for, the Sales Order to hold back, and what to do in both cases.

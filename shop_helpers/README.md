@@ -2,7 +2,7 @@
 
 Small files a WooCommerce shop would need so that the store app can read something the shop does not show through its API, or have the shop show something it cannot by itself. They are kept here so that they are reviewed, tested and versioned with the store app.
 
-**One of the two files of this folder is on one shop:** `cetech-quantity-discounts-read.php`, on the staging shop since 5 December 2026, 09:24 (Frank's answer to question 12 of the questions for Frank; `docs/QUANTITY_PRICES.md`). Nothing is on any other shop. Putting a file on a shop is Frank's decision, each time.
+**One file of this folder is on one shop:** `cetech-quantity-discounts-read.php`, on the staging shop since 5 December 2026, 09:24 (Frank's answer to question 12 of the questions for Frank; `docs/QUANTITY_PRICES.md`). Nothing is on any other shop. Putting a file on a shop is Frank's decision, each time.
 
 
 ## CETECH Store Connector: one plugin for every shop
@@ -91,3 +91,23 @@ A must-use plugin of one file. On a product's own page it shows the customer the
 **Putting it on a shop** (only on Frank's word, the staging shop first): it is part of the CETECH Store Connector from version 1.1.0 (above). Or copy the file into `wp-content/mu-plugins/`, as above. Open a product with words for your country and look at its page.
 
 **Taking it out:** delete the file. Every page shows the product's own text again.
+
+## cetech-one-payment-at-a-time.php
+
+A must-use plugin of one file, for a shop that takes cards through Paystack's own plugin ("Paystack WooCommerce Payment Gateway", read at 5.9.0, the newest on 27 December 2026). **On no shop yet.**
+
+- **The fault it is for.** After a payment two things reach the shop: Paystack's message and the customer's browser coming back. When both arrive in the same second, the plugin marks the order paid twice: one piece sold takes two off the shop's stock, and the notes stand twice on the order. The money is taken once, and the order and what ERPNext makes of it are right. Seen on a staging shop with the first test card, 27 December 2026.
+- **What it does.** The second of the two waits until the first is through, then finds the order paid, and the plugin leaves it alone. Orders do not wait for each other. It decides nothing about a payment and refuses nobody; when the wait passes half a minute, the shop goes on as it did without the file.
+- **Tried** on a practice shop with WooCommerce 11.4 on WordPress 7.2 and the real plugin, Paystack's answers stood in and both let through at the same moment: without the file every order took two pieces (7 of 7), with it none did (14 of 14), also where too little was paid, and with the Redis object cache. The journey `a_payment_through_paystacks_own_plugin` in CETECH-ERPNext holds it.
+
+**Putting it on a shop** (only on the owner's word, the staging shop first): copy the file into `wp-content/mu-plugins/`, as above, or use the CETECH Store Connector from version 1.2.0. Then:
+
+- `wp eval 'var_dump( function_exists( "cetech_one_payment_at_a_time" ) );'` says `true`.
+- The shop's address for Paystack's messages, asked with an unsigned POST, still answers 401.
+- After the next paid test order its notes name the payment once, and the stock went down by what was bought.
+
+**Stock counted wrong before the file was there** is not put right by it: look for orders whose notes say twice that the stock was reduced, and correct the count of their products at the shop.
+
+**Taking it out:** delete the file. Nothing else is left behind.
+
+**After an update of Paystack's plugin**, look whether its two addresses are still `wc-api/WC_Gateway_Paystack` and `wc-api/Tbz_WC_Paystack_Webhook`, and its payments still begin with the order's number. If not, the file does nothing.
