@@ -228,6 +228,34 @@ class TestAnOrdersNextStep(SimpleCase):
 		self.assertEqual(step["title"], "Check the Sales Order")
 		self.assertEqual([button["action"] for button in step["buttons"]], ["open"])
 
+	def test_whoever_may_not_open_an_orders_page_is_led_to_its_sales_order(self):
+		self.read(order(9205))
+		stock = make_user("simple.stock@example.com", "Stock User")
+		args = json.dumps({"name": self.name(9205)})
+		refused = {"refused": True, "instead": None}
+		with self.assertRaises(frappe.PermissionError):
+			as_user(stock, simple.order, self.name(9205))
+		# Nothing is made from it yet, so there is nothing to lead to.
+		self.assertEqual(as_user(stock, simple.opened, "order", args), refused)
+		make_sales_orders(names=json.dumps([self.name(9205)]))
+		sales_order = frappe.db.get_value(ORDER, self.name(9205), "sales_order")
+		self.assertEqual(
+			as_user(stock, simple.opened, "order", args),
+			{"refused": True, "instead": {"number": "9205", "sales_order": sales_order}},
+		)
+		# Frappe opens a box for every message that an answer brings along.
+		self.assertFalse(frappe.local.message_log)
+		# Not a word of it for a login that may read neither.
+		self.assertEqual(as_user(self.editor, simple.opened, "order", args), refused)
+		for what in ("orders", "queue"):
+			self.assertEqual(as_user(self.editor, simple.opened, what), refused)
+		page = as_user(self.sales, simple.opened, "order", args)["answer"]
+		self.assertEqual(page["number"], "9205")
+		gone = as_user(self.sales, simple.opened, "order", json.dumps({"name": "no-such-order"}))
+		self.assertEqual(gone, {"gone": True})
+		with self.assertRaises(frappe.DoesNotExistError):
+			as_user(self.sales, simple.opened, "deal_with", args)
+
 	def test_a_product_erpnext_does_not_know_is_named_with_what_to_do(self):
 		self.read(order(9211, lines=UNKNOWN))
 		make_sales_orders(names=json.dumps([self.name(9211)]))

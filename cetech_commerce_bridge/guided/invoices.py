@@ -938,7 +938,7 @@ def on_invoice(name, order, facts):
 	)
 	doc.amount = flt(doc.rounded_total) or flt(doc.grand_total)
 	if doc.docstatus == 0:
-		return _draft_credit(doc, order, facts) if doc.is_return else _draft_invoice(doc, facts)
+		return _draft_credit(doc, order, facts) if doc.is_return else _draft_invoice(doc, order, facts)
 	if doc.is_return:
 		return _booked_credit(doc, order)
 	found = facts.invoices
@@ -951,7 +951,7 @@ def on_invoice(name, order, facts):
 	return _booked_invoice(doc, facts)
 
 
-def _draft_invoice(doc, facts):
+def _draft_invoice(doc, order, facts):
 	mine = writes()
 	payment = facts.payment
 	if payment and payment.docstatus == 0 and frappe.has_permission(PAYMENT, "submit", doc=payment.name):
@@ -979,6 +979,11 @@ def _draft_invoice(doc, facts):
 		)
 	else:
 		paid = _("No payment for this order is booked, so all of it stays open.")
+	credited = sum(abs(total(row)) for row in facts.invoices.booked if cint(row.is_return))
+	if A_PESEWA < open_amount <= flt(order.refunded_total) - credited + A_PESEWA:
+		paid += " " + _(
+			"The shop gave that money back, so the customer does not owe it: once this invoice is booked, this line asks for the credit note."
+		)
 	over = _over(doc, facts)
 	return _card(
 		_("Check the amount, then book the invoice"),

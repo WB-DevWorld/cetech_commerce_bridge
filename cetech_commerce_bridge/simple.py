@@ -548,6 +548,42 @@ def order(name):
 	}
 
 
+@frappe.whitelist()
+def opened(what, args=None):
+	"""What a page of Orders and Shops shows, for its address: ``{"answer": …}``. Somebody passes such an
+	address on, and the other person's login may not read what it is about. The refusal is an answer then, and
+	not an error: ``{"refused": True, "instead": …}``, with where this person does their part of an order. For
+	an error Frappe opens a box that names a record type and a permission, and leads away from the page."""
+	pages = {
+		"order": order,
+		"orders": orders,
+		"products": products,
+		"request": guided_requests.request,
+		"queue": guided_requests.queue,
+	}
+	if what not in pages:
+		frappe.throw(_("There is no such page."), frappe.DoesNotExistError)
+	args = frappe.parse_json(args) or {}
+	try:
+		return {"answer": frappe.call(pages[what], **args)}
+	except frappe.PermissionError:
+		found = {"refused": True, "instead": _instead(args.get("name")) if what == "order" else None}
+	except frappe.DoesNotExistError:
+		found = {"gone": True}
+	frappe.clear_messages()
+	return found
+
+
+def _instead(name):
+	"""The Sales Order of an order whose own page this login may not open, where ERPNext lets them read it."""
+	found = frappe.db.get_value(ORDER, name, ["order_number", "sales_order"], as_dict=True)
+	if not found or not found.sales_order or not frappe.db.exists("Sales Order", found.sales_order):
+		return None
+	if not frappe.has_permission("Sales Order", "read", doc=found.sales_order):
+		return None
+	return {"number": found.order_number, "sales_order": found.sales_order}
+
+
 def next_step(doc, lines=()):
 	"""Where the order stands, in one line, why, and the buttons for it. The first button is the usual
 	one. The buttons carry the names the full page and the staff guide use."""

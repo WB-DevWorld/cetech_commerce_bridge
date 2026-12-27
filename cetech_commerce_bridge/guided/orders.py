@@ -174,12 +174,13 @@ def _decide(order, lines=(), here=None):
 	_not_into_a_refusal(card, facts)
 	if not came_back.say_so(card, order, facts):
 		shelf.say_so(card, facts)
-	if (
-		order.intake_state == NEEDS_A_PERSON
-		and cint(order.payment_problem)
-		and not facts.withdrawn
-		and (known := invoices.refund_is_in_the_books(order, facts) or came_back.after_a_refund(order, facts))
-	):
+	checks = order.intake_state == NEEDS_A_PERSON and cint(order.payment_problem) and not facts.withdrawn
+	known = checks and (
+		invoices.refund_is_in_the_books(order, facts) or came_back.after_a_refund(order, facts)
+	)
+	if checks and not known:
+		came_back.before_all_is_sent(card, order, facts)
+	if known:
 		# The shop's sentence says to change the Sales Order: nothing of it is left to change.
 		card.update(title=_("Look at the money the shop gave back"), why=known)
 		if card.get("buttons"):

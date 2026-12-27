@@ -206,10 +206,19 @@ class TestWhatACustomerComesBackAbout(GuidedCase):
 		found = self.path(9110, self.lead)
 		self.assertEqual(found["next"]["title"], "Look at the money the shop gave back")
 		self.assertIn("All the goods were sent. Nobody wrote down on this order why.", found["next"]["why"])
-		# Something of the next one never left: its Sales Order is changed first, as the shop's sentence says.
+		# Something of the next one never left: the person says whether the customer still gets it all.
 		self.pick_up(9111)
 		self.refunded(9111, 5)
-		self.assertIn("Change the Sales Order", self.path(9111, self.lead)["next"]["why"])
+		card = self.path(9111, self.lead)["next"]
+		self.assertEqual(card["title"], "Does the customer still get all the goods?")
+		self.assertIn("The shop gave GHS 5.00 back", card["why"])
+		self.assertEqual(
+			[
+				(button["label"], button["action"], bool(button.get("minor")))
+				for button in card["buttons"][:2]
+			],
+			[("The payment is right", "accept_payment", False), ("Change the Sales Order", "open", True)],
+		)
 		self.assertEqual(self.status(sales_order), "To Bill")
 
 	def test_goods_for_their_money_lead_to_the_money_and_then_to_the_end(self):

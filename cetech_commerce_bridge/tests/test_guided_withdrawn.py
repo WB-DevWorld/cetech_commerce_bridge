@@ -261,7 +261,12 @@ class TestAnOrderTheShopTookBack(InvoicesCase):
 		# Nobody lowered the Sales Order, so the invoice is of all of it, and 5.00 of it looks unpaid.
 		note = self.draft_note(frappe.get_doc(SALES_ORDER, sales_order))
 		as_user(self.keeper, submit, NOTE, note.name)
-		invoice = self.written(note.name)
+		invoice = self.written(note.name, book=False)
+		self.assertIn(
+			"the customer does not owe it",
+			self.on_form(self.accounts, invoices.INVOICE, invoice.name)["next"]["why"],
+		)
+		as_user(self.accounts, submit, invoices.INVOICE, invoice.name)
 		self.assertEqual(self.open(invoice.name), 5)
 		self.assertEqual(
 			[(row[0], row[1]) for row in self.rows() if "9412" in row[0]],
