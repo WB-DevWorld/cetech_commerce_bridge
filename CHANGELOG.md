@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.37.1 — 2026-12-27
+
+**Upgrade:** `bench migrate`, no patch, no new field, box or switch, and no record that exists is changed. Two repairs on 0.37.0, cut from its tag. Goes into one image with PIM 0.43.0. Staff see one new list: **Goods that came back**, for whoever may submit Sales Orders.
+
 - **Two rounds at one shop at the same moment no longer lose each other's work** (27 Dec 2026; seen on staging: 35 products marked "not sold on" one shop at once, 10 of the 35 jobs failed with "Record has changed since last read"). No field, box or switch is new.
   - **The fault.** Every round and every stop ends with one line in words on the Store Connection ("Last stock round: …"). Work that began before another round had written its own line there was refused by the database at that line, and all that the round had listed was undone with it. Frappe does not try such a job again. A stop then waited for the hourly round; the minute round for stock had already crossed the changed Items off its list, so their stock waited for the full round.
   - **Now** the work is kept first, and the words are written afterwards on their own, tried three times, and left out if they clash even then. A round or a stop that clashes in its own work (a change that the sender is just sending) is done again from the start, up to three times.
