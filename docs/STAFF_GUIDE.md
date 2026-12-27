@@ -55,7 +55,7 @@ On the apps screen, the tile **CETECH Commerce Bridge** (its name may show cut s
 
 ### The full lists and counts
 
-In the menu, **Daily > My Work** is that page. Everything else is under a closed heading: press the heading to open it. **Watching > All Counts** opens **Store App Overview**, with every count:
+In the menu, **Daily > Orders and Shops** is that page. (**My Work** is the first page of the PIM.) Everything else is under a closed heading: press the heading to open it. **Watching > All Counts** opens **Store App Overview**, with every count:
 
 - **PIM Manager and System Manager:** every count and every card; the menu lists everything.
 - **Sales Manager:** the counts Store Orders Needing a Person and Payments to Check; the cards **Orders** (Store Orders, Store Customers) and **Stores and prices** (Markets, Store Price Lines); the same in the menu, with Sales Regions after Markets.

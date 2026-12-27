@@ -82,7 +82,7 @@ class TestTheOverviewAsShipped(SendListCase):
 		self.assertEqual(
 			labels,
 			[
-				"My Work",
+				"Orders and Shops",
 				"Customer Requests",
 				"What Customers Asked For",
 				"Store Connections",

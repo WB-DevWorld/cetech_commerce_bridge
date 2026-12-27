@@ -302,6 +302,6 @@ class TestIsItInTheShops(SimpleCase):
 		self.assertLessEqual({"shop", "title", "key", "label", "tone", "note"}, set(answer[0]))
 		self.assertEqual(
 			set(answer[0]) - {"shop", "title", "key", "label", "tone", "note"},
-			{"surfaces", "stage", "stages", "last", "who", "retry", "newer", "go"},
+			{"surfaces", "sellers", "stage", "stages", "last", "who", "retry", "newer", "go"},
 		)
 		self.assertEqual(as_user(self.sales, simple.product_in_shops, self.model), [])

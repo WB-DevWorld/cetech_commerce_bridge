@@ -914,8 +914,8 @@ def products(search=None):
 
 def product_in_shops(product):
 	"""Where a product stands at each shop: [{shop, title, key, label, tone, note}], and beside those
-	six how far it has come there ({surfaces, stage, stages, last, who, retry, newer, go}; `guided/product_shops.py`,
-	`docs/FOR_THE_PIM.md`).
+	six how far it has come there ({surfaces, sellers, stage, stages, last, who, retry, newer, go};
+	`guided/product_shops.py`, `docs/FOR_THE_PIM.md`).
 
 	Says only what is known here. "Sent" is the shop's own answer that it took the product; what a
 	customer sees there is another matter, so nothing here claims that it is on sale unless a later

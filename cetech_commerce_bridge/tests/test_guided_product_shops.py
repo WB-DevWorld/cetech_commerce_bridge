@@ -38,7 +38,7 @@ from cetech_commerce_bridge.tests.test_sender import CONNECTION, MODEL
 
 DELIVERY_KEYS = {"state", "title", "lines", "holds", "who", "fix", "shop", "wish", "change_wish"}
 SIX = {"shop", "title", "key", "label", "tone", "note"}
-MORE = {"surfaces", "stage", "stages", "last", "who", "retry", "newer", "go"}
+MORE = {"surfaces", "sellers", "stage", "stages", "last", "who", "retry", "newer", "go"}
 
 
 class ShopsCase(DeliveryCase):
@@ -444,7 +444,7 @@ class TestHowFarAProductHasCome(ShopsCase):
 		patcher.start()
 		self.addCleanup(patcher.stop)
 
-	def test_the_six_words_stay_and_six_more_stand_beside_them(self):
+	def test_the_six_words_stay_and_the_others_stand_beside_them(self):
 		line = self.line()
 		self.assertEqual(set(line), SIX | MORE)
 		self.assertEqual(line["surfaces"], [self.surface])
@@ -553,6 +553,43 @@ class TestHowFarAProductHasCome(ShopsCase):
 		# A newer version stands above it: the old one is over.
 		self.set(self.product_change(self.product, extra={"again": 1}), status=SENT, sent_on=now_datetime())
 		self.assertEqual(mine(self.manager), [])
+
+	def test_the_list_names_a_shop_as_the_products_page_does_and_not_by_its_store(self):
+		"""One store may hold two shops: My Work says the shop the product is listed for."""
+		row = {"surfaces": [self.surface], "title": "Guided Store"}
+		self.assertEqual(product_shops._names_here(self.product, row), ["Guided Store"])
+		read = frappe.get_all
+
+		def listed(doctype, *args, **kwargs):
+			return [self.surface] if doctype == "PIM Listing" else read(doctype, *args, **kwargs)
+
+		with patch.object(product_shops.frappe, "get_all", side_effect=listed):
+			names = product_shops._names_here(self.product, row)
+		self.assertEqual(names, ["Guided Shop"])
+
+	def test_the_line_says_which_company_sells_in_each_shop(self):
+		self.assertEqual(self.line()["sellers"], {})
+		company = frappe.get_all("Company", pluck="name", limit=1)[0]
+		frappe.db.set_value(CONNECTION, self.store.name, "order_company", company)
+		self.assertEqual(self.line()["sellers"], {self.surface: [company]})
+
+	def test_at_a_medusa_store_each_surface_has_its_company_and_the_sellers_beside_it(self):
+		own = [frappe._dict(surface="shop", company="First"), frappe._dict(surface="other", company="Second")]
+		beside = [
+			frappe._dict(surface="shop", company="Second"),
+			frappe._dict(surface="shop", company="First"),
+		]
+		with (
+			patch.object(product_shops, "kind_of", return_value="medusa"),
+			patch.object(product_shops.frappe, "get_all", return_value=own),
+			patch.object(product_shops.sellers, "seller_lines", return_value=beside),
+		):
+			with patch.object(product_shops.sellers, "is_on", return_value=False):
+				self.assertEqual(product_shops.sellers_of("x"), {"shop": ["First"], "other": ["Second"]})
+			with patch.object(product_shops.sellers, "is_on", return_value=True):
+				self.assertEqual(
+					product_shops.sellers_of("x"), {"shop": ["First", "Second"], "other": ["Second"]}
+				)
 
 	def test_a_newer_version_that_failed_keeps_the_last_thing_the_shop_took(self):
 		old = self.product_change(self.product)

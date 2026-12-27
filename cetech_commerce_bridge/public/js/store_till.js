@@ -259,6 +259,20 @@
 		};
 	}
 
+	// New Invoice stands dark in the corner all day, beside Checkout, Complete Order and New Order, and in
+	// the middle of a sale it is the one button that leaves the sale. It stays there, light: the dark
+	// button is the next thing of the sale in hand.
+	function oneDarkButton(Controller) {
+		const make = Controller.prototype.prepare_btns;
+		if (!make) return;
+		Controller.prototype.prepare_btns = function (...args) {
+			const made = make.apply(this, args);
+			const corner = this.page && this.page.btn_primary;
+			if (corner) corner.removeAttr("data-variant");
+			return made;
+		};
+	}
+
 	// ERPNext loads its till after the page: this is done the moment it is there, before its first sale.
 	function whenTillLoads(root, act) {
 		const tills = root.erpnext && root.erpnext.PointOfSale;
@@ -280,7 +294,10 @@
 		const { frappe, $ } = root;
 		if (root.storeTillWired) return;
 		root.storeTillWired = true;
-		whenTillLoads(root, (Controller) => startWithItsCompany(root, Controller));
+		whenTillLoads(root, (Controller) => {
+			startWithItsCompany(root, Controller);
+			oneDarkButton(Controller);
+		});
 		$(root.document).on("frappe.ui.Dialog:shown", () => shown(root));
 		$(root.document).on("click.store_till", ".payment-modes .mode-of-payment", (event) => {
 			// A press inside the box of an amount is typing, not choosing.
@@ -301,5 +318,5 @@
 		});
 	}
 
-	return { LEFT_OPEN, closing, fillStart, keepUnit, leftOpen, listOf, nextShift, onTheOtherWay, outcome, sayLeftOpen, shown, startWithItsCompany, starts, unitPressed, wayPressed, whenTillLoads, wire };
+	return { LEFT_OPEN, closing, fillStart, keepUnit, leftOpen, listOf, nextShift, oneDarkButton, onTheOtherWay, outcome, sayLeftOpen, shown, startWithItsCompany, starts, unitPressed, wayPressed, whenTillLoads, wire };
 });

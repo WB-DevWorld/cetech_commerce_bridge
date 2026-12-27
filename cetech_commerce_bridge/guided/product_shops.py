@@ -51,6 +51,7 @@ from frappe.utils import cint, format_date, get_datetime
 
 from cetech_commerce_bridge import delivery_setup
 from cetech_commerce_bridge.markets import store_name
+from cetech_commerce_bridge.medusa import sellers
 from cetech_commerce_bridge.sending import (
 	CHANGE,
 	DUE_STATUSES,
@@ -396,6 +397,49 @@ def surfaces_of(store):
 	return sorted(found)
 
 
+def sellers_of(store):
+	"""``{sales surface: [the companies that sell what is listed on it]}`` at this shop.
+
+	At a Medusa store the connection names a company for each surface, and Who Sells in Each Shop adds
+	the others while Several Companies May Sell the Same Product is ticked. Any other shop sells for its
+	Company for Orders. A surface nobody named a company for is left out: nothing is guessed.
+	"""
+	found = {}
+	if kind_of(store) == MEDUSA:
+		rows = frappe.get_all(
+			SURFACE_ROW,
+			filters={"parent": store, "parenttype": CONNECTION},
+			fields=["sales_surface as surface", "company"],
+			order_by="idx",
+		)
+		for row in rows + (sellers.seller_lines(store) if sellers.is_on(store) else []):
+			if row.surface and row.company:
+				found.setdefault(row.surface, []).append(row.company)
+	else:
+		company = frappe.db.get_value(CONNECTION, store, "order_company")
+		if company:
+			found = {surface: [company] for surface in surfaces_of(store)}
+	return {surface: list(dict.fromkeys(companies)) for surface, companies in found.items()}
+
+
+def _names_here(product, row):
+	"""The names a person knows this line by: the shops of the store that the product is listed for, as
+	Step 3 of its page names them. One store may hold two shops, and its own name says neither."""
+	listed = frappe.get_all(
+		LISTING,
+		filters={
+			"product_model": product,
+			"enabled": 1,
+			"sales_surface": ("in", row["surfaces"] or [""]),
+		},
+		pluck="sales_surface",
+	)
+	names = frappe.get_all(
+		SURFACE, filters={"name": ("in", listed or [""])}, pluck="surface_name", order_by="surface_name asc"
+	)
+	return [name for name in names if name] or [row["title"]]
+
+
 def _channels_of(store, surface):
 	"""The Medusa sales channels of a store that sell what this surface lists."""
 	return [
@@ -599,7 +643,7 @@ def _new(doctype, values):
 
 
 def reach(product, store, records, row):
-	"""What the line of one shop says beside its six words: ``surfaces``, ``stage``, ``stages``,
+	"""What the line of one shop says beside its six words: ``surfaces``, ``sellers``, ``stage``, ``stages``,
 	``last``, ``who``, ``retry``, ``newer`` and ``go`` (`docs/FOR_THE_PIM.md`).
 
 	``records``: the PIM records of the product that a change can be about, as ``simple`` gathers them.
@@ -640,6 +684,7 @@ def reach(product, store, records, row):
 	unsure = [change for change in latest.values() if change.status == NOT_CONFIRMED]
 	return {
 		"surfaces": surfaces_of(store),
+		"sellers": sellers_of(store),
 		"stage": stage,
 		"stages": _stages(stage, row, reason, accepted_on, looked),
 		"last": _last(accepted_on, looked),
@@ -792,8 +837,8 @@ def _look_at(unsure):
 
 
 def stopped():
-	"""Hook ``pim_products_not_taken``: products that a shop did not take (``shops``, their names) or may
-	not have taken (``unsure``), for My Work of whoever may put it right: ``[{"product", "shops",
+	"""Hook ``pim_products_not_taken``: products that a shop did not take (``shops``, by the names the
+	product's page gives them) or may not have taken (``unsure``), for My Work of whoever may put it right: ``[{"product", "shops",
 	"unsure"}]``, the longest waiting first. Empty for every other login."""
 	from cetech_commerce_bridge.simple import product_in_shops
 
@@ -820,7 +865,7 @@ def stopped():
 		at = {FAILED: [], UNSURE: []}
 		for row in product_in_shops(product):
 			if row["stage"] in at:
-				at[row["stage"]].append(row["title"])
+				at[row["stage"]] += _names_here(product, row)
 		if any(at.values()):
 			rows.append({"product": product, "shops": at[FAILED], "unsure": at[UNSURE]})
 	return rows
