@@ -37,6 +37,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, now_datetime
 
+from cetech_commerce_bridge import round_notes
 from cetech_commerce_bridge.company_settings import for_shops
 from cetech_commerce_bridge.medusa.client import (
 	COMPANY_WORD,
@@ -244,11 +245,8 @@ def _short(body):
 
 
 def _note(store, text, commit):
-	frappe.db.set_value(
-		CONNECTION,
+	round_notes.write(
 		store,
 		{"last_delivery_settings_on": now_datetime(), "last_delivery_settings_note": text[:2000]},
-		update_modified=False,
+		commit,
 	)
-	if commit:
-		frappe.db.commit()

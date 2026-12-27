@@ -38,6 +38,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, now_datetime
 
+from cetech_commerce_bridge import round_notes
 from cetech_commerce_bridge.medusa.client import (
 	CONNECTION,
 	MedusaClient,
@@ -291,14 +292,9 @@ def next_revision(store, key, operation=TAX_LINES):
 
 
 def _note(store, text, commit):
-	frappe.db.set_value(
-		CONNECTION,
-		store,
-		{"last_tax_lines_on": now_datetime(), "last_tax_lines_note": text[:2000]},
-		update_modified=False,
+	round_notes.write(
+		store, {"last_tax_lines_on": now_datetime(), "last_tax_lines_note": text[:2000]}, commit
 	)
-	if commit:
-		frappe.db.commit()
 
 
 def _check_manager():

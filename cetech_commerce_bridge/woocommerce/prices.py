@@ -34,6 +34,7 @@ import frappe
 from frappe import _
 from frappe.utils import create_batch, flt, getdate, now_datetime, nowdate
 
+from cetech_commerce_bridge import round_notes
 from cetech_commerce_bridge.markets import market_problem, store_values
 from cetech_commerce_bridge.sending import (
 	CANCELLED,
@@ -63,7 +64,7 @@ def queue_due_stores():
 	"""Scheduler, hourly: put changed prices on the send list for every store that asks."""
 	for store in stores({"send_prices": 1}):
 		try:
-			queue_prices(store)
+			round_notes.afresh_after_a_clash(queue_prices, store)
 		except Exception:
 			frappe.db.rollback()
 			frappe.log_error(title=f"Bridge: prices for {store}")
@@ -538,11 +539,7 @@ def _taken_back_words(counts):
 
 
 def _note(store, text, commit):
-	frappe.db.set_value(
-		CONNECTION, store, {"last_prices_on": now_datetime(), "last_prices_note": text}, update_modified=False
-	)
-	if commit:
-		frappe.db.commit()
+	round_notes.write(store, {"last_prices_on": now_datetime(), "last_prices_note": text}, commit)
 
 
 def _check_manager():

@@ -35,6 +35,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, now_datetime
 
+from cetech_commerce_bridge import round_notes
 from cetech_commerce_bridge.medusa.client import (
 	CONNECTION,
 	MedusaClient,
@@ -394,7 +395,5 @@ def _note(store, text, commit, compared=False):
 	values = {"last_compared_note": text[:2000]}
 	if compared:
 		values["last_compared_on"] = now_datetime()
-	frappe.db.set_value(CONNECTION, store, values, update_modified=False)
-	if commit:
-		frappe.db.commit()
+	round_notes.write(store, values, commit)
 	return None
