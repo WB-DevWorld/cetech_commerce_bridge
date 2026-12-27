@@ -108,6 +108,33 @@ def quantity_steps(item, price, price_list, currency, company, customer_group=No
 	line, lowest quantity first, and how many Pricing Rules were left out. ``price_list``, ``currency`` and
 	``company`` are the seller's: one item sold in two currencies is asked about once for each. With
 	``customer_group``, that group's own rules instead of everyone's (trade prices, medusa/trade_prices.py)."""
+	usable, left_out = _usable(item, price, price_list, currency, company, customer_group)
+	by_start = {}
+	for tier in usable:
+		if by_start.setdefault(tier.start, tier).amount != tier.amount:
+			return [], left_out + len(usable)
+	return _steps(usable, currency), left_out
+
+
+def goes_on_from(item, price, price_list, currency, company):
+	"""The quantity from which the last bulk price goes on, or None (PIM D80; ``bulk_prices.py``).
+
+	A rule without an end that begins right after one that ends, at the same price, has one meaning:
+	more may be bought at this price, and wholesale begins there. The steps hold the two as one."""
+	usable, _left_out = _usable(item, price, price_list, currency, company)
+	last = max(usable, key=lambda tier: tier.start, default=None)
+	if not last or last.end is not None:
+		return None
+	return (
+		last.start
+		if any(tier.end == last.start - 1 and tier.amount == last.amount for tier in usable)
+		else None
+	)
+
+
+def _usable(item, price, price_list, currency, company, customer_group=None):
+	"""``(tiers, left out)``: the rules that a price step can say, each with its first and last quantity
+	and the price of one, and how many cannot be said."""
 	tiers = erpnext_tiers(item, customer_group=customer_group, price_list=price_list, company=company)
 	if not tiers:
 		return [], 0
@@ -139,11 +166,7 @@ def quantity_steps(item, price, price_list, currency, company, customer_group=No
 			left_out += 1
 			continue
 		usable.append(frappe._dict(start=start, end=end, amount=amount))
-	by_start = {}
-	for tier in usable:
-		if by_start.setdefault(tier.start, tier).amount != tier.amount:
-			return [], len(tiers)
-	return _steps(usable, currency), left_out
+	return usable, left_out
 
 
 def _steps(tiers, currency):

@@ -249,6 +249,8 @@ def tiers_in_use(item, customer_group=None, price_list=None, company=None):
 
 	- a rule set for another unit (a Box) counts its quantities and its price or amount in that unit, as
 	  ERPNext does: "from 2 Box, 90.00" on a Box of 100 is from 200 pieces, 0.90 each;
+	- a rule that begins right after another ends, at the same price, only lets that price go on
+	  (``bulk_prices.py``): the two are one tier, under the first one's name;
 	- where a rule with a higher priority always applies too, ERPNext never uses the lower one. It is not
 	  a tier, but comes back in the second list with the rule that is used in its place (`instead`).
 	"""
@@ -265,7 +267,24 @@ def tiers_in_use(item, customer_group=None, price_list=None, company=None):
 			unused.append({**tier, "instead": instead})
 		else:
 			used.append(tier)
-	return sorted(used, key=lambda tier: tier["from"]), unused
+	return _joined(sorted(used, key=lambda tier: tier["from"])), unused
+
+
+def _joined(tiers):
+	"""Tiers, lowest first, with those that only let the one before go on taken into it."""
+	joined = []
+	for tier in tiers:
+		before = joined[-1] if joined else None
+		if (
+			before
+			and before["to"]
+			and 0 < tier["from"] - before["to"] <= 1
+			and all(before[key] == tier[key] for key in ("kind", "value", "currency", "asks_more"))
+		):
+			joined[-1] = {**before, "to": tier["to"]}
+		else:
+			joined.append(tier)
+	return joined
 
 
 def _per_piece(item, tier):
