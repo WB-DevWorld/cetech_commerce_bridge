@@ -95,7 +95,7 @@ class TestSalesStaffHaveAWayIn(PIMTestCase):
 		self.assertEqual(
 			menu,
 			[
-				"My Work",
+				"Orders and Shops",
 				"Customer Requests",
 				"What Customers Asked For",
 				"Markets",
@@ -116,7 +116,7 @@ class TestSalesStaffHaveAWayIn(PIMTestCase):
 		self.assertEqual(
 			menu,
 			[
-				"My Work",
+				"Orders and Shops",
 				"Customer Requests",
 				"What Customers Asked For",
 				"Store Orders",
@@ -132,7 +132,9 @@ class TestSalesStaffHaveAWayIn(PIMTestCase):
 			tile, overview, _cards, menu = self.what_they_see(person(email, role))
 			self.assertTrue(tile, role)
 			self.assertFalse(overview, role)
-			self.assertEqual(menu, ["My Work", "Customer Requests", "What Customers Asked For"], role)
+			self.assertEqual(
+				menu, ["Orders and Shops", "Customer Requests", "What Customers Asked For"], role
+			)
 
 	def test_someone_who_may_open_nothing_of_the_store_app_still_has_no_tile(self):
 		with AsPerson(person("walk.accounts.user@example.com", "Accounts User")):

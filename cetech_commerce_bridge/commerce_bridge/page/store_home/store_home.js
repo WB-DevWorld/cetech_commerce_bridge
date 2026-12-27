@@ -234,7 +234,7 @@
 	}
 
 	function ordersHtml(view) {
-		let html = back("", t("Back")) + "<h1>" + esc(view.group ? t(GROUPS[view.group]) : t("Orders")) + "</h1>";
+		let html = back("", t("Return to Orders and Shops")) + "<h1>" + esc(view.group ? t(GROUPS[view.group]) : t("Orders")) + "</h1>";
 		html += search(view.search, t("Order number, name or phone"));
 		if (!view.rows.length) {
 			html += '<p class="cb-empty">' + esc(view.search ? t('No order matches "{0}".', [view.search]) : t("No orders here.")) + "</p>";
@@ -342,7 +342,7 @@
 	}
 
 	function productsHtml(view) {
-		let html = back("", t("Back")) + "<h1>" + esc(t("Is it in the shops?")) + "</h1>";
+		let html = back("", t("Return to Orders and Shops")) + "<h1>" + esc(t("Is it in the shops?")) + "</h1>";
 		html += search(view.search, t("Product name or code"));
 		if (!view.rows.length) {
 			return html + '<p class="cb-empty">' + esc(view.search ? t('No product matches "{0}".', [view.search]) : t("There are no products yet.")) + "</p>";
@@ -397,6 +397,12 @@
 			frappe.set_route.apply(frappe, [PAGE].concat(String(to || "").split("/").filter(Boolean)));
 		}
 
+		// The browser's tab names what is open. Frappe names it when the page is made and leaves it alone
+		// after that, so a request opened from a Material Request stood in a tab named for the form.
+		function tabTitle(name) {
+			if (frappe.utils && frappe.utils.set_title) frappe.utils.set_title(String(name || "").trim() || t("Orders and Shops"));
+		}
+
 		// Drawing removes what had the focus: it goes to the heading, so that somebody on a keyboard or
 		// a screen reader does not start again from the top of the menu.
 		let lost = false;
@@ -404,7 +410,9 @@
 			const at = scope.document.activeElement;
 			lost = lost || Boolean(at && at !== el && el.contains(at));
 			el.innerHTML = html;
-			const heading = lost && el.querySelector("h1");
+			const named = el.querySelector("h1");
+			tabTitle(named && view.name !== "home" ? named.textContent : "");
+			const heading = lost && named;
 			if (!heading) return;
 			lost = false;
 			heading.tabIndex = -1;

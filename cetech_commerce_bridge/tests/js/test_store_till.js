@@ -386,6 +386,23 @@ test("a sale starts with the company of its till, and the login's own default co
 	assert.deepEqual(new Controller().get_new_frm()[0], "The Site's", "a till without a company is ERPNext's own");
 });
 
+test("New Invoice stays in the corner of the till and is not dark beside the sale's own next button", () => {
+	// Frappe's buttons in the head of a page are dark by data-variant="solid", not by a class.
+	const looks = { "data-variant": "solid", "data-label": "New Invoice" };
+	const corner = { removeAttr: (one) => (delete looks[one], corner) };
+	class Controller {
+		prepare_btns() {
+			this.page = { btn_primary: corner };
+			return "made";
+		}
+	}
+	till.oneDarkButton(Controller);
+	assert.equal(new Controller().prepare_btns(), "made");
+	assert.deepEqual(looks, { "data-label": "New Invoice" });
+	// A till of ERPNext that makes its buttons in another way is left as it is.
+	till.oneDarkButton(class {});
+});
+
 test("ERPNext's till is changed the moment it is there, whether it loads before the page or after it", () => {
 	const seen = [];
 	const early = { erpnext: { PointOfSale: { Controller: "first" } } };
