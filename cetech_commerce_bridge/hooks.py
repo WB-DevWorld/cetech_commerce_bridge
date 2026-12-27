@@ -34,7 +34,8 @@ app_include_css = ["/assets/cetech_commerce_bridge/css/store_guided.css"]
 
 page_js = {
 	# ERPNext's till: a shift is started at the cashier's own till, and yesterday's is closed first.
-	"point-of-sale": "public/js/store_till.js",
+	# A customer brings goods back: which, and whether they are broken (till_returns.py).
+	"point-of-sale": ["public/js/store_till.js", "public/js/store_till_return.js"],
 	# The way before the product, and the line of an order of a shop, on Orders and Shops. ERPNext's
 	# forms load the same two files below: no other page carries their weight.
 	"store-home": ["public/js/store_guided_requests.js", "public/js/store_guided_orders.js"],
@@ -91,9 +92,11 @@ doctype_js = {
 	"Stock Entry": _BUYING_FORM,
 }
 
-# The price list and the tax of a customer at the till go together (tills.party_details).
+# ERPNext's own functions that the till asks, answered here (tills.py, till_returns.py).
 override_whitelisted_methods = {
 	"erpnext.accounts.party.get_party_details": "cetech_commerce_bridge.tills.party_details",
+	# A sale is found again after its shift was closed, and after a first piece came back.
+	"erpnext.selling.page.point_of_sale.point_of_sale.get_past_order_list": "cetech_commerce_bridge.till_returns.past_sales",
 }
 
 # Kinds of store

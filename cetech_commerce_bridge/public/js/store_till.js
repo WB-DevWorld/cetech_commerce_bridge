@@ -16,6 +16,9 @@
 //                    that was scanned or pressed now stays, with its own price.
 // A trade customer   Whoever buys at a price list of their own is named with it, because ERPNext shows 0.00
 //                    and "Price is not set" for goods that list does not hold.
+// A till of another  ERPNext starts every sale with the site's default company and changes it to the till's
+// company            a moment later. In between it asked for the first one's address, and a red message about
+//                    it lay over the dark button. A sale now starts with the till's own company.
 // Closing a shift    A line over the POS Closing Entry says what to count and where to type it, and once it
 //                    is submitted, how the count came out. After an earlier day's shift the next step is
 //                    today's; after today's there is none.
@@ -235,10 +238,49 @@
 		if (next) button.addClass("btn-primary");
 	}
 
+	// Only while the new sale is filled in: everywhere else the login's own default company stays.
+	function startWithItsCompany(root, Controller) {
+		const make = Controller.prototype.get_new_frm;
+		Controller.prototype.get_new_frm = function (...args) {
+			const { defaults } = root.frappe;
+			const { company } = this;
+			const own = { one: defaults.get_user_default, all: defaults.get_user_defaults };
+			const isCompany = (key) => String(key).toLowerCase() === "company";
+			if (company) {
+				defaults.get_user_default = (key, ...more) => (isCompany(key) ? company : own.one.call(defaults, key, ...more));
+				defaults.get_user_defaults = (key, ...more) => (isCompany(key) ? [company] : own.all.call(defaults, key, ...more));
+			}
+			try {
+				return make.apply(this, args);
+			} finally {
+				defaults.get_user_default = own.one;
+				defaults.get_user_defaults = own.all;
+			}
+		};
+	}
+
+	// ERPNext loads its till after the page: this is done the moment it is there, before its first sale.
+	function whenTillLoads(root, act) {
+		const tills = root.erpnext && root.erpnext.PointOfSale;
+		if (!tills) return;
+		let Controller = tills.Controller;
+		if (Controller) act(Controller);
+		Object.defineProperty(tills, "Controller", {
+			configurable: true,
+			enumerable: true,
+			get: () => Controller,
+			set: (value) => {
+				Controller = value;
+				act(value);
+			},
+		});
+	}
+
 	function wire(root) {
 		const { frappe, $ } = root;
 		if (root.storeTillWired) return;
 		root.storeTillWired = true;
+		whenTillLoads(root, (Controller) => startWithItsCompany(root, Controller));
 		$(root.document).on("frappe.ui.Dialog:shown", () => shown(root));
 		$(root.document).on("click.store_till", ".payment-modes .mode-of-payment", (event) => {
 			// A press inside the box of an amount is typing, not choosing.
@@ -259,5 +301,5 @@
 		});
 	}
 
-	return { LEFT_OPEN, closing, fillStart, keepUnit, leftOpen, listOf, nextShift, onTheOtherWay, outcome, sayLeftOpen, shown, starts, unitPressed, wayPressed, wire };
+	return { LEFT_OPEN, closing, fillStart, keepUnit, leftOpen, listOf, nextShift, onTheOtherWay, outcome, sayLeftOpen, shown, startWithItsCompany, starts, unitPressed, wayPressed, whenTillLoads, wire };
 });

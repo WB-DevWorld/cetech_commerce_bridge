@@ -365,3 +365,36 @@ test("both forms the till may write are watched: before ERPNext reads the Item, 
 		assert.deepEqual(Object.keys(at.on[doctype]), ["item_code", "qty"], doctype);
 	}
 });
+
+test("a sale starts with the company of its till, and the login's own default comes back after it", () => {
+	const own = { get_user_default: (key) => (key === "company" ? "The Site's" : "own"), get_user_defaults: () => ["The Site's"] };
+	const defaults = { ...own };
+	const root = { frappe: { defaults } };
+	class Controller {
+		get_new_frm() {
+			if (this.fails) throw new Error("no form");
+			return [defaults.get_user_default("company"), defaults.get_user_defaults("Company")[0], defaults.get_user_default("currency")];
+		}
+	}
+	till.startWithItsCompany(root, Controller);
+	const pos = Object.assign(new Controller(), { company: "The Shop" });
+	assert.deepEqual(pos.get_new_frm(), ["The Shop", "The Shop", "own"]);
+	assert.equal(defaults.get_user_default("company"), "The Site's");
+	pos.fails = true;
+	assert.throws(() => pos.get_new_frm(), /no form/);
+	assert.deepEqual(defaults.get_user_defaults("Company"), ["The Site's"]);
+	assert.deepEqual(new Controller().get_new_frm()[0], "The Site's", "a till without a company is ERPNext's own");
+});
+
+test("ERPNext's till is changed the moment it is there, whether it loads before the page or after it", () => {
+	const seen = [];
+	const early = { erpnext: { PointOfSale: { Controller: "first" } } };
+	till.whenTillLoads(early, (Controller) => seen.push(Controller));
+	early.erpnext.PointOfSale.Controller = "again";
+	assert.equal(early.erpnext.PointOfSale.Controller, "again");
+	const late = { erpnext: { PointOfSale: {} } };
+	till.whenTillLoads(late, (Controller) => seen.push(Controller));
+	late.erpnext.PointOfSale.Controller = "late";
+	till.whenTillLoads({}, () => seen.push("never"));
+	assert.deepEqual(seen, ["first", "again", "late"]);
+});
