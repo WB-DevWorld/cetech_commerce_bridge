@@ -23,8 +23,8 @@ says it in one place:
   receive them, sales staff and whoever wrote the request down tell the customer. A person is only
   ever offered what ERPNext lets their login do, and looking at a page never saves anything.
 
-Two presses at the end save the request exactly as its own form does (``choose_item``,
-``check_again``): the rules then place it as on any save.
+Three presses at the end save the request exactly as its own form does (``choose_item``,
+``take_item``, ``check_again``): the rules then place it as on any save.
 """
 
 import html
@@ -34,7 +34,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, format_date, format_datetime, getdate, nowdate, strip_html
 
-from cetech_commerce_bridge import customer_requests
+from cetech_commerce_bridge import customer_requests, new_products
 from cetech_commerce_bridge.customer_requests import (
 	CLOSED,
 	FINISHED,
@@ -113,6 +113,7 @@ FIELDS = (
 	"creation",
 	"needed_by",
 	"external_instance",
+	"new_product",
 )
 # The sign between how many and what: 2 of something, as the order pages write it.
 TIMES = "\u00d7"
@@ -163,7 +164,7 @@ def next_task(doc, memo=None):
 			),
 		)
 	if status == WAITS_FOR_PRODUCT:
-		return _add_product(doc)
+		return _add_product(doc, memo)
 	if status == NEW:
 		return _look_again(
 			doc,
@@ -184,8 +185,22 @@ def next_task(doc, memo=None):
 	return _buy(doc, memo)
 
 
-def _task(key, step, state, title, why, queue=None, mine=False, who=None, then=None, action=None, also=()):
-	"""One answer of ``next_task``. A press is only given to the person whose turn it is."""
+def _task(
+	key,
+	step,
+	state,
+	title,
+	why,
+	queue=None,
+	mine=False,
+	who=None,
+	then=None,
+	action=None,
+	also=(),
+	ways_out=(),
+):
+	"""One answer of ``next_task``. A press is only given to the person whose turn it is; ``ways_out``
+	are the light ones that somebody who waits may press too, because the wait may rest on a mistake."""
 	return {
 		"key": key,
 		"step": step,
@@ -197,7 +212,7 @@ def _task(key, step, state, title, why, queue=None, mine=False, who=None, then=N
 		"who": None if mine else who,
 		"then": None if mine else then,
 		"action": action if mine else None,
-		"also": list(also) if mine else [],
+		"also": [*(also if mine else ()), *ways_out],
 		"record": None,
 	}
 
@@ -239,42 +254,136 @@ def _tell(doc):
 	)
 
 
-def _add_product(doc):
-	mine = bool(_has(SELLING | BUYING) or _wrote(doc)) and _may_write()
-	may_add = _may_add_products()
-	also = (
-		[{"kind": "link", "href": "/desk/pim-home/add", "label": _("Add the product first")}]
-		if may_add
-		else []
-	)
+def _add_product(doc, memo):
+	"""A request with no Item: somebody adds the product, the product gets its stock item, and only where
+	there are versions does a person choose (new_products.py)."""
+	may_choose = bool(_has(SELLING | BUYING) or _wrote(doc)) and _may_write()
+	if doc.get("new_product"):
+		return _being_added(doc, may_choose)
+	mine = _may_add_products()
 	return _task(
 		"product",
 		"checked",
-		"blocked",
-		_("Choose the Item of this product"),
-		" ".join(
-			filter(
-				None,
-				(
-					_(
-						"This product is new to us, so nothing can be bought yet. Once it has an Item in ERPNext, choose that Item here: the request is then checked against stock and goes to buying by itself."
-					),
-					None if may_add else _("Somebody with the PIM Editor role adds a new product."),
-				),
-			)
+		"blocked" if mine else WAITING,
+		_("Add this product") if mine else _("It waits for the product to be added"),
+		_(
+			"This product is new to us, so nothing can be bought yet. Its name and its kind are enough to start: the goods need not be here. Once it has its stock item, this request takes it by itself and goes to buying."
 		),
 		queue="product",
 		mine=mine,
-		who=_(
-			"Whoever wrote the request down, or sales or buying staff, chooses the Item once the product is added."
+		who=_("Somebody who adds products. The request stands on their page My Work in the PIM."),
+		then=_(
+			"Nothing for you to do here. The request goes on by itself, and this page says how far it is."
 		),
-		then=_("The request then goes on by itself."),
 		action={
-			"kind": "item",
-			"label": _("Choose its Item"),
-			"does": _("Puts the Item on this request and saves it. Nothing else about the request changes."),
+			"kind": "link",
+			"href": new_products.ADD_PAGE + _asked_first(doc, memo),
+			"label": _("Add this product"),
+			"does": _(
+				"Opens Add a product in the PIM with the customer's words. Nothing is made by opening it."
+			),
 		},
-		also=also,
+		ways_out=[_choose_an_item()] if may_choose else [],
+	)
+
+
+def _asked_first(doc, memo):
+	"""The request the PIM knows these words by: the oldest one that waits in the same words."""
+	if "asked_first" not in memo:
+		memo["asked_first"] = {
+			new_products.same_words(row["words"]): row["key"] for row in new_products.waiting()
+		}
+	return memo["asked_first"].get(new_products.same_words(doc.asked_for), doc.name)
+
+
+def _choose_an_item():
+	return {"kind": "item", "label": _("We sell it already: choose its Item")}
+
+
+def _being_added(doc, may_choose):
+	"""The product for this request is known, and the request has not taken its Item yet."""
+	stands = new_products.how_it_stands(doc.new_product)
+	# Its name is said to everybody here: whoever spoke with the customer sees a wrong one first.
+	named = new_products.title_of(doc.new_product)
+	ways_out = []
+	if may_choose:
+		ways_out = [
+			{
+				"kind": "press",
+				"method": "cetech_commerce_bridge.new_products.another_product",
+				"label": _("It is another product"),
+			}
+		]
+	if stands["state"] == "goes_on":
+		return _task(
+			"take_item",
+			"checked",
+			_turn(may_choose),
+			_("Go on with its stock item"),
+			_(
+				"{0} has its stock item now, {1}. The request takes it by itself within a few minutes, and you need not wait for that."
+			).format(named, stands["item"])
+			if may_choose
+			else _("{0} has its stock item now, {1}.").format(named, stands["item"]),
+			queue="again",
+			mine=may_choose,
+			who=_("The store app: the request takes the stock item by itself within a few minutes."),
+			then=_("It is then checked against stock and goes to buying."),
+			action={
+				"kind": "press",
+				"method": "cetech_commerce_bridge.guided.requests.take_item",
+				"label": _("Go on with it"),
+				"does": _(
+					"Puts the Item on this request. It is then checked against stock and put on the draft Material Request of {0}."
+				).format(doc.company),
+			},
+			ways_out=ways_out,
+		)
+	if stands["state"] == "choose":
+		return _task(
+			"choose_version",
+			"checked",
+			"blocked" if may_choose else WAITING,
+			_("Choose the version the customer wants"),
+			_("It is {0}, which comes in versions. Only the customer can say which one they want.").format(
+				named
+			),
+			queue="again",
+			mine=may_choose,
+			who=_("Sales or buying staff, or whoever wrote the request down, choose it here."),
+			then=_("The request then goes on by itself."),
+			action={
+				"kind": "item",
+				"label": _("Choose the version"),
+				"versions": stands["versions"],
+				"does": _(
+					"Puts that version on this request. It is then checked against stock and goes to buying by itself."
+				),
+			},
+			ways_out=ways_out,
+		)
+	mine = _may_add_products() and frappe.has_permission(PRODUCT, "read", doc.new_product)
+	return _task(
+		"product_item",
+		"checked",
+		"blocked" if mine else WAITING,
+		_("Give {0} its stock item").format(named) if mine else _("{0} is being added").format(named),
+		_(
+			"The request takes the stock item by itself once it is there, and goes to buying. The goods need not be here for that."
+		),
+		queue="product",
+		mine=mine,
+		who=_("Somebody who adds products. The product stands on their page My Work in the PIM."),
+		then=_(
+			"Nothing for you to do here. The request goes on by itself, and this page says how far it is."
+		),
+		action={
+			"kind": "link",
+			"href": f"{new_products.PRODUCT_PAGE}{doc.new_product}/step-2",
+			"label": _("Go on to Step 2 of the product"),
+			"does": _("Opens the product under Prepare product. Nothing is changed by opening it."),
+		},
+		ways_out=ways_out,
 	)
 
 
@@ -947,8 +1056,8 @@ def _steps(doc, task, papers, memo):
 			note = _("Was in stock")
 		elif index == at and state == WAITING:
 			note = _("Waiting to be checked") if task["key"] == "to_shelf" else _waits_for(key)
-		elif index == at and task["key"] == "product":
-			note = _("Blocked: it has no Item yet")
+		elif index == at and state == "blocked":
+			note = _blocked_by(task["key"])
 		rows.append(
 			{
 				"key": key,
@@ -963,6 +1072,15 @@ def _steps(doc, task, papers, memo):
 			}
 		)
 	return rows
+
+
+def _blocked_by(key):
+	"""Why a step cannot go on without this person, for the row of steps."""
+	return {
+		"product": _("Blocked: the product is not added yet"),
+		"product_item": _("Blocked: the product has no stock item yet"),
+		"choose_version": _("Blocked: no version is chosen yet"),
+	}.get(key)
 
 
 def _was_in_stock(doc):
@@ -994,7 +1112,7 @@ def _said(doc, step, memo):
 		if doc.status == NEW:
 			return [_("Not checked against stock yet.")]
 		if doc.status == WAITS_FOR_PRODUCT:
-			return [_("Not checked yet: the product has no Item in ERPNext.")]
+			return [_("Not checked yet: this request has no Item of ERPNext.")]
 		if _was_in_stock(doc):
 			return [
 				_("{0} held enough that nobody else waited for. No buying was needed.").format(doc.warehouse)
@@ -1119,7 +1237,7 @@ def _paper(step, doctype, name):
 	words = _("a draft") if not state.docstatus else _(state.status)
 	may = _may(doctype, "read")
 	# Who made it is said only to a person who may open the record itself.
-	maker = frappe.db.get_value("User", state.owner, "full_name") or state.owner if state.owner else None
+	maker = _person(state.owner) if state.owner else None
 	return {
 		"step": step,
 		"doctype": doctype,
@@ -1546,19 +1664,30 @@ def _on_order(form, behind):
 	)
 
 
-COUNTING = (
-	"Accepted Quantity is what came and is good. It goes into stock at the row's warehouse.",
-	"Short: type only what came. What did not come stays on the Purchase Order as still to come.",
-	"Damaged or wrong: type it under Rejected Quantity and choose the Rejected Warehouse. It is never free to sell.",
-	"Cartons and packs: the row's unit and its conversion factor say how many pieces one holds. Stock Quantity is what goes into stock, in pieces.",
-)
+def _counting(damaged=None):
+	"""How to count a delivery. ``damaged`` is the warehouse the form fills in for what is turned down."""
+	return [
+		_("Accepted Quantity is what came and is good. It goes into stock at the row's warehouse."),
+		_("Short: type only what came. What did not come stays on the Purchase Order as still to come."),
+		_(
+			"Damaged or wrong: type it under Rejected Quantity. It goes to {0} and is never free to sell."
+		).format(damaged)
+		if damaged
+		else _(
+			"Damaged or wrong: type it under Rejected Quantity and choose the Rejected Warehouse. It is never free to sell."
+		),
+		_(
+			"Cartons and packs: the row's unit and its conversion factor say how many pieces one holds. Stock Quantity is what goes into stock, in pieces."
+		),
+	]
 
 
 def _on_receipt(form, behind):
 	"""A Purchase Receipt: count, put the goods into stock, then go on to the product."""
 	if form.docstatus == 2 or form.is_return:
 		return None
-	counting = [*_units(form), *(_(line) for line in COUNTING)]
+	damaged = checking.damaged_place(form.company) if form.company else None
+	counting = [*_units(form), *_counting(damaged)]
 	if form.new:
 		task = _form_task(
 			"receiving",
@@ -1573,7 +1702,7 @@ def _on_receipt(form, behind):
 				"does": _("Saves it as a draft. Nothing is in stock yet."),
 			},
 		)
-		task["help"] = counting
+		task |= {"help": counting, "damaged": damaged}
 		return task
 	if form.docstatus == 0:
 		mine, refused = _not_refused("put_in", RECEIPT, form.name)
@@ -1599,7 +1728,7 @@ def _on_receipt(form, behind):
 				"does": _("Submits this Purchase Receipt."),
 			},
 		)
-		task["help"] = counting
+		task |= {"help": counting, "damaged": damaged}
 		return task
 	left = checking.of_receipt(form.name, form.company)
 	if left:
@@ -1807,7 +1936,7 @@ def _to_the_product(form, behind, told=None):
 		(row for row in products if row["product"] and row["open"] and not row["approved"]), None
 	)
 	without = next((row for row in products if not row["product"]), None)
-	hidden = next((row for row in products if row["product"] and not row["open"]), None)
+	waiting = [row["title"] for row in products if not row["approved"]]
 	if unfinished:
 		task = _form_task(
 			"receiving",
@@ -1854,13 +1983,13 @@ def _to_the_product(form, behind, told=None):
 				),
 			},
 		)
-	elif without or hidden:
-		row = without or hidden
+	elif waiting:
+		named = ", ".join(waiting[:MOST_NAMED] + ([_("and more")] if len(waiting) > MOST_NAMED else []))
 		task = _form_task(
 			"receiving",
 			"receive",
 			_("Receiving is finished"),
-			" ".join((told, _("{0} still has to be prepared for the shops.").format(row["title"]))),
+			" ".join((told, _("Still to be prepared for the shops: {0}.").format(named))),
 			False,
 			_("Somebody with the PIM Editor role prepares the product next."),
 			None,
@@ -1949,12 +2078,16 @@ def _products(items):
 	):
 		models.setdefault(row.erp_item, row.product_model)
 	names = sorted({name for name in models.values() if name})
+	# Whether it is approved is said to everybody: receiving ends with who prepares it, or with nobody.
+	approved = set(
+		frappe.get_all(
+			PRODUCT, filters={"name": ("in", names or [""]), "editorial_state": "Approved"}, pluck="name"
+		)
+	)
 	seen = {
 		row.name: row
 		for row in (
-			frappe.get_list(
-				PRODUCT, filters={"name": ("in", names)}, fields=["name", "product_name", "editorial_state"]
-			)
+			frappe.get_list(PRODUCT, filters={"name": ("in", names)}, fields=["name", "product_name"])
 			if names and _may(PRODUCT, "read")
 			else []
 		)
@@ -1971,7 +2104,7 @@ def _products(items):
 				"item": item,
 				"title": (found.product_name if found else None) or item_names.get(item) or item,
 				"product": product,
-				"approved": bool(found and found.editorial_state == "Approved"),
+				"approved": product in approved,
 				"open": bool(found),
 			}
 		)
@@ -2011,6 +2144,24 @@ def choose_item(name, item):
 		frappe.throw(_("Choose the Item of the product the customer asked for."), frappe.ValidationError)
 	doc.item = item
 	doc.save()
+	return request(doc.name)
+
+
+@frappe.whitelist(methods=["POST"])
+def take_item(name):
+	"""Put the stock item of the product that was added for a request on it now, in place of waiting for
+	the round. ERPNext's own words come up where it is refused. Returns the request's page afresh."""
+	doc = frappe.get_doc(REQUEST, name)
+	doc.check_permission("write")
+	stands = new_products.how_it_stands(doc.new_product) if doc.new_product else None
+	if doc.status == WAITS_FOR_PRODUCT and (not stands or stands["state"] != "goes_on"):
+		frappe.throw(
+			_("The product has no stock item this request can take by itself. Open the request again."),
+			frappe.ValidationError,
+		)
+	# Taken by the round a moment ago: there is nothing left to do, and the page says where it stands.
+	if stands:
+		new_products.take(doc.name, stands["item"])
 	return request(doc.name)
 
 

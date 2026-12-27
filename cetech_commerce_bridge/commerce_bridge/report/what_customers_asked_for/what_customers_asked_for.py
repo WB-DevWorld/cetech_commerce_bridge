@@ -21,6 +21,7 @@ from frappe import _
 from frappe.utils import cint, flt, getdate
 
 from cetech_commerce_bridge.customer_requests import REQUEST, SHOP_TELLS, STILL_WAIT, TO_TELL
+from cetech_commerce_bridge.new_products import same_words
 
 FIELDS = (
 	"name",
@@ -79,7 +80,7 @@ def rows(filters):
 	)
 	lines = {}
 	for request in found:
-		key = ("item", request.item) if request.item else ("words", _same_words(request.asked_for))
+		key = ("item", request.item) if request.item else ("words", same_words(request.asked_for))
 		line = lines.setdefault(
 			key,
 			frappe._dict(
@@ -99,7 +100,7 @@ def rows(filters):
 		if cint(request.customers) > 0:
 			line.behind += cint(request.customers)
 		else:
-			line.people.add(_same_words(request.phone or request.email or request.customer_name))
+			line.people.add(same_words(request.phone or request.email or request.customer_name))
 		line.quantity += flt(request.stock_qty)
 		line.places.add(request.warehouse)
 		if request.status in STILL_WAIT:
@@ -131,10 +132,6 @@ def rows(filters):
 		for line in lines.values()
 	]
 	return sorted(made, key=lambda line: (-line["still_wait"], -line["quantity"], str(line["what"])))
-
-
-def _same_words(text):
-	return " ".join(str(text or "").lower().split())
 
 
 def _named(doctype, names, fields):

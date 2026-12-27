@@ -100,6 +100,10 @@ its customers stand behind it, with no name and no contact: it tells its own cus
    no shelf, so for a while ERPNext shows nothing on the way. They count as coming, so that the next
    customer who asks is covered by them and nobody buys them twice. A request is marked as arrived when
    they reach its own shop or store (rule 4), not before.
+13. **From the customer's words to the Item** (27 Dec 2026; ``new_products.py``). A request that waits
+   for a product (rule 3) shows to whoever adds products, in the PIM. Once it is added, the request
+   names it, with every other waiting request in the same words, and takes its Item by itself as soon
+   as there is nothing to choose. Where the product has versions a person chooses on the request.
 
 Nothing here sends the customer a message, takes a payment or holds goods back for anyone.
 """
@@ -163,6 +167,7 @@ SET_BY_THE_RULES = (
 	"told_by",
 	"closed_why",
 	"details_erased_on",
+	"new_product",
 )
 FROM_THE_DOOR = ("external_instance", "shop_channel", "request_id", "customers", "missing", "buying_kinds")
 # A store that holds several shops: the lines of its connection, and what says whose a request is.
@@ -406,6 +411,10 @@ def place(doc):
 	if not doc.item:
 		if doc.status != WAITS_FOR_PRODUCT:
 			doc.db_set("status", WAITS_FOR_PRODUCT)
+		# Rule 13. That module reads this one, so it is asked for here.
+		from cetech_commerce_bridge import new_products
+
+		new_products.look_for_the_same(doc)
 		return
 	# Whoever asked before comes first: goods that are here and not yet looked at are theirs.
 	mark_arrived(doc.item, doc.warehouse, apart_from=doc.name)
@@ -593,13 +602,21 @@ def _as_the_store_app(work):
 	may not read Items: the shop's login at the online door may read nothing, and ERPNext gives a Sales
 	Manager no right to Items. Whoever may write a request down may have its goods asked for, so the
 	draft is the store app's own, as a Store Order's draft Sales Order is. Only this one save or delete
-	runs so, and the person is put back whatever happens."""
+	runs so, and the person is put back whatever happens.
+
+	What ERPNext tells whoever saved it in passing ("Item rates have been updated based on the selected
+	Buying Price List…") is not shown: sales staff wrote a request down and saved no such draft. A
+	refusal and every other message stay."""
 	person = frappe.session.user
+	said = len(frappe.local.message_log or [])
 	frappe.session.user = "Administrator"
 	try:
-		return work()
+		done = work()
 	finally:
 		frappe.session.user = person
+	log = frappe.local.message_log or []
+	frappe.local.message_log = log[:said] + [row for row in log[said:] if not row.get("alert")]
+	return done
 
 
 def _row(request, item, warehouse):

@@ -323,7 +323,7 @@ With an Item and a company chosen, the form says where the Item is free to sell,
 | --- | --- | --- |
 | In stock, tell the customer | The shop or store you chose holds enough that nobody else waits for | Tell the customer, then press **Customer Told** |
 | On a Material Request | The goods are on the company's draft Material Request, or already asked for or on order. The notes at the foot of the form say which | Nothing: a buyer checks the draft and submits it |
-| Waits for the product to be added | No Item was chosen | Add the product in the PIM. Then press **Choose its Item** on the request's page |
+| Waits for the product to be added | No Item was chosen | Nothing: whoever adds products finds it on their page My Work in the PIM, and the request goes on by itself. The request's page asks you only when the product has versions: **Choose the version the customer wants** |
 | Arrived, tell the customer | The goods came into the shop or store the customer wants them at | Tell the customer, then press **Customer Told** |
 | In stock, the shop tells its customers; Arrived, the shop tells its customers | The goods are here for a line an online shop sent for its own customers | Nothing: nobody here has to ring anyone. The shop tells its customers and says so |
 | Customer told | Somebody told them; the form says who and when | Nothing |
@@ -338,7 +338,7 @@ A row on Orders and Shops opens the request's page. It answers the same question
 
 - **Which request**: the goods, the customer, the company and the shop or store, at the top.
 - **Where it stands**: five named steps, **Asked for**, **Checked against stock**, **Ordered**, **Goods came** and **Customer told**. Each says in words whether it is done, where you are, waiting or blocked. Press a step to see what happened at it and its ERPNext records; **Back to** the present step is on it. Looking at a step changes nothing.
-- **What you do next**: one button, named by what it does, with a sentence under it that says what happens when you press it. When the task is another person's, the page says **Who has it now** and how you will know the outcome, and has nothing to press.
+- **What you do next**: one button, named by what it does, with a sentence under it that says what happens when you press it. When the task is another person's, the page says **Who has it now** and how you will know the outcome. It then has at most a light way out, for a wait that rests on a mistake: **We sell it already: choose its Item**, or **It is another product**.
 - **What happened**: every note on the request, with who and when.
 - **Return to** the list you came from is at the top. **Every detail** opens the full form, which leads back to this page.
 

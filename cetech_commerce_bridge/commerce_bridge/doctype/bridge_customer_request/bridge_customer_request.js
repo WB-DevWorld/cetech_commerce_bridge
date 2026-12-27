@@ -19,7 +19,6 @@
 				api.mount(frm);
 			},
 			refresh(frm) {
-				api.hint(frm, root.frappe);
 				api.buttons(frm, root.frappe);
 				api.show(frm, root.frappe);
 			},
@@ -130,29 +129,6 @@
 		});
 	}
 
-	// The words under What the Customer Asked For while no Item is chosen. The form's own words offer
-	// the way to the PIM, where a product is added. A person who may not add one met "Not permitted"
-	// behind that link (a sales login on the practice system, 26 Dec 2026), so they read who adds it
-	// and are offered no link. None when the form's own words are right for this person.
-	function hintWords(mayAdd) {
-		if (mayAdd) return null;
-		return translate(
-			"A product that is new to us has to be added before it can be bought. Somebody with the PIM Editor role adds it. Then choose its Item here and save: the request then goes on a Material Request by itself."
-		);
-	}
-
-	// As the request's own page decides it (guided/requests.py, _may_add_products).
-	function mayAddProducts(frappe) {
-		const can = frappe && frappe.model && frappe.model.can_create;
-		return Boolean(can && can("PIM Product Model") && can("PIM Check In"));
-	}
-
-	function hint(frm, frappe) {
-		const words = hintWords(mayAddProducts(frappe));
-		if (!words || !frm.fields_dict || !frm.fields_dict.new_product_hint) return;
-		frm.set_df_property("new_product_hint", "options", '<p class="text-muted small">' + esc(words) + "</p>");
-	}
-
 	function box(frm) {
 		const field = frm.fields_dict && frm.fields_dict.where_it_is;
 		return field && field.$wrapper;
@@ -252,10 +228,7 @@
 		buttons: buttons,
 		fill_from_customer: fill_from_customer,
 		filters: filters,
-		hint: hint,
-		hintWords: hintWords,
 		html: html,
-		mayAddProducts: mayAddProducts,
 		mount: mount,
 		number: number,
 		offered: offered,

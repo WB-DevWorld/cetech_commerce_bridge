@@ -15,7 +15,7 @@ import frappe
 from cetech_pim.tests.factories import make_user
 
 from cetech_commerce_bridge import simple
-from cetech_commerce_bridge.guided import addresses, buying
+from cetech_commerce_bridge.guided import addresses, buying, checking
 from cetech_commerce_bridge.guided import requests as guided
 from cetech_commerce_bridge.tests import erp
 from cetech_commerce_bridge.tests.test_customer_requests import as_user
@@ -258,7 +258,7 @@ class TestTheReceiptSaysHowUnitsAreCounted(BuyingCase):
 		banner = as_user(self.keeper, guided.banner, PR, None, erp.COMPANY, frappe.as_json(rows))
 		says = f"Claw Hammer: 12 {PACK} with 6 {piece} in each make 72 {piece} in stock."
 		self.assertEqual(banner["task"]["help"][0], says)
-		self.assertEqual(len(banner["task"]["help"]), 1 + len(guided.COUNTING))
+		self.assertEqual(len(banner["task"]["help"]), 1 + len(guided._counting()))
 		self.assertEqual(banner["task"]["title"], "Count what came, then save")
 		self.assertEqual(banner["task"]["action"]["label"], "Save the count")
 		self.assertEqual((banner["about"], banner["requests"]), (None, []))
@@ -281,7 +281,23 @@ class TestTheReceiptSaysHowUnitsAreCounted(BuyingCase):
 	def test_a_row_in_the_items_own_unit_adds_no_sentence(self):
 		order = self.plain_order()
 		banner = self.banner(self.keeper, PR, self.receipt(order))
-		self.assertEqual(banner["task"]["help"], list(guided.COUNTING))
+		self.assertEqual(banner["task"]["help"], guided._counting())
+
+	def test_what_came_damaged_goes_to_the_warehouse_for_it_where_that_is_clear(self):
+		order = self.plain_order()
+		name = self.receipt(order)
+		task = self.banner(self.keeper, PR, name)["task"]
+		self.assertIsNone(task["damaged"])
+		self.assertIn("choose the Rejected Warehouse", " ".join(task["help"]))
+		places = [erp.warehouse(label) for label in ("Returns Quarantine", checking.DAMAGED)]
+		for place in places:
+			frappe.db.set_value("Warehouse", place, "is_rejected_warehouse", 1)
+		task = self.banner(self.keeper, PR, name)["task"]
+		self.assertEqual(task["damaged"], places[1])
+		self.assertIn(f"It goes to {places[1]} and is never free to sell.", " ".join(task["help"]))
+		# Two of them and neither is the one for arrivals: a person chooses.
+		frappe.db.set_value("Warehouse", places[1], "warehouse_name", "Broken Things")
+		self.assertIsNone(self.banner(self.keeper, PR, name)["task"]["damaged"])
 
 
 class TestABuyersOwnWork(BuyingCase):

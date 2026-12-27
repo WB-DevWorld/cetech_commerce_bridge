@@ -36,6 +36,9 @@ MOVE = "Stock Entry"
 TRANSFER = "Material Transfer"
 CONNECTION = "Bridge Store Connection"
 TINY = 1e-6
+# The name the suite's set-up gives the warehouse for goods that arrive damaged or wrong
+# (CETECH-ERPNext, erpnext/buying/buying_setup.py). A company may have another for returns.
+DAMAGED = "Damaged on Arrival"
 TO_THE_SHELF = "cetech_commerce_bridge.guided.checking.to_the_shelf"
 REST_TO_THE_SHELF = "cetech_commerce_bridge.guided.checking.rest_to_the_shelf"
 
@@ -291,11 +294,15 @@ def _is_shelf(warehouse, company):
 
 
 def damaged_place(company):
-	"""The company's one warehouse for goods that were turned down, where it has exactly one."""
+	"""The company's warehouse for goods that came damaged or wrong: the only one it has for goods that
+	were turned down, or among several the one the suite's set-up made for arrivals. None where it is
+	not clear which one is meant: then a person chooses."""
 	found = frappe.get_all(
 		"Warehouse",
 		filters={"company": company, "is_rejected_warehouse": 1, "is_group": 0, "disabled": 0},
-		pluck="name",
-		limit=2,
+		fields=["name", "warehouse_name"],
+		order_by="name asc",
 	)
-	return found[0] if len(found) == 1 else None
+	if len(found) > 1:
+		found = [row for row in found if row.warehouse_name == DAMAGED]
+	return found[0].name if len(found) == 1 else None

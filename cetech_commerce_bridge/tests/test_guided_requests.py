@@ -326,14 +326,14 @@ class TestANewProduct(PathCase):
 		doc = self.new()
 		self.assertEqual(doc.status, WAITS_FOR_PRODUCT)
 		task = self.task(doc, self.seller)
+		# A seller may not add products: no press leads to the PIM, the words say who has it, and the light
+		# way out is for a product we turn out to sell already. The way itself: test_new_products.
 		self.assertEqual(
-			(task["key"], task["step"], task["state"], task["queue"]),
-			("product", "checked", "blocked", "product"),
+			(task["key"], task["step"], task["state"], task["mine"], task["action"]),
+			("product", "checked", "waiting", False, None),
 		)
-		self.assertEqual(task["action"]["kind"], "item")
-		# A seller may not add products, so the way to the PIM is not offered and the words say who does.
-		self.assertEqual(task["also"], [])
-		self.assertIn("PIM Editor", task["why"])
+		self.assertEqual([way["kind"] for way in task["also"]], ["item"])
+		self.assertIn("Somebody who adds products", task["who"])
 		page = as_user(self.seller, guided.choose_item, doc.name, self.item)
 		self.assertEqual(self.again(doc).item, self.item)
 		self.assertEqual(self.again(doc).status, ON_REQUEST)
@@ -812,9 +812,23 @@ class TestReceivingEndsAtTheProduct(PathCase):
 		self.assertEqual(task["who"], "Somebody with the PIM Editor role prepares the product next.")
 		# The product's own name is not given to somebody who may not read it.
 		self.assertNotIn("16oz", task["why"])
+		# Everything that is unfinished is named, not only the first.
+		both = self.form()
+		both.rows.append(
+			frappe._dict(item_code=make_item("ASK-WEDGE", item_name="Wooden Wedge").name, warehouse=self.shop)
+		)
+		task = as_user(self.keeper, guided._to_the_product, both, [])
+		self.assertRegex(
+			task["why"],
+			"Still to be prepared for the shops: (Claw Hammer, Wooden Wedge|Wooden Wedge, Claw Hammer)",
+		)
 
 	def test_a_product_that_is_approved_needs_nothing_more(self):
 		self.product(approved=True)
+		# Also for somebody who may not open the PIM: nobody is said to have work with it.
+		task = as_user(self.keeper, guided._to_the_product, self.form(), [])
+		self.assertEqual((task["action"], task["who"]), (None, None))
+		self.assertIn("prepared already", task["why"])
 		self.keeper.add_roles("PIM Editor")
 		task = as_user(self.keeper, guided._to_the_product, self.form(), [])
 		self.assertEqual((task["title"], task["action"], task["who"]), ("Receiving is finished", None, None))

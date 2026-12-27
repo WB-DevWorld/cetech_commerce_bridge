@@ -308,6 +308,26 @@ class TestKnownProductNotInStock(RequestsCase):
 		self.assertEqual(self.rows(submitted.name), [(self.item, self.shop, 2)])
 		self.assertEqual(frappe.db.get_value(MR, submitted.name, "docstatus"), 1)
 
+	def test_what_erpnext_says_in_passing_of_the_draft_is_not_shown_to_sales(self):
+		def saved():
+			frappe.msgprint("Before the save", alert=True)
+			requests._as_the_store_app(
+				lambda: (
+					frappe.msgprint("Item rates have been updated", alert=True),
+					frappe.msgprint("Read this"),
+				)
+			)
+			return [row["message"] for row in frappe.local.message_log]
+
+		frappe.clear_messages()
+		self.assertEqual(as_user(self.seller, saved), ["Before the save", "Read this"])
+		frappe.clear_messages()
+		# A refusal keeps its words, and the person is back at the screen.
+		with self.assertRaises(frappe.ValidationError):
+			as_user(self.seller, requests._as_the_store_app, lambda: frappe.throw("No such warehouse"))
+		self.assertEqual([row["message"] for row in frappe.local.message_log], ["No such warehouse"])
+		frappe.clear_messages()
+
 	def test_a_request_erpnext_refuses_is_kept_and_says_why(self):
 		with patch(
 			"erpnext.stock.doctype.material_request.material_request.MaterialRequest.validate",
@@ -396,14 +416,14 @@ class TestNewProduct(RequestsCase):
 		as_user(self.seller, doc.save)
 		self.assertEqual(self.again(doc).status, IN_STOCK)
 
-	def test_the_form_points_to_where_a_product_is_added(self):
+	def test_the_form_says_what_happens_with_a_product_that_is_new_to_us(self):
 		fields = {
 			row["fieldname"]: row
 			for row in json.loads((FOLDER / "bridge_customer_request.json").read_text())["fields"]
 		}
 		hint = fields["new_product_hint"]
-		self.assertIn('href="/desk/pim-home"', hint["options"])
-		self.assertEqual(hint["depends_on"], "eval:!doc.item")
+		self.assertIn("this request goes on by itself", hint["options"])
+		self.assertEqual(hint["depends_on"], "eval:!doc.item && !doc.new_product")
 		self.assertEqual(fields["asked_for"]["mandatory_depends_on"], "eval:!doc.item")
 
 

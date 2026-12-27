@@ -244,6 +244,23 @@ test("the banner's button does what ERPNext's own buttons do, and nothing else",
 	assert.deepEqual(calls[4], ["pim-home", "product", "claw_hammer"]);
 });
 
+test("what came damaged goes to the warehouse for it, and a person's own choice stays", () => {
+	const put = [], said = [];
+	const row = { rejected_qty: 1 };
+	const scope = { frappe: { get_doc: () => row, show_alert: (alert) => said.push(alert.message), model: { set_value: (...parts) => put.push(parts) } } };
+	const frm = { cetech_damaged: "Damaged on Arrival - CB", doc: {} };
+	form.rejected(frm, "Purchase Receipt Item", "r1", scope);
+	assert.deepEqual(put, [["Purchase Receipt Item", "r1", "rejected_warehouse", "Damaged on Arrival - CB"]]);
+	assert.deepEqual(said, ["What came damaged or wrong goes to Damaged on Arrival - CB."]);
+	form.rejected(Object.assign({}, frm, { doc: { rejected_warehouse: "Quarantine - CB" } }), "Purchase Receipt Item", "r1", scope);
+	form.rejected(Object.assign({}, frm, { cetech_damaged: null }), "Purchase Receipt Item", "r1", scope);
+	row.rejected_warehouse = "Quarantine - CB";
+	form.rejected(frm, "Purchase Receipt Item", "r1", scope);
+	Object.assign(row, { rejected_qty: 0, rejected_warehouse: "" });
+	form.rejected(frm, "Purchase Receipt Item", "r1", scope);
+	assert.equal(put.length, 1);
+});
+
 test("a request that was just written down goes to its own page, a later save stays", () => {
 	const routes = [];
 	const scope = { setTimeout: (run) => run(), frappe: { set_route: (...parts) => routes.push(parts) } };
@@ -304,7 +321,7 @@ test("the forms' part is loaded by the forms it serves and by no other page", ()
 	} finally {
 		delete globalThis.frappe;
 	}
-	assert.deepEqual(on, ["Material Request", "Purchase Order", "Purchase Receipt", "Stock Entry", "Bridge Customer Request"]);
+	assert.deepEqual(on, ["Material Request", "Purchase Order", "Purchase Receipt", "Stock Entry", "Purchase Receipt Item", "Bridge Customer Request"]);
 });
 
 test("a Stock Entry says where its goods go from and to, and by which receipt they came", () => {
@@ -315,4 +332,33 @@ test("a Stock Entry says where its goods go from and to, and by which receipt th
 		assert.ok(asks.includes(field + ": row." + field), field);
 		assert.ok(python.includes('row.get("' + field + '")'), field);
 	}
+});
+
+// A customer asks for a product that is new to us (new_products.py).
+test("somebody who only waits still has the light ways out, and no highlighted button", () => {
+	const wait = next({
+		state: "waiting",
+		mine: false,
+		who: "Somebody who adds products.",
+		then: "Nothing for you to do here.",
+		action: null,
+		also: [{ kind: "item", label: "We sell it already: choose its Item" }],
+	});
+	const html = guided.requestHtml(request({ next: wait }), null, null);
+	assert.ok(!html.includes("cb-btn primary"), "nothing is this person's turn");
+	assert.match(html, /<button type="button" class="cb-btn" data-rq="item">We sell it already: choose its Item<\/button>/);
+	assert.ok(html.indexOf("Who has it now") < html.indexOf("We sell it already"), "who has it comes first");
+	assert.equal(html.split("cb-item-pick").length, 2, "one box to choose in");
+	const bare = guided.requestHtml(request({ next: next({ state: "waiting", mine: false, action: null, also: [] }) }), null, null);
+	assert.ok(!bare.includes("cb-item-pick"));
+});
+
+test("with an action the light ones stand beside it, before what it does", () => {
+	const html = guided.requestHtml(
+		request({ next: next({ also: [{ kind: "press", method: "cetech_commerce_bridge.new_products.another_product", label: "It is another product" }] }) }),
+		null,
+		null
+	);
+	assert.equal(html.split("cb-btn primary").length, 2, "one highlighted button");
+	assert.match(html, /data-method="cetech_commerce_bridge\.new_products\.another_product">It is another product<\/button><\/div><p class="cb-muted cb-does">/);
 });
