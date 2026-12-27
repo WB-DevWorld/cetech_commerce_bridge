@@ -158,7 +158,10 @@ class TestStopAtMedusa(test_medusa_products.ProductCase):
 
 	def test_a_newer_approved_version_is_said_to_wait_until_the_round_has_seen_it(self):
 		self.at_shop()
-		self.assertNotIn("newer", self.line()["note"])
+		found = self.line()
+		self.assertNotIn("newer", found["note"])
+		self.assertFalse(found["newer"])
+		self.assertEqual(found["stage"], "accepted")
 		listing = self.listings[0].name
 		for doctype, name in ((MODEL, self.model.name), ("PIM Listing", listing)):
 			frappe.db.set_value(
@@ -181,6 +184,12 @@ class TestStopAtMedusa(test_medusa_products.ProductCase):
 		found = self.line()
 		self.assertEqual((found["label"], found["tone"]), ("The shop has it", "blue"))
 		self.assertIn("A newer approved version waits to be sent.", found["note"])
+		# Not taken by the shop yet, so its line stands before the send list, with the older one named.
+		self.assertTrue(found["newer"])
+		self.assertEqual(found["stage"], "prepared")
+		steps = {step["key"]: step for step in found["stages"]}
+		self.assertEqual(steps["accepted"]["state"], "todo")
+		self.assertIn("It has the version of", steps["accepted"]["note"])
 		frappe.db.set_value(
 			CONNECTION, self.connection, "last_products_on", add_to_date(now_datetime(), minutes=2)
 		)

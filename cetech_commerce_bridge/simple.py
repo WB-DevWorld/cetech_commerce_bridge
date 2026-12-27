@@ -914,7 +914,7 @@ def products(search=None):
 
 def product_in_shops(product):
 	"""Where a product stands at each shop: [{shop, title, key, label, tone, note}], and beside those
-	six how far it has come there ({surfaces, stage, stages, last, who, retry}; `guided/product_shops.py`,
+	six how far it has come there ({surfaces, stage, stages, last, who, retry, newer, go}; `guided/product_shops.py`,
 	`docs/FOR_THE_PIM.md`).
 
 	Says only what is known here. "Sent" is the shop's own answer that it took the product; what a
@@ -957,7 +957,16 @@ def _at_shop(product, store, records):
 					"operation": ("!=", off_sale.STOP),
 					"status": ("not in", WITHDRAWN_STATUSES),
 				},
-				fields=["status", "sent_on", "business_key", "creation", "operation"],
+				fields=[
+					"status",
+					"sent_on",
+					"business_key",
+					"creation",
+					"operation",
+					"last_error_code",
+					"last_error",
+					"next_attempt_after",
+				],
 				order_by="creation desc",
 				limit=200,
 			)
@@ -975,17 +984,26 @@ def _at_shop(product, store, records):
 			product, store, there or bool(states), _standing, _day, held_words(held) if held else None
 		)
 	if NEEDS_ATTENTION in states:
+		failed = next(change for change in latest.values() if change.status == NEEDS_ATTENTION)
 		return _standing(
-			"stopped", _("The shop did not take it"), "orange", _("A PIM Manager puts it right.")
+			"stopped",
+			_("The shop did not take it"),
+			"orange",
+			product_shops.why_not_taken(failed, there),
 		)
 	if NOT_CONFIRMED in states:
-		return _standing("unsure", _("Not sure it arrived"), "orange", _("A PIM Manager looks at the shop."))
+		return _standing(
+			"unsure",
+			_("Not sure it arrived"),
+			"orange",
+			_("The update went out and the shop's answer never came. Look whether the shop has it."),
+		)
 	if not listed and SENT in states:
 		return _standing("off", _("Taken off this shop's list"), "gray")
 	waiting = [change for change in latest.values() if change.status != SENT]
 	if waiting:
 		held = store_held_reason(store)
-		note = held_words(held) if held else None
+		note = held_words(held) if held else product_shops.tried_already(waiting)
 		if not there:
 			return _standing("waiting", _("On its way"), "blue", note)
 		newer = any(change.operation in (off_sale.PRODUCT, off_sale.VARIATION) for change in waiting)
@@ -1008,12 +1026,14 @@ def _at_shop(product, store, records):
 			off_sale.put_back_note(product, store, _day),
 			_("Last update: {0}").format(_day(when)) if when else None,
 		)
-		return _standing(
+		row = _standing(
 			"sent" if arrived else "there",
 			_("The shop has it"),
 			"blue" if newer else "green",
 			" ".join(filter(None, notes)) or None,
 		)
+		row["newer"] = bool(newer)
+		return row
 	if listed:
 		return _standing("not_sent", _("Not sent yet"), "gray")
 	return _standing("not_listed", _("Not for this shop"), "gray")

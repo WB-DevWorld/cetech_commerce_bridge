@@ -191,6 +191,12 @@
 				ACTIONS[key](frm);
 			});
 		});
+		// The product's own page leads here, and this is the way back to it.
+		if (frm.doc.subject_doctype === "PIM Product Model" && frm.doc.subject_name) {
+			frm.add_custom_button(translate("Back to the product"), function () {
+				frappe.set_route("pim-home", "product", frm.doc.subject_name);
+			});
+		}
 	}
 
 	function run(frm, method, args) {

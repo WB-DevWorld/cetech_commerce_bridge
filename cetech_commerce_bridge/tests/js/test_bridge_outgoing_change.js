@@ -188,6 +188,16 @@ test("a sent change whose reference does not agree asks for a person", () => {
 	assert.deepEqual(calls[0].args, { name: "abc123", note: "The store's number is right; mapping corrected." });
 });
 
+test("an update of a product has the way back to the product's page", () => {
+	const routes = [];
+	global.frappe.set_route = (...route) => routes.push(route);
+	const frm = form({ name: "abc123", status: "Sent", subject_doctype: "PIM Product Model", subject_name: "PIM-PM-1" });
+	page.mount(frm);
+	assert.deepEqual(Object.keys(frm.seen.buttons), ["Back to the product"]);
+	frm.seen.buttons["Back to the product"]();
+	assert.deepEqual(routes, [["pim-home", "product", "PIM-PM-1"]]);
+});
+
 test("the list colours every status the record type has", () => {
 	const source = fs.readFileSync(path.join(DOCTYPE_DIR, "bridge_outgoing_change_list.js"), "utf8");
 	for (const status of options("status")) {

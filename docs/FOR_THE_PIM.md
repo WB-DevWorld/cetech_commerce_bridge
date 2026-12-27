@@ -103,7 +103,7 @@ The six keys the PIM has read until now are unchanged, in name and in what they 
 | `tone` | `green`, `blue`, `orange` or `gray` |
 | `note` | What to do, or `null` |
 
-Six more keys stand beside them (26 Dec 2026):
+Eight more keys stand beside them (26 Dec 2026; `newer`, `go` and `retry.helps` 27 Dec 2026):
 
 | Key | What it holds |
 | --- | --- |
@@ -112,7 +112,9 @@ Six more keys stand beside them (26 Dec 2026):
 | `stages` | A list of five steps, in order, with the keys `prepared`, `queued`, `accepted`, `seen`, `visible`. Each is `{"key", "label", "number", "state", "note"}`, the shape `pimJourney.steps(rows)` takes. `state` is `done`, `todo`, `waiting`, `blocked` or `open`; `note` is a short sentence or `null` |
 | `last` | `{"result", "when", "on"}` or `null`: the last thing that is known for certain, in words ("The shop took it", "A reading of the shop found it published"), when in staff words ("26 Dec, 10:15") and as a date and time |
 | `who` | Who puts it right when it does not go on by itself, in words ("A PIM Manager", "A System Manager"), or `null` |
-| `retry` | `{"label", "method", "args", "confirm"}` or `null`. Only when the stage is `failed` and the login may decide about a change (a PIM Manager or System Manager). `label` is "Try again"; `method` is `cetech_commerce_bridge.guided.product_shops.try_again`; `args` is `{"product", "shop"}` for exactly this line; `confirm` is the question to ask first |
+| `retry` | `{"label", "method", "args", "confirm", "helps"}` or `null`. Only when the stage is `failed` and the login may decide about a change (a PIM Manager or System Manager). `label` is "Try again"; `method` is `cetech_commerce_bridge.guided.product_shops.try_again`; `args` is `{"product", "shop"}` for exactly this line; `confirm` is the question to ask first; `helps` is `true` where the shop could not be reached or was busy, so that sending it again is the thing to do, and `false` where it refused something that is put right first |
+| `newer` | `true` where the shop has the product and a newer approved version is not on the send list yet. The stage is then `prepared`, and `note` says that it waits |
+| `go` | `{"label", "address"}` or `null`. Only when the stage is `unsure` and the login may decide: the update on the send list, where a person says whether it arrived |
 
 | `stage` | What is known | The step `queued` | Later steps |
 | --- | --- | --- | --- |
@@ -127,7 +129,7 @@ Six more keys stand beside them (26 Dec 2026):
 | `visible` | That reading found it published | `done` | all `done` |
 | `off_sale` | The product is kept back, or taken off this shop's list | `todo` | `todo` |
 
-While a newer version waits, failed or is not confirmed and the shop still has an older one, the stage is that of the newer version, the step `accepted` carries the note "It has the version of …", and `last` says when the shop took the older one.
+While a newer version is prepared, waits, failed or is not confirmed and the shop still has an older one, the stage is that of the newer version, the step `accepted` carries the note "It has the version of …", and `last` says when the shop took the older one.
 
 **Seen and visible** are known only where the shop is read back after it took the product: for a Medusa store its comparison (Compare Every Day on the connection, or Compare with the store now), for a WooCommerce shop the reading of its products into Store Products. Without such a reading the stage stays `accepted` and the step `seen` says "The shop has not been read since". Visible means published at the shop on the day of that reading. Whether the price and the stock let a customer buy it is not judged here.
 
@@ -139,6 +141,7 @@ A POST call, with `product` and `shop` exactly as a line's `retry.args` gives th
 
 - It gives another round only to the changes of this product for this shop that stand at Needs Attention, the oldest first, through the send list's own Try again now. Nothing of another shop or another product is touched.
 - It sends nothing itself. The send list sends in its next round, under its own locks: the shop Live, sending allowed, a key for Read and Write.
+- `pim_products_not_taken` (27 Dec 2026): `fn()` gives `[{"product", "shops", "unsure"}]` for a login that may decide, and an empty list for every other: the products that a shop did not take and those whose answer never came, by the names of the shops. The PIM puts them on My Work. At most 24 at once, the longest waiting first.
 - A change that is Not Confirmed is never sent again from here: the shop may have it. A PIM Manager looks at the shop and settles it on the send list.
 - Refused, with a sentence that says what to do: a login that may not read the product, or that is not a PIM Manager or System Manager (`PermissionError`); a product or shop that does not exist (`DoesNotExistError`); nothing stopped (`ValidationError`: "Nothing of this product stopped at …").
 - Pressed twice, the second press finds nothing stopped and is refused: no change is listed twice.

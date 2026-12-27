@@ -106,6 +106,8 @@ pim_product_in_shops = ["cetech_commerce_bridge.simple.product_in_shops"]
 # What one shop offers for delivery and pick-up, the product's own wish there, and whether a new
 # listing waits for it: for the step "Prepare a shop and market" of the PIM's page. It reads only.
 pim_product_delivery = ["cetech_commerce_bridge.guided.product_shops.delivery"]
+# Products that a shop did not take, for My Work of whoever may send them again.
+pim_products_not_taken = ["cetech_commerce_bridge.guided.product_shops.stopped"]
 # Products that customers asked for and we do not have (new_products.py; customer_requests.py, rule 13):
 # what waits for whoever adds products, that a product is waited for, and which product it became.
 pim_products_asked_for = ["cetech_commerce_bridge.new_products.waiting"]
