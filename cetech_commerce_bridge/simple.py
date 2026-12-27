@@ -18,8 +18,8 @@ from frappe.utils import cint, cstr, flt, get_datetime
 from cetech_commerce_bridge import collection, customer_requests, delivery_setup, off_sale, waiting_money
 from cetech_commerce_bridge.amounts import amount_said
 from cetech_commerce_bridge.dispatch import board as dispatch_board
+from cetech_commerce_bridge.guided import abroad, came_back, cash, product_shops
 from cetech_commerce_bridge.guided import buying as guided_buying
-from cetech_commerce_bridge.guided import came_back, cash, product_shops
 from cetech_commerce_bridge.guided import market as guided_market
 from cetech_commerce_bridge.guided import orders as guided_orders
 from cetech_commerce_bridge.guided import requests as guided_requests
@@ -1002,10 +1002,14 @@ def _money_lines(doc):
 
 
 def _delivery(doc, record):
-	address = record.get("shipping_address") or record.get("shipping") or {}
-	if not any(address.get(key) for key in ("address_1", "city")):
-		address = record.get("billing_address") or record.get("billing") or {}
+	address = abroad.address_of(record)
 	parts = [address.get(key) for key in ("address_1", "address_2", "city", "province", "state")]
+	company = doc.sales_order and frappe.db.get_value("Sales Order", doc.sales_order, "company")
+	company = company or frappe.db.get_value(
+		"Bridge Store Connection", doc.external_instance, "order_company"
+	)
+	if there := abroad.country(doc, company):
+		parts += [address.get("postcode") or address.get("postal_code"), there]
 	return {
 		"how": doc.de_delivery_option or doc.delivery_method,
 		"when": doc.de_estimate,

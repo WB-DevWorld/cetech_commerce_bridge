@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **An order that goes to another country says so before it is packed** (27 Dec 2026; walked with a real WooCommerce, an order from the United States and one from the United Kingdom). No record, field, right, status or switch is new.
+  - **The gap.** The order's page called every order "delivered to the customer" and gave the address as street, town and state, without the postcode and the country: "Oakland, CA".
+  - **Now** its page and the line over ERPNext's forms read "It is sent abroad, to United States", the address there ends with its postcode and country, and the rows of Orders to pack and of the Delivery Notes to send out name the country too. Abroad is a country that is not the one of the company whose Sales Order it is.
+  - ERPNext's own address template for the United States prints neither the country nor the phone: `erpnext/companies/addresses_abroad.py` in CETECH-ERPNext puts that right on a site.
+  - Code: `guided/abroad.py` (new), `guided/orders.py`, `simple.py`; `docs/ORDERS.md`. Tests: `test_guided_orders`.
 - **Goods that an order lacks are asked for from the order, and the order says how far they are** (27 Dec 2026; the owner's staff workflow: "how each stage connects to the overall workflow"; walked with a real WooCommerce as storekeeper, sales staff and buyer, from the order to the delivery and back to packing, and with two orders the shop took back meanwhile). No record, field, right, status or switch is new.
   - **The gap.** The page of an order whose goods are not on the shelf said "ask whoever keeps the store whether they can come". Whoever read that had to find the buyer and tell them, the buyer typed the goods again, and the order said the same the next day, whether they were on order or forgotten. Nobody was told when they had come.
   - **Now** such an order has **They are not there: ask for them**, beside **They are there: count them** for whoever may count. It puts what is missing on ERPNext's own Material Request, one draft for each company, with the Sales Order on each line. What suppliers bring already and nobody else waits for is taken off, so the same goods are not bought twice, and a customer's request made afterwards does not count an order's goods as its own.

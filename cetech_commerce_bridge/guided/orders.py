@@ -52,6 +52,7 @@ from frappe.utils import cint, flt, format_date, get_datetime, getdate
 
 from cetech_commerce_bridge import collection, paid_orders, waiting_money
 from cetech_commerce_bridge.guided import (
+	abroad,
 	addresses,
 	after_sale,
 	came_back,
@@ -167,7 +168,11 @@ def path(order, lines=(), here=None):
 def _kind_words(facts):
 	if facts.sales_order and cint(facts.sales_order.skip_delivery_note):
 		return _("There is nothing to deliver")
-	return _("The customer collects it") if facts.kind == COLLECT else _("It is delivered to the customer")
+	if facts.kind == COLLECT:
+		return _("The customer collects it")
+	if facts.abroad:
+		return _("It is sent abroad, to {0}").format(facts.abroad)
+	return _("It is delivered to the customer")
 
 
 def _decide(order, lines=(), here=None):
@@ -632,6 +637,7 @@ def _facts(order):
 	facts.invoices = facts.invoices or invoices.of_order(None)
 	facts.collect = collection.standing(order)
 	facts.kind = COLLECT if facts.collect else DELIVER
+	facts.abroad = None if facts.collect else abroad.country(order, facts.company)
 	# What the customer takes at the counter waits for no rider: the board leaves it out too.
 	facts.on_board = facts.on_board and facts.kind == DELIVER
 	after_sale.read(order, facts)
@@ -2819,14 +2825,16 @@ def _open_sales_orders():
 		],
 		order_by="date_created asc",
 	)
-	may = set(
-		frappe.get_list(
+	company_of = {
+		row.name: row.company
+		for row in frappe.get_list(
 			SALES_ORDER,
 			filters={"name": ("in", [row.sales_order for row in orders])},
-			pluck="name",
+			fields=["name", "company"],
 			limit_page_length=MOST_LOOKED_AT,
 		)
-	)
+	}
+	may = set(company_of)
 	back = came_back.undecided(may)
 	cancelled = after_sale.to_cancel()
 	drafts = _packed_drafts(may)
@@ -2840,6 +2848,7 @@ def _open_sales_orders():
 			continue
 		order.drafts = drafts.get(order.sales_order, [])
 		order.collects = bool(order.ready_to_collect_on) or collection.is_pick_up(order)
+		order.abroad = None if order.collects else abroad.country(order, company_of[order.sales_order])
 		order.shop = order.store_name or order.external_instance
 		found.append(order)
 	return found
@@ -2887,7 +2896,7 @@ def _pack_group(waiting):
 				what.format(order.order_number),
 				(
 					order.shop,
-					_("the customer collects it") if order.collects else _("it is delivered"),
+					_how_it_goes(order),
 					order.collect_by and _("last day to collect {0}").format(_date(order.collect_by)),
 					cash.for_a_row(order),
 					asked.get(order.sales_order) or shelf.named(missing.get(order.sales_order)),
@@ -2899,6 +2908,12 @@ def _pack_group(waiting):
 	return _group(
 		"pack", _("Checked by sales staff. Each opens its Sales Order, which says what to do."), rows
 	)
+
+
+def _how_it_goes(order):
+	if order.collects:
+		return _("the customer collects it")
+	return _("sent abroad, to {0}").format(order.abroad) if order.abroad else _("it is delivered")
 
 
 def _hand_group(waiting):
@@ -2917,6 +2932,7 @@ def _hand_group(waiting):
 						_("ready to collect")
 						if order.ready_to_collect_on
 						else (_("not marked ready to collect yet") if order.collects else None),
+						order.abroad and _how_it_goes(order),
 						cash.for_a_row(order),
 						draft,
 					),

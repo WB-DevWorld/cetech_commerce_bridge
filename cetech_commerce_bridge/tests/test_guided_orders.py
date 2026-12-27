@@ -1322,6 +1322,36 @@ class TestOrdersAndShops(GuidedCase):
 		self.assertEqual(many, few + 8)
 		self.assertLessEqual(after, before + 2)
 
+	def test_an_order_for_another_country_names_it_before_it_is_packed(self):
+		away = {
+			"first_name": "Maya",
+			"address_1": "1200 Sample Street",
+			"city": "Oakland",
+			"state": "CA",
+			"postcode": "94601",
+		}
+		company = frappe.db.get_value(CONNECTION, self.connection, "order_company")
+		country = frappe.db.get_value("Company", company, "country")
+		home = frappe.db.get_value("Country", country, "code")
+		there = "us" if home != "us" else "ca"
+		name = frappe.db.get_value("Country", {"code": there}, "name")
+		for number, code in ((7541, there), (7542, home)):
+			self.kept_order(
+				number, shipping_lines=FLAT_RATE, shipping={**away, "country": code.upper()}
+			).submit()
+		page = as_user(self.sales, simple.order, self.name(7541))
+		self.assertEqual(page["path"]["kind_words"], f"It is sent abroad, to {name}")
+		self.assertEqual(page["delivery"]["where"], f"1200 Sample Street, Oakland, CA, 94601, {name}")
+		page = as_user(self.sales, simple.order, self.name(7542))
+		self.assertEqual(page["path"]["kind_words"], "It is delivered to the customer")
+		self.assertEqual(page["delivery"]["where"], "1200 Sample Street, Oakland, CA")
+		groups = {group["key"]: group for group in as_user(self.keeper, simple.home)["groups"]}
+		lines = {row["title"]: row["line"] for row in groups["pack"]["rows"]}
+		told = {title: line for title, line in lines.items() if "7541" in title or "7542" in title}
+		self.assertEqual(
+			sorted(f"sent abroad, to {name}" in line for line in told.values()), [False, True], told
+		)
+
 	def test_a_press_that_was_taken_back_stays_in_the_history(self):
 		draft = self.kept_order(7161)
 		draft.submit()
