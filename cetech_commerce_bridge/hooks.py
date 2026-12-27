@@ -37,6 +37,9 @@ app_include_js = [
 ]
 app_include_css = ["/assets/cetech_commerce_bridge/css/store_guided.css"]
 
+# ERPNext's till: a shift is started at the cashier's own till, and yesterday's is closed first.
+page_js = {"point-of-sale": "public/js/store_till.js"}
+
 # include js in doctype views
 doctype_js = {
 	"PIM WooCommerce Publication Profile": "public/js/woocommerce_publication_profile.js",
@@ -60,6 +63,8 @@ doctype_js = {
 	"Sales Invoice": ["public/js/store_guided_lead.js", "public/js/store_guided_form.js"],
 	# A courier's Shipment of such an order: what to fill in, and how the delivery ended.
 	"Shipment": ["public/js/store_guided_lead.js", "public/js/store_guided_form.js"],
+	# Closing a shift at the till: what to count, and the way to the next one.
+	"POS Closing Entry": "public/js/store_till.js",
 	"Bridge Store Customer": "public/js/erase_customer.js",
 	"Bridge Trade Request": "public/js/erase_customer.js",
 	# A customer who asked for goods we did not have is erased from their requests too (D75).
@@ -282,6 +287,8 @@ doc_events = {
 		],
 		"validate": [
 			"cetech_commerce_bridge.tills.refuse_desk_invoice_for_cashier",
+			# The change of a till sale comes out of its own company's cash (tills.py).
+			"cetech_commerce_bridge.tills.change_from_own_cash",
 			"cetech_commerce_bridge.order_tags.fill_platform",
 			# Every till sale carries its till's Sales Channel (channels.py).
 			"cetech_commerce_bridge.channels.tag_till_sale",

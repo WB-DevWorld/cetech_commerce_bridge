@@ -49,7 +49,7 @@ from frappe import _
 from frappe.utils import cint, flt, format_date, get_datetime, getdate
 
 from cetech_commerce_bridge import collection, paid_orders, waiting_money
-from cetech_commerce_bridge.guided import addresses
+from cetech_commerce_bridge.guided import addresses, shelf
 from cetech_commerce_bridge.store_kinds import CONNECTION
 
 ORDER = "Bridge Store Order"
@@ -156,6 +156,7 @@ def _decide(order, lines=(), here=None):
 	facts.withdrawn = card.get("case") == simple.WITHDRAWN_AFTER
 	_name_by_outcome(card, facts)
 	_not_into_a_refusal(card, facts)
+	shelf.say_so(card, facts)
 	booking = _booking(facts)
 	_say_what_left(card, order, facts)
 	also, others, goods = [], [], card
@@ -1805,6 +1806,9 @@ def todo(order):
 	decided = _decide(order)
 	card, also = decided[1], decided[3]
 	buttons = card.get("buttons") or []
+	if buttons and card.get("case") == shelf.NOT_THERE:
+		# Not "Pack it" or "Submit it" in the list, for what the order's own page calls missing.
+		return {"words": card["title"], "mine": True}
 	if buttons:
 		return {"words": buttons[0]["label"], "mine": True}
 	if also:
@@ -2081,9 +2085,10 @@ def _open_sales_orders():
 
 def _pack_group(waiting):
 	rows = []
-	for order in waiting:
-		if order.drafts:
-			continue
+	waiting = [order for order in waiting if not order.drafts]
+	missing = shelf.short([order.sales_order for order in waiting])
+	# What can be packed comes first; an order whose goods are not there says so before it is opened.
+	for order in sorted(waiting, key=lambda order: order.sales_order in missing):
 		if order.collects and order.ready_to_collect_on:
 			what = _("Order {0}: make its Delivery Note for the hand-over")
 		elif order.collects:
@@ -2097,6 +2102,7 @@ def _pack_group(waiting):
 					order.shop,
 					_("the customer collects it") if order.collects else _("it is delivered"),
 					order.collect_by and _("last day to collect {0}").format(_date(order.collect_by)),
+					shelf.named(missing.get(order.sales_order)),
 				),
 				SALES_ORDER,
 				order.sales_order,
