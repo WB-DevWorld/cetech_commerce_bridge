@@ -98,7 +98,7 @@ function opened(next, more) {
 			get_route: () => ["store-home", "order", "s-o-7"],
 		},
 	};
-	const line = { act: (button, path, context) => pressed.push([button.action, path.sales_order, typeof context.reload]), queueOf: () => null, topHtml: () => "", bottomHtml: () => "" };
+	const line = { act: (button, path, context) => pressed.push([button.action, path.sales_order, typeof context.reload]), queueOf: () => null, askNext: () => undefined, topHtml: () => "", bottomHtml: () => "" };
 	globalThis.storeGuided = line;
 	const view = page.start({}, scope);
 	view.show(["store-home", "order", "s-o-7"]);

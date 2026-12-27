@@ -154,6 +154,41 @@ class TestWhatNeedsThisPerson(SimpleCase):
 		self.assertEqual([number for page, _more in pages for number in page], numbers)
 		self.assertEqual([more for _page, more in pages], [True, True, False])
 
+	def test_whoever_waited_longest_stands_first_and_the_next_one_is_named(self):
+		days = {9141: "2026-11-22", 9142: "2026-11-20", 9143: "2026-11-21"}
+		self.read(*(order(number, date_created_gmt=f"{day}T08:00:00") for number, day in days.items()))
+		names = [self.name(number) for number in (9142, 9143, 9141)]
+
+		def listed(group=None):
+			rows = as_user(self.sales_manager, simple.orders, group)["rows"]
+			return [row["name"] for row in rows if row["name"] in names]
+
+		self.assertEqual(listed("paid"), names)
+		self.assertEqual(self.rows(self.groups(self.sales_manager)["paid"])[:3], names)
+		# All orders show the newest first: there somebody looks an order up.
+		self.assertEqual(listed(), names[::-1])
+		following = json.dumps(names[1:])
+		waits = as_user(self.sales_manager, simple.next_in, "orders/paid", names[0], following)
+		self.assertIsNone(waits)
+		make_sales_orders(names=json.dumps(names[:1]))
+		found = as_user(self.sales_manager, simple.next_in, "orders/paid", names[0], following)
+		self.assertEqual(
+			found, {"left": 2, "next": {"title": "Order 9143", "doctype": ORDER, "name": names[1]}}
+		)
+		# From the middle of the list it goes on downwards, and at its end back to the one that waits longest.
+		found = as_user(self.sales_manager, simple.next_in, "orders/paid", names[0], json.dumps(names[2:]))
+		self.assertEqual(found["next"]["name"], names[2])
+		found = as_user(self.sales_manager, simple.next_in, "orders/paid", names[0], "[]")
+		self.assertEqual(found["next"]["name"], names[1])
+		# Only a list of work has a next one, and only for whoever may read orders.
+		for user, group in (
+			(self.sales_manager, "orders/money"),
+			(self.sales_manager, "orders/collect"),
+			(self.sales_manager, "orders/"),
+			(self.editor, "orders/paid"),
+		):
+			self.assertIsNone(as_user(user, simple.next_in, group, names[0]))
+
 	def test_an_editor_sees_no_order_and_no_shop(self):
 		self.read(order(9121))
 		page = as_user(self.editor, simple.home)

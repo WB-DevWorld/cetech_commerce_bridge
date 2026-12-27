@@ -172,6 +172,7 @@ class TestFromTheGoodsToTheMoney(InvoicesCase):
 		)
 		found = self.path(8204, self.accounts)
 		self.assertIn("40.00 is still to come in", found["next"]["title"])
+		self.assertEqual((found["next"]["waits"], found["next"]["work"]), (1, "accounts"))
 		self.assertEqual(found["next"]["buttons"][0]["method"], invoices.MAKE_PAYMENT)
 		sales = self.path(8204)
 		self.assertEqual(self.steps(sales)["invoiced"]["note"], "Waiting: for its money")

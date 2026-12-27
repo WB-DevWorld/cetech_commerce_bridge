@@ -330,7 +330,11 @@ test("from a document opened from its list, the way back is that list, also on w
 	const { frappe } = desk();
 	const kept = {};
 	globalThis.sessionStorage = { getItem: (key) => kept[key] || null, setItem: (key, value) => (kept[key] = value) };
-	const inList = (data) => Object.assign(at(data), { closest: () => ({ dataset: { group: "invoices", title: "Customers' invoices" } }) });
+	const after = [{ doctype: "Sales Invoice", name: "INV-8" }, { doctype: "Delivery Note", name: "DN-9" }].map((dataset) => ({ dataset }));
+	const inList = function (data) {
+		const row = at(data);
+		return Object.assign(row, { closest: () => ({ dataset: { group: "invoices", title: "Customers' invoices" }, querySelectorAll: () => [{ dataset: {} }, row].concat(after) }) });
+	};
 	const back = { key: "invoices", label: "Customers' invoices", route: "tasks/invoices" };
 	try {
 		guided.clicked(inList({ act: "sg-open", doctype: "Sales Invoice", name: "INV-7" }), null, { frappe });
@@ -349,6 +353,63 @@ test("from a document opened from its list, the way back is that list, also on w
 		assert.deepEqual(guided.queueOf(order({ number: "8" })), back);
 	} finally {
 		delete globalThis.sessionStorage;
+	}
+});
+
+test("once this order is done, the next one of the list is one press away, and goes on from there", async () => {
+	const { done, frappe } = desk();
+	const kept = {};
+	globalThis.sessionStorage = { getItem: (key) => kept[key] || null, setItem: (key, value) => (kept[key] = value) };
+	const asked = [];
+	let answer = { left: 2, next: { title: "Order 9: write the customer's invoice", doctype: "Delivery Note", name: "DN-9", make: "app.invoice_for" } };
+	globalThis.frappe = Object.assign(frappe, { call: (what) => (asked.push(what), Promise.resolve({ message: answer })) });
+	const place = { isConnected: true, innerHTML: "" };
+	const own = { classList: { remove: (name) => lightened.push(name) } };
+	const lightened = [];
+	const form = { querySelector: (css) => (css === ".sg-following" ? place : null), querySelectorAll: () => [own] };
+	try {
+		// Nobody came from a list: nothing is asked.
+		guided.askNext(order(), form);
+		assert.equal(asked.length, 0);
+		const row = at({ act: "sg-open", doctype: "Sales Invoice", name: "INV-7" });
+		const rows = [row, { dataset: { doctype: "Sales Invoice", name: "INV-8" } }, { dataset: { doctype: "Delivery Note", name: "DN-9" } }, { dataset: { doctype: "Delivery Note", name: "DN-10" } }];
+		guided.clicked(Object.assign(row, { closest: () => ({ dataset: { group: "invoices", title: "Customers' invoices" }, querySelectorAll: () => rows }) }), null, { frappe });
+		const path = order({ next: { title: "It waits for the storekeeper", buttons: [] } });
+		guided.belongs(path, "Sales Invoice/INV-7");
+		guided.askNext(path, form);
+		await new Promise(setImmediate);
+		assert.equal(asked[0].args.group, "tasks/invoices");
+		assert.equal(asked[0].args.record, "Sales Invoice/INV-7");
+		assert.deepEqual(JSON.parse(asked[0].args.following), ["Sales Invoice/INV-8", "Delivery Note/DN-9", "Delivery Note/DN-10"]);
+		assert.match(place.innerHTML, /class="sg-btn primary" data-act="sg" data-sg="following">Next: Order 9: write the customer&#39;s invoice<[^]*2 more wait in Customers&#39; invoices\./);
+		assert.deepEqual(lightened, ["primary"]);
+		done.length = 0;
+		guided.clicked(at({ act: "sg", sg: "following" }), path, { frappe });
+		assert.deepEqual(done, [["mapped", "app.invoice_for", "DN-9"]]);
+		const now = JSON.parse(Object.values(kept)[0]);
+		assert.deepEqual([now.record, now.makes, now.following], ["Delivery Note/DN-9", true, ["Delivery Note/DN-10"]]);
+		// While something on this order is still this person's, that is the dark button. An empty list says so.
+		const pack = order({ next: { title: "Deliver it", work: "stock", buttons: [{ label: "Make its Delivery Note" }] } });
+		const list = (route) => ({ label: "Payments to book", route: route });
+		assert.match(guided.followingHtml(pack, list("tasks/pack"), answer), /class="sg-btn" data-act="sg" data-sg="following"/);
+		pack.next.waits = 1;
+		assert.match(guided.followingHtml(pack, list("tasks/pack"), answer), /class="sg-btn primary"/);
+		pack.next.waits = 0;
+		// Whoever books payments is led to the next payment, also where their login may pack.
+		assert.match(guided.followingHtml(pack, list("tasks/book"), answer), /class="sg-btn primary" data-act="sg" data-sg="following"/);
+		assert.match(guided.followingHtml(pack, list("orders/submit"), answer), /class="sg-btn primary"/);
+		assert.match(guided.followingHtml(pack, list("tasks/book"), { left: 1, next: answer.next }), /The last one in Payments to book\./);
+		assert.match(guided.followingHtml(pack, list("tasks/book"), { left: 0, next: null }), /Payments to book: nothing more waits there\./);
+		// Still in the list: the page says nothing of a next one.
+		answer = null;
+		place.innerHTML = "";
+		guided.belongs(order({ number: "9" }), "");
+		guided.askNext(order({ number: "9" }), form);
+		await new Promise(setImmediate);
+		assert.equal(place.innerHTML, "");
+	} finally {
+		delete globalThis.sessionStorage;
+		delete globalThis.frappe;
 	}
 });
 
