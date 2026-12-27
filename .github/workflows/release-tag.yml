@@ -17,9 +17,16 @@ on:
     workflows: ["CI", "Auto-merge"]
     types: [completed]
   workflow_dispatch:
+    inputs:
+      repair:
+        description: "Only for a repair cut from an older tag: its branch, for example claude/topic-0.37.1"
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: write
+  actions: read
 
 concurrency:
   group: release-tag
@@ -37,11 +44,21 @@ jobs:
       - uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         env:
           VERSION_FILE: cetech_commerce_bridge/__init__.py
+          REPAIR: ${{ inputs.repair }}
         with:
           script: |
             const repo = context.repo;
+            const repair = (process.env.REPAIR || '').trim();
             let sha;
-            if (context.eventName === 'workflow_run' && context.payload.workflow_run.name === 'CI') {
+            if (repair) {
+              const { data: branch } = await github.rest.repos.getBranch({ ...repo, branch: repair });
+              sha = branch.commit.sha;
+              const { data: ci } = await github.rest.actions.listWorkflowRuns({ ...repo, workflow_id: 'ci.yml', head_sha: sha, status: 'success' });
+              if (!ci.total_count) {
+                core.setFailed('CI has not passed on ' + sha + '; no tag made.');
+                return;
+              }
+            } else if (context.eventName === 'workflow_run' && context.payload.workflow_run.name === 'CI') {
               sha = context.payload.workflow_run.head_sha;
             } else {
               const { data: main } = await github.rest.repos.getBranch({ ...repo, branch: 'main' });
@@ -63,6 +80,19 @@ jobs:
             if (!found) { core.warning('No __version__ in ' + process.env.VERSION_FILE + '; no tag made.'); return; }
             const version = found[1];
             const tag = 'v' + version;
+            if (repair) {
+              const [major, minor, patch] = version.split('.').map(Number);
+              const before = `v${major}.${minor}.${patch - 1}`;
+              if (patch < 1 || !repair.endsWith(version)) {
+                core.setFailed('The branch ' + repair + ' is not named for the repair ' + version + '; no tag made.');
+                return;
+              }
+              const { data: since } = await github.rest.repos.compareCommitsWithBasehead({ ...repo, basehead: before + '...' + sha });
+              if (since.status !== 'ahead') {
+                core.setFailed(repair + ' was not cut from ' + before + '; no tag made.');
+                return;
+              }
+            }
             try {
               await github.rest.git.getRef({ ...repo, ref: 'tags/' + tag });
               core.info(tag + ' already exists; nothing to do.');
