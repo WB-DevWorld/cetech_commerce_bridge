@@ -7,7 +7,7 @@
 // that would change, with the value now and the new one; a press puts them on the form, and the
 // person saves. It never allows sending, never types or changes a key and never makes a store Live.
 // `changes`, `missing` and `summary` decide everything and touch no screen.
-(function (root, factory) {
+;(function (root, factory) {
 	const api = factory();
 	if (typeof module === "object" && module.exports) {
 		module.exports = api;

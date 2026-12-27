@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **ERPNext's Sales Order opens again where the CRM app is installed** (27 Dec 2026; walked on staging as sales staff). No field, right, box or switch is new, and nothing on the server changed.
+  - **The fault.** Frappe joins the scripts of all apps for one form into one text. The CRM app's script for the Sales Order ends without a semicolon, and ours, joined behind it, began with a bracket: the browser read both as one call and stopped. The form showed the customer's name and Submit, and no items. The practice system has no CRM app, so the tests and the walks there did not see it.
+  - **Now** every script that we join to a form or page of others begins with a semicolon of its own.
+  - Code: the files of `doctype_js` and `page_js`. Tests: `test_joined_behind_other_apps.js` (new).
 - **The picture store takes the linked pictures of a whole website** (27 Dec 2026; the owner asked for the pictures of the products loaded from the shop, almost six thousand links). Nothing changes on a site whose picture store is off. No field, box, right or switch is new.
   - **Before**, **Copy linked pictures** asked for each picture by itself while the person waited; a product approved meanwhile stood behind all of them, and after an hour went to the shop without its new pictures; a round kept the long queue for twenty minutes; and a website that was overloaded for five rounds left its pictures as Failed.
   - **Now** the asking takes a few statements. Files of approved products go first, links after them with the newest first and at most ten minutes of a round. An overloaded website, or Cloudflare's check page in front of it, uses up no try.

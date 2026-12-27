@@ -10,7 +10,7 @@
 //
 // Kept for this browser tab only. It decides nothing: which work waits, and whose it is, the server says.
 // An order's documents have the same from store_guided_orders.js.
-(function (root, factory) {
+;(function (root, factory) {
 	const node = typeof module === "object" && module.exports;
 	const api = factory(root, node ? require("./store_guided_requests.js") : root.storeGuidedRequests);
 	if (node) module.exports = api;

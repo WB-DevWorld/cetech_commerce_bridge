@@ -16,7 +16,7 @@
 //
 // Only these forms load it (doctype_js in hooks.py), so that no other page carries its weight. What it
 // shares with the pages inside store-home comes from store_guided_requests.js, which stands before it there.
-(function (root, factory) {
+;(function (root, factory) {
 	const node = typeof module === "object" && module.exports;
 	const shared = node ? require("./store_guided_requests.js") : root.storeGuidedRequests;
 	// The pieces of goods with a serial number. Asked for at each press and never kept: only the forms that
