@@ -129,7 +129,7 @@ test("a supplier's bills follow the payments of orders for accounts, and stand l
 	order(page.homeHtml(home(Object.assign({ lead: "accounts" }, all))), ["Payments to book", write, due, "Customers to tell", "Goods to receive"]);
 	order(page.homeHtml(home(Object.assign({ lead: "buying" }, all))), ["Purchase Orders to finish", "Goods to receive", write, due]);
 	const html = page.homeHtml(home(Object.assign({ lead: "accounts" }, all)));
-	assert.equal(html.split(write).length - 1, 1);
+	assert.equal(html.split("<h2>" + write).length - 1, 1);
 });
 
 test("whoever orders can write down what they bought at the market, and nobody else is offered it", () => {

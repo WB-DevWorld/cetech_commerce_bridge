@@ -94,6 +94,7 @@
 		return (
 			'<button type="button" class="cb-row" ' +
 			press +
+			(row.record ? ' data-record="' + esc(row.record) + '"' : "") +
 			'><span class="cb-row-main"><span class="cb-row-name">' +
 			esc(row.title) +
 			"</span>" +
@@ -151,7 +152,7 @@
 	// A group of buying or receiving (guided/buying.py): its first rows, how many more there are, and
 	// the way to ERPNext's own list with the same filter.
 	function buyingHtml(group) {
-		let html = '<section class="cb-card" data-buying="' + esc(group.key) + '"><h2>' + esc(group.title) + ' <span class="cb-count">' + group.count + "</span></h2>";
+		let html = '<section class="cb-card" data-buying="' + esc(group.key) + '" data-title="' + esc(group.title) + '"><h2>' + esc(group.title) + ' <span class="cb-count">' + group.count + "</span></h2>";
 		html += group.rows.map(rowHtml).join("");
 		if (group.more > 0) {
 			html += '<p class="cb-muted cb-more">' + esc(t("and {0} more", [group.more])) + "</p>";

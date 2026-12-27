@@ -469,14 +469,14 @@ test("the forms' part is loaded by the forms it serves and by no other page", ()
 	assert.ok(!everyPage.includes("store_guided_requests"));
 	// Orders and Shops has the shared part, and each form has it before its own. Before both stands the
 	// rule for one dark button, which the banner asks once it is drawn.
-	assert.match(hooks, /"store-home": \[\s*"public\/js\/store_guided_requests\.js",\s*"public\/js\/store_guided_after_sale\.js",\s*"public\/js\/store_guided_orders\.js",\s*"public\/js\/store_guided_runs\.js",\s*\]/);
-	assert.match(hooks, /_BUYING_FORM = \[\s*"public\/js\/store_guided_lead\.js",\s*"public\/js\/store_guided_requests\.js",\s*"public\/js\/store_guided_requests_form\.js",\s*\]/);
+	assert.match(hooks, /"store-home": \[\s*"public\/js\/store_guided_requests\.js",\s*"public\/js\/store_guided_list\.js",\s*"public\/js\/store_guided_after_sale\.js",\s*"public\/js\/store_guided_orders\.js",\s*"public\/js\/store_guided_runs\.js",\s*\]/);
+	assert.match(hooks, /_BUYING_FORM = \[\s*"public\/js\/store_guided_lead\.js",\s*"public\/js\/store_guided_requests\.js",\s*"public\/js\/store_guided_list\.js",\s*"public\/js\/store_guided_requests_form\.js",\s*\]/);
 	const forms = hooks.slice(hooks.indexOf("doctype_js"));
 	form.FORMS.concat(["Bridge Customer Request"]).forEach((doctype) => {
 		// A payment loads the shared files with the order's line, and this line after them.
 		// Where goods come in or move, the window for their numbers stands before it.
 		const numbered = ["Purchase Receipt", "Stock Entry"].includes(doctype);
-		const files = doctype === "Payment Entry" ? '_ORDER_FORM, "public/js/store_guided_requests_form\\.js"' : numbered ? "_NUMBERED_FORM" : "_BUYING_FORM";
+		const files = doctype === "Payment Entry" ? '_ORDER_FORM, \\*_BUYING_FORM\\[-2:' : numbered ? "_NUMBERED_FORM" : "_BUYING_FORM";
 		assert.match(forms, new RegExp('"' + doctype + '": \\[?[^\\]\\n]*' + files), doctype);
 	});
 	// Every name it takes from the shared file is there: a missing one would stop the banner.
