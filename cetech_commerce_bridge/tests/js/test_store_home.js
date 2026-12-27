@@ -50,6 +50,12 @@ test("the first button of a step is the main one and stands with the reason", ()
 	assert.match(page.askHtml("What did you check?", "Save"), /<label for="cb-note">What did you check\?/);
 });
 
+test("a press that only takes something back is not dark on the page either", () => {
+	const html = page.nextHtml({ tone: "green", title: "Nothing more is sent", why: "1 x Rope came back", buttons: [{ label: "Open the Sales Order", minor: 1 }] });
+	assert.ok(html.includes("Open the Sales Order"));
+	assert.ok(!html.includes("cb-btn primary"));
+});
+
 test("the groups of the page are the groups the server makes, under the same names", () => {
 	for (const [key, title] of Object.entries(page.GROUPS)) {
 		assert.ok(python.includes(`"${key}"`) && python.includes(`_("${title}")`), key);

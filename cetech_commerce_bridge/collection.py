@@ -595,13 +595,15 @@ def waiting():
 	first, then the others, the longest waiting first. Each has ``name``, ``ready_on``, ``collect_by``,
 	``late`` and ``ask_the_shop`` (late by a day that the shop's delivery system named and may have
 	moved since)."""
+	from cetech_commerce_bridge.guided import came_back
+
 	order = frappe.qb.DocType(ORDER)
 	sales_order = frappe.qb.DocType("Sales Order")
 	rows = (
 		frappe.qb.from_(order)
 		.join(sales_order)
 		.on(sales_order.name == order.sales_order)
-		.select(order.name, order.ready_to_collect_on, order.collect_by)
+		.select(order.name, order.sales_order, order.ready_to_collect_on, order.collect_by)
 		.where(order.ready_to_collect_on.isnotnull())
 		.where(order.intake_state.isin(DELIVERABLE))
 		.where(sales_order.docstatus == 1)
@@ -610,6 +612,9 @@ def waiting():
 		.orderby(order.ready_to_collect_on)
 		.run(as_dict=True)
 	)
+	# One that was collected and brought back waits for sales staff, not for the customer.
+	back = came_back.undecided([row.sales_order for row in rows])
+	rows = [row for row in rows if row.sales_order not in back]
 	found = [
 		frappe._dict(
 			name=row.name,
