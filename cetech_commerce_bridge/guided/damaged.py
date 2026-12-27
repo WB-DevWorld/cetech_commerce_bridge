@@ -28,10 +28,12 @@ from frappe.utils import flt
 
 from cetech_commerce_bridge.guided import checking, numbers, once
 from cetech_commerce_bridge.guided.checking import RECEIPT, TINY
+from cetech_commerce_bridge.one_page import once_a_page
 
 SEND_BACK = "cetech_commerce_bridge.guided.damaged.send_back"
 
 
+@once_a_page
 def places(company=None):
 	filters = {"is_rejected_warehouse": 1, "is_group": 0, "disabled": 0}
 	if company:

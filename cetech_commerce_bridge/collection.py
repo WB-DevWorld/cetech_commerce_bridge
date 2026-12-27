@@ -67,6 +67,7 @@ import frappe
 from frappe import _
 from frappe.utils import add_days, cint, flt, format_date, getdate, now_datetime
 
+from cetech_commerce_bridge.one_page import once_a_page
 from cetech_commerce_bridge.store_kinds import CONNECTION, MEDUSA, kind_of
 
 ORDER = "Bridge Store Order"
@@ -152,23 +153,30 @@ def _medusa_pick_up(store, record):
 	]
 	if not options or not all(options):
 		return False
+	kinds = _kinds_of_choices(store)
+	return all(kinds.get(option) == {PICK_UP} for option in options)
+
+
+@once_a_page
+def _kinds_of_choices(store):
+	"""``{the shop's own number of a delivery choice: the kinds the set-ups that count give it}``."""
 	from cetech_commerce_bridge import delivery_setup
 
 	setups = delivery_setup.counting_setups(store)
 	if not setups:
-		return False
+		return {}
 	kinds = {}
 	for row in frappe.get_all(
 		delivery_setup.CHOICE,
 		filters={
 			"parent": ("in", setups),
 			"parenttype": delivery_setup.SETUP,
-			"shop_reference": ("in", options),
+			"shop_reference": ("is", "set"),
 		},
 		fields=["shop_reference", "kind"],
 	):
 		kinds.setdefault(row.shop_reference, set()).add(row.kind)
-	return all(kinds.get(option) == {PICK_UP} for option in options)
+	return kinds
 
 
 # Where an order stands

@@ -16,10 +16,13 @@ It reads only and it grants nothing: ERPNext asks again when the document is mad
 import frappe
 from frappe import _
 
+from cetech_commerce_bridge.one_page import once_a_page
+
 ADDRESS = "Address"
 BUYING = ("supplier", "supplier_address", "dispatch_address", "shipping_address")
 
 
+@once_a_page
 def closed(party_type, party, billing=None, shipping=None, also=()):
 	"""The addresses ERPNext would read for a document of this party that this login may not read:
 	the ones the document names, and the party's own where it names none. Empty when the login may

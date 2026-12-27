@@ -52,6 +52,7 @@ from frappe.utils import cint, flt, format_date, get_datetime, getdate
 
 from cetech_commerce_bridge import collection, paid_orders, waiting_money
 from cetech_commerce_bridge.guided import addresses, after_sale, came_back, invoices, shelf, withdrawn
+from cetech_commerce_bridge.one_page import one_page
 from cetech_commerce_bridge.store_kinds import CONNECTION
 
 ORDER = "Bridge Store Order"
@@ -238,6 +239,7 @@ def _decide(order, lines=(), here=None):
 
 
 @frappe.whitelist()
+@one_page()
 def for_document(
 	doctype, name=None, sales_order=None, delivery_note=None, return_against=None, sales_invoice=None
 ):
@@ -737,10 +739,9 @@ def _told_of(names):
 		return told
 	for version in frappe.get_all(
 		"Version",
-		filters={"ref_doctype": SHIPMENT, "docname": ("in", names)},
+		filters={"ref_doctype": SHIPMENT, "docname": ("in", names), "data": ("like", "%tracking_status%")},
 		fields=["docname", "owner", "creation", "data"],
 		order_by="creation asc",
-		limit=MOST_LOOKED_AT,
 	):
 		try:
 			changed = (json.loads(version.data or "{}") or {}).get("changed") or []
@@ -2615,9 +2616,25 @@ def _courier_group():
 	counts: a failed one whose goods were sent again or booked back asks for nothing."""
 	if not frappe.has_permission(SHIPMENT, "write"):
 		return None
+	# Those of a shop's order, and not every Shipment nobody ever said an end of: the oldest come first.
+	ours = frappe.db.sql(
+		"""select parcel.name from `tabShipment` parcel
+		where parcel.docstatus < 2 and ifnull(parcel.tracking_status, '') != %s
+		and exists (select 1 from `tabShipment Delivery Note` carried
+			join `tabDelivery Note Item` line on line.parent = carried.delivery_note
+			join `tabBridge Store Order` bo on bo.sales_order = line.against_sales_order
+			where carried.parent = parcel.name
+			and not exists (select 1 from `tabDelivery Note` back where back.return_against = carried.delivery_note
+				and back.docstatus = 1 and back.is_return = 1 and ifnull(parcel.tracking_status, '') in %s))
+		order by parcel.creation asc limit %s""",
+		(DELIVERED, tuple(FAILED_DELIVERY), MOST_LOOKED_AT),
+		pluck=True,
+	)
+	if not ours:
+		return None
 	open_ = frappe.get_list(
 		SHIPMENT,
-		filters={"docstatus": ("<", 2), "tracking_status": ("!=", DELIVERED)},
+		filters={"name": ("in", ours)},
 		fields=["name", "docstatus", "tracking_status", "creation", "modified"],
 		order_by="creation asc",
 		limit_page_length=MOST_LOOKED_AT,
@@ -2749,6 +2766,7 @@ def _open_sales_orders():
 	)
 	back = came_back.undecided(may)
 	cancelled = after_sale.to_cancel()
+	drafts = _packed_drafts(may)
 	found = []
 	for order in orders:
 		if order.sales_order not in may or order.name in cancelled:
@@ -2757,20 +2775,26 @@ def _open_sales_orders():
 		if order.sales_order in back:
 			# Sales staff say first whether it is sent again (guided/came_back.py).
 			continue
-		names = _from_sales_order(DELIVERY_NOTE, order.sales_order)
-		order.drafts = (
-			frappe.get_all(
-				DELIVERY_NOTE,
-				filters={"name": ("in", names), "docstatus": 0, "is_return": 0},
-				pluck="name",
-				order_by="creation asc",
-			)
-			if names
-			else []
-		)
+		order.drafts = drafts.get(order.sales_order, [])
 		order.collects = bool(order.ready_to_collect_on) or collection.is_pick_up(order)
 		order.shop = order.store_name or order.external_instance
 		found.append(order)
+	return found
+
+
+def _packed_drafts(sales_orders):
+	"""``{Sales Order: its draft Delivery Notes, the oldest first}``."""
+	found = {}
+	if not sales_orders:
+		return found
+	for order, note, _when in frappe.db.sql(
+		"""select distinct line.against_sales_order, note.name, note.creation
+		from `tabDelivery Note Item` line join `tabDelivery Note` note on note.name = line.parent
+		where line.against_sales_order in %s and note.docstatus = 0 and note.is_return = 0
+		order by note.creation asc, note.name asc""",
+		(tuple(sales_orders),),
+	):
+		found.setdefault(order, []).append(note)
 	return found
 
 

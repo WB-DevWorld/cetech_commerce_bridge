@@ -10,6 +10,8 @@ has no folder of its own here is taken as a WooCommerce store, as it always was.
 
 import frappe
 
+from cetech_commerce_bridge.one_page import once_a_page
+
 CONNECTION = "Bridge Store Connection"
 INSTANCE = "PIM External Instance"
 SYSTEM = "PIM External System"
@@ -19,6 +21,7 @@ WOOCOMMERCE = "woocommerce"
 OWN_FOLDER = (MEDUSA,)
 
 
+@once_a_page
 def kind_of(store):
 	"""The kind of store a store (its External Instance) is: its System Code, or None."""
 	kind = (

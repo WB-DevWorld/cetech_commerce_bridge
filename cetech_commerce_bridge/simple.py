@@ -23,6 +23,7 @@ from cetech_commerce_bridge.guided import market as guided_market
 from cetech_commerce_bridge.guided import orders as guided_orders
 from cetech_commerce_bridge.guided import requests as guided_requests
 from cetech_commerce_bridge.medusa.stock import erpnext_item
+from cetech_commerce_bridge.one_page import one_page
 from cetech_commerce_bridge.permissions import has_app_permission
 from cetech_commerce_bridge.sending import (
 	CHANGE,
@@ -77,7 +78,7 @@ MONEY = "money"
 
 ROWS_ON_HOME = 5
 ROWS_ON_LIST = 20
-# The most orders looked through to find the ones whose Sales Order is at a stage.
+# The most orders of one list. Where more wait, the ones that waited longest are in it.
 MOST_LOOKED_AT = 500
 
 ROW_FIELDS = (
@@ -103,6 +104,7 @@ ROW_FIELDS = (
 
 
 @frappe.whitelist()
+@one_page()
 def home():
 	"""What needs this person, most urgent first. A group with nothing in it is left out."""
 	_require_user()
@@ -423,7 +425,6 @@ def _paid_filters():
 		filters={"intake_state": WAITING},
 		or_filters=[["store_status", "in", TO_MAKE], ["store_status", "like", "% / captured"]],
 		fields=["name", "store_status", "date_paid"],
-		limit=MOST_LOOKED_AT,
 	)
 	# An order a WooCommerce shop holds until a person has seen its money is not paid yet.
 	return _names([row.name for row in rows if _is_paid(row)])
@@ -435,31 +436,28 @@ def _names(names):
 
 def _at_stage(stage):
 	"""The orders whose Sales Order waits to be submitted (``submit``), to be delivered (``deliver``), or
-	for somebody to say whether goods that came back are sent again (``back``)."""
-	made = frappe.get_all(
-		ORDER,
-		filters={"intake_state": ("in", [MADE, DEALT_WITH]), "sales_order": ("is", "set")},
-		fields=["name", "sales_order"],
-		order_by="date_created desc",
-		limit=MOST_LOOKED_AT,
+	for somebody to say whether goods that came back are sent again (``back``).
+
+	Only the ones that wait are read, and the oldest count first. Looking through the newest orders of a
+	shop for them lost the ones that had waited longest, once there were five hundred newer ones."""
+	waits = (
+		"so.docstatus = 0"
+		if stage == "submit"
+		else """so.docstatus = 1 and so.per_delivered < 100 and coalesce(so.skip_delivery_note, 0) = 0
+		and so.status not in ('On Hold', 'Closed', 'Completed')"""
 	)
-	if not made:
-		return []
-	wanted = {"name": ("in", [row.sales_order for row in made])}
+	made = frappe.db.sql(
+		f"""select bo.name, bo.sales_order from `tabBridge Store Order` bo
+		join `tabSales Order` so on so.name = bo.sales_order
+		where bo.intake_state in %s and {waits}
+		order by bo.date_created asc, bo.name asc limit {MOST_LOOKED_AT}""",
+		((MADE, DEALT_WITH),),
+		as_dict=True,
+	)
 	if stage == "submit":
-		wanted["docstatus"] = 0
-	else:
-		wanted.update(
-			docstatus=1,
-			per_delivered=("<", 100),
-			status=("not in", ["On Hold", "Closed", "Completed"]),
-			skip_delivery_note=0,
-		)
-	found = set(frappe.get_all("Sales Order", filters=wanted, pluck="name"))
-	if stage != "submit":
-		back = set(came_back.undecided(found))
-		found = back if stage == "back" else found - back
-	return [row.name for row in made if row.sales_order in found]
+		return [row.name for row in made]
+	back = came_back.undecided({row.sales_order for row in made})
+	return [row.name for row in made if (row.sales_order in back) == (stage == "back")]
 
 
 def _order_rows(filters, limit, or_filters=None, start=0):
@@ -550,6 +548,7 @@ def order(name):
 
 
 @frappe.whitelist()
+@one_page()
 def opened(what, args=None):
 	"""What a page of Orders and Shops shows, for its address: ``{"answer": …}``. Somebody passes such an
 	address on, and the other person's login may not read what it is about. The refusal is an answer then, and
@@ -1012,8 +1011,9 @@ def product_in_shops(product):
 		CONNECTION, fields=["external_instance", "store_name"], order_by="store_name asc"
 	):
 		store = shop.external_instance
-		row = {"shop": store, "title": shop.store_name or store, **_at_shop(product, store, records)}
-		rows.append({**row, **product_shops.reach(product, store, records, row)})
+		changes = product_shops.changes(store, records)
+		row = {"shop": store, "title": shop.store_name or store, **_at_shop(product, store, records, changes)}
+		rows.append({**row, **product_shops.reach(product, store, records, row, changes)})
 	return rows
 
 
@@ -1025,34 +1025,9 @@ def _records_of(product):
 	return {MODEL: [product], LISTING: listings, SKU: skus, OFFER: offers}
 
 
-def _at_shop(product, store, records):
-	changes = []
-	for doctype, names in records.items():
-		if names:
-			changes += frappe.get_all(
-				CHANGE,
-				filters={
-					"external_instance": store,
-					"subject_doctype": doctype,
-					"subject_name": ("in", names),
-					"operation": ("!=", off_sale.STOP),
-					"status": ("not in", WITHDRAWN_STATUSES),
-				},
-				fields=[
-					"status",
-					"sent_on",
-					"business_key",
-					"creation",
-					"operation",
-					"last_error_code",
-					"last_error",
-					"next_attempt_after",
-				],
-				order_by="creation desc",
-				limit=200,
-			)
+def _at_shop(product, store, records, changes):
 	latest = {}
-	for change in sorted(changes, key=lambda row: row.creation, reverse=True):
+	for change in changes:
 		latest.setdefault(change.business_key, change)
 	states = {change.status for change in latest.values()}
 	arrived = [change for change in changes if change.status == SENT]

@@ -428,7 +428,7 @@ test("the request's full form says what to do on a new one and leads back from a
 });
 
 test("the pages ask the server's own functions, and make new records by ERPNext's own", () => {
-	const open = (name) => new RegExp("@frappe\\.whitelist\\([^)]*\\)\\ndef " + name + "\\(").test(python);
+	const open = (name) => new RegExp("@frappe\\.whitelist\\([^)]*\\)\\n(?:@.+\\n)*def " + name + "\\(").test(python);
 	for (const name of ["request", "queue", "banner", "choose_item"]) {
 		assert.ok(open(name), name);
 		assert.ok(source.includes('METHOD + "' + name + '"'), name);

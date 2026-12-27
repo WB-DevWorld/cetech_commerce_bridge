@@ -1251,14 +1251,18 @@ def _drafts():
 	return _may_read(INVOICE, rows)
 
 
+# ``straight_join`` below: the few documents that wait are read first, by ERPNext's own index, and then the
+# order each belongs to. Left to itself the database begins with every order the shops ever had.
+
+
 def _backs():
 	rows = frappe.db.sql(
-		f"""select distinct dn.name, dn.posting_date as day, dn.currency, dn.grand_total as amount, {_FIELDS},
+		f"""select straight_join distinct dn.name, dn.posting_date as day, dn.currency, dn.grand_total as amount, {_FIELDS},
 			(select max(sold.parent) from `tabSales Invoice Item` sold
 				where sold.delivery_note = dn.return_against and sold.docstatus = 1) as lowers
 		from `tabDelivery Note` dn join `tabDelivery Note Item` line on line.parent = dn.name
 		{_OF_A_SHOP.format(order="line.against_sales_order")}
-		where dn.docstatus = 1 and dn.is_return = 1
+		where dn.return_against > '' and dn.docstatus = 1 and dn.is_return = 1
 		and exists (select 1 from `tabSales Invoice Item` sold
 			where sold.delivery_note = dn.return_against and sold.docstatus = 1)
 		and not exists (select 1 from `tabSales Invoice Item` taken
@@ -1329,7 +1333,7 @@ def _unpaid():
 
 def _sent():
 	rows = frappe.db.sql(
-		f"""select distinct dn.name, dn.posting_date as day, dn.currency, dn.grand_total as amount, {_FIELDS}
+		f"""select straight_join distinct dn.name, dn.posting_date as day, dn.currency, dn.grand_total as amount, {_FIELDS}
 		from `tabDelivery Note` dn join `tabDelivery Note Item` line on line.parent = dn.name
 		{_MAY_GO_ON.format(order="line.against_sales_order")}
 		join `tabSales Order` so on so.name = bo.sales_order and so.docstatus = 1 and so.status not in %(still)s

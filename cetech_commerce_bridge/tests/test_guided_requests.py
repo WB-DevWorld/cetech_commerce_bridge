@@ -39,6 +39,7 @@ from cetech_commerce_bridge.customer_requests import (
 from cetech_commerce_bridge.guided import addresses
 from cetech_commerce_bridge.guided import requests as guided
 from cetech_commerce_bridge.tests import erp
+from cetech_commerce_bridge.tests.many import copies
 from cetech_commerce_bridge.tests.test_customer_requests import RequestsCase, as_user
 
 MR = "Material Request"
@@ -426,6 +427,19 @@ class TestTheFirstPage(PathCase):
 		self.assertIn("A storekeeper receives the goods when they come.", waiting["rows"][0]["line"])
 		self.assertEqual(len(as_user(self.seller, guided.queue)["rows"]), 4)
 
+	def test_a_new_request_is_on_its_list_however_many_older_ones_wait_for_goods(self):
+		"""The lists read the oldest five hundred requests that are not finished, so the next customer's
+		was on nobody's list once that many waited."""
+		waits = self.ask(quantity=1)
+		copies(REQUEST, waits.name, 501, creation="2001-01-01")
+		other = make_item("ASK-FAN", item_name="Fan").name
+		erp.stock(other, self.shop, 2)
+		told = self.ask(quantity=1, item=other, customer_name="Esi Owusu", phone="0200000002")
+		self.assertEqual(told.status, IN_STOCK)
+		page = as_user(self.seller, guided.home)
+		self.assertEqual([row["title"] for row in page["groups"][0]["rows"]], ["Tell Esi Owusu"])
+		self.assertEqual(page["waiting"]["count"], 502)
+
 	def test_the_storekeeper_reads_first_what_comes_first(self):
 		orders = []
 		for number, days in enumerate((9, 2, 5)):
@@ -725,6 +739,14 @@ class TestTheBannerOnBuyingForms(PathCase):
 		self.assertEqual([row["name"] for row in banner["requests"]], [first.name])
 		banner = self.banner(self.keeper, PR, self.receipt(order))
 		self.assertEqual([row["name"] for row in banner["requests"]], [first.name])
+		banner = self.banner(self.buyer, MR, second.material_request)
+		self.assertEqual([row["name"] for row in banner["requests"]], [second.name])
+
+	def test_a_form_names_its_customer_behind_a_hundred_older_requests_for_the_same_goods(self):
+		first = self.ask(quantity=2)
+		self.submit_request(first)
+		copies(REQUEST, first.name, 101, creation="2001-01-01")
+		second = self.ask(quantity=3, customer_name="Kofi Boateng", phone="0200000001")
 		banner = self.banner(self.buyer, MR, second.material_request)
 		self.assertEqual([row["name"] for row in banner["requests"]], [second.name])
 

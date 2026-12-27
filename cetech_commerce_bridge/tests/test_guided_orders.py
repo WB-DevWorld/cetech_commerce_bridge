@@ -1246,6 +1246,43 @@ class TestOrdersAndShops(GuidedCase):
 			(False, "Check the Sales Order. Someone with the Sales User role does this."),
 		)
 
+	def test_the_order_that_waited_longest_is_on_the_list_however_many_newer_ones_there_are(self):
+		"""The lists looked through the newest five hundred orders of a shop for the ones that wait, so the
+		one nobody had sent dropped off every list once five hundred newer ones stood behind it."""
+		waits = self.pick_up(7511, shipping_lines=FLAT_RATE)
+		draft = self.kept_order(7512)
+		for number in (7513, 7514):
+			sent = self.pick_up(number, shipping_lines=FLAT_RATE)
+			frappe.db.set_value("Sales Order", sent.name, {"per_delivered": 100, "status": "To Bill"})
+		for number, day in ((7511, "2001-01-01"), (7512, "2001-01-02")):
+			frappe.db.set_value(ORDER, self.name(number), "date_created", day)
+		with patch.object(simple, "MOST_LOOKED_AT", 1):
+			self.assertEqual(simple._at_stage("deliver"), [self.name(7511)])
+			self.assertEqual(simple._at_stage("submit"), [self.name(7512)])
+			groups = {group["key"]: group for group in as_user(self.keeper, simple.home)["groups"]}
+			self.assertEqual([row["name"] for row in groups["pack"]["rows"]], [waits.name])
+			listed = as_user(self.sales, simple.orders, "submit")["rows"]
+			self.assertEqual([row["number"] for row in listed], ["7512"])
+		self.assertEqual(draft.docstatus, 0)
+
+	def test_a_storekeepers_page_asks_no_more_for_ten_orders_than_for_two(self):
+		"""Counted on 27 Dec 2026: eight questions to the database for each order that waits."""
+
+		def asked():
+			as_user(self.keeper, simple.home)
+			with patch.object(frappe.db, "sql", wraps=frappe.db.sql) as sql:
+				groups = as_user(self.keeper, simple.home)["groups"]
+			return len(next(group for group in groups if group["key"] == "pack")["rows"]), sql.call_count
+
+		for number in (7521, 7522):
+			self.pick_up(number)
+		few, before = asked()
+		for number in range(7523, 7531):
+			self.pick_up(number, shipping_lines=FLAT_RATE)
+		many, after = asked()
+		self.assertEqual(many, few + 8)
+		self.assertLessEqual(after, before + 2)
+
 	def test_a_press_that_was_taken_back_stays_in_the_history(self):
 		draft = self.kept_order(7161)
 		draft.submit()

@@ -31,6 +31,7 @@ from frappe.utils import flt
 
 from cetech_commerce_bridge import shop_shelves
 from cetech_commerce_bridge.guided import numbers, once
+from cetech_commerce_bridge.one_page import once_a_page
 
 RECEIPT = "Purchase Receipt"
 MOVE = "Stock Entry"
@@ -44,6 +45,7 @@ TO_THE_SHELF = "cetech_commerce_bridge.guided.checking.to_the_shelf"
 REST_TO_THE_SHELF = "cetech_commerce_bridge.guided.checking.rest_to_the_shelf"
 
 
+@once_a_page
 def areas(company=None):
 	"""The warehouses where goods wait to be checked, of one company or of all."""
 	filters = {"warehouse_type": shop_shelves.RECEIVING, "is_group": 0, "disabled": 0}
