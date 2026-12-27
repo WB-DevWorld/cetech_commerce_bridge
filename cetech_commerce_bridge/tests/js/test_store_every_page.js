@@ -23,7 +23,17 @@ test("every list of the menu says in one sentence what it is for, under the menu
 
 test("the fields and the buttons named are there", () => {
 	for (const [name, words] of Object.entries(pages)) {
-		// A report has neither.
+		// A page has neither, and says whose it is for whoever is turned away: by its roles, or by the
+		// kinds of staff where nearly everybody has one of them.
+		const page = path.join(APP, "commerce_bridge", "page", folder(name), folder(name) + ".json");
+		if (fs.existsSync(page)) {
+			const roles = JSON.parse(fs.readFileSync(page, "utf8")).roles.map((row) => row.role);
+			assert.ok(words.title && words.who, name);
+			// Whoever runs the site opens everything: a person who is turned away is not sent there.
+			for (const role of roles.length > 3 ? [] : roles.filter((one) => one !== "System Manager")) assert.ok(words.who.includes(role), name + ": " + role);
+			continue;
+		}
+		// Nor has a report.
 		if (!fs.existsSync(path.join(DOCTYPES, folder(name)))) {
 			assert.ok(fs.existsSync(path.join(APP, "commerce_bridge", "report", folder(name))), name);
 			continue;

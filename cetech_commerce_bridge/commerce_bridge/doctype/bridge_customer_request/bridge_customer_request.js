@@ -18,6 +18,9 @@
 			setup(frm) {
 				api.mount(frm);
 			},
+			onload(frm) {
+				api.same_shop_again(frm, root.frappe);
+			},
 			refresh(frm) {
 				api.buttons(frm, root.frappe);
 				api.show(frm, root.frappe);
@@ -26,10 +29,10 @@
 				api.show(frm, root.frappe);
 			},
 			company(frm) {
-				api.show(frm, root.frappe);
+				api.shop_follows(frm, root.frappe).then(() => api.show(frm, root.frappe));
 			},
 			warehouse(frm) {
-				api.show(frm, root.frappe);
+				api.company_follows(frm, root.frappe).then(() => api.show(frm, root.frappe));
 			},
 			customer(frm) {
 				api.fill_from_customer(frm, root.frappe);
@@ -67,10 +70,11 @@
 		return String(Math.round((Number(value) || 0) * 1000) / 1000);
 	}
 
-	// The boxes that offer only what fits: shops and stores of the company, Items that can be asked for.
-	function filters(fieldname, doc) {
+	// The boxes that offer only what fits: every shop and store, whichever company it belongs to, because
+	// staff know the shop and the company follows from it; and Items that can be asked for.
+	function filters(fieldname) {
 		if (fieldname === "warehouse") {
-			return { company: doc.company || "", is_group: 0, disabled: 0, is_rejected_warehouse: 0 };
+			return { is_group: 0, disabled: 0, is_rejected_warehouse: 0 };
 		}
 		if (fieldname === "item") {
 			return { disabled: 0, has_variants: 0 };
@@ -124,9 +128,51 @@
 	function mount(frm) {
 		["warehouse", "item"].forEach(function (fieldname) {
 			frm.set_query(fieldname, function () {
-				return { filters: filters(fieldname, frm.doc) };
+				return { filters: filters(fieldname) };
 			});
 		});
+	}
+
+	function company_of(frappe, warehouse) {
+		return frappe.db.get_value("Warehouse", warehouse, "company").then((r) => ((r && r.message) || {}).company || null);
+	}
+
+	// A shop or store belongs to one company: choosing it says which business sells.
+	function company_follows(frm, frappe) {
+		const shop = frm.doc.warehouse;
+		if (!shop) return Promise.resolve();
+		return company_of(frappe, shop).then(function (company) {
+			if (company && frm.doc.warehouse === shop && frm.doc.company !== company) return frm.set_value("company", company);
+			return undefined;
+		});
+	}
+
+	// A company that somebody chooses by hand leaves no shop of another one in the box above it.
+	function shop_follows(frm, frappe) {
+		const shop = frm.doc.warehouse;
+		if (!shop || !frm.doc.company) return Promise.resolve();
+		return company_of(frappe, shop).then(function (company) {
+			if (company && frm.doc.warehouse === shop && frm.doc.company !== company) return frm.set_value("warehouse", null);
+			return undefined;
+		});
+	}
+
+	// Most people stand in one shop: a new request starts with the shop of the last one they wrote down.
+	// It is only filled in, and any other can be chosen.
+	function same_shop_again(frm, frappe) {
+		if (!frm.is_new() || frm.doc.warehouse) return Promise.resolve();
+		return frappe.db
+			.get_list("Bridge Customer Request", {
+				filters: { owner: frappe.session.user, external_instance: ["is", "not set"] },
+				fields: ["warehouse"],
+				order_by: "creation desc",
+				limit: 1,
+			})
+			.then(function (rows) {
+				const shop = rows && rows[0] && rows[0].warehouse;
+				if (shop && frm.is_new() && !frm.doc.warehouse) return frm.set_value("warehouse", shop);
+				return undefined;
+			});
 	}
 
 	function box(frm) {
@@ -226,12 +272,15 @@
 		CLOSE: CLOSE,
 		askedWords: askedWords,
 		buttons: buttons,
+		company_follows: company_follows,
 		fill_from_customer: fill_from_customer,
 		filters: filters,
 		html: html,
 		mount: mount,
 		number: number,
 		offered: offered,
+		same_shop_again: same_shop_again,
+		shop_follows: shop_follows,
 		show: show,
 		whereWords: whereWords,
 	};

@@ -114,7 +114,7 @@ oldest first:
 | Goods for customers that came damaged or wrong | Buying staff | One Purchase Receipt whose last pieces came damaged or wrong, with nothing else on order for them: opens it, and it says how to settle them |
 | Goods to put on the shelf for customers | Stock staff | One Purchase Receipt whose goods came and wait to be checked: opens a new Stock Entry with them filled in, or the draft somebody began |
 
-On the first page the last five stand inside each person's own buying work (`guided/buying.py`): **Material Requests to check**, **Material Requests to order**, **Purchase Orders to finish**, **Goods to receive**, **Goods that came damaged or wrong** and **Goods to check and put on the shelf** hold every such record the person may read, with the rows customers wait for marked **A customer waits for this** and first. The lists above remain as pages of their own, reached from a form's **Return to**.
+On the first page the last five stand inside each person's own buying work (`guided/buying.py`): **Material Requests to check**, **Material Requests to order**, **Purchase Orders to finish**, **Goods to receive**, **Goods that are late**, **Goods that came damaged or wrong** and **Goods to check and put on the shelf** hold every such record the person may read, with the rows customers wait for marked **A customer waits for this** and first. The lists above remain as pages of their own, reached from a form's **Return to**.
 
 A row for an ERPNext record says for how many customers it is. **Requests that wait for someone else**
 is one line with its count, and its list says for each request who has it now. A day the customer
@@ -161,6 +161,24 @@ on order for these goods now", or went on waiting for an order that expected not
 - *In the check* the move out of the checking area has **Some are damaged or wrong**: one number for each kind of
   goods, and the form writes the row to the company's warehouse for them. Where a company has none, or several
   and none named "Damaged on Arrival", the box says what to do by hand.
+
+**Goods that are late** (27 December 2026, `guided/late.py`, `test_guided_late`). A supplier who does not come on
+the day used to be nobody's: the order stood under Goods to receive for a storekeeper who can only wait, and the
+request went on saying "expected by" a day that had passed. Now:
+
+- *Whoever buys* has a group of its own on the first page: each submitted Purchase Order with goods that should
+  have come before today, the longest late first, with what is still to come and how many customers wait.
+- *On the order* **Write the supplier's new day** asks for one day. It is written to ERPNext's own Required By, for
+  the order and for the rows with goods still to come, and to nothing else; ERPNext lets it be changed on a submitted
+  order. A supplier who rings before the day has passed is written down in the same way.
+- *Everybody who waits* reads it: the request says the new day and has a line under What happened, whoever wrote it
+  down gets a note under the bell, the storekeeper's row names the day, and an online shop that asks where its line
+  stands gets it as `expected_by`. Nothing is sent to the supplier or to a customer.
+
+**How many are bought for a customer.** Where a part of a request was already asked for or on order (rule 2), the
+buyer's row, the Material Request and the Purchase Order name only the pieces that had to be asked for, beside how
+many the customer waits for. A request that a Material Request covered (ERPNext's own reorder, or a colleague's)
+follows that one to the goods, not another order that happens to hold the same Item.
 
 **From the checking area to the shelf** (27 December 2026, `guided/checking.py`, `test_guided_checking`).
 A company may receive its goods into a warehouse of the type Receiving, "Goods Received, To Check" in
@@ -497,7 +515,9 @@ login. Answer:
 ```
 
 `material_request` and `expected_by` are there while the request waits on a Material Request: its
-number, and the day its row asks the goods for (Required By). Otherwise both are absent, as in
+number, and the day the goods are expected. That is the day its row asks for (Required By) until a
+Purchase Order holds the goods, then the day that order says, which a buyer moves when the supplier
+names another. So the day can change: read it again before you tell a customer. Otherwise both are absent, as in
 `{"message": {"status": "arrived"}}`. No names and no stock figures are given.
 
 | `status` | |

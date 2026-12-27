@@ -57,6 +57,7 @@ _BUYING_FORM = [
 	"public/js/store_guided_requests.js",
 	"public/js/store_guided_requests_form.js",
 ]
+_PRODUCT_DELIVERY = ["public/js/store_guided_lead.js", "public/js/store_back_to_product.js"]
 
 # include js in doctype views
 doctype_js = {
@@ -78,6 +79,9 @@ doctype_js = {
 	"Sales Invoice": _ORDER_FORM,
 	# A courier's Shipment of such an order: what to fill in, and how the delivery ended.
 	"Shipment": _ORDER_FORM,
+	# The delivery of a product, opened from its page in the PIM: what the form is for, and the way back.
+	"Bridge Product Delivery": _PRODUCT_DELIVERY,
+	"Bridge Delivery Set Up": _PRODUCT_DELIVERY,
 	# A bulk price that ends, after which the full price comes back (bulk_prices.py).
 	"Pricing Rule": "public/js/store_bulk_price.js",
 	# Closing a shift at the till: what to count, and the way to the next one.

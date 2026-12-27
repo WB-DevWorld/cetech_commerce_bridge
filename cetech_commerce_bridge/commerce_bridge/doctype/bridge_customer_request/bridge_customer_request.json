@@ -30,8 +30,8 @@
   "stock_qty",
   "where_it_is",
   "where_section",
-  "company",
   "warehouse",
+  "company",
   "column_break_where",
   "note",
   "external_instance",
@@ -219,16 +219,6 @@
    "label": "Where They Want It"
   },
   {
-   "fieldname": "company",
-   "fieldtype": "Link",
-   "label": "Company",
-   "options": "Company",
-   "reqd": 1,
-   "in_standard_filter": 1,
-   "remember_last_selected_value": 1,
-   "description": "The business that would sell it."
-  },
-  {
    "fieldname": "warehouse",
    "fieldtype": "Link",
    "label": "Shop or Store",
@@ -237,6 +227,16 @@
    "in_list_view": 1,
    "in_standard_filter": 1,
    "description": "Where the customer wants it. When the goods arrive there, this request says so."
+  },
+  {
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "label": "Company",
+   "options": "Company",
+   "reqd": 1,
+   "in_standard_filter": 1,
+   "remember_last_selected_value": 1,
+   "description": "The business that would sell it: it follows from the shop or store."
   },
   {
    "fieldname": "column_break_where",
@@ -357,7 +357,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-27 03:10:00",
+ "modified": "2026-12-27 07:10:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Customer Request",
