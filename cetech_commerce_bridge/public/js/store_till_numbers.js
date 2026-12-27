@@ -14,7 +14,7 @@
 // The batch box            of a line needs the right to read batches, and showed a red message to a cashier
 //                          who only wanted another quantity. It is left out where that right is missing:
 //                          ERPNext takes the oldest batch by itself.
-(function (root, factory) {
+;(function (root, factory) {
 	const api = factory();
 	if (typeof module === "object" && module.exports) module.exports = api;
 	if (root.frappe && root.$) api.wire(root);
