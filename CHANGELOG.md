@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.37.0 — 2026-12-27
+
+**Upgrade:** `bench migrate`, no patch, no new field, box or switch, and no record that exists is changed. Goes into one image with PIM 0.43.0. Staff see at once: the menu says **Orders and Shops**, goods a supplier brings late have an owner and a new day, the buyer reads how many to buy, and a shop has one name everywhere.
+
 - **A shop has one name, and says which company sells there** (27 Dec 2026; the owner's staff workflow, tests D and E). No field, right or switch is new.
   - One Medusa store may hold two shops. My Work in the PIM named a product that did not arrive by the store's connection, and the product's own page named the shop. Both name the shop now, as Step 3 of the page does (`pim_products_not_taken`, its `shops` and `unsure`).
   - Each line of `pim_product_in_shops` carries `sellers`: for each sales surface the companies that sell what is listed there, from Which Company Each Sales Surface Sells For and, where it is switched on, Who Sells in Each Shop. The PIM shows them in the list of shops of Step 3. Additive; an older PIM reads what it read before.
