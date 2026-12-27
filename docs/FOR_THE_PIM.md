@@ -103,11 +103,12 @@ The six keys the PIM has read until now are unchanged, in name and in what they 
 | `tone` | `green`, `blue`, `orange` or `gray` |
 | `note` | What to do, or `null` |
 
-Eight more keys stand beside them (26 Dec 2026; `newer`, `go` and `retry.helps` 27 Dec 2026):
+Nine more keys stand beside them (26 Dec 2026; `newer`, `go`, `retry.helps` and `sellers` 27 Dec 2026):
 
 | Key | What it holds |
 | --- | --- |
 | `surfaces` | The codes of the PIM Sales Surfaces that are this shop's, so that a line can be shown with the destination it belongs to |
+| `sellers` | `{surface code: [company names]}`: who sells what is listed there. At a Medusa store the company named for the surface, and after it those of Who Sells in Each Shop while Several Companies May Sell the Same Product is ticked; at any other shop its Company for Orders. A surface without a company is left out |
 | `stage` | One of `not_for_shop`, `prepared`, `queued`, `held`, `failed`, `unsure`, `accepted`, `seen`, `visible`, `off_sale` (the table below) |
 | `stages` | A list of five steps, in order, with the keys `prepared`, `queued`, `accepted`, `seen`, `visible`. Each is `{"key", "label", "number", "state", "note"}`, the shape `pimJourney.steps(rows)` takes. `state` is `done`, `todo`, `waiting`, `blocked` or `open`; `note` is a short sentence or `null` |
 | `last` | `{"result", "when", "on"}` or `null`: the last thing that is known for certain, in words ("The shop took it", "A reading of the shop found it published"), when in staff words ("26 Dec, 10:15") and as a date and time |
@@ -141,7 +142,7 @@ A POST call, with `product` and `shop` exactly as a line's `retry.args` gives th
 
 - It gives another round only to the changes of this product for this shop that stand at Needs Attention, the oldest first, through the send list's own Try again now. Nothing of another shop or another product is touched.
 - It sends nothing itself. The send list sends in its next round, under its own locks: the shop Live, sending allowed, a key for Read and Write.
-- `pim_products_not_taken` (27 Dec 2026): `fn()` gives `[{"product", "shops", "unsure"}]` for a login that may decide, and an empty list for every other: the products that a shop did not take and those whose answer never came, by the names of the shops. The PIM puts them on My Work. At most 24 at once, the longest waiting first.
+- `pim_products_not_taken` (27 Dec 2026): `fn()` gives `[{"product", "shops", "unsure"}]` for a login that may decide, and an empty list for every other: the products that a shop did not take and those whose answer never came, by the names of the shops, which are the names of the sales surfaces the product is listed for (27 Dec 2026; the connection's name only where it is listed for none). The PIM puts them on My Work. At most 24 at once, the longest waiting first.
 - A change that is Not Confirmed is never sent again from here: the shop may have it. A PIM Manager looks at the shop and settles it on the send list.
 - Refused, with a sentence that says what to do: a login that may not read the product, or that is not a PIM Manager or System Manager (`PermissionError`); a product or shop that does not exist (`DoesNotExistError`); nothing stopped (`ValidationError`: "Nothing of this product stopped at …").
 - Pressed twice, the second press finds nothing stopped and is refused: no change is listed twice.

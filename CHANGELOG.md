@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **A shop has one name, and says which company sells there** (27 Dec 2026; the owner's staff workflow, tests D and E). No field, right or switch is new.
+  - One Medusa store may hold two shops. My Work in the PIM named a product that did not arrive by the store's connection, and the product's own page named the shop. Both name the shop now, as Step 3 of the page does (`pim_products_not_taken`, its `shops` and `unsure`).
+  - Each line of `pim_product_in_shops` carries `sellers`: for each sales surface the companies that sell what is listed there, from Which Company Each Sales Surface Sells For and, where it is switched on, Who Sells in Each Shop. The PIM shows them in the list of shops of Step 3. Additive; an older PIM reads what it read before.
+  - Code: `guided/product_shops.py` (`sellers_of`, `_names_here`); `docs/FOR_THE_PIM.md`. Tests: `test_guided_product_shops`.
 - **The menu calls the first page by its own name, Orders and Shops** (27 Dec 2026, the owner's test A walked by its script: "keep … Return to [queue]"). The page was titled Orders and Shops, its buttons said "Return to Orders and Shops", and the menu called it My Work, which is the name of the PIM's first page. Staff who use both apps had two pages of one name. The list of orders and **Is it in the shops?** said only Back and say **Return to Orders and Shops** now. Words only; no right or address is changed.
 - **One dark button at the till** (27 Dec 2026). ERPNext's **New Invoice** stood dark in the corner beside Checkout, Complete Order and New Order; in the middle of a sale it is the button that leaves the sale. It stays where it was, light. Code: `store_till.js` (`oneDarkButton`). Test: `test_store_till.js`.
 - **The browser's tab names what is open** (27 Dec 2026, the same walk): a customer's request, an order, a list. A request opened from a Material Request stood in a tab named for that form. Code: `store_home.js` (`tabTitle`).
