@@ -36,8 +36,9 @@ What the store app does with them:
   the Customer is put in the Customer Group paired with the B2BKing group the store gave the order.
 - **Rules, group prices at the store and tiered prices** are read and listed for a person
   (`Bridge Store Price Line`, `woocommerce/price_lines.py`). Rules are never written. Tiered prices
-  are not sent: what their figures mean depends on a B2BKing setting ("Enter % instead of prices")
-  that the store's key cannot read, so a price sent there could be taken as a percentage.
+  go only from `woocommerce/quantity_tiers.py`, once a person has said that the shop takes prices
+  there: what the figures mean depends on a B2BKing setting ("Enter % instead of prices") that the
+  store's key cannot read.
 
 No ERPNext price record is written. A Customer's group is the one ERPNext record changed here.
 """

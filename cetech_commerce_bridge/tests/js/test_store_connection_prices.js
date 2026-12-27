@@ -21,6 +21,14 @@ test("a manager is offered reading the groups and the rules; sending only when i
 		"read_rules",
 		"send_group_prices",
 	]);
+	assert.deepEqual(page.buttons({ name: "s", send_quantity_prices: 1 }, ["PIM Manager"]), [
+		"read_groups",
+		"read_rules",
+		"send_quantity_prices",
+	]);
+	assert.equal(page.quantity_prices_sent({ listed: 1, ended: 0 }), "Quantity prices of 1 product put on the send list.");
+	assert.equal(page.quantity_prices_sent({ listed: 2, ended: 1 }), "Quantity prices of 3 products put on the send list.");
+	assert.match(page.quantity_prices_sent({ unchanged: 4 }), /^Nothing to send/);
 });
 
 test("a Sales Manager may read the rules and nothing more; others get nothing", () => {
@@ -55,7 +63,7 @@ test("Send group prices now says how many waiting group prices it took back (W.1
 });
 
 test("every switch of the new section starts off, and the section is the last on the form", () => {
-	for (const name of ["send_group_prices", "read_customer_groups"]) {
+	for (const name of ["send_group_prices", "send_quantity_prices", "quantity_prices_are_prices", "read_customer_groups"]) {
 		assert.equal(meta.fields.find((field) => field.fieldname === name).default, "0", name);
 	}
 	const order = meta.field_order;
