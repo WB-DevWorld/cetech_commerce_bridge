@@ -48,7 +48,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, format_date, get_datetime, getdate
 
-from cetech_commerce_bridge import collection, paid_orders
+from cetech_commerce_bridge import collection, paid_orders, waiting_money
 from cetech_commerce_bridge.guided import addresses
 from cetech_commerce_bridge.store_kinds import CONNECTION
 
@@ -1744,6 +1744,8 @@ def _queue(order, facts, reads_order):
 		key = "payments" if cint(order.payment_problem) else "stopped"
 	elif order.intake_state == WAITING and _is_paid(order):
 		key = "paid"
+	elif waiting_money.waits(order):
+		key = "money"
 	elif sales_order and sales_order.docstatus == 0:
 		key = "submit"
 	elif facts.collect and facts.collect.get("waits"):
@@ -1758,6 +1760,7 @@ def queue_title(key):
 		"payments": _("Check these payments"),
 		"stopped": _("Orders that need help"),
 		"paid": _("Paid orders to start"),
+		"money": _("Orders that wait for their money"),
 		"submit": _("Sales Orders to check"),
 		"deliver": _("Orders to deliver"),
 		"collect": _("Waiting to be collected"),

@@ -16,6 +16,7 @@ import frappe
 from cetech_pim.tests.factories import make_item, make_surface, make_user
 from frappe.utils import add_to_date, now_datetime
 
+from cetech_commerce_bridge import waiting_money
 from cetech_commerce_bridge.medusa import orders as medusa_orders
 from cetech_commerce_bridge.medusa.shared_payments import KEPT_FIELDS, kept_of
 from cetech_commerce_bridge.tests import erp
@@ -163,6 +164,9 @@ class TestPaidOn(MedusaPaymentCase):
 		waiting = frappe.get_doc(ORDER, part.name)
 		self.assertIsNone(waiting.sales_order)
 		self.assertIn("Momo", waiting.problem)
+		self.assertIn("confirms or refuses the payment in the shop's own admin", waiting.problem)
+		self.assertTrue(waiting_money.waits(waiting))
+		self.assertIn(part.name, waiting_money.names(500))
 		# Its units are still held for every store's stock figure.
 		self.assertEqual(medusa_orders.open_orders([self.front], {self.drill}), {self.drill: 2})
 		# Staff confirm: Medusa captures it, with the transaction ID as its reference.
@@ -183,10 +187,12 @@ class TestPaidOn(MedusaPaymentCase):
 		self.made()
 		record.update(status="canceled", payment_status="canceled")
 		[part], _states = self.made()
+		# Refused or run out: it no longer says that it waits for its money.
 		self.assertEqual(
-			frappe.db.get_value(ORDER, part.name, ["intake_state", "sales_order"]),
-			(medusa_orders.NOT_FOR_ERPNEXT, None),
+			frappe.db.get_value(ORDER, part.name, ["intake_state", "sales_order", "problem"]),
+			(medusa_orders.NOT_FOR_ERPNEXT, None, None),
 		)
+		self.assertFalse(waiting_money.waits(frappe.get_doc(ORDER, part.name)))
 
 	def test_an_order_without_payments_read_as_before(self):
 		self.order(paint=False)

@@ -596,7 +596,8 @@ def keep_part(store, record, part):
 			values["payment_problem"] = 1
 	else:
 		if withdrawn:
-			values["intake_state"] = NOT_FOR_ERPNEXT
+			# Why it waited is over: a refused Mobile Money payment is not "not confirmed yet".
+			values.update(intake_state=NOT_FOR_ERPNEXT, problem=None)
 		elif existing.intake_state == NOT_FOR_ERPNEXT:
 			values["intake_state"] = WAITING
 	if existing.intake_state == DEALT_WITH and "intake_state" not in values:
@@ -856,7 +857,7 @@ def _make_sales_order(name):
 			order,
 			WAITING,
 			_(
-				"The payment ({0}) is not confirmed at the store yet: no money has been checked. The draft Sales Order is made once Medusa says it is captured."
+				"The shop is waiting for this order's money ({0}): nobody has confirmed it there yet. Pack nothing for it yet. Somebody looks for the money in the account it was sent to, then confirms or refuses the payment in the shop's own admin. Its draft Sales Order is made once the payment is confirmed."
 			).format(waits_on),
 		)
 	part = record.get("cetech_part") or {}

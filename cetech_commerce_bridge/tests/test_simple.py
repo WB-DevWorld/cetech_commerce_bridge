@@ -96,18 +96,33 @@ class TestWhatNeedsThisPerson(SimpleCase):
 		groups = self.groups(self.sales_manager)
 		everywhere = [name for group in groups.values() for name in self.rows(group)]
 		self.assertNotIn(self.name(9106), everywhere)
+		# It is counted on a line of its own, for whoever sees orders, and its list holds it.
+		money = groups["money"]
+		self.assertEqual((money["kind"], money["mine"], money["rows"]), ("line", True, []))
+		self.assertEqual(self.groups(self.sales)["money"]["count"], money["count"])
+		listed = as_user(self.sales, simple.orders, "money")["rows"]
+		self.assertIn(self.name(9106), [row["name"] for row in listed])
+		self.assertNotIn(self.name(9107), [row["name"] for row in listed])
 		step = self.step(9106)
-		self.assertEqual(step["title"], "Not paid yet")
+		self.assertEqual(step["title"], "Waits for its money")
 		self.assertIn("Pack nothing for it yet", step["why"])
 		self.assertEqual(self.actions(9106), [])
+		way = as_user(self.sales, simple.order, self.name(9106))["path"]["queue"]
+		self.assertEqual((way["label"], way["route"]), ("Orders that wait for their money", "orders/money"))
 		[row] = [
 			row
 			for row in as_user(self.sales_manager, simple.orders)["rows"]
 			if row["name"] == self.name(9106)
 		]
-		self.assertEqual(row["state"]["label"], "Not paid yet")
+		self.assertEqual(row["state"]["label"], "Waits for its money")
+		# The order's form offers no press that would only be answered with that.
+		doc = frappe.get_doc(ORDER, self.name(9106))
+		doc.run_method("onload")
+		self.assertTrue(doc.get_onload("waits_for_its_money"))
 		# The shop's staff saw the money: now it is one to start.
 		self.read(order(9106, transaction_id="", **momo))
+		listed = as_user(self.sales, simple.orders, "money")["rows"]
+		self.assertNotIn(self.name(9106), [row["name"] for row in listed])
 		self.assertIn(self.name(9106), self.rows(self.groups(self.sales_manager)["paid"]))
 		self.assertEqual(self.step(9106)["title"], "Ready to start")
 

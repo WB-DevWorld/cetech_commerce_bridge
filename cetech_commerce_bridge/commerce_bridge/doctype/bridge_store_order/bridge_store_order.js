@@ -131,6 +131,8 @@
 	// The same lines for a Sales Manager, who may not open the Store Connection.
 	const WAITING_SELLER_TEXT =
 		"No draft Sales Order yet. Once the order is paid, or taken as cash on delivery, press Make its draft Sales Order.";
+	const WAITS_FOR_MONEY_TEXT =
+		"No draft Sales Order yet: the shop is waiting for this order's money. What Needs a Person says what to do.";
 	const PAYMENT_SELLER_TEXT =
 		"Check the payment in Paystack. When it is right, press The payment is right and say what you checked.";
 	const THEN_MAKE_TEXT = "Then press Make its draft Sales Order.";
@@ -167,6 +169,12 @@
 		if (doc.intake_state === "Waiting" && seller !== "connection") {
 			text = seller === "order" ? WAITING_SELLER_TEXT : READER_TEXT.Waiting;
 		}
+		// Mobile Money or a transfer that nobody at the shop has confirmed: What Needs a Person says what
+		// is waited for and who does it. There is nothing to press here until then.
+		const waitsForMoney = doc.intake_state === "Waiting" && Boolean(loaded.waits_for_its_money);
+		if (waitsForMoney) {
+			text = WAITS_FOR_MONEY_TEXT;
+		}
 		if (doc.intake_state === "Made" && salesOrderState === 1) {
 			text = SUBMITTED_TEXT;
 		} else if (doc.intake_state === "Made" && salesOrderState === 2) {
@@ -185,6 +193,7 @@
 		}
 		// A draft can be made, or made again, from this page: no draft yet and no payment to check.
 		const mayMake =
+			!waitsForMoney &&
 			!doc.sales_order &&
 			!doc.payment_problem &&
 			(doc.intake_state === "Waiting" || doc.intake_state === "Needs a Person");

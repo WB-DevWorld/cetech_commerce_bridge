@@ -40,6 +40,11 @@ class BridgeStoreOrder(Document):
 		from cetech_commerce_bridge.paystack.check import may_be_checked
 
 		self.set_onload("may_ask_paystack", may_be_checked(self))
+		from cetech_commerce_bridge import waiting_money
+
+		# Its money is confirmed at the shop, by a person: pressing Make its draft Sales Order would
+		# only be answered with that.
+		self.set_onload("waits_for_its_money", waiting_money.waits(self))
 		from cetech_commerce_bridge.wording import full_names
 
 		self.set_onload(

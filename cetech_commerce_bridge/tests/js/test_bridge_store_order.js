@@ -509,3 +509,14 @@ test("Not Ready After All is offered only while the server says this login may t
 	assert.equal(page.NOT_READY_AFTER_ALL, "cetech_commerce_bridge.collection.not_ready_after_all");
 	global.frappe = { ui: { form: { on() {} } } };
 });
+
+test("an order whose money nobody has confirmed offers no press, and says where to read what to do", () => {
+	const doc = { intake_state: "Waiting", __onload: { waits_for_its_money: true } };
+	for (const may of [true, false, SALES_MANAGER, SYSTEM_MANAGER]) {
+		const view = page.describe(doc, may);
+		assert.deepEqual(view.buttons, []);
+		assert.match(view.text, /the shop is waiting for this order's money\. What Needs a Person says what to do\./);
+	}
+	// Once the shop says it is paid, the order waits for its draft as before.
+	assert.ok(page.describe({ intake_state: "Waiting", __onload: { waits_for_its_money: false } }, true).buttons.includes("make"));
+});
