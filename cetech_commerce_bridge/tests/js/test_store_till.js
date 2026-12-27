@@ -278,3 +278,90 @@ test("a customer with a price list of their own is named with it, and the till's
 	away.cur_pos = { frm, settings: { selling_price_list: "Another" } };
 	assert.equal(till.listOf(away, frm), false);
 });
+
+// The till with one line as ERPNext leaves it: it has read the Item and put its own unit and price back.
+function cart({ there = 72, stocked = true, below = false, route = "point-of-sale" } = {}) {
+	const at = desk({ route });
+	const prices = { Piece: [6, 1], Pack: [33, 6] };
+	const line = { name: "L1", item_code: "BRUSH", item_name: "Toothbrush", qty: 1, stock_uom: "Piece", uom: "Pack", warehouse: "Shop" };
+	const lines = [line];
+	const frm = { doc: { items: lines } };
+	const { root } = at;
+	root.cur_pos = {
+		frm,
+		allow_negative_stock: false,
+		get_available_stock: async () => ({ message: [there, stocked, below] }),
+		update_cart_html: (row, gone) => at.went.push(gone ? `gone ${row.uom}` : "drawn"),
+	};
+	Object.assign(root.frappe, {
+		after_ajax: async () => {},
+		get_doc: (_, name) => lines.find((row) => row.name === name),
+		model: {
+			clear_doc: (_, name) => lines.splice(lines.findIndex((row) => row.name === name), 1),
+			set_value: async (_, name, field, value) => {
+				line[field] = value;
+				if (field === "uom") [line.rate, line.conversion_factor] = prices[value];
+			},
+		},
+		request: { ajax_count: 0 },
+		throw: (box) => {
+			throw Object.assign(new Error(box.message), box);
+		},
+	});
+	// ERPNext's own part, between the two events of ours.
+	const reads = () => Object.assign(line, { uom: "Piece", rate: 6, conversion_factor: 1 });
+	return Object.assign(at, { frm, line, lines, reads });
+}
+
+test("a pack that was scanned stays a pack, at the pack's price", async () => {
+	const at = cart();
+	till.unitPressed(at.root, at.frm, "Sales Invoice Item", "L1");
+	at.reads();
+	assert.equal(await till.keepUnit(at.root, at.frm, "Sales Invoice Item", "L1"), true);
+	assert.deepEqual([at.line.uom, at.line.rate, at.line.conversion_factor], ["Pack", 33, 6]);
+	// Once only: a quantity typed later, or a unit the cashier then chooses, is left alone.
+	at.reads();
+	assert.equal(await till.keepUnit(at.root, at.frm, "Sales Invoice Item", "L1"), false);
+	assert.equal(at.line.uom, "Piece");
+});
+
+test("a single piece, and the same form anywhere but at the till, stay as ERPNext has them", async () => {
+	const piece = cart();
+	piece.line.uom = "Piece";
+	till.unitPressed(piece.root, piece.frm, "Sales Invoice Item", "L1");
+	piece.reads();
+	assert.equal(await till.keepUnit(piece.root, piece.frm, "Sales Invoice Item", "L1"), false);
+	const desk = cart({ route: "Form" });
+	till.unitPressed(desk.root, desk.frm, "Sales Invoice Item", "L1");
+	desk.reads();
+	assert.equal(await till.keepUnit(desk.root, desk.frm, "Sales Invoice Item", "L1"), false);
+	assert.equal(desk.line.uom, "Piece");
+});
+
+test("a pack is sold only while all its pieces are there", async () => {
+	const at = cart({ there: 5 });
+	till.unitPressed(at.root, at.frm, "Sales Invoice Item", "L1");
+	at.reads();
+	await assert.rejects(till.keepUnit(at.root, at.frm, "Sales Invoice Item", "L1"), {
+		title: "Not enough for a whole Pack",
+		message: "One Pack of Toothbrush holds 6 Piece, and 5 are left at Shop. Sell the single pieces instead.",
+	});
+	assert.deepEqual(at.lines, [], "the line is out of the cart");
+	assert.deepEqual(at.went, ["gone Pack"]);
+	// Where ERPNext may sell below nothing, or the goods are not counted, it does so for a pack too.
+	for (const other of [{ there: 5, below: true }, { there: 0, stocked: false }]) {
+		const free = cart(other);
+		till.unitPressed(free.root, free.frm, "Sales Invoice Item", "L1");
+		free.reads();
+		assert.equal(await till.keepUnit(free.root, free.frm, "Sales Invoice Item", "L1"), true);
+		assert.equal(free.line.uom, "Pack");
+	}
+});
+
+test("both forms the till may write are watched: before ERPNext reads the Item, and after it", () => {
+	const at = desk();
+	till.wire(at.root);
+	for (const doctype of ["Sales Invoice Item", "POS Invoice Item"]) {
+		assert.deepEqual(Object.keys(at.on[doctype]), ["item_code", "qty"], doctype);
+	}
+});
