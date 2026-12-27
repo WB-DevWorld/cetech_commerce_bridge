@@ -44,6 +44,9 @@
 		collect: "Waiting to be collected",
 	};
 
+	// The lists of buying (guided/buying.py) that are a storekeeper's: goods to receive, goods to put on the shelf.
+	const RECEIVING = ["receive", "shelf"];
+
 	// The way before the product (public/js/store_guided_requests.js). Absent in a test that loads this file alone.
 	function guidedRequests() {
 		return root.storeGuidedRequests || null;
@@ -144,8 +147,8 @@
 		const tasks = mine.filter((group) => group.kind === "tasks");
 		// Each kind of work as one block. Which block comes first is the person's own work (`data.lead`).
 		const blocks = {
-			receive: buying.filter((group) => group.key === "receive").map(guidedRequests() ? guidedRequests().buyingHtml : () => "").join(""),
-			buying: buying.filter((group) => group.key !== "receive").map(guidedRequests() ? guidedRequests().buyingHtml : () => "").join(""),
+			receive: buying.filter((group) => RECEIVING.includes(group.key)).map(guidedRequests() ? guidedRequests().buyingHtml : () => "").join(""),
+			buying: buying.filter((group) => !RECEIVING.includes(group.key)).map(guidedRequests() ? guidedRequests().buyingHtml : () => "").join(""),
 			book: drawn(tasks.filter((group) => group.key === "book")),
 			goods: drawn(tasks.filter((group) => group.key !== "book")),
 			orders: drawn(mine.filter((group) => !["list", "line", "tasks"].includes(group.kind))),

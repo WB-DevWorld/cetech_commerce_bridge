@@ -49,7 +49,7 @@ from frappe import _
 from frappe.utils import cint, flt
 
 from cetech_commerce_bridge.medusa.client import CONNECTION, StoreRefused
-from cetech_commerce_bridge.medusa.quantity_prices import quantity_steps
+from cetech_commerce_bridge.medusa.quantity_prices import goes_on_from, quantity_steps
 from cetech_commerce_bridge.woocommerce.prices import store_price
 from cetech_commerce_bridge.woocommerce.stock import on_shelf
 
@@ -247,6 +247,17 @@ def steps_of_all(item, by_channel, channels, units=1):
 		else:
 			left_out += max(len(answer) for answer in found)
 	return steps, left_out
+
+
+def goes_on_for_all(item, by_channel, channels, units=1):
+	"""Where the last bulk price goes on (``quantity_prices.goes_on_from``), when it is the same quantity
+	for every seller and currency; else None, since one number has to be true of all."""
+	starts = {
+		goes_on_from(item, flt(line.price) / units, line.price_list, currency, line.company)
+		for channel in channels
+		for currency, line in by_channel.get(channel, {}).items()
+	}
+	return starts.pop() if len(starts) == 1 else None
 
 
 def told(by_channel, channels, skus=None):

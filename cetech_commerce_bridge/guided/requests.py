@@ -51,13 +51,16 @@ from cetech_commerce_bridge.customer_requests import (
 	TOLD,
 	WAITS_FOR_PRODUCT,
 )
-from cetech_commerce_bridge.guided import addresses
+from cetech_commerce_bridge.guided import addresses, checking
+from cetech_commerce_bridge.shop_shelves import why_no_shelf
 from cetech_commerce_bridge.wording import in_words
 
 ORDER = "Purchase Order"
 RECEIPT = "Purchase Receipt"
-# The ERPNext forms that say what they are for, for the requests behind them.
-FORMS = (MATERIAL_REQUEST, ORDER, RECEIPT)
+MOVE = checking.MOVE
+# The ERPNext forms that say what they are for, for the requests behind them. A Stock Entry only where
+# it moves goods out of a checking area (guided/checking.py).
+FORMS = (MATERIAL_REQUEST, ORDER, RECEIPT, MOVE)
 PRODUCT = "PIM Product Model"
 PIM_SKU = "PIM SKU"
 CHECK_IN = "PIM Check In"
@@ -78,6 +81,7 @@ QUEUES = {
 	"pass_on": "Material Requests to check for customers",
 	"order": "Goods to order for customers",
 	"receive": "Goods to receive for customers",
+	"shelf": "Goods to put on the shelf for customers",
 	"waiting": "Requests that wait for someone else",
 }
 WAITING = "waiting"
@@ -294,6 +298,8 @@ def _buy(doc, memo):
 	"""A request that waits for goods: the task is wherever the buying stands in ERPNext."""
 	found = _buying(doc.item, doc.company, doc.get("material_request"), memo)
 	stage = found["stage"]
+	if here := _to_check(doc, stage, memo):
+		return here
 	request, order, receipt = found.get("material_request"), found.get("order"), found.get("receipt")
 	if stage == "request_draft":
 		mine = _my_turn("pass_on")
@@ -452,6 +458,62 @@ def _buy(doc, memo):
 			),
 		)
 	return task
+
+
+def _to_check(doc, stage, memo):
+	"""The goods of this request are in the building and wait to be checked: the task is to put them on
+	the shelf. None while what waits there is not enough and more is still to come."""
+	key = ("to check", doc.item, doc.company)
+	if key not in memo:
+		memo[key] = checking.waiting(doc.company, doc.item)
+	receipts, rest = memo[key]
+	places = {row.warehouse for rows in receipts.values() for row in rows.values()} | set(rest)
+	pieces = sum(row.pieces for rows in receipts.values() for row in rows.values())
+	pieces += sum(sum(found.values()) for found in rest.values())
+	if pieces <= TINY or (stage != "nothing_coming" and pieces + TINY < flt(doc.stock_qty)):
+		return None
+	mine = _my_turn("move")
+	# The oldest delivery first: it has waited longest.
+	receipt = next(reversed(receipts), None)
+	place = sorted(places)[0]
+	task = _task(
+		"to_shelf",
+		"came",
+		_turn(mine),
+		_("Check the goods of Purchase Receipt {0}, then put them on the shelf").format(receipt)
+		if receipt
+		else _("Check the goods in {0}, then put them on the shelf").format(place),
+		_(
+			"{0} came and wait in {1}. Nothing is sold from there: this request is marked when they are at {2}."
+		).format(_times(pieces, _item_name(doc.item, memo)), " and ".join(sorted(places)), doc.warehouse),
+		queue="shelf",
+		mine=mine,
+		who=_("A storekeeper checks the goods and puts them on the shelf."),
+		then=_know(doc),
+		action=_shelf_action(receipt, place),
+	)
+	task["record"] = _record(RECEIPT, receipt) if receipt else _record("Warehouse", place)
+	return task
+
+
+def _shelf_action(receipt, place=None):
+	"""The one press that opens the move out of the checking area: the draft somebody began, or a new
+	one with what waits filled in."""
+	begun = checking.drafts([receipt]).get(receipt) if receipt else None
+	if begun:
+		return _open(
+			MOVE,
+			begun,
+			_("Finish the move to the shelf"),
+			_("Opens the draft {0}. Nothing is moved until it is submitted.").format(begun),
+		)
+	return _make(
+		checking.TO_THE_SHELF if receipt else checking.REST_TO_THE_SHELF,
+		RECEIPT if receipt else "Warehouse",
+		receipt or place,
+		_("Put them on the shelf"),
+		_("Opens a new Stock Entry with these goods filled in. Nothing is moved until it is submitted."),
+	)
 
 
 def _open(doctype, name, label, does):
@@ -810,6 +872,7 @@ def _record_row(row, memo):
 		),
 		**_needed(min(days) if days else None),
 		"action": task["action"],
+		"about": task["record"]["name"],
 		# The one request behind it has its own page; with several, the form names each of them.
 		"go": "request/" + behind[0].name if len(behind) == 1 else None,
 	}
@@ -883,7 +946,7 @@ def _steps(doc, task, papers, memo):
 		elif in_stock and key == "came":
 			note = _("Was in stock")
 		elif index == at and state == WAITING:
-			note = _waits_for(key)
+			note = _("Waiting to be checked") if task["key"] == "to_shelf" else _waits_for(key)
 		elif index == at and task["key"] == "product":
 			note = _("Blocked: it has no Item yet")
 		rows.append(
@@ -964,7 +1027,14 @@ def _elsewhere(doc):
 		places = customer_requests.where_is_it(doc.item, doc.company)
 	except frappe.PermissionError:
 		return []
-	held = [place for place in places if place["warehouse"] != doc.warehouse and flt(place["pieces"]) > TINY]
+	held = [
+		place
+		for place in places
+		if place["warehouse"] != doc.warehouse
+		and flt(place["pieces"]) > TINY
+		# Goods that wait to be checked or are on the road are free to sell nowhere.
+		and not why_no_shelf(place["warehouse"])
+	]
 	if not held:
 		return []
 	return [
@@ -1084,9 +1154,10 @@ def _happened(doc):
 
 
 @frappe.whitelist()
-def banner(doctype, name=None, company=None, items=None):
+def banner(doctype, name=None, company=None, items=None, kind=None):
 	"""What a Material Request, Purchase Order or Purchase Receipt is for on the way of the customers'
-	requests behind it, the one thing to do on it, and the way back.
+	requests behind it, the one thing to do on it, and the way back. The same for a Stock Entry that
+	moves goods from where they wait to be checked to the shelf (``kind``: its purpose).
 
 	A new record that is not saved yet is described from its company and the Items on it (``items``:
 	a JSON list of ``{item_code, warehouse, material_request, purchase_order}``, for a Purchase
@@ -1098,14 +1169,16 @@ def banner(doctype, name=None, company=None, items=None):
 	Receipt always says how to count and where the goods go next."""
 	if doctype not in FORMS:
 		return None
-	form = _form(doctype, name, company, items)
-	if not form:
+	form = _form(doctype, name, company, items, kind)
+	if not form or (doctype == MOVE and not _leaves_the_checking_area(form)):
 		return None
 	behind = _behind(form)
 	if doctype == MATERIAL_REQUEST and not behind and (form.new or form.kind != "Purchase"):
 		return None
 	memo = {}
-	task = {MATERIAL_REQUEST: _on_request, ORDER: _on_order, RECEIPT: _on_receipt}[doctype](form, behind)
+	task = {MATERIAL_REQUEST: _on_request, ORDER: _on_order, RECEIPT: _on_receipt, MOVE: _on_move}[doctype](
+		form, behind
+	)
 	if not task:
 		return None
 	station, queue = task.pop("station"), task.pop("queue")
@@ -1133,7 +1206,7 @@ def banner(doctype, name=None, company=None, items=None):
 	}
 
 
-def _form(doctype, name, company, items):
+def _form(doctype, name, company, items, kind=None):
 	"""What the banner needs of the record: saved ones are read here, a new one is as the page sent it."""
 	if name and frappe.db.exists(doctype, name):
 		doc = frappe.get_doc(doctype, name)
@@ -1144,16 +1217,18 @@ def _form(doctype, name, company, items):
 			new=False,
 			docstatus=doc.docstatus,
 			status=doc.get("status"),
-			kind=doc.get("material_request_type"),
+			kind=doc.get("purpose") if doctype == MOVE else doc.get("material_request_type"),
 			company=doc.company,
 			is_return=cint(doc.get("is_return")),
 			rows=[
 				frappe._dict(
 					item_code=row.item_code,
-					warehouse=row.get("warehouse"),
+					warehouse=row.get("s_warehouse") if doctype == MOVE else row.get("warehouse"),
+					to=row.get("t_warehouse"),
+					receipt=row.get("reference_purchase_receipt"),
 					material_request=row.get("material_request"),
 					purchase_order=row.get("purchase_order"),
-					qty=flt(row.get("stock_qty") or row.get("qty")),
+					qty=flt(row.get("stock_qty") or row.get("transfer_qty") or row.get("qty")),
 					ordered=flt(row.get("ordered_qty")),
 					received=flt(row.get("received_qty")),
 					asked=flt(row.get("qty")),
@@ -1179,13 +1254,15 @@ def _form(doctype, name, company, items):
 		new=True,
 		docstatus=0,
 		status=None,
-		kind=None,
+		kind=kind,
 		company=company,
 		is_return=0,
 		rows=[
 			frappe._dict(
 				item_code=str(row.get("item_code") or ""),
-				warehouse=row.get("warehouse"),
+				warehouse=row.get("s_warehouse") if doctype == MOVE else row.get("warehouse"),
+				to=row.get("t_warehouse"),
+				receipt=row.get("reference_purchase_receipt"),
 				material_request=row.get("material_request"),
 				purchase_order=row.get("purchase_order"),
 				qty=0,
@@ -1218,9 +1295,12 @@ def _behind(form):
 	if not items or not form.company or not _may(REQUEST, "read"):
 		return []
 	filters = {"company": form.company, "item": ("in", items), "status": ON_REQUEST}
-	if form.doctype == RECEIPT and form.docstatus == 1:
-		filters["status"] = ("in", (ON_REQUEST, *READY))
-		filters["warehouse"] = ("in", sorted({row.warehouse for row in form.rows if row.warehouse}) or [""])
+	if form.docstatus == 1 and form.doctype in (RECEIPT, MOVE):
+		places = {row.to if form.doctype == MOVE else row.warehouse for row in form.rows}
+		# Goods that wait to be checked reached nobody's shop yet: their requests still wait.
+		if form.doctype == MOVE or not places & set(checking.areas(form.company)):
+			filters["status"] = ("in", (ON_REQUEST, *READY))
+			filters["warehouse"] = ("in", sorted(filter(None, places)) or [""])
 	found = frappe.get_list(
 		REQUEST,
 		filters=filters,
@@ -1241,8 +1321,11 @@ def _chain(form):
 	if form.doctype == MATERIAL_REQUEST:
 		return {form.name} if form.name else set()
 	chain = {row.material_request for row in form.rows if row.get("material_request")}
-	orders = sorted({row.purchase_order for row in form.rows if row.get("purchase_order")})
-	if form.doctype == RECEIPT and orders:
+	orders = {row.purchase_order for row in form.rows if row.get("purchase_order")}
+	if form.doctype == MOVE:
+		orders.update(_orders_of_receipts({row.receipt for row in form.rows if row.receipt}))
+	orders = sorted(orders)
+	if form.doctype in (RECEIPT, MOVE) and orders:
 		chain.update(
 			frappe.get_all(
 				"Purchase Order Item",
@@ -1252,6 +1335,17 @@ def _chain(form):
 			)
 		)
 	return chain
+
+
+def _orders_of_receipts(receipts):
+	if not receipts:
+		return []
+	return frappe.get_all(
+		"Purchase Receipt Item",
+		filters={"parent": ("in", sorted(receipts)), "purchase_order": ("is", "set")},
+		pluck="purchase_order",
+		distinct=True,
+	)
 
 
 def _about(form, behind, memo):
@@ -1483,11 +1577,16 @@ def _on_receipt(form, behind):
 		return task
 	if form.docstatus == 0:
 		mine, refused = _not_refused("put_in", RECEIPT, form.name)
+		area = _checking_area(form)
 		task = _form_task(
 			"receiving",
 			"receive",
 			_("Check the count, then put the goods into stock"),
 			_(
+				"Once it is submitted the accepted goods stand in {0}. Nothing is sold from there: the next step is to check them and put them on the shelf."
+			).format(area)
+			if area
+			else _(
 				"Once it is submitted the accepted goods are in stock. Customers who wait for them are found within about a minute, and whoever wrote their request down gets a note under the bell."
 			)
 			if behind
@@ -1502,7 +1601,168 @@ def _on_receipt(form, behind):
 		)
 		task["help"] = counting
 		return task
-	return _to_the_product(form, behind)
+	left = checking.of_receipt(form.name, form.company)
+	if left:
+		return _next_the_shelf(form, behind, left)
+	area = _checking_area(form)
+	return _to_the_product(
+		form, behind, _("The accepted goods were checked and are out of {0}.").format(area) if area else None
+	)
+
+
+def _checking_area(form):
+	"""The warehouse of this receipt where goods wait to be checked, or None."""
+	areas = set(checking.areas(form.company)) if form.company else set()
+	return next((row.warehouse for row in form.rows if row.warehouse in areas), None)
+
+
+def _next_the_shelf(form, behind, left):
+	"""A submitted receipt whose goods still wait to be checked: nobody can sell them yet. The way on to
+	the product stands beside it, for its photos while the goods are in front of the person."""
+	memo = {}
+	goods = [_times(row.pieces, _item_name(row.item, memo)) for row in list(left.values())[:MOST_NAMED]]
+	if len(left) > MOST_NAMED:
+		goods.append(_("and more"))
+	place = next(iter(left.values())).warehouse
+	why = _("{0}: they wait in {1}. No till and no shop sells from there.").format(", ".join(goods), place)
+	if behind:
+		why += " " + _("The customers who wait for them are found once the goods are on the shelf.")
+	onward = _to_the_product(form, behind, "")
+	task = _form_task(
+		"receiving",
+		"shelf",
+		_("Next: check the goods, then put them on the shelf"),
+		why,
+		_my_turn("move"),
+		_("A storekeeper checks the goods and puts them on the shelf."),
+		_shelf_action(form.name),
+		also=[onward["action"]] if onward["action"] else [],
+	)
+	task["products"] = onward["products"]
+	return task
+
+
+def _leaves_the_checking_area(form):
+	"""Whether this Stock Entry moves goods from where they wait to be checked. Its other rows, if any,
+	are no part of the way and are left out."""
+	if form.kind != checking.TRANSFER or not form.company:
+		return False
+	areas = set(checking.areas(form.company))
+	form.rows = [row for row in form.rows if row.warehouse in areas and row.to not in areas]
+	return bool(form.rows)
+
+
+def _on_move(form, behind):
+	"""A Stock Entry out of the checking area: look at the goods, save, put them on the shelf."""
+	if form.docstatus == 2:
+		return None
+	area = form.rows[0].warehouse
+	shelves = sorted({row.to for row in form.rows if row.to})
+	if form.docstatus == 1:
+		return _on_the_shelf(form, behind, area, shelves)
+	damaged = checking.damaged_place(form.company)
+	looking = [
+		*(
+			[]
+			if shelves
+			else [_("Target Warehouse is empty: choose the shop or store the goods are sold from.")]
+		),
+		_(
+			"Qty is what you looked at and found good. What you leave out stays in {0} and on the first page."
+		).format(area),
+		_("Damaged or wrong: give them a row of their own with {0} as its Target Warehouse.").format(damaged)
+		if damaged
+		else _(
+			"Damaged or wrong: give them a row of their own, with your warehouse for damaged goods as its Target Warehouse."
+		),
+	]
+	goods = _moving(form)
+	goes = (
+		_("{0} go from {1} to {2}.").format(goods, area, ", ".join(shelves))
+		if shelves
+		else _("{0} leave {1}.").format(goods, area)
+	)
+	mine = _my_turn("move") and _may(MOVE, "submit")
+	who = _("A storekeeper checks the goods and puts them on the shelf.")
+	if form.new:
+		task = _form_task(
+			"receiving",
+			"shelf",
+			_("Look at the goods, then save"),
+			goes + " " + _("Nothing is moved until this is saved and then submitted."),
+			mine,
+			who,
+			{
+				"kind": "save",
+				"label": _("Save what you checked"),
+				"does": _("Saves it as a draft. The goods still wait in {0}.").format(area),
+			},
+		)
+	else:
+		task = _form_task(
+			"receiving",
+			"shelf",
+			_("Put the goods on the shelf"),
+			goes + " " + _("Once this is submitted they can be sold from there."),
+			mine,
+			who,
+			{
+				"kind": "submit",
+				"label": _("Put them on the shelf"),
+				"does": _("Submits this Stock Entry."),
+			},
+		)
+	task["help"] = looking
+	return task
+
+
+def _moving(form):
+	"""The goods of the move in words, in pieces, however their rows count them."""
+	memo, pieces = {}, {}
+	for row in form.rows:
+		count = flt(row.count) * (flt(row.factor) or 1) if form.new else flt(row.qty)
+		pieces[row.item_code] = pieces.get(row.item_code, 0) + count
+	goods = [_times(pieces[item], _item_name(item, memo)) for item in list(pieces)[:MOST_NAMED]]
+	if len(pieces) > MOST_NAMED:
+		goods.append(_("and more"))
+	return ", ".join(goods)
+
+
+def _on_the_shelf(form, behind, area, shelves):
+	"""The goods are where they are sold from. What is still missing for the till is said here, because
+	the till needs a price and nothing else: no photo, no words and no approval."""
+	told = [_("The goods stand in {0} now.").format(", ".join(shelves))]
+	receipts = sorted({row.receipt for row in form.rows if row.receipt})
+	if any(checking.of_receipt(receipt, form.company) for receipt in receipts):
+		told.append(_("Some of this delivery still waits in {0}: it stays on the first page.").format(area))
+	told.append(_till_words({row.item_code for row in form.rows}, form.company, shelves))
+	return _to_the_product(form, behind, " ".join(filter(None, told)))
+
+
+def _till_words(items, company, shelves):
+	"""Whether the company's tills at these shelves can sell the goods now, or which has no price."""
+	tills = frappe.get_all(
+		"POS Profile",
+		filters={"company": company, "disabled": 0, "warehouse": ("in", shelves or [""])},
+		pluck="selling_price_list",
+		distinct=True,
+	)
+	memo = {}
+	for price_list in filter(None, tills):
+		priced = set(
+			frappe.get_all(
+				"Item Price",
+				filters={"price_list": price_list, "item_code": ("in", sorted(items))},
+				or_filters=[["valid_upto", "is", "not set"], ["valid_upto", ">=", nowdate()]],
+				pluck="item_code",
+			)
+		)
+		without = sorted(items - priced)
+		if without:
+			return _("The till cannot sell {0} yet: it has no price in {1}.").format(
+				_item_name(without[0], memo), price_list
+			)
+	return _("The till can sell them from now on.") if any(tills) else None
 
 
 def _units(form):
@@ -1536,16 +1796,13 @@ def _units(form):
 	return lines
 
 
-def _to_the_product(form, behind):
-	"""Receiving ends here: the one way on to the product in the PIM, for whoever may open it."""
+def _to_the_product(form, behind, told=None):
+	"""Receiving ends here: the one way on to the product in the PIM, for whoever may open it. ``told``
+	says where the goods are now, where there is more to say than that they are in stock."""
+	told = _("The accepted goods are in stock.") if told is None else told
 	products = _products(sorted({row.item_code for row in form.rows if row.item_code}))
-	told = (
-		_(
-			"The accepted goods are in stock. Sales staff tell the customers who waited: their requests are named here."
-		)
-		if behind
-		else _("The accepted goods are in stock.")
-	)
+	if behind:
+		told += " " + _("Sales staff tell the customers who waited: their requests are named here.")
 	unfinished = next(
 		(row for row in products if row["product"] and row["open"] and not row["approved"]), None
 	)
@@ -1644,6 +1901,8 @@ def _back(form):
 		field, doctype = "material_request", MATERIAL_REQUEST
 	elif form.doctype == RECEIPT:
 		field, doctype = "purchase_order", ORDER
+	elif form.doctype == MOVE:
+		field, doctype = "receipt", RECEIPT
 	else:
 		return None
 	names = {row.get(field) for row in form.rows if row.get(field)}

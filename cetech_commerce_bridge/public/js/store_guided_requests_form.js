@@ -6,6 +6,7 @@
 //   On a Material Request, Purchase Order and Purchase Receipt   a banner: what this form is for, the
 //                                    one action, and "Return to the request", which needs no
 //                                    browser history
+//   On a Stock Entry                 the same, only where it moves goods out of the checking area
 //   On a Bridge Customer Request     what to do on the full form, and the way back to its own page
 //
 // Only these forms load it (doctype_js in hooks.py), so that no other page carries its weight. What it
@@ -23,7 +24,7 @@
 
 	const { REQUEST, esc, mapped, muted, strip, submitAsking, t, toRoute } = shared || {};
 	const METHOD = "cetech_commerce_bridge.guided.requests.";
-	const FORMS = ["Material Request", "Purchase Order", "Purchase Receipt"];
+	const FORMS = ["Material Request", "Purchase Order", "Purchase Receipt", "Stock Entry"];
 	const PAGE = "store-home";
 	const MAKE_ORDER = "erpnext.stock.doctype.material_request.material_request.make_purchase_order";
 
@@ -103,11 +104,16 @@
 		const args = { doctype: frm.doctype };
 		if (fresh) {
 			args.company = frm.doc.company;
+			if (frm.doc.purpose) args.kind = frm.doc.purpose;
 			args.items = JSON.stringify(
 				(frm.doc.items || []).map(function (row) {
 					return {
 						item_code: row.item_code,
 						warehouse: row.warehouse,
+						// A Stock Entry: from where, to where, and the receipt the goods came by.
+						s_warehouse: row.s_warehouse,
+						t_warehouse: row.t_warehouse,
+						reference_purchase_receipt: row.reference_purchase_receipt,
 						material_request: row.material_request,
 						purchase_order: row.purchase_order,
 						// For the sentence on how a pack or a carton is counted.

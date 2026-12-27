@@ -63,6 +63,8 @@ doctype_js = {
 	"Sales Invoice": ["public/js/store_guided_lead.js", "public/js/store_guided_form.js"],
 	# A courier's Shipment of such an order: what to fill in, and how the delivery ended.
 	"Shipment": ["public/js/store_guided_lead.js", "public/js/store_guided_form.js"],
+	# A bulk price that ends, after which the full price comes back (bulk_prices.py).
+	"Pricing Rule": "public/js/store_bulk_price.js",
 	# Closing a shift at the till: what to count, and the way to the next one.
 	"POS Closing Entry": "public/js/store_till.js",
 	"Bridge Store Customer": "public/js/erase_customer.js",
@@ -77,6 +79,7 @@ doctype_js = {
 	"Material Request": ["public/js/store_guided_lead.js", "public/js/store_guided_requests_form.js"],
 	"Purchase Order": ["public/js/store_guided_lead.js", "public/js/store_guided_requests_form.js"],
 	"Purchase Receipt": ["public/js/store_guided_lead.js", "public/js/store_guided_requests_form.js"],
+	"Stock Entry": ["public/js/store_guided_lead.js", "public/js/store_guided_requests_form.js"],
 }
 
 # The price list and the tax of a customer at the till go together (tills.party_details).

@@ -10,6 +10,8 @@ for marked and first:
 
 - **Goods to receive**: draft Purchase Receipts to finish, and submitted Purchase Orders with goods
   still to come.
+- **Goods to check and put on the shelf**: what came into a checking area and can be sold by nobody
+  until it is moved (guided/checking.py).
 - **Purchase Orders that wait for your approval**: drafts above the amount of an ERPNext
   Authorization Rule that names this person as the one who approves.
 - **Material Requests to check**: draft purchase requests.
@@ -26,6 +28,7 @@ import frappe
 from frappe import _
 from frappe.utils import flt, getdate, nowdate
 
+from cetech_commerce_bridge.guided import checking
 from cetech_commerce_bridge.guided import requests as guided
 from cetech_commerce_bridge.guided.requests import MATERIAL_REQUEST, ORDER, RECEIPT
 
@@ -38,13 +41,14 @@ MOST_NAMED = 3
 
 GROUPS = {
 	"receive": "Goods to receive",
+	"shelf": "Goods to check and put on the shelf",
 	"approve": "Purchase Orders that wait for your approval",
 	"check": "Material Requests to check",
 	"order": "Material Requests to order",
 	"finish": "Purchase Orders to finish",
 }
 # The lists of guided/requests.py whose rows are shown here, so that nothing stands on the page twice.
-TAKES = ("receive", "order", "pass_on")
+TAKES = ("receive", "shelf", "order", "pass_on")
 
 
 def home(queues=None):
@@ -58,6 +62,7 @@ def home(queues=None):
 	drafts = _draft_orders()
 	groups = (
 		_receive(queues.get("receive") or []),
+		_shelf(queues.get("shelf") or []),
 		_approve(drafts),
 		_check(queues.get("pass_on") or []),
 		_to_order([row for row in ordering if _of(row) == MATERIAL_REQUEST]),
@@ -131,6 +136,38 @@ def _receive(customers):
 				_("All Purchase Orders with goods still to come"), ORDER, _to_receive_filter(), len(orders)
 			),
 			_list(_("All draft Purchase Receipts"), RECEIPT, _drafts_filter(RECEIPT), len(drafts)),
+		],
+	)
+
+
+def _shelf(customers):
+	mine = guided._my_turn("move")
+	if not mine and not customers:
+		return None
+	receipts, rest = checking.waiting() if mine else ({}, {})
+	# ERPNext's own rights say which receipts and which warehouses this person may see.
+	seen = (
+		_names(RECEIPT, {"name": ("in", list(receipts))}, "posting_date asc, creation asc")
+		if receipts
+		else []
+	)
+	places = [place for place in sorted(rest) if frappe.has_permission("Warehouse", doc=place)]
+	begun = checking.drafts(seen)
+	theirs = {row.get("about") for row in customers}
+	entries = [("customers", row) for row in customers]
+	entries += [("came", (name, receipts[name], begun.get(name))) for name in seen if name not in theirs]
+	entries += [("rest", (place, rest[place])) for place in places if place not in theirs]
+	return _group(
+		"shelf",
+		entries,
+		{"came": _came_row, "rest": _rest_row},
+		[
+			_list(
+				_("All Purchase Receipts with goods to check"),
+				RECEIPT,
+				{"name": ["in", seen]},
+				len(seen),
+			)
 		],
 	)
 
@@ -266,6 +303,40 @@ def _order_row(name):
 		"stuck": refused,
 		"action": action,
 	}
+
+
+def _came_row(what):
+	name, rows, begun = what
+	doc = frappe.db.get_value(RECEIPT, name, ["supplier_name", "posting_date"], as_dict=True)
+	pieces = {}
+	for row in rows.values():
+		pieces[row.item] = pieces.get(row.item, 0) + row.pieces
+	return {
+		"title": _("Finish the move to the shelf")
+		if begun
+		else _("Check the goods, then put them on the shelf"),
+		"line": _line(_("Purchase Receipt {0}").format(name), doc.supplier_name, _pieces(pieces)),
+		"late": None,
+		"needed": _("Came on {0}. Nobody can sell them yet.").format(guided._date(doc.posting_date)),
+		"action": guided._shelf_action(name),
+	}
+
+
+def _rest_row(what):
+	place, pieces = what
+	return {
+		"title": _("Check the goods, then put them on the shelf"),
+		"line": _line(place, _pieces(pieces)),
+		"late": None,
+		"needed": _("They came without a Purchase Receipt. Nobody can sell them yet."),
+		"action": guided._shelf_action(None, place),
+	}
+
+
+def _pieces(pieces):
+	memo = {}
+	words = [guided._times(count, guided._item_name(item, memo)) for item, count in pieces.items()]
+	return ", ".join([*words[:MOST_NAMED], _("and more")] if len(words) > MOST_NAMED else words)
 
 
 def _check_row(name):

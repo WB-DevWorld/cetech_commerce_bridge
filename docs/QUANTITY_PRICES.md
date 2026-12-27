@@ -60,6 +60,15 @@ Read on staging's one rule on 5 December 2026 (`Claude outputs/cb_lanes_2026-12-
 - **A rule for another unit.** ERPNext counts a rule set for a Box in boxes: from 2 Box at 900.00 on a Box of 100 is from 200 pieces at 9.00 each, and so the line shows it, with "set for a Box of 100". In ERPNext it applies to a sale entered in that unit.
 - **Priority.** Where a Pricing Rule with a higher priority always applies too, ERPNext never uses the lower one. The line leaves it out and says so: "ERPNext does not use Pricing Rule A: Pricing Rule B has a higher priority." A higher one that also asks for something else (an amount, a warehouse, a coupon) hides nothing, because it does not always apply.
 - **A sale at the store** counts only between its first and last moment, as the store keeps them.
+- **The last step and the rule that goes on from it** (27 December 2026) are one step here: a rule up to 30 and one from 31 on at the same price for the same people read as "from 21", because that is what a customer pays.
+
+## The last bulk price goes on for whoever buys more (27 December 2026, PIM D80)
+
+The owner's rule: above the last bulk price a customer may still buy, at that step's price, and wholesale prices begin there. ERPNext does otherwise: a Pricing Rule with a Max Qty of 30 says nothing about the 31st piece, so the price of one comes back. At the till 30 pieces cost 324.00 and 31 cost 372.00.
+
+**Where it is put right: in ERPNext's own rules**, so that the till, the desk and every shop agree. The form of a selling Pricing Rule on items, for everybody or for a Customer Group, whose Max Qty is the last one (no other rule in use covers the next piece for the same people), says so in one line and has a light button, **Let this price go on above 30**. It makes a second Pricing Rule, from 31 on and without an end, at the same price, price list, company, currency, days and priority, titled "..., above 30". Nothing happens by itself, and the first rule is not changed. Whoever may make Pricing Rules in ERPNext may press it; a rule that came from a Promotional Scheme is left to its scheme, and so is one with other conditions. `bulk_prices.py` (`above`, `go_on`), `public/js/store_bulk_price.js`; tests `test_bulk_prices`.
+
+**Where wholesale begins stays known.** The pair is still read as "the last bulk price ends at 30": with **Say Where Wholesale Begins** ticked a Medusa shop is told 31 (`medusa/quantity_prices.py`, `goes_on_from`; `docs/MEDUSA.md`).
 
 ## A web order at a quantity price
 

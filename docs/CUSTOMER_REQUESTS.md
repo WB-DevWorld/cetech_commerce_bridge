@@ -90,8 +90,9 @@ oldest first:
 | Material Requests to check for customers | Buying staff | One draft Material Request: opens it |
 | Goods to order for customers | Buying staff | One Material Request with goods not yet ordered: opens a new Purchase Order with them filled in. A draft Purchase Order: opens it |
 | Goods to receive for customers | Stock staff | One Purchase Order with goods to come: opens a new Purchase Receipt with them filled in. A draft Purchase Receipt: opens it. A Material Request that asks for goods to be moved from another store: opens it |
+| Goods to put on the shelf for customers | Stock staff | One Purchase Receipt whose goods came and wait to be checked: opens a new Stock Entry with them filled in, or the draft somebody began |
 
-On the first page the last three stand inside each person's own buying work (`guided/buying.py`): **Material Requests to check**, **Material Requests to order**, **Purchase Orders to finish** and **Goods to receive** hold every such record the person may read, with the rows customers wait for marked **A customer waits for this** and first. The lists above remain as pages of their own, reached from a form's **Return to**.
+On the first page the last four stand inside each person's own buying work (`guided/buying.py`): **Material Requests to check**, **Material Requests to order**, **Purchase Orders to finish**, **Goods to receive** and **Goods to check and put on the shelf** hold every such record the person may read, with the rows customers wait for marked **A customer waits for this** and first. The lists above remain as pages of their own, reached from a form's **Return to**.
 
 A row for an ERPNext record says for how many customers it is. **Requests that wait for someone else**
 is one line with its count, and its list says for each request who has it now. A day the customer
@@ -117,6 +118,27 @@ record of its company with its Item on it. On a Purchase Receipt the box says ho
 short and damaged goods and cartons, and once the goods are in stock it leads to the product in the
 PIM: its page where it is not approved yet, **Start the product from photos** where it has none, or the
 words of who prepares it next for somebody who may not open the PIM.
+
+**From the checking area to the shelf** (27 December 2026, `guided/checking.py`, `test_guided_checking`).
+A company may receive its goods into a warehouse of the type Receiving, "Goods Received, To Check" in
+CETECH-ERPNext's buying set-up. Nothing is sold from there (`docs/STORE_CONNECTION.md`), and a request is
+marked only when its goods are at its own shop or store. Until this was built the box on the submitted
+receipt said "Receiving is finished", the request of a customer who waited for those goods said "Nothing is on
+order for these goods now", and the move to the shelf was named nowhere. Now:
+
+- The box on the receipt says **Next: check the goods, then put them on the shelf**, the same row stands on the
+  storekeeper's first page, and one press opens ERPNext's own Stock Entry (Material Transfer) with what still
+  waits filled in. That form carries the box too: what goes from where to where, how to leave out what is not
+  good, **Save what you checked**, **Put them on the shelf**, and at the end where the goods stand, whether the
+  company's till can sell them (it needs a price and nothing else), and who has the product next.
+- *What waits* is ERPNext's own count in such warehouses (Bin), shared out to the Purchase Receipts that brought
+  it: what was moved in the name of a receipt (`Reference Purchase Receipt`) comes off that receipt, and the rest
+  belongs to the newest deliveries. What no receipt accounts for (a cash bill with Update Stock, a stock count) is
+  one row for its warehouse.
+- *The shelf* is the warehouse the goods were asked for or ordered for, else the Item's own default warehouse in
+  that company, else the one warehouse this company's tills and shops sell from. Where none of these says it, the
+  box is left empty and the person chooses. A warehouse nothing is sold from is never filled in.
+- A request whose goods wait there says so: step Goods came, "Waiting to be checked", a storekeeper has it.
 
 **What it does not do.** Nothing here submits, orders, receives or moves stock by itself, and no
 existing rule changed. Free stock at another shop or store of the company is said in words on the
@@ -207,7 +229,11 @@ yours to tell, like a request written down at the counter.
    what is on a Purchase Order stay counted, and the figure never goes below nought. The Material
    Request is not changed: at the moment the request is marked it gets one comment that names the
    request and says that it can be stopped if nothing more is to be bought on it.
-6. **A line whose goods came only in part.** A shop may finish a line it answers for itself although
+6. **Goods that came and wait to be checked.** They are off their Purchase Order and on no shelf yet, so for
+   a while ERPNext shows nothing on the way. They count as on the way until they reach a shop or store, so
+   the next customer who asks is covered by them ("Covered by ... 10 that came and wait to be checked in
+   Goods Received, To Check") and nobody buys them twice.
+7. **A line whose goods came only in part.** A shop may finish a line it answers for itself although
    not all its pieces are here, when its goods are ordered (on a Material Request that is no longer a
    draft) and some of them have come into its shop or store since the line was written down. What
    the shelf holds at that moment is not asked: the shop's customers may have bought every piece that

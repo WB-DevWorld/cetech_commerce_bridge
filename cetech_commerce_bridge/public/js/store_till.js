@@ -11,6 +11,9 @@
 // Taking the money   ERPNext puts the whole amount on Cash. Another way of paying that is pressed after it
 //                    showed nothing, and the sale was booked as cash. The whole amount now moves to the way
 //                    that was pressed. An amount somebody split is left as it is.
+// A pack scanned     ERPNext finds the pack by its barcode and shows its price, and then puts one piece at
+//                    the piece's price in the cart: a pack of six went out for the price of one. The unit
+//                    that was scanned or pressed now stays, with its own price.
 // A trade customer   Whoever buys at a price list of their own is named with it, because ERPNext shows 0.00
 //                    and "Price is not set" for goods that list does not hold.
 // Closing a shift    A line over the POS Closing Entry says what to count and where to type it, and once it
@@ -130,6 +133,65 @@
 		return true;
 	}
 
+	function atTill(root, frm) {
+		const pos = root.cur_pos;
+		return Boolean((root.frappe.get_route() || [])[0] === TILL && pos && frm && frm === pos.frm);
+	}
+
+	// ERPNext answers in several calls, each started by the one before it.
+	async function answered(root) {
+		const { frappe } = root;
+		for (let round = 0; round < 20; round++) {
+			await frappe.after_ajax();
+			await new Promise((resolve) => setTimeout(resolve, 0));
+			if (!frappe.request.ajax_count) return;
+		}
+	}
+
+	// The unit of each line as it was scanned or pressed, by the line's name: ERPNext clears it when it
+	// reads the Item. Its price is then ERPNext's own for that unit.
+	const pressed = new Map();
+
+	function unitPressed(root, frm, doctype, name) {
+		const row = atTill(root, frm) && root.frappe.get_doc(doctype, name);
+		if (row && row.uom) pressed.set(name, row.uom);
+	}
+
+	async function keepUnit(root, frm, doctype, name) {
+		const { frappe, __ } = root;
+		const unit = pressed.get(name);
+		if (!unit || !atTill(root, frm)) return false;
+		pressed.delete(name);
+		let row = frappe.get_doc(doctype, name);
+		if (!row || !row.item_code || row.uom === unit) return false;
+		await frappe.model.set_value(doctype, name, "uom", unit);
+		await answered(root);
+		row = frappe.get_doc(doctype, name);
+		// ERPNext looked whether one piece is there. A pack needs all of its pieces.
+		const pos = root.cur_pos;
+		if (pos.allow_negative_stock || !row) return true;
+		const { message } = await pos.get_available_stock(row.item_code, row.warehouse);
+		const [there, stocked, below] = message || [];
+		const holds = Number(row.conversion_factor) || 1;
+		if (!stocked || below || Number(there) + 1e-9 >= Number(row.qty) * holds) return true;
+		// As ERPNext takes a line out of the cart: the total follows the quantity.
+		await frappe.model.set_value(doctype, name, "qty", 0);
+		await answered(root);
+		frappe.model.clear_doc(doctype, name);
+		pos.update_cart_html(row, true);
+		frappe.throw({
+			title: __("Not enough for a whole {0}", [__(unit)]),
+			message: __("One {0} of {1} holds {2} {3}, and {4} are left at {5}. Sell the single pieces instead.", [
+				__(unit),
+				frappe.utils.escape_html(row.item_name || row.item_code),
+				holds,
+				__(row.stock_uom),
+				Number(there),
+				frappe.utils.escape_html(row.warehouse),
+			]),
+		});
+	}
+
 	// The shift's own sums, after it was closed: what was counted against what was expected.
 	function outcome(rows, words) {
 		const off = (rows || []).filter((row) => Math.abs(Number(row.difference) || 0) >= 0.005);
@@ -182,6 +244,13 @@
 			// A press inside the box of an amount is typing, not choosing.
 			if (event.target === event.currentTarget) wayPressed(root, event.currentTarget.getAttribute("data-mode"));
 		});
+		// The till writes one or the other, as POS Settings say.
+		["Sales Invoice Item", "POS Invoice Item"].forEach((doctype) =>
+			frappe.ui.form.on(doctype, {
+				item_code: (frm, cdt, cdn) => void unitPressed(root, frm, cdt, cdn),
+				qty: (frm, cdt, cdn) => keepUnit(root, frm, cdt, cdn),
+			}),
+		);
 		frappe.ui.form.on("Sales Invoice", { selling_price_list: (frm) => void listOf(root, frm) });
 		frappe.ui.form.on("POS Closing Entry", {
 			refresh: (frm) => closing(root, frm),
@@ -190,5 +259,5 @@
 		});
 	}
 
-	return { LEFT_OPEN, closing, fillStart, leftOpen, listOf, nextShift, onTheOtherWay, outcome, sayLeftOpen, shown, starts, wayPressed, wire };
+	return { LEFT_OPEN, closing, fillStart, keepUnit, leftOpen, listOf, nextShift, onTheOtherWay, outcome, sayLeftOpen, shown, starts, unitPressed, wayPressed, wire };
 });

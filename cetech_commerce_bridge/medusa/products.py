@@ -130,6 +130,7 @@ from cetech_commerce_bridge.medusa.product_facts import SWITCH as PRODUCT_FACTS
 from cetech_commerce_bridge.medusa.quantity_prices import (
 	WHOLESALE_FROM,
 	dearer_for_more,
+	goes_on_from,
 	last_step_runs_on,
 	quantity_steps,
 	says_wholesale,
@@ -138,6 +139,7 @@ from cetech_commerce_bridge.medusa.sale_prices import SALE_ENDS, sale_ends, sett
 from cetech_commerce_bridge.medusa.sellers import (
 	SELLERS,
 	agree,
+	goes_on_for_all,
 	is_on,
 	offers,
 	skus_are_sent,
@@ -1122,7 +1124,8 @@ def _steps_and_sales(
 ):
 	"""Put on the variants, each with its price of one, what follows from it in these sales channels: the
 	quantity steps, and when its sale ends. ``sold`` (from ``sellers.offers``): several companies sell it.
-	``wholesale``: a last step that ends runs on, and the variant says where wholesale begins."""
+	``wholesale``: a last step that ends runs on, and the variant says where wholesale begins: there, or where
+	a second rule in ERPNext lets the last price go on."""
 	begins = {}
 	if channels and set(channels) <= set(quantity_shops):
 		for variant in variants:
@@ -1135,6 +1138,12 @@ def _steps_and_sales(
 			dearer = dearer_for_more(steps)
 			if wholesale:
 				steps, begins[variant["sku"]] = last_step_runs_on(steps)
+				if not begins[variant["sku"]]:
+					begins[variant["sku"]] = (
+						goes_on_for_all(variant["item"], sold[variant["sku"]], channels, units)
+						if sold is not None
+						else goes_on_from(variant["item"], one, price_list, currency, company)
+					)
 			if variant.get("pack"):
 				# ERPNext's rules count single units, and Medusa counts packs. Its single unit is counted in the note.
 				variant["prices"] = _pack_prices(variant["prices"], steps, units)

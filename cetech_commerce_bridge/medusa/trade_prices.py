@@ -98,16 +98,19 @@ def preview_trade_prices(store, client=None):
 		frappe.throw(
 			_("No price list is chosen for this store, so there is no price to hold a group's against.")
 		)
-	variants = _store_variants(client or MedusaClient(store))
-	sku_of = {variant["id"]: variant["sku"] for variant in variants}
-	vat = vat_percent(company)
-	everyone, found = {}, []
-	for group in frappe.get_all(
+	groups = frappe.get_all(
 		TRADE_GROUP,
 		filters={"parent": store, "parenttype": CONNECTION, "parentfield": "trade_groups"},
 		fields=["name", "customer_group", "price_list", "prices_include_vat", "take_off_store"],
 		order_by="idx",
-	):
+	)
+	if any(_tax_unknown(group, company) for group in groups):
+		frappe.throw(_tax_unknown_words())
+	variants = _store_variants(client or MedusaClient(store))
+	sku_of = {variant["id"]: variant["sku"] for variant in variants}
+	vat = vat_percent(company)
+	everyone, found = {}, []
+	for group in groups:
 		prices, held = group_prices(
 			variants, group, public_list, currency, company, 0 if group.prices_include_vat else vat, everyone
 		)
@@ -183,6 +186,11 @@ def queue_trade_prices(store, client=None, commit=True):
 				),
 			)
 			words.append(_("{0}: price list in another currency.").format(group.customer_group))
+			continue
+		elif _tax_unknown(group, company):
+			counts.left_out_groups += 1
+			_row_note(group.name, _tax_unknown_words())
+			words.append(_("{0}: nothing was sent, the VAT is not known.").format(group.customer_group))
 			continue
 		else:
 			prices, held = group_prices(
@@ -283,6 +291,18 @@ def price_at(lines, quantity):
 		and (not line["max_quantity"] or quantity <= line["max_quantity"])
 	]
 	return min(holding) if holding else None
+
+
+def _tax_unknown(group, company):
+	"""A list before VAT, and no company whose VAT could be added. Sent as it is, the shop would charge the
+	price without its tax (found with a real Medusa, 27 Dec 2026)."""
+	return not group.take_off_store and not group.prices_include_vat and not company
+
+
+def _tax_unknown_words():
+	return _(
+		"The prices in this list are before VAT, and the store has no Company for Orders, so the VAT to add is not known. Nothing was sent. Choose the company on the Store Connection."
+	)
 
 
 def vat_percent(company):
