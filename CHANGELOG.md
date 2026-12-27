@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-Upgrading: `bench migrate`, no patch, no switch, one new read-only field on a Store Order (**Payment the Shop Held**), and no record that exists is changed.
+## 0.35.0 — 2026-12-27
+
+**Upgrade:** `bench migrate`, no patch, no box or switch, and no record that exists is changed. One new read-only field on a Store Order, **Payment the Shop Held**. **Changed with no switch, at ERPNext's own till:** change leaves the books of the right cash account, Mobile Money is booked as such, a trade customer is not charged VAT on a price that holds it, and a pack scanned by its own barcode is sold as a pack. Staff also see one dark button on ERPNext's forms, the way from the checking area to the shelf, courier deliveries to their end, and orders that wait for their money.
 
 - **A pack stays a pack at the till** (27 Dec 2026; the owner's staff workflow, test B: a carton received and one pack of it sold before the product is prepared for the shops, walked on the screens). No field, right or switch is new.
   - **A money fault.** ERPNext's till finds a pack by its own barcode and shows it at the pack's price ("₵ 33 / Pack"), but pressing it, or scanning it, puts **one piece at the price of one piece** in the cart: 6.00 for a pack of six that costs 33.00, and one piece off the shelf where six went out of the door. ERPNext clears the unit on its way to the server and takes the Item's own again. The line now keeps the unit that was pressed, for as many as are pressed. Nothing already sold is changed.
