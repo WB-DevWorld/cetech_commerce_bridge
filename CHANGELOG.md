@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **A WooCommerce shop that is only read may keep its prices in another currency than its market** (27 Dec 2026; also cut as part of 0.37.3; for a shop priced in dollars that lets customers in Ghana pay in cedis). No field, box, right or switch is new.
+  - **Before**, the connection could not be saved with the Ghana market, and an order in cedis from such a shop waited, or, without a market, became a draft with no VAT.
+  - **Now**, while Sending to This Store Is Allowed is unticked, each order goes by the currency it was paid in: in the market's currency it becomes a draft with the market's company, delivery account and VAT; in any other it waits for a person and says both currencies. Nothing is converted. Prices, stock and offers keep the strict rule, and sending cannot be allowed for such a shop while it has that market.
+  - For a shop in its market's currency nothing changes: two practice orders drafted, submitted and paid with and without this change gave the same records in every field.
+  - Code: `markets.py`, `bridge_store_connection.py`, `bridge_market.py`. Tests: `test_markets` (two new, three set to a shop that may be sent to). `docs/MARKETS.md`, `docs/STAFF_GUIDE.md`.
 - **Bulk prices made in ERPNext reach a WooCommerce shop with B2BKing** (27 Dec 2026; the owner's order for both WooCommerce shops: prices by quantity come from ERPNext's own rules, in one place). Off until ticked; nothing changes on any connection by upgrading. Needs `bench migrate` (four fields on Store Connection).
   - **Send Quantity Prices to This Store**: every hour, and at once with a button, the selling Pricing Rules on an item go to B2BKing's tiered prices: those for everyone, and those of each Customer Group that is paired with a B2BKing group. The rules are read as a Medusa shop's quantity prices are, so both kinds of shop charge the same. Above the last quantity its price goes on.
   - **B2BKing Takes Them as Prices**: the second tick, by a person who looked in the shop. With B2BKing's setting Enter % Instead of Prices on, the shop would read 320.00 as 320% off, and the store app cannot read that setting; so the connection refuses the first tick without this one.
