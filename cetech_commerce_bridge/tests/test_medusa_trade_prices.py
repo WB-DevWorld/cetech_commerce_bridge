@@ -282,6 +282,19 @@ class TestTradePrices(TradeCase):
 			self.held(), [("variant_NAIL", 10.0, None, None), ("variant_ROPE", 90.0, None, None)]
 		)
 
+	def test_a_list_before_vat_waits_until_the_company_is_known(self):
+		"""Without a company nobody knows the VAT: 9.00 before VAT went out as the price a customer pays."""
+		connection = self.connect_trade()
+		frappe.db.set_value(CONNECTION, connection, "order_company", None)
+		counts = trade_prices.queue_trade_prices(connection, commit=False)
+		self.assertEqual((counts.listed, counts.prices, counts.left_out_groups), (0, 0, 1))
+		self.assertIn("no Company for Orders", self.row(connection).last_note)
+		self.assertEqual(self.changes(), [])
+		with self.assertRaisesRegex(frappe.ValidationError, "no Company for Orders"):
+			trade_prices.preview_trade_prices(connection)
+		frappe.db.set_value(trade_prices.TRADE_GROUP, self.row(connection).name, "prices_include_vat", 1)
+		self.assertEqual(trade_prices.queue_trade_prices(connection, commit=False).prices, 2)
+
 	def test_a_refused_key_stops_for_a_person(self):
 		connection = self.connect_trade()
 		self.queue(connection)
