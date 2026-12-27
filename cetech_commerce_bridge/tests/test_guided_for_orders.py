@@ -329,11 +329,30 @@ class TestBroughtFromAnotherStore(ForOrders):
 
 	def test_what_is_promised_to_one_order_is_not_free_for_the_next(self):
 		self.bring()
-		self.pick_up(7971)
+		second = self.pick_up(7971)
 		card = self.card(7971)
 		# Seven stood free and four are promised, so three are left of the four it needs.
-		self.assertEqual(self.labels(card), [ASK])
 		self.assertIn(f"{self.other} (3)", card["why"])
+		self.assertIn("What is missing after that is asked for here", card["why"])
+		store = self.title_of(self.other)
+		self.assertEqual(self.labels(card), [f"Have {rope(3)} brought from {store}"])
+		self.assertIn(ASK, [button["label"] for button in card["buttons"]])
+		move = frappe.get_doc(MR, self.bring(second))
+		self.assertEqual([(row.stock_qty, row.sales_order) for row in move.items], [(3, second.name)])
+
+		# The fourth is still to be asked for, and nothing stands free elsewhere any more.
+		card = self.card(7971)
+		self.assertEqual((card["title"], self.labels(card)), (GONE, [ASK]))
+		self.assertIn(f"{rope(3)}: to be brought from {self.other}.", card["why"])
+		self.assertIn(f"ask for {rope(1)}", card["buttons"][0]["confirm"])
+		request = self.ask(second)["made"]
+		self.assertEqual([row[3] for row in self.rows(request)], [1])
+
+		# Now it waits for both, and each is named with its own record.
+		card = self.card(7971)
+		self.assertEqual(card["title"], WAITS)
+		self.assertIn(f"{rope(3)}: to be brought from {self.other}.", card["why"])
+		self.assertIn(f"{rope(1)}: on Material Request {request}", card["why"])
 
 	def test_goods_that_cannot_be_brought_are_asked_for_in_another_way(self):
 		move = self.bring()

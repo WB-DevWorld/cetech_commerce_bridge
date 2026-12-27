@@ -145,16 +145,18 @@ def say_so(card, facts):
 		return
 	from cetech_commerce_bridge.guided import counting, for_orders
 
-	counts, asks, brings = counting.may_count(), None, None
+	counts, asks, brings, coming = counting.may_count(), None, None, []
 	if sales_order.docstatus == 1:
 		rows = for_orders.look(sales_order, lines)
 		if for_orders.say_so(card, sales_order, rows, counting.button(sales_order.name) if counts else None):
 			return
 		asks, brings = for_orders.button(sales_order.name, rows), for_orders.bring_button(sales_order, rows)
+		coming = for_orders.on_their_way(rows, sales_order.company)
 	card.update(tone="orange", case=NOT_THERE, title=_("The goods are not on the shelf"))
 	said = [_line(row, sales_order.docstatus == 0) for row in lines[:MOST_NAMED]]
 	if len(lines) > MOST_NAMED:
 		said.append(_("{0} more of its products are short too.").format(len(lines) - MOST_NAMED))
+	said += coming[:MOST_NAMED]
 	said += list(filter(None, (_known(row, sales_order.company) for row in lines[:MOST_NAMED])))
 	if counts:
 		said.append(_("Look on the shelf first, because the books can be wrong. Are they there? Count them."))
@@ -174,6 +176,10 @@ def say_so(card, facts):
 				"If they are not there, have them brought from the other store: a storekeeper finds them on the first page, and this order waits. Nothing has to be bought."
 			)
 			if brings and brings["whole"]
+			else _(
+				"If they are not there, have what the other store has brought first. What is missing after that is asked for here: a buyer finds it on the first page, and this order waits."
+			)
+			if brings
 			else _(
 				"If they are not there, ask for them here: a buyer finds them on the first page, and this order waits. If they cannot come, agree with the customer and cancel or refund the order at the shop."
 			)

@@ -107,7 +107,8 @@ def _own(sales_orders):
 	drafts, came, day}}``. ``request`` is the newest Material Request that still brings some, else the newest;
 	``open`` the pieces that are asked for or on order; ``asked`` what ERPNext counts against the order, also
 	where nothing comes of it any more; ``came`` what was received; ``day`` when a supplier is to bring the
-	first of them; ``moved`` that it is another store of the company that they come from."""
+	first of them. What another store of the company is to give: ``moving`` pieces with ``move``, the newest
+	Material Request for them; they are part of ``open``."""
 	names = tuple({name for name in sales_orders if name})
 	if not names:
 		return {}
@@ -127,8 +128,11 @@ def _own(sales_orders):
 		pieces = 0 if row.status == "Stopped" else flt(row.open)
 		own["asked" if row.docstatus else "drafts"] += flt(row.pieces)
 		own.open += pieces
-		if pieces > TINY or not own.brings:
-			own.update(request=row.name, brings=pieces > TINY, moved=row.kind == moves.TRANSFER)
+		if row.kind == moves.TRANSFER and pieces > TINY:
+			own.moving += pieces
+			own.move = row.name
+		elif pieces > TINY or not own.brings:
+			own.update(request=row.name, brings=pieces > TINY)
 	for row in frappe.db.sql(
 		"""select asked.sales_order, asked.item_code, asked.parent as request,
 			sum(line.received_qty * coalesce(nullif(line.conversion_factor, 0), 1)) as came,
@@ -149,13 +153,15 @@ def _own(sales_orders):
 		own.open += flt(row.open)
 		own.came += flt(row.came)
 		if flt(row.open) > TINY:
-			own.update(request=row.request, moved=False)
+			own.request = row.request
 			own.day = min(filter(None, (own.day, row.day)), default=None)
 	return found
 
 
 def _nothing_asked():
-	return frappe._dict(request=None, brings=False, moved=False, open=0, asked=0, drafts=0, came=0, day=None)
+	return frappe._dict(
+		request=None, brings=False, move=None, moving=0, open=0, asked=0, drafts=0, came=0, day=None
+	)
 
 
 def look(sales_order, lines):
@@ -188,17 +194,20 @@ def look(sales_order, lines):
 
 
 def _where_they_stand_free(rows, company):
-	"""``place`` on each line that is still to be asked for: the fullest other shop or store of the company
-	that holds all of it free."""
+	"""``place`` on each line that is still to be asked for: another shop or store of the company that holds
+	some of it free, the fullest first, and ``bring``, how many of them come from there. A second store is
+	offered once the first was asked."""
 	taken = {}
 	for row in rows:
-		row.place = None
+		row.place, row.bring = None, 0
 		if row.ask <= TINY:
 			continue
 		for place in _other_places(row.item, company, row.warehouse):
 			key = (row.item, place["warehouse"])
-			if flt(place["pieces"]) - taken.get(key, 0) + TINY >= row.ask:
-				row.place, taken[key] = place, taken.get(key, 0) + row.ask
+			free = flt(place["pieces"]) - taken.get(key, 0)
+			if free > TINY:
+				row.place, row.bring = place, min(free, row.ask)
+				taken[key] = taken.get(key, 0) + row.bring
 				break
 
 
@@ -257,21 +266,25 @@ def button(sales_order, rows):
 
 def bring_button(sales_order, rows):
 	"""The press that has the goods brought from another shop or store, or None. ``whole``: that is all the
-	order lacks. Else the rest is asked for afterwards."""
+	order lacks. Else the rest is asked for afterwards, on the same card."""
 	from cetech_commerce_bridge.guided import requests as guided
 
 	open_ones = [row for row in rows if row.ask > TINY]
 	there = [row for row in open_ones if row.place]
 	if not there or not may_ask():
 		return None
-	whole, stores = len(there) == len(open_ones), list(dict.fromkeys(row.place["title"] for row in there))
-	goods = [_("{0} from {1}").format(guided._times(row.ask, row.title), row.place["title"]) for row in there]
+	all_of = [row for row in there if row.bring + TINY >= row.ask]
+	whole, stores = len(all_of) == len(open_ones), list(dict.fromkeys(row.place["title"] for row in there))
+	goods = [
+		_("{0} from {1}").format(guided._times(row.bring, row.title), row.place["title"]) for row in there
+	]
 	if len(stores) > 1:
 		label = _("Have them brought from other stores")
 	elif whole:
 		label = _("Have them brought from {0}").format(stores[0])
 	else:
-		label = _("Have {0} brought from {1}").format(_several([row.title for row in there]), stores[0])
+		some = [row.title if row in all_of else guided._times(row.bring, row.title) for row in there]
+		label = _("Have {0} brought from {1}").format(_several(some), stores[0])
 	return {
 		"action": "post",
 		"label": label,
@@ -300,8 +313,34 @@ def _more_than_short(rows):
 
 
 def stands(row, company, memo):
-	"""How far the goods of one line are: ``(sentence, task)``, the task being the one of
-	``requests.bought``, or None where ERPNext names no record that brings them."""
+	"""How far the goods of one line are: ``[(sentence, task)]``, the task being the one of
+	``requests.bought``, or None where ERPNext names no record that brings them. Two of them where another
+	store gives a part and a supplier the rest."""
+	from cetech_commerce_bridge.guided import requests as guided
+
+	own = row.own
+	bought = own.open - own.moving
+	parts = []
+	if own.move:
+		parts.append((own.move, own.moving))
+	if bought > TINY or own.came > TINY or not own.move:
+		parts.append((own.request, bought))
+	# With a count where only a part is meant. Else without: more may be asked for than the shelf lacks at
+	# this moment (``_more_than_short``).
+	counts = len(parts) > 1 or row.ask > TINY
+	return [
+		_stands(
+			row,
+			request,
+			guided._times(pieces, row.title) if counts and pieces > TINY else row.title,
+			company,
+			memo,
+		)
+		for request, pieces in parts
+	]
+
+
+def _stands(row, request, goods, company, memo):
 	from cetech_commerce_bridge.guided import requests as guided
 
 	doc = frappe._dict(
@@ -309,21 +348,19 @@ def stands(row, company, memo):
 		company=company,
 		warehouse=row.warehouse,
 		stock_qty=row.short,
-		material_request=row.own.request,
+		material_request=request,
 		status=customer_requests.ON_REQUEST,
 	)
-	# Without a count: more may be asked for than the shelf lacks at this moment (``_more_than_short``).
-	goods = row.title
 	found = guided._buying(doc, memo)
 	if found["stage"] == "nothing_coming" and not guided._to_check(doc, found["stage"], memo):
-		if row.refused and frappe.db.get_value(REQUEST, row.own.request, "status") != "Stopped":
+		if row.refused and frappe.db.get_value(REQUEST, request, "status") != "Stopped":
 			return _(
 				"{0}: what came for this order with Material Request {1} was sold or sent to somebody else since. ERPNext takes no second request in the name of one order: a buyer makes a Material Request of their own for them."
-			).format(goods, row.own.request), None
+			).format(goods, request), None
 		if row.refused:
 			return _(
 				"{0}: Material Request {1} asked for this and nothing more comes with it. A buyer opens it again or tells why."
-			).format(goods, row.own.request), None
+			).format(goods, request), None
 		return _("{0}: asked for or on order already.").format(goods), None
 	task = guided.bought(doc, memo)
 	record = (task.get("record") or {}).get("name")
@@ -357,7 +394,7 @@ def say_so(card, sales_order, rows, counting=None):
 	if any(row.ask > TINY for row in rows):
 		return False
 	memo = {}
-	told = [stands(row, sales_order.company, memo) for row in rows]
+	told = [one for row in rows for one in stands(row, sales_order.company, memo)]
 	tasks = [task for _said, task in told if task]
 	mine = next((task for task in tasks if task["mine"] and task["key"] != "to_receive"), None)
 	# A storekeeper can receive nothing before the supplier comes: the press is there, and nothing leads.
@@ -469,6 +506,18 @@ def _goods_of(rows):
 	return ", ".join(guided._times(row.ask, row.title) for row in rows)
 
 
+def on_their_way(rows, company):
+	"""For an order that still lacks some: what of the same goods is asked for already, in sentences."""
+	memo = {}
+	return [
+		said
+		for row in rows
+		if row.ask > TINY and row.own.open > TINY
+		for said, task in stands(row, company, memo)
+		if task
+	]
+
+
 def _called_by_name(sales_order):
 	number = _number_of(sales_order)
 	return _("Order {0}").format(number) if number else _("Sales Order {0}").format(sales_order)
@@ -480,7 +529,7 @@ def bring(sales_order):
 	Material Request for a move, for this order alone. The store app submits it, as for a customer's request
 	(``bring.py``): it buys nothing and moves nothing, and the move itself is a storekeeper's Stock Entry."""
 	doc, rows = _still_lacks(sales_order)
-	rows = [row for row in rows if row.place]
+	rows = [frappe._dict(row, ask=row.bring) for row in rows if row.place]
 	if not rows:
 		frappe.throw(
 			_("No other shop or store of {0} holds them free any more. Open the order again.").format(
@@ -933,7 +982,7 @@ def for_rows(short):
 			continue
 		goods = _several(list(dict.fromkeys(line.title for line in lines)))
 		days = [row.day for row in rows]
-		if all(row.moved for row in rows):
+		if all(row.moving + TINY >= row.open for row in rows):
 			said[name] = _("to be brought from another store: {0}").format(goods)
 		elif all(days):
 			said[name] = _("on order, expected {0}: {1}").format(guided._date(max(days)), goods)
