@@ -19,7 +19,10 @@ for marked and first:
 - **Purchase Orders that wait for your approval**: drafts above the amount of an ERPNext
   Authorization Rule that names this person as the one who approves.
 - **Material Requests to check**: draft purchase requests.
-- **Material Requests to order**: submitted purchase requests that no Purchase Order holds all of.
+- **Suppliers' prices**: Requests for Quotation to send, prices to write down as they come, and answers
+  to compare before the order (guided/prices.py).
+- **Material Requests to order**: submitted purchase requests that no Purchase Order holds all of and
+  whose prices nobody is asking for.
 - **Purchase Orders to finish**: drafts.
 
 Every list is read with ERPNext's own rights (``frappe.get_list``) from ERPNext's own records and
@@ -32,7 +35,7 @@ import frappe
 from frappe import _
 from frappe.utils import flt, getdate, nowdate
 
-from cetech_commerce_bridge.guided import checking, damaged, late
+from cetech_commerce_bridge.guided import checking, damaged, late, prices
 from cetech_commerce_bridge.guided import requests as guided
 from cetech_commerce_bridge.guided.late import TO_RECEIVE
 from cetech_commerce_bridge.guided.requests import MATERIAL_REQUEST, ORDER, RECEIPT
@@ -49,6 +52,7 @@ GROUPS = {
 	"damaged": "Goods that came damaged or wrong",
 	"approve": "Purchase Orders that wait for your approval",
 	"check": "Material Requests to check",
+	"prices": "Suppliers' prices to ask for and compare",
 	"order": "Material Requests to order",
 	"finish": "Purchase Orders to finish",
 }
@@ -72,6 +76,7 @@ def home(queues=None):
 		_damaged(queues.get("damaged") or []),
 		_approve(drafts),
 		_check(queues.get("pass_on") or []),
+		_prices([row for row in ordering if _of(row) in (prices.RFQ, prices.ANSWER)]),
 		_to_order([row for row in ordering if _of(row) == MATERIAL_REQUEST]),
 		_finish([row for row in ordering if _of(row) == ORDER], drafts),
 	)
@@ -238,6 +243,32 @@ def _check(customers):
 	)
 
 
+def _prices(customers):
+	mine = guided._my_turn("begin_asking") or guided._my_turn("write_price")
+	if not mine and not customers:
+		return None
+	asking = prices.standing() if mine else []
+	loose = prices.loose_answers() if mine else []
+	theirs = _named(customers, prices.RFQ)
+	entries = [("customers", row) for row in customers]
+	entries += [("asking", name) for name in asking if name not in theirs]
+	entries += [("loose", name) for name in loose]
+	return _group(
+		"prices",
+		entries,
+		{"asking": _asking_row, "loose": _loose_row},
+		[
+			_list(
+				_("All Requests for Quotation that are not finished"),
+				prices.RFQ,
+				{"name": ["in", asking]},
+				len(asking),
+			),
+			_list(_("All draft Supplier Quotations"), prices.ANSWER, {"docstatus": 0}, len(loose)),
+		],
+	)
+
+
 def _to_order(customers):
 	mine = guided._my_turn("order")
 	if not mine and not customers:
@@ -245,7 +276,8 @@ def _to_order(customers):
 	filters = {"docstatus": 1, "material_request_type": "Purchase", "status": ["in", list(TO_ORDER)]}
 	names = _names(MATERIAL_REQUEST, filters, "schedule_date asc, creation asc") if mine else []
 	# A draft Purchase Order that holds its goods is the next thing to finish, not a second order.
-	theirs = _named(customers, MATERIAL_REQUEST) | _requests_on_a_draft(names)
+	# One whose prices are being asked for stands under Suppliers' prices.
+	theirs = _named(customers, MATERIAL_REQUEST) | _requests_on_a_draft(names) | set(prices.asked(names))
 	entries = [("customers", row) for row in customers]
 	entries += [("to_order", name) for name in names if name not in theirs]
 	return _group(
@@ -431,6 +463,39 @@ def _check_row(name):
 			name,
 			_("Check the Material Request"),
 			_("It opens the draft. Nothing is ordered until a Purchase Order is placed."),
+		),
+	}
+
+
+def _asking_row(name):
+	said = prices.step(name)
+	return {
+		"title": said["title"],
+		"line": _line(_("Request for Quotation {0}").format(name), said["goods"]),
+		**_by(
+			frappe.db.get_value(prices.RFQ, name, "schedule_date"),
+			_("Needed by {0}"),
+			_("Needed by {0}: that day has passed."),
+		),
+		# For a login that may write it and not send it: who does.
+		"stuck": said["who"],
+		"action": said["open"],
+	}
+
+
+def _loose_row(name):
+	return {
+		"title": _("Finish the price of {0}").format(
+			frappe.db.get_value(prices.ANSWER, name, "supplier_name")
+		),
+		"line": _line(_("Supplier Quotation {0}").format(name), _goods(prices.ANSWER, name)),
+		"late": None,
+		"needed": None,
+		"action": guided._open(
+			prices.ANSWER,
+			name,
+			_("Check the price"),
+			_("It opens the draft. Nothing is ordered by keeping a price."),
 		),
 	}
 

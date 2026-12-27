@@ -30,6 +30,9 @@
 .cb-guide-requests a { text-decoration: underline; text-underline-offset: 3px; }
 .cb-guide-ways { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 6px; }
 .cb-guide-ways .btn { min-height: 32px; }
+.cb-prices { list-style: none; margin: 4px 0 8px; padding: 0; }
+.cb-prices li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0; border-top: 1px solid var(--border-color); }
+.cb-lowest { margin-left: 6px; padding: 1px 8px; border-radius: 999px; background: var(--bg-green, #e4f5e9); color: var(--text-on-green, #16794c); font-size: 12px; }
 .cb-guide .cb-muted { color: var(--text-muted); }
 @media (max-width: 640px) {
 	.cb-guide { margin-left: 8px; margin-right: 8px; }

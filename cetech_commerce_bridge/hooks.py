@@ -96,6 +96,8 @@ doctype_js = {
 	# A customer who asked for goods we did not have is erased from their requests too (D75).
 	"Bridge Customer Request": ["public/js/erase_customer.js", *_BUYING_FORM],
 	"Material Request": _BUYING_FORM,
+	"Request for Quotation": _BUYING_FORM,
+	"Supplier Quotation": _BUYING_FORM,
 	"Purchase Order": _BUYING_FORM,
 	"Purchase Receipt": _BUYING_FORM,
 	"Stock Entry": _BUYING_FORM,
