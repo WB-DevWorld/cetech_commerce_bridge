@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.37.2 — 2026-12-27
+
+**Upgrade:** `bench migrate`, no patch, no new field, box or switch, and no record that exists is changed. One repair on 0.37.1, cut from its tag. 0.37.1 itself was never put on a site: its upgrade line holds for this one too. Goes into one image with PIM 0.43.0.
+
 - **Every button on an order's own page works** (27 Dec 2026; the owner's staff workflow, "Confirm every primary action is visible and honest", walked as sales staff who hold stock rights). No field, right, box or switch is new, and nothing on the server changed.
   - **The fault.** On Orders and Shops, on the page of an order whose goods can go, the one dark button is Make its Delivery Note. Pressed there it did nothing, and every button of the page stayed dead until the page was loaded again. So did Send it again and Book the goods back into stock after a delivery that failed, and Send it again for goods that came back. The page knew only the presses of the store order itself. The newer ones, which open or change a record of ERPNext, were taught to the line over ERPNext's forms: from the Sales Order the same buttons worked.
   - **Now** the page hands every press that is not its own to that line, so both places do the same.
