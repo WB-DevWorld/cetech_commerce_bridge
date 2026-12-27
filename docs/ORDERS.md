@@ -114,7 +114,7 @@ No draft is made, and a note on the Sales Order says why, when: the store has no
 
 Before a draft Sales Order is made, the order waits for a person, with Payment Needs Checking ticked, when:
 
-- its payment reference is also on another store order (read together, both wait: neither is taken for the true one);
+- its payment reference is also on another store order of any shop or company here (read together, both wait: neither is taken for the true one). Where the other order is another shop's, the message names that shop: a shop's own plugin can only refuse a reference it has seen itself, and two shops may take Mobile Money into one wallet;
 - the store refunded part of it;
 - it says it was paid by Paystack, but holds no payment reference.
 

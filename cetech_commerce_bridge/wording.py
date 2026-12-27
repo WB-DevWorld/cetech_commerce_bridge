@@ -70,3 +70,12 @@ def person_name(login):
 	from frappe.utils import get_fullname
 
 	return str(get_fullname(login) or login)[:NAME_LENGTH]
+
+
+def order_and_shop(other, shop):
+	"""Another store order in a sentence for a person who looks at an order of ``shop``: its number, and
+	the shop's name too where that is another one, because two shops may take money into one wallet or one
+	Paystack account and use the same numbers. ``other``: its order_number, external_instance, store_name."""
+	if other.external_instance == shop:
+		return other.order_number
+	return _("{0} of the shop {1}").format(other.order_number, other.store_name or other.external_instance)

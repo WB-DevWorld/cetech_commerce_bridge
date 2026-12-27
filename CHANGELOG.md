@@ -2,11 +2,9 @@
 
 ## Unreleased
 
-- **A sign-in with AccessLobby that does not work out no longer costs people their page** (27 Dec 2026; asked for by the AccessLobby team after reading our code). Only where Let Staff Sign In with AccessLobby is ticked. Upgrading: `bench migrate`, for one new field, empty by default.
-  - **Before**, a late, refused or failed sign-in led to the plain sign-in page, there were 10 minutes to finish, "Your Sign-In Cannot Be Confirmed" offered only Sign out, and a person without access met a dead end.
-  - **Now** every such page has **Try again** or **Sign in with your password**, both leading on to the page the person wanted, with its whole address; there are 30 minutes; and **Ask to be let in** stands on the refusal once **Where to Ask for Access** is filled in on AccessLobby Settings.
-  - Two faults found on the way: Frappe drops what stands behind the question mark when a visitor opens a page of the desk, so the store app sends them to the sign-in page itself for such an address; and after a sign-in without a wanted page people landed on the Desk instead of the first page of their role.
-  - Code: `signin/flow.py`, `signin/pages.py`. Tests: `test_sign_in` (ten new). Docs: `docs/SIGN_IN.md`.
+- **A payment reference that also stands on an order of another shop names that shop** (27 Dec 2026; two shops may take Mobile Money into one wallet, and each shop's own plugin knows its own orders only). Words only: the second order waited for a person before this too, whatever shop and company it is from.
+  - **Before**, the order said "is also on store order 3335", and with two shops nobody knew whose 3335 that is. **Now** it says "3335 of the shop ..." where it is not the same shop.
+  - Code: `wording.order_and_shop`, used by both shop kinds. Tests: `test_orders` (one new, two shops and one reference). Docs: `docs/ORDERS.md`.
 - **A shop helper so that a card payment takes the goods off the shop's stock once** (27 Dec 2026; seen on the staging shop with the first test card through Paystack's own plugin). On no shop until the owner says so; nothing in the store app changed.
   - **The fault.** Paystack's message and the customer's return reached the shop in the same second. The plugin (5.9.0, the newest) looks at the order without a lock, so both marked it paid: one piece sold, two taken off the shop's stock. The money, the order and the Sales Order were right.
   - **The file** lets the second one wait until the first is through. It is in the CETECH Store Connector from version 1.2.0.
@@ -164,6 +162,11 @@
   - **Straight after a sale, a press on a sale in Recent Orders showed nothing** until somebody had pressed New Order first. This was so for every sale. The place beside the list is there now.
   - Of a line that was sold from two batches at once the return does not ask which batch the piece is of: ERPNext takes the first.
   - Code: `till_numbers.py`, `public/js/store_till_numbers.js` (new), `till_returns.py`, `public/js/store_till_return.js`, `hooks.py`. Tests: `test_till_numbers`, `test_store_till_numbers.js` (new), `test_store_till_return.js`.
+- **A sign-in with AccessLobby that does not work out no longer costs people their page** (27 Dec 2026; asked for by the AccessLobby team after reading our code). Only where Let Staff Sign In with AccessLobby is ticked. Upgrading: `bench migrate`, for one new field, empty by default.
+  - **Before**, a late, refused or failed sign-in led to the plain sign-in page, there were 10 minutes to finish, "Your Sign-In Cannot Be Confirmed" offered only Sign out, and a person without access met a dead end.
+  - **Now** every such page has **Try again** or **Sign in with your password**, both leading on to the page the person wanted, with its whole address; there are 30 minutes; and **Ask to be let in** stands on the refusal once **Where to Ask for Access** is filled in on AccessLobby Settings.
+  - Two faults found on the way: Frappe drops what stands behind the question mark when a visitor opens a page of the desk, so the store app sends them to the sign-in page itself for such an address; and after a sign-in without a wanted page people landed on the Desk instead of the first page of their role.
+  - Code: `signin/flow.py`, `signin/pages.py`. Tests: `test_sign_in` (ten new). Docs: `docs/SIGN_IN.md`.
 
 ## 0.37.0 — 2026-12-27
 

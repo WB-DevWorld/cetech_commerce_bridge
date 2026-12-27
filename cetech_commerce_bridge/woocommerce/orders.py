@@ -101,6 +101,7 @@ from cetech_commerce_bridge.woocommerce.client import (
 from cetech_commerce_bridge.woocommerce.stock import item_of
 from cetech_commerce_bridge.wording import (
 	in_words,
+	order_and_shop,
 	refunded_after_its_sales_order,
 	withdrawn_after_its_sales_order,
 )
@@ -896,9 +897,11 @@ def payment_problem(order):
 	other = frappe.db.get_value(
 		ORDER,
 		{"transaction_id": order.transaction_id, "name": ("!=", order.name)},
-		"order_number",
+		["order_number", "external_instance", "store_name"],
+		as_dict=True,
 	)
 	if other:
+		other = order_and_shop(other, order.external_instance)
 		if not _through_a_payment_service(order):
 			# A reference the shop's staff typed, for a transfer or Mobile Money they confirmed by hand.
 			return _(
