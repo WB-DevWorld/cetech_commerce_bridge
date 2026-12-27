@@ -22,12 +22,13 @@
 	// The pieces of goods with a serial number. Asked for at each press and never kept: only the forms that
 	// move goods load that file, and this one runs once, for whichever form was opened first.
 	const pieces = () => (node ? require("./store_guided_numbers.js") : root.storeGuidedNumbers);
-	const api = factory(root, shared, pieces);
+	const worked = node ? require("./store_guided_list.js") : root.storeGuidedList;
+	const api = factory(root, shared, pieces, worked);
 	if (typeof module === "object" && module.exports) module.exports = api;
 	// Once, however many of the forms are opened.
 	if (shared && !root.storeGuidedRequestsForm) api.wire();
 	root.storeGuidedRequestsForm = api;
-})(typeof globalThis !== "undefined" ? globalThis : this, function (root, shared, pieces) {
+})(typeof globalThis !== "undefined" ? globalThis : this, function (root, shared, pieces, worked) {
 	"use strict";
 
 	const { REQUEST, esc, mapped, muted, openFresh, strip, submitAsking, t, toRoute } = shared || {};
@@ -68,7 +69,8 @@
 		);
 	}
 
-	function bannerHtml(banner) {
+	// `list`: the list of the first page this form was opened from (store_guided_list.js), or null.
+	function bannerHtml(banner, list) {
 		const task = banner.task;
 		let html = '<div class="cb-guide" role="region" aria-label="' + esc(t("Where this form stands on the way")) + '">' + strip(banner.station);
 		if (banner.about) {
@@ -92,7 +94,12 @@
 			ways.push('<button type="button" class="btn btn-default btn-sm" data-rq="also" data-index="' + index + '">' + esc(also.label) + "</button>");
 		});
 		if (banner.back) ways.push('<button type="button" class="btn btn-default btn-sm" data-rq="back">‹ ' + esc(banner.back.label) + "</button>");
-		ways.push('<button type="button" class="btn btn-default btn-sm" data-go="' + esc(banner.return.go) + '">' + esc(banner.return.label) + "</button>");
+		// The way back to the one request behind it stands beside the way back to the list. Of two lists the
+		// one it was opened from is enough.
+		const backs = list ? [banner.return, worked.wayBack(list)].filter((way) => way.list || way.go.startsWith("request/")) : [banner.return];
+		backs.forEach(function (way) {
+			ways.push('<button type="button" class="btn btn-default btn-sm" data-go="' + esc(way.go) + '"' + (way.list ? ' data-list="1"' : "") + ">" + esc(way.label) + "</button>");
+		});
 		html += '<div class="cb-guide-ways">' + ways.join("") + "</div>";
 		if (task.action && task.action.does) html += '<p class="cb-muted">' + esc(task.action.does) + "</p>";
 		if (task.who) html += '<p class="cb-who"><strong>' + esc(t("Who has it now")) + ":</strong> " + esc(task.who) + (task.then ? " " + esc(task.then) : "") + "</p>";
@@ -103,7 +110,7 @@
 				.join(", ");
 			html += "</p>";
 		}
-		return html + "</div>";
+		return html + '<div class="cb-guide-following" aria-live="polite"></div></div>';
 	}
 
 	// What a form's one action does: ERPNext's own save, submit and "Create" paths, nothing else.
@@ -125,10 +132,11 @@
 		if (action.kind === "numbers") return pieces().open(frm, scope);
 		if (action.kind === "press") return pressed(frm, frappe, action);
 		if (action.kind === "make") {
+			const own = !action.name || action.name === frm.doc.name;
 			// The Material Request's own button asks for the supplier where its Items have several.
-			if (action.method === MAKE_ORDER && frm.events && frm.events.make_purchase_order) return frm.events.make_purchase_order(frm);
+			if (action.method === MAKE_ORDER && own && frm.events && frm.events.make_purchase_order) return frm.events.make_purchase_order(frm);
 			// Made from another record than the one that is open, where the action names it.
-			const from = action.name && action.name !== frm.doc.name ? { source_name: action.name } : { frm: frm };
+			const from = own ? { frm: frm } : { source_name: action.name };
 			return frappe.model.open_mapped_doc(mapped(action.method, from));
 		}
 		return undefined;
@@ -290,6 +298,22 @@
 		});
 	}
 
+	// The next piece of work of the list, opened as its row on the first page opens it.
+	function goOn(frm, scope, next) {
+		if (!next) return undefined;
+		const undo = worked.goOn(next);
+		if (!next.action) return scope.frappe.set_route.apply(scope.frappe, [PAGE].concat(next.go.split("/")));
+		const asked = act(frm, scope, next.action);
+		// Refused: somebody has done it since this was read, so the line is read again.
+		if (asked && asked.then) {
+			asked.then(null, function () {
+				undo();
+				mount(frm, scope);
+			});
+		}
+		return asked;
+	}
+
 	// Which button of the form is the dark one (store_guided_lead.js, loaded by these forms only).
 	function lead(frm, scope) {
 		if (root.storeGuidedLead) root.storeGuidedLead.drawn(frm, scope.$);
@@ -365,11 +389,15 @@
 				frm.cetech_leads = Boolean(banner);
 				frm.cetech_damaged = (banner && banner.task && banner.task.damaged) || null;
 				if (!banner || !target || !target.length) return lead(frm, scope);
-				const box = scope.$(bannerHtml(banner));
+				const list = worked.of(frm.doc);
+				const box = scope.$(bannerHtml(banner, list));
+				let next = null;
 				target.prepend(box);
 				box.on("click", "[data-rq], [data-go]", function (event) {
 					event.preventDefault();
 					const data = event.currentTarget.dataset;
+					if (data.list) worked.returning();
+					if (data.rq === "following") return goOn(frm, scope, next);
 					if (data.go !== undefined) return frappe.set_route.apply(frappe, [PAGE].concat(data.go.split("/").filter(Boolean)));
 					if (data.rq === "back") return frappe.set_route("Form", banner.back.doctype, banner.back.name);
 					if (data.rq === "price") return act(frm, scope, banner.task.answers[Number(data.index)].action);
@@ -377,6 +405,14 @@
 					return act(frm, scope, banner.task.action);
 				});
 				lead(frm, scope);
+				worked.askNext(frm, frappe, list).then(function (answer) {
+					if (!answer || ticket !== frm.cetech_guide) return;
+					next = answer.next;
+					const dark = Boolean(next) && !worked.ownFirst(frm, list, banner.task.action);
+					if (dark) box.find(".btn-primary").removeClass("btn-primary").addClass("btn-default");
+					box.find(".cb-guide-following").html(worked.nextHtml(answer, dark));
+					lead(frm, scope);
+				});
 			},
 			error: function () {
 				// The form works without its banner.

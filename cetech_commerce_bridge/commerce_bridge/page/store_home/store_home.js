@@ -65,6 +65,11 @@
 		return root.storeGuidedRequests || null;
 	}
 
+	// The list of buying or receiving somebody works through (public/js/store_guided_list.js), where it is loaded.
+	function guidedList() {
+		return root.storeGuidedList || null;
+	}
+
 	// The Dispatch Board and a rider's run (public/js/store_guided_runs.js), where it is loaded.
 	function guidedRuns() {
 		return root.storeGuidedRuns || null;
@@ -522,6 +527,7 @@
 				open(call("home"), function (data) {
 					view.groups = data.groups;
 					draw(homeHtml(data));
+					if (guidedList()) guidedList().backAtList(el);
 				});
 			}
 		}
@@ -552,7 +558,7 @@
 		const again = () => show(frappe.get_route());
 
 		// The presses of the requests' pages, and of the riders', are those files' own.
-		[guidedRequests(), guidedRuns()].forEach((file) => file && file.listen(el, { frappe: frappe, call: call, draw: draw, go: go, again: again }));
+		[guidedList(), guidedRequests(), guidedRuns()].forEach((file) => file && file.listen(el, { frappe: frappe, call: call, draw: draw, go: go, again: again }));
 
 		// After a press of the order's line: the order's page, or the list, as it stands now.
 		const afresh = () => (view.order ? call("order", { name: view.order.name }).then(tookOrder) : again());

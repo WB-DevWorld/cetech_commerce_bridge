@@ -46,6 +46,7 @@ page_js = {
 	# a rider's run (dispatch/board.py).
 	"store-home": [
 		"public/js/store_guided_requests.js",
+		"public/js/store_guided_list.js",
 		"public/js/store_guided_after_sale.js",
 		"public/js/store_guided_orders.js",
 		"public/js/store_guided_runs.js",
@@ -67,6 +68,7 @@ _ORDER_FORM = [
 _BUYING_FORM = [
 	"public/js/store_guided_lead.js",
 	"public/js/store_guided_requests.js",
+	"public/js/store_guided_list.js",
 	"public/js/store_guided_requests_form.js",
 ]
 # The same where goods with a serial number, a batch or an expiry date come in or move (guided/numbers.py).
@@ -91,7 +93,7 @@ doctype_js = {
 	# Also the window for the serial numbers of a parcel (guided/numbers.py).
 	"Delivery Note": [*_ORDER_FORM[:-1], "public/js/store_guided_numbers.js", _ORDER_FORM[-1]],
 	# Also a supplier's payment (guided/bills.py): one of the two lines answers, never both.
-	"Payment Entry": [*_ORDER_FORM, "public/js/store_guided_requests_form.js"],
+	"Payment Entry": [*_ORDER_FORM, *_BUYING_FORM[-2:]],
 	"Sales Invoice": _ORDER_FORM,
 	# A courier's Shipment of such an order: what to fill in, and how the delivery ended.
 	"Shipment": _ORDER_FORM,

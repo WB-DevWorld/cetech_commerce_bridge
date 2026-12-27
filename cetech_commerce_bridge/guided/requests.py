@@ -2219,6 +2219,9 @@ def _with_its_bill(form, task):
 	found = bills.on_receipt(form) if task else None
 	if not found:
 		return task
+	if not found["action"]:
+		task["help"] = [*(task.get("help") or []), found["why"]]
+		return task
 	if task["mine"]:
 		task["also"] = [*task["also"], found["action"]]
 		return task
