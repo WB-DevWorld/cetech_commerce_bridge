@@ -15,7 +15,7 @@
 // The whole way and the steps are drawn by the PIM's `pimJourney` where it is there; where it is not,
 // nothing is shown in their place and everything else works. The functions that end in Html turn the
 // server's answer into the page's words and touch no screen. Looking at a page never saves anything.
-(function (root, factory) {
+;(function (root, factory) {
 	const api = factory(root);
 	if (typeof module === "object" && module.exports) module.exports = api;
 	// Orders and Shops loads it, and each form that needs it: the first one stays.

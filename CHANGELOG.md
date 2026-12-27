@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **ERPNext's Sales Order opens again where the CRM app is installed** (27 Dec 2026; walked on staging as sales staff). No field, right, box or switch is new, and nothing on the server changed.
+  - **The fault.** Frappe joins the scripts of all apps for one form into one text. The CRM app's script for the Sales Order ends without a semicolon, and ours, joined behind it, began with a bracket: the browser read both as one call and stopped. The form showed the customer's name and Submit, and no items. The practice system has no CRM app, so the tests and the walks there did not see it.
+  - **Now** every script that we join to a form or page of others begins with a semicolon of its own.
+  - Code: the files of `doctype_js` and `page_js`. Tests: `test_joined_behind_other_apps.js` (new).
 - **Whoever works through a list is led on to its next row, and who has waited longest stands first** (27 Dec 2026; the owner's staff workflow: "Staff should not have to think about where to click or what to do next"; walked in a browser as accounts, on a phone too, as storekeeper and as sales staff: payments, invoices, parcels, Sales Orders and payment checks one after another, always by the one dark button). No field, right, box or switch is new.
   - **The gap.** Once one of forty payments was booked, its page only led back to the list, and the person looked for where they had been. And the lists of orders showed the newest first, so the customer who had waited longest stood at the end of the last page.
   - **Now** a finished piece of work says **Next: Order 57: check and book the payment** and how many more wait, on the form and on the order's own page. It goes on from the row the person was at. The button is the dark one unless what is left on this order is the same kind of work: whoever packed it also hands it to the courier, but whoever books payments is not sent off to pack, also where their login may do both. A draft that is not booked yet names no next one, and where nothing more waits the page says so.

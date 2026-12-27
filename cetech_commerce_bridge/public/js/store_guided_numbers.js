@@ -11,7 +11,7 @@
 //
 // And where fewer pieces go than serial numbers stand on a row, on the way to the shelf, back to the
 // supplier, or back from a customer: a window to tick which ones (`askWhich`).
-(function (root, factory) {
+;(function (root, factory) {
 	const node = typeof module === "object" && module.exports;
 	const api = factory(node ? require("./store_guided_requests.js") : root.storeGuidedRequests);
 	if (node) module.exports = api;
