@@ -2,12 +2,15 @@
 
 The PIM never imports the store app. Where its page of a product has to show something only the store app knows, it asks through a hook: it calls every function a store app registered under the hook's name, and shows what comes back to a person who may read the product. A store app that fails is logged and left out, and the page still opens (`cetech_pim/services/in_shops.py` is the pattern).
 
-Two hooks, both registered in `cetech_commerce_bridge/hooks.py`. Both read this site's own records only: no shop is asked, nothing is written, and nothing of a shop's key or of the inner settings of its connection is ever in an answer. Code: `cetech_commerce_bridge/guided/product_shops.py`. Tests: `tests/test_guided_product_shops.py`.
+Two hooks about a product at the shops, and three about products that customers asked for and we do not have (part 4), all registered in `cetech_commerce_bridge/hooks.py`. They read this site's own records only: no shop is asked, and nothing of a shop's key or of the inner settings of its connection is ever in an answer. Only `pim_product_added_for` writes, on customers' requests. Code: `cetech_commerce_bridge/guided/product_shops.py` and `cetech_commerce_bridge/new_products.py`. Tests: `tests/test_guided_product_shops.py`, `tests/test_new_products.py`.
 
 | Hook | Function | For |
 | --- | --- | --- |
 | `pim_product_delivery` | `cetech_commerce_bridge.guided.product_shops.delivery(product, surface, country=None)` | Step 3 of preparing a product, "Prepare a shop and market": delivery for this product at this shop, and for one country where the PIM names the market's |
 | `pim_product_in_shops` | `cetech_commerce_bridge.simple.product_in_shops(product)` | "Review and publish": how far the product has come at each shop |
+| `pim_products_asked_for` | `cetech_commerce_bridge.new_products.waiting()` | My Work: what customers asked for that nobody has added yet |
+| `pim_product_asked_for` | `cetech_commerce_bridge.new_products.of_product(product)` | Every step of a product: that customers wait for it, and what happens next with their requests |
+| `pim_product_added_for` | `cetech_commerce_bridge.new_products.added(product, key)` | Which product a request became |
 
 One function the page may call by name, because a line of the second answer gives that name:
 
@@ -139,3 +142,18 @@ A POST call, with `product` and `shop` exactly as a line's `retry.args` gives th
 - A change that is Not Confirmed is never sent again from here: the shop may have it. A PIM Manager looks at the shop and settles it on the send list.
 - Refused, with a sentence that says what to do: a login that may not read the product, or that is not a PIM Manager or System Manager (`PermissionError`); a product or shop that does not exist (`DoesNotExistError`); nothing stopped (`ValidationError`: "Nothing of this product stopped at …").
 - Pressed twice, the second press finds nothing stopped and is refused: no change is listed twice.
+
+## 4. Products that customers asked for
+
+The PIM's side is its decision D81, point 17 (`cetech_pim/services/asked_for.py`), which holds the contract. The rules are in `docs/CUSTOMER_REQUESTS.md`, "A product that is new to us". No answer names a customer.
+
+**`waiting()`** gives a list of `{"key", "words", "line", "mark", "go"}`, the oldest first. One line stands for every waiting request in the same words; `key` is the oldest of them. `line` says how many want how many, at which shops and since when; `mark` the earliest day a customer named; `go` is the request's page, and empty for a login that may not open it. Somebody kept to some companies by User Permissions sees the requests of those companies.
+
+**`of_product(product)`** gives nothing, or `{"line", "why", "state", "go", "label"}` for a product that a request names and that is not finished. `state` is one of:
+
+- `needs_item`: no version has a stock item that can be bought;
+- `choose`: it has versions, and a person says on the request which one is wanted;
+- `goes_on`: there is nothing to choose, or the requests have their Item and wait for the goods;
+- `goods_here`: the goods customers waited for have come. The PIM then opens the product at Step 1 while it has no photo.
+
+**`added(product, key)`** puts the product on the request `key` and on every other waiting request in the same words. It refuses with a `ValidationError` in staff words where the request is gone, waits no more, or was given another product a moment ago; the PIM then makes no product. The same product again changes nothing. It commits nothing; the requests take the stock item in a job after the PIM has saved, and the round of every minute looks again.

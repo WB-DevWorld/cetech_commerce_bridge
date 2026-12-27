@@ -220,13 +220,14 @@
 		html += '<p class="cb-kicker">' + esc(next.state === "done" ? t("Where it stands") : next.mine ? t("What you do next") : t("What happens next")) + "</p>";
 		html += "<h2>" + esc(next.title) + "</h2>";
 		if (next.why) html += "<p>" + esc(next.why) + "</p>";
-		if (next.action) {
-			html += '<div class="cb-buttons">' + actionButton(next.action, true) + (next.also || []).map((also) => actionButton(also, false)).join("") + "</div>";
-			if (next.action.does) html += '<p class="cb-muted cb-does">' + esc(next.action.does) + "</p>";
-			html += '<div class="cb-item-pick" hidden></div>';
-		}
+		// The light ones stand here also for somebody who only waits: the wait may rest on a mistake.
+		const light = (next.also || []).map((also) => actionButton(also, false)).join("");
+		if (next.action) html += '<div class="cb-buttons">' + actionButton(next.action, true) + light + "</div>";
+		if (next.action && next.action.does) html += '<p class="cb-muted cb-does">' + esc(next.action.does) + "</p>";
 		if (next.who) html += '<p class="cb-who"><strong>' + esc(t("Who has it now")) + ":</strong> " + esc(next.who) + "</p>";
 		if (next.then) html += '<p class="cb-muted">' + esc(next.then) + "</p>";
+		if (!next.action && light) html += '<div class="cb-buttons">' + light + "</div>";
+		if (next.action || light) html += '<div class="cb-item-pick" hidden></div>';
 		return html + "</section>";
 	}
 
@@ -376,10 +377,31 @@
 				.finally(() => busy(false));
 		}
 
-		// While the Item is being chosen, the button that opened the box steps aside: one action stands out.
+		// While the Item is being chosen, the buttons above the box step aside: one action stands out.
 		function opener(hidden) {
-			const button = el.querySelector('[data-rq="item"]');
-			if (button) button.hidden = hidden;
+			el.querySelectorAll(".cb-next > .cb-buttons, .cb-next > .cb-does").forEach(function (above) {
+				above.hidden = hidden;
+			});
+		}
+
+		// The box an Item is chosen in: any Item, or one of the versions of the product that was added.
+		function itemBox() {
+			const versions = state.page.next.action && state.page.next.action.versions;
+			if (versions) {
+				return {
+					fieldtype: "Select",
+					options: [{ label: "", value: "" }].concat(versions.map((version) => ({ label: version.label, value: version.item }))),
+					label: t("Which version the customer wants"),
+					fieldname: "item",
+				};
+			}
+			return {
+				fieldtype: "Link",
+				options: "Item",
+				label: t("Item"),
+				fieldname: "item",
+				get_query: () => ({ filters: { disabled: 0, has_variants: 0 } }),
+			};
 		}
 
 		function pickItem(box) {
@@ -387,19 +409,13 @@
 			box.hidden = false;
 			box.innerHTML =
 				'<div class="cb-item-field"></div><div class="cb-buttons"><button type="button" class="cb-btn primary" data-rq="item-save">' +
-				esc(t("Put this Item on the request")) +
+				esc(state.page.next.action && state.page.next.action.versions ? t("Put this version on the request") : t("Put this Item on the request")) +
 				'</button><button type="button" class="cb-btn" data-rq="item-leave">' +
 				esc(t("Not now")) +
 				"</button></div>";
 			state.item = frappe.ui.form.make_control({
 				parent: box.querySelector(".cb-item-field"),
-				df: {
-					fieldtype: "Link",
-					options: "Item",
-					label: t("Item"),
-					fieldname: "item",
-					get_query: () => ({ filters: { disabled: 0, has_variants: 0 } }),
-				},
+				df: itemBox(),
 				render_input: true,
 			});
 			if (state.item.$input) state.item.$input.trigger("focus");
@@ -441,7 +457,7 @@
 				}
 				if (kind === "item-save") {
 					const item = state.item && state.item.get_value();
-					if (!item) return frappe.show_alert({ message: t("Choose the Item first."), indicator: "orange" });
+					if (!item) return frappe.show_alert({ message: state.page.next.action && state.page.next.action.versions ? t("Choose the version first.") : t("Choose the Item first."), indicator: "orange" });
 					return run(METHOD + "choose_item", { name: state.page.name, item: item });
 				}
 				if (kind === "close") {

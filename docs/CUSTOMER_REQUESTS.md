@@ -43,12 +43,33 @@ can say so to the customer at once, or choose that shop.
 | --- | --- | --- |
 | **In stock, tell the customer** | The shop or store you chose holds enough that nobody else waits for. No Material Request was made | Tell the customer, then press **Customer Told** |
 | **On a Material Request** | The goods were put on the company's **draft** Material Request, or they are already asked for or on order. The request's activity, at the foot of the form, says which | Nothing. A buyer checks the draft and submits it |
-| **Waits for the product to be added** | No Item was chosen: ERPNext cannot ask for a product it does not know | Add the product in the PIM. Then press **Choose its Item** on the request's page (or choose the Item on the full form and save): it goes on a Material Request by itself |
+| **Waits for the product to be added** | No Item was chosen: ERPNext cannot ask for a product it does not know | Nothing. Whoever adds products finds the customer's words on their page **My Work** in the PIM and adds it, and the request then goes on by itself ("A product that is new to us", below). Do we sell it after all? Press **We sell it already: choose its Item** |
 | **Arrived, tell the customer** | The goods came into the shop or store the customer wants them at | Tell the customer, then press **Customer Told** |
 | **In stock, the shop tells its customers** or **Arrived, the shop tells its customers** | The goods are here for a line an online shop sent for its own customers (below) | Nothing: nobody here has to ring anyone. The shop tells its customers and says so |
 | **Customer told** | Somebody told them; the form says who and when | Nothing. The sale is made as any other |
 | **Closed without goods** | Closed with a reason | Nothing |
 | **New** | Written down, and not on any list yet. ERPNext refused its Material Request, or the draft was deleted. The activity says why | Put right what it says, then save the request again; or close it |
+
+### A product that is new to us
+
+You write down what the customer said, and save. Then it goes from one person to the next, and nobody
+has to pass it on:
+
+1. **Whoever adds products** finds "Customers asked for these: add the product" on **My Work** in the PIM,
+   with the customers' own words, how many want it and by when, and no customer's name. Everybody who
+   asked in the same words is one line. They look first whether the PIM has it under another name, and
+   otherwise add it with its name and its kind. The goods need not be here.
+2. **The product gets its stock item** at Step 2, which the PIM asks for first while customers wait.
+3. **The request takes that Item by itself**, within a few minutes at the most, and is checked against
+   stock: it says In stock, or goes on the draft Material Request. In a hurry, press **Go on with it** on
+   the request's page.
+4. **Does the product come in versions**, such as colours or sizes? Then the request says **Choose the
+   version the customer wants**, on the page of sales and buying staff and of whoever wrote it down. Only
+   the customer can say which one they want, so ring them if their words do not say it.
+5. **When the goods come**, the same product opens at Step 1 for its photos.
+
+The request's page names the product as soon as there is one. If it is not what the customer meant,
+press **It is another product**: the request waits again and is back on the page of whoever adds products.
 
 **Customers to tell** shows on Orders and Shops once the goods of a request are here, with a row for
 each of those you may see. Press a row for the request's page. Whoever wrote the request down also gets
@@ -211,8 +232,20 @@ yours to tell, like a request written down at the counter.
      Request for Quotation, a Purchase Order, or the market. Once it is submitted, the next request
      starts a new draft. A buyer may add rows of his own to the draft, and may delete it: its requests
      then stand as New again and say why.
-3. **A product that is new to us.** Without an Item the request only waits, and nothing is asked for.
-   Once somebody chooses its Item and saves, rules 1 and 2 apply.
+3. **A product that is new to us** (`new_products.py`). Without an Item the request only waits, and
+   nothing is asked for. Once it has an Item, rules 1 and 2 apply. How it gets one:
+   - *One product for one demand.* When the product is made for a request, or somebody says that one the
+     PIM has is the one asked for, every waiting request in the same words (capitals and spaces aside)
+     names it, whatever its company, and nobody can add it a second time for them. A later request in
+     those words joins while they still wait. Once they are with buying, equal words are no proof any more
+     that a new customer means the same thing, and a person says so again.
+   - *The Item goes on by itself* only where there is nothing to choose: one version in use, with no colour
+     or size, and its Item not switched off. The request is saved as a person would save it. What ERPNext
+     or a rule refuses then is said once on the request, whose page offers the same press with the reason.
+   - *With versions a person chooses*, also while there is only one so far: one colour in the PIM is no
+     proof that the customer wants that colour.
+   - *Changed words*, **It is another product** and a product that is deleted let the request wait again.
+     Nobody can type the product into the request.
 4. **Arrival.** When goods are received into a warehouse, the requests that wait for that Item at that
    warehouse are marked within about a minute: the oldest first, as far as the free pieces reach. A
    request is marked only when all its pieces are there; one that asks for more is passed over, and a

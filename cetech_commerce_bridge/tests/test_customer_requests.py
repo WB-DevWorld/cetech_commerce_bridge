@@ -396,14 +396,14 @@ class TestNewProduct(RequestsCase):
 		as_user(self.seller, doc.save)
 		self.assertEqual(self.again(doc).status, IN_STOCK)
 
-	def test_the_form_points_to_where_a_product_is_added(self):
+	def test_the_form_says_what_happens_with_a_product_that_is_new_to_us(self):
 		fields = {
 			row["fieldname"]: row
 			for row in json.loads((FOLDER / "bridge_customer_request.json").read_text())["fields"]
 		}
 		hint = fields["new_product_hint"]
-		self.assertIn('href="/desk/pim-home"', hint["options"])
-		self.assertEqual(hint["depends_on"], "eval:!doc.item")
+		self.assertIn("this request goes on by itself", hint["options"])
+		self.assertEqual(hint["depends_on"], "eval:!doc.item && !doc.new_product")
 		self.assertEqual(fields["asked_for"]["mandatory_depends_on"], "eval:!doc.item")
 
 

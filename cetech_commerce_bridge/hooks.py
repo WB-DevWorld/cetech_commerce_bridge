@@ -106,6 +106,11 @@ pim_product_in_shops = ["cetech_commerce_bridge.simple.product_in_shops"]
 # What one shop offers for delivery and pick-up, the product's own wish there, and whether a new
 # listing waits for it: for the step "Prepare a shop and market" of the PIM's page. It reads only.
 pim_product_delivery = ["cetech_commerce_bridge.guided.product_shops.delivery"]
+# Products that customers asked for and we do not have (new_products.py; customer_requests.py, rule 13):
+# what waits for whoever adds products, that a product is waited for, and which product it became.
+pim_products_asked_for = ["cetech_commerce_bridge.new_products.waiting"]
+pim_product_asked_for = ["cetech_commerce_bridge.new_products.of_product"]
+pim_product_added_for = ["cetech_commerce_bridge.new_products.added"]
 
 # The send list hands a change for a store of that kind to its sender. Nothing goes to a store
 # until its External Instance is Live and its Bridge Store Connection allows sending, with a key
@@ -172,6 +177,8 @@ doc_events = {
 			"cetech_commerce_bridge.woocommerce.intake.forget_suggestions_of",
 			# Its delivery wishes for a shop go with it too (delivery_setup.py).
 			"cetech_commerce_bridge.delivery_setup.forget_wishes_of",
+			# A customer's request that waits for it waits for a product again (new_products.py).
+			"cetech_commerce_bridge.new_products.forget_product",
 		],
 		# One the PIM keeps back comes off sale at a WooCommerce shop that asks for it (woocommerce/stops.py).
 		# In the same way a Medusa shop's sales channels follow it at once (medusa/stops.py).
@@ -180,6 +187,8 @@ doc_events = {
 			"cetech_commerce_bridge.medusa.stops.on_product_saved",
 		],
 	},
+	# A product customers wait for has its stock item: their requests go on (new_products.py).
+	"PIM SKU": {"on_update": "cetech_commerce_bridge.new_products.on_version_saved"},
 	# A store order delivered in full is told to its store as completed, when its connection asks
 	# for it (woocommerce/order_progress.py). Nothing here can stop a Delivery Note.
 	# A draft Delivery Note the store app made can be deleted as usual: its store order forgets it.
@@ -366,6 +375,8 @@ scheduler_events = {
 			"cetech_commerce_bridge.receiving.worker.process_due",
 			# Goods that came in since the last minute, for the customers who asked for them.
 			"cetech_commerce_bridge.customer_requests.look_at_arrivals",
+			# Requests that wait for a product which has its stock item by now (new_products.py).
+			"cetech_commerce_bridge.new_products.look_at_all",
 		],
 		"*/5 * * * *": [
 			"cetech_commerce_bridge.woocommerce.stock.queue_due_stores",

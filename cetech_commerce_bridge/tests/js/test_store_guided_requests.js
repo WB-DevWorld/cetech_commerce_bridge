@@ -316,3 +316,32 @@ test("a Stock Entry says where its goods go from and to, and by which receipt th
 		assert.ok(python.includes('row.get("' + field + '")'), field);
 	}
 });
+
+// A customer asks for a product that is new to us (new_products.py).
+test("somebody who only waits still has the light ways out, and no highlighted button", () => {
+	const wait = next({
+		state: "waiting",
+		mine: false,
+		who: "Somebody who adds products.",
+		then: "Nothing for you to do here.",
+		action: null,
+		also: [{ kind: "item", label: "We sell it already: choose its Item" }],
+	});
+	const html = guided.requestHtml(request({ next: wait }), null, null);
+	assert.ok(!html.includes("cb-btn primary"), "nothing is this person's turn");
+	assert.match(html, /<button type="button" class="cb-btn" data-rq="item">We sell it already: choose its Item<\/button>/);
+	assert.ok(html.indexOf("Who has it now") < html.indexOf("We sell it already"), "who has it comes first");
+	assert.equal(html.split("cb-item-pick").length, 2, "one box to choose in");
+	const bare = guided.requestHtml(request({ next: next({ state: "waiting", mine: false, action: null, also: [] }) }), null, null);
+	assert.ok(!bare.includes("cb-item-pick"));
+});
+
+test("with an action the light ones stand beside it, before what it does", () => {
+	const html = guided.requestHtml(
+		request({ next: next({ also: [{ kind: "press", method: "cetech_commerce_bridge.new_products.another_product", label: "It is another product" }] }) }),
+		null,
+		null
+	);
+	assert.equal(html.split("cb-btn primary").length, 2, "one highlighted button");
+	assert.match(html, /data-method="cetech_commerce_bridge\.new_products\.another_product">It is another product<\/button><\/div><p class="cb-muted cb-does">/);
+});
