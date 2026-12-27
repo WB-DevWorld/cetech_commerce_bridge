@@ -106,6 +106,7 @@ from cetech_commerce_bridge.refused_drafts import make_or_hand_over
 from cetech_commerce_bridge.store_kinds import MEDUSA, stores
 from cetech_commerce_bridge.wording import (
 	in_words,
+	order_and_shop,
 	refunded_after_its_sales_order,
 	withdrawn_after_its_sales_order,
 )
@@ -488,6 +489,7 @@ def keep_part(store, record, part):
 		shared=may_be_shared(store, record.get("sales_channel_id"), part.get("companies") or []),
 		all_parts=part.get("all_parts"),
 		kept_since=frappe.db.get_value(ORDER, name, "creation"),
+		store=store,
 	)
 	values = {
 		"title": _("Order {0}: {1}").format(
@@ -628,7 +630,9 @@ def store_status(record):
 # --------
 
 
-def payment_values(record, number, several_companies=False, kept_since=None, shared=False, all_parts=None):
+def payment_values(
+	record, number, several_companies=False, kept_since=None, shared=False, all_parts=None, store=None
+):
 	"""(Paid On, Paid By, Payment Reference and Refunded at the Store of one order, why its payment
 	needs checking or None).
 
@@ -699,12 +703,13 @@ def payment_values(record, number, several_companies=False, kept_since=None, sha
 				# Only an order kept before this one: the second to carry a reference is the one to check.
 				**({"creation": ("<", kept_since)} if kept_since else {}),
 			},
-			"order_number",
+			["order_number", "external_instance", "store_name"],
+			as_dict=True,
 		)
 	):
 		problem = _(
 			"The payment reference {0} is also on store order {1}. One payment never counts for two orders: check it in Paystack, then press The payment is right."
-		).format(values["transaction_id"], other)
+		).format(values["transaction_id"], order_and_shop(other, store))
 	elif several_companies and captured and shared:
 		if values["charged_currency"]:
 			problem = _(

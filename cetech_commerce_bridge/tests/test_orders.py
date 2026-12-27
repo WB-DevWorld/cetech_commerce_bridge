@@ -638,6 +638,26 @@ class TestOrdersTheShopHoldsForTheirMoney(OrdersCase):
 		self.assertIn("look where the money came in", problem)
 		self.assertNotIn("Paystack", problem)
 
+	def test_one_reference_never_counts_at_two_shops_and_the_message_names_the_other_shop(self):
+		"""Two shops may take Mobile Money into one wallet, and each shop knows its own orders only."""
+		second = make_instance(
+			"orders_store_two",
+			"Second Orders Store",
+			make_system("orders_shop_two", "Second Orders Shop").name,
+			base_url="https://second.example.com",
+		).name
+		self.addCleanup(setattr, self, "store", self.store)
+		first = self.store
+		self.read(order(3335, transaction_id="MOMO-2", **MOMO))
+		self.assertEqual(make_sales_order(f"{first}-o-3335"), MADE)
+		connection = frappe.copy_doc(frappe.get_doc(CONNECTION, self.connection))
+		connection.external_instance = second
+		connection.insert(ignore_permissions=True)
+		self.store = second
+		self.read(order(3336, transaction_id="MOMO-2", **MOMO))
+		self.assertEqual(make_sales_order(f"{second}-o-3336"), NEEDS_A_PERSON)
+		self.assertIn("MOMO-2 is also on store order 3335 of the shop Orders Store", self.state(3336).problem)
+
 	def test_cancelled_at_the_shop_while_it_waited_it_is_not_for_erpnext(self):
 		self.read(held(3341))
 		self.assertEqual(make_sales_order(f"{self.store}-o-3341"), WAITING)

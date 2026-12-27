@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **A payment reference that also stands on an order of another shop names that shop** (27 Dec 2026; two shops may take Mobile Money into one wallet, and each shop's own plugin knows its own orders only). Words only: the second order waited for a person before this too, whatever shop and company it is from.
+  - **Before**, the order said "is also on store order 3335", and with two shops nobody knew whose 3335 that is. **Now** it says "3335 of the shop ..." where it is not the same shop.
+  - Code: `wording.order_and_shop`, used by both shop kinds. Tests: `test_orders` (one new, two shops and one reference). Docs: `docs/ORDERS.md`.
 - **A shop helper so that a card payment takes the goods off the shop's stock once** (27 Dec 2026; seen on the staging shop with the first test card through Paystack's own plugin). On no shop until the owner says so; nothing in the store app changed.
   - **The fault.** Paystack's message and the customer's return reached the shop in the same second. The plugin (5.9.0, the newest) looks at the order without a lock, so both marked it paid: one piece sold, two taken off the shop's stock. The money, the order and the Sales Order were right.
   - **The file** lets the second one wait until the first is through. It is in the CETECH Store Connector from version 1.2.0.
