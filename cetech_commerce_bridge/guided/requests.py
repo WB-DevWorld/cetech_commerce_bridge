@@ -58,11 +58,14 @@ from cetech_commerce_bridge.wording import in_words
 ORDER = "Purchase Order"
 RECEIPT = "Purchase Receipt"
 MOVE = checking.MOVE
+# Suppliers' prices, asked for and answered (guided/prices.py).
+ASKING = "Request for Quotation"
+ANSWER = "Supplier Quotation"
 # What the page says of a new Purchase Receipt that takes goods back to the supplier.
 RETURN = "Return"
 # The ERPNext forms that say what they are for, for the requests behind them. A Stock Entry only where
 # it moves goods out of a checking area (guided/checking.py).
-FORMS = (MATERIAL_REQUEST, ORDER, RECEIPT, MOVE)
+FORMS = (MATERIAL_REQUEST, ASKING, ANSWER, ORDER, RECEIPT, MOVE)
 PRODUCT = "PIM Product Model"
 PIM_SKU = "PIM SKU"
 CHECK_IN = "PIM Check In"
@@ -435,6 +438,23 @@ def _buy(doc, memo):
 			),
 		)
 		task["record"] = _record(MATERIAL_REQUEST, request)
+	elif stage == "to_order" and (asking := _prices_asked(request, memo)):
+		task = _task(
+			"prices",
+			"ordered",
+			_turn(asking["mine"]),
+			asking["title"],
+			_(
+				"Suppliers are asked for their prices before the goods of Material Request {0} are ordered."
+			).format(request),
+			queue="order",
+			mine=asking["mine"],
+			who=asking["who"],
+			then=_know(doc),
+			action=asking["open"],
+			also=[_open(MATERIAL_REQUEST, request, _("Open Material Request {0}").format(request), None)],
+		)
+		task["record"] = _record(asking["open"]["doctype"], asking["open"]["name"])
 	elif stage == "to_order":
 		mine = _my_turn("order")
 		task = _task(
@@ -459,7 +479,7 @@ def _buy(doc, memo):
 				).format(request),
 			),
 			also=[
-				_make(MAKE_QUOTATION, MATERIAL_REQUEST, request, _("Ask suppliers for prices first"), None),
+				*_ask_for_prices(request),
 				_open(MATERIAL_REQUEST, request, _("Open Material Request {0}").format(request), None),
 			],
 		)
@@ -582,6 +602,79 @@ def _buy(doc, memo):
 			),
 		)
 	return task
+
+
+def _prices_asked(request, memo):
+	"""What is next with the prices that suppliers are asked for before these goods are ordered, or None
+	when nobody asks (guided/prices.py)."""
+	from cetech_commerce_bridge.guided import prices
+
+	key = (ASKING, request)
+	if key not in memo:
+		name = prices.asked([request]).get(request)
+		memo[key] = prices.step(name) if name else None
+	return memo[key]
+
+
+def _ask_for_prices(request):
+	"""The light way beside ordering at once, for a login that ERPNext lets write a Request for Quotation."""
+	if not _my_turn("begin_asking"):
+		return []
+	return [_make(MAKE_QUOTATION, MATERIAL_REQUEST, request, _("Ask suppliers for prices first"), None)]
+
+
+def _new_order(form):
+	"""A Purchase Order that nobody saved yet: made from a supplier's price, from a Material Request, or
+	written by hand."""
+	priced = any(row.supplier_quotation for row in form.rows)
+	if priced:
+		title = _("Check each line and the day, then save")
+		why = _(
+			"The supplier, the goods and the prices are filled in from the price you chose. Check how many and the day they are expected. Nothing is ordered until this Purchase Order is saved and then submitted."
+		)
+	else:
+		title = _("Choose the supplier, check each line, then save")
+		why = (
+			_(
+				"The goods are filled in from the Material Request. Check the supplier, how many, the price and the day they are expected. Nothing is ordered until this Purchase Order is saved and then submitted."
+			)
+			if any(row.material_request for row in form.rows)
+			else _(
+				"Check the supplier, the goods, how many, the price and the day they are expected. Nothing is ordered until this Purchase Order is saved and then submitted."
+			)
+		)
+	task = _form_task(
+		"request",
+		"order",
+		title,
+		why,
+		True,
+		None,
+		{
+			"kind": "save",
+			"label": _("Save the Purchase Order"),
+			"does": _("Saves it as a draft. Nothing is ordered yet."),
+		},
+		also=[] if priced else _prices_first(form),
+	)
+	if any(_is_past(row.day) for row in form.rows if row.day):
+		# ERPNext refuses to save a day that has passed, and its words name a row and not the box above.
+		task["help"] = [
+			_(
+				"The day these goods were needed by has passed. Write the day the supplier brings them under Required By, above the goods."
+			)
+		]
+	return task
+
+
+def _prices_first(form):
+	"""On a new Purchase Order for one Material Request, for a buyer who does not know the price yet:
+	asking comes before choosing the supplier. Not where the suppliers were asked already."""
+	names = {row.material_request for row in form.rows if row.material_request}
+	if len(names) != 1:
+		return []
+	request = names.pop()
+	return [] if _prices_asked(request, {}) else _ask_for_prices(request)
 
 
 def _here_already(doc):
@@ -867,6 +960,10 @@ def _may(doctype, what):
 # a buyer who may receive in ERPNext is still told that receiving is the storekeeper's.
 TURNS = {
 	"pass_on": (BUYING, MATERIAL_REQUEST, "submit"),
+	"begin_asking": (BUYING, ASKING, "create"),
+	"ask": (BUYING, ASKING, "submit"),
+	"write_price": (BUYING, ANSWER, "create"),
+	"keep_price": (BUYING, ANSWER, "submit"),
 	"order": (BUYING, ORDER, "create"),
 	"place": (BUYING, ORDER, "submit"),
 	"move": (STOCK, "Stock Entry", "create"),
@@ -1313,6 +1410,7 @@ def _papers(doc, memo):
 	if request and frappe.db.exists(MATERIAL_REQUEST, request):
 		papers.append(_paper("ordered", MATERIAL_REQUEST, request))
 	if request:
+		papers += [_paper("ordered", ASKING, name) for name in _asked_with(request)]
 		orders = frappe.db.sql(
 			"""select distinct po.name from `tabPurchase Order Item` line
 			join `tabPurchase Order` po on po.name = line.parent
@@ -1343,6 +1441,17 @@ def _papers(doc, memo):
 		for receipt in receipts:
 			papers.append(_paper("came", RECEIPT, receipt))
 	return papers
+
+
+def _asked_with(request):
+	"""The Requests for Quotation that asked suppliers for the goods of this Material Request."""
+	return frappe.db.sql(
+		"""select distinct rfq.name from `tabRequest for Quotation Item` line
+		join `tabRequest for Quotation` rfq on rfq.name = line.parent
+		where line.material_request = %s and rfq.docstatus < 2 order by rfq.creation asc limit 5""",
+		(request,),
+		pluck=True,
+	)
 
 
 def _paper(step, doctype, name):
@@ -1404,8 +1513,9 @@ def banner(doctype, name=None, company=None, items=None, kind=None):
 	a JSON list of ``{item_code, warehouse, material_request, purchase_order}``, for a Purchase
 	Receipt also ``qty, uom, stock_uom, conversion_factor``).
 
-	A Purchase Order, and a saved Material Request for buying, are led in the same words when no
-	customer's request stands behind them: they are a buyer's own work (guided/buying.py). A
+	A Request for Quotation and a Supplier Quotation are led from guided/prices.py. They, a Purchase
+	Order and a saved Material Request for buying are led in the same words when no customer's request
+	stands behind them: they are a buyer's own work (guided/buying.py). A
 	Material Request of another kind that nobody asked for stays as ERPNext has it. A Purchase
 	Receipt always says how to count and where the goods go next."""
 	if doctype not in FORMS:
@@ -1417,9 +1527,17 @@ def banner(doctype, name=None, company=None, items=None, kind=None):
 	if doctype == MATERIAL_REQUEST and not behind and (form.new or form.kind != "Purchase"):
 		return None
 	memo = {}
-	task = {MATERIAL_REQUEST: _on_request, ORDER: _on_order, RECEIPT: _on_receipt, MOVE: _on_move}[doctype](
-		form, behind
-	)
+	from cetech_commerce_bridge.guided import prices
+
+	leads = {
+		MATERIAL_REQUEST: _on_request,
+		ASKING: prices.on_request,
+		ANSWER: prices.on_answer,
+		ORDER: _on_order,
+		RECEIPT: _on_receipt,
+		MOVE: _on_move,
+	}
+	task = leads[doctype](form, behind)
 	if not task:
 		return None
 	station, queue = task.pop("station"), task.pop("queue")
@@ -1442,7 +1560,7 @@ def banner(doctype, name=None, company=None, items=None, kind=None):
 		],
 		"more": max(len(behind) - MOST_NAMED, 0),
 		"task": task,
-		"back": _back(form),
+		"back": _back(form, task["action"]),
 		"return": _return(behind, queue),
 	}
 
@@ -1469,6 +1587,8 @@ def _form(doctype, name, company, items, kind=None):
 					receipt=row.get("reference_purchase_receipt"),
 					material_request=row.get("material_request"),
 					purchase_order=row.get("purchase_order"),
+					request_for_quotation=row.get("request_for_quotation"),
+					supplier_quotation=row.get("supplier_quotation"),
 					qty=flt(row.get("stock_qty") or row.get("transfer_qty") or row.get("qty")),
 					ordered=flt(row.get("ordered_qty")),
 					received=flt(row.get("received_qty")),
@@ -1506,6 +1626,9 @@ def _form(doctype, name, company, items, kind=None):
 				receipt=row.get("reference_purchase_receipt"),
 				material_request=row.get("material_request"),
 				purchase_order=row.get("purchase_order"),
+				request_for_quotation=row.get("request_for_quotation"),
+				supplier_quotation=row.get("supplier_quotation"),
+				day=row.get("schedule_date"),
 				qty=0,
 				ordered=0,
 				received=0,
@@ -1622,7 +1745,7 @@ def _about(form, behind, memo):
 def _the_rest_is_covered(form, behind, memo):
 	"""For whoever buys: only a part of what the customers wait for was added to the Material Request,
 	because the rest was already asked for or on order. Said while the goods are still being bought."""
-	if form.doctype not in (MATERIAL_REQUEST, ORDER):
+	if form.doctype not in (MATERIAL_REQUEST, ASKING, ANSWER, ORDER):
 		return None
 	chain = _chain(form)
 	waits, asked = {}, {}
@@ -1686,6 +1809,29 @@ def _on_request(form, behind):
 				_("A storekeeper moves the goods."),
 				None,
 			)
+		if asking := _prices_asked(form.name, {}):
+			return _form_task(
+				"request",
+				"order",
+				_("Suppliers are asked for their prices first"),
+				_("Next there: {0}.").format(asking["title"]),
+				asking["mine"],
+				asking["who"],
+				asking["open"],
+				also=[
+					{"kind": "make", "method": MAKE_ORDER, "label": _("Order without comparing prices")},
+				]
+				if _my_turn("order") and asking["open"]["doctype"] == ASKING
+				else [],
+				light=[
+					_open(
+						asking["open"]["doctype"],
+						asking["open"]["name"],
+						_("Open {0}").format(asking["open"]["name"]),
+						None,
+					)
+				],
+			)
 		mine = _my_turn("order")
 		return _form_task(
 			"request",
@@ -1708,7 +1854,7 @@ def _on_request(form, behind):
 					"Opens a new Purchase Order with these goods filled in. Nothing is saved until you press Save."
 				),
 			},
-			also=[{"kind": "make", "method": MAKE_QUOTATION, "label": _("Ask suppliers for prices first")}],
+			also=_ask_for_prices(form.name),
 		)
 	return _form_task(
 		"request",
@@ -1728,25 +1874,7 @@ def _on_order(form, behind):
 	if form.docstatus == 2:
 		return None
 	if form.new:
-		return _form_task(
-			"request",
-			"order",
-			_("Choose the supplier, check each line, then save"),
-			_(
-				"The goods are filled in from the Material Request. Check the supplier, how many, the price and the day they are expected. Nothing is ordered until this Purchase Order is saved and then submitted."
-			)
-			if any(row.material_request for row in form.rows)
-			else _(
-				"Check the supplier, the goods, how many, the price and the day they are expected. Nothing is ordered until this Purchase Order is saved and then submitted."
-			),
-			True,
-			None,
-			{
-				"kind": "save",
-				"label": _("Save the Purchase Order"),
-				"does": _("Saves it as a draft. Nothing is ordered yet."),
-			},
-		)
+		return _new_order(form)
 	if form.docstatus == 0:
 		from cetech_commerce_bridge.guided import buying
 
@@ -2485,24 +2613,53 @@ def _form_task(station, queue, title, why, mine, who, action, also=(), light=())
 	}
 
 
-def _back(form):
-	"""The step before this record: the Material Request a Purchase Order was made from, the Purchase
-	Order of a Purchase Receipt. None when its lines come from several, or from none."""
-	if form.doctype == ORDER:
+def _back(form, action=None):
+	"""The step before this record: the Material Request a Purchase Order or a Request for Quotation was
+	made from, the Request for Quotation a price answers, the Purchase Order of a Purchase Receipt. None
+	when its lines come from several or from none, and where ``action`` opens it already."""
+	if form.doctype == ORDER and (
+		priced := {row.supplier_quotation for row in form.rows if row.supplier_quotation}
+	):
+		# The prices it was chosen from, where somebody asked for several.
+		return _back_to(_asked_by(priced), ASKING, action, _("Back to all the prices"))
+	if form.doctype in (ORDER, ASKING):
 		field, doctype = "material_request", MATERIAL_REQUEST
+	elif form.doctype == ANSWER:
+		field, doctype = "request_for_quotation", ASKING
 	elif form.doctype == RECEIPT:
 		field, doctype = "purchase_order", ORDER
 	elif form.doctype == MOVE:
 		field, doctype = "receipt", RECEIPT
 	else:
 		return None
-	names = {row.get(field) for row in form.rows if row.get(field)}
+	return _back_to({row.get(field) for row in form.rows if row.get(field)}, doctype, action)
+
+
+def _asked_by(answers):
+	"""The Requests for Quotation that these Supplier Quotations answer."""
+	return set(
+		frappe.get_all(
+			"Supplier Quotation Item",
+			filters={"parent": ("in", sorted(answers)), "request_for_quotation": ("is", "set")},
+			pluck="request_for_quotation",
+		)
+	)
+
+
+def _back_to(names, doctype, action, label=None):
 	if len(names) != 1:
 		return None
 	name = names.pop()
 	if not frappe.db.exists(doctype, name) or not _may(doctype, "read"):
 		return None
-	return {"doctype": doctype, "name": name, "label": _("Back to {0} {1}").format(_(doctype), name)}
+	if action and action.get("kind") == "open" and action.get("name") == name:
+		# The one thing to do here leads there already.
+		return None
+	return {
+		"doctype": doctype,
+		"name": name,
+		"label": label or _("Back to {0} {1}").format(_(doctype), name),
+	}
 
 
 def _return(behind, queue):

@@ -6,6 +6,8 @@
 //   On a Material Request, Purchase Order and Purchase Receipt   a banner: what this form is for, the
 //                                    one action, and "Return to the request", which needs no
 //                                    browser history
+//   On a Request for Quotation and a Supplier Quotation   the same, with the suppliers' prices side by
+//                                    side (guided/prices.py)
 //   On a Stock Entry                 the same, only where it moves goods out of the checking area
 //   On a Bridge Customer Request     what to do on the full form, and the way back to its own page
 //
@@ -24,11 +26,41 @@
 
 	const { REQUEST, esc, mapped, muted, strip, submitAsking, t, toRoute } = shared || {};
 	const METHOD = "cetech_commerce_bridge.guided.requests.";
-	const FORMS = ["Material Request", "Purchase Order", "Purchase Receipt", "Stock Entry"];
+	const FORMS = ["Material Request", "Request for Quotation", "Supplier Quotation", "Purchase Order", "Purchase Receipt", "Stock Entry"];
 	const PAGE = "store-home";
 	const MAKE_ORDER = "erpnext.stock.doctype.material_request.material_request.make_purchase_order";
 
 	// ---- The banner on ERPNext's forms --------------------------------------------------------
+
+	// The suppliers' answers, the best one first. The main button orders from the one the server names
+	// first; every other price has its own light button beside it.
+	function pricesHtml(answers) {
+		if (!answers || !answers.length) return "";
+		return (
+			'<ul class="cb-prices" aria-label="' +
+			esc(t("The prices side by side")) +
+			'">' +
+			answers
+				.map(function (answer, index) {
+					return (
+						"<li><span><strong>" +
+						esc(answer.title) +
+						"</strong> " +
+						esc(answer.price) +
+						(answer.lowest ? ' <span class="cb-lowest">' + esc(t("Lowest")) + "</span>" : "") +
+						"<br>" +
+						muted(answer.line) +
+						"</span>" +
+						(answer.action
+							? '<button type="button" class="btn btn-default btn-sm" data-rq="price" data-index="' + index + '">' + esc(answer.action.label) + "</button>"
+							: "") +
+						"</li>"
+					);
+				})
+				.join("") +
+			"</ul>"
+		);
+	}
 
 	function bannerHtml(banner) {
 		const task = banner.task;
@@ -47,6 +79,7 @@
 		if (task.help && task.help.length) {
 			html += '<ul class="cb-guide-help">' + task.help.map((line) => "<li>" + esc(line) + "</li>").join("") + "</ul>";
 		}
+		html += pricesHtml(task.answers);
 		const ways = [];
 		if (task.action) ways.push('<button type="button" class="btn btn-primary btn-sm" data-rq="do">' + esc(task.action.label) + "</button>");
 		(task.also || []).forEach(function (also, index) {
@@ -70,7 +103,13 @@
 	// What a form's one action does: ERPNext's own save, submit and "Create" paths, nothing else.
 	function act(frm, scope, action) {
 		const frappe = scope.frappe;
-		if (action.kind === "submit") return submitAsking(frm, frappe, action.label);
+		if (action.kind === "submit") {
+			// ERPNext refuses to ask any supplier while it is told to send an e-mail it cannot send.
+			(action.untick || []).forEach((name) => frappe.model.set_value("Request for Quotation Supplier", name, "send_email", 0));
+			return submitAsking(frm, frappe, action.label);
+		}
+		if (action.kind === "answer") return writePrice(frm, scope, action);
+		if (action.kind === "report") return frappe.set_route("query-report", action.report, action.filters);
 		if (action.kind === "save") return frm.save();
 		if (action.kind === "link") return toRoute(frappe, action.href);
 		if (action.kind === "open") return frappe.set_route("Form", action.doctype, action.name);
@@ -79,9 +118,28 @@
 		if (action.kind === "make") {
 			// The Material Request's own button asks for the supplier where its Items have several.
 			if (action.method === MAKE_ORDER && frm.events && frm.events.make_purchase_order) return frm.events.make_purchase_order(frm);
-			return frappe.model.open_mapped_doc(mapped(action.method, { frm: frm }));
+			// Made from another record than the one that is open, where the action names it.
+			const from = action.name && action.name !== frm.doc.name ? { source_name: action.name } : { frm: frm };
+			return frappe.model.open_mapped_doc(mapped(action.method, from));
 		}
 		return undefined;
+	}
+
+	// A new Supplier Quotation for this one supplier, with the goods filled in, as ERPNext's own
+	// Create, Supplier Quotation makes it after asking which supplier. Nothing is saved.
+	function writePrice(frm, scope, action) {
+		const frappe = scope.frappe;
+		return frappe.call({
+			method: action.method,
+			type: "GET",
+			args: { source_name: action.name, for_supplier: action.supplier },
+			freeze: true,
+			callback: function (r) {
+				if (r.exc || !r.message) return;
+				frappe.model.sync(r.message);
+				frappe.set_route("Form", r.message.doctype, r.message.name);
+			},
+		});
 	}
 
 	// The day the supplier names now, for the goods that are still to come (guided/late.py writes it).
@@ -242,6 +300,9 @@
 						reference_purchase_receipt: row.reference_purchase_receipt,
 						material_request: row.material_request,
 						purchase_order: row.purchase_order,
+						request_for_quotation: row.request_for_quotation,
+						supplier_quotation: row.supplier_quotation,
+						schedule_date: row.schedule_date,
 						// For the sentence on how a pack or a carton is counted.
 						qty: row.qty,
 						uom: row.uom,
@@ -269,6 +330,7 @@
 					const data = event.currentTarget.dataset;
 					if (data.go !== undefined) return frappe.set_route.apply(frappe, [PAGE].concat(data.go.split("/").filter(Boolean)));
 					if (data.rq === "back") return frappe.set_route("Form", banner.back.doctype, banner.back.name);
+					if (data.rq === "price") return act(frm, scope, banner.task.answers[Number(data.index)].action);
 					if (data.rq === "also") return act(frm, scope, banner.task.also[Number(data.index)]);
 					return act(frm, scope, banner.task.action);
 				});
@@ -384,11 +446,13 @@
 		bannerHtml: bannerHtml,
 		mount: mount,
 		mountOnRequest: mountOnRequest,
+		pricesHtml: pricesHtml,
 		onRequestHtml: onRequestHtml,
 		putApart: putApart,
 		rejected: rejected,
 		split: split,
 		tooMany: tooMany,
 		wire: wire,
+		writePrice: writePrice,
 	};
 });

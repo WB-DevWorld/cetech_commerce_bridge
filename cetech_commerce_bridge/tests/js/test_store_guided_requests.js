@@ -244,6 +244,79 @@ test("the banner's button does what ERPNext's own buttons do, and nothing else",
 	assert.deepEqual(calls[4], ["pim-home", "product", "claw_hammer"]);
 });
 
+// Suppliers' prices (guided/prices.py).
+const PRICES = {
+	station: "request",
+	about: null,
+	requests: [],
+	more: 0,
+	back: null,
+	return: { go: "", label: "Return to Orders and Shops" },
+	task: {
+		title: "Compare the prices, then order from one supplier",
+		why: "Every supplier you asked has answered.",
+		mine: true,
+		who: null,
+		action: { kind: "make", method: "x.order_from", doctype: "Supplier Quotation", name: "SQ-1", label: "Order from Kojo", does: "Opens a new Purchase Order." },
+		also: [],
+		answers: [
+			{ title: "Kojo <b>", price: "GHS 40.00", line: "for all of it", lowest: true, action: null },
+			{ title: "Efua", price: "GHS 48.00", line: "for all of it", lowest: false, action: { kind: "make", method: "x.order_from", doctype: "Supplier Quotation", name: "SQ-2", label: "Order from Efua instead" } },
+		],
+	},
+};
+
+test("the prices stand side by side, with one main button and a light one beside each other price", () => {
+	const html = form.bannerHtml(PRICES);
+	assert.equal(html.match(/btn-primary/g).length, 1);
+	assert.match(html, /btn-primary btn-sm" data-rq="do">Order from Kojo</);
+	assert.equal(html.match(/data-rq="price"/g).length, 1);
+	assert.match(html, /data-rq="price" data-index="1">Order from Efua instead</);
+	assert.equal(html.match(/cb-lowest/g).length, 1);
+	assert.ok(html.indexOf("cb-lowest") < html.indexOf("Efua"));
+	assert.ok(html.includes("Kojo &lt;b&gt;") && !html.includes("Kojo <b>"));
+	assert.equal(form.pricesHtml([]), "");
+	assert.equal(form.pricesHtml(undefined), "");
+});
+
+test("an order is made from the price that was chosen, not from the form that is open", () => {
+	const calls = [];
+	const frm = { doc: { name: "RFQ-1" }, events: {} };
+	const scope = { frappe: { model: { open_mapped_doc: (args) => calls.push(args) }, set_route: (...parts) => calls.push(parts) } };
+	form.act(frm, scope, PRICES.task.answers[1].action);
+	assert.deepEqual(calls[0], { method: "x.order_from", source_name: "SQ-2", run_link_triggers: true });
+	// The Material Request behind the prices, from the way past them.
+	form.act(frm, scope, { kind: "make", method: MAKE_ORDER, doctype: "Material Request", name: "MR-1" });
+	assert.equal(calls[1].source_name, "MR-1");
+	form.act(frm, scope, { kind: "report", report: "Supplier Quotation Comparison", filters: { request_for_quotation: "RFQ-1" } });
+	assert.deepEqual(calls[2], ["query-report", "Supplier Quotation Comparison", { request_for_quotation: "RFQ-1" }]);
+});
+
+test("a supplier's price opens as ERPNext makes it for that supplier, and nothing is saved", () => {
+	const calls = [];
+	const frappe = {
+		call: (options) => { calls.push(["call", options.method, options.args]); options.callback({ message: { doctype: "Supplier Quotation", name: "new-1" } }); },
+		model: { sync: (doc) => calls.push(["sync", doc.name]) },
+		set_route: (...parts) => calls.push(parts),
+	};
+	form.act({ doc: { name: "RFQ-1" } }, { frappe: frappe }, { kind: "answer", method: "make_it", name: "RFQ-1", supplier: "Efua" });
+	assert.deepEqual(calls, [
+		["call", "make_it", { source_name: "RFQ-1", for_supplier: "Efua" }],
+		["sync", "new-1"],
+		["Form", "Supplier Quotation", "new-1"],
+	]);
+});
+
+test("asking the suppliers takes off the e-mail that ERPNext could not send, before it submits", () => {
+	const calls = [];
+	const frm = { doc: {}, savesubmit: () => calls.push("submit") };
+	const scope = { frappe: { model: { set_value: (...parts) => calls.push(parts) } } };
+	form.act(frm, scope, { kind: "submit", untick: ["row-1"] });
+	assert.deepEqual(calls, [["Request for Quotation Supplier", "row-1", "send_email", 0], "submit"]);
+	form.act(frm, scope, { kind: "submit", untick: [] });
+	assert.equal(calls.length, 3);
+});
+
 test("what came damaged goes to the warehouse for it, and a person's own choice stays", () => {
 	const put = [], said = [];
 	const row = { rejected_qty: 1 };
@@ -363,7 +436,7 @@ test("the pages ask the server's own functions, and make new records by ERPNext'
 	assert.ok(open("check_again") && python.includes('"cetech_commerce_bridge.guided.requests.check_again"'));
 	assert.ok(python.includes('"' + MAKE_ORDER + '"') && python.includes('"' + MAKE_RECEIPT + '"'));
 	assert.ok(source.includes('"' + MAKE_ORDER + '"') && source.includes('"' + MAKE_RECEIPT + '"'));
-	assert.deepEqual(form.FORMS, ["Material Request", "Purchase Order", "Purchase Receipt", "Stock Entry"]);
+	assert.deepEqual(form.FORMS, ["Material Request", "Request for Quotation", "Supplier Quotation", "Purchase Order", "Purchase Receipt", "Stock Entry"]);
 });
 
 test("the pages inside the first page are the request and the lists", () => {
@@ -402,7 +475,7 @@ test("the forms' part is loaded by the forms it serves and by no other page", ()
 	} finally {
 		delete globalThis.frappe;
 	}
-	assert.deepEqual(on, ["Material Request", "Purchase Order", "Purchase Receipt", "Stock Entry", "Purchase Receipt Item", "Bridge Customer Request"]);
+	assert.deepEqual(on, ["Material Request", "Request for Quotation", "Supplier Quotation", "Purchase Order", "Purchase Receipt", "Stock Entry", "Purchase Receipt Item", "Bridge Customer Request"]);
 });
 
 test("a Stock Entry says where its goods go from and to, and by which receipt they came", () => {
