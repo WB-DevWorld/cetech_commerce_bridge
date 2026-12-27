@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-Upgrading: `bench migrate`, no patch, no switch, no new field, and no record that exists is changed.
+Upgrading: `bench migrate`, no patch, no switch, one new read-only field on a Store Order (**Payment the Shop Held**), and no record that exists is changed.
 
 - **One dark button on ERPNext's own forms, and a courier delivery from the parcel to the customer** (27 Dec 2026; the owner's staff workflow, "one prominent next action" and "recover from failed delivery, reschedule"; the first was found by the launch thread's walk of staging). Upgrading: `bench migrate` or a cleared cache; no patch, field, record type, box or switch, and no right is new.
   - **The fault.** On a draft Delivery Note, Sales Order, Payment Entry or Purchase Order two dark buttons stood side by side: ERPNext's Submit, Save or Create at the top, and ours on the line, named by its outcome. On a submitted Sales Order that waited for somebody else, a dark Create was the only thing that stood out.
@@ -23,6 +23,10 @@ Upgrading: `bench migrate`, no patch, no switch, no new field, and no record tha
   - **Starting a shift.** The box offered the site's default company and an empty till. Whoever is named on one till finds that till filled in and only counts the cash. ERPNext's message that a shift is outdated led nowhere; it now has the button **Count the cash and close it**. The closing says what to count and where to type it, and once submitted how the count came out; after an earlier day's shift the next step is today's.
   - **The goods are not on the shelf.** The page of a web order whose last piece went at the till said "Submitting it holds the goods for this customer", and a storekeeper was told to pack it. It now says so first, with what a supplier still brings and which other store has some, on the page, over the forms and in the lists.
   - Code: `tills.py`, `public/js/store_till.js` (new; `page_js` for ERPNext's Point of Sale and over the POS Closing Entry), `guided/shelf.py` (new), `guided/orders.py`. Tests: `test_tills`, `test_guided_shelf` (new), `test_store_till.js` (new).
+- **An order paid too little by card is checked by a person before its Sales Order** (27 Dec 2026; found by paying through Paystack's own plugin for WooCommerce, version 5.9.0, on the practice system). When less was paid than the order's total, or in another currency, the plugin puts the order on hold with the reference of that payment. Once somebody at the shop set it to Processing it looked like any paid order: a draft Sales Order for the full total, and with Submit a Paid Order by Itself ticked it would have submitted itself.
+  - While it is on hold it says what happened, in place of "waiting for this order's money". Set to Processing later, it waits under Payments to check until a Sales Manager has compared the money and presses **The payment is right**. A later payment in full with a reference of its own asks for nobody.
+  - It is known by the order having been read while it was on hold. **Check Payments with Paystack** (off until ticked) compares every payment's amount and catches the rest.
+  - Tried: two new tests in `test_orders` (72); and the journey `a_payment_through_paystacks_own_plugin` in CETECH-ERPNext, 15 checks with the real plugin and Paystack's answers stood in: paid, told twice, forged, declined, cancelled and paid after all, too little, and this app's own check with Paystack on the plugin's references. Not tried: a payment at Paystack itself.
 
 ## 0.34.0 — 2026-12-27
 

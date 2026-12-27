@@ -63,6 +63,12 @@ Under Orders, **Make draft Sales Orders** sorts the orders like this:
 - Up to 0.33.0 such an order got its draft at once. A draft made then stays, and what is said under "changed after its Sales Order was made" holds for it.
 - It is the rule a Medusa store's manual Mobile Money already followed (docs/MEDUSA.md): the order waits until the shop's staff have seen the money.
 
+**A payment the shop did not take as in order** (from 27 Dec 2026). Paystack's plugin for WooCommerce puts an order on hold when less was paid than its total, or in another currency: no day paid, but with the reference of that payment. The store app keeps that reference on the order (**Payment the Shop Held**) and says what happened in place of "waiting for this order's money".
+
+- Set to Processing at the shop later, such an order looks like any paid one. It then waits for a person under Payments to check, who compares what Paystack took with the order's total and presses **The payment is right**; only then is its draft made. So a Sales Order never says the full total was paid because somebody at the shop moved the order on.
+- A later payment with a reference of its own, in full, asks for nobody.
+- It is told by the order having been read while it was on hold. An order moved on between two readings is not caught by this; **Check Payments with Paystack** below compares every payment's amount and catches it.
+
 **How it was paid, on the draft** (from 26 Dec 2026). The comment "From the store: ..." on a draft Sales Order ends with the payment method as the shop names it and the payment reference the shop holds (`transaction_id`): "payment method Paystack, payment reference T123", or "payment method Mobile Money (manual), no payment reference". For money a person confirmed, the reference is the one the shop keeps for it; a second order that carries the same reference waits for a person, who is told to look where the money came in.
 
 For each draft Sales Order:

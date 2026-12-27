@@ -209,7 +209,7 @@ def _money_group():
 		"key": MONEY,
 		"title": _("Orders that wait for their money"),
 		"note": _(
-			"Mobile Money or a transfer that nobody has confirmed. Look for the money, then confirm or refuse the payment in the shop's own admin. Pack nothing yet."
+			"Mobile Money or a transfer that nobody has confirmed. Look for the money, then confirm or refuse the payment in the shop's own admin. An order paid too little by card waits here too: its page says what to do. Pack nothing yet."
 		),
 		"count": len(waiting_money.names(MOST_LOOKED_AT)),
 		"rows": [],
