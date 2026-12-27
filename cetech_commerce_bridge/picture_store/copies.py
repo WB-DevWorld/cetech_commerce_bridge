@@ -66,6 +66,9 @@ DOCUMENTS = "d1"
 IMAGE, DOCUMENT = "Image", "Document"
 # A round copies for at most this long; the next one, five minutes later at most, goes on.
 ROUND_SECONDS = 20 * 60
+# Of a round, linked pictures get this long: thousands of them must not keep the long queue to
+# themselves, nor ask the website they are on without a break.
+LINK_SECONDS = 10 * 60
 LOCK = "bridge_picture_store"
 MOST_TRIES = 5
 # How long a product's change waits for its pictures before it goes without them.
@@ -228,7 +231,10 @@ def queue_waiting():
 
 
 def copy_waiting(client=None, commit=True):
-	"""Copy the pictures and documents that wait, oldest first. Returns how many were copied.
+	"""Copy the pictures and documents that wait. Returns how many were copied.
+
+	Files of approved products go first, oldest first: a shop waits for them. Linked pictures follow,
+	the newest first, so that one a product asks for now does not stand behind thousands of old ones.
 
 	A trouble with the store itself (its key, its address, no connection) stops the round and is
 	kept on the settings: it says nothing about the picture, so no try is counted. A website that
@@ -248,17 +254,20 @@ def _copy_round(client, commit):
 	copied = 0
 	down = set()
 	until = time.monotonic() + ROUND_SECONDS
-	names = frappe.get_all(COPY, filters={"state": WAITING}, order_by="tries asc, creation asc", pluck="name")
-	if not names:
+	files = _waiting("not set", "tries asc, creation asc")
+	links = _waiting("set", "tries asc, creation desc")
+	if not files and not links:
 		return 0
 	try:
 		client = client or PictureStoreClient()
-		for name in names:
-			if time.monotonic() > until:
-				break
-			copied += _copy(frappe.get_doc(COPY, name), client, down)
-			if commit:
-				frappe.db.commit()  # nosemgrep: each picture stands alone, and its files are already public
+		for names, seconds in ((files, ROUND_SECONDS), (links, LINK_SECONDS)):
+			stop = min(until, time.monotonic() + seconds)
+			for name in names:
+				if time.monotonic() > stop:
+					break
+				copied += _copy(frappe.get_doc(COPY, name), client, down)
+				if commit:
+					frappe.db.commit()  # nosemgrep: each picture stands alone, and its files are already public
 	except StoreProblem as exc:
 		_say(str(exc))
 	else:
@@ -268,6 +277,12 @@ def _copy_round(client, commit):
 	if copied:
 		_tell_the_stores()
 	return copied
+
+
+def _waiting(linked, order_by):
+	return frappe.get_all(
+		COPY, filters={"state": WAITING, "source_url": ("is", linked)}, order_by=order_by, pluck="name"
+	)
 
 
 def _say(problem):
@@ -481,23 +496,43 @@ def copy_linked_pictures():
 			frappe.ValidationError,
 		)
 	counts = {"asked": 0, "ready": 0, "elsewhere": 0}
-	again = []
-	for address in sorted(_linked_addresses()):
-		found = _linked_copy(address)
-		if not found:
-			counts["elsewhere"] += 1
-		elif found.state == READY:
-			counts["ready"] += 1
-		elif found.state == TAKEN_DOWN:
+	named = sites()
+	known = dict(
+		frappe.get_all(COPY, filters={"source_url": ("is", "set")}, fields=["name", "state"], as_list=True)
+	)
+	new, again = [], []
+	for address in _linked_addresses():
+		name = _link_name(address)
+		ours = _already_ours(address)
+		if known.get(name) == TAKEN_DOWN or (ours and ours.state == TAKEN_DOWN):
 			continue
+		if ours or known.get(name) == READY:
+			counts["ready"] += 1
+		elif not linked_address(address, named):
+			counts["elsewhere"] += 1
 		else:
 			counts["asked"] += 1
-			if found.state == FAILED:
-				again.append(_link_name(address))
-	for name in again:
-		frappe.db.set_value(COPY, name, {"state": WAITING, "tries": 0, "problem": None})
+			if name not in known:
+				new.append((name, address))
+			elif known[name] == FAILED:
+				again.append(name)
+	_ask_for_many(new)
+	if again:
+		frappe.db.set_value(COPY, {"name": ("in", again)}, {"state": WAITING, "tries": 0, "problem": None})
 	start_round()
 	return counts
+
+
+def _ask_for_many(links):
+	"""A waiting copy for each ``(name, address)``, in a few statements: a whole website's pictures are
+	thousands, and the person who pressed the button waits."""
+	now, user = now_datetime(), frappe.session.user
+	frappe.db.bulk_insert(
+		COPY,
+		["name", "creation", "modified", "owner", "modified_by", "state", "kind", "source_url"],
+		[(name, now, now, user, user, WAITING, IMAGE, address) for name, address in links],
+		ignore_duplicates=True,
+	)
 
 
 def _linked_addresses():
