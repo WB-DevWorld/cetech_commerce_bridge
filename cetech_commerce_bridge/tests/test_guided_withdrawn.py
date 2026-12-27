@@ -13,7 +13,7 @@ from erpnext.stock.doctype.delivery_note.delivery_note import make_sales_return
 from frappe.utils import flt
 
 from cetech_commerce_bridge import simple
-from cetech_commerce_bridge.guided import after_sale, withdrawn
+from cetech_commerce_bridge.guided import after_sale, invoices, withdrawn
 from cetech_commerce_bridge.tests.test_collection import FLAT_RATE, as_user
 from cetech_commerce_bridge.tests.test_guided_invoices import NOTE, PAYMENT, InvoicesCase
 from cetech_commerce_bridge.tests.test_guided_orders import submit
@@ -233,6 +233,45 @@ class TestAnOrderTheShopTookBack(InvoicesCase):
 		as_user(self.accounts, by_hand.insert)
 		as_user(self.accounts, submit, PAYMENT, by_hand.name)
 		self.assertEqual([row[1] for row in self.rows() if "went back" in row[0]], [])
+
+	def test_a_part_given_back_before_the_goods_go_is_written_down_once_and_a_second_part_after_it(self):
+		self.ordered(9411)
+		came = self.kept(9411).payment_entry
+		for refunded, expected in ((5, 5), (8, 3)):
+			self.took_back(9411, "processing", refunded)
+			frappe.db.set_value(ORDER, self.kept(9411).name, "intake_state", "Dealt With by Hand")
+			self.assertEqual(self.task(9411)["title"], "Write down the money that went back")
+			self.assertEqual(len([row for row in self.rows() if "9411" in row[0]]), 1)
+			entry = as_user(self.accounts, withdrawn.refund_for, came)
+			self.assertEqual(flt(entry.paid_amount), expected)
+			as_user(self.accounts, submit, PAYMENT, entry.name)
+			self.assertEqual([row for row in self.rows() if "9411" in row[0]], [])
+			titles = [button["label"] for button in self.path(9411, self.accounts)["next"]["buttons"]]
+			self.assertNotIn("Write down the money that went back", titles)
+			with self.assertRaisesRegex(frappe.ValidationError, "Somebody has done it since"):
+				as_user(self.accounts, withdrawn.refund_for, came)
+
+	def test_an_order_dealt_with_by_hand_never_asks_the_customer_for_money_that_went_back(self):
+		sales_order = self.ordered(9412)
+		came = self.kept(9412).payment_entry
+		self.took_back(9412, "processing", 5)
+		frappe.db.set_value(ORDER, self.kept(9412).name, "intake_state", "Dealt With by Hand")
+		entry = as_user(self.accounts, withdrawn.refund_for, came)
+		as_user(self.accounts, submit, PAYMENT, entry.name)
+		# Nobody lowered the Sales Order, so the invoice is of all of it, and 5.00 of it looks unpaid.
+		note = self.draft_note(frappe.get_doc(SALES_ORDER, sales_order))
+		as_user(self.keeper, submit, NOTE, note.name)
+		invoice = self.written(note.name)
+		self.assertEqual(self.open(invoice.name), 5)
+		self.assertEqual(
+			[(row[0], row[1]) for row in self.rows() if "9412" in row[0]],
+			[("Order 9412: write the credit note for the money that went back", invoice.name)],
+		)
+		credit = self.written(invoice.name, invoices.credit_for)
+		self.assertEqual(
+			(flt(credit.grand_total), self.open(invoice.name), self.open(credit.name)), (-5, 0, 0)
+		)
+		self.assertEqual([row for row in self.rows() if "9412" in row[0]], [])
 
 	def test_messages_of_erpnexts_that_stand_in_the_way_are_left_out(self):
 		frappe.clear_messages()

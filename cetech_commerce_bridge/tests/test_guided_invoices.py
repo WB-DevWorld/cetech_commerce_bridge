@@ -260,9 +260,13 @@ class TestWhatWentBack(InvoicesCase):
 	def test_an_invoice_nobody_paid_gets_lower_by_what_came_back(self):
 		note = self.sent(8212)
 		invoice = self.written(note.name)
-		credit = self.written(self.back(note, 1).name)
+		back = self.back(note, 1)
+		# First the credit note: the customer is not asked for the 40.00 that stand open until then.
+		self.assertEqual([row[1] for row in self.rows()], [back.name])
+		credit = self.written(back.name)
 		self.assertFalse(credit.update_outstanding_for_self)
 		self.assertEqual((self.open(invoice.name), self.open(credit.name)), (30, 0))
+		self.assertEqual([row[1] for row in self.rows()], [invoice.name])
 		# Somebody who ticks the box although the invoice is open is still told what that does.
 		doc = frappe.copy_doc(credit)
 		doc.update_outstanding_for_self = 1

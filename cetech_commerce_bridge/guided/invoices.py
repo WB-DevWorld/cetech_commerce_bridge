@@ -259,11 +259,12 @@ def money_back(order, found):
 	sold; else None. Without the goods coming back nothing else in ERPNext tells of it. It does not matter
 	whether the refund came before the invoice or after it, nor who looked at it first: until 27 Dec 2026 it
 	was asked for only while the order waited for a person, and an invoice written after that stood too high.
-	Whoever presses Dealt With by Hand on the order has said that it is done.
+	Whoever presses Dealt With by Hand on the order has said that it is done, so there only what an invoice
+	still asks of the customer counts: nobody has written it down in any way.
 
 	What the invoices may count is what the customer paid less what went back. So goods that came back before
 	the invoice, and a Sales Order that was lowered for the refund, ask for nothing."""
-	if order.intake_state == "Dealt With by Hand" or flt(order.refunded_total) <= A_PESEWA:
+	if flt(order.refunded_total) <= A_PESEWA:
 		return None
 	credited = {}
 	for row in found.booked:
@@ -276,7 +277,9 @@ def money_back(order, found):
 	left = [
 		(total(row) - credited.get(row.name, 0), row.name)
 		for row in found.booked
-		if not cint(row.is_return) and total(row) - credited.get(row.name, 0) > A_PESEWA
+		if not cint(row.is_return)
+		and total(row) - credited.get(row.name, 0) > A_PESEWA
+		and (order.intake_state != "Dealt With by Hand" or flt(row.outstanding_amount) > missing - A_PESEWA)
 	]
 	if missing <= A_PESEWA or not left:
 		return None
@@ -1209,6 +1212,9 @@ def rows():
 		*_services(),
 		*_unpaid(),
 	]
+	# While a credit note is still to write for an invoice, what stands open on it is not the customer's to pay.
+	lowered = {row.get("lowers") or row.name for row in found if row.kind in ("credit", "money")}
+	found = [row for row in found if row.kind != "unpaid" or row.name not in lowered]
 	seen, kept = set(), []
 	for row in found:
 		if (row.kind, row.name) not in seen:
@@ -1242,7 +1248,9 @@ def _drafts():
 
 def _backs():
 	rows = frappe.db.sql(
-		f"""select distinct dn.name, dn.posting_date as day, dn.currency, dn.grand_total as amount, {_FIELDS}
+		f"""select distinct dn.name, dn.posting_date as day, dn.currency, dn.grand_total as amount, {_FIELDS},
+			(select max(sold.parent) from `tabSales Invoice Item` sold
+				where sold.delivery_note = dn.return_against and sold.docstatus = 1) as lowers
 		from `tabDelivery Note` dn join `tabDelivery Note Item` line on line.parent = dn.name
 		{_OF_A_SHOP.format(order="line.against_sales_order")}
 		where dn.docstatus = 1 and dn.is_return = 1
@@ -1263,7 +1271,7 @@ def _given_back():
 		f"""select distinct bo.modified as day, bo.currency, bo.sales_order, bo.intake_state,
 			bo.refunded_total, bo.total, {_FIELDS}
 		from `tabBridge Store Order` bo join `tabSales Invoice Item` line on line.sales_order = bo.sales_order
-		where bo.intake_state != 'Dealt With by Hand' and bo.refunded_total > {A_PESEWA} and line.docstatus = 1
+		where bo.refunded_total > {A_PESEWA} and line.docstatus = 1
 		and (select sum(coalesce(nullif(si.rounded_total, 0), si.grand_total)) from `tabSales Invoice` si
 			where si.docstatus = 1 and si.name in (select sold.parent from `tabSales Invoice Item` sold
 				where sold.sales_order = bo.sales_order and sold.docstatus = 1)

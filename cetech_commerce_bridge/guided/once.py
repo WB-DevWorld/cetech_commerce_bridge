@@ -76,6 +76,18 @@ def order(source_name, target_doc=None):
 def order_begun(request):
 	"""The draft Purchase Order that holds everything of this Material Request that is still to order. Refused
 	where nothing is. A draft with a part of it, for another supplier, leaves the rest to be ordered."""
+	lines = still_to_order(request)
+	held = frappe.get_all(
+		ORDER + " Item",
+		filters={"docstatus": 0, "material_request_item": ("in", lines)},
+		fields=["parent", "material_request_item"],
+		order_by="creation asc",
+	)
+	return draft(ORDER, held[0].parent) if {row.material_request_item for row in held} == set(lines) else None
+
+
+def still_to_order(request):
+	"""The lines of this Material Request whose goods nobody has ordered. Refused where there is none."""
 	_asked(REQUEST, request, ["name"])
 	lines = [
 		row.name
@@ -84,15 +96,7 @@ def order_begun(request):
 		)
 		if flt(row.stock_qty) - flt(row.ordered_qty) > TINY
 	]
-	if not lines:
-		done_already(request)
-	held = frappe.get_all(
-		ORDER + " Item",
-		filters={"docstatus": 0, "material_request_item": ("in", lines)},
-		fields=["parent", "material_request_item"],
-		order_by="creation asc",
-	)
-	return draft(ORDER, held[0].parent) if {row.material_request_item for row in held} == set(lines) else None
+	return lines or done_already(request)
 
 
 @frappe.whitelist()

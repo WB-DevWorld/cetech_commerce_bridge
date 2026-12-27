@@ -532,7 +532,7 @@ def to_write_down(order, payment, found):
 		# A part was given back before anything left: the Sales Order is changed first.
 		return 0
 	credited = sum(abs(invoices.total(row)) for row in found.booked if cint(row.is_return))
-	left = min(flt(order.refunded_total) - credited, held(payment.name))
+	left = min(flt(order.refunded_total) - credited - _written(payment.name), held(payment.name))
 	if left <= A_PESEWA or _written_by_hand(payment.name, left):
 		return 0
 	return flt(left, 2)
@@ -542,6 +542,20 @@ def _stands_no_more(order):
 	from cetech_commerce_bridge.simple import withdrawn_at_the_shop
 
 	return withdrawn_at_the_shop(order)
+
+
+def _written(payment):
+	"""What was written down already of the money of this payment that went back (``tie``). A shop may give a
+	part back, and another part later."""
+	return flt(
+		frappe.db.sql(
+			"""select sum(line.allocated_amount) from `tabPayment Entry Reference` line
+			join `tabPayment Entry` back on back.name = line.reference_name
+			where line.parent = %s and line.parenttype = %s and line.reference_doctype = %s
+			and line.docstatus = 1 and back.docstatus = 1 and back.payment_type = 'Pay'""",
+			(payment, PAYMENT, PAYMENT),
+		)[0][0]
+	)
 
 
 def held(payment):
@@ -724,8 +738,7 @@ def refunds():
 	rows = frappe.db.sql(
 		f"""select bo.name from `tabBridge Store Order` bo
 		join `tabPayment Entry` came on came.name = bo.payment_entry and came.docstatus = 1
-		left join `tabPayment Entry` back on back.name = bo.refund_entry
-		where bo.refunded_total > {A_PESEWA} and coalesce(back.docstatus, 2) != 1
+		where bo.refunded_total > {A_PESEWA}
 		and (select sum(kept.amount) from `tabPayment Ledger Entry` kept
 			where kept.against_voucher_type = 'Payment Entry' and kept.against_voucher_no = came.name
 			and kept.delinked = 0) < -{A_PESEWA}
