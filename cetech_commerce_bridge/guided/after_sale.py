@@ -37,6 +37,7 @@ from frappe import _
 from frappe.utils import add_days, cint, escape_html, flt, getdate, nowdate, strip_html
 
 from cetech_commerce_bridge.guided import addresses
+from cetech_commerce_bridge.one_page import once_a_page
 
 SALES_ORDER = "Sales Order"
 NOTE = "Delivery Note"
@@ -163,13 +164,16 @@ def about_goods(facts):
 	return last if last and last.wants in GOODS else None
 
 
-def waiting(limit=MOST_LOOKED_AT):
-	"""``{store order: what is open}`` for the orders a customer came back about, the newest say first."""
+@once_a_page
+def waiting():
+	"""``{store order: what is open}`` for the orders a customer came back about, the newest say first.
+	Whether one is still open shows only below, so all of them are read: a number of the newest ones lost
+	the customer who had waited longest."""
 	names = frappe.db.sql_list(
 		"""select reference_name from `tabComment`
 		where reference_doctype = %s and subject like %s
-		group by reference_name order by max(creation) desc limit %s""",
-		(SALES_ORDER, f"{MARK}%", cint(limit)),
+		group by reference_name order by max(creation) desc""",
+		(SALES_ORDER, f"{MARK}%"),
 	)
 	if not names:
 		return {}

@@ -642,22 +642,23 @@ def _new(doctype, values):
 # --------------------------------------
 
 
-def reach(product, store, records, row):
+def reach(product, store, records, row, found=None):
 	"""What the line of one shop says beside its six words: ``surfaces``, ``sellers``, ``stage``, ``stages``,
 	``last``, ``who``, ``retry``, ``newer`` and ``go`` (`docs/FOR_THE_PIM.md`).
 
 	``records``: the PIM records of the product that a change can be about, as ``simple`` gathers them.
 	``row``: the line ``simple`` worked out. The stage follows that line and never contradicts it; this
-	only looks closer at what waits, and at what a later reading of the shop found.
+	only looks closer at what waits, and at what a later reading of the shop found. ``found``: what
+	``changes`` answered, where whoever asks has read it already.
 	"""
-	changes = _changes(store, records)
+	found = changes(store, records) if found is None else found
 	latest = {}
-	for change in changes:
+	for change in found:
 		latest.setdefault(change.business_key, change)
 	waiting = [change for change in latest.values() if change.status in (*DUE_STATUSES, SENDING)]
 	held = [change for change in waiting if change.held_for]
 	failed = [change for change in latest.values() if change.status == NEEDS_ATTENTION]
-	arrived = [change for change in changes if change.status == SENT and change.sent_on]
+	arrived = [change for change in found if change.status == SENT and change.sent_on]
 	accepted_on = max((get_datetime(change.sent_on) for change in arrived), default=None)
 	key = row.get("key")
 	looked = _looked(product, store, records, accepted_on) if key in ("sent", "there") else None
@@ -695,34 +696,35 @@ def reach(product, store, records, row):
 	}
 
 
-def _changes(store, records):
-	"""The product's changes for this shop that still count, the newest first, without its stops."""
-	found = []
+def changes(store, records):
+	"""The changes that say where a product stands at this shop, the newest first, without its stops: the
+	newest one about each thing (``business_key``), and the newest of each kind the shop took of it.
+
+	The database picks them. Reading a number of the newest ones lost what stopped long ago: a choice the
+	shop had refused looked taken once its product had been saved often enough after it."""
+	about, values = [], [store, STOP_OPERATION, WITHDRAWN_STATUSES]
 	for doctype, names in records.items():
 		if names:
-			found += frappe.get_all(
-				CHANGE,
-				filters={
-					"external_instance": store,
-					"subject_doctype": doctype,
-					"subject_name": ("in", names),
-					"operation": ("!=", STOP_OPERATION),
-					"status": ("not in", WITHDRAWN_STATUSES),
-				},
-				fields=[
-					"name",
-					"status",
-					"held_for",
-					"sent_on",
-					"business_key",
-					"creation",
-					"operation",
-					"last_error_code",
-				],
-				order_by="creation desc",
-				limit=200,
-			)
-	return sorted(found, key=lambda change: (change.creation, change.name), reverse=True)
+			about.append("(subject_doctype = %s and subject_name in %s)")
+			values += [doctype, tuple(names)]
+	if not about:
+		return []
+	return frappe.db.sql(
+		f"""select * from (
+			select name, status, held_for, sent_on, business_key, creation, operation, last_error_code,
+				last_error, next_attempt_after,
+				row_number() over (partition by business_key order by creation desc, name desc) as newest,
+				row_number() over (partition by business_key, operation, status
+					order by creation desc, name desc) as newest_of_its_kind
+			from `tab{CHANGE}`
+			where external_instance = %s and operation != %s and status not in %s
+			and ({" or ".join(about)})
+		) picked
+		where newest = 1 or (status = %s and newest_of_its_kind = 1)
+		order by creation desc, name desc""",
+		(*values, SENT),
+		as_dict=True,
+	)
 
 
 def _stages(stage, row, reason, accepted_on, looked):
@@ -845,23 +847,32 @@ def stopped():
 	if not _may_decide():
 		return []
 	names = []
-	for change in frappe.get_all(
-		CHANGE,
-		filters={
-			"status": ("in", (NEEDS_ATTENTION, NOT_CONFIRMED)),
-			"operation": ("!=", STOP_OPERATION),
-			"subject_doctype": ("in", (MODEL, LISTING, SKU, OFFER)),
-		},
-		fields=["subject_doctype", "subject_name"],
-		order_by="modified asc",
-		limit=200,
+	# Only what no newer change stands above. The others are over, and one that was never confirmed keeps
+	# that word for good: enough of them would hide what stopped today.
+	for change in frappe.db.sql(
+		f"""select bad.subject_doctype, bad.subject_name from `tab{CHANGE}` bad
+		where bad.status in %s and bad.operation != %s and bad.subject_doctype in %s
+		and not exists (select 1 from `tab{CHANGE}` newer
+			where newer.external_instance = bad.external_instance and newer.operation = bad.operation
+			and newer.business_key = bad.business_key and newer.creation > bad.creation
+			and newer.status not in %s)
+		order by bad.modified asc limit 200""",
+		(
+			(NEEDS_ATTENTION, NOT_CONFIRMED),
+			STOP_OPERATION,
+			(MODEL, LISTING, SKU, OFFER),
+			WITHDRAWN_STATUSES,
+		),
+		as_dict=True,
 	):
 		product = _product_of(change)
 		if product and product not in names:
 			names.append(product)
 	rows = []
-	for product in names[:MOST_STOPPED]:
-		# The product's own page decides: a change that a newer one stands above is over.
+	for product in names:
+		if len(rows) == MOST_STOPPED:
+			break
+		# The product's own page decides: it knows of a stop, and of a list the product was taken off.
 		at = {FAILED: [], UNSURE: []}
 		for row in product_in_shops(product):
 			if row["stage"] in at:
@@ -950,7 +961,7 @@ def try_again(product, shop):
 			_("Your login may not send a product to a shop again. Ask a PIM Manager."), frappe.PermissionError
 		)
 	latest = {}
-	for change in _changes(shop, _records_of(product)):
+	for change in changes(shop, _records_of(product)):
 		latest.setdefault(change.business_key, change)
 	failed = sorted(
 		(change for change in latest.values() if change.status == NEEDS_ATTENTION),

@@ -318,7 +318,7 @@ def parcels():
 
 	asked = after_sale.to_cancel()
 	rows = frappe.db.sql(
-		"""select distinct note.name as note, bo.name as store_order
+		"""select straight_join distinct note.name as note, bo.name as store_order
 		from `tabDelivery Note` note join `tabDelivery Note Item` line on line.parent = note.name
 		join `tabBridge Store Order` bo on bo.sales_order = line.against_sales_order
 		where note.docstatus = 0 and note.is_return = 0

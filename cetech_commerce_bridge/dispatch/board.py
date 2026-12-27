@@ -122,45 +122,68 @@ def ready(ticked=None):
 
 
 def packed(config):
-	"""The Delivery Notes that wait for a rider or a courier, the oldest first."""
-	filters = {
-		"company": config.company,
-		"docstatus": 1,
-		"is_return": 0,
-		"status": ("!=", "Closed"),
-		"per_returned": ("<", 100),
-	}
-	if config.packed_from:
-		filters["posting_date"] = (">=", config.packed_from)
-	notes = frappe.get_all(
-		NOTE,
-		filters=filters,
-		fields=[
-			"name",
-			"customer",
-			"customer_name",
-			"shipping_address_name",
-			"customer_address",
-			"shipping_address",
-			"address_display",
-			"currency",
-			"posting_date",
-			"delivery_trip",
-		],
-		order_by="posting_date asc, creation asc",
-		limit_page_length=MOST_LOOKED_AT,
+	"""The Delivery Notes that wait for a rider or a courier, the oldest first, at most ``MOST_LOOKED_AT``.
+
+	A shop's Delivery Notes only grow in number, so the ones that are done are left out where they are read:
+	read five hundred at a time from the oldest, they would one day fill the board and hide what waits."""
+	found, start = [], 0
+	while len(found) < MOST_LOOKED_AT:
+		notes = _nobody_took(config, start)
+		found += _to_bring(notes)
+		if len(notes) < MOST_LOOKED_AT:
+			break
+		start += MOST_LOOKED_AT
+	return found[:MOST_LOOKED_AT]
+
+
+def _nobody_took(config, start):
+	"""Delivery Notes that are on no run, with no courier, delivered by no rider, not marked as handed over,
+	and not of an order that was made ready to be collected."""
+	return frappe.db.sql(
+		"""select note.name, note.customer, note.customer_name, note.shipping_address_name,
+			note.customer_address, note.shipping_address, note.address_display, note.currency,
+			note.posting_date
+		from `tabDelivery Note` note
+		where note.company = %(company)s and note.docstatus = 1 and note.is_return = 0
+			and note.status != 'Closed' and note.per_returned < 100
+			and note.posting_date >= %(since)s
+			and not exists (select 1 from `tabDelivery Trip` trip
+				where trip.name = note.delivery_trip and trip.docstatus < 2)
+			and note.name not in (select carried.delivery_note from `tabShipment Delivery Note` carried
+				join `tabShipment` parcel on parcel.name = carried.parent
+				where carried.delivery_note is not null and parcel.docstatus < 2
+				and ifnull(parcel.tracking_status, '') != 'Returned')
+			and note.name not in (select stop.delivery_note from `tabDelivery Stop` stop
+				join `tabDelivery Trip` trip on trip.name = stop.parent
+				where stop.delivery_note is not null and trip.docstatus = 1 and stop.visited = 1)
+			and not exists (select 1 from `tabComment` said
+				where said.reference_doctype = %(note)s and said.reference_name = note.name
+				and said.subject = %(has_it)s)
+			and not exists (select 1 from `tabDelivery Note Item` line
+				join `tabBridge Store Order` bo on bo.sales_order = line.against_sales_order
+				where line.parent = note.name and bo.ready_to_collect_on is not null)
+		order by note.posting_date asc, note.creation asc, note.name asc
+		limit %(most)s offset %(start)s""",
+		{
+			"company": config.company,
+			"since": config.packed_from or "1900-01-01",
+			"note": NOTE,
+			"has_it": HAS_IT,
+			"most": MOST_LOOKED_AT,
+			"start": start,
+		},
+		as_dict=True,
 	)
-	if not notes:
-		return []
-	names = [note.name for note in notes]
-	taken = (
-		_on_an_open_trip(notes) | _with_a_courier(names) | delivered_by_riders(names) | set(_marked(names))
-	)
-	notes = [note for note in notes if note.name not in taken]
+
+
+def _to_bring(notes):
+	"""The board's rows for these. An order the customer collects leaves stock when it is handed over, also
+	where nobody pressed Ready to Collect: nobody brings it."""
 	orders = orders_of([note.name for note in notes])
-	# An order the customer collects leaves stock when it is handed over: nobody brings it.
 	notes = [note for note in notes if not orders.get(note.name, {}).get("collects")]
 	names = [note.name for note in notes]
+	if not names:
+		return []
 	_the_customers_own_address(notes)
 	left, goods, failed, phones = money.left_of(names), _goods(names), failures(names), phones_of(names)
 	return [_row(note, orders.get(note.name) or {}, left, goods, failed, phones) for note in notes]
@@ -209,16 +232,6 @@ def _row(note, order, left, goods, failed, phones):
 		"left_stock": _date(note.posting_date),
 		"came_back": back["words"] if back else "",
 	}
-
-
-def _on_an_open_trip(notes):
-	trips = {note.delivery_trip for note in notes if note.delivery_trip}
-	if not trips:
-		return set()
-	open_ = set(
-		frappe.get_all(TRIP, filters={"name": ("in", list(trips)), "docstatus": ("<", 2)}, pluck="name")
-	)
-	return {note.name for note in notes if note.delivery_trip in open_}
 
 
 def _with_a_courier(names):

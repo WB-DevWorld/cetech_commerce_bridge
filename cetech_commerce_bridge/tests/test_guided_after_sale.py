@@ -14,6 +14,7 @@ from cetech_pim.tests.factories import make_user
 
 from cetech_commerce_bridge import simple, wording
 from cetech_commerce_bridge.guided import after_sale, once
+from cetech_commerce_bridge.tests.many import copies
 from cetech_commerce_bridge.tests.test_collection import as_user
 from cetech_commerce_bridge.tests.test_guided_orders import GuidedCase, submit
 from cetech_commerce_bridge.woocommerce.orders import accept_payment
@@ -75,6 +76,17 @@ class TestWhatACustomerComesBackAbout(GuidedCase):
 		self.assertTrue(any("wants the order after all" in line for line in found["did"]), found["did"])
 		with self.assertRaises(frappe.ValidationError):
 			as_user(self.sales, after_sale.not_after_all, sales_order.name, "Twice")
+
+	def test_whoever_waits_longest_stays_on_the_list_behind_five_hundred_others(self):
+		sales_order = self.pick_up(9121)
+		self.wants(sales_order, "cancel")
+		said = frappe.get_all("Comment", {"reference_name": sales_order.name, "subject": ("is", "set")})[
+			0
+		].name
+		frappe.db.set_value("Comment", said, "creation", "2001-01-01")
+		for number, name in enumerate(copies("Comment", said, 501, creation="2001-01-02")):
+			frappe.db.set_value("Comment", name, "reference_name", f"GONE-{number}", update_modified=False)
+		self.assertIn(self.name(9121), after_sale.waiting())
 
 	def test_who_may_not_stop_it_writes_it_down_and_sales_staff_stop_it(self):
 		sales_order = self.pick_up(9102)

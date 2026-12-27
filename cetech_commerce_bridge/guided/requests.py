@@ -52,6 +52,7 @@ from cetech_commerce_bridge.customer_requests import (
 	WAITS_FOR_PRODUCT,
 )
 from cetech_commerce_bridge.guided import addresses, bring, checking, damaged, market, numbers
+from cetech_commerce_bridge.one_page import one_page
 from cetech_commerce_bridge.shop_shelves import why_no_shelf
 from cetech_commerce_bridge.wording import in_words
 
@@ -1196,7 +1197,9 @@ def queue(group=None):
 
 
 def _queues():
-	"""``{list: rows}`` of every request this person may see that is not finished, oldest first.
+	"""``{list: rows}`` of every request this person may see that is not finished, oldest first. All of
+	them are read: whose turn it is shows only then, and a number of the oldest ones hid the new ones once
+	that many waited for goods. Requests that wait for the same goods cost nothing more (``memo``).
 
 	A task about one request is one row. A task about a Material Request, Purchase Order or Purchase
 	Receipt is one row for that record, however many requests stand behind it."""
@@ -1205,7 +1208,7 @@ def _queues():
 		filters={"status": ("not in", FINISHED)},
 		fields=list(FIELDS),
 		order_by="creation asc, name asc",
-		limit_page_length=MOST_LOOKED_AT,
+		limit_page_length=0,
 	)
 	memo, queues, records = {}, {}, {}
 	for doc in found:
@@ -1605,6 +1608,7 @@ def _happened(doc):
 
 
 @frappe.whitelist()
+@one_page()
 def banner(doctype, name=None, company=None, items=None, kind=None, party=None, against=None):
 	"""What a Material Request, Purchase Order or Purchase Receipt is for on the way of the customers'
 	requests behind it, the one thing to do on it, and the way back. The same for a Stock Entry that
@@ -1805,7 +1809,8 @@ def _behind(form):
 		filters=filters,
 		fields=list(FIELDS),
 		order_by="creation asc, name asc",
-		limit_page_length=ROWS_ON_LIST,
+		# All of these goods: which of them stand behind this record shows only below.
+		limit_page_length=0,
 	)
 	chain = _chain(form)
 	if form.doctype == MATERIAL_REQUEST and form.docstatus == 0 and not form.new:

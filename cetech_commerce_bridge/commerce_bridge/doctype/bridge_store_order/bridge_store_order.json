@@ -120,7 +120,8 @@
    "default": "Waiting",
    "in_list_view": 1,
    "in_standard_filter": 1,
-   "read_only": 1
+   "read_only": 1,
+   "search_index": 1
   },
   {
    "fieldname": "problem",
@@ -160,7 +161,8 @@
    "fieldtype": "Data",
    "label": "Order Number at the Store",
    "in_list_view": 1,
-   "read_only": 1
+   "read_only": 1,
+   "search_index": 1
   },
   {
    "fieldname": "store_status",
@@ -174,7 +176,8 @@
    "fieldname": "date_created",
    "fieldtype": "Datetime",
    "label": "Ordered On",
-   "read_only": 1
+   "read_only": 1,
+   "search_index": 1
   },
   {
    "fieldname": "date_paid",
@@ -238,7 +241,8 @@
    "label": "Sales Order",
    "description": "Made by the store app as a draft. A person checks it and submits it. Its lines keep the prices the store accepted: Ignore Pricing Rule is ticked on it (section Currency and Price List), so ERPNext's Pricing Rules do not change them.",
    "options": "Sales Order",
-   "read_only": 1
+   "read_only": 1,
+   "search_index": 1
   },
   {
    "fieldname": "order_company",
@@ -608,7 +612,8 @@
    "label": "Draft Payment Entry",
    "options": "Payment Entry",
    "read_only": 1,
-   "description": "Made by the store app when the Sales Order was submitted, for what the store was paid. A person checks it and submits it."
+   "description": "Made by the store app when the Sales Order was submitted, for what the store was paid. A person checks it and submits it.",
+   "search_index": 1
   },
   {
    "fieldname": "refund_entry",
@@ -617,7 +622,8 @@
    "options": "Payment Entry",
    "read_only": 1,
    "depends_on": "refund_entry",
-   "description": "Made when accounts press Write down the money that went back. A person checks it and submits it."
+   "description": "Made when accounts press Write down the money that went back. A person checks it and submits it.",
+   "search_index": 1
   },
   {
    "fieldname": "owed_entry",
@@ -704,7 +710,7 @@
    "description": "The order exactly as the store gave it, in the store's own form, kept for checking. Everything above is read from it; nothing here needs reading in the usual run of things."
   }
  ],
- "modified": "2026-12-27 14:30:00.000000",
+ "modified": "2026-12-27 16:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Order",

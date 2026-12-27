@@ -21,6 +21,7 @@ from frappe import _
 from frappe.utils import cint, nowdate
 
 from cetech_commerce_bridge.guided import once
+from cetech_commerce_bridge.one_page import once_a_page
 
 SUPPLIER = "Supplier"
 MAKE_ORDER = "cetech_commerce_bridge.guided.market.order_from"
@@ -32,6 +33,7 @@ TICKS = (
 )
 
 
+@once_a_page
 def supplier():
 	"""The Supplier that stands for the market, or None."""
 	found = frappe.get_all(

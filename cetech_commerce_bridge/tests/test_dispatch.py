@@ -263,6 +263,41 @@ class DispatchCase(PIMTestCase):
 		)
 
 
+class TestTheBoardWithManyOrders(DispatchCase):
+	"""A shop's Delivery Notes only grow in number. The board read the oldest five hundred and left out the
+	ones that were done: after five hundred deliveries it would have been empty for good."""
+
+	def test_what_waits_is_there_whatever_was_delivered_or_collected_before_it(self):
+		on_a_run, handed, collected, waits = (self.packed()[1] for _one in range(4))
+		self.on_a_run([on_a_run])
+		desk.has_it(handed.name)
+		real = board.orders_of
+
+		def the_shops_record_says(names):
+			found = real(names)
+			if collected.name in found:
+				found[collected.name]["collects"] = True
+			return found
+
+		with (
+			patch.object(board, "MOST_LOOKED_AT", 1),
+			patch.object(board, "orders_of", the_shops_record_says),
+		):
+			self.assertEqual(
+				[row["delivery_note"] for row in board.packed(frappe.get_single(SETTINGS))], [waits.name]
+			)
+
+	def test_an_order_made_ready_to_be_collected_is_not_on_it(self):
+		order, note = self.packed()
+		self.assertTrue(self.on_the_board(note))
+		shops = frappe.get_doc({"doctype": "Bridge Store Order", "sales_order": order.name})
+		shops.update({"ready_to_collect_on": frappe.utils.now(), "order_number": "9001"})
+		shops.name = "dispatch-o-9001"
+		shops.flags.name_set = True
+		shops.db_insert()
+		self.assertIsNone(self.on_the_board(note))
+
+
 class TestOffByDefault(DispatchCase):
 	def test_with_the_settings_off_nothing_works_and_nothing_is_planned(self):
 		self.configure(enabled=0, router_enabled=0)

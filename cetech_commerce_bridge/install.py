@@ -31,6 +31,12 @@ BRIDGE_INDEXES = (
 		("external_instance", "operation", "business_key", "creation"),
 		"bridge_change_scope",
 	),
+	# Where a product stands at a shop is read by its records: stock and prices fill the list all day.
+	(
+		"Bridge Outgoing Change",
+		("external_instance", "subject_doctype", "subject_name"),
+		"bridge_change_subject",
+	),
 	("Bridge Send Attempt", ("outgoing_change", "attempt_number"), "bridge_attempt_of_change"),
 	# The incoming list: what is due, and the messages about one thing at one store in order.
 	("Bridge Incoming Message", ("status", "next_attempt_after"), "bridge_message_due"),

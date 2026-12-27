@@ -48,6 +48,7 @@ from frappe import _
 from frappe.utils import cint, now_datetime
 
 from cetech_commerce_bridge.markets import store_name
+from cetech_commerce_bridge.one_page import once_a_page
 from cetech_commerce_bridge.sending import (
 	CHANGE,
 	DUE_STATUSES,
@@ -129,6 +130,7 @@ def countries_of(store):
 	return [country] if country else []
 
 
+@once_a_page
 def counting_setups(store):
 	"""The names of the shop's set-ups that count for where it sells."""
 	if not store:

@@ -33,6 +33,7 @@ from cetech_commerce_bridge.sending import (
 	WAITING,
 	WILL_RETRY,
 )
+from cetech_commerce_bridge.tests.many import copies
 from cetech_commerce_bridge.tests.test_delivery_setup import GHANA, TOGO, DeliveryCase
 from cetech_commerce_bridge.tests.test_sender import CONNECTION, MODEL
 
@@ -553,6 +554,33 @@ class TestHowFarAProductHasCome(ShopsCase):
 		# A newer version stands above it: the old one is over.
 		self.set(self.product_change(self.product, extra={"again": 1}), status=SENT, sent_on=now_datetime())
 		self.assertEqual(mine(self.manager), [])
+
+	def test_a_choice_the_shop_refused_stays_refused_however_often_the_product_is_saved(self):
+		"""The page read the newest two hundred changes: a red one refused in spring looked taken once the
+		product itself had been saved two hundred times."""
+		red = self.product_change(self.product, business_key="product:red", extra={"red": 1})
+		self.set(red, status=NEEDS_ATTENTION, creation="2001-01-01")
+		saved = self.product_change(self.product)
+		self.set(saved, status=SENT, sent_on=now_datetime())
+		copies(CHANGE, saved, 201, unique=("idempotency_key",), creation="2001-01-02")
+		self.assertEqual(self.line()["stage"], "failed")
+		found = product_shops.changes(self.store.name, {MODEL: [self.product]})
+		self.assertEqual([change.name for change in found], [saved, red])
+		listed = self.as_user(self.manager, product_shops.stopped)
+		self.assertIn(self.product, [row["product"] for row in listed])
+		self.assertEqual(self.as_user(self.manager, try_again, self.product, self.store.name)["again"], 1)
+
+	def test_what_is_over_does_not_hide_what_a_shop_did_not_take(self):
+		"""An update that nobody is sure about keeps that word for good, also once a newer one arrived."""
+		saw = self.model("Guided Saw").name
+		over = self.product_change(saw)
+		self.set(over, status=NOT_CONFIRMED, creation="2001-01-01")
+		copies(CHANGE, over, 201, unique=("idempotency_key",))
+		self.set(self.product_change(saw, extra={"again": 1}), status=SENT)
+		self.set(self.product_change(self.product), status=NEEDS_ATTENTION)
+		listed = [row["product"] for row in self.as_user(self.manager, product_shops.stopped)]
+		self.assertIn(self.product, listed)
+		self.assertNotIn(saw, listed)
 
 	def test_the_list_names_a_shop_as_the_products_page_does_and_not_by_its_store(self):
 		"""One store may hold two shops: My Work says the shop the product is listed for."""
