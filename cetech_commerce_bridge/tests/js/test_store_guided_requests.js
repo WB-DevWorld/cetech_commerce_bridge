@@ -261,6 +261,66 @@ test("what came damaged goes to the warehouse for it, and a person's own choice 
 	assert.equal(put.length, 1);
 });
 
+test("the banner opens a record that somebody began, and asks about a return as a return", () => {
+	const went = [];
+	const scope = { frappe: { set_route: (...parts) => went.push(parts) } };
+	form.act({}, scope, { kind: "open", doctype: "Stock Entry", name: "MAT-STE-1" });
+	assert.deepEqual(went, [["Form", "Stock Entry", "MAT-STE-1"]]);
+	assert.match(source, /if \(frm\.doc\.is_return\) args\.kind = "Return";/);
+	assert.match(python, /RETURN = "Return"/);
+});
+
+test("some are damaged or wrong: the rows are written from one number", () => {
+	const place = "Damaged on Arrival - CB";
+	const rows = [
+		{ doctype: "Stock Entry Detail", name: "a", item_code: "HAMMER", item_name: "Claw Hammer", qty: 3, uom: "Nos", stock_uom: "Nos", conversion_factor: 1, s_warehouse: "To Check", t_warehouse: "Shop", reference_purchase_receipt: "PR-1", material_request: "MR-1" },
+		{ doctype: "Stock Entry Detail", name: "b", item_code: "SAW", qty: 2, uom: "Carton", stock_uom: "Nos", conversion_factor: 6, s_warehouse: "To Check", t_warehouse: "Shop" },
+		{ doctype: "Stock Entry Detail", name: "c", item_code: "FILE", qty: 1, uom: "Nos", stock_uom: "Nos", s_warehouse: "To Check", t_warehouse: "Shop" },
+	];
+	const found = form.split(rows, [1, 1, 1], place);
+	assert.deepEqual(
+		found.changed.map((one) => [one.row.name, one.field, one.value]),
+		[["a", "qty", 2], ["b", "qty", 1], ["c", "t_warehouse", place]]
+	);
+	assert.equal(found.added.length, 2);
+	assert.deepEqual([found.added[0].qty, found.added[0].t_warehouse, found.added[0].reference_purchase_receipt, found.added[0].s_warehouse], [1, place, "PR-1", "To Check"]);
+	assert.equal(found.added[0].material_request, undefined, "nobody asked for broken goods");
+	assert.equal(found.added[1].transfer_qty, 6, "one carton is six pieces");
+	assert.equal(found.numbers, false);
+	assert.deepEqual(form.split(rows, [undefined, 0, ""], place), { changed: [], added: [], numbers: false });
+	assert.equal(form.tooMany(rows, [4, 1, 0])[0].name, "a");
+	assert.equal(form.tooMany(rows, [-1, 1, 0])[0].name, "a");
+	assert.equal(form.tooMany(rows, [3, undefined, 0]).length, 0);
+	const numbered = form.split([{ name: "s", qty: 2, serial_no: "S1\nS2", item_code: "DRILL" }], [1], place);
+	assert.equal(numbered.numbers, true);
+	assert.deepEqual(numbered.changed.map((one) => one.field), ["qty", "serial_no", "serial_and_batch_bundle"]);
+});
+
+test("the window asks once for each kind of goods and never takes more than there are", async () => {
+	const place = "Damaged on Arrival - CB";
+	const rows = [{ doctype: "Stock Entry Detail", name: "a", item_code: "HAMMER", item_name: "Claw <b>Hammer", qty: 3, uom: "Nos", stock_uom: "Nos", t_warehouse: "Shop" }, { name: "b", item_code: "HAMMER", qty: 1, t_warehouse: place }];
+	const said = [];
+	const set = [];
+	let shown = null;
+	function Dialog(options) {
+		shown = options;
+		this.show = () => {};
+		this.hide = () => said.push("hidden");
+	}
+	const scope = { frappe: { ui: { Dialog: Dialog }, msgprint: (text) => said.push(text), model: { set_value: (...one) => (set.push(one), Promise.resolve()) } } };
+	const frm = { doc: { items: rows }, added: [], add_child: (_field, row) => frm.added.push(row), dirty: () => (frm.changed = true), refresh_field: () => {}, is_new: () => false };
+	form.act(frm, scope, { kind: "apart", place: place });
+	assert.deepEqual(shown.fields.map((field) => field.fieldname), ["intro", "bad_0"], "a row that is apart already is not asked about");
+	assert.equal(shown.fields[1].label, "Claw &lt;b&gt;Hammer (3 on this move)");
+	shown.primary_action({ bad_0: 4 });
+	assert.match(said[0], /There are only 3 of/);
+	assert.equal(set.length, 0);
+	await shown.primary_action({ bad_0: 1 });
+	assert.deepEqual(set, [["Stock Entry Detail", "a", "qty", 2]]);
+	assert.deepEqual([frm.added.length, frm.added[0].qty, frm.changed], [1, 1, true]);
+	assert.equal(form.act({ doc: { items: [] } }, scope, { kind: "apart", place: place }), undefined);
+});
+
 test("a request that was just written down goes to its own page, a later save stays", () => {
 	const routes = [];
 	const scope = { setTimeout: (run) => run(), frappe: { set_route: (...parts) => routes.push(parts) } };

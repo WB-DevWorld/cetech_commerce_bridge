@@ -12,6 +12,8 @@ for marked and first:
   still to come.
 - **Goods to check and put on the shelf**: what came into a checking area and can be sold by nobody
   until it is moved (guided/checking.py).
+- **Goods that came damaged or wrong**: what was turned down and still stands here, for whoever buys
+  to settle with the supplier (guided/damaged.py).
 - **Purchase Orders that wait for your approval**: drafts above the amount of an ERPNext
   Authorization Rule that names this person as the one who approves.
 - **Material Requests to check**: draft purchase requests.
@@ -28,7 +30,7 @@ import frappe
 from frappe import _
 from frappe.utils import flt, getdate, nowdate
 
-from cetech_commerce_bridge.guided import checking
+from cetech_commerce_bridge.guided import checking, damaged
 from cetech_commerce_bridge.guided import requests as guided
 from cetech_commerce_bridge.guided.requests import MATERIAL_REQUEST, ORDER, RECEIPT
 
@@ -42,13 +44,14 @@ MOST_NAMED = 3
 GROUPS = {
 	"receive": "Goods to receive",
 	"shelf": "Goods to check and put on the shelf",
+	"damaged": "Goods that came damaged or wrong",
 	"approve": "Purchase Orders that wait for your approval",
 	"check": "Material Requests to check",
 	"order": "Material Requests to order",
 	"finish": "Purchase Orders to finish",
 }
 # The lists of guided/requests.py whose rows are shown here, so that nothing stands on the page twice.
-TAKES = ("receive", "shelf", "order", "pass_on")
+TAKES = ("receive", "shelf", "damaged", "order", "pass_on")
 
 
 def home(queues=None):
@@ -63,6 +66,7 @@ def home(queues=None):
 	groups = (
 		_receive(queues.get("receive") or []),
 		_shelf(queues.get("shelf") or []),
+		_damaged(queues.get("damaged") or []),
 		_approve(drafts),
 		_check(queues.get("pass_on") or []),
 		_to_order([row for row in ordering if _of(row) == MATERIAL_REQUEST]),
@@ -169,6 +173,24 @@ def _shelf(customers):
 				len(seen),
 			)
 		],
+	)
+
+
+def _damaged(customers):
+	mine = guided._my_turn("send_back")
+	if not mine and not customers:
+		return None
+	found = damaged.standing() if mine else {}
+	seen = _names(RECEIPT, {"name": ("in", list(found))}, "posting_date asc, creation asc") if found else []
+	begun = damaged.begun(seen)
+	theirs = {row.get("about") for row in customers}
+	entries = [("customers", row) for row in customers]
+	entries += [("damaged", (name, found[name], begun.get(name))) for name in seen if name not in theirs]
+	return _group(
+		"damaged",
+		entries,
+		{"damaged": _damaged_row},
+		[_list(_("All Purchase Receipts with goods to settle"), RECEIPT, {"name": ["in", seen]}, len(seen))],
 	)
 
 
@@ -319,6 +341,30 @@ def _came_row(what):
 		"late": None,
 		"needed": _("Came on {0}. Nobody can sell them yet.").format(guided._date(doc.posting_date)),
 		"action": guided._shelf_action(name),
+	}
+
+
+def _damaged_row(what):
+	name, rows, begun = what
+	doc = frappe.db.get_value(RECEIPT, name, ["supplier_name", "posting_date"], as_dict=True)
+	pieces = {}
+	for row in rows.values():
+		pieces[row.item] = pieces.get(row.item, 0) + row.pieces
+	return {
+		"title": _("Finish the return to {0}").format(doc.supplier_name)
+		if begun
+		else _("Settle with {0} what came damaged or wrong").format(doc.supplier_name),
+		"line": _line(_("Purchase Receipt {0}").format(name), _pieces(pieces)),
+		"late": None,
+		"needed": _("Came on {0}. Not for sale.").format(guided._date(doc.posting_date)),
+		"action": guided._open(
+			RECEIPT,
+			begun or name,
+			_("Finish the return") if begun else _("Settle the damaged goods"),
+			_("It opens the draft. Nothing leaves stock until it is submitted.")
+			if begun
+			else _("It opens the receipt, which says how. Nothing is changed by opening it."),
+		),
 	}
 
 

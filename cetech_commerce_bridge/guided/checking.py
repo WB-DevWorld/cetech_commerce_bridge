@@ -75,9 +75,12 @@ def waiting(company=None, item=None):
 		return {}, {}
 	rows = _received(left)
 	moved = _moved_in_the_name_of({row.parent for row in rows})
+	returned = sent_back({row.name for row in rows})
 	receipts = {}
 	for row in rows:
-		came = flt(row.stock_qty) - flt(row.returned_qty)
+		# Only what went back out of this warehouse: ERPNext's own count on the row (Returned Qty) also
+		# holds the damaged pieces, which never stood here (guided/damaged.py).
+		came = flt(row.stock_qty) - returned.get((row.name, row.warehouse), 0)
 		key = (row.parent, row.item_code, row.warehouse)
 		gone = min(moved.get(key, 0), came)
 		moved[key] = moved.get(key, 0) - gone
@@ -119,7 +122,7 @@ def drafts(receipts):
 
 def _received(left):
 	return frappe.db.sql(
-		"""select line.name, line.parent, line.item_code, line.warehouse, line.stock_qty, line.returned_qty
+		"""select line.name, line.parent, line.item_code, line.warehouse, line.stock_qty
 		from `tabPurchase Receipt Item` line
 		join `tabPurchase Receipt` receipt on receipt.name = line.parent
 		where receipt.docstatus = 1 and receipt.is_return = 0
@@ -128,6 +131,33 @@ def _received(left):
 		(tuple({item for item, _place in left}), tuple({place for _item, place in left})),
 		as_dict=True,
 	)
+
+
+def sent_back(rows):
+	"""``{(Purchase Receipt row, warehouse): pieces}`` that went back to the supplier, by the warehouse
+	they left. One row of a return may take pieces out of both, the good ones' and the damaged ones'."""
+	gone = {}
+	for line in (
+		frappe.get_all(
+			"Purchase Receipt Item",
+			filters={"purchase_receipt_item": ("in", sorted(rows)), "docstatus": 1},
+			fields=[
+				"purchase_receipt_item as row",
+				"warehouse",
+				"qty",
+				"rejected_warehouse",
+				"rejected_qty",
+				"conversion_factor",
+			],
+		)
+		if rows
+		else []
+	):
+		for place, count in ((line.warehouse, line.qty), (line.rejected_warehouse, line.rejected_qty)):
+			if place and flt(count) < 0:
+				key = (line.row, place)
+				gone[key] = gone.get(key, 0) - flt(count) * (flt(line.conversion_factor) or 1)
+	return gone
 
 
 def _moved_in_the_name_of(receipts):
