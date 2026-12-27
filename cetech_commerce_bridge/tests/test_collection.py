@@ -539,8 +539,11 @@ class TestWhatTheDeliveryEngineAnswered(CollectCase):
 	def test_a_shop_without_the_engine_keeps_its_own_days(self):
 		self.pick_up(5510)
 		answer = self.press(5510)
-		self.assertEqual(self.kept(5510).collect_by, add_days(getdate(nowdate()), 5))
-		self.assertIn("The last day to collect is", answer["message"])
+		last = add_days(getdate(nowdate()), 5)
+		self.assertEqual(self.kept(5510).collect_by, last)
+		# Written as every guided page writes a day, whatever form the site gives its dates.
+		said = frappe.utils.format_date(last, "d MMM yyyy")
+		self.assertIn(f"The last day to collect is {said}.", answer["message"])
 
 	def test_a_shop_that_does_not_record_pick_ups_is_said_plainly_and_nothing_is_sent(self):
 		# The engine holds the order as a pick-up and has made no shipment for it.

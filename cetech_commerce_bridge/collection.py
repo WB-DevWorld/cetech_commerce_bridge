@@ -197,7 +197,7 @@ def standing(order):
 	}
 	sales_order = _sales_order(order)
 	if ready_on:
-		since = format_date(getdate(ready_on))
+		since = _day(ready_on)
 		if not sales_order or sales_order.docstatus != 1 or sales_order.status == "Closed":
 			found["words"] = _(
 				"This order was marked ready to collect on {0}. Its Sales Order has since been cancelled or closed, so there is nothing to hand over. If the customer will not collect it, put the goods back and cancel the order at the shop by hand."
@@ -343,7 +343,7 @@ def ready_to_collect(name=None, sales_order=None):
 	if order.ready_to_collect_on:
 		frappe.throw(
 			_("This order is already marked ready to collect, since {0}.").format(
-				format_date(getdate(order.ready_to_collect_on))
+				_day(order.ready_to_collect_on)
 			),
 			frappe.ValidationError,
 		)
@@ -451,9 +451,7 @@ def not_ready_after_all(name=None, sales_order=None):
 		update_modified=False,
 	)
 	words = [
-		_("This order is no longer marked ready to collect (it had been since {0}).").format(
-			format_date(getdate(ready_on))
-		)
+		_("This order is no longer marked ready to collect (it had been since {0}).").format(_day(ready_on))
 	]
 	if done:
 		words.append(_("The shop had not been told yet, and it will not be."))
@@ -469,6 +467,11 @@ def not_ready_after_all(name=None, sales_order=None):
 	words = " ".join(words)
 	order.add_comment("Comment", words)
 	return {"message": words}
+
+
+def _day(value):
+	"""A day as every guided page writes it, 30 Dec 2026, whatever form the site gives its dates."""
+	return format_date(getdate(value), "d MMM yyyy")
 
 
 def _told_words(medusa):
@@ -533,7 +536,7 @@ def keep_last_day(name, days):
 	frappe.db.set_value(ORDER, name, "collect_by", day, update_modified=False)
 	frappe.get_doc(ORDER, name).add_comment(
 		"Comment",
-		_("The shop's delivery system says the last day to collect is {0}.").format(format_date(day)),
+		_("The shop's delivery system says the last day to collect is {0}.").format(_day(day)),
 	)
 	return day
 
@@ -679,7 +682,7 @@ def _order_cancelled(order, sales_order):
 		done = _take_back_engine(order, "ready_for_collection", None, why)
 	words = _(
 		"This order was marked ready to collect on {0}, and its Sales Order {1} has now been cancelled. Nothing was changed at the shop. If the customer will not collect it, put the goods back on the shelf and cancel the order at the shop by hand."
-	).format(format_date(getdate(order.ready_to_collect_on)), sales_order)
+	).format(_day(order.ready_to_collect_on), sales_order)
 	if done == "told" and medusa:
 		words += " " + _(
 			"The shop was told, or may have been told, that it is ready: in Medusa, cancel that fulfilment of the order first."
@@ -749,7 +752,7 @@ def _take_back_engine(order, target, delivery_note, why):
 def _last_day_words(order, collect_by):
 	"""The sentence on the last day of an order made ready and not past it."""
 	if collect_by:
-		return _("The last day to collect is {0}.").format(format_date(collect_by))
+		return _("The last day to collect is {0}.").format(_day(collect_by))
 	if not shop_names_the_day(order):
 		return _("This shop keeps no last day for collection.")
 	from cetech_commerce_bridge.woocommerce import engine_progress
@@ -776,16 +779,16 @@ def _waiting_words(order, since, collect_by, late):
 		words.append(
 			_(
 				"Its last day to collect was {0}, as the shop's delivery system first said, and that day has passed. The shop may have agreed to keep the goods longer, which is not read here: ask the shop before putting the goods back. Nothing happens by itself: phone the customer, then decide what becomes of the order."
-			).format(format_date(collect_by))
+			).format(_day(collect_by))
 		)
 	elif late:
 		words.append(
 			_(
 				"Its last day to collect was {0}, and that day has passed. Nothing happens by itself: phone the customer, then decide what becomes of the order."
-			).format(format_date(collect_by))
+			).format(_day(collect_by))
 		)
 	else:
-		words.append(_("The last day to collect is {0}.").format(format_date(collect_by)))
+		words.append(_("The last day to collect is {0}.").format(_day(collect_by)))
 	words.append(_("When the customer comes, submit its Delivery Note: that is the hand-over."))
 	return " ".join(words)
 

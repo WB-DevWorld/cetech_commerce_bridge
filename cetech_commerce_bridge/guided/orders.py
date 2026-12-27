@@ -1494,6 +1494,8 @@ def _did(order, facts):
 			if how
 			else _("Paid at the shop on {0}.").format(_day(order.date_paid))
 		)
+	elif waiting_money.waits(order):
+		did.append(_("Its money was not confirmed at the shop yet."))
 	elif order.intake_state != NOT_FOR_ERPNEXT:
 		did.append(_("The shop has no day it was paid: cash on delivery, or not paid yet."))
 	sales_order = facts.sales_order

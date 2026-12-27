@@ -108,6 +108,8 @@ class TestWhatNeedsThisPerson(SimpleCase):
 		self.assertIn("Pack nothing for it yet", step["why"])
 		self.assertEqual(self.actions(9106), [])
 		way = as_user(self.sales, simple.order, self.name(9106))["path"]["queue"]
+		happened = as_user(self.sales, simple.order, self.name(9106))["path"]["did"]
+		self.assertIn("Its money was not confirmed at the shop yet.", happened)
 		self.assertEqual((way["label"], way["route"]), ("Orders that wait for their money", "orders/money"))
 		[row] = [
 			row
