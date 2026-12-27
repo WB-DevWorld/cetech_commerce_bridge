@@ -14,6 +14,7 @@ from cetech_pim.tests.factories import make_user
 from cetech_commerce_bridge import simple
 from cetech_commerce_bridge.guided import line_items
 from cetech_commerce_bridge.guided import orders as guided
+from cetech_commerce_bridge.tests import erp
 from cetech_commerce_bridge.tests.test_collection import as_user
 from cetech_commerce_bridge.tests.test_guided_orders import FLAT_RATE, GuidedCase
 from cetech_commerce_bridge.tests.test_orders import order
@@ -180,6 +181,54 @@ class TestAnOrderThatStopsOnAProduct(StopsCase):
 			self.assertEqual(self.labels(card)[0], first)
 			shop = next(button for button in card["buttons"] if button["action"] == "shop")
 			self.assertTrue(shop["minor"])
+
+	def test_whoever_keeps_the_connection_says_once_which_product_it_is(self):
+		self.new_item("98157", item_name="Boots")
+		boots = {**line("work-boots", "Boots for work"), "product_id": 98157}
+		self.refused(9323, boots)
+		keeper = make_user("guided.keeper@example.test", "System Manager")
+		keeper.add_roles("Sales Manager", "Item Manager")
+		card = self.card(9323, user=keeper)
+		self.assertEqual(self.labels(card)[0], "It is 98157")
+		self.assertIn("do not add it a second time", card["tip"])
+		self.assertTrue(next(b for b in card["buttons"] if b["action"] == "add_item")["minor"])
+		press = card["buttons"][0]
+		self.assertIn("for Boots for work takes 98157 (Boots)", press["confirm"])
+		# Who may not write the connection is not offered it, and is refused.
+		self.assertNotIn("It is 98157", self.labels(self.card(9323)))
+		with self.assertRaises(frappe.PermissionError):
+			as_user(self.manager, line_items.it_is, **press["args"])
+		with self.assertRaisesRegex(frappe.ValidationError, "does not stop the order"):
+			as_user(keeper, line_items.it_is, **{**press["args"], "item": "PROG-ROPE"})
+		as_user(keeper, line_items.it_is, **press["args"])
+		self.assertEqual(self.kept(9323).intake_state, MADE)
+		# The next order of that product needs nobody.
+		self.read(order(9324, total="40.00", lines=[boots], shipping_lines=FLAT_RATE))
+		self.assertEqual(make_sales_order(self.name(9324)), MADE)
+
+	def test_two_products_for_one_are_named_with_their_stock_and_one_press_decides(self):
+		self.new_item("98158", item_name="Boots")
+		self.new_item("BOOTS-7", item_name="Boots size 7")
+		connection = self.store
+		frappe.db.set_value("Bridge Store Connection", connection, "shop_numbers_up_to", 98158)
+		erp.stock("BOOTS-7", self.warehouse, 6)
+		self.refused(9325, {**line("BOOTS-7", "Boots for work"), "product_id": 98158})
+		card = self.card(9325)
+		self.assertEqual(card["title"], "ERPNext has two products for this one")
+		self.assertIn(
+			"98158 (Boots), 0 in stock under its number at the shop, and BOOTS-7 (Boots size 7), 6 in stock under its SKU.",
+			card["why"],
+		)
+		self.assertNotIn("Add it to ERPNext", self.labels(card))
+		self.assertIn("tell a System Manager", card["tip"])
+		keeper = make_user("guided.keeper@example.test", "System Manager")
+		keeper.add_roles("Sales Manager")
+		presses = self.card(9325, user=keeper)["buttons"]
+		self.assertEqual(next(b["label"] for b in presses if not b.get("minor")), "It is BOOTS-7")
+		other = next(b for b in presses if b["label"] == "It is 98158")
+		self.assertTrue(other["minor"], "the one without stock is the lesser press")
+		as_user(keeper, line_items.it_is, **presses[0]["args"])
+		self.assertEqual(self.kept(9325).intake_state, MADE)
 
 	def test_a_product_without_a_code_is_found_by_the_shops_number_too(self):
 		self.new_item("98156", item_name="Boots")

@@ -44,6 +44,8 @@
   "read_orders_hourly",
   "read_orders_every_five_minutes",
   "till_sales_too",
+  "shop_numbers_up_to",
+  "shop_numbers",
   "column_break_orders",
   "delivery_account",
   "delivery_cost_center",
@@ -439,6 +441,24 @@
    "default": "0",
    "depends_on": "eval:doc.store_kind!='medusa'",
    "description": "WooCommerce shops only, and only for a shop that sells at a till of its own (WooCommerce's Point of Sale, or the plugin Vitepos), which writes each sale among the shop's orders. Off: a till sale is left out when orders are read. Nothing of it is kept and no Sales Order is made, because the customer has the goods; What the Last Reading Found says how many were left out. On: from the next reading, a till sale is kept and becomes a draft Sales Order like a web order, and the draft says that the customer has the goods. Tick it before this shop's stock figures come from ERPNext: a till sale takes goods off the shelf that ERPNext counts."
+  },
+  {
+   "fieldname": "shop_numbers_up_to",
+   "fieldtype": "Int",
+   "label": "Item Codes Are This Shop's Product Numbers, up to",
+   "default": "0",
+   "non_negative": 1,
+   "depends_on": "eval:doc.store_kind!='medusa'",
+   "description": "WooCommerce shops only, and only for a shop whose products were brought into ERPNext with the shop's own product number as Item Code. 0: off, an order line's product is found by its SKU. Otherwise the highest product number that was brought in: a line with a number up to it takes the Item with that number, or with that number and -WEB where the plain number belonged to other goods already. Where its SKU is the code of another Item that can be sold, the order waits for a person. A product added at the shop later has a higher number and is found by its SKU."
+  },
+  {
+   "fieldname": "shop_numbers",
+   "fieldtype": "Table",
+   "label": "Shop Products under Another Item Code",
+   "options": "Bridge Shop Number",
+   "allow_bulk_edit": 1,
+   "depends_on": "eval:doc.store_kind!='medusa'",
+   "description": "WooCommerce shops only. A line for each product of the shop whose Item has neither the shop's number nor the shop's SKU as its code, or where the two lead to different Items: its number at the shop and the right Item. Such a line goes before the number and the SKU. Empty: nothing changes."
   },
   {
    "fieldname": "column_break_orders",
@@ -1408,7 +1428,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-27 20:45:00.000000",
+ "modified": "2026-12-27 22:30:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Connection",

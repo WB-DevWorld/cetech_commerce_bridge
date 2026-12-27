@@ -13,7 +13,8 @@ Now the page looks at the products itself, says for the first one what is wrong 
 and does what can be done in one press: **Switch it on in ERPNext**, or **Add it to ERPNext** with the
 shop's code and name filled in. Both make the draft Sales Order straight after. **Read the order from the
 shop again** does so for a code that was corrected at a WooCommerce shop, and makes the draft
-(`orders.read_again`).
+(`orders.read_again`). **It is ...** says once and for all which product of ERPNext one of the shop's is
+(the connection's Shop Products under Another Item Code), where ERPNext has more than one for it.
 
 It gives nobody a right: ERPNext's own rules for Item decide who may switch one on or add one, and a
 person without them reads whom to ask.
@@ -23,15 +24,17 @@ import json
 
 import frappe
 from frappe import _
-from frappe.utils import cint
+from frappe.utils import cint, flt
 
 from cetech_commerce_bridge.store_kinds import MEDUSA, kind_of
 from cetech_commerce_bridge.woocommerce import admin_pages
 
 ORDER = "Bridge Store Order"
 ITEM = "Item"
-OFF, VERSIONS, UNKNOWN = "off", "versions", "unknown"
+CONNECTION = "Bridge Store Connection"
+OFF, VERSIONS, UNKNOWN, TWO = "off", "versions", "unknown", "two"
 SWITCH_ON = "cetech_commerce_bridge.guided.line_items.switch_on"
+IT_IS = "cetech_commerce_bridge.guided.line_items.it_is"
 VERSIONS_NAMED = 6
 # The card's case where something is to be found out or put right at the shop before a press helps: the
 # row of a list then says that, and not the press.
@@ -60,7 +63,7 @@ def stopped_lines(lines):
 	for line in lines:
 		item = items.get(line["item"])
 		if not item:
-			case = UNKNOWN
+			case = TWO if line.get("either") else UNKNOWN
 		elif cint(item.disabled):
 			case = OFF
 		elif cint(item.has_variants):
@@ -101,6 +104,8 @@ def say_so(card, order, lines=()):
 		title, why, first, tip = _off(order, line, at_shop, corrects, bool(make))
 	elif line["case"] == VERSIONS:
 		title, why, first, tip = _versions(line, at_shop, corrects)
+	elif line["case"] == TWO:
+		title, why, first, tip = _two(order, line)
 	else:
 		title, why, first, tip = _unknown(order, line, at_shop, corrects)
 	if len(stopped) > 1:
@@ -114,7 +119,7 @@ def say_so(card, order, lines=()):
 		tip=tip,
 		buttons=leads + (make if corrects or not leads else []) + lesser + rest,
 	)
-	if all(button["action"] == admin_pages.ACTION for button in leads):
+	if line["case"] == TWO or all(button["action"] == admin_pages.ACTION for button in leads):
 		card["case"] = CASE
 	return True
 
@@ -198,6 +203,74 @@ def _versions(line, at_shop, corrects):
 	return _("Which version did the customer buy?"), why, at_shop, tip
 
 
+def _two(order, line):
+	"""The number at the shop and the SKU lead to two products that can both be sold: a person says which."""
+	rows = _with_stock(order, line["either"])
+	stocked = [row for row in rows if row.pieces > 0]
+	why = _(
+		"The shop sold {0}. ERPNext has two products for it: {1} under its number at the shop, and {2} under its SKU."
+	).format(line["name"], *(_counted(row) for row in rows))
+	if not _may_say_which(order):
+		return (
+			_("ERPNext has two products for this one"),
+			why,
+			[],
+			_("Look which one it is, and tell a System Manager: they say it here, once for every order."),
+		)
+	# The one that is in stock leads. Where both are, or neither, a person has to look first.
+	presses = [_it_is(order, line, row, minor=not (len(stocked) == 1 and row is stocked[0])) for row in rows]
+	return (
+		_("ERPNext has two products for this one"),
+		why,
+		presses,
+		_(
+			"Look which one it is, usually the one with stock. You say it once: every later order takes it too."
+		),
+	)
+
+
+def _may_say_which(order):
+	return frappe.has_permission(CONNECTION, "write", doc=order.external_instance)
+
+
+def _with_stock(order, items):
+	"""These Items in this order, each with how many ERPNext counts in the company's shops and stores."""
+	company = frappe.db.get_value(CONNECTION, order.external_instance, "order_company")
+	rows = {
+		row.name: row
+		for row in frappe.db.sql(
+			"""select item.name, item.item_name, item.disabled, coalesce(sum(if(place.name is null, 0,
+				bin.actual_qty)), 0) as pieces
+			from `tabItem` item left join `tabBin` bin on bin.item_code = item.name
+			left join `tabWarehouse` place on place.name = bin.warehouse and place.company = %s
+			where item.name in %s group by item.name, item.item_name, item.disabled""",
+			(company, tuple(items)),
+			as_dict=True,
+		)
+	}
+	return [rows[item] for item in items if item in rows]
+
+
+def _counted(row):
+	return _("{0}, {1} in stock").format(_named(row), f"{flt(row.pieces):g}")
+
+
+def _it_is(order, line, row, minor):
+	number = line["numbers"][0]
+	press = {
+		"action": "post",
+		"label": _("It is {0}").format(row.name),
+		"method": IT_IS,
+		"args": {"order": order.name, "number": number, "item": row.name},
+		"ask": None,
+		"confirm": _(
+			"From now on every order of this shop for {0} takes {1} from ERPNext. Is it the same product?"
+		).format(line["name"], _named(row)),
+		"does": _("The shop's product is kept as this one, and the draft Sales Order is made."),
+	}
+	return {**press, "minor": 1} if minor else press
+
+
 def _unknown(order, line, at_shop, corrects):
 	title = _("ERPNext does not know this product")
 	if line["code"]:
@@ -223,6 +296,16 @@ def _unknown(order, line, at_shop, corrects):
 		if add:
 			# The number may be another product's by chance: adding stays possible, and is never the dark press.
 			add = _lesser(add)
+		if sellable := _sellable(line) if _may_say_which(order) else []:
+			presses = [_it_is(order, line, row, minor=len(sellable) > 1) for row in sellable]
+			return (
+				title,
+				why,
+				presses + _lesser(at_shop) + add,
+				_(
+					"Is that the product? Then do not add it a second time: say so here, once for every order of this shop."
+				),
+			)
 		return (
 			title,
 			why,
@@ -292,6 +375,12 @@ def _under_its_number(line):
 	return None
 
 
+def _sellable(line):
+	"""Those of them that an order can name: ERPNext sells neither a switched-off one nor one with versions."""
+	_number, rows = _under_its_number(line) or (None, [])
+	return [row for row in rows if not cint(row.disabled) and not cint(row.has_variants)]
+
+
 def _named(row):
 	words = row.name if row.item_name in (None, "", row.name) else f"{row.name} ({row.item_name})"
 	return _("{0}, switched off").format(words) if cint(row.disabled) else words
@@ -301,6 +390,42 @@ def _other_code():
 	return _(
 		"Is it in ERPNext under another code? Then give the shop's product that code as its SKU, and press Read the order from the shop again."
 	)
+
+
+@frappe.whitelist(methods=["POST"])
+def it_is(order, number, item):
+	"""Keep which product of ERPNext the shop's product ``number`` is, on the shop's connection, as the person
+	who asks, and make the draft Sales Order. Only for a product that stops this order, and only one of those
+	the page named."""
+	from cetech_commerce_bridge.woocommerce import orders
+
+	orders._check(orders.READERS)
+	doc = frappe.get_doc(ORDER, order)
+	line = next(
+		(
+			line
+			for line in stopped_lines(_lines_of(doc))
+			if line.get("numbers") and line["numbers"][0] == str(number) and item in _candidates(line)
+		),
+		None,
+	)
+	if not line:
+		frappe.throw(_("This product does not stop the order any more. Open the order again."))
+	connection = frappe.get_doc(CONNECTION, doc.external_instance)
+	connection.check_permission("write")
+	row = next((row for row in connection.shop_numbers if cint(row.shop_number) == cint(number)), None)
+	if row:
+		row.item = item
+	else:
+		connection.append("shop_numbers", {"shop_number": cint(number), "item": item})
+	connection.save()
+	return orders.make_sales_orders(names=json.dumps([order]))
+
+
+def _candidates(line):
+	if line["case"] == TWO:
+		return line["either"]
+	return [row.name for row in _sellable(line)]
 
 
 @frappe.whitelist(methods=["POST"])

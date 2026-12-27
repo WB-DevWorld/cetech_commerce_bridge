@@ -55,6 +55,7 @@ from cetech_commerce_bridge.woocommerce.orders import (
 	TO_MAKE,
 	WAITING,
 	_line_item,
+	_numbered_item,
 	waits_for_its_money,
 )
 from cetech_commerce_bridge.wording import in_words
@@ -974,6 +975,8 @@ def _lines(doc, record):
 				# What the shop itself calls it: the version's number, then the product's.
 				"numbers": [str(line[key]) for key in ("variation_id", "product_id") if line.get(key)],
 				"shop_product": line.get("product_id"),
+				# Two Items it may be, where the shop's number and its SKU lead to different ones.
+				"either": [] if item else list(_numbered_item(doc.external_instance, line)[1] or []),
 			}
 		)
 	return rows
