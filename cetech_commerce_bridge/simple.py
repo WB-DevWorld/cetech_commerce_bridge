@@ -17,7 +17,7 @@ from frappe.utils import cint, flt, get_datetime
 
 from cetech_commerce_bridge import collection, customer_requests, delivery_setup, off_sale, waiting_money
 from cetech_commerce_bridge.guided import buying as guided_buying
-from cetech_commerce_bridge.guided import came_back, product_shops
+from cetech_commerce_bridge.guided import came_back, cash, product_shops
 from cetech_commerce_bridge.guided import orders as guided_orders
 from cetech_commerce_bridge.guided import requests as guided_requests
 from cetech_commerce_bridge.medusa.stock import erpnext_item
@@ -93,6 +93,9 @@ ROW_FIELDS = (
 	"currency",
 	"date_created",
 	"date_paid",
+	"payment_method",
+	"de_cash_on_delivery",
+	"refunded_total",
 )
 
 
@@ -450,6 +453,7 @@ def _order_rows(filters, limit, or_filters=None, start=0):
 			"total": _money(row.total, row.currency),
 			"placed": _day(row.date_created),
 			"why": row.problem if row.intake_state == NEEDS_A_PERSON else None,
+			"collect": cash.for_a_row(row),
 			"state": _short_state(row),
 			"todo": todo[row.name],
 		}
@@ -865,7 +869,7 @@ def _delivery(doc, record):
 		"how": doc.de_delivery_option or doc.delivery_method,
 		"when": doc.de_estimate,
 		"where": doc.de_pickup_location or ", ".join(str(part) for part in parts if part),
-		"collect": _money(doc.total, doc.currency) if cint(doc.de_cash_on_delivery) else None,
+		"collect": cash.to_collect(doc),
 	}
 
 

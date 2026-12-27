@@ -11,6 +11,12 @@
   - **Now**, while Sending to This Store Is Allowed is unticked, each order goes by the currency it was paid in: in the market's currency it becomes a draft with the market's company, delivery account and VAT; in any other it waits for a person and says both currencies. Nothing is converted. Prices, stock and offers keep the strict rule, and sending cannot be allowed for such a shop while it has that market.
   - For a shop in its market's currency nothing changes: two practice orders drafted, submitted and paid with and without this change gave the same records in every field.
   - Code: `markets.py`, `bridge_store_connection.py`, `bridge_market.py`. Tests: `test_markets` (two new, three set to a shop that may be sent to). `docs/MARKETS.md`, `docs/STAFF_GUIDE.md`.
+- **An order paid in cash on delivery says how much is to be collected** (27 Dec 2026; walked with a real WooCommerce as manager and storekeeper before the shops' first day). No field, right, box or switch is new.
+  - **The fault.** A shop's order with cash on delivery is unpaid when it is packed. The storekeeper's list called it "Paid and checked", neither the Sales Order nor the Delivery Note's line named an amount, and once the goods were sent the page said "Nothing more needs doing". Nothing told the person who hands over the goods to take money, or accounts that some is to come.
+  - **Now** the amount stands wherever such an order does: "not paid yet: collect GHS 39.00" in the lists of sales staff and storekeepers, "Not paid yet: collect GHS 39.00 from the customer when the goods are handed over" on the order's page and over the Sales Order and Delivery Note, and in the Instructions of its new Delivery Note (words that stand there already stay). ERPNext's standard papers do not print the Instructions, so the storekeeper is asked to tell whoever brings the goods, or to write the amount on the paper. Once the goods are gone the card names the amount and says how accounts book it: on the Sales Order, Create, then Payment.
+  - What was refunded, and what is booked on the Sales Order, is taken off the amount. Nothing is said once the shop has a day on which the order was paid, once its invoice is paid, or for an order the shop took back. It stops nothing.
+  - The note over Orders to pack says "Checked by sales staff" instead of "Paid and checked".
+  - Code: `guided/cash.py` (new), `guided/orders.py`, `simple.py`, `store_home.js`; `docs/STAFF_GUIDE.md`. Tests: `test_guided_cash` (new), `test_store_home.js`.
 
 ## 0.37.2 — 2026-12-27
 

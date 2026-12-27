@@ -49,7 +49,7 @@ from frappe import _
 from frappe.utils import cint, flt, format_date, get_datetime, getdate
 
 from cetech_commerce_bridge import collection, paid_orders, waiting_money
-from cetech_commerce_bridge.guided import addresses, came_back, shelf
+from cetech_commerce_bridge.guided import addresses, came_back, cash, shelf
 from cetech_commerce_bridge.store_kinds import CONNECTION
 
 ORDER = "Bridge Store Order"
@@ -176,6 +176,7 @@ def _decide(order, lines=(), here=None):
 		card = _on_its_shipment(card, here, facts)
 		card = _on_its_return(card, here)
 		_act_here(card, here, facts)
+	cash.say_so(card, order, facts)
 	return facts, card, booking, also, others, goods
 
 
@@ -217,6 +218,7 @@ def _for_new_delivery_note(sales_order):
 		return None
 	found = path(frappe.get_doc(ORDER, order), here=(DELIVERY_NOTE, None))
 	collects = found["kind"] == COLLECT
+	amount = cash.to_collect(frappe.get_doc(ORDER, order))
 	found["others"] = [_then(found["next"]), *found["others"]]
 	found["next"] = {
 		"tone": "blue",
@@ -224,7 +226,11 @@ def _for_new_delivery_note(sales_order):
 		"why": _(
 			"It is made from the Sales Order and not saved yet. Check the quantities against the goods you packed."
 		),
-		"tip": None,
+		"tip": _(
+			"Not paid yet: collect {0} from the customer when the goods are handed over. Tell whoever brings them, or write it on the paper that goes with the parcel."
+		).format(amount)
+		if amount
+		else None,
 		"who": None,
 		"buttons": [
 			{
@@ -1519,7 +1525,11 @@ def _did(order, facts):
 	elif waiting_money.waits(order):
 		did.append(_("Its money was not confirmed at the shop yet."))
 	elif order.intake_state != NOT_FOR_ERPNEXT:
-		did.append(_("The shop has no day it was paid: cash on delivery, or not paid yet."))
+		did.append(
+			_("Cash on delivery: the customer pays when the goods are handed over.")
+			if cash.is_cash_on_delivery(order)
+			else _("The shop has no day on which it was paid.")
+		)
 	sales_order = facts.sales_order
 	checked = None
 	if order.payment_checked_on:
@@ -2083,6 +2093,7 @@ def _open_sales_orders():
 			"ready_to_collect_on",
 			"collect_by",
 			"store_record",
+			*cash.FIELDS,
 		],
 		order_by="date_created asc",
 	)
@@ -2142,13 +2153,16 @@ def _pack_group(waiting):
 					order.shop,
 					_("the customer collects it") if order.collects else _("it is delivered"),
 					order.collect_by and _("last day to collect {0}").format(_date(order.collect_by)),
+					cash.for_a_row(order),
 					shelf.named(missing.get(order.sales_order)),
 				),
 				SALES_ORDER,
 				order.sales_order,
 			)
 		)
-	return _group("pack", _("Paid and checked. Each opens its Sales Order, which says what to do."), rows)
+	return _group(
+		"pack", _("Checked by sales staff. Each opens its Sales Order, which says what to do."), rows
+	)
 
 
 def _hand_group(waiting):
@@ -2167,6 +2181,7 @@ def _hand_group(waiting):
 						_("ready to collect")
 						if order.ready_to_collect_on
 						else (_("not marked ready to collect yet") if order.collects else None),
+						cash.for_a_row(order),
 						draft,
 					),
 					DELIVERY_NOTE,
