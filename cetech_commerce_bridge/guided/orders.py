@@ -1550,6 +1550,16 @@ def _did(order, facts):
 				),
 			)
 		)
+	if facts.kind == COLLECT:
+		for when, who in collection.taken_back(order.name):
+			later.append(
+				(
+					when,
+					_("{0} said on {1} that it was not ready to collect after all.").format(
+						_person(who), _day(when)
+					),
+				)
+			)
 	for note in facts.notes:
 		if note.docstatus != 1:
 			continue

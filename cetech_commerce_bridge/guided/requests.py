@@ -51,7 +51,7 @@ from cetech_commerce_bridge.customer_requests import (
 	TOLD,
 	WAITS_FOR_PRODUCT,
 )
-from cetech_commerce_bridge.guided import addresses, checking, damaged
+from cetech_commerce_bridge.guided import addresses, checking, damaged, market
 from cetech_commerce_bridge.shop_shelves import why_no_shelf
 from cetech_commerce_bridge.wording import in_words
 
@@ -61,11 +61,13 @@ MOVE = checking.MOVE
 # Suppliers' prices, asked for and answered (guided/prices.py).
 ASKING = "Request for Quotation"
 ANSWER = "Supplier Quotation"
+BILL = "Purchase Invoice"
+PAYMENT = "Payment Entry"
 # What the page says of a new Purchase Receipt that takes goods back to the supplier.
 RETURN = "Return"
 # The ERPNext forms that say what they are for, for the requests behind them. A Stock Entry only where
 # it moves goods out of a checking area (guided/checking.py).
-FORMS = (MATERIAL_REQUEST, ASKING, ANSWER, ORDER, RECEIPT, MOVE)
+FORMS = (MATERIAL_REQUEST, ASKING, ANSWER, ORDER, RECEIPT, MOVE, BILL, PAYMENT)
 PRODUCT = "PIM Product Model"
 PIM_SKU = "PIM SKU"
 CHECK_IN = "PIM Check In"
@@ -95,6 +97,7 @@ WAITING = "waiting"
 SELLING = {"Sales User", "Sales Manager"}
 BUYING = {"Purchase User", "Purchase Manager"}
 STOCK = {"Stock User", "Stock Manager"}
+ACCOUNTS = {"Accounts User", "Accounts Manager"}
 
 MAKE_ORDER = "erpnext.stock.doctype.material_request.material_request.make_purchase_order"
 MAKE_QUOTATION = "erpnext.stock.doctype.material_request.material_request.make_request_for_quotation"
@@ -556,7 +559,7 @@ def _buy(doc, memo):
 			),
 			then=_know(doc),
 			action=_make(
-				MAKE_RECEIPT,
+				_receipt_method(order),
 				ORDER,
 				order,
 				_("Receive the goods"),
@@ -623,9 +626,81 @@ def _ask_for_prices(request):
 	return [_make(MAKE_QUOTATION, MATERIAL_REQUEST, request, _("Ask suppliers for prices first"), None)]
 
 
+def _bought_at_the_market(request):
+	"""The way for a buyer who paid cash at the market (guided/market.py), where a supplier stands for it."""
+	if not market.supplier():
+		return []
+	return [_make(market.MAKE_ORDER, MATERIAL_REQUEST, request, _("Bought at the market with cash"), None)]
+
+
+def _new_market_order(form):
+	"""What was bought at the market, not saved yet: the prices are the buyer's to write."""
+	asked = any(row.material_request for row in form.rows)
+	task = _form_task(
+		"request",
+		"order",
+		_("Write what you paid for each line, then save")
+		if asked
+		else _("Write down what you bought and what you paid, then save"),
+		_(
+			"The goods are filled in from the Material Request. The price goes under Rate, for one of the unit on the line. Take out what you did not find: it stays on the Material Request, to be bought another time."
+		)
+		if asked
+		else _(
+			"Check the company, choose the shop or store the goods go to under Set Target Warehouse, then write one line for each thing you bought. The price goes under Rate, for one of the unit on the line."
+		),
+		True,
+		None,
+		{
+			"kind": "save",
+			"label": _("Save the purchase"),
+			"does": _("Saves it as a draft Purchase Order. The storekeeper does not see it yet."),
+		},
+	)
+	task["help"] = [
+		_(
+			"Keep the cash bill for accounts. A photo of it can go under Attachments once this purchase is saved."
+		),
+		*_more_than_asked(form),
+	]
+	if not asked:
+		task["help"] += [
+			_(
+				"Were the goods asked for on a Material Request? Start from that one instead, with Bought at the market with cash: then it stops asking for them."
+			),
+			_("Goods that are new to us have no Item yet: whoever adds products makes it first."),
+		]
+	return task
+
+
+def _more_than_asked(form):
+	"""ERPNext refuses more on a row than its Material Request asks for, with words about a limit."""
+	if not market.takes_no_more() or not any(row.material_request for row in form.rows):
+		return []
+	return [
+		_(
+			"More pieces than were asked for, a full carton for example? Leave the line as it is and add a new row with the same goods for the rest: ERPNext takes no more on this line than the Material Request asks for."
+		)
+	]
+
+
+def _without_a_price(form):
+	"""The goods of a draft Purchase Order whose line has no price, in a sentence, or None."""
+	free = list(dict.fromkeys(row.item_code for row in form.rows if row.item_code and not flt(row.rate)))
+	if not free:
+		return None
+	memo = {}
+	goods = [_item_name(item, memo) for item in free[:MOST_NAMED]] + (
+		[_("and more")] if len(free) > MOST_NAMED else []
+	)
+	return _("No price stands on the line of {0}: write it under Rate first.").format(", ".join(goods))
+
+
 def _new_order(form):
-	"""A Purchase Order that nobody saved yet: made from a supplier's price, from a Material Request, or
-	written by hand."""
+	"""A Purchase Order that nobody saved yet: made from a supplier's price, from a Material Request, for
+	what was bought at the market, or written by hand."""
+	if market.is_market(form.supplier):
+		return _new_market_order(form)
 	priced = any(row.supplier_quotation for row in form.rows)
 	if priced:
 		title = _("Check each line and the day, then save")
@@ -657,13 +732,15 @@ def _new_order(form):
 		},
 		also=[] if priced else _prices_first(form),
 	)
+	task["help"] = [] if priced else _more_than_asked(form)
 	if any(_is_past(row.day) for row in form.rows if row.day):
 		# ERPNext refuses to save a day that has passed, and its words name a row and not the box above.
-		task["help"] = [
+		task["help"].insert(
+			0,
 			_(
 				"The day these goods were needed by has passed. Write the day the supplier brings them under Required By, above the goods."
-			)
-		]
+			),
+		)
 	return task
 
 
@@ -970,6 +1047,10 @@ TURNS = {
 	"receive": (STOCK, RECEIPT, "create"),
 	"put_in": (STOCK, RECEIPT, "submit"),
 	"send_back": (BUYING, RECEIPT, "create"),
+	"bill": (ACCOUNTS, BILL, "create"),
+	"book_bill": (ACCOUNTS, BILL, "submit"),
+	"pay": (ACCOUNTS, PAYMENT, "create"),
+	"book_payment": (ACCOUNTS, PAYMENT, "submit"),
 }
 
 
@@ -1504,38 +1585,42 @@ def _happened(doc):
 
 
 @frappe.whitelist()
-def banner(doctype, name=None, company=None, items=None, kind=None):
+def banner(doctype, name=None, company=None, items=None, kind=None, party=None, against=None):
 	"""What a Material Request, Purchase Order or Purchase Receipt is for on the way of the customers'
 	requests behind it, the one thing to do on it, and the way back. The same for a Stock Entry that
 	moves goods from where they wait to be checked to the shelf (``kind``: its purpose).
 
 	A new record that is not saved yet is described from its company and the Items on it (``items``:
 	a JSON list of ``{item_code, warehouse, material_request, purchase_order}``, for a Purchase
-	Receipt also ``qty, uom, stock_uom, conversion_factor``).
+	Receipt also ``qty, uom, stock_uom, conversion_factor``, for a payment its references), from its
+	supplier (``party``) and, for a debit note, from the bill it is ``against``.
 
-	A Request for Quotation and a Supplier Quotation are led from guided/prices.py. They, a Purchase
-	Order and a saved Material Request for buying are led in the same words when no customer's request
-	stands behind them: they are a buyer's own work (guided/buying.py). A
-	Material Request of another kind that nobody asked for stays as ERPNext has it. A Purchase
-	Receipt always says how to count and where the goods go next."""
+	A Request for Quotation and a Supplier Quotation are led from guided/prices.py, a supplier's bill and
+	its payment from guided/bills.py. The first two, a Purchase Order and a saved Material Request for
+	buying are led in the same words when no customer's request stands behind them: they are a buyer's own
+	work (guided/buying.py). A Material Request of another kind that nobody asked for stays as ERPNext has
+	it. A Purchase Receipt always says how to count and where the goods go next."""
 	if doctype not in FORMS:
 		return None
-	form = _form(doctype, name, company, items, kind)
+	form = _form(doctype, name, company, items, kind, party, against)
 	if not form or (doctype == MOVE and not _leaves_the_checking_area(form)):
 		return None
-	behind = _behind(form)
+	# A bill and its payment are between accounts and the supplier: no customer waits for them.
+	behind = [] if doctype in (BILL, PAYMENT) else _behind(form)
 	if doctype == MATERIAL_REQUEST and not behind and (form.new or form.kind != "Purchase"):
 		return None
 	memo = {}
-	from cetech_commerce_bridge.guided import prices
+	from cetech_commerce_bridge.guided import bills, prices
 
 	leads = {
 		MATERIAL_REQUEST: _on_request,
 		ASKING: prices.on_request,
 		ANSWER: prices.on_answer,
 		ORDER: _on_order,
-		RECEIPT: _on_receipt,
+		RECEIPT: lambda receipt, theirs: _with_its_bill(receipt, _on_receipt(receipt, theirs)),
 		MOVE: _on_move,
+		BILL: lambda bill, _behind: bills.on_bill(bill),
+		PAYMENT: lambda payment, _behind: bills.on_payment(payment),
 	}
 	task = leads[doctype](form, behind)
 	if not task:
@@ -1565,7 +1650,7 @@ def banner(doctype, name=None, company=None, items=None, kind=None):
 	}
 
 
-def _form(doctype, name, company, items, kind=None):
+def _form(doctype, name, company, items, kind=None, party=None, against=None):
 	"""What the banner needs of the record: saved ones are read here, a new one is as the page sent it."""
 	if name and frappe.db.exists(doctype, name):
 		doc = frappe.get_doc(doctype, name)
@@ -1576,19 +1661,25 @@ def _form(doctype, name, company, items, kind=None):
 			new=False,
 			docstatus=doc.docstatus,
 			status=doc.get("status"),
-			kind=doc.get("purpose") if doctype == MOVE else doc.get("material_request_type"),
+			kind=doc.get({MOVE: "purpose", PAYMENT: "payment_type"}.get(doctype, "material_request_type")),
 			company=doc.company,
 			is_return=cint(doc.get("is_return")),
+			supplier=doc.get("party") if doctype == PAYMENT else doc.get("supplier"),
+			party_type=doc.get("party_type"),
+			internal=cint(doc.get("is_internal_supplier")),
+			against=doc.get("return_against"),
+			bills=_bills_paid(doc.get("references")),
 			rows=[
 				frappe._dict(
 					item_code=row.item_code,
 					warehouse=row.get("s_warehouse") if doctype == MOVE else row.get("warehouse"),
 					to=row.get("t_warehouse"),
-					receipt=row.get("reference_purchase_receipt"),
+					receipt=row.get("reference_purchase_receipt") or row.get("purchase_receipt"),
 					material_request=row.get("material_request"),
 					purchase_order=row.get("purchase_order"),
 					request_for_quotation=row.get("request_for_quotation"),
 					supplier_quotation=row.get("supplier_quotation"),
+					rate=flt(row.get("base_rate")),
 					qty=flt(row.get("stock_qty") or row.get("transfer_qty") or row.get("qty")),
 					ordered=flt(row.get("ordered_qty")),
 					received=flt(row.get("received_qty")),
@@ -1600,6 +1691,7 @@ def _form(doctype, name, company, items, kind=None):
 				for row in doc.get("items") or []
 			],
 			total=flt(doc.get("base_grand_total")),
+			taxed=bool(doc.get("taxes")),
 		)
 	if not _may(doctype, "create"):
 		return None
@@ -1617,13 +1709,18 @@ def _form(doctype, name, company, items, kind=None):
 		status=None,
 		kind=kind,
 		company=company,
-		is_return=cint(doctype == RECEIPT and kind == RETURN),
+		is_return=cint(doctype in (RECEIPT, BILL) and kind == RETURN),
+		supplier=party,
+		party_type="Supplier" if doctype == PAYMENT else None,
+		internal=cint(party and frappe.db.get_value("Supplier", party, "is_internal_supplier")),
+		against=against,
+		bills=_bills_paid(rows),
 		rows=[
 			frappe._dict(
 				item_code=str(row.get("item_code") or ""),
 				warehouse=row.get("s_warehouse") if doctype == MOVE else row.get("warehouse"),
 				to=row.get("t_warehouse"),
-				receipt=row.get("reference_purchase_receipt"),
+				receipt=row.get("reference_purchase_receipt") or row.get("purchase_receipt"),
 				material_request=row.get("material_request"),
 				purchase_order=row.get("purchase_order"),
 				request_for_quotation=row.get("request_for_quotation"),
@@ -1644,6 +1741,15 @@ def _form(doctype, name, company, items, kind=None):
 		],
 		total=0,
 	)
+
+
+def _bills_paid(references):
+	"""The Purchase Invoices a payment names."""
+	return [
+		row.get("reference_name")
+		for row in references or []
+		if hasattr(row, "get") and row.get("reference_doctype") == BILL and row.get("reference_name")
+	]
 
 
 def _behind(form):
@@ -1832,19 +1938,12 @@ def _on_request(form, behind):
 					)
 				],
 			)
-		mine = _my_turn("order")
 		return _form_task(
 			"request",
 			"order",
 			_("Order these goods"),
-			_(
-				"This Material Request is with buying and no Purchase Order holds all of it yet. Bought at the market with a cash bill instead? Make a Purchase Invoice with Update Stock ticked: the requests are marked when the goods are in."
-			)
-			if behind
-			else _(
-				"This Material Request is with buying and no Purchase Order holds all of it yet. Bought at the market with a cash bill instead? Make a Purchase Invoice with Update Stock ticked."
-			),
-			mine,
+			_("This Material Request is with buying and no Purchase Order holds all of it yet."),
+			_my_turn("order"),
 			_("A buyer orders the goods."),
 			{
 				"kind": "make",
@@ -1854,7 +1953,7 @@ def _on_request(form, behind):
 					"Opens a new Purchase Order with these goods filled in. Nothing is saved until you press Save."
 				),
 			},
-			also=_ask_for_prices(form.name),
+			also=[*_ask_for_prices(form.name), *_bought_at_the_market(form.name)],
 		)
 	return _form_task(
 		"request",
@@ -1875,11 +1974,16 @@ def _on_order(form, behind):
 		return None
 	if form.new:
 		return _new_order(form)
+	at_the_market = market.is_market(form.supplier)
 	if form.docstatus == 0:
 		from cetech_commerce_bridge.guided import buying
 
 		mine = _my_turn("place")
-		title = _("Check it, then place the order")
+		title = (
+			_("Compare it with the cash bill, then pass the goods on")
+			if at_the_market
+			else _("Check it, then place the order")
+		)
 		who = _("A buyer checks the draft Purchase Order and submits it.")
 		rule = buying.approval(form.company, form.total)
 		if rule and not rule["mine"]:
@@ -1893,12 +1997,31 @@ def _on_order(form, behind):
 			"request",
 			"order",
 			title,
-			_(
-				"Once it is submitted the goods are on order, and the storekeeper sees them under Goods to receive. Send it to the supplier as you usually do: nothing is sent from here."
+			" ".join(
+				filter(
+					None,
+					(
+						_without_a_price(form),
+						market.taxed_words(form),
+						_(
+							"Once it is submitted the storekeeper sees the goods under Goods to receive, counts them and puts them into stock. Accounts then write the cash bill from that delivery."
+						)
+						if at_the_market
+						else _(
+							"Once it is submitted the goods are on order, and the storekeeper sees them under Goods to receive. Send it to the supplier as you usually do: nothing is sent from here."
+						),
+					),
+				)
 			),
 			mine,
 			who,
-			{"kind": "submit", "label": _("Place the order"), "does": _("Submits this Purchase Order.")},
+			{
+				"kind": "submit",
+				"label": _("Pass the goods to the storekeeper"),
+				"does": _("Submits this Purchase Order."),
+			}
+			if at_the_market
+			else {"kind": "submit", "label": _("Place the order"), "does": _("Submits this Purchase Order.")},
 		)
 	if not behind and form.status in ("Closed", "On Hold"):
 		return None
@@ -1920,6 +2043,18 @@ def _on_order(form, behind):
 		from cetech_commerce_bridge.guided import late
 
 		mine, refused = _not_refused("receive", ORDER, form.name)
+		if at_the_market:
+			return _form_task(
+				"receiving",
+				"receive",
+				_("Count what came from the market"),
+				_(
+					"The goods were bought with cash and are here, or on their way with the buyer. Count them and make the Purchase Receipt from this order: the goods are filled in."
+				),
+				mine,
+				refused or _("A storekeeper counts the goods and puts them into stock."),
+				_receive_from_order(form.name),
+			)
 		day = late.day_of(form.name)
 		buys = late.may_write()
 		write = {
@@ -1951,7 +2086,7 @@ def _on_order(form, behind):
 					),
 					True,
 					None,
-					_receive_from_order(),
+					_receive_from_order(form.name),
 					also=[write] if buys else (),
 				)
 			return _form_task(
@@ -1986,7 +2121,7 @@ def _on_order(form, behind):
 			),
 			mine,
 			refused or _("A storekeeper receives the goods when they come."),
-			_receive_from_order(),
+			_receive_from_order(form.name),
 			# The supplier may ring before the day has passed: whoever buys can write it down at any time.
 			also=[write] if buys else (),
 			light=[write] if buys else (),
@@ -2002,10 +2137,16 @@ def _on_order(form, behind):
 	)
 
 
-def _receive_from_order():
+def _receipt_method(order):
+	"""What opens the Purchase Receipt of this Purchase Order."""
+	bought_at = frappe.db.get_value(ORDER, order, "supplier")
+	return market.MAKE_RECEIPT if market.is_market(bought_at) else MAKE_RECEIPT
+
+
+def _receive_from_order(order):
 	return {
 		"kind": "make",
-		"method": MAKE_RECEIPT,
+		"method": _receipt_method(order),
 		"label": _("Receive the goods"),
 		"does": _(
 			"Opens a new Purchase Receipt with these goods filled in. Nothing is in stock until it is submitted."
@@ -2013,7 +2154,7 @@ def _receive_from_order():
 	}
 
 
-def _counting(apart=None):
+def _counting(apart=None, new=False):
 	"""How to count a delivery. ``apart`` is the warehouse the form fills in for what is turned down."""
 	return [
 		_("Accepted Quantity is what came and is good. It goes into stock at the row's warehouse."),
@@ -2028,7 +2169,37 @@ def _counting(apart=None):
 		_(
 			"Cartons and packs: the row's unit and its conversion factor say how many pieces one holds. Stock Quantity is what goes into stock, in pieces."
 		),
+		_(
+			"The supplier's bill came with the goods? Hand it to accounts, who write it down from this delivery. A photo of it can go under Attachments once this is saved."
+		)
+		if new
+		else _(
+			"The supplier's bill came with the goods? Hand it to accounts, who write it down from this delivery. A photo of it can go under Attachments."
+		),
 	]
+
+
+def _with_its_bill(form, task):
+	"""A submitted delivery is also where accounts write the supplier's bill (guided/bills.py): the main
+	thing for a login that has nothing else to do here, a light button beside it for one that has."""
+	from cetech_commerce_bridge.guided import bills
+
+	found = bills.on_receipt(form) if task else None
+	if not found:
+		return task
+	if task["mine"]:
+		task["also"] = [*task["also"], found["action"]]
+		return task
+	return _form_task(
+		task["station"],
+		None,
+		found["title"],
+		" ".join(filter(None, (found["why"], None if form.is_return else _what_is_open(form)))),
+		True,
+		None,
+		found["action"],
+		also=task["also"],
+	)
 
 
 def _on_receipt(form, behind):
@@ -2039,7 +2210,7 @@ def _on_receipt(form, behind):
 	if form.is_return:
 		return _on_return(form)
 	apart = checking.damaged_place(form.company) if form.company else None
-	counting = [*_units(form), *_counting(apart)]
+	counting = [*_units(form), *_counting(apart, form.new)]
 	if form.new:
 		task = _form_task(
 			"receiving",
@@ -2615,8 +2786,9 @@ def _form_task(station, queue, title, why, mine, who, action, also=(), light=())
 
 def _back(form, action=None):
 	"""The step before this record: the Material Request a Purchase Order or a Request for Quotation was
-	made from, the Request for Quotation a price answers, the Purchase Order of a Purchase Receipt. None
-	when its lines come from several or from none, and where ``action`` opens it already."""
+	made from, the Request for Quotation a price answers, the Purchase Order of a Purchase Receipt, the
+	Purchase Receipt of a bill, the bill a payment is for. None when its lines come from several or from
+	none, and where ``action`` opens it already."""
 	if form.doctype == ORDER and (
 		priced := {row.supplier_quotation for row in form.rows if row.supplier_quotation}
 	):
@@ -2628,7 +2800,9 @@ def _back(form, action=None):
 		field, doctype = "request_for_quotation", ASKING
 	elif form.doctype == RECEIPT:
 		field, doctype = "purchase_order", ORDER
-	elif form.doctype == MOVE:
+	elif form.doctype == PAYMENT:
+		return _back_to(set(form.bills), BILL, action)
+	elif form.doctype in (BILL, MOVE):
 		field, doctype = "receipt", RECEIPT
 	else:
 		return None

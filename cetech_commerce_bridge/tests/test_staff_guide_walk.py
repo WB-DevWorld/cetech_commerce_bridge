@@ -136,8 +136,17 @@ class TestSalesStaffHaveAWayIn(PIMTestCase):
 				menu, ["Orders and Shops", "Customer Requests", "What Customers Asked For"], role
 			)
 
+	def test_accounts_have_the_tile_and_a_menu_of_their_first_page_only(self):
+		# 27 Dec 2026: suppliers' bills to write down and to pay are on it (guided/bills.py).
+		for role in ("Accounts User", "Accounts Manager"):
+			email = f"walk.{role.lower().replace(' ', '.')}@example.com"
+			tile, overview, _cards, menu = self.what_they_see(person(email, role))
+			self.assertTrue(tile, role)
+			self.assertFalse(overview, role)
+			self.assertEqual(menu, ["Orders and Shops"], role)
+
 	def test_someone_who_may_open_nothing_of_the_store_app_still_has_no_tile(self):
-		with AsPerson(person("walk.accounts.user@example.com", "Accounts User")):
+		with AsPerson(person("walk.projects.user@example.com", "Projects User")):
 			self.assertFalse(has_app_permission())
 
 	def test_a_pim_manager_keeps_every_card(self):

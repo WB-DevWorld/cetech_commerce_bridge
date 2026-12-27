@@ -1,5 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
 const path = require("node:path");
 
 // The first page with both guided files loaded, as the desk loads them: the way before the product
@@ -117,6 +118,32 @@ test("a buyer's page starts with buying, accounts' with payments to book, sales 
 	order(page.homeHtml(home(Object.assign({ lead: "buying" }, all))), ["Purchase Orders to finish", "Goods to receive", "Customers to tell", START]);
 	order(page.homeHtml(home(Object.assign({ lead: "accounts" }, all))), ["Payments to book", "Customers to tell", "Goods to receive", START]);
 	order(page.homeHtml(home(Object.assign({ lead: "sales" }, all))), [START, "Customers to tell", "Orders to pack", "Goods to receive", "Payments to book"]);
+});
+
+test("a supplier's bills follow the payments of orders for accounts, and stand last for anybody else", () => {
+	const row = (title) => [{ title: title, line: "PR-1", action: { kind: "make", method: "x.bill_for", doctype: "Purchase Receipt", name: "PR-1", label: "Write down the bill" } }];
+	const bills = { key: "bills", title: "Suppliers' bills to write down", count: 1, more: 0, lists: [], rows: row("Write down the bill of Kojo") };
+	const pay = { key: "pay", title: "Suppliers' bills to pay", count: 1, more: 0, lists: [], rows: row("Pay 10 to Kojo") };
+	const all = { groups: [BOOK, PACK], buying: [RECEIVE, FINISH, bills, pay], requests: REQUESTS };
+	const [write, due] = ["Suppliers&#39; bills to write down", "Suppliers&#39; bills to pay"];
+	order(page.homeHtml(home(Object.assign({ lead: "accounts" }, all))), ["Payments to book", write, due, "Customers to tell", "Goods to receive"]);
+	order(page.homeHtml(home(Object.assign({ lead: "buying" }, all))), ["Purchase Orders to finish", "Goods to receive", write, due]);
+	const html = page.homeHtml(home(Object.assign({ lead: "accounts" }, all)));
+	assert.equal(html.split(write).length - 1, 1);
+});
+
+test("whoever orders can write down what they bought at the market, and nobody else is offered it", () => {
+	const method = "cetech_commerce_bridge.guided.market.new_purchase";
+	const words = "I bought goods at the market with cash";
+	const html = page.homeHtml(home({ lead: "buying", buying: [FINISH], requests: REQUESTS, market: method }));
+	order(html, ["Purchase Orders to finish", START, words]);
+	assert.ok(html.includes('data-rq="fresh" data-method="' + method + '"'));
+	assert.ok(!page.homeHtml(home({ lead: "buying", buying: [FINISH], requests: REQUESTS, market: null })).includes(words));
+	assert.ok(fs.readFileSync(path.join(ROOT, "guided", "market.py"), "utf8").includes('"' + method + '"'));
+	// The press opens what the server filled in, unsaved.
+	const calls = [];
+	requests.openFresh({ call: (options) => { calls.push(options.method); options.callback({ message: { doctype: "Purchase Order", name: "new-1" } }); }, model: { sync: (doc) => calls.push(doc.name) }, set_route: (...parts) => calls.push(parts) }, { method: method });
+	assert.deepEqual(calls, [method, "new-1", ["Form", "Purchase Order", "new-1"]]);
 });
 
 test("the way to a new request is not on the page of somebody who may not write one down", () => {

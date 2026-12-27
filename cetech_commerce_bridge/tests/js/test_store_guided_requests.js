@@ -9,6 +9,7 @@ const form = require(path.join(APP, "public", "js", "store_guided_requests_form.
 const python = fs.readFileSync(path.join(APP, "guided", "requests.py"), "utf8");
 const source = ["store_guided_requests.js", "store_guided_requests_form.js"].map((file) => fs.readFileSync(path.join(APP, "public", "js", file), "utf8")).join("\n");
 
+const FORMS = ["Material Request", "Request for Quotation", "Supplier Quotation", "Purchase Order", "Purchase Receipt", "Stock Entry", "Purchase Invoice", "Payment Entry"];
 const MAKE_ORDER = "erpnext.stock.doctype.material_request.material_request.make_purchase_order";
 const MAKE_RECEIPT = "erpnext.buying.doctype.purchase_order.purchase_order.make_purchase_receipt";
 
@@ -436,7 +437,16 @@ test("the pages ask the server's own functions, and make new records by ERPNext'
 	assert.ok(open("check_again") && python.includes('"cetech_commerce_bridge.guided.requests.check_again"'));
 	assert.ok(python.includes('"' + MAKE_ORDER + '"') && python.includes('"' + MAKE_RECEIPT + '"'));
 	assert.ok(source.includes('"' + MAKE_ORDER + '"') && source.includes('"' + MAKE_RECEIPT + '"'));
-	assert.deepEqual(form.FORMS, ["Material Request", "Request for Quotation", "Supplier Quotation", "Purchase Order", "Purchase Receipt", "Stock Entry"]);
+	assert.deepEqual(form.FORMS, FORMS);
+	// What the presses of the market and of accounts make: each is there, and may be called from a page.
+	for (const [file, name] of [["market", "order_from"], ["market", "receipt_from"], ["bills", "bill_for"], ["bills", "payment_for"]]) {
+		const text = fs.readFileSync(path.join(APP, "guided", file + ".py"), "utf8");
+		const method = "cetech_commerce_bridge.guided." + file + "." + name;
+		assert.match(text, new RegExp("@frappe\\.whitelist\\(\\)\\ndef " + name + "\\("), name);
+		assert.ok(text.includes('"' + method + '"') && source.includes('"' + method + '"'), method);
+		// Opened as it was made: ERPNext would look the supplier's tax up again.
+		assert.deepEqual(guided.mapped(method, { source_name: "X" }), { method: method, source_name: "X" });
+	}
 });
 
 test("the pages inside the first page are the request and the lists", () => {
@@ -463,7 +473,9 @@ test("the forms' part is loaded by the forms it serves and by no other page", ()
 	assert.match(hooks, /_BUYING_FORM = \[\s*"public\/js\/store_guided_lead\.js",\s*"public\/js\/store_guided_requests\.js",\s*"public\/js\/store_guided_requests_form\.js",\s*\]/);
 	const forms = hooks.slice(hooks.indexOf("doctype_js"));
 	form.FORMS.concat(["Bridge Customer Request"]).forEach((doctype) => {
-		assert.match(forms, new RegExp('"' + doctype + '": \\[?[^\\]\\n]*_BUYING_FORM'), doctype);
+		// A payment loads the shared files with the order's line, and this line after them.
+		const files = doctype === "Payment Entry" ? '_ORDER_FORM, "public/js/store_guided_requests_form\\.js"' : "_BUYING_FORM";
+		assert.match(forms, new RegExp('"' + doctype + '": \\[?[^\\]\\n]*' + files), doctype);
 	});
 	// Every name it takes from the shared file is there: a missing one would stop the banner.
 	const taken = source.match(/const \{ ([^}]+) \} = shared/)[1].split(", ");
@@ -475,7 +487,7 @@ test("the forms' part is loaded by the forms it serves and by no other page", ()
 	} finally {
 		delete globalThis.frappe;
 	}
-	assert.deepEqual(on, ["Material Request", "Request for Quotation", "Supplier Quotation", "Purchase Order", "Purchase Receipt", "Stock Entry", "Purchase Receipt Item", "Bridge Customer Request"]);
+	assert.deepEqual(on, [...FORMS, "Purchase Order", "Purchase Receipt", "Purchase Invoice", "Purchase Receipt Item", "Bridge Customer Request"]);
 });
 
 test("a Stock Entry says where its goods go from and to, and by which receipt they came", () => {
@@ -515,4 +527,96 @@ test("with an action the light ones stand beside it, before what it does", () =>
 	);
 	assert.equal(html.split("cb-btn primary").length, 2, "one highlighted button");
 	assert.match(html, /data-method="cetech_commerce_bridge\.new_products\.another_product">It is another product<\/button><\/div><p class="cb-muted cb-does">/);
+});
+
+// A form of ERPNext's as far as the banner needs it, and what the server was asked about it.
+function banners() {
+	const asked = [];
+	const line = { removed: 0 };
+	const scope = {
+		$: (html) => ({ html: html, on() {} }),
+		frappe: { call: (options) => asked.push(options) },
+	};
+	const open = (doctype, doc) => {
+		const at = { length: 1, prepend() {} };
+		const frm = {
+			doctype: doctype,
+			doc: doc,
+			is_new: () => Boolean(doc.__islocal),
+			$wrapper: { find: (css) => (css === ".cb-guide" ? { remove: () => (line.removed += 1) } : { first: () => at }) },
+		};
+		form.mount(frm, scope);
+		return frm;
+	};
+	return { asked: asked, line: line, open: open, scope: scope };
+}
+
+test("a payment is asked about only where it is one with a supplier", () => {
+	const { asked, line, open, scope } = banners();
+	const frm = open("Payment Entry", { name: "PAY-1", party_type: "Supplier" });
+	assert.deepEqual(asked[0].args, { doctype: "Payment Entry", name: "PAY-1" });
+	// The same form, now with a customer's payment: the line of the one before goes, and none is asked for.
+	const before = line.removed;
+	frm.doc = { name: "PAY-2", party_type: "Customer" };
+	form.mount(frm, scope);
+	assert.equal(asked.length, 1);
+	assert.equal(line.removed, before + 1);
+	// An answer that comes late for the payment before draws nothing over this one.
+	const drawn = [];
+	scope.$ = (html) => drawn.push(html);
+	asked[0].callback({ message: { task: { title: "Late" } } });
+	assert.deepEqual(drawn, []);
+});
+
+test("a bill that nobody saved yet is described by its supplier, its delivery and the bill it is against", () => {
+	const { asked, open } = banners();
+	open("Purchase Invoice", {
+		__islocal: 1,
+		company: "Example Trading",
+		supplier: "Kojo",
+		is_return: 1,
+		return_against: "BILL-1",
+		items: [{ item_code: "HAMMER", purchase_receipt: "PR-2", qty: -2 }],
+	});
+	const args = asked[0].args;
+	assert.deepEqual([args.kind, args.party, args.against, args.company], ["Return", "Kojo", "BILL-1", "Example Trading"]);
+	assert.equal(JSON.parse(args.items)[0].purchase_receipt, "PR-2");
+	open("Payment Entry", {
+		__islocal: 1,
+		company: "Example Trading",
+		payment_type: "Receive",
+		party_type: "Supplier",
+		party: "Kojo",
+		references: [{ reference_doctype: "Purchase Invoice", reference_name: "BILL-2" }],
+	});
+	assert.deepEqual([asked[1].args.kind, asked[1].args.party], ["Receive", "Kojo"]);
+	assert.deepEqual(JSON.parse(asked[1].args.items), [{ reference_doctype: "Purchase Invoice", reference_name: "BILL-2" }]);
+	for (const field of ["party", "against", "items", "kind"]) assert.match(python, new RegExp("def banner\\([^)]*\\b" + field + "\\b"));
+});
+
+test("what was bought without tax gets none from ERPNext's form, and everything else does", () => {
+	const put = [];
+	const frm = { cscript: { apply_default_taxes: () => put.push("taxes") }, doc: { __onload: { cetech_without_tax: 1 } }, is_new: () => true };
+	form.withoutTax(frm);
+	frm.cscript.apply_default_taxes();
+	assert.deepEqual(put, []);
+	frm.doc = { __onload: {} };
+	frm.cscript.apply_default_taxes();
+	frm.doc = {};
+	frm.cscript.apply_default_taxes();
+	assert.deepEqual(put, ["taxes", "taxes"]);
+	// A form without ERPNext's function, as a later version may have it, is left alone.
+	form.withoutTax({ cscript: {} });
+	form.withoutTax({});
+	const text = fs.readFileSync(path.join(APP, "guided", "market.py"), "utf8");
+	assert.ok(text.includes('"cetech_without_tax"') && source.includes("cetech_without_tax"));
+});
+
+test("a way out that fills in the page it opens keeps what stands after its question mark", () => {
+	const went = [];
+	const scope = { frappe: { set_route: (...parts) => went.push(parts) } };
+	const href = "/desk/payment-reconciliation?company=One&party=Kojo";
+	form.act({}, scope, { kind: "link", href: href });
+	form.act({}, scope, { kind: "link", href: "/desk/payment-reconciliation" });
+	assert.deepEqual(went, [[href], ["payment-reconciliation"]]);
 });

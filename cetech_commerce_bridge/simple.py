@@ -17,6 +17,7 @@ from frappe.utils import cint, flt, get_datetime
 
 from cetech_commerce_bridge import collection, customer_requests, delivery_setup, off_sale, waiting_money
 from cetech_commerce_bridge.guided import buying as guided_buying
+from cetech_commerce_bridge.guided import market as guided_market
 from cetech_commerce_bridge.guided import orders as guided_orders
 from cetech_commerce_bridge.guided import product_shops
 from cetech_commerce_bridge.guided import requests as guided_requests
@@ -132,6 +133,8 @@ def home():
 		"requests": requests,
 		# Each person's own buying and receiving, with or without a customer behind it (guided/buying.py).
 		"buying": buying,
+		# What somebody brought from the market with no Material Request behind it (guided/market.py).
+		"market": guided_market.start(),
 		# Whose work stands first on the page, by the roles ERPNext gives the person.
 		"lead": _lead(),
 	}
@@ -141,15 +144,18 @@ def _lead():
 	"""Which work a person's first page starts with: ``sales``, ``stock``, ``buying`` or ``accounts``.
 	It only orders what the page shows; what a person may see or do is ERPNext's own rights."""
 	roles = set(frappe.get_roles())
+	accounts = roles & guided_requests.ACCOUNTS
 	if roles & guided_requests.SELLING:
 		return "sales"
+	# ERPNext lets only a Stock Manager add freight and duty to a delivery, so accounts often hold that
+	# role too. It does not make them a storekeeper.
+	if accounts and not roles & (guided_requests.BUYING | {"Stock User"}):
+		return "accounts"
 	if roles & guided_requests.STOCK:
 		return "stock"
 	if roles & guided_requests.BUYING:
 		return "buying"
-	if roles & {"Accounts User", "Accounts Manager"}:
-		return "accounts"
-	return "sales"
+	return "accounts" if accounts else "sales"
 
 
 def _guided_groups():
@@ -539,6 +545,9 @@ def next_step(doc, lines=()):
 			step["buttons"].append(
 				_button("accept_payment", _("The payment is right"), ask=_("What did you check?"))
 			)
+			if standing and standing.docstatus != 2:
+				# After a part was refunded the sentence above says to change the Sales Order first.
+				step["buttons"].append(_open("Sales Order", doc.sales_order, _("Open the Sales Order")))
 			if state == NEEDS_A_PERSON:
 				step["buttons"].append(_dealt_button())
 	elif state == NEEDS_A_PERSON:

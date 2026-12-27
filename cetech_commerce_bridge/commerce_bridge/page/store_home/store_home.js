@@ -46,6 +46,8 @@
 
 	// The lists of buying (guided/buying.py) that are a storekeeper's: goods to receive, goods to put on the shelf.
 	const RECEIVING = ["receive", "shelf"];
+	// ... and those of accounts: a supplier's bill and its payment (guided/bills.py).
+	const BILLS = ["bills", "pay"];
 
 	// The way before the product (public/js/store_guided_requests.js). Absent in a test that loads this file alone.
 	function guidedRequests() {
@@ -140,26 +142,29 @@
 		// customers to tell is then not said twice, nor is the way to a new request.
 		const requests = guidedRequests() && data.requests ? guidedRequests().homeHtml(data.requests, { noStart: true }) : "";
 		const start = guidedRequests() && data.requests && data.requests.takes ? guidedRequests().startHtml() : "";
+		const market = guidedRequests() ? guidedRequests().marketHtml(data.market) : "";
 		const buying = guidedRequests() ? data.buying || [] : [];
 		const mine = data.groups.filter((group) => group.mine && !(requests && group.key === "tell"));
 		const waits = mine.length || (requests && data.requests.mine) || buying.length;
 		const drawn = (groups) => groups.map((group) => (group.kind === "tasks" && guided() ? guided().tasksHtml(group) : orderGroup(group))).join("");
 		const tasks = mine.filter((group) => group.kind === "tasks");
 		// Each kind of work as one block. Which block comes first is the person's own work (`data.lead`).
+		const lists = (wanted) => (guidedRequests() ? buying.filter((group) => wanted(group.key)).map(guidedRequests().buyingHtml).join("") : "");
 		const blocks = {
-			receive: buying.filter((group) => RECEIVING.includes(group.key)).map(guidedRequests() ? guidedRequests().buyingHtml : () => "").join(""),
-			buying: buying.filter((group) => !RECEIVING.includes(group.key)).map(guidedRequests() ? guidedRequests().buyingHtml : () => "").join(""),
+			receive: lists((key) => RECEIVING.includes(key)),
+			buying: lists((key) => !RECEIVING.includes(key) && !BILLS.includes(key)),
+			bills: lists((key) => BILLS.includes(key)),
 			book: drawn(tasks.filter((group) => group.key === "book")),
 			goods: drawn(tasks.filter((group) => group.key !== "book")),
 			orders: drawn(mine.filter((group) => !["list", "line", "tasks"].includes(group.kind))),
 			requests: requests,
-			start: start,
+			start: start + market,
 		};
 		const order = {
-			sales: ["start", "orders", "requests", "goods", "receive", "buying", "book"],
-			stock: ["receive", "goods", "orders", "requests", "buying", "book", "start"],
-			buying: ["buying", "receive", "requests", "orders", "goods", "book", "start"],
-			accounts: ["book", "orders", "requests", "goods", "receive", "buying", "start"],
+			sales: ["start", "orders", "requests", "goods", "receive", "buying", "book", "bills"],
+			stock: ["receive", "goods", "orders", "requests", "buying", "book", "bills", "start"],
+			buying: ["buying", "receive", "requests", "orders", "goods", "book", "bills", "start"],
+			accounts: ["book", "bills", "orders", "requests", "goods", "receive", "buying", "start"],
 		};
 		let html = '<div class="cb-top"><h1>' + esc(data.first_name ? t("Hello {0}", [data.first_name]) : t("Hello")) + "</h1>";
 		html += '<p class="cb-muted">' + esc(waits ? t("Here is what needs you, first things first.") : t("Nothing is waiting for you.")) + "</p></div>";

@@ -27,7 +27,14 @@
 	const REQUESTS = "cetech_commerce_bridge.customer_requests.";
 	const REQUEST = "Bridge Customer Request";
 	const PAGE = "store-home";
-	const MAKE_RECEIPT = "erpnext.buying.doctype.purchase_order.purchase_order.make_purchase_receipt";
+	// Opened as they are made, without looking the links up again: what they were made from has decided.
+	const AS_MADE = [
+		"erpnext.buying.doctype.purchase_order.purchase_order.make_purchase_receipt",
+		"cetech_commerce_bridge.guided.market.order_from",
+		"cetech_commerce_bridge.guided.market.receipt_from",
+		"cetech_commerce_bridge.guided.bills.bill_for",
+		"cetech_commerce_bridge.guided.bills.payment_for",
+	];
 
 	function t(text, values) {
 		let out = typeof root.__ === "function" ? root.__(text) : text;
@@ -56,7 +63,7 @@
 	}
 
 	function strip(station) {
-		return journey() ? journey().strip(station) : "";
+		return station && journey() ? journey().strip(station) : "";
 	}
 
 	// ---- What a press carries -----------------------------------------------------------------
@@ -102,6 +109,38 @@
 			"</strong>" +
 			muted(t("Write it down. Stock is checked at once, and buying starts if it is needed.")) +
 			"</button>"
+		);
+	}
+
+	// For whoever orders: goods they brought from the market that no Material Request had asked for.
+	function marketHtml(method) {
+		if (!method) return "";
+		return (
+			'<button type="button" class="cb-way cb-start" data-rq="fresh" data-method="' +
+			esc(method) +
+			'"><strong>' +
+			esc(t("I bought goods at the market with cash")) +
+			"</strong>" +
+			muted(t("Write down what you bought and what you paid. The storekeeper then counts it.")) +
+			"</button>"
+		);
+	}
+
+	// A new record that the server fills in, opened unsaved.
+	function openFresh(frappe, options) {
+		return frappe.call(
+			Object.assign(
+				{
+					type: "GET",
+					freeze: true,
+					callback: function (r) {
+						if (r.exc || !r.message) return;
+						frappe.model.sync(r.message);
+						frappe.set_route("Form", r.message.doctype, r.message.name);
+					},
+				},
+				options
+			)
 		);
 	}
 
@@ -337,6 +376,8 @@
 	}
 
 	function toRoute(frappe, href) {
+		// What stands after a question mark fills in the page: Frappe reads it from a whole address.
+		if (String(href || "").includes("?")) return void frappe.set_route(href);
 		const parts = String(href || "").replace(/^\/desk\//, "").split("/").filter(Boolean);
 		frappe.set_route.apply(frappe, parts);
 	}
@@ -433,6 +474,7 @@
 				const data = at.dataset;
 				const kind = data.rq || "step";
 				if (kind === "new") return frappe.new_doc(REQUEST);
+				if (kind === "fresh") return openFresh(frappe, { method: data.method });
 				if (kind === "list") return frappe.set_route("List", data.doctype, JSON.parse(data.filters || "{}"));
 				if (kind === "all") return frappe.set_route("List", REQUEST, "List");
 				if (kind === "open") return frappe.set_route("Form", data.doctype, data.name);
@@ -487,10 +529,11 @@
 
 	// A new record made from another one, opened as ERPNext's own "Create" button opens it: an order
 	// from a Material Request looks its links up again, a receipt from an order does not (a
-	// storekeeper may not read every list an order points at, and ERPNext does not ask them to).
+	// storekeeper may not read every list an order points at, and ERPNext does not ask them to), and
+	// neither does what was paid at the market or a supplier's bill (their tax lines would come back).
 	function mapped(method, more) {
 		const args = Object.assign({ method: method }, more);
-		if (method !== MAKE_RECEIPT) args.run_link_triggers = true;
+		if (!AS_MADE.includes(method)) args.run_link_triggers = true;
 		return args;
 	}
 
@@ -524,8 +567,10 @@
 		listen: listen,
 		load: load,
 		mapped: mapped,
+		marketHtml: marketHtml,
 		muted: muted,
 		nextHtml: nextHtml,
+		openFresh: openFresh,
 		pageHtml: pageHtml,
 		queueHtml: queueHtml,
 		requestHtml: requestHtml,

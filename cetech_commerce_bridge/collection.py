@@ -81,6 +81,8 @@ STORE_PICKUP = "store_pickup"
 WOOCOMMERCE_PICK_UPS = ("local_pickup", "legacy_local_pickup", "pickup_location")
 PICK_UP = "Pick-up"
 SAVEPOINT = "bridge_collection"
+# On the note that Not Ready After All leaves on an order (the note's own subject).
+TAKEN_BACK = "not_ready_after_all"
 # A day as the Delivery Engine writes it in ``collect_by``: 2027-01-31.
 A_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 ROW_FIELDS = (
@@ -465,8 +467,22 @@ def not_ready_after_all(name=None, sales_order=None):
 		)
 	words.append(_("Press Ready to Collect again once it is packed and set aside."))
 	words = " ".join(words)
-	order.add_comment("Comment", words)
+	note = order.add_comment("Comment", words)
+	# The day it was ready is gone from the order. The note keeps that it was taken back, by whom and
+	# when, for the order's history (guided/orders.py).
+	note.db_set("subject", TAKEN_BACK, update_modified=False)
 	return {"message": words}
+
+
+def taken_back(name):
+	"""Each time somebody pressed Not Ready After All on this order: ``[(when, who)]``, oldest first."""
+	return frappe.get_all(
+		"Comment",
+		filters={"reference_doctype": ORDER, "reference_name": name, "subject": TAKEN_BACK},
+		fields=["creation", "owner"],
+		order_by="creation asc",
+		as_list=1,
+	)
 
 
 def _day(value):
