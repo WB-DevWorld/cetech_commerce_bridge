@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-Upgrading: `bench migrate`, no patch, no switch, one new read-only field on a customer's request (**Product Being Added for It**), and no record that exists is changed. What a customer asks for that is new to us needs the PIM release that has its decision D81 point 17, and the products that a shop did not take are listed by the PIM release that has point 18, so the two apps go into one image.
+## 0.36.0 — 2026-12-27
+
+**Upgrade:** `bench migrate`, no patch, no box or switch, and no record that exists is changed. One new read-only field on a customer's request (**Product Being Added for It**). Goes into one image with PIM 0.42.0. Staff see at once: a product that is new to us goes on by itself once it is added, goods that came damaged or wrong have an owner, and a product a shop did not take has a reason and one press.
 
 - **A product that a shop did not take has an owner, a reason and one press** (27 Dec 2026; the owner's staff workflow, test E: "Simulate a send failure, retry only the failed target", walked on the screens with a real Medusa whose line was cut). No field, right or switch is new.
   - **The fault.** The product's page in the PIM told a PIM Manager that "a PIM Manager puts it right", without why. It called a product taken by every shop while a newer approved version had not even reached the send list. An update that was being tried again by itself read as one that nobody had touched.
