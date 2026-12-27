@@ -27,6 +27,7 @@ import frappe
 from frappe import _
 from frappe.utils import add_days, cint, flt, getdate, now_datetime, nowdate
 
+from cetech_commerce_bridge import round_notes
 from cetech_commerce_bridge.medusa.client import (
 	CONNECTION,
 	MedusaClient,
@@ -158,11 +159,4 @@ def _home_currency(store):
 
 
 def _note(store, text, commit):
-	frappe.db.set_value(
-		CONNECTION,
-		store,
-		{"last_rate_on": now_datetime(), "last_rate_note": text[:2000]},
-		update_modified=False,
-	)
-	if commit:
-		frappe.db.commit()
+	round_notes.write(store, {"last_rate_on": now_datetime(), "last_rate_note": text[:2000]}, commit)

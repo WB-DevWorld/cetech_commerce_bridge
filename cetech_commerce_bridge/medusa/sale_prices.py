@@ -41,6 +41,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, get_system_timezone, getdate, now_datetime, nowdate
 
+from cetech_commerce_bridge import round_notes
 from cetech_commerce_bridge.markets import store_values
 from cetech_commerce_bridge.medusa.client import (
 	CONNECTION,
@@ -364,14 +365,9 @@ def _words(setting, found, counts):
 
 
 def _note(store, text, commit):
-	frappe.db.set_value(
-		CONNECTION,
-		store,
-		{"last_sale_prices_on": now_datetime(), "last_sale_prices_note": text[:2000]},
-		update_modified=False,
+	round_notes.write(
+		store, {"last_sale_prices_on": now_datetime(), "last_sale_prices_note": text[:2000]}, commit
 	)
-	if commit:
-		frappe.db.commit()
 
 
 # Sending (from medusa/sender.py)

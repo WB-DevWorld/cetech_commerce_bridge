@@ -40,6 +40,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, create_batch, flt, now_datetime, nowdate
 
+from cetech_commerce_bridge import round_notes
 from cetech_commerce_bridge.markets import market_problem, store_values
 from cetech_commerce_bridge.sending import CHANGE, MANAGER_ROLES, UNFINISHED_STATUSES, WITHDRAWN_STATUSES
 from cetech_commerce_bridge.sending.outbox import enqueue_change
@@ -73,7 +74,7 @@ def queue_due_stores():
 	"""Scheduler, every five minutes: put changed stock figures on the send list for every store that asks."""
 	for store in _stores():
 		try:
-			queue_stock(store)
+			round_notes.afresh_after_a_clash(queue_stock, store)
 		except Exception:
 			frappe.db.rollback()
 			frappe.log_error(title=f"Bridge: stock figures for {store}")
@@ -96,7 +97,7 @@ def queue_changed_items(commit=True):
 		return
 	for store in _stores():
 		try:
-			queue_stock(store, commit=commit, only_items=items)
+			round_notes.afresh_after_a_clash(queue_stock, store, commit=commit, only_items=items)
 		except Exception:
 			frappe.db.rollback()
 			frappe.log_error(title=f"Bridge: stock figures for {store}")
@@ -595,11 +596,7 @@ def items_of(records):
 
 
 def _note(store, text, commit):
-	frappe.db.set_value(
-		CONNECTION, store, {"last_stock_on": now_datetime(), "last_stock_note": text}, update_modified=False
-	)
-	if commit:
-		frappe.db.commit()
+	round_notes.write(store, {"last_stock_on": now_datetime(), "last_stock_note": text}, commit)
 
 
 def _check_manager():

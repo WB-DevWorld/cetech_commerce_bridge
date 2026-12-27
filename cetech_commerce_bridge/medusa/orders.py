@@ -78,6 +78,7 @@ from frappe.utils import (
 	now_datetime,
 )
 
+from cetech_commerce_bridge import round_notes
 from cetech_commerce_bridge.channels import item_cost_centres, medusa_channel, tag_draft
 from cetech_commerce_bridge.company_settings import country_called
 from cetech_commerce_bridge.erasing import erased_record, erased_words, is_erased, line_kept
@@ -1438,9 +1439,7 @@ def _note(store, text, commit, until=None):
 	values = {"last_orders_note": text}
 	if until:
 		values["orders_read_until"] = until
-	frappe.db.set_value(CONNECTION, store, values, update_modified=False)
-	if commit:
-		frappe.db.commit()
+	round_notes.write(store, values, commit)
 
 
 def _check(roles):

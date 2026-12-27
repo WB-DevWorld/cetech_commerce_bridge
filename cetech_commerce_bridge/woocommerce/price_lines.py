@@ -25,6 +25,7 @@ from frappe import _
 from frappe.utils import cint, flt, getdate, now_datetime, nowdate
 from frappe.utils.nestedset import get_root_of
 
+from cetech_commerce_bridge import round_notes
 from cetech_commerce_bridge.markets import market_problem, store_values
 from cetech_commerce_bridge.sending import MANAGER_ROLES
 from cetech_commerce_bridge.woocommerce.client import CONNECTION
@@ -84,13 +85,7 @@ def read_price_rules(store):
 	notes.append(woodmart_note)
 	counts = replace_lines(store, lines)
 	text = " ".join(part for part in notes if part)
-	frappe.db.set_value(
-		CONNECTION,
-		store,
-		{"last_price_lines_on": now_datetime(), "last_price_lines_note": text},
-		update_modified=False,
-	)
-	frappe.db.commit()
+	round_notes.write(store, {"last_price_lines_on": now_datetime(), "last_price_lines_note": text})
 	return {**counts, "note": text}
 
 

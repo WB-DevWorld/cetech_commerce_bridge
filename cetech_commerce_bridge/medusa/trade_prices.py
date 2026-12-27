@@ -37,6 +37,7 @@ import frappe
 from frappe import _
 from frappe.utils import flt, now_datetime
 
+from cetech_commerce_bridge import round_notes
 from cetech_commerce_bridge.amounts import in_currency
 from cetech_commerce_bridge.markets import store_values
 from cetech_commerce_bridge.medusa.client import (
@@ -374,14 +375,9 @@ def _row_note(row, text):
 
 
 def _note(store, text, commit):
-	frappe.db.set_value(
-		CONNECTION,
-		store,
-		{"last_trade_prices_on": now_datetime(), "last_trade_prices_note": text[:2000]},
-		update_modified=False,
+	round_notes.write(
+		store, {"last_trade_prices_on": now_datetime(), "last_trade_prices_note": text[:2000]}, commit
 	)
-	if commit:
-		frappe.db.commit()
 
 
 def _check_manager():

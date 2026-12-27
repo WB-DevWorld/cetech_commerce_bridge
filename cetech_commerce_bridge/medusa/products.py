@@ -100,7 +100,7 @@ from cetech_pim.api import (
 from frappe import _
 from frappe.utils import cint, get_url, now_datetime
 
-from cetech_commerce_bridge import company_skus, delivery_setup, shop_words
+from cetech_commerce_bridge import company_skus, delivery_setup, round_notes, shop_words
 from cetech_commerce_bridge.google_feed.feed import gtin_of
 from cetech_commerce_bridge.markets import market_problem, store_values
 from cetech_commerce_bridge.medusa.categories import MAIN_CATEGORY, categories_of
@@ -197,7 +197,7 @@ def queue_due_stores():
 	"""Scheduler, hourly: put changed products on the send list for every Medusa store that asks."""
 	for store in stores({"send_products": 1}, kind=MEDUSA):
 		try:
-			queue_products(store)
+			round_notes.afresh_after_a_clash(queue_products, store)
 		except Exception:
 			frappe.db.rollback()
 			frappe.log_error(title=f"Bridge: Medusa products for {store}")
@@ -1694,14 +1694,7 @@ def take_back_when_unticked(connection):
 
 
 def _note(store, text, commit):
-	frappe.db.set_value(
-		CONNECTION,
-		store,
-		{"last_products_on": now_datetime(), "last_products_note": text},
-		update_modified=False,
-	)
-	if commit:
-		frappe.db.commit()
+	round_notes.write(store, {"last_products_on": now_datetime(), "last_products_note": text}, commit)
 
 
 def _check_manager():

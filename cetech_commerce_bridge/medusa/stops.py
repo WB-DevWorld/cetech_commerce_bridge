@@ -16,6 +16,7 @@ import frappe
 from cetech_pim.api import sale_bar
 from frappe.utils import cint
 
+from cetech_commerce_bridge import round_notes
 from cetech_commerce_bridge.medusa import products
 from cetech_commerce_bridge.store_kinds import MEDUSA, stores
 
@@ -56,7 +57,12 @@ def _kept_off(doc):
 
 
 def follow(store, product, commit=True):
-	"""Put this product's stop on the send list, or work it out afresh when nothing has to stop."""
+	"""Put this product's stop on the send list, or work it out afresh when nothing has to stop. Many
+	products are stopped at once, and their jobs run side by side."""
+	return round_notes.afresh_after_a_clash(_follow, store, product, commit=commit)
+
+
+def _follow(store, product, commit):
 	if not cint(frappe.db.get_value(products.CONNECTION, store, "send_products")):
 		return 0
 	gates = products.channel_gates(store)

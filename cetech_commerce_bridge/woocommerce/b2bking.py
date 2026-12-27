@@ -49,6 +49,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, now_datetime
 
+from cetech_commerce_bridge import round_notes
 from cetech_commerce_bridge.markets import market_problem, store_values
 from cetech_commerce_bridge.sending import (
 	CANCELLED,
@@ -319,7 +320,7 @@ def queue_due_stores():
 	"""Scheduler, hourly: put changed group prices on the send list for every store that asks."""
 	for store in stores({"send_group_prices": 1}):
 		try:
-			queue_group_prices(store)
+			round_notes.afresh_after_a_clash(queue_group_prices, store)
 		except Exception:
 			frappe.db.rollback()
 			frappe.log_error(title=f"Bridge: group prices for {store}")
@@ -1274,14 +1275,7 @@ def _next_revision(store, key):
 
 
 def _note(store, text, commit):
-	frappe.db.set_value(
-		CONNECTION,
-		store,
-		{"last_group_prices_on": now_datetime(), "last_group_prices_note": text},
-		update_modified=False,
-	)
-	if commit:
-		frappe.db.commit()
+	round_notes.write(store, {"last_group_prices_on": now_datetime(), "last_group_prices_note": text}, commit)
 
 
 def _check_manager():
