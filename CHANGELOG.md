@@ -6,6 +6,11 @@
   - **The fault.** Frappe joins the scripts of all apps for one form into one text. The CRM app's script for the Sales Order ends without a semicolon, and ours, joined behind it, began with a bracket: the browser read both as one call and stopped. The form showed the customer's name and Submit, and no items. The practice system has no CRM app, so the tests and the walks there did not see it.
   - **Now** every script that we join to a form or page of others begins with a semicolon of its own.
   - Code: the files of `doctype_js` and `page_js`. Tests: `test_joined_behind_other_apps.js` (new).
+- **A WooCommerce shop that is only read may keep its prices in another currency than its market** (27 Dec 2026; for a shop priced in dollars that lets customers in Ghana pay in cedis). No field, box, right or switch is new.
+  - **Before**, the connection could not be saved with the Ghana market, and an order in cedis from such a shop waited, or, without a market, became a draft with no VAT.
+  - **Now**, while Sending to This Store Is Allowed is unticked, each order goes by the currency it was paid in: in the market's currency it becomes a draft with the market's company, delivery account and VAT; in any other it waits for a person and says both currencies. Nothing is converted. Prices, stock and offers keep the strict rule, and sending cannot be allowed for such a shop while it has that market.
+  - For a shop in its market's currency nothing changes: two practice orders drafted, submitted and paid with and without this change gave the same records in every field.
+  - Code: `markets.py`, `bridge_store_connection.py`, `bridge_market.py`. Tests: `test_markets` (two new, three set to a shop that may be sent to). `docs/MARKETS.md`, `docs/STAFF_GUIDE.md`.
 
 ## 0.37.2 — 2026-12-27
 
