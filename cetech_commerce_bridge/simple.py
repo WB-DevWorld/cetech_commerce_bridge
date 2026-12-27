@@ -16,6 +16,7 @@ from frappe import _
 from frappe.utils import cint, cstr, flt, get_datetime
 
 from cetech_commerce_bridge import collection, customer_requests, delivery_setup, off_sale, waiting_money
+from cetech_commerce_bridge.amounts import amount_said
 from cetech_commerce_bridge.dispatch import board as dispatch_board
 from cetech_commerce_bridge.guided import buying as guided_buying
 from cetech_commerce_bridge.guided import came_back, cash, product_shops
@@ -1204,7 +1205,7 @@ def _has_number(store, records):
 
 
 def _money(amount, currency):
-	return f"{currency or ''} {flt(amount):,.2f}".strip()
+	return amount_said(amount, currency)
 
 
 def _day(value):

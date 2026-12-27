@@ -30,3 +30,9 @@ def digits_of(currency):
 def in_currency(amount, currency):
 	"""``amount`` rounded to the decimals of its currency."""
 	return flt(amount, digits_of(currency))
+
+
+def amount_said(amount, currency):
+	"""An amount as every page of ours writes it: "GHS 1,250.00". The currency's name and not its sign, because
+	one shop sells in cedis and another in dollars, and "$" is the sign of twenty currencies."""
+	return f"{currency or ''} {flt(amount):,.{digits_of(currency)}f}".strip()

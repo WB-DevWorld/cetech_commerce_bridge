@@ -26,8 +26,9 @@ from urllib.parse import urlencode
 
 import frappe
 from frappe import _
-from frappe.utils import cint, flt, fmt_money, format_date, getdate, nowdate
+from frappe.utils import cint, flt, format_date, getdate, nowdate
 
+from cetech_commerce_bridge.amounts import amount_said
 from cetech_commerce_bridge.guided import once
 
 SALES_ORDER, NOTE, INVOICE, PAYMENT = "Sales Order", "Delivery Note", "Sales Invoice", "Payment Entry"
@@ -829,7 +830,7 @@ def _card(title, why, buttons=(), tone="blue", tip=None, who=None):
 
 
 def _money(amount, currency):
-	return fmt_money(abs(flt(amount)), currency=currency)
+	return amount_said(abs(flt(amount)), currency)
 
 
 def _day(value):

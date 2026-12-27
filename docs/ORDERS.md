@@ -135,7 +135,7 @@ Off by default, per Store Connection: under Check with Paystack, tick **Check Pa
 - Kept: whether it agrees, when it was asked, and a sentence. Who paid, the card and the address are not kept.
 - **The key.** Paystack has no key that may only look: whoever holds it can also refund and pay out. The store app's one file that calls Paystack only looks, and the tests hold it to that. If the key may have been seen by someone else, make a new one in Paystack.
 
-A refund the store makes after the draft Sales Order was made: the order waits for a person, who says whether the customer still gets all the goods (`guided/came_back.before_all_is_sent`) and changes the Sales Order where they do not; nothing in it is changed by the store app.
+A refund the store makes after the draft Sales Order was made: the order waits for a person, who says whether the customer still gets all the goods (`guided/came_back.before_all_is_sent`) and changes the Sales Order where they do not; nothing in it is changed by the store app. Once the submitted Sales Order asks for no more than the shop kept (`guided/lowered.taken_off`), the page asks only for the check, and accounts can write down the money that went back before there is an invoice. A draft Payment Entry that still names the whole amount is refused by ERPNext then ("Allocated Amount cannot be greater than outstanding amount"): **Fit the payment to the Sales Order** (`guided/lowered.fit`) names no more than ERPNext counts as open, and the amount that came in stays the same.
 
 ## Addresses
 

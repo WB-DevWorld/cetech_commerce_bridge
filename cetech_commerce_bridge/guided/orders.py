@@ -58,6 +58,7 @@ from cetech_commerce_bridge.guided import (
 	cash,
 	invoices,
 	line_items,
+	lowered,
 	shelf,
 	withdrawn,
 )
@@ -1387,6 +1388,8 @@ def _booking(order, facts):
 		}
 	if billed := invoices.pays_the_order(payment.name, facts):
 		return _booking_after_the_invoice(payment, mine, billed)
+	if smaller := lowered.task(order, facts, mine):
+		return smaller
 	why = _(
 		"The store app made a draft Payment Entry for what the shop was paid. Check it against the shop's payment, then submit it: that books the money."
 	)

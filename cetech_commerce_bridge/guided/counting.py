@@ -20,8 +20,9 @@ from the selling price, only where somebody has said on the shop's Store Connect
 
 import frappe
 from frappe import _
-from frappe.utils import cint, flt, fmt_money, getdate, nowdate
+from frappe.utils import cint, flt, getdate, nowdate
 
+from cetech_commerce_bridge.amounts import amount_said
 from cetech_commerce_bridge.guided import shelf
 
 RECONCILIATION = "Stock Reconciliation"
@@ -176,7 +177,7 @@ def _estimate(row, doc, item, currency):
 			return (
 				flt(price / divisor, 2),
 				_("An estimate: the price {0} divided by {1}. Type the real cost if you know it.").format(
-					fmt_money(price, currency=currency), f"{divisor:g}"
+					amount_said(price, currency), f"{divisor:g}"
 				),
 				True,
 			)

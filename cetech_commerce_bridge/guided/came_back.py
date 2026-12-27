@@ -19,7 +19,7 @@ from frappe import _
 from frappe.utils import cint, flt, format_date, strip_html
 
 from cetech_commerce_bridge.collection import DELIVERABLE
-from cetech_commerce_bridge.guided import addresses, after_sale
+from cetech_commerce_bridge.guided import addresses, after_sale, lowered
 
 SALES_ORDER = "Sales Order"
 NOTE = "Delivery Note"
@@ -348,17 +348,35 @@ def before_all_is_sent(card, order, facts):
 		else _("The shop gave {0} back.").format(amount)
 	)
 	draft = sales_order.docstatus == 0
-	card.update(
-		title=_("Does the customer still get all the goods?"),
-		why=" ".join(
-			[
-				went,
-				_("Yes: press The payment is right. Accounts credit the money once the order is invoiced."),
-				_("No: change the Sales Order first, so that nobody packs too much."),
-			]
-		),
-		tip=None if draft else _("On the Sales Order, Update Items changes how many are sent."),
-	)
+	if smaller := lowered.taken_off(order):
+		# Somebody changed the Sales Order first: the question is answered, and only the check is left.
+		card.update(
+			title=_("The shop gave money back, and the Sales Order is smaller already"),
+			why=" ".join(
+				[
+					went,
+					_("Sales Order {0} is now {1}, so nobody packs too much.").format(
+						sales_order.name, _money(sales_order.grand_total, order.currency)
+					),
+					_("Is that right? Then press The payment is right."),
+				]
+			),
+			tip=None,
+		)
+	else:
+		card.update(
+			title=_("Does the customer still get all the goods?"),
+			why=" ".join(
+				[
+					went,
+					_(
+						"Yes: press The payment is right. Accounts credit the money once the order is invoiced."
+					),
+					_("No: change the Sales Order first, so that nobody packs too much."),
+				]
+			),
+			tip=None if draft else _("On the Sales Order, Update Items changes how many are sent."),
+		)
 	for button in card["buttons"]:
 		if button.get("doctype") in ("Sales Order", "Delivery Note"):
 			button.pop("make_note", None)
@@ -367,7 +385,7 @@ def before_all_is_sent(card, order, facts):
 				doctype="Sales Order",
 				name=sales_order.name,
 				minor=1,
-				label=_("Change the Sales Order"),
+				label=_("Open the Sales Order") if smaller else _("Change the Sales Order"),
 				does=_("It opens the draft: take out there what the customer does not get, then save it.")
 				if draft
 				else _("It opens the Sales Order. Opening it changes nothing."),

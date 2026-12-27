@@ -8,12 +8,15 @@ packed parcel back, and accounts write down the money that went back. The orders
 for the shop; Sales Orders, Delivery Notes and Payment Entries are ERPNext's own.
 """
 
+import json
+
 import frappe
+from erpnext.controllers.accounts_controller import update_child_qty_rate
 from erpnext.stock.doctype.delivery_note.delivery_note import make_sales_return
 from frappe.utils import flt
 
 from cetech_commerce_bridge import simple
-from cetech_commerce_bridge.guided import after_sale, invoices, withdrawn
+from cetech_commerce_bridge.guided import after_sale, invoices, lowered, withdrawn
 from cetech_commerce_bridge.tests.test_collection import FLAT_RATE, as_user
 from cetech_commerce_bridge.tests.test_guided_invoices import NOTE, PAYMENT, InvoicesCase
 from cetech_commerce_bridge.tests.test_guided_orders import submit
@@ -250,6 +253,64 @@ class TestAnOrderTheShopTookBack(InvoicesCase):
 			self.assertNotIn("Write down the money that went back", titles)
 			with self.assertRaisesRegex(frappe.ValidationError, "Somebody has done it since"):
 				as_user(self.accounts, withdrawn.refund_for, came)
+
+	def lower(self, sales_order, pieces):
+		"""ERPNext's own Update Items: fewer pieces on a submitted Sales Order."""
+		row = frappe.get_doc(SALES_ORDER, sales_order).items[0]
+		line = {"docname": row.name, "name": row.name, "item_code": row.item_code, "uom": row.uom, "idx": 1}
+		line |= {"qty": pieces, "rate": row.rate, "conversion_factor": row.conversion_factor}
+		update_child_qty_rate(SALES_ORDER, json.dumps([line]), sales_order)
+
+	def test_a_payment_larger_than_its_changed_sales_order_is_fitted_to_it_in_one_press(self):
+		# One of four pieces is not there: the shop gave its money back, and sales staff took it off the order.
+		sales_order = self.ordered(9413, booked=False)
+		came = self.kept(9413).payment_entry
+		self.assertEqual(self.task(9413)["title"], "Book the payment")
+		self.lower(sales_order, 3)
+		self.took_back(9413, "processing", 10)
+		problem = {"payment_problem": 1, "problem": "The store refunded 10.00 of this order"}
+		frappe.db.set_value(ORDER, self.kept(9413).name, problem)
+		# Whoever checks the refund reads that the Sales Order is changed already, and is not asked to do it.
+		asked = self.path(9413, self.lead)
+		self.assertEqual(
+			asked["next"]["title"], "The shop gave money back, and the Sales Order is smaller already"
+		)
+		self.assertRegex(asked["next"]["why"], rf"Sales Order {sales_order} is now .*30\.00, so nobody packs")
+		self.assertEqual(
+			self.labels(asked)[:2], [("The payment is right", False), ("Open the Sales Order", True)]
+		)
+		with self.assertRaisesRegex(frappe.ValidationError, "greater than outstanding"):
+			as_user(self.accounts, submit, PAYMENT, came)
+		card = self.task(9413)
+		self.assertEqual(card["title"], "The payment is larger than its Sales Order now")
+		self.assertRegex(card["why"], r"30\.00 of it is still to be paid.* names .*40\.00 for it")
+		self.assertIn("10.00 stay on the payment as the customer's own money", card["tip"])
+		# ERPNext's form of the draft says the same, before anybody presses Submit there.
+		form = self.on_form(self.accounts, PAYMENT, came)
+		self.assertEqual(self.first(form)["label"], "Fit the payment to the Sales Order")
+		with self.assertRaises(frappe.PermissionError):
+			as_user(self.keeper, lowered.fit, came)
+		self.press(self.accounts, card["buttons"][0])
+		doc = frappe.get_doc(PAYMENT, came)
+		self.assertEqual(
+			(doc.docstatus, flt(doc.paid_amount), [flt(row.allocated_amount) for row in doc.references]),
+			(0, 40, [30]),
+		)
+		with self.assertRaisesRegex(frappe.ValidationError, "Somebody has done it since"):
+			as_user(self.accounts, lowered.fit, came)
+		self.assertEqual(self.first(self.on_form(self.accounts, PAYMENT, came))["action"], "submit_here")
+		as_user(self.accounts, submit, PAYMENT, came)
+		# The money is written down now, and not only once there is an invoice: nothing of it is left to credit.
+		self.assertEqual(self.task(9413)["title"], "Write down the money that went back")
+		entry = as_user(self.accounts, withdrawn.refund_for, came)
+		self.assertEqual(flt(entry.paid_amount), 10)
+
+	def test_a_payment_whose_sales_order_asks_for_nothing_any_more_names_none(self):
+		sales_order = self.ordered(9414, booked=False)
+		came = self.kept(9414).payment_entry
+		frappe.db.set_value(SALES_ORDER, sales_order, {"grand_total": 0, "rounded_total": 0})
+		self.press(self.accounts, self.task(9414)["buttons"][0])
+		self.assertEqual(frappe.get_doc(PAYMENT, came).references, [])
 
 	def test_an_order_dealt_with_by_hand_never_asks_the_customer_for_money_that_went_back(self):
 		sales_order = self.ordered(9412)
