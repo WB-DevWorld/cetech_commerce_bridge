@@ -142,6 +142,7 @@
 		// customers to tell is then not said twice, nor is the way to a new request.
 		const requests = guidedRequests() && data.requests ? guidedRequests().homeHtml(data.requests, { noStart: true }) : "";
 		const start = guidedRequests() && data.requests && data.requests.takes ? guidedRequests().startHtml() : "";
+		const market = guidedRequests() ? guidedRequests().marketHtml(data.market) : "";
 		const buying = guidedRequests() ? data.buying || [] : [];
 		const mine = data.groups.filter((group) => group.mine && !(requests && group.key === "tell"));
 		const waits = mine.length || (requests && data.requests.mine) || buying.length;
@@ -157,7 +158,7 @@
 			goods: drawn(tasks.filter((group) => group.key !== "book")),
 			orders: drawn(mine.filter((group) => !["list", "line", "tasks"].includes(group.kind))),
 			requests: requests,
-			start: start,
+			start: start + market,
 		};
 		const order = {
 			sales: ["start", "orders", "requests", "goods", "receive", "buying", "book", "bills"],

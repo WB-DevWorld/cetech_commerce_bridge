@@ -26,7 +26,7 @@
 })(typeof globalThis !== "undefined" ? globalThis : this, function (root, shared) {
 	"use strict";
 
-	const { REQUEST, esc, mapped, muted, strip, submitAsking, t, toRoute } = shared || {};
+	const { REQUEST, esc, mapped, muted, openFresh, strip, submitAsking, t, toRoute } = shared || {};
 	const METHOD = "cetech_commerce_bridge.guided.requests.";
 	const FORMS = ["Material Request", "Request for Quotation", "Supplier Quotation", "Purchase Order", "Purchase Receipt", "Stock Entry", "Purchase Invoice", "Payment Entry"];
 	const PAGE = "store-home";
@@ -130,18 +130,7 @@
 	// A new Supplier Quotation for this one supplier, with the goods filled in, as ERPNext's own
 	// Create, Supplier Quotation makes it after asking which supplier. Nothing is saved.
 	function writePrice(frm, scope, action) {
-		const frappe = scope.frappe;
-		return frappe.call({
-			method: action.method,
-			type: "GET",
-			args: { source_name: action.name, for_supplier: action.supplier },
-			freeze: true,
-			callback: function (r) {
-				if (r.exc || !r.message) return;
-				frappe.model.sync(r.message);
-				frappe.set_route("Form", r.message.doctype, r.message.name);
-			},
-		});
+		return openFresh(scope.frappe, { method: action.method, args: { source_name: action.name, for_supplier: action.supplier } });
 	}
 
 	// The day the supplier names now, for the goods that are still to come (guided/late.py writes it).

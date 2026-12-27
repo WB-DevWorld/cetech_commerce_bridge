@@ -635,15 +635,20 @@ def _bought_at_the_market(request):
 
 def _new_market_order(form):
 	"""What was bought at the market, not saved yet: the prices are the buyer's to write."""
+	asked = any(row.material_request for row in form.rows)
 	task = _form_task(
 		"request",
 		"order",
-		_("Write what you paid for each line, then save"),
+		_("Write what you paid for each line, then save")
+		if asked
+		else _("Write down what you bought and what you paid, then save"),
 		_(
 			"The goods are filled in from the Material Request. The price goes under Rate, for one of the unit on the line. Take out what you did not find: it stays on the Material Request, to be bought another time."
 		)
-		if any(row.material_request for row in form.rows)
-		else _("The price goes under Rate, for one of the unit on the line."),
+		if asked
+		else _(
+			"Check the company, choose the shop or store the goods go to under Set Target Warehouse, then write one line for each thing you bought. The price goes under Rate, for one of the unit on the line."
+		),
 		True,
 		None,
 		{
@@ -658,6 +663,13 @@ def _new_market_order(form):
 		),
 		*_more_than_asked(form),
 	]
+	if not asked:
+		task["help"] += [
+			_(
+				"Were the goods asked for on a Material Request? Start from that one instead, with Bought at the market with cash: then it stops asking for them."
+			),
+			_("Goods that are new to us have no Item yet: whoever adds products makes it first."),
+		]
 	return task
 
 
@@ -2142,7 +2154,7 @@ def _receive_from_order(order):
 	}
 
 
-def _counting(apart=None):
+def _counting(apart=None, new=False):
 	"""How to count a delivery. ``apart`` is the warehouse the form fills in for what is turned down."""
 	return [
 		_("Accepted Quantity is what came and is good. It goes into stock at the row's warehouse."),
@@ -2159,6 +2171,10 @@ def _counting(apart=None):
 		),
 		_(
 			"The supplier's bill came with the goods? Hand it to accounts, who write it down from this delivery. A photo of it can go under Attachments once this is saved."
+		)
+		if new
+		else _(
+			"The supplier's bill came with the goods? Hand it to accounts, who write it down from this delivery. A photo of it can go under Attachments."
 		),
 	]
 
@@ -2194,7 +2210,7 @@ def _on_receipt(form, behind):
 	if form.is_return:
 		return _on_return(form)
 	apart = checking.damaged_place(form.company) if form.company else None
-	counting = [*_units(form), *_counting(apart)]
+	counting = [*_units(form), *_counting(apart, form.new)]
 	if form.new:
 		task = _form_task(
 			"receiving",

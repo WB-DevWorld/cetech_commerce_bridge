@@ -17,6 +17,7 @@ from frappe.utils import cint, flt, get_datetime
 
 from cetech_commerce_bridge import collection, customer_requests, delivery_setup, off_sale, waiting_money
 from cetech_commerce_bridge.guided import buying as guided_buying
+from cetech_commerce_bridge.guided import market as guided_market
 from cetech_commerce_bridge.guided import orders as guided_orders
 from cetech_commerce_bridge.guided import product_shops
 from cetech_commerce_bridge.guided import requests as guided_requests
@@ -132,6 +133,8 @@ def home():
 		"requests": requests,
 		# Each person's own buying and receiving, with or without a customer behind it (guided/buying.py).
 		"buying": buying,
+		# What somebody brought from the market with no Material Request behind it (guided/market.py).
+		"market": guided_market.start(),
 		# Whose work stands first on the page, by the roles ERPNext gives the person.
 		"lead": _lead(),
 	}

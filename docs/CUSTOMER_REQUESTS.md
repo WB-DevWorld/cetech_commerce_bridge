@@ -204,7 +204,8 @@ order for these goods now", and the move to the shelf was named nowhere. Now:
 **What it does not do.** Nothing here submits, orders, receives or moves stock by itself, and no
 existing rule changed. Free stock at another shop or store of the company is said in words on the
 request's page; moving it is ERPNext's own Material Transfer, as before. A market purchase with a cash
-bill is ERPNext's own Purchase Invoice with Update Stock, named in words on the Material Request's box.
+bill is ERPNext's own Purchase Order, Purchase Receipt and paid Purchase Invoice, each made by whoever does
+that part (`guided/market.py`, `guided/bills.py`; 27 Dec 2026).
 The pages show the whole way and the named steps through the PIM's `pimJourney`; where that is not
 there they show everything else.
 
@@ -325,7 +326,8 @@ yours to tell, like a request written down at the counter.
   lines whose goods are here: the shop tells its own customers.
 - If you take goods off the draft, or cancel a submitted Material Request or its order, the requests that
   leaned on it are not asked for again by themselves. Close them, or tell whoever wrote them down.
-- If you buy goods of a submitted Material Request with a cash bill, the Material Request stays Pending.
+- If goods of a submitted Material Request come in without it (a Purchase Invoice with Update Stock, a Stock
+  Entry), the Material Request stays Pending. **Bought at the market with cash** on it avoids that.
   Its activity then says which customer request's goods came in without it. When nothing more is to be
   bought on it, press **Stop** on the Material Request, so that nobody buys the goods a second time.
 

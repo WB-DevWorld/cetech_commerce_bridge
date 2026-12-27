@@ -64,7 +64,9 @@ test("each form with a line of ours loads the rule first, and the page file does
 	["store_guided_lead.js", "store_guided_orders.js"].forEach((name) => assert.ok(!everyPage.includes(name), name));
 	assert.match(hooks, /_ORDER_FORM = \[\s*"public\/js\/store_guided_lead\.js",\s*"public\/js\/store_guided_requests\.js",\s*"public\/js\/store_guided_orders\.js",\s*"public\/js\/store_guided_form\.js",\s*\]/);
 	guided.FORMS.forEach((doctype) => {
-		assert.ok(hooks.includes('"' + doctype + '": _ORDER_FORM,'), doctype);
+		// A payment is a customer's or a supplier's: that form has the line of buying beside this one.
+		const files = doctype === "Payment Entry" ? '[*_ORDER_FORM, "public/js/store_guided_requests_form.js"],' : "_ORDER_FORM,";
+		assert.ok(hooks.includes('"' + doctype + '": ' + files), doctype);
 	});
 	const style = fs.readFileSync(path.join(ROOT, "public", "css", "store_guided.css"), "utf8");
 	// Both buttons keep their place and their words: only the colours are named.

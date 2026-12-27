@@ -23,6 +23,7 @@ from frappe.utils import cint, nowdate
 SUPPLIER = "Supplier"
 MAKE_ORDER = "cetech_commerce_bridge.guided.market.order_from"
 MAKE_RECEIPT = "cetech_commerce_bridge.guided.market.receipt_from"
+NEW_PURCHASE = "cetech_commerce_bridge.guided.market.new_purchase"
 TICKS = (
 	"allow_purchase_invoice_creation_without_purchase_order",
 	"allow_purchase_invoice_creation_without_purchase_receipt",
@@ -54,7 +55,7 @@ def order_from(source_name, target_doc=None):
 	if not name:
 		frappe.throw(_("No supplier stands for the market on this site. Make the Purchase Order as usual."))
 	frappe.get_doc("Material Request", source_name).check_permission("read")
-	order = make_purchase_order(source_name, args={"supplier": name})
+	order = make_purchase_order(source_name, target_doc, args={"supplier": name})
 	order.schedule_date = nowdate()
 	without_tax(order)
 	for row in order.items:
@@ -64,12 +65,39 @@ def order_from(source_name, target_doc=None):
 	return order
 
 
+def start():
+	"""The way into it for goods that nobody had asked for on a Material Request: the function the first
+	page's button calls, or None where this person may not order or no supplier stands for the market."""
+	return NEW_PURCHASE if frappe.has_permission("Purchase Order", "create") and supplier() else None
+
+
+@frappe.whitelist()
+def new_purchase():
+	"""A new Purchase Order for what somebody brought from the market, with no goods on it yet: today, in
+	the person's own company, without tax lines. Not saved."""
+	frappe.has_permission("Purchase Order", "create", throw=True)
+	name = supplier()
+	if not name:
+		frappe.throw(_("No supplier stands for the market on this site. Make the Purchase Order as usual."))
+	order = frappe.new_doc("Purchase Order")
+	order.update(
+		{
+			"company": frappe.defaults.get_user_default("Company"),
+			"supplier": name,
+			"transaction_date": nowdate(),
+			"schedule_date": nowdate(),
+		}
+	)
+	order.run_method("set_missing_values")
+	return without_tax(order)
+
+
 @frappe.whitelist()
 def receipt_from(source_name, target_doc=None):
 	"""ERPNext's own Purchase Receipt of what was bought at the market, without tax lines as its order."""
 	from erpnext.buying.doctype.purchase_order.purchase_order import make_purchase_receipt
 
-	return without_tax(make_purchase_receipt(source_name))
+	return without_tax(make_purchase_receipt(source_name, target_doc))
 
 
 def without_tax(doc):

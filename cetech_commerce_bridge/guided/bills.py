@@ -19,6 +19,8 @@ It holds no rule and stores nothing. Who may write, book and pay is ERPNext's ow
 Nothing is paid from here: a Payment Entry says that money left, a person sends it.
 """
 
+from urllib.parse import urlencode
+
 import frappe
 from frappe import _
 from frappe.utils import cint, flt, fmt_money, getdate, nowdate
@@ -34,6 +36,8 @@ CASH = "Cash"
 # ERPNext's own statuses of a submitted Purchase Receipt that no bill holds all of.
 NOT_BILLED = ("To Bill", "Partly Billed")
 TINY = 1e-6
+# How many debit notes a sentence names.
+MOST_NAMED = 3
 
 
 # Which ones
@@ -155,7 +159,7 @@ def bill_for(source_name, target_doc=None):
 	receipt = frappe.get_doc(RECEIPT, source_name)
 	receipt.check_permission("read")
 	frappe.has_permission(BILL, "create", throw=True)
-	bill = make_purchase_invoice(source_name)
+	bill = make_purchase_invoice(source_name, target_doc)
 	if receipt.is_return:
 		_against(bill, receipt.return_against)
 	elif market.is_market(receipt.supplier):
@@ -416,8 +420,9 @@ def _booked_bill(form):
 			None,
 		)
 	begun = being_paid([form.name]).get(form.name)
+	late = doc.due_date and getdate(doc.due_date) < getdate(nowdate())
 	task = _task(
-		_("Pay {0} when it is due").format(doc.supplier_name),
+		(_("Pay {0}") if late else _("Pay {0} when it is due")).format(doc.supplier_name),
 		" ".join(filter(None, (_("{0} is open.").format(amount), _due(doc.due_date)))),
 		guided._my_turn("pay"),
 		_("Accounts pay it."),
@@ -433,35 +438,36 @@ def _booked_bill(form):
 			),
 		),
 	)
-	if notes := _open_notes(form.company, doc.supplier):
+	owed, notes = _open_notes(form.company, doc.supplier)
+	if notes:
 		task["help"] = [
 			_(
 				"{0} owes us {1} for goods that went back ({2}). Take it off before you pay: match it with this bill in Payment Reconciliation, or pay that much less."
-			).format(doc.supplier_name, money(sum(notes.values()), doc.currency), ", ".join(notes))
+			).format(doc.supplier_name, money(owed, doc.currency), notes)
 		]
 		if task["mine"]:
-			task["also"] = [_reconcile()]
+			task["also"] = [_reconcile(form.company, doc.supplier)]
 	return task
 
 
 def _open_notes(company, supplier):
-	"""``{debit note: what the supplier owes on it}`` where nothing took it off a bill yet."""
-	return dict(
-		frappe.get_all(
-			BILL,
-			filters={
-				"company": company,
-				"supplier": supplier,
-				"docstatus": 1,
-				"is_return": 1,
-				"outstanding_amount": ("<", 0),
-			},
-			fields=["name", "outstanding_amount"],
-			order_by="posting_date asc, creation asc",
-			limit_page_length=guided.MOST_NAMED,
-			as_list=1,
-		)
+	"""``(what the supplier owes us, the debit notes in words)`` where no bill took it off yet."""
+	notes = frappe.get_all(
+		BILL,
+		filters={
+			"company": company,
+			"supplier": supplier,
+			"docstatus": 1,
+			"is_return": 1,
+			"outstanding_amount": ("<", 0),
+		},
+		fields=["name", "outstanding_amount"],
+		order_by="posting_date asc, creation asc",
 	)
+	named = ", ".join(note.name for note in notes[:MOST_NAMED])
+	if len(notes) > MOST_NAMED:
+		named = _("{0} and {1} more").format(named, len(notes) - MOST_NAMED)
+	return sum(flt(note.outstanding_amount) for note in notes), named
 
 
 def _on_debit_note(form):
@@ -539,11 +545,11 @@ def _on_debit_note(form):
 	)
 	task["help"] = [
 		_(
-			"The supplier takes it off a bill instead? Open Payment Reconciliation, choose the supplier, and match this debit note with that bill."
+			"The supplier takes it off a bill instead? Open Payment Reconciliation and match this debit note with that bill."
 		)
 	]
 	if task["mine"]:
-		task["also"] = [_reconcile()]
+		task["also"] = [_reconcile(form.company, doc.supplier)]
 	return task
 
 
@@ -554,10 +560,12 @@ def _supplier_owes_it(doc, against):
 	return flt(frappe.db.get_value(BILL, against, "outstanding_amount")) <= TINY
 
 
-def _reconcile():
+def _reconcile(company, supplier):
+	"""ERPNext's own page for matching, with the supplier filled in: it then looks for what is open."""
+	asked = urlencode({"company": company, "party_type": SUPPLIER, "party": supplier})
 	return {
 		"kind": "link",
-		"href": "/desk/payment-reconciliation",
+		"href": "/desk/payment-reconciliation?" + asked,
 		"label": _("Open Payment Reconciliation"),
 	}
 

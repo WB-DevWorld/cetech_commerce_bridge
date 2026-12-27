@@ -112,6 +112,38 @@
 		);
 	}
 
+	// For whoever orders: goods they brought from the market that no Material Request had asked for.
+	function marketHtml(method) {
+		if (!method) return "";
+		return (
+			'<button type="button" class="cb-way cb-start" data-rq="fresh" data-method="' +
+			esc(method) +
+			'"><strong>' +
+			esc(t("I bought goods at the market with cash")) +
+			"</strong>" +
+			muted(t("Write down what you bought and what you paid. The storekeeper then counts it.")) +
+			"</button>"
+		);
+	}
+
+	// A new record that the server fills in, opened unsaved.
+	function openFresh(frappe, options) {
+		return frappe.call(
+			Object.assign(
+				{
+					type: "GET",
+					freeze: true,
+					callback: function (r) {
+						if (r.exc || !r.message) return;
+						frappe.model.sync(r.message);
+						frappe.set_route("Form", r.message.doctype, r.message.name);
+					},
+				},
+				options
+			)
+		);
+	}
+
 	// This person's part of the way on the first page. Empty text when there is nothing to show.
 	// A group of buying or receiving (guided/buying.py): its first rows, how many more there are, and
 	// the way to ERPNext's own list with the same filter.
@@ -344,6 +376,8 @@
 	}
 
 	function toRoute(frappe, href) {
+		// What stands after a question mark fills in the page: Frappe reads it from a whole address.
+		if (String(href || "").includes("?")) return void frappe.set_route(href);
 		const parts = String(href || "").replace(/^\/desk\//, "").split("/").filter(Boolean);
 		frappe.set_route.apply(frappe, parts);
 	}
@@ -440,6 +474,7 @@
 				const data = at.dataset;
 				const kind = data.rq || "step";
 				if (kind === "new") return frappe.new_doc(REQUEST);
+				if (kind === "fresh") return openFresh(frappe, { method: data.method });
 				if (kind === "list") return frappe.set_route("List", data.doctype, JSON.parse(data.filters || "{}"));
 				if (kind === "all") return frappe.set_route("List", REQUEST, "List");
 				if (kind === "open") return frappe.set_route("Form", data.doctype, data.name);
@@ -532,8 +567,10 @@
 		listen: listen,
 		load: load,
 		mapped: mapped,
+		marketHtml: marketHtml,
 		muted: muted,
 		nextHtml: nextHtml,
+		openFresh: openFresh,
 		pageHtml: pageHtml,
 		queueHtml: queueHtml,
 		requestHtml: requestHtml,

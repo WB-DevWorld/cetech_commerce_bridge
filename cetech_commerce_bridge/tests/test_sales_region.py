@@ -20,7 +20,7 @@ from unittest import mock
 import frappe
 from cetech_pim.tests.factories import make_user
 
-from cetech_commerce_bridge import regions
+from cetech_commerce_bridge import permissions, regions
 from cetech_commerce_bridge.markets import store_values
 from cetech_commerce_bridge.permissions import has_app_permission
 from cetech_commerce_bridge.tests import erp
@@ -231,11 +231,13 @@ class TestWhoMayReadAndChangeRegions(RegionCase):
 			self.assertTrue(frappe.has_permission(REGION, "select", user=user), role)
 			self.assertFalse(frappe.has_permission(REGION, "read", user=user), role)
 			# A Sales User has the tile for Store Orders already, and stock and buying staff have it
-			# for Customer Requests (26 Dec 2026). A region gives it to nobody.
+			# for Customer Requests (26 Dec 2026), accounts for suppliers' bills (27 Dec 2026). A region
+			# gives it to nobody: without the bills, accounts have none.
 			if role in ("Accounts Manager", "Accounts User"):
 				frappe.set_user(user)
 				try:
-					self.assertFalse(has_app_permission(), role)
+					with mock.patch.object(permissions, "books_suppliers_bills", return_value=False):
+						self.assertFalse(has_app_permission(), role)
 				finally:
 					frappe.set_user("Administrator")
 		editor = make_user("region.pim.editor@example.com", "PIM Editor").name
