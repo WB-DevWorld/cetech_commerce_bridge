@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.37.3 — 2026-12-27
+
+**Upgrade:** `bench migrate`, no patch, no new field, box or switch, and no record that exists is changed. Three repairs on 0.37.2, cut from its tag. Goes into one image with PIM 0.43.0.
+
 - **ERPNext's Sales Order opens again where the CRM app is installed** (27 Dec 2026; walked on staging as sales staff). No field, right, box or switch is new, and nothing on the server changed.
   - **The fault.** Frappe joins the scripts of all apps for one form into one text. The CRM app's script for the Sales Order ends without a semicolon, and ours, joined behind it, began with a bracket: the browser read both as one call and stopped. The form showed the customer's name and Submit, and no items. The practice system has no CRM app, so the tests and the walks there did not see it.
   - **Now** every script that we join to a form or page of others begins with a semicolon of its own.
