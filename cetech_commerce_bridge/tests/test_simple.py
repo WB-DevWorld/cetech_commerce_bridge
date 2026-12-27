@@ -143,9 +143,19 @@ class TestWhatNeedsThisPerson(SimpleCase):
 				as_user(self.editor, work, self.name(9121))
 
 	def test_someone_without_the_store_app_is_turned_away(self):
-		accounts = make_user("simple.accounts@example.com", "Accounts User")
+		projects = make_user("simple.projects@example.com", "Projects User")
 		with self.assertRaises(frappe.PermissionError):
-			as_user(accounts, simple.home)
+			as_user(projects, simple.home)
+
+	def test_accounts_are_let_in_for_suppliers_bills_and_see_no_order(self):
+		# 27 Dec 2026: they write down the bills of what was delivered, and pay them (guided/bills.py).
+		self.read(order(9122))
+		accounts = make_user("simple.accounts@example.com", "Accounts User")
+		page = as_user(accounts, simple.home)
+		self.assertFalse(page["sees_orders"] or page["sees_products"] or page["takes_requests"])
+		self.assertNotIn("paid", [group["key"] for group in page["groups"]])
+		with self.assertRaises(frappe.PermissionError):
+			as_user(accounts, simple.order, self.name(9122))
 
 	def test_stock_and_buying_staff_are_let_in_for_customer_requests_and_see_no_order(self):
 		# 26 Dec 2026: they write down what customers ask for and buy for it (customer_requests.py).
