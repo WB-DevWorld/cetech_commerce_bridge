@@ -14,7 +14,7 @@
 //   anything else                          ERPNext's own, as without our line
 //
 // Only colours change (store_guided.css). No button is taken away, and no right is read or given.
-(function (root, factory) {
+;(function (root, factory) {
 	const api = factory();
 	if (typeof module === "object" && module.exports) module.exports = api;
 	root.storeGuidedLead = root.storeGuidedLead || api;

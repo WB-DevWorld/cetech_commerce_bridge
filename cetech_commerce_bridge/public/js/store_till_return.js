@@ -8,7 +8,7 @@
 // While a return is open, the place of the goods for sale asks the two questions there are: how many come
 // back of each line, and whether they are broken. The cart beside it, the money and the documents stay
 // ERPNext's own (till_returns.py says what else was in the way).
-(function (root, factory) {
+;(function (root, factory) {
 	const api = factory();
 	if (typeof module === "object" && module.exports) module.exports = api;
 	if (root.frappe && root.$) api.wire(root);
