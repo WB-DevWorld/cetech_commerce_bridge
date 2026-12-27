@@ -20,7 +20,8 @@ submits; the store's total is kept as the store accepted it.
      shop's staff set it to processing (`waits_for_its_money`; 26 Dec 2026, as a Medusa store's
      manual Mobile Money already did);
    - each line's product is found through the store number the PIM keeps (or an ERPNext Item
-     whose code is the line's SKU); a line with no product stops the order for a person;
+     whose code is the line's SKU; where the connection says that Item Codes are this shop's
+     product numbers, that number goes first); a line with no product stops the order for a person;
    - the customer is found by the store's customer number, when the store app has kept it for
      this store (`Bridge Store Customer`); else by email (an ERPNext Contact linked to a
      Customer); else made, with a Contact. The number is then kept with that Customer, so that a
@@ -118,7 +119,8 @@ NOT_FOR_ERPNEXT = "Not for ERPNext"
 DEALT_WITH = "Dealt With by Hand"
 
 TO_MAKE = ("processing", "on-hold", "completed")
-NOT_PAID_YET = ("pending", "failed", "checkout-draft")
+FAILED = "failed"
+NOT_PAID_YET = ("pending", FAILED, "checkout-draft")
 WITHDRAWN = ("cancelled", "refunded", "trash")
 KNOWN = TO_MAKE + NOT_PAID_YET + WITHDRAWN
 DROPPED = ("_links", "customer_ip_address", "customer_user_agent", "payment_url", "cart_hash")
@@ -451,6 +453,18 @@ def keep_order(store, record):
 		)
 	elif (
 		existing.sales_order
+		and status == FAILED
+		and existing.store_status not in NOT_PAID_YET
+		and existing.intake_state != DEALT_WITH
+	):
+		values.update(
+			intake_state=NEEDS_A_PERSON,
+			payment_problem=1,
+			payment_checked_on=None,
+			problem=failed_after_it_was_paid(values["transaction_id"], existing.sales_order),
+		)
+	elif (
+		existing.sales_order
 		and status not in WITHDRAWN
 		and existing.intake_state != DEALT_WITH
 		and (changed := _changed_at_the_store(existing, record, values.get("currency")))
@@ -514,6 +528,29 @@ def held_by_the_payment_service(values):
 def _through_a_payment_service(order):
 	method = " ".join(filter(None, (order.get("payment_method"), order.get("payment_method_title")))).lower()
 	return any(word in method for word in REFERENCE_EXPECTED)
+
+
+def failed_after_it_was_paid(reference, sales_order=None):
+	"""What to tell a person when the shop calls an order unpaid that it had called paid before.
+
+	Paystack's plugin does so when a customer had the payment page open twice: paid on the first, and
+	the card refused on the second. The order turns to failed there, although its money is in (read in
+	its version 5.9.0 and seen on a practice shop). The day paid and the reference stay."""
+	words = [
+		_(
+			'The shop marks this order "failed" although it was paid before (payment reference {0}). That happens when a customer had two payment pages open: paid on one, refused on the other.'
+		).format(reference or "-")
+	]
+	if sales_order:
+		words.append(
+			_("Its Sales Order {0} is made already: send nothing until this is clear.").format(sales_order)
+		)
+	words.append(
+		_(
+			"Look for that reference at the payment service. If the payment stands, set the order to Processing at the shop, then press The payment is right. If it does not, cancel the order at the shop."
+		)
+	)
+	return " ".join(words)
 
 
 def money_not_seen_words(order):
@@ -630,6 +667,9 @@ def _make_sales_order(name):
 	order = frappe.get_doc(ORDER, name)
 	if order.sales_order or order.intake_state not in (WAITING, NEEDS_A_PERSON):
 		return "skipped"
+	if order.store_status == FAILED and order.date_paid and not order.payment_checked_on:
+		order.payment_problem = 1
+		return _set(order, NEEDS_A_PERSON, failed_after_it_was_paid(order.transaction_id))
 	if order.store_status in NOT_PAID_YET:
 		return _set(
 			order,
@@ -681,11 +721,7 @@ def _make_sales_order(name):
 		item, pack = _line_item(order.external_instance, line)
 		quantity = flt(line.get("quantity"))
 		if not item or quantity <= 0:
-			problems.append(
-				_("No ERPNext Item for the line {0} (SKU {1}).").format(
-					line.get("name"), line.get("sku") or "-"
-				)
-			)
+			problems.append(_why_no_item(order.external_instance, line))
 			continue
 		units = quantity * (flt(pack) or 1)
 		rate = flt(line.get("total")) / units
@@ -1019,7 +1055,8 @@ def _address(customer, block, kind, order):
 
 
 def _line_item(store, line):
-	"""(ERPNext Item, pack size) for one order line, through the store number the PIM keeps, or its SKU."""
+	"""(ERPNext Item, pack size) for one order line, through the store number the PIM keeps, the
+	store's number on the connection or in an Item Code (`_numbered_item`), or its SKU."""
 	for number, entity in ((line.get("variation_id"), "variation"), (line.get("product_id"), "product")):
 		if not number:
 			continue
@@ -1033,12 +1070,67 @@ def _line_item(store, line):
 			item, pack, _model = item_of(mapping.internal_doctype, mapping.internal_name)
 			if item:
 				return item, pack
+	item, other = _numbered_item(store, line)
+	if item or other:
+		return item, 1
 	sku = (line.get("sku") or "").strip()
 	if sku and frappe.db.exists("Item", sku):
 		return sku, 1
 	# A company's own SKU for an item (PIM D73): one unit of that item. Asked last, so every line
 	# that found its Item before finds it the same way (company_skus.py).
 	return company_sku_owner(sku)[0], 1
+
+
+# Behind a store's number in an Item Code, where the plain number already belonged to other goods.
+WEB = "-WEB"
+
+
+def _numbered_item(store, line):
+	"""``(Item, None)`` by the line's product number at the store, ``(None, None)`` where the number
+	says nothing, or ``(None, (Item, Item))`` where the number and the SKU lead to different Items.
+
+	First the connection's Shop Products under Another Item Code, a person's own word. Then, only up
+	to the number a person wrote in Item Codes Are This Shop's Product Numbers, up to (0 is off), the
+	Item with that number as its code: a store may keep a word as SKU, sends a choice without a SKU
+	with its parent's, and may have used another product's number. The Item with -WEB goes before the
+	plain number: it was made because the plain one is something else.
+
+	Goods may have been brought in twice, and the stock may stand on the Item under the SKU. So where
+	that is another Item that can be sold, nothing is chosen here: the order waits for a person.
+	A choice is looked for by its own number alone, never by its parent's, whose Item is the template.
+	"""
+	number = cint(line.get("variation_id")) or cint(line.get("product_id"))
+	if number <= 0:
+		return None, None
+	if item := frappe.db.get_value(
+		"Bridge Shop Number", {"parent": store, "parenttype": CONNECTION, "shop_number": number}, "item"
+	):
+		return item, None
+	if number > cint(frappe.db.get_value(CONNECTION, store, "shop_numbers_up_to")):
+		return None, None
+	if frappe.db.exists("Item", f"{number}{WEB}"):
+		return f"{number}{WEB}", None
+	numbered = frappe.db.get_value("Item", str(number), ["name", "has_variants"], as_dict=True)
+	if not numbered:
+		return None, None
+	sku = (line.get("sku") or "").strip()
+	of_the_sku = sku and frappe.db.get_value("Item", sku, ["name", "has_variants", "disabled"], as_dict=True)
+	if of_the_sku and of_the_sku.name != numbered.name:
+		if numbered.has_variants:
+			return None, None
+		if not (of_the_sku.has_variants or of_the_sku.disabled):
+			return None, (numbered.name, of_the_sku.name)
+	return numbered.name, None
+
+
+def _why_no_item(store, line):
+	"""Why the order waits for a person because of this line's product."""
+	_item, two = _numbered_item(store, line)
+	if two:
+		return _(
+			"The line {0} may be Item {1} (its number at the shop) or Item {2} (its SKU). Look which one it is; a System Manager then writes it on the Store Connection, tab Orders, under Shop Products under Another Item Code."
+		).format(line.get("name"), *two)
+	return _("No ERPNext Item for the line {0} (SKU {1}).").format(line.get("name"), line.get("sku") or "-")
 
 
 def _customer(order, record):

@@ -14,7 +14,12 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 NAME = "cetech-store-connector"
 MAIN = HERE / NAME / f"{NAME}.php"
-PARTS = ("cetech-shared-pictures.php", "cetech-quantity-discounts-read.php", "cetech-local-words.php")
+PARTS = (
+	"cetech-shared-pictures.php",
+	"cetech-quantity-discounts-read.php",
+	"cetech-local-words.php",
+	"cetech-one-payment-at-a-time.php",
+)
 
 
 def build(folder):

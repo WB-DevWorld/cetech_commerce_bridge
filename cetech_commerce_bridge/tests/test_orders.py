@@ -226,6 +226,41 @@ class TestReadingOrders(OrdersCase):
 		self.read(order(1006, lines=three, total="375.00"))
 		self.assertEqual(self.state(1006).intake_state, MADE)
 
+	def test_a_paid_order_whose_second_payment_page_was_refused_waits_for_a_person(self):
+		"""As Paystack's plugin leaves it: failed, with the day paid and the reference of the first payment."""
+		name = f"{self.store}-o-1016"
+		self.read(order(1016, transaction_id="1016_1"))
+		make_sales_order(name)
+		sales_order = self.state(1016).sales_order
+		self.read(order(1016, status="failed", transaction_id="1016_1"))
+		state = self.state(1016)
+		self.assertEqual((state.intake_state, state.sales_order), (NEEDS_A_PERSON, sales_order))
+		for words in (
+			"although it was paid before (payment reference 1016_1)",
+			sales_order,
+			"The payment is right",
+		):
+			self.assertIn(words, state.problem)
+		self.assertEqual(accept_payment(name, "Paystack shows it as successful"), MADE)
+		# The same reading again, and the order set right at the shop, ask nothing more.
+		self.read(order(1016, status="failed", transaction_id="1016_1"))
+		self.read(order(1016, transaction_id="1016_1"))
+		state = self.state(1016)
+		self.assertEqual((state.intake_state, state.problem), (MADE, None))
+
+	def test_refused_on_the_second_page_before_its_draft_was_made_it_does_not_wait_unseen(self):
+		name = f"{self.store}-o-1017"
+		self.read(order(1017, status="failed", transaction_id="1017_1"))
+		self.assertEqual(make_sales_order(name), NEEDS_A_PERSON)
+		self.assertIn("although it was paid before (payment reference 1017_1)", self.state(1017).problem)
+		self.read(order(1017, transaction_id="1017_1"))
+		self.assertEqual(accept_payment(name, "Paystack shows it as successful"), WAITING)
+		self.assertEqual(make_sales_order(name), MADE)
+		# One that was never paid waits as before.
+		self.read(order(1018, status="failed", date_paid_gmt=None, transaction_id=""))
+		self.assertEqual(make_sales_order(f"{self.store}-o-1018"), WAITING)
+		self.assertIn("not been paid", self.state(1018).problem)
+
 	def test_other_lines_for_the_same_total_need_a_person_too(self):
 		self.read(order(1007))
 		make_sales_order(f"{self.store}-o-1007")
