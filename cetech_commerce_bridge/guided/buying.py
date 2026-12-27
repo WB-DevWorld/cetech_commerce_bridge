@@ -563,7 +563,11 @@ def _came_row(what):
 
 def _bring_row(name):
 	row = bring.row(name)
-	return {**row, **_by(row.pop("day"), _("Needed by {0}"), _("Needed by {0}: that day has passed."))}
+	return {
+		**row,
+		**_waits(MATERIAL_REQUEST, name),
+		**_by(row.pop("day"), _("Needed by {0}"), _("Needed by {0}: that day has passed.")),
+	}
 
 
 def _damaged_row(what):

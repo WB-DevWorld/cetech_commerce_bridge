@@ -9,6 +9,7 @@ from cetech_pim.tests.factories import make_user
 from frappe.utils import add_days, flt, nowdate
 
 from cetech_commerce_bridge import customer_requests, simple
+from cetech_commerce_bridge.guided import bring as bring_module
 from cetech_commerce_bridge.guided import buying, for_orders, withdrawn
 from cetech_commerce_bridge.guided import requests as buying_side
 from cetech_commerce_bridge.tests import erp
@@ -240,6 +241,158 @@ class TestHowMany(ForOrders):
 		).insert(ignore_permissions=True)
 		request.submit()
 		return request.name
+
+
+class TestBroughtFromAnotherStore(ForOrders):
+	def setUp(self):
+		super().setUp()
+		self.other = erp.warehouse("Second Shelf")
+		self.book_in(self.other, 9)
+		frappe.db.set_value("Bin", {"item_code": ROPE, "warehouse": self.other}, "reserved_qty", 2)
+		self.from_there = f"Have them brought from {self.title_of(self.other)}"
+
+	def book_in(self, warehouse, pieces):
+		"""ERPNext books them in, because these pieces are moved afterwards."""
+		row = {"item_code": ROPE, "qty": pieces, "t_warehouse": warehouse, "basic_rate": 5}
+		entry = frappe.get_doc(
+			{
+				"doctype": "Stock Entry",
+				"stock_entry_type": "Material Receipt",
+				"company": self.order.company,
+				"items": [row],
+			}
+		)
+		entry.insert(ignore_permissions=True)
+		entry.submit()
+
+	def title_of(self, warehouse):
+		return frappe.db.get_value("Warehouse", warehouse, "warehouse_name")
+
+	def bring(self, order=None):
+		return as_user(self.sales, for_orders.bring, sales_order=(order or self.order).name)["made"]
+
+	def row_of(self, name):
+		groups = {group["key"]: group for group in as_user(self.keeper, buying.home)}
+		rows = groups.get("bring", {}).get("rows", [])
+		return next((row for row in rows if row["action"].get("name") == name), None)
+
+	def test_what_stands_free_elsewhere_is_brought_and_not_bought(self):
+		card = self.card()
+		self.assertEqual(self.labels(card), [self.from_there])
+		self.assertEqual([button["label"] for button in card["buttons"][:2]], [self.from_there, ASK])
+		self.assertIn("Nothing has to be bought", card["why"])
+		self.assertIn(f"have {rope(4)} from", card["buttons"][0]["confirm"])
+		move = frappe.get_doc(MR, self.bring())
+		self.assertEqual((move.docstatus, move.material_request_type), (1, "Material Transfer"))
+		line = move.items[0]
+		self.assertEqual(
+			(line.from_warehouse, line.warehouse, line.stock_qty, line.sales_order),
+			(self.other, self.place, 4, self.order.name),
+		)
+		# The order waits, and nobody buys them as well.
+		card = self.card()
+		self.assertEqual((card["title"], self.labels(card)), (WAITS, []))
+		self.assertIn(f"Progress Rope: to be brought from {self.other}.", card["why"])
+		self.assertEqual(for_orders.missing(ROPE, self.order.company), 0)
+		with self.assertRaisesRegex(frappe.ValidationError, "asked for already"):
+			self.ask()
+		# The storekeeper finds it on the first page, marked, and the form names the order.
+		row = self.row_of(move.name)
+		self.assertEqual(row["mark"], "An order waits for this")
+		found = self.banner(self.keeper, MR, move.name)
+		self.assertEqual(found["about"], f"Order 7961 waits for {rope(4)}.")
+		self.assertEqual(found["task"]["action"]["label"], "Book the move")
+		self.assertEqual([also["label"] for also in found["task"]["also"]], ["They cannot be brought"])
+
+		entry = as_user(self.keeper, bring_module.to_bring, move.name)
+		as_user(self.keeper, entry.insert)
+		found = self.banner(self.keeper, "Stock Entry", entry.name)
+		self.assertEqual(found["task"]["action"]["label"], "They are there: book the move")
+		as_user(self.keeper, entry.submit)
+		found = self.banner(self.keeper, "Stock Entry", entry.name)
+		self.assertIn("Order 7961 has all its goods now and can be packed.", found["task"]["why"])
+		self.assertEqual(found["task"]["action"]["label"], "Go on to order 7961")
+		self.assertNotIn(self.card()["title"], (GONE, WAITS))
+
+		# The till sells them before anybody packs the order. A finished move is not opened again.
+		erp.stock(ROPE, self.place, 0, 4)
+		card = self.card()
+		self.assertEqual((card["title"], self.labels(card)), ("Its goods are not coming", []))
+		self.assertIn("was sold or sent to somebody else since", card["why"])
+		self.assertNotIn("opens it again", card["why"])
+
+	def test_the_list_of_orders_to_pack_says_that_they_are_brought(self):
+		self.bring()
+		pack = next(g for g in as_user(self.keeper, simple.home)["groups"] if g["key"] == "pack")
+		row = next(row for row in pack["rows"] if row["title"].startswith("Order 7961"))
+		self.assertIn("to be brought from another store: Progress Rope", row["line"])
+
+	def test_what_is_promised_to_one_order_is_not_free_for_the_next(self):
+		self.bring()
+		self.pick_up(7971)
+		card = self.card(7971)
+		# Seven stood free and four are promised, so three are left of the four it needs.
+		self.assertEqual(self.labels(card), [ASK])
+		self.assertIn(f"{self.other} (3)", card["why"])
+
+	def test_goods_that_cannot_be_brought_are_asked_for_in_another_way(self):
+		move = self.bring()
+		card = self.card()
+		press = next(button for button in card["buttons"] if button["label"] == "They cannot be brought")
+		self.assertEqual((press["action"], press["args"]), ("post", {"name": move}))
+		as_user(self.sales, frappe.get_attr(press["method"]), **press["args"])
+		self.assertEqual(frappe.db.get_value(MR, move, "docstatus"), 2)
+		self.assertIn(ASK, [button["label"] for button in self.card()["buttons"]])
+		# ERPNext counts nothing of it against the order: all of it can be bought now.
+		request = self.ask()["made"]
+		self.assertEqual([row[3] for row in self.rows(request)], [4])
+
+	def test_an_order_that_is_cancelled_takes_its_move_back(self):
+		move = self.bring()
+		self.assertEqual(withdrawn._way(self.order, []), withdrawn.CANCEL)
+		self.order.reload()
+		self.order.cancel()
+		self.assertEqual(frappe.db.get_value(MR, move, "docstatus"), 2)
+
+	def take_back(self, number):
+		name = frappe.db.get_value("Bridge Store Order", {"order_number": str(number)})
+		frappe.db.set_value("Bridge Store Order", name, "store_status", "cancelled")
+
+	def test_an_order_the_shop_takes_back_needs_nothing_brought_while_its_sales_order_still_stands(self):
+		move = self.bring()
+		entry = as_user(self.keeper, bring_module.to_bring, move)
+		as_user(self.keeper, entry.insert)
+		self.take_back(7961)
+		row = self.row_of(move)
+		self.assertEqual(row["title"], "Nobody waits for these goods any more")
+		self.assertNotIn("mark", row)
+		for doctype, name in ((MR, move), ("Stock Entry", entry.name)):
+			found = self.banner(self.keeper, doctype, name)
+			self.assertIn("Order 7961 was taken back", found["about"])
+			self.assertEqual(found["task"]["title"], "Nobody waits for these goods any more")
+			self.assertEqual(found["task"]["action"]["label"], "Stop the move")
+		press = found["task"]["action"]
+		as_user(self.keeper, frappe.get_attr(press["method"]), **press["args"])
+		self.assertIsNone(self.row_of(move))
+		# The draft somebody began says so too, and offers no booking.
+		found = self.banner(self.keeper, "Stock Entry", entry.name)["task"]
+		self.assertEqual(found["title"], "These goods are not to be brought any more")
+		self.assertIsNone(found["action"])
+
+	def test_a_move_for_an_order_that_was_closed_in_erpnext_is_stopped_by_a_person(self):
+		move = self.bring()
+		self.order.reload()
+		self.order.update_status("Closed")
+		press = self.banner(self.keeper, MR, move)["task"]["action"]
+		self.assertEqual(press["label"], "Stop the move")
+		as_user(self.keeper, frappe.get_attr(press["method"]), **press["args"])
+		self.assertEqual(frappe.db.get_value(MR, move, "docstatus"), 2)
+
+	def test_goods_that_wait_to_be_checked_are_offered_by_nobody(self):
+		frappe.db.set_value("Warehouse", self.other, "warehouse_type", "Transit")
+		card = self.card()
+		self.assertEqual(self.labels(card), [ASK])
+		self.assertNotIn("Another store has some", card["why"])
 
 
 class TestAnOrderThatIsTakenBack(ForOrders):

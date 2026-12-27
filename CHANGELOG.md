@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Goods that another store of the company has are brought for an order, and not bought** (27 Dec 2026; the owner's staff workflow: "a transfer option where supported, or the next buying step"; walked with a real WooCommerce as storekeeper and sales staff, from the order to the booked move and back, also with an order that the shop cancelled meanwhile, stock read back). No record type, field, right, status or switch is new.
+  - **The gap.** The order's card named the other store and how many it has, and the only press on it asked a buyer for them.
+  - **Now** the card has **Have them brought from ...** first, where one other store has enough that nobody else is promised. It is ERPNext's own Material Request for a Material Transfer with the Sales Order on each line. The storekeeper's list marks it "An order waits for this", the Stock Entry leads on to the order once it is booked, and **They cannot be brought** takes it back.
+  - **Found on the walk: the shop cancels an order while its goods are to be brought or bought.** Until sales staff had cancelled the Sales Order, the store was told to bring them and buying to order them. The lists and forms now say **Nobody waits for these goods any more** from the moment the shop's word is read.
+  - Goods that came for an order and were sold to somebody else before it was packed: the card says so, instead of asking a buyer to open a finished Material Request again.
+  - Code: `guided/for_orders.py`, `guided/bring.py`, `guided/shelf.py`, `customer_requests.py`; `docs/STAFF_GUIDE.md`, `docs/ORDERS.md`. Tests: `test_guided_for_orders`.
 - **An order that goes to another country says so before it is packed** (27 Dec 2026; walked with a real WooCommerce, an order from the United States and one from the United Kingdom). No record, field, right, status or switch is new.
   - **The gap.** The order's page called every order "delivered to the customer" and gave the address as street, town and state, without the postcode and the country: "Oakland, CA".
   - **Now** its page and the line over ERPNext's forms read "It is sent abroad, to United States", the address there ends with its postcode and country, and the rows of Orders to pack and of the Delivery Notes to send out name the country too. Abroad is a country that is not the one of the company whose Sales Order it is.

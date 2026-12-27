@@ -664,10 +664,10 @@ def _earliest_day(doc, request):
 	return max(min(days), getdate(request.transaction_date or nowdate()))
 
 
-# A move that the store app asked for, for one request alone (rule 14).
+# A move that the store app asked for, for one request alone (rule 14) or for one order (guided/for_orders.py).
 FOR_ONE_CUSTOMER = (
-	"mr.material_request_type = 'Material Transfer' and exists "
-	f"(select 1 from `tab{REQUEST}` asked where asked.material_request = mr.name)"
+	"mr.material_request_type = 'Material Transfer' and (ifnull(line.sales_order, '') != '' or exists "
+	f"(select 1 from `tab{REQUEST}` asked where asked.material_request = mr.name))"
 )
 OURS = f"exists (select 1 from `tab{REQUEST}` asked where asked.material_request = mr.name)"
 
@@ -920,6 +920,11 @@ def where_is_it(item, company):
 	_check_reader(company)
 	if not item or not frappe.db.exists("Item", item):
 		return []
+	return places_of(item, company)
+
+
+def places_of(item, company):
+	"""The same without asking who reads it, for a page that this person may see anyway."""
 	rows = frappe.db.sql(
 		"""select warehouse.name, warehouse.warehouse_name,
 			coalesce(bin.actual_qty, 0) - coalesce(bin.reserved_qty, 0), warehouse.warehouse_type

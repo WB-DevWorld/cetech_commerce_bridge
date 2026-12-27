@@ -145,12 +145,12 @@ def say_so(card, facts):
 		return
 	from cetech_commerce_bridge.guided import counting, for_orders
 
-	counts, asks = counting.may_count(), None
+	counts, asks, brings = counting.may_count(), None, None
 	if sales_order.docstatus == 1:
 		rows = for_orders.look(sales_order, lines)
 		if for_orders.say_so(card, sales_order, rows, counting.button(sales_order.name) if counts else None):
 			return
-		asks = for_orders.button(sales_order.name, rows)
+		asks, brings = for_orders.button(sales_order.name, rows), for_orders.bring_button(sales_order, rows)
 	card.update(tone="orange", case=NOT_THERE, title=_("The goods are not on the shelf"))
 	said = [_line(row, sales_order.docstatus == 0) for row in lines[:MOST_NAMED]]
 	if len(lines) > MOST_NAMED:
@@ -171,6 +171,10 @@ def say_so(card, facts):
 			)
 		said.append(
 			_(
+				"If they are not there, have them brought from the other store: a storekeeper finds them on the first page, and this order waits. Nothing has to be bought."
+			)
+			if brings and brings["whole"]
+			else _(
 				"If they are not there, ask for them here: a buyer finds them on the first page, and this order waits. If they cannot come, agree with the customer and cancel or refund the order at the shop."
 			)
 			if asks
@@ -186,9 +190,10 @@ def say_so(card, facts):
 			button["minor"] = 1
 	# First once the order is the storekeeper's; before that, whoever checks the order submits it.
 	first = [counting.button(sales_order.name)] if counts else []
-	if asks:
-		# The two answers to one question. Counting leads: a wrong count is the commoner reason, and quicker.
-		first.append(dict(asks, minor=1) if first else asks)
+	# The answers to one question. Counting leads: a wrong count is the commoner reason, and quicker. To bring
+	# goods from another store comes before buying them.
+	for answer in filter(None, (brings, asks)):
+		first.append(dict(answer, minor=1) if first else answer)
 	others = card.get("buttons") or []
 	card["buttons"] = others + first if sales_order.docstatus == 0 else first + others
 	card["why"] = " ".join(said)
@@ -233,24 +238,16 @@ def _known(row, company):
 
 
 def _other_stores(row, company):
-	stores = set(
-		frappe.get_all(
-			"Warehouse",
-			filters={"company": company, "is_group": 0, "disabled": 0, "name": ("!=", row.warehouse)},
-			pluck="name",
-		)
-	)
-	found = []
-	for held in frappe.get_all(
-		"Bin",
-		filters={"item_code": row.item, "actual_qty": (">", 0)},
-		fields=["warehouse", "actual_qty", "reserved_qty"],
-		order_by="actual_qty desc",
-	):
-		held.free = flt(held.actual_qty) - flt(held.reserved_qty)
-		if held.warehouse in stores and held.free > ENOUGH:
-			found.append(held)
-	return found[:MOST_NAMED]
+	"""The company's other shops and stores with free pieces, the fullest first. Goods that wait to be
+	checked, were turned down, are on the road or are promised elsewhere are free nowhere."""
+	from cetech_commerce_bridge import customer_requests
+
+	found = [
+		frappe._dict(warehouse=place["warehouse"], title=place["title"], free=flt(place["pieces"]))
+		for place in customer_requests.places_of(row.item, company)
+		if place["warehouse"] != row.warehouse and place["pieces"] > ENOUGH and not place["wait"]
+	]
+	return sorted(found, key=lambda place: -place.free)[:MOST_NAMED]
 
 
 def _count(value):
