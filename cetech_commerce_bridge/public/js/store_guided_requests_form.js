@@ -10,7 +10,7 @@
 //   On a Bridge Customer Request     what to do on the full form, and the way back to its own page
 //
 // Only these forms load it (doctype_js in hooks.py), so that no other page carries its weight. What it
-// shares with the pages inside store-home comes from store_guided_requests.js, which every page has.
+// shares with the pages inside store-home comes from store_guided_requests.js, which stands before it there.
 (function (root, factory) {
 	const shared =
 		typeof module === "object" && module.exports ? require("./store_guided_requests.js") : root.storeGuidedRequests;

@@ -18,7 +18,8 @@
 (function (root, factory) {
 	const api = factory(root);
 	if (typeof module === "object" && module.exports) module.exports = api;
-	root.storeGuidedRequests = api;
+	// Orders and Shops loads it, and each form that needs it: the first one stays.
+	root.storeGuidedRequests = root.storeGuidedRequests || api;
 })(typeof globalThis !== "undefined" ? globalThis : this, function (root) {
 	"use strict";
 

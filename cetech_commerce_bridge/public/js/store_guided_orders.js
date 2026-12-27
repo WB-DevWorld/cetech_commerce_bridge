@@ -16,7 +16,8 @@
 (function (root, factory) {
 	const api = factory(root);
 	if (typeof module === "object" && module.exports) module.exports = api;
-	root.storeGuided = api;
+	// Orders and Shops loads it, and each form that needs it: the first one stays.
+	root.storeGuided = root.storeGuided || api;
 })(typeof globalThis !== "undefined" ? globalThis : this, function (root) {
 	const METHOD = "cetech_commerce_bridge.guided.orders.for_document";
 	const ORDERS = "cetech_commerce_bridge.woocommerce.orders.";

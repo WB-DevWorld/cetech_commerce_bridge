@@ -364,12 +364,15 @@ test("the pages inside the first page are the request and the lists", () => {
 
 test("the forms' part is loaded by the forms it serves and by no other page", () => {
 	const hooks = fs.readFileSync(path.join(APP, "hooks.py"), "utf8");
-	const everyPage = hooks.slice(hooks.indexOf("app_include_js"), hooks.indexOf("doctype_js"));
-	assert.ok(!everyPage.includes("store_guided_requests_form.js"));
+	const everyPage = hooks.slice(hooks.indexOf("app_include_js"), hooks.indexOf("page_js"));
+	assert.ok(!everyPage.includes("store_guided_requests"));
+	// Orders and Shops has the shared part, and each form has it before its own. Before both stands the
+	// rule for one dark button, which the banner asks once it is drawn.
+	assert.match(hooks, /"store-home": \["public\/js\/store_guided_requests\.js", "public\/js\/store_guided_orders\.js"\]/);
+	assert.match(hooks, /_BUYING_FORM = \[\s*"public\/js\/store_guided_lead\.js",\s*"public\/js\/store_guided_requests\.js",\s*"public\/js\/store_guided_requests_form\.js",\s*\]/);
 	const forms = hooks.slice(hooks.indexOf("doctype_js"));
 	form.FORMS.concat(["Bridge Customer Request"]).forEach((doctype) => {
-		// Before it the rule for one dark button, which the banner asks once it is drawn.
-		assert.match(forms, new RegExp('"' + doctype + '": \\[[^\\]]*store_guided_lead\\.js",\\s*"public/js/store_guided_requests_form\\.js'), doctype);
+		assert.match(forms, new RegExp('"' + doctype + '": \\[?[^\\]\\n]*_BUYING_FORM'), doctype);
 	});
 	// Every name it takes from the shared file is there: a missing one would stop the banner.
 	const taken = source.match(/const \{ ([^}]+) \} = shared/)[1].split(", ");

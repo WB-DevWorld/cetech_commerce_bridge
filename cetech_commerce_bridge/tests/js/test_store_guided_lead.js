@@ -60,10 +60,11 @@ test("the form is looked at when the line is drawn and at the first change after
 
 test("each form with a line of ours loads the rule first, and the page file does not carry it", () => {
 	const hooks = fs.readFileSync(path.join(ROOT, "hooks.py"), "utf8");
-	const everyPage = hooks.slice(hooks.indexOf("app_include_js"), hooks.indexOf("doctype_js"));
-	assert.ok(!everyPage.includes("store_guided_lead.js"));
+	const everyPage = hooks.slice(hooks.indexOf("app_include_js"), hooks.indexOf("page_js"));
+	["store_guided_lead.js", "store_guided_orders.js"].forEach((name) => assert.ok(!everyPage.includes(name), name));
+	assert.match(hooks, /_ORDER_FORM = \[\s*"public\/js\/store_guided_lead\.js",\s*"public\/js\/store_guided_requests\.js",\s*"public\/js\/store_guided_orders\.js",\s*"public\/js\/store_guided_form\.js",\s*\]/);
 	guided.FORMS.forEach((doctype) => {
-		assert.ok(hooks.includes('"' + doctype + '": ["public/js/store_guided_lead.js", "public/js/store_guided_form.js"]'), doctype);
+		assert.ok(hooks.includes('"' + doctype + '": _ORDER_FORM,'), doctype);
 	});
 	const style = fs.readFileSync(path.join(ROOT, "public", "css", "store_guided.css"), "utf8");
 	// Both buttons keep their place and their words: only the colours are named.
