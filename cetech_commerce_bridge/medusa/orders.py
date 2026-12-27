@@ -80,6 +80,7 @@ from frappe.utils import (
 
 from cetech_commerce_bridge import round_notes
 from cetech_commerce_bridge.channels import item_cost_centres, medusa_channel, tag_draft
+from cetech_commerce_bridge.collection import SHOP_SAYS_PICK_UP
 from cetech_commerce_bridge.company_settings import country_called
 from cetech_commerce_bridge.erasing import erased_record, erased_words, is_erased, line_kept
 from cetech_commerce_bridge.medusa.client import (
@@ -415,11 +416,11 @@ def split_by_company(client, record, locations, sellers=None, held_at=None):
 		)
 		part["lines"].append(item)
 	for method in record.get("shipping_methods") or []:
-		where = (
-			client.shipping_option_location(method["shipping_option_id"])
-			if method.get("shipping_option_id")
-			else None
-		)
+		option = method.get("shipping_option_id")
+		where = client.shipping_option_location(option) if option else None
+		if option and client.customer_collects(option):
+			# An order names only the option; what kind it is, the shop says beside its location.
+			method = {**method, SHOP_SAYS_PICK_UP: 1}
 		location = locations.get(where)
 		company = location.company if location and not location.problem else None
 		if company not in parts:

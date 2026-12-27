@@ -132,6 +132,32 @@ class TestAnOrderThatStopsOnAProduct(StopsCase):
 		self.assertEqual(self.labels(card)[0], "Read the order from the shop again")
 		self.assertIn("give the shop's product that code as its SKU", card["tip"])
 
+	def test_a_product_under_the_shops_own_number_is_named_so_that_nobody_adds_it_twice(self):
+		self.new_item("98155-42", item_name="Work boots 42")
+		self.new_item("98155-43", item_name="Work boots 43", disabled=1)
+		self.refused(9321, {**line("work-boots", "Boots for work"), "product_id": 98155})
+		card = self.card(9321)
+		self.assertIn(
+			"The shop's own number for it is 98155, and ERPNext has: 98155-42 (Work boots 42), 98155-43 (Work boots 43), switched off.",
+			card["why"],
+		)
+		self.assertIn("do not add it a second time", card["tip"])
+		# The number may be another product's by chance: adding stays possible, never as the dark press.
+		self.assertEqual(self.labels(card)[0], "Read the order from the shop again")
+		add = next(button for button in card["buttons"] if button["action"] == "add_item")
+		self.assertTrue(add["minor"])
+		self.assertFalse(next(b for b in card["buttons"] if b["action"] == "make").get("minor"))
+
+	def test_a_product_without_a_code_is_found_by_the_shops_number_too(self):
+		self.new_item("98156", item_name="Boots")
+		self.refused(9322, {**line("", "Boots of the shop"), "variation_id": 98999, "product_id": 98156})
+		card = self.card(9322)
+		self.assertIn(
+			"has no code (SKU) there. The shop's own number for it is 98156, and ERPNext has: 98156 (Boots).",
+			card["why"],
+		)
+		self.assertNotIn("Add it to ERPNext", self.labels(card))
+
 	def test_a_product_with_versions_names_them(self):
 		if not frappe.db.exists("Item Attribute", "Rope Colour"):
 			frappe.get_doc(

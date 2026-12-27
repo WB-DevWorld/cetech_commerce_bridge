@@ -524,10 +524,10 @@ def money_not_seen_words(order):
 		).format(how, order.transaction_id)
 	if how:
 		return _(
-			"The shop is waiting for this order's money ({0}): the order is on hold there. Pack nothing for it yet. Its draft Sales Order is made once the shop's staff have seen the money and set the order to Processing."
+			"The shop is waiting for this order's money ({0}): the order is on hold there. Pack nothing for it yet. Its draft Sales Order is made once the shop's staff have seen the money and confirmed it there: the order is then Processing."
 		).format(how)
 	return _(
-		"The shop is waiting for this order's money: the order is on hold there. Pack nothing for it yet. Its draft Sales Order is made once the shop's staff have seen the money and set the order to Processing."
+		"The shop is waiting for this order's money: the order is on hold there. Pack nothing for it yet. Its draft Sales Order is made once the shop's staff have seen the money and confirmed it there: the order is then Processing."
 	)
 
 

@@ -329,6 +329,7 @@ def _stop(writer, payload, external_instance):
 			OUTCOME_SENT,
 			external_reference=number,
 			message="The PIM allows this product here again, so nothing was changed at the store.",
+			nothing_told=True,
 		)
 	gone = f"The store has no product number {number} any more, so there is nothing to take off sale. Cancel this change."
 	try:
@@ -338,6 +339,7 @@ def _stop(writer, payload, external_instance):
 				OUTCOME_SENT,
 				external_reference=number,
 				message="The store does not show this product to customers. Nothing was changed.",
+				nothing_told=True,
 			)
 		answer = writer.change(path, {"status": "private"})
 	except StoreUnreachable as exc:
@@ -570,18 +572,21 @@ def _sale_left_at_store(writer, path, ends):
 			OUTCOME_SENT,
 			external_reference=number,
 			message="The store shows no sale price and no sale dates for this product, so nothing was changed.",
+			nothing_told=True,
 		)
 	if not isinstance(ends, dict) or not ends.get("sale_price"):
 		return SendResult(
 			OUTCOME_SENT,
 			external_reference=number,
 			message=f"Nothing was changed: the store shows {_sale_words(now)}, and this change does not say which sale the store app sent. A sale set at the store is left as it is.",
+			nothing_told=True,
 		)
 	if not _same_sale(now, ends):
 		return SendResult(
 			OUTCOME_SENT,
 			external_reference=number,
 			message=f"Nothing was changed: the store shows {_sale_words(now)}, but this change ends {_sale_words(ends)}. A sale set at the store is left as it is.",
+			nothing_told=True,
 		)
 	return None
 

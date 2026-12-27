@@ -35,6 +35,8 @@ VERSIONS_NAMED = 6
 # The card's case where something is to be found out or put right at the shop before a press helps: the
 # row of a list then says that, and not the press.
 CASE = "line_item"
+# How many products under the shop's number are named on the card.
+MOST_NAMED = 5
 
 
 def _lines_of(order):
@@ -101,8 +103,15 @@ def say_so(card, order, lines=()):
 	if len(stopped) > 1:
 		others = ", ".join(str(other["name"] or other["code"]) for other in stopped[1:4])
 		why += " " + _("After it, also: {0}.").format(others)
-	card.update(title=title, why=why, tip=tip, buttons=first + (make if corrects or not first else []) + rest)
-	if not first:
+	leads = [button for button in first if not button.get("minor")]
+	lesser = [button for button in first if button.get("minor")]
+	card.update(
+		title=title,
+		why=why,
+		tip=tip,
+		buttons=leads + (make if corrects or not leads else []) + lesser + rest,
+	)
+	if not leads:
 		card["case"] = CASE
 	return True
 
@@ -184,44 +193,103 @@ def _versions(line, corrects):
 
 def _unknown(order, line, corrects):
 	title = _("ERPNext does not know this product")
-	if not line["code"]:
+	if line["code"]:
+		why = _("The shop sold {0} with the code {1}, and no product in ERPNext has that code.").format(
+			line["name"], line["code"]
+		)
+	else:
 		why = _("The shop sold {0}, and the product has no code (SKU) there.").format(line["name"])
+	if not corrects:
+		# At a Medusa shop every product comes from the PIM: one it does not know is matched there.
 		tip = (
-			_(
-				"At the shop, give the product the code it has in ERPNext as SKU. Then press Read the order from the shop again."
-			)
-			if corrects
+			_("Ask a PIM Manager to match the shop's product to ours, or to add it.")
+			if line["code"]
 			else _("Ask a PIM Manager to match the shop's product to ours.")
 		)
 		return title, why, [], tip
-	why = _("The shop sold {0} with the code {1}, and no product in ERPNext has that code.").format(
-		line["name"], line["code"]
-	)
+	add = _add_button(order, line)
+	if found := _under_its_number(line):
+		number, rows = found
+		why += " " + _("The shop's own number for it is {0}, and ERPNext has: {1}.").format(
+			number, ", ".join(_named(row) for row in rows)
+		)
+		if add:
+			# The number may be another product's by chance: adding stays possible, and is never the dark press.
+			add = [{**add[0], "minor": 1}]
+		return (
+			title,
+			why,
+			add,
+			_(
+				"Is that the product? Then do not add it a second time: give the shop's product that code as its SKU, and press Read the order from the shop again."
+			),
+		)
 	same = frappe.get_all(
 		ITEM, filters={"item_name": line["name"], "disabled": 0, "has_variants": 0}, pluck="name", limit=3
 	)
-	if same and corrects:
+	if same:
 		why += " " + _("A product of the same name has the code {0}.").format(_(" or ").join(same))
-		return title, why, [], _other_code(corrects)
-	if not corrects or not frappe.has_permission(ITEM, "create"):
-		# At a Medusa shop every product comes from the PIM: one it does not know is matched there.
+		return title, why, [], _other_code()
+	if not line["code"]:
+		return (
+			title,
+			why,
+			[],
+			_(
+				"At the shop, give the product the code it has in ERPNext as SKU. Then press Read the order from the shop again."
+			),
+		)
+	if not add:
 		return title, why, [], _("Ask a PIM Manager to match the shop's product to ours, or to add it.")
-	button = {
-		"action": "add_item",
-		"label": _("Add it to ERPNext"),
-		"item": {"item_code": line["code"], "item_name": line["name"]},
-		"order": order.name,
-		"ask": None,
-		"does": _(
-			"It opens a new product with this code and name. Once it is saved, the draft Sales Order is made."
-		),
-	}
-	return title, why, [button], _other_code(corrects)
+	return title, why, add, _other_code()
 
 
-def _other_code(corrects):
-	if not corrects:
-		return None
+def _add_button(order, line):
+	"""The press that adds the product, in a list, or an empty list for whoever may not or without a code."""
+	if not line["code"] or not frappe.has_permission(ITEM, "create"):
+		return []
+	return [
+		{
+			"action": "add_item",
+			"label": _("Add it to ERPNext"),
+			"item": {"item_code": line["code"], "item_name": line["name"]},
+			"order": order.name,
+			"ask": None,
+			"does": _(
+				"It opens a new product with this code and name. Once it is saved, the draft Sales Order is made."
+			),
+		}
+	]
+
+
+def _under_its_number(line):
+	"""``(the shop's number, [Items])`` where ERPNext keeps this product under the shop's own number of it,
+	alone or with the version behind it (``8155-42``), or None. A shop's catalogue was once brought into
+	ERPNext that way: whoever adds such a product by the shop's code makes it a second time."""
+	for number in line.get("numbers") or []:
+		if not number.isdigit():
+			continue
+		rows = frappe.get_all(
+			ITEM,
+			or_filters=[["name", "=", number], ["name", "like", f"{number}-%"]],
+			fields=["name", "item_name", "disabled", "has_variants"],
+			order_by="disabled asc, name asc",
+			limit=MOST_NAMED + 1,
+		)
+		if len(rows) > 1:
+			# The product that only holds the versions is nothing an order can name.
+			rows = [row for row in rows if not cint(row.has_variants)] or rows
+		if rows:
+			return number, rows[:MOST_NAMED]
+	return None
+
+
+def _named(row):
+	words = row.name if row.item_name in (None, "", row.name) else f"{row.name} ({row.item_name})"
+	return _("{0}, switched off").format(words) if cint(row.disabled) else words
+
+
+def _other_code():
 	return _(
 		"Is it in ERPNext under another code? Then give the shop's product that code as its SKU, and press Read the order from the shop again."
 	)

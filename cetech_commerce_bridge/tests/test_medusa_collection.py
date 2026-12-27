@@ -182,6 +182,25 @@ class TestWhatTheShopSays(CollectCase):
 		self.set_up([("Brought to the door", DELIVERY, "so_PICKUP")])
 		self.assertFalse(collection.is_pick_up(order))
 
+	def test_without_a_set_up_the_shops_own_word_says_that_the_customer_collects(self):
+		frappe.delete_doc(SETUP, self.setup, force=True)
+		self.medusa.collected = {"so_PICKUP"}
+		self.assertTrue(collection.is_pick_up(self.kept()))
+
+	def test_an_order_read_before_the_shop_was_asked_says_so_after_the_next_reading(self):
+		frappe.delete_doc(SETUP, self.setup, force=True)
+		order = self.kept()
+		self.assertFalse(collection.is_pick_up(order))
+		self.medusa.collected = {"so_PICKUP"}
+		medusa_orders.read_orders(self.store.name, commit=False)
+		self.assertTrue(collection.is_pick_up(frappe.get_doc(ORDER, order.name)))
+
+	def test_what_a_person_checked_stands_before_the_shops_word(self):
+		frappe.delete_doc(SETUP, self.setup, force=True)
+		self.set_up([("Brought to the door", DELIVERY, "so_PICKUP")])
+		self.medusa.collected = {"so_PICKUP"}
+		self.assertFalse(collection.is_pick_up(self.kept()))
+
 	def test_a_choice_the_set_up_does_not_name_is_not_a_pick_up(self):
 		frappe.delete_doc(SETUP, self.setup, force=True)
 		self.set_up([("Collect elsewhere", PICK_UP, "so_ELSEWHERE")])

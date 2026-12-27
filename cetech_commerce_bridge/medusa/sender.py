@@ -524,6 +524,7 @@ def _delivery_settings(writer, body):
 			OUTCOME_SENT,
 			external_reference=f"delivery:{company}",
 			message=f"Medusa already holds newer delivery days and times of {company}{newer} than these of {as_of}, and kept those.",
+			nothing_told=True,
 		)
 	return SendResult(
 		OUTCOME_SENT,

@@ -75,6 +75,8 @@ class StandInMedusa:
 		self.orders = []
 		self.reservations = []
 		self.shipping = {}
+		# Which of those options the shop keeps in a set for pick-up.
+		self.collected = set()
 		self.products = {}
 		self.trouble = None
 
@@ -118,13 +120,15 @@ class StandInMedusa:
 			option = path.split("/", 1)[1]
 			if option not in self.shipping:
 				return Answer(404, {"type": "not_found"})
-			location = {"id": self.shipping[option]}
+			kept_in = {"location": {"id": self.shipping[option]}}
+			if "service_zone.fulfillment_set.type" in str((params or {}).get("fields") or "").split(","):
+				kept_in["type"] = "pickup" if option in self.collected else "shipping"
 			return Answer(
 				200,
 				{
 					"shipping_option": {
 						"id": option,
-						"service_zone": {"fulfillment_set": {"location": location}},
+						"service_zone": {"fulfillment_set": kept_in},
 					}
 				},
 			)

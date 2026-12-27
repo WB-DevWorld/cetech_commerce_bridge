@@ -127,7 +127,8 @@ def _bins(needed):
 
 def say_so(card, facts):
 	"""The card of an order whose goods are not on the shelf, by the books: that is what is said first.
-	The buttons stay, since the books can be wrong and the goods can still come."""
+	The buttons stay, since the books can be wrong and the goods can still come. Whoever may count goods in
+	ERPNext gets a press for it (``counting.py``)."""
 	sales_order = facts.sales_order
 	if not sales_order or sales_order.docstatus > 1 or facts.get("withdrawn") or card.get("tone") == "gray":
 		return
@@ -144,6 +145,11 @@ def say_so(card, facts):
 	if len(lines) > MOST_NAMED:
 		said.append(_("{0} more of its products are short too.").format(len(lines) - MOST_NAMED))
 	said += list(filter(None, (_known(row, sales_order.company) for row in lines[:MOST_NAMED])))
+	from cetech_commerce_bridge.guided import counting
+
+	counts = counting.may_count()
+	if counts:
+		said.append(_("Look on the shelf first, because the books can be wrong. Are they there? Count them."))
 	if sales_order.docstatus == 0:
 		said.append(
 			_(
@@ -151,9 +157,10 @@ def say_so(card, facts):
 			)
 		)
 	else:
-		said.append(
-			_("Look on the shelf first: the count can be wrong, and then the stock is to be counted.")
-		)
+		if not counts:
+			said.append(
+				_("Look on the shelf first: the count can be wrong, and then the stock is to be counted.")
+			)
 		said.append(
 			_(
 				"If they are not there, ask whoever keeps the store whether they can come, or agree with the customer and cancel or refund the order at the shop."
@@ -165,6 +172,10 @@ def say_so(card, facts):
 		)
 		for button in card.get("buttons") or []:
 			button["minor"] = 1
+	if counts:
+		# First once the order is the storekeeper's; before that, whoever checks the order submits it.
+		counted, others = [counting.button(sales_order.name)], card.get("buttons") or []
+		card["buttons"] = others + counted if sales_order.docstatus == 0 else counted + others
 	card["why"] = " ".join(said)
 	for button in card.get("buttons") or []:
 		if sales_order.docstatus == 0 and button.get("doctype") == SALES_ORDER:

@@ -965,6 +965,8 @@ def _lines(doc, record):
 				"total": _money(flt(line.get("total")) + flt(line.get("total_tax")), doc.currency),
 				"item": item,
 				"known": bool(item),
+				# What the shop itself calls it: the version's number, then the product's.
+				"numbers": [str(line[key]) for key in ("variation_id", "product_id") if line.get(key)],
 			}
 		)
 	return rows

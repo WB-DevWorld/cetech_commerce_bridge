@@ -34,3 +34,13 @@ test("more than the most at once is refused before the question, with the same l
 	const outbox = fs.readFileSync(path.join(APP_DIR, "sending", "outbox.py"), "utf8");
 	assert.match(outbox, new RegExp("^MOST_AT_ONCE = " + list.MOST_AT_ONCE + "$", "m"));
 });
+
+test("a change closed without a word to the store does not stand as Sent in the list", () => {
+	const settings = global.frappe.listview_settings["Bridge Outgoing Change"];
+	assert.ok(settings.add_fields.includes("nothing_told"));
+	assert.deepEqual(settings.get_indicator({ status: "Sent" }).slice(0, 2), ["Sent", "green"]);
+	assert.deepEqual(settings.get_indicator({ status: "Sent", nothing_told: "Nothing to tell." }).slice(0, 2), [
+		"Nothing to Send",
+		"gray",
+	]);
+});

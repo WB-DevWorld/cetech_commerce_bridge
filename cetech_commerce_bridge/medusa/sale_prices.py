@@ -397,7 +397,9 @@ def send_sale_prices(writer, payload):
 	number = row.medusa_price_list_id
 	if not wanted and not number:
 		return SendResult(
-			OUTCOME_SENT, message="The store never had this sale: there was nothing to take off."
+			OUTCOME_SENT,
+			message="The store never had this sale: there was nothing to take off.",
+			nothing_told=True,
 		)
 	made_it_there = f"Look in Medusa's price lists: if the sale is there, type its number on the Bridge Medusa Sale {name}; then Try again now."
 	making = not number

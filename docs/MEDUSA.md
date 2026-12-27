@@ -93,7 +93,7 @@ Medusa itself sends the customer no message for any of this: it has no part that
 
 ### Ready to collect and collected
 
-With **Tell the Store When an Order Is Ready to Collect** ticked (D79, off by default; `medusa/collection.py`, `docs/ORDERS.md` part 6), for an order whose delivery choice is a Pick-up line of a checked delivery set-up of the shop:
+With **Tell the Store When an Order Is Ready to Collect** ticked (D79, off by default; `medusa/collection.py`, `docs/ORDERS.md` part 6), for an order whose delivery choice is a pick-up, by the shop's own word or by a checked delivery set-up of the shop:
 
 - a person's press of **Ready to Collect** on the store order makes one fulfilment of what is still to hand over (`POST /admin/orders/<order>/fulfillments`), at the location the part was sold from. Its metadata carries `cetech_ready_to_collect` (the store app's own mark, by which a second try sees it) and, when the shop keeps a last day, `cetech_collect_by` as YYYY-MM-DD (CETECH-ERPNext issue 204);
 - the Delivery Note that hands the goods over makes no second fulfilment for them. When the Sales Order is then delivered in full, that fulfilment is marked delivered (`.../mark-as-delivered`), which Medusa shows as picked up.

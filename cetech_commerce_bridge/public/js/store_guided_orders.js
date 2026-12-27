@@ -566,6 +566,10 @@
 		if (button.action === "route") return frappe.set_route(button.route);
 		if (button.action === "post") return post(button, context);
 		if (button.action === "add_item") return addItem(button, context);
+		if (button.action === "count") {
+			// Loaded at the press: no other page or form needs the window that counts goods.
+			return frappe.require("/assets/cetech_commerce_bridge/js/store_guided_count.js", () => root.storeGuidedCount.open(button, context));
+		}
 		if (button.action === "submit_here") {
 			return frm && stillSo(button, frm, frappe, function () {
 				const requests = root.storeGuidedRequests;

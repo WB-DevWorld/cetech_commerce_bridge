@@ -417,6 +417,7 @@ def send_trade_prices(writer, payload):
 		return SendResult(
 			OUTCOME_SENT,
 			message=f"The store holds no trade prices for {group}: there was nothing to take off.",
+			nothing_told=True,
 		)
 	making = None
 	try:

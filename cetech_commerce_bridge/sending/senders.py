@@ -48,6 +48,10 @@ class SendResult:
 	more_references: tuple = ()
 	# Addresses in the public picture store that the shop shows from now on (picture_store/cleaning.py).
 	files_shown: tuple = ()
+	# True for a change that was closed without a word to the shop, because there was nothing to say to
+	# it. The change counts as Sent, so that what waits behind it goes on; its page and the send list
+	# say that nothing was sent, with ``message`` as the reason.
+	nothing_told: bool = False
 
 	def __post_init__(self):
 		if self.outcome not in OUTCOMES:

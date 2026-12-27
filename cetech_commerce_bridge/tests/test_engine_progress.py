@@ -218,7 +218,7 @@ class EngineCase(ProgressCase):
 		return frappe.get_all(
 			CHANGE,
 			filters={"external_instance": self.store, "operation": OPERATION},
-			fields=["name", "status", "payload", "business_key", "last_error"],
+			fields=["name", "status", "payload", "business_key", "last_error", "nothing_told"],
 			order_by="creation asc",
 		)
 
@@ -352,6 +352,8 @@ class TestTheSender(EngineCase):
 		self.send_all()
 		self.assertEqual(self.engine.writes, [])
 		self.assertEqual(self.engine_changes()[0].status, SENT)
+		# The shop shows it already: that is not the same as having had nothing to say to it.
+		self.assertFalse(self.engine_changes()[0].nothing_told)
 
 	def test_a_delayed_shipment_stops_for_a_person(self):
 		self.engine.add(4103, 53, status="delayed")
@@ -365,7 +367,10 @@ class TestTheSender(EngineCase):
 		self.deliver(self.submitted_sales_order(4104))
 		self.send_all()
 		self.assertEqual(self.engine.writes, [])
-		self.assertEqual(self.engine_changes()[0].status, SENT)
+		[change] = self.engine_changes()
+		self.assertEqual(change.status, SENT)
+		# Closed, and the send list says that nothing was sent and why.
+		self.assertIn("a pickup, or not its order", change.nothing_told)
 
 	def test_several_deliveries_and_a_part_delivery_stop_for_a_person(self):
 		self.engine.add(4105, 55)
