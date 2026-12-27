@@ -33,6 +33,7 @@ import frappe
 from frappe import _
 from frappe.utils import now_datetime
 
+from cetech_commerce_bridge import round_notes
 from cetech_commerce_bridge.sending import MANAGER_ROLES
 from cetech_commerce_bridge.store_kinds import stores
 from cetech_commerce_bridge.woocommerce.catalogue_import import PRODUCT, RUN, keep, run_import
@@ -123,9 +124,7 @@ def run_comparison(run, client=None, commit=True):
 	if run_import(run, client=client, commit=commit) != "Finished":
 		return None
 	found = find_differences(store, run, client)
-	frappe.db.set_value(CONNECTION, store, "last_compared_on", now_datetime(), update_modified=False)
-	if commit:
-		frappe.db.commit()
+	round_notes.write(store, {"last_compared_on": now_datetime()}, commit)
 	return found
 
 

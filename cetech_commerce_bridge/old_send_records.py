@@ -26,6 +26,7 @@ import frappe
 from frappe import _
 from frappe.utils import add_days, cint, now_datetime
 
+from cetech_commerce_bridge import round_notes
 from cetech_commerce_bridge.sending import ATTEMPT, CANCELLED, CHANGE, REPLACED, SENT
 from cetech_commerce_bridge.wording import in_words
 
@@ -71,8 +72,7 @@ def remove_old(store, commit=True, batch=BATCH):
 		removed += len(names)
 		if commit:
 			frappe.db.commit()
-	frappe.db.set_value(
-		CONNECTION,
+	round_notes.write(
 		row[0],
 		{
 			"last_removed_on": now_datetime(),
@@ -82,10 +82,8 @@ def remove_old(store, commit=True, batch=BATCH):
 				_("{0} records older than {1} days were removed.").format("{0}", days),
 			),
 		},
-		update_modified=False,
+		commit,
 	)
-	if commit:
-		frappe.db.commit()
 	return removed
 
 

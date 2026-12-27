@@ -29,6 +29,7 @@ from cetech_pim.api import item_owner, sale_bar
 from frappe import _
 from frappe.utils import cint, now_datetime
 
+from cetech_commerce_bridge import round_notes
 from cetech_commerce_bridge.sending import CHANGE, MANAGER_ROLES, UNFINISHED_STATUSES
 from cetech_commerce_bridge.sending.outbox import enqueue_change
 from cetech_commerce_bridge.store_kinds import WOOCOMMERCE, kind_of, stores
@@ -45,7 +46,7 @@ def queue_due_stores():
 	"""Scheduler, hourly: every stopped product of every shop that asks for it."""
 	for store in stores({"take_off_stopped": 1}):
 		try:
-			queue_stops(store)
+			round_notes.afresh_after_a_clash(queue_stops, store)
 		except Exception:
 			frappe.db.rollback()
 			frappe.log_error(title=f"Bridge: stopped products for {store}")
@@ -56,7 +57,7 @@ def on_product_saved(doc, method=None):
 	try:
 		for store in stores({"take_off_stopped": 1}):
 			frappe.enqueue(
-				"cetech_commerce_bridge.woocommerce.stops.queue_stops",
+				"cetech_commerce_bridge.woocommerce.stops.follow",
 				queue="short",
 				enqueue_after_commit=True,
 				store=store,
@@ -65,6 +66,11 @@ def on_product_saved(doc, method=None):
 	except Exception:
 		# The round of every hour finds it anyway.
 		pass
+
+
+def follow(store, product):
+	"""A stop just made, in a job of its own. Many are saved at once, and their jobs run side by side."""
+	return round_notes.afresh_after_a_clash(queue_stops, store, product=product)
 
 
 @frappe.whitelist(methods=["POST"])
@@ -91,10 +97,11 @@ def queue_stops(store, product=None, however_many=False, commit=True):
 		counts.too_many = 1
 	else:
 		counts.listed = sum(_list(store, number, *stopped[number]) for number in shown)
-	if not product or counts.stopped:
-		_note(store, counts, bool(product))
 	if commit:
+		# A stop does not wait for the words about it.
 		frappe.db.commit()
+	if not product or counts.stopped:
+		_note(store, counts, bool(product), commit)
 	return counts
 
 
@@ -182,7 +189,7 @@ def _list(store, number, model, reason):
 	return 1
 
 
-def _note(store, counts, one_product):
+def _note(store, counts, one_product, commit):
 	if counts.too_many:
 		words = _(
 			"The PIM keeps back {0} products that this shop still shows. That is many at once, so none was taken off sale. Look at them in the PIM. If it is right, press Take stopped products off sale now."
@@ -204,4 +211,4 @@ def _note(store, counts, one_product):
 	values = {"last_stops_on": now_datetime(), "last_stops_note": words}
 	if not one_product:
 		values["stops_wait"] = counts.too_many
-	frappe.db.set_value(CONNECTION, store, values, update_modified=False)
+	round_notes.write(store, values, commit)
