@@ -11,6 +11,8 @@
 // Taking the money   ERPNext puts the whole amount on Cash. Another way of paying that is pressed after it
 //                    showed nothing, and the sale was booked as cash. The whole amount now moves to the way
 //                    that was pressed. An amount somebody split is left as it is.
+// A trade customer   Whoever buys at a price list of their own is named with it, because ERPNext shows 0.00
+//                    and "Price is not set" for goods that list does not hold.
 // Closing a shift    A line over the POS Closing Entry says what to count and where to type it, and once it
 //                    is submitted, how the count came out. After an earlier day's shift the next step is
 //                    today's; after today's there is none.
@@ -107,6 +109,27 @@
 		return true;
 	}
 
+	// The prices on the screen changed with the customer: whose they are, and what 0.00 then means.
+	function listOf(root, frm) {
+		const { frappe, __ } = root;
+		const pos = root.cur_pos;
+		if ((frappe.get_route() || [])[0] !== TILL || !pos || frm !== pos.frm || !frm.doc.customer) return false;
+		const own = pos.settings && pos.settings.selling_price_list;
+		const list = frm.doc.selling_price_list;
+		if (!own || !list || list === own) return false;
+		frappe.show_alert(
+			{
+				message: __(
+					"{0} buys at the price list {1}. Goods that show 0 have no price there: ask sales staff for one, or sell them to an ordinary customer.",
+					[frm.doc.customer_name || frm.doc.customer, list].map((word) => frappe.utils.escape_html(word)),
+				),
+				indicator: "blue",
+			},
+			12,
+		);
+		return true;
+	}
+
 	// The shift's own sums, after it was closed: what was counted against what was expected.
 	function outcome(rows, words) {
 		const off = (rows || []).filter((row) => Math.abs(Number(row.difference) || 0) >= 0.005);
@@ -159,6 +182,7 @@
 			// A press inside the box of an amount is typing, not choosing.
 			if (event.target === event.currentTarget) wayPressed(root, event.currentTarget.getAttribute("data-mode"));
 		});
+		frappe.ui.form.on("Sales Invoice", { selling_price_list: (frm) => void listOf(root, frm) });
 		frappe.ui.form.on("POS Closing Entry", {
 			refresh: (frm) => closing(root, frm),
 			// The count was typed far down the page, and what came of it stands at the top.
@@ -166,5 +190,5 @@
 		});
 	}
 
-	return { LEFT_OPEN, closing, fillStart, leftOpen, nextShift, onTheOtherWay, outcome, sayLeftOpen, shown, starts, wayPressed, wire };
+	return { LEFT_OPEN, closing, fillStart, leftOpen, listOf, nextShift, onTheOtherWay, outcome, sayLeftOpen, shown, starts, wayPressed, wire };
 });

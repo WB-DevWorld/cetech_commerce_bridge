@@ -25,7 +25,7 @@ function desk({ tills = [], route = "point-of-sale", today = "2026-12-27", user 
 			session: { user },
 			set_route: (to) => went.push(to),
 			ui: { form: { on: (doctype, events) => (on[doctype] = events) } },
-			utils: { scroll_to: (to) => went.push(`scroll ${to}`) },
+			utils: { escape_html: (text) => text, scroll_to: (to) => went.push(`scroll ${to}`) },
 		},
 	};
 	root.$ = () => ({ on: (event, ...rest) => (on[event] = rest.pop()) });
@@ -259,4 +259,22 @@ test("somebody else's closing has no way to the till, and one that failed keeps 
 	const failed = form({ ...SHIFT, status: "Failed" });
 	till.closing(root, failed);
 	assert.equal(failed.said, null);
+});
+
+test("a customer with a price list of their own is named with it, and the till's own list says nothing", () => {
+	const { root } = desk();
+	const said = [];
+	root.frappe.show_alert = ({ message }) => said.push(message);
+	const frm = { doc: { customer: "C-1", customer_name: "The Kiosk", selling_price_list: "Trade (before VAT)" } };
+	root.cur_pos = { frm, settings: { selling_price_list: "Shelf (incl. VAT)" } };
+	assert.equal(till.listOf(root, frm), true);
+	assert.match(said[0], /^The Kiosk buys at the price list Trade \(before VAT\)\. Goods that show 0 have no price there/);
+
+	frm.doc.selling_price_list = "Shelf (incl. VAT)";
+	assert.equal(till.listOf(root, frm), false);
+	assert.equal(till.listOf(root, { doc: { customer: "C-1", selling_price_list: "Trade (before VAT)" } }), false);
+	assert.equal(said.length, 1);
+	const away = desk({ route: "Form" }).root;
+	away.cur_pos = { frm, settings: { selling_price_list: "Another" } };
+	assert.equal(till.listOf(away, frm), false);
 });

@@ -79,6 +79,11 @@ doctype_js = {
 	"Purchase Receipt": ["public/js/store_guided_lead.js", "public/js/store_guided_requests_form.js"],
 }
 
+# The price list and the tax of a customer at the till go together (tills.party_details).
+override_whitelisted_methods = {
+	"erpnext.accounts.party.get_party_details": "cetech_commerce_bridge.tills.party_details",
+}
+
 # Kinds of store
 # --------------
 # The kinds of store this app works with. The PIM offers them as the System Code of a new
