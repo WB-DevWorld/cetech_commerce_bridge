@@ -1408,6 +1408,25 @@ def _on_its_return(card, here):
 	if not row or not cint(row.is_return) or row.docstatus != 0:
 		return card
 	mine = bool(frappe.has_permission(DELIVERY_NOTE, "submit", doc=name))
+	from cetech_commerce_bridge.guided import numbers
+
+	if mine and (unsaid := numbers.unsaid(frappe.get_doc(DELIVERY_NOTE, name))):
+		return {
+			"tone": "blue",
+			"title": _("Say which pieces came back"),
+			"why": _("Fewer came back than went out: {0}. Look at the number on the piece.").format(
+				", ".join(dict.fromkeys(row.item_name or row.item_code for row in unsaid))
+			),
+			"tip": None,
+			"who": None,
+			"buttons": [
+				{
+					"action": "which_here",
+					"label": _("Tick the pieces that came back"),
+					"does": _("The quantity follows what you tick. Nothing is in stock yet."),
+				}
+			],
+		}
 	return {
 		"tone": "blue",
 		"title": _("Book the goods back into stock"),
@@ -1474,6 +1493,35 @@ def _act_here(card, here, facts):
 				if facts.kind == COLLECT
 				else _("Press it when the goods leave. It books them out of stock, once.")
 			)
+			_which_pieces(card, button, frappe.get_doc(doctype, name))
+
+
+def _which_pieces(card, button, note):
+	"""Goods with a serial number: which pieces are in the parcel comes before they are booked out, because
+	ERPNext takes the oldest numbers by itself. Goods with a batch: which batch it books (guided/numbers.py)."""
+	from cetech_commerce_bridge.guided import numbers
+
+	if tip := numbers.batches_to_pack(note):
+		card["tip"] = " ".join(filter(None, (card.get("tip"), tip)))
+	lines = numbers.of_delivery(note)
+	if not lines or not frappe.has_permission(numbers.BUNDLE, "create"):
+		return
+	ask = {
+		"label": _("Write which pieces you packed"),
+		"action": "numbers_here",
+		"does": _("Opens a window for their serial numbers. Nothing leaves stock yet."),
+	}
+	open_ones = [line for line in lines if not line.done]
+	if not open_ones:
+		card["buttons"].insert(
+			card["buttons"].index(button) + 1, {**ask, "label": _("Correct the serial numbers")}
+		)
+		return
+	card["buttons"].insert(card["buttons"].index(button), ask)
+	card["buttons"].remove(button)
+	card["why"] = _(
+		"Write the serial number of each piece of {0}, so that this customer's guarantee and a return go by the piece they have."
+	).format(", ".join(dict.fromkeys(line.title for line in open_ones)))
 
 
 # Who did what

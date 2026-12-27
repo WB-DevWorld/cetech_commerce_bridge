@@ -474,10 +474,13 @@ test("the forms' part is loaded by the forms it serves and by no other page", ()
 	const forms = hooks.slice(hooks.indexOf("doctype_js"));
 	form.FORMS.concat(["Bridge Customer Request"]).forEach((doctype) => {
 		// A payment loads the shared files with the order's line, and this line after them.
-		const files = doctype === "Payment Entry" ? '_ORDER_FORM, "public/js/store_guided_requests_form\\.js"' : "_BUYING_FORM";
+		// Where goods come in or move, the window for their numbers stands before it.
+		const numbered = ["Purchase Receipt", "Stock Entry"].includes(doctype);
+		const files = doctype === "Payment Entry" ? '_ORDER_FORM, "public/js/store_guided_requests_form\\.js"' : numbered ? "_NUMBERED_FORM" : "_BUYING_FORM";
 		assert.match(forms, new RegExp('"' + doctype + '": \\[?[^\\]\\n]*' + files), doctype);
 	});
 	// Every name it takes from the shared file is there: a missing one would stop the banner.
+	assert.match(hooks, /_NUMBERED_FORM = \[\*_BUYING_FORM\[:-1\], "public\/js\/store_guided_numbers\.js", _BUYING_FORM\[-1\]\]/);
 	const taken = source.match(/const \{ ([^}]+) \} = shared/)[1].split(", ");
 	taken.forEach((name) => assert.notEqual(guided[name], undefined, name));
 	const on = [];

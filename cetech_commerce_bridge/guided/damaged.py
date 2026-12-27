@@ -26,7 +26,7 @@ import frappe
 from frappe import _
 from frappe.utils import flt
 
-from cetech_commerce_bridge.guided import checking
+from cetech_commerce_bridge.guided import checking, numbers
 from cetech_commerce_bridge.guided.checking import RECEIPT, TINY
 
 SEND_BACK = "cetech_commerce_bridge.guided.damaged.send_back"
@@ -208,17 +208,20 @@ def send_back(source_name, target_doc=None):
 		)
 	turned_down = {row.purchase_receipt_item: row for row in _rows(make_return_doc, source_name, True)}
 	back = make_return_doc(RECEIPT, source_name)
+	came = {row.name: row for row in receipt.items}
 	rows = []
 	for row in back.items:
 		what = found.get(row.purchase_receipt_item)
 		if not what:
 			continue
 		factor = flt(row.conversion_factor) or 1
+		# Which pieces they are: the ones that stand there, by their serial numbers or batches.
+		here = numbers.standing(came[row.purchase_receipt_item], what.warehouse, what.pieces)
 		ready = turned_down.get(row.purchase_receipt_item)
 		if ready and not what.moved and abs(-flt(ready.qty) * factor - what.pieces) <= TINY:
-			# All of it was turned down on the receipt: ERPNext's own row, with its batch and serial numbers.
-			ready.idx = len(rows) + 1
-			rows.append(ready)
+			# All of it was turned down on the receipt: ERPNext's own row. It names the serial numbers of the
+			# good pieces, so numbered goods get their own here too.
+			rows.extend([ready] if here is None else numbers.shared_out(ready, here, _goes_back))
 			continue
 		if abs(what.pieces / factor - round(what.pieces / factor)) > TINY:
 			# Not a whole carton: counted in single pieces.
@@ -226,14 +229,21 @@ def send_back(source_name, target_doc=None):
 			factor = 1
 		count = -what.pieces / factor
 		row.update({"qty": count, "received_qty": count, "stock_qty": -what.pieces, "rejected_qty": 0})
-		# Which serial numbers and which batch these are is for the person to pick.
-		row.update({"warehouse": what.warehouse, "rejected_warehouse": None, "idx": len(rows) + 1})
-		row.update({"serial_no": None, "serial_and_batch_bundle": None, "batch_no": None})
+		row.update({"warehouse": what.warehouse, "rejected_warehouse": None})
 		row.update({"rejected_serial_no": None, "rejected_serial_and_batch_bundle": None})
-		rows.append(row)
+		rows.extend([row] if here is None else numbers.shared_out(row, here, _goes_back))
+	for number, row in enumerate(rows, start=1):
+		row.idx = number
 	back.set("items", rows)
 	back.run_method("calculate_taxes_and_totals")
 	return back
+
+
+def _goes_back(row, pieces):
+	"""So many single pieces of a row of a return, at the price of one."""
+	factor = flt(row.conversion_factor) or 1
+	row.update({"rate": flt(row.rate) / factor, "uom": row.stock_uom, "conversion_factor": 1})
+	row.update({"qty": -pieces, "received_qty": -pieces, "stock_qty": -pieces, "rejected_qty": 0})
 
 
 def _rows(make, name, turned_down):

@@ -426,6 +426,22 @@ class TestTheFirstPage(PathCase):
 		self.assertIn("A storekeeper receives the goods when they come.", waiting["rows"][0]["line"])
 		self.assertEqual(len(as_user(self.seller, guided.queue)["rows"]), 4)
 
+	def test_the_storekeeper_reads_first_what_comes_first(self):
+		orders = []
+		for number, days in enumerate((9, 2, 5)):
+			item = make_item(f"ASK-DAY-{number}", item_name=f"Lamp {number}").name
+			order = self.order(self.submit_request(self.ask(quantity=1, item=item)))
+			day = frappe.utils.add_days(frappe.utils.nowdate(), days)
+			frappe.db.set_value(PO, order, "schedule_date", day)
+			frappe.db.set_value("Purchase Order Item", {"parent": order}, "schedule_date", day)
+			orders.append(order)
+		# A count that was begun stands before all of them: the goods are here.
+		begun = self.receipt(orders[0])
+		self.assertEqual(
+			[row["about"] for row in as_user(self.keeper, guided.queue, "receive")["rows"]],
+			[begun, orders[1], orders[2]],
+		)
+
 	def test_the_store_apps_first_page_carries_it(self):
 		erp.stock(self.item, self.shop, 2)
 		self.ask(quantity=2)

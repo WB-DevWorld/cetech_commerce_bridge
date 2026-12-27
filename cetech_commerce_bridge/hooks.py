@@ -62,6 +62,8 @@ _BUYING_FORM = [
 	"public/js/store_guided_requests.js",
 	"public/js/store_guided_requests_form.js",
 ]
+# The same where goods with a serial number, a batch or an expiry date come in or move (guided/numbers.py).
+_NUMBERED_FORM = [*_BUYING_FORM[:-1], "public/js/store_guided_numbers.js", _BUYING_FORM[-1]]
 _PRODUCT_DELIVERY = ["public/js/store_guided_lead.js", "public/js/store_back_to_product.js"]
 
 # include js in doctype views
@@ -79,7 +81,8 @@ doctype_js = {
 	# Erasing a customer's details when the customer asks (erasing.py).
 	"Bridge Store Order": "public/js/erase_customer.js",
 	"Sales Order": _ORDER_FORM,
-	"Delivery Note": _ORDER_FORM,
+	# Also the window for the serial numbers of a parcel (guided/numbers.py).
+	"Delivery Note": [*_ORDER_FORM[:-1], "public/js/store_guided_numbers.js", _ORDER_FORM[-1]],
 	# Also a supplier's payment (guided/bills.py): one of the two lines answers, never both.
 	"Payment Entry": [*_ORDER_FORM, "public/js/store_guided_requests_form.js"],
 	"Sales Invoice": _ORDER_FORM,
@@ -100,9 +103,9 @@ doctype_js = {
 	"Request for Quotation": _BUYING_FORM,
 	"Supplier Quotation": _BUYING_FORM,
 	"Purchase Order": _BUYING_FORM,
-	"Purchase Receipt": _BUYING_FORM,
+	"Purchase Receipt": _NUMBERED_FORM,
 	"Purchase Invoice": _BUYING_FORM,
-	"Stock Entry": _BUYING_FORM,
+	"Stock Entry": _NUMBERED_FORM,
 }
 
 # ERPNext's own functions that the till asks, answered here (tills.py, till_returns.py, till_numbers.py).
@@ -322,7 +325,12 @@ doc_events = {
 		],
 		"on_cancel": "cetech_commerce_bridge.woocommerce.stock.on_selling_document",
 	},
-	"Purchase Receipt": {"validate": "cetech_commerce_bridge.order_tags.fill_platform"},
+	"Purchase Receipt": {
+		"validate": "cetech_commerce_bridge.order_tags.fill_platform",
+		# The count corrected after its batches were written: they are asked for again (guided/numbers.py).
+		"before_validate": "cetech_commerce_bridge.guided.numbers.count_changed",
+		"on_update": "cetech_commerce_bridge.guided.numbers.drop_left_behind",
+	},
 	# Exact to the pesewa between own companies (internal_rounding.py, Frank 21 Dec 2026): set before
 	# ERPNext works out the totals; till and customer documents keep rounding.
 	**{

@@ -201,6 +201,24 @@ order for these goods now", and the move to the shelf was named nowhere. Now:
   box is left empty and the person chooses. A warehouse nothing is sold from is never filled in.
 - A request whose goods wait there says so: step Goods came, "Waiting to be checked", a storekeeper has it.
 
+**Goods with a serial number, a batch or an expiry date** (27 December 2026, `guided/numbers.py`,
+`public/js/store_guided_numbers.js`, `test_guided_numbers`). ERPNext refuses such goods only at the last press,
+"Serial No / Batch No are mandatory", hides the boxes for them unless a user default is set, shows a stock login
+an empty list of batches, and its own window for new batches keeps no expiry date. Now:
+
+- *On the draft Purchase Receipt* the one thing to do is to write them down, in one window for the whole
+  delivery; **Put the goods into stock** comes after it. What cannot be right is refused with what to do: a number
+  that is on another piece or in stock, one written twice, pieces that do not add up, goods that have expired as
+  good ones, a batch on record with another expiry date. A pack without a number gets one from the receipt. An Item
+  whose numbers ERPNext makes by itself (a series, a shelf life) is not asked about.
+- *What is written* is ERPNext's own: Serial No, Batch with its expiry date, and a Serial and Batch Bundle where one
+  row holds several batches. When the count is corrected afterwards, a bundle that no longer fits is taken off the
+  row, because ERPNext refuses the save otherwise, and its batches are offered again.
+- *Afterwards* the move to the shelf and the return to the supplier name the pieces that stand there now, one row for
+  each batch. ERPNext's own return of what was turned down names the serial numbers of the good pieces. Where fewer
+  pieces go than numbers stand on a row, the person ticks which, and the quantity follows.
+- *Rights*: whoever may write the Purchase Receipt and create a Serial and Batch Bundle. Others read who does it.
+
 **What it does not do.** Nothing here submits, orders, receives or moves stock by itself, and no
 existing rule changed. Free stock at another shop or store of the company is said in words on the
 request's page; moving it is ERPNext's own Material Transfer, as before. A market purchase with a cash

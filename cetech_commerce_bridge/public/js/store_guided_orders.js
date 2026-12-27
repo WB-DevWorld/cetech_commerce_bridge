@@ -321,6 +321,8 @@
 			return requests && requests.submitAsking ? requests.submitAsking(frm, frappe, button.label) : frm.savesubmit();
 		}
 		if (button.action === "save_here") return frm && frm.save();
+		if (button.action === "numbers_here") return frm && root.storeGuidedNumbers && root.storeGuidedNumbers.open(frm, root);
+		if (button.action === "which_here") return frm && root.storeGuidedNumbers && root.storeGuidedNumbers.askWhich(frm, root);
 		if (button.action === "set_here") {
 			// One field of the form set to what the button says, and the form's own save: on a submitted
 			// Shipment that is ERPNext's Update. Asked first, in the button's words.
@@ -424,6 +426,7 @@
 				const path = response && response.message;
 				if (ticket !== frm.__store_guided) return;
 				layout.children(".sg-holder").remove();
+				frm.cetech_leads = Boolean(path);
 				if (!path) return lead(frm);
 				const holder = root.document.createElement("div");
 				holder.className = "sg-holder";
