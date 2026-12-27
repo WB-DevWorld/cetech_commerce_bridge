@@ -19,6 +19,7 @@ from erpnext.selling.doctype.sales_order.sales_order import make_delivery_note
 from cetech_commerce_bridge import collection, dispatch, simple, wording
 from cetech_commerce_bridge.guided import addresses, invoices
 from cetech_commerce_bridge.guided import orders as guided
+from cetech_commerce_bridge.tests.many import copies
 from cetech_commerce_bridge.tests.test_collection import FLAT_RATE, CollectCase, as_user
 from cetech_commerce_bridge.tests.test_orders import CONNECTION
 from cetech_commerce_bridge.tests.test_payments import cash_account
@@ -1007,6 +1008,22 @@ class TestAnOrderTheShopTookBack(GuidedCase):
 		self.assertEqual(row["title"], "Order 7326: cancelled at the shop, look at its payment")
 		self.assertIn("the shop cancelled or refunded this order", row["line"])
 		self.assertEqual(frappe.db.get_value("Payment Entry", payment, "docstatus"), 0)
+
+	def test_every_payment_to_book_is_in_reach_from_the_first_page(self):
+		"""The page said "The first 20 are shown", and nothing led to the others."""
+		self.payments_on()
+		self.taken_back(7329, "refunded", payment_method="paystack")
+		copies("Payment Entry", self.kept(7329).payment_entry, 24)
+		copies(ORDER, self.name(7329), 24, unique=("payment_entry", "order_number"))
+		(shown,) = (
+			found for found in as_user(self.accounts, simple.home)["groups"] if found["key"] == "book"
+		)
+		self.assertEqual((shown["count"], len(shown["rows"])), (25, guided.ROWS_ON_LIST))
+		page = as_user(self.accounts, simple.opened, "tasks", {"group": "book"})["answer"]
+		self.assertEqual((page["title"], page["count"], len(page["rows"])), (shown["title"], 25, 25))
+		# Read with the rights of whoever asks: the address gives nobody a list that is not theirs.
+		for user, key in ((self.keeper, "book"), (self.accounts, "pack"), (self.accounts, "nothing")):
+			self.assertEqual(as_user(user, simple.tasks, key)["rows"], [], (user, key))
 
 	def test_a_part_refunded_order_keeps_its_payment_check(self):
 		# Part of it was refunded: the Sales Order is changed and the order goes on (docs/ORDERS.md).

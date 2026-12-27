@@ -13,7 +13,7 @@ import json
 
 import frappe
 from frappe import _
-from frappe.utils import cint, flt, get_datetime
+from frappe.utils import cint, cstr, flt, get_datetime
 
 from cetech_commerce_bridge import collection, customer_requests, delivery_setup, off_sale, waiting_money
 from cetech_commerce_bridge.dispatch import board as dispatch_board
@@ -165,6 +165,16 @@ def _guided_groups():
 	"""An order's part for accounts and for a storekeeper, from ERPNext's own documents
 	(guided/orders.py): payments to book, orders to pack, Delivery Notes to hand over or send out."""
 	return guided_orders.home_groups(_may(ORDER))
+
+
+@frappe.whitelist()
+@one_page()
+def tasks(group):
+	"""One group of ERPNext's documents with every row, on a page of its own. The first page shows the
+	first ones only, and the rest were out of reach until those were done."""
+	_require_user()
+	found = guided_orders.whole_group(cstr(group), _may(ORDER))
+	return found or {"key": cstr(group), "title": "", "note": None, "count": 0, "rows": [], "kind": "tasks"}
 
 
 def _order_groups():
@@ -557,6 +567,7 @@ def opened(what, args=None):
 	pages = {
 		"order": order,
 		"orders": orders,
+		"tasks": tasks,
 		"products": products,
 		"request": guided_requests.request,
 		"queue": guided_requests.queue,

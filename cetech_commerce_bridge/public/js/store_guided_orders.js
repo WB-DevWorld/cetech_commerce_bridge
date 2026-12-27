@@ -166,8 +166,29 @@
 
 	// A group of Orders and Shops whose rows are ERPNext documents: each opens its document in one press.
 	function tasksHtml(group) {
-		let html = '<section class="cb-card" data-group="' + esc(group.key) + '"><h2>' + esc(group.title) + ' <span class="cb-count">' + group.count + "</span></h2>";
-		if (group.note) html += '<p class="cb-muted">' + esc(group.note) + "</p>";
+		let html = '<section class="cb-card" ' + groupMark(group) + "><h2>" + esc(group.title) + ' <span class="cb-count">' + group.count + "</span></h2>";
+		html += taskRowsHtml(group);
+		if (group.count > group.rows.length && !group.counted_in_rows) {
+			html += '<button type="button" class="cb-btn link" data-go="tasks/' + esc(group.key) + '">' + esc(t("See all {0}", [group.count])) + "</button>";
+		}
+		return html + "</section>";
+	}
+
+	// The same group with every row, on a page of its own (store-home/tasks/<group>).
+	function tasksPageHtml(group) {
+		let html = '<button type="button" class="cb-btn link cb-back" data-go="">‹ ' + esc(t("Return to Orders and Shops")) + "</button>";
+		html += "<h1>" + esc(group.title || t("Nothing is waiting here")) + "</h1>";
+		if (!group.rows.length) return html + '<p class="cb-empty">' + esc(t("Nothing in this list waits for you now.")) + "</p>";
+		return html + '<section class="cb-card" ' + groupMark(group) + ">" + taskRowsHtml(group) + "</section>";
+	}
+
+	// Its name goes with the row that is pressed, so that the form can name the way back.
+	function groupMark(group) {
+		return 'data-group="' + esc(group.key) + '" data-title="' + esc(group.title) + '"';
+	}
+
+	function taskRowsHtml(group) {
+		let html = group.note ? '<p class="cb-muted">' + esc(group.note) + "</p>" : "";
 		group.rows.forEach(function (row) {
 			// A row of the Dispatch Board or a rider's run is a page of this one, not a record of ERPNext.
 			html +=
@@ -183,10 +204,7 @@
 				(row.end ? '<span class="cb-row-end"><strong>' + esc(row.end) + "</strong></span>" : "") +
 				"</a>";
 		});
-		if (group.count > group.rows.length && !group.counted_in_rows) {
-			html += '<p class="cb-muted">' + esc(t("The first {0} are shown.", [group.rows.length])) + "</p>";
-		}
-		return html + "</section>";
+		return html;
 	}
 
 	function address(record) {
@@ -206,25 +224,63 @@
 
 	// Kept for this tab only, so that Return goes back to the list the person was working through,
 	// also after the order has moved on to another one.
-	function remember(name, key) {
+	function keep(value) {
 		const kept = store();
-		if (!kept || !name) return;
+		if (!kept) return;
 		try {
-			kept.setItem(KEPT, JSON.stringify({ name: name, key: QUEUES[key] ? key : "" }));
+			kept.setItem(KEPT, JSON.stringify(value));
 		} catch (error) {
 			// A full or closed store: Return then goes to the list the order is in now.
 		}
 	}
 
-	function queueOf(path) {
+	function keptList() {
 		const kept = store();
-		let from = null;
 		try {
-			from = kept ? JSON.parse(kept.getItem(KEPT) || "null") : null;
+			return (kept && JSON.parse(kept.getItem(KEPT) || "null")) || {};
 		} catch (error) {
-			from = null;
+			return {};
 		}
-		if (from && path.name && from.name === path.name && QUEUES[from.key]) {
+	}
+
+	function remember(name, key) {
+		if (name) keep({ name: name, key: QUEUES[key] ? key : "" });
+	}
+
+	// A row of a list of documents was pressed: kept by its document, or as the new one it starts.
+	function rememberTask(at) {
+		const group = at.closest ? at.closest("[data-group]") : null;
+		if (!group || !group.dataset.title) return;
+		const data = at.dataset;
+		keep({ task: { key: group.dataset.group, title: group.dataset.title }, record: data.doctype + "/" + data.name, makes: Boolean(data.make) });
+	}
+
+	// On that document's form: from here on the list belongs to the order, whichever of its documents follows.
+	// `record` is empty for a document that is not saved yet, which only a row that makes one opens.
+	function belongs(path, record) {
+		const from = keptList();
+		if (from.task && !from.order && (from.makes ? !record : from.record === record)) keep(Object.assign(from, { order: orderOf(path) }));
+	}
+
+	// Back in a list: the row that was opened from it is in sight and in hand, if it still waits.
+	function backAtRow(el) {
+		const record = keptList().record;
+		const row = record && Array.from(el.querySelectorAll('[data-act="sg-open"]')).find((one) => one.dataset.doctype + "/" + one.dataset.name === record);
+		if (!row) return;
+		row.scrollIntoView({ block: "center" });
+		row.focus({ preventScroll: true });
+	}
+
+	function orderOf(path) {
+		return path.shop + "/" + path.number;
+	}
+
+	function queueOf(path) {
+		const from = keptList();
+		if (from.task && from.order === orderOf(path)) {
+			return { key: from.task.key, label: from.task.title, route: "tasks/" + from.task.key };
+		}
+		if (path.name && from.name === path.name && QUEUES[from.key]) {
 			return { key: from.key, label: t(QUEUES[from.key]), route: "orders/" + from.key };
 		}
 		return path.queue || null;
@@ -463,6 +519,7 @@
 		const data = at.dataset;
 		const frappe = context.frappe;
 		if (data.act === "sg-open") {
+			rememberTask(at);
 			if (data.make) make(frappe, data.make, data.name, context.reload);
 			else open(frappe, { doctype: data.doctype, name: data.name });
 			return true;
@@ -546,6 +603,7 @@
 				if (!path) return lead(frm);
 				const holder = root.document.createElement("div");
 				holder.className = "sg-holder";
+				belongs(path, fresh ? "" : frm.doctype + "/" + frm.doc.name);
 				holder.innerHTML = bannerHtml(path);
 				holder.addEventListener("click", function (event) {
 					const at = event.target.closest("[data-act]");
@@ -583,6 +641,9 @@
 		queueOf: queueOf,
 		remember: remember,
 		tasksHtml: tasksHtml,
+		tasksPageHtml: tasksPageHtml,
+		belongs: belongs,
+		backAtRow: backAtRow,
 		topHtml: topHtml,
 		wire: wire,
 	};
