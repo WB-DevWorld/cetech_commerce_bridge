@@ -51,7 +51,7 @@ from cetech_commerce_bridge.customer_requests import (
 	TOLD,
 	WAITS_FOR_PRODUCT,
 )
-from cetech_commerce_bridge.guided import addresses, checking, damaged, market
+from cetech_commerce_bridge.guided import addresses, checking, damaged, market, numbers
 from cetech_commerce_bridge.shop_shelves import why_no_shelf
 from cetech_commerce_bridge.wording import in_words
 
@@ -1215,9 +1215,16 @@ def _queues():
 		records[key]["behind"].append(doc)
 		if task.get("pieces"):
 			records[key]["pieces"][doc.item] = task["pieces"]
+	# A storekeeper plans the day by what comes first: a count that was begun, then by the supplier's day.
+	queues.get("receive", []).sort(key=_expected)
 	for key, rows in queues.items():
 		queues[key] = [_record_row(row, memo) if "behind" in row else row for row in rows]
 	return queues
+
+
+def _expected(row):
+	day = (row.get("task") or {}).get("expected")
+	return (bool(day), getdate(day))
 
 
 def _request_row(doc, task, memo):
@@ -2211,6 +2218,12 @@ def _on_receipt(form, behind):
 		return _on_return(form)
 	apart = checking.damaged_place(form.company) if form.company else None
 	counting = [*_units(form), *_counting(apart, form.new)]
+	if form.new and any(numbers.asked_for(row.item_code) for row in form.rows):
+		counting.append(
+			_(
+				"Some of these goods are kept by a serial number, a batch or an expiry date. You are asked for them once the count is saved."
+			)
+		)
 	if form.new:
 		task = _form_task(
 			"receiving",
@@ -2230,6 +2243,9 @@ def _on_receipt(form, behind):
 	if form.docstatus == 0:
 		mine, refused = _not_refused("put_in", RECEIPT, form.name)
 		area = _checking_area(form)
+		numbered = numbers.of_receipt(frappe.get_doc(RECEIPT, form.name))
+		if mine and any(not line.done for line in numbered):
+			return _numbers_first(numbered)
 		task = _form_task(
 			"receiving",
 			"receive",
@@ -2250,6 +2266,9 @@ def _on_receipt(form, behind):
 				"label": _("Put the goods into stock"),
 				"does": _("Submits this Purchase Receipt."),
 			},
+			also=[{"kind": "numbers", "label": _("Correct the serial numbers or batches")}]
+			if numbered and _may(numbers.BUNDLE, "create")
+			else [],
 		)
 		task |= {"help": counting, "damaged": apart}
 		return task
@@ -2264,6 +2283,47 @@ def _on_receipt(form, behind):
 	area = _checking_area(form)
 	return _to_the_product(
 		form, behind, _("The accepted goods were checked and are out of {0}.").format(area) if area else None
+	)
+
+
+def _numbers_first(numbered):
+	"""ERPNext takes goods that are kept by a serial number, a batch or an expiry date into stock only with
+	them, and says so after the last press. They are asked for before it (guided/numbers.py)."""
+	open_ones = [line for line in numbered if not line.done]
+	serial, dated = any(line.serial for line in open_ones), any(line.expiry for line in open_ones)
+	batch = any(line.batch for line in open_ones)
+	if serial and batch:
+		title, label = (
+			(
+				_("Write down the serial numbers, batches and expiry dates")
+				if dated
+				else _("Write down the serial numbers and batches")
+			),
+			_("Write the numbers down"),
+		)
+	elif serial:
+		title, label = _("Write down the serial number of each piece"), _("Write the serial numbers")
+	elif dated:
+		title, label = _("Write down the batch and its expiry date"), _("Write the batch and expiry date")
+	else:
+		title, label = _("Write down the batch"), _("Write the batch")
+	goods = [_times(line.good + line.bad, line.title) for line in open_ones[:MOST_NAMED]]
+	if len(open_ones) > MOST_NAMED:
+		goods.append(_("and more"))
+	return _form_task(
+		"receiving",
+		"receive",
+		title,
+		_("{0}: these goods go into stock only with what stands on them. The count is saved.").format(
+			", ".join(goods)
+		),
+		_may(numbers.BUNDLE, "create"),
+		_("Somebody whose login may make a Serial and Batch Bundle in ERPNext writes them down."),
+		{
+			"kind": "numbers",
+			"label": label,
+			"does": _("Opens a window for them. Nothing is in stock yet."),
+		},
 	)
 
 
@@ -2393,6 +2453,12 @@ def _on_return(form):
 		mine, refused = _not_refused("send_back", RECEIPT, form.name)
 		if not mine and not refused:
 			mine, refused = _not_refused("put_in", RECEIPT, form.name)
+		if mine and (unsaid := numbers.unsaid(frappe.get_doc(RECEIPT, form.name))):
+			return _which_pieces(
+				"damaged",
+				_("Say which pieces go back"),
+				_("{0}. The others stay in {1}.").format(_too_many_numbers(unsaid), places),
+			)
 		return _form_task(
 			"receiving",
 			"damaged",
@@ -2522,6 +2588,13 @@ def _on_move(form, behind):
 	goes = " ".join(goes)
 	mine = _my_turn("move") and _may(MOVE, "submit")
 	who = _("A storekeeper checks the goods and puts them on the shelf.")
+	unsaid = [] if form.new else numbers.unsaid(frappe.get_doc(MOVE, form.name))
+	if mine and unsaid:
+		return _which_pieces(
+			"shelf",
+			_("Say which pieces go to the shelf"),
+			_("{0}. The others stay in {1} and on the first page.").format(_too_many_numbers(unsaid), area),
+		)
 	# The form writes the rows itself (store_guided_requests_form.js): nobody has to know the warehouse.
 	ways = [{"kind": "apart", "label": _("Some are damaged or wrong"), "place": apart}] if apart else []
 	if form.new:
@@ -2564,6 +2637,36 @@ def _on_move(form, behind):
 		)
 	task["help"] = looking
 	return task
+
+
+def _too_many_numbers(rows):
+	return "; ".join(
+		_("{0}, but {1} serial numbers").format(
+			_times(
+				abs(flt(row.get("transfer_qty") or row.get("stock_qty") or row.qty)),
+				row.item_name or row.item_code,
+			),
+			len(numbers.get_serial_nos(row.serial_no)),
+		)
+		for row in rows[:MOST_NAMED]
+	)
+
+
+def _which_pieces(queue, title, why):
+	"""Fewer pieces go than serial numbers stand on the row. ERPNext refuses that at the last press."""
+	return _form_task(
+		"receiving",
+		queue,
+		title,
+		why,
+		True,
+		None,
+		{
+			"kind": "which",
+			"label": _("Tick the pieces that go"),
+			"does": _("The quantity follows what you tick. Nothing is moved yet."),
+		},
+	)
 
 
 def _moving(form, rows):

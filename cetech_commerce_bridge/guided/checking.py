@@ -30,6 +30,7 @@ from frappe import _
 from frappe.utils import flt
 
 from cetech_commerce_bridge import shop_shelves
+from cetech_commerce_bridge.guided import numbers
 
 RECEIPT = "Purchase Receipt"
 MOVE = "Stock Entry"
@@ -182,8 +183,8 @@ def _moved_in_the_name_of(receipts):
 @frappe.whitelist()
 def to_the_shelf(source_name, target_doc=None):
 	"""A new Material Transfer with what still waits of one Purchase Receipt. ERPNext's own mapping
-	makes it (batches and serial numbers come with it, and it asks for the rights); the rows that were
-	moved already are left out and the shelf is filled in where it is known."""
+	makes it and asks for the rights; the rows that were moved already are left out, the shelf is filled in
+	where it is known, and goods with a serial number or a batch get the ones that still stand there."""
 	from erpnext.stock.doctype.purchase_receipt.purchase_receipt import make_stock_entry
 
 	receipt = frappe.get_doc(RECEIPT, source_name)
@@ -198,12 +199,16 @@ def to_the_shelf(source_name, target_doc=None):
 		if not found:
 			continue
 		if abs(found.pieces - flt(came.stock_qty)) > TINY:
-			# A part of the row: counted in single pieces, and its serial numbers are for the person to pick.
-			row.update({"qty": found.pieces, "uom": came.stock_uom, "conversion_factor": 1})
-			row.update({"transfer_qty": found.pieces, "serial_no": None, "serial_and_batch_bundle": None})
+			# A part of the row: counted in single pieces.
+			_in_pieces(row, found.pieces)
 		row.t_warehouse = _shelf_of_row(came, receipt.company)
-		rows.append(row)
+		here = numbers.standing(came, found.warehouse, found.pieces)
+		rows.extend([row] if here is None else numbers.shared_out(row, here, _in_pieces))
 	return _filled(move, rows, receipt.company)
+
+
+def _in_pieces(row, pieces):
+	row.update({"qty": pieces, "transfer_qty": pieces, "uom": row.stock_uom, "conversion_factor": 1})
 
 
 @frappe.whitelist()
@@ -219,22 +224,22 @@ def rest_to_the_shelf(source_name, target_doc=None):
 	rows = []
 	for item, pieces in sorted(found.items()):
 		about = frappe.db.get_value("Item", item, ["item_name", "stock_uom"], as_dict=True)
-		rows.append(
-			move.append(
-				"items",
-				{
-					"item_code": item,
-					"item_name": about.item_name,
-					"qty": pieces,
-					"transfer_qty": pieces,
-					"uom": about.stock_uom,
-					"stock_uom": about.stock_uom,
-					"conversion_factor": 1,
-					"s_warehouse": source_name,
-					"t_warehouse": _usual_shelf(item, company),
-				},
-			)
+		row = move.append(
+			"items",
+			{
+				"item_code": item,
+				"item_name": about.item_name,
+				"qty": pieces,
+				"transfer_qty": pieces,
+				"uom": about.stock_uom,
+				"stock_uom": about.stock_uom,
+				"conversion_factor": 1,
+				"s_warehouse": source_name,
+				"t_warehouse": _usual_shelf(item, company),
+			},
 		)
+		here = numbers.standing_anyhow(item, source_name, pieces)
+		rows.extend([row] if here is None else numbers.shared_out(row, here, _in_pieces))
 	return _filled(move, rows, company)
 
 

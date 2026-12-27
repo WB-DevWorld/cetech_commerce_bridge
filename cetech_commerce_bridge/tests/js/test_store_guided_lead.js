@@ -65,7 +65,13 @@ test("each form with a line of ours loads the rule first, and the page file does
 	assert.match(hooks, /_ORDER_FORM = \[\s*"public\/js\/store_guided_lead\.js",\s*"public\/js\/store_guided_requests\.js",\s*"public\/js\/store_guided_orders\.js",\s*"public\/js\/store_guided_form\.js",\s*\]/);
 	guided.FORMS.forEach((doctype) => {
 		// A payment is a customer's or a supplier's: that form has the line of buying beside this one.
-		const files = doctype === "Payment Entry" ? '[*_ORDER_FORM, "public/js/store_guided_requests_form.js"],' : "_ORDER_FORM,";
+		const files =
+			doctype === "Payment Entry"
+				? '[*_ORDER_FORM, "public/js/store_guided_requests_form.js"],'
+				: // A parcel can hold goods with a serial number: their window stands before the file that starts the line.
+					doctype === "Delivery Note"
+					? '[*_ORDER_FORM[:-1], "public/js/store_guided_numbers.js", _ORDER_FORM[-1]],'
+					: "_ORDER_FORM,";
 		assert.ok(hooks.includes('"' + doctype + '": ' + files), doctype);
 	});
 	const style = fs.readFileSync(path.join(ROOT, "public", "css", "store_guided.css"), "utf8");
