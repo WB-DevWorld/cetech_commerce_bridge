@@ -119,7 +119,7 @@ def path(order, lines=(), here=None):
 	``customer`` and ``total`` (only for a person who may read the store order), ``steps`` (each
 	``key``, ``label``, ``number``, ``state``, ``note``, ``shown``, and ``record`` when the person may
 	open one), ``did`` (sentences), ``next`` (the card ``simple.next_step`` gives, its first button
-	named by its outcome), ``also`` (what else is open for this person), ``others`` (what waits for
+	named by its outcome, and ``work``: ``accounts``, ``stock`` or ``orders``), ``also`` (what else is open for this person), ``others`` (what waits for
 	somebody else), ``back`` and ``queue``.
 	"""
 	reads_order = bool(frappe.has_permission(ORDER, "read", doc=order.name))
@@ -222,7 +222,7 @@ def _decide(order, lines=(), here=None):
 		if not task["mine"]:
 			others.append(task["sentence"])
 		elif card is goods and (on_it or card.get("aside") or not card.get("buttons")):
-			if not over:
+			if not over and not (facts.sales_order and cint(facts.sales_order.skip_delivery_note)):
 				others.append(_then(card))
 			card = task["card"]
 		else:
@@ -235,7 +235,21 @@ def _decide(order, lines=(), here=None):
 		if form == after_sale.CLAIM:
 			also = [task for task in also if task["buttons"][0].get("name") != here[1]]
 		_act_here(card, here, facts)
+	papers = [task["card"] for task in (booking, refund, invoicing) if task]
+	card["work"] = _whose_work(card, card is goods, papers, form, facts)
 	return facts, card, booking, invoicing, also, others, goods
+
+
+def _whose_work(card, is_goods, papers, form, facts):
+	"""What kind of work the next action is: ``accounts``, ``stock``, or ``orders`` for the order itself.
+	Somebody who works through a list is led on to its next row, unless what is left on this order is the
+	same kind of work. In a small shop one login holds all three, so rights do not say it."""
+	if card.get("case") in SUPPORT:
+		return "orders"
+	if any(card is paper for paper in papers) or (not is_goods and form in (PAYMENT_ENTRY, SALES_INVOICE)):
+		return "accounts"
+	submitted = facts.sales_order and facts.sales_order.docstatus == 1
+	return "stock" if submitted else "orders"
 
 
 @frappe.whitelist()
@@ -601,6 +615,8 @@ def _facts(order):
 	facts.invoices = facts.invoices or invoices.of_order(None)
 	facts.collect = collection.standing(order)
 	facts.kind = COLLECT if facts.collect else DELIVER
+	# What the customer takes at the counter waits for no rider: the board leaves it out too.
+	facts.on_board = facts.on_board and facts.kind == DELIVER
 	after_sale.read(order, facts)
 	facts.makes_payments = bool(
 		cint(frappe.db.get_value(CONNECTION, order.external_instance, "make_payment_entries"))

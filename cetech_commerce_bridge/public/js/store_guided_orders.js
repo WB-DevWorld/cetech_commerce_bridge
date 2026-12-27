@@ -30,6 +30,9 @@
 	const RUN = "Bridge Dispatch Run";
 	const FORMS = ["Sales Order", "Delivery Note", "Payment Entry", "Sales Invoice", "Shipment", "Warranty Claim"];
 	const KEPT = "store-guided-queue";
+	// How many rows after the one pressed are kept.
+	const FOLLOWING = 40;
+	const NEXT_IN = "cetech_commerce_bridge.simple.next_in";
 	// The lists of Orders and Shops, under the names the page and the server use.
 	const QUEUES = {
 		payments: "Check these payments",
@@ -40,6 +43,13 @@
 		back: "Goods that came back",
 		asked: "Customers who came back about an order",
 		collect: "Waiting to be collected",
+	};
+	// What kind of work a list is; every other one is about the orders themselves. In a small shop one login
+	// often holds all three, and somebody who books payments is not sent off to pack.
+	const WORK_OF_LIST = {
+		"tasks/book": "accounts", "tasks/invoices": "accounts", "tasks/rider_cash": "accounts",
+		"tasks/pack": "stock", "tasks/hand": "stock", "tasks/stay": "stock", "tasks/courier": "stock", "tasks/runs": "stock",
+		"orders/deliver": "stock",
 	};
 
 	function t(text, values) {
@@ -146,6 +156,7 @@
 		(path.others || []).forEach(function (line) {
 			html += '<p class="sg-others">' + esc(line) + "</p>";
 		});
+		html += '<div class="sg-following" aria-live="polite"></div>';
 		// What a customer says about the order is written down here (store_guided_after_sale.js): a light
 		// button, since on most days nobody rings.
 		if (path.asks) {
@@ -243,16 +254,25 @@
 		}
 	}
 
-	function remember(name, key) {
-		if (name) keep({ name: name, key: QUEUES[key] ? key : "" });
+	// `following`: the rows that stood after it, so that the next one goes on from there.
+	function remember(name, key, following) {
+		if (name) keep({ name: name, key: QUEUES[key] ? key : "", following: (following || []).slice(0, FOLLOWING) });
 	}
 
 	// A row of a list of documents was pressed: kept by its document, or as the new one it starts.
 	function rememberTask(at) {
 		const group = at.closest ? at.closest("[data-group]") : null;
 		if (!group || !group.dataset.title) return;
-		const data = at.dataset;
-		keep({ task: { key: group.dataset.group, title: group.dataset.title }, record: data.doctype + "/" + data.name, makes: Boolean(data.make) });
+		const rows = Array.from(group.querySelectorAll('[data-act="sg-open"]'));
+		keepTask({ key: group.dataset.group, title: group.dataset.title }, at.dataset, rows.slice(rows.indexOf(at) + 1).map((row) => recordOf(row.dataset)));
+	}
+
+	function keepTask(task, record, following) {
+		keep({ task: task, record: recordOf(record), makes: Boolean(record.make), following: (following || []).slice(0, FOLLOWING) });
+	}
+
+	function recordOf(row) {
+		return row.doctype + "/" + row.name;
 	}
 
 	// On that document's form: from here on the list belongs to the order, whichever of its documents follows.
@@ -275,15 +295,74 @@
 		return path.shop + "/" + path.number;
 	}
 
-	function queueOf(path) {
+	// The list this order was opened from in this tab, or null.
+	function cameFrom(path) {
 		const from = keptList();
 		if (from.task && from.order === orderOf(path)) {
-			return { key: from.task.key, label: from.task.title, route: "tasks/" + from.task.key };
+			return { key: from.task.key, label: from.task.title, route: "tasks/" + from.task.key, record: from.record, following: from.following };
 		}
 		if (path.name && from.name === path.name && QUEUES[from.key]) {
-			return { key: from.key, label: t(QUEUES[from.key]), route: "orders/" + from.key };
+			return { key: from.key, label: t(QUEUES[from.key]), route: "orders/" + from.key, record: from.name, following: from.following };
 		}
-		return path.queue || null;
+		return null;
+	}
+
+	function queueOf(path) {
+		const from = cameFrom(path);
+		return from ? { key: from.key, label: from.label, route: from.route } : path.queue || null;
+	}
+
+	// ---- The next one of that list ----------------------------------------------------------------
+
+	// Once this person's part of an order is done, the next piece of work of the list they came from is one
+	// press away. Asked after the page stands, so that nobody waits for it. `drawn` is told when it is there.
+	function askNext(path, el, drawn) {
+		const from = cameFrom(path);
+		const place = from && el.querySelector(".sg-following");
+		if (!place) return;
+		root.frappe
+			.call({ method: NEXT_IN, args: { group: from.route, record: from.record, following: JSON.stringify(from.following || []) } })
+			.then(function (response) {
+				const answer = response && response.message;
+				if (!answer || !place.isConnected) return;
+				path.following = answer.next;
+				place.innerHTML = followingHtml(path, from, answer);
+				if (answer.next && !ownFirst(path, from)) {
+					el.querySelectorAll(".sg-next .primary, .cb-next .primary").forEach((button) => button.classList.remove("primary"));
+				}
+				if (drawn) drawn();
+			});
+	}
+
+	// What is still to do on this order goes first while it is the same kind of work as the list: whoever
+	// packed it also hands it to the courier. Another kind of work waits on its own list, and the button for
+	// it stays on the page, light. So does a card that waits, for a customer's money for one.
+	function ownFirst(path, from) {
+		if (path.next.waits || !(path.next.buttons || []).some((button) => !button.minor)) return false;
+		return (path.next.work || "orders") === (WORK_OF_LIST[from.route] || "orders");
+	}
+
+	function followingHtml(path, from, answer) {
+		if (!answer.next) return '<p class="sg-does">' + esc(t("{0}: nothing more waits there.", [from.label])) + "</p>";
+		return (
+			'<div class="sg-buttons">' +
+			buttonHtml({ label: t("Next: {0}", [answer.next.title]) }, "following", !ownFirst(path, from)) +
+			'</div><p class="sg-does">' +
+			esc(answer.left === 1 ? t("The last one in {0}.", [from.label]) : t("{0} more wait in {1}.", [answer.left, from.label])) +
+			"</p>"
+		);
+	}
+
+	function goOn(path, context) {
+		const from = keptList();
+		const next = path.following;
+		if (!next) return;
+		const left = from.following || [];
+		if (from.task) {
+			keepTask(from.task, next, left.slice(left.indexOf(recordOf(next)) + 1));
+			if (next.make) return make(context.frappe, next.make, next.name, context.reload);
+		} else remember(next.name, from.key, left.slice(left.indexOf(next.name) + 1));
+		open(context.frappe, next);
 	}
 
 	// ---- What a press does ------------------------------------------------------------------------
@@ -535,6 +614,7 @@
 		const parts = String(data.sg || "").split(":");
 		if (parts[0] === "back") open(frappe, path.back);
 		else if (parts[0] === "queue") goTo(frappe, (queueOf(path) || {}).route);
+		else if (parts[0] === "following") goOn(path, context);
 		else if (parts[0] === "asks") root.storeGuidedAfterSale && root.storeGuidedAfterSale.open(path.asks, context);
 		else if (parts[0] === "next") act(path.next.buttons[Number(parts[1])], path, context);
 		else if (parts[0] === "also") act(path.also[Number(parts[1])].buttons[Number(parts[2])], path, context);
@@ -613,6 +693,8 @@
 				});
 				layout.prepend(holder);
 				lead(frm);
+				// A draft is work that is not finished, whatever list its row stood in before.
+				if (frm.doc.docstatus) askNext(path, holder, () => lead(frm));
 			},
 		});
 	}
@@ -644,6 +726,8 @@
 		tasksPageHtml: tasksPageHtml,
 		belongs: belongs,
 		backAtRow: backAtRow,
+		askNext: askNext,
+		followingHtml: followingHtml,
 		topHtml: topHtml,
 		wire: wire,
 	};

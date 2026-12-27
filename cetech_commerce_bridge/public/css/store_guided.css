@@ -100,6 +100,8 @@
 .cb-lead-line .page-head .btn.btn-primary { background: var(--btn-default-bg); color: var(--text-color); }
 .cb-lead-form .sg-btn.primary { background: var(--card-bg, var(--bg-color)); border-color: var(--border-color); color: var(--text-color); }
 .cb-lead-form .cb-guide .btn-primary { background: var(--btn-default-bg); color: var(--text-color); }
+/* While a question of this order is being answered, its own button is the one dark one. */
+.cb-simple:has(.cb-ask:not([hidden])) .sg-following { display: none; }
 .sg-also { border-top: 1px solid var(--border-color); padding-top: 10px; margin: 0 0 10px; }
 .sg-ways { display: flex; flex-wrap: wrap; gap: 4px 20px; border-top: 1px solid var(--border-color); padding-top: 6px; }
 .sg-link { min-height: 44px; padding: 8px 0; border: 0; background: none; color: var(--text-color); font-size: 15px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; text-align: left; }

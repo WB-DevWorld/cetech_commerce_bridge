@@ -304,6 +304,7 @@ class TestAnOrderThatIsDelivered(GuidedCase):
 		found = self.path(7201)
 		self.assertEqual(self.steps(found)["packed"]["state"], "here")
 		self.assertEqual(self.first(found)["label"], "Make its Delivery Note")
+		self.assertEqual(found["next"]["work"], "stock")
 		self.assertEqual(found["queue"]["key"], "deliver")
 		packs = self.on_form(self.keeper, "Sales Order", draft.name)
 		self.assertEqual(self.first(packs)["action"], "make_note")
@@ -403,6 +404,9 @@ class TestAnOrderThatIsDelivered(GuidedCase):
 		self.assertEqual(found["next"]["who"], "Stock staff do this on the Dispatch Board.")
 		board = as_user(self.keeper, lambda: guided.path(self.kept(7202)))["next"]["buttons"][0]
 		self.assertEqual((board["action"], board["route"]), ("route", f"store-home/runs/{note.name}"))
+		# What a customer takes at the counter waits there for nobody.
+		self.deliver(self.pick_up(7203))
+		self.assertEqual(self.path(7203)["next"]["title"], "Handed over")
 
 		def with_shipments(*statuses, told=()):
 			facts = guided._facts(self.kept(7202))
@@ -766,7 +770,12 @@ class TestOnceTheGoodsHaveLeft(GuidedCase):
 		# Accounts are led by the payment, and the goods are said beside it in the same words.
 		accounts = self.path(7253, self.accounts)
 		self.assertEqual(accounts["next"]["title"], "Book the payment")
+		self.assertEqual(accounts["next"]["work"], "accounts")
 		self.assertIn("For the goods: Sent out.", accounts["others"])
+		# An order of plans or services has no goods to speak of.
+		frappe.db.set_value("Sales Order", draft.name, "skip_delivery_note", 1)
+		self.assertFalse([line for line in self.path(7253, self.accounts)["others"] if "goods" in line])
+		frappe.db.set_value("Sales Order", draft.name, "skip_delivery_note", 0)
 		# Booked after the goods left: that is what happened last, and now only the invoice is open.
 		as_user(self.accounts, submit, "Payment Entry", payment)
 		done = self.path(7253)
@@ -871,6 +880,7 @@ class TestAnAddressTheLoginMayNotRead(GuidedCase):
 		with self.refused():
 			found = self.path(7264)
 		self.assertEqual(self.first(found)["label"], "Check and submit the Sales Order")
+		self.assertEqual(found["next"]["work"], "orders")
 		self.assertIsNone(found["next"]["who"])
 		self.assertTrue(draft.name)
 
@@ -1021,6 +1031,18 @@ class TestAnOrderTheShopTookBack(GuidedCase):
 		self.assertEqual((shown["count"], len(shown["rows"])), (25, guided.ROWS_ON_LIST))
 		page = as_user(self.accounts, simple.opened, "tasks", {"group": "book"})["answer"]
 		self.assertEqual((page["title"], page["count"], len(page["rows"])), (shown["title"], 25, 25))
+		# While it waits it is the work. Once it is booked, the next one goes on from where the person was.
+		rows = [f"{row['doctype']}/{row['name']}" for row in page["rows"]]
+		self.assertIsNone(as_user(self.accounts, simple.next_in, "tasks/book", rows[3], rows[4:]))
+		frappe.db.set_value("Payment Entry", page["rows"][3]["name"], "docstatus", 1)
+		frappe.db.set_value("Payment Entry", page["rows"][4]["name"], "docstatus", 1)
+		found = as_user(self.accounts, simple.next_in, "tasks/book", rows[3], frappe.as_json(rows[4:]))
+		self.assertEqual((found["left"], found["next"]["name"]), (23, page["rows"][5]["name"]))
+		found = as_user(self.accounts, simple.next_in, "tasks/book", rows[3], ["Payment Entry/gone"])
+		self.assertEqual(found["next"]["name"], page["rows"][0]["name"])
+		self.assertEqual(
+			as_user(self.keeper, simple.next_in, "tasks/book", rows[3]), {"left": 0, "next": None}
+		)
 		# Read with the rights of whoever asks: the address gives nobody a list that is not theirs.
 		for user, key in ((self.keeper, "book"), (self.accounts, "pack"), (self.accounts, "nothing")):
 			self.assertEqual(as_user(user, simple.tasks, key)["rows"], [], (user, key))

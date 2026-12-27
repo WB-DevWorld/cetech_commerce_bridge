@@ -1128,12 +1128,15 @@ def _booked_invoice(doc, facts):
 			[_reconcile(doc)] if _pays() else [],
 			who=None if _pays() else _("Accounts match them."),
 		)
-	return _card(
+	card = _card(
 		_("{0} is still to come in").format(amount),
 		_("No payment is booked for it. When the money is there, write it down here."),
 		_payment_buttons(doc, begun, _("Write down the payment")),
 		who=None if _pays() else _("Accounts write it down when the money is there."),
 	)
+	# Nobody can do anything about it today: whoever works through a list is led on to the next one.
+	card["waits"] = int(not begun)
+	return card
 
 
 def _not_used(payment):

@@ -75,11 +75,18 @@ REQUEST = customer_requests.REQUEST
 
 # The group of orders whose money nobody at the shop has confirmed yet (waiting_money.py).
 MONEY = "money"
+# Orders made ready that the customer has not collected yet (collection.py, D79). They wait for the
+# customer, so none of them is anybody's next piece of work.
+COLLECT = "collect"
+# The lists that are work: whoever has waited longest for it stands first. All orders, and the ones whose
+# money somebody looks for, show the newest first.
+LONGEST_WAIT_FIRST = frozenset({"payments", "stopped", "paid", "submit", "deliver", "back", "asked"})
 
 ROWS_ON_HOME = 5
 ROWS_ON_LIST = 20
 # The most orders of one list. Where more wait, the ones that waited longest are in it.
 MOST_LOOKED_AT = 500
+OLDEST_FIRST = "date_created asc, name asc"
 
 ROW_FIELDS = (
 	"name",
@@ -217,7 +224,7 @@ def _order_groups():
 
 def _orders_group(key, title, filters, mine=True):
 	count = frappe.db.count(ORDER, filters)
-	rows = _order_rows(filters, ROWS_ON_HOME) if count else []
+	rows = _order_rows(filters, ROWS_ON_HOME, oldest_first=key in LONGEST_WAIT_FIRST) if count else []
 	return {
 		"key": key,
 		"title": title,
@@ -383,24 +390,12 @@ def held_words(reason):
 
 @frappe.whitelist()
 def orders(group=None, search=None, start=0):
-	"""Orders, newest first: one group of the first page, or the ones whose number, customer or
-	phone holds the words searched for."""
+	"""One group of the first page, whoever has waited longest first; or all orders, or the ones whose
+	number, customer or phone holds the words searched for, the newest first."""
 	_require(ORDER)
-	filters, or_filters = {}, None
-	if group == "payments":
-		filters = {"intake_state": NEEDS_A_PERSON, "payment_problem": 1}
-	elif group == "stopped":
-		filters = {"intake_state": NEEDS_A_PERSON, "payment_problem": 0}
-	elif group == "paid":
-		filters = _paid_filters()
-	elif group == MONEY:
-		filters = _names(waiting_money.names(MOST_LOOKED_AT))
-	elif group in ("submit", "deliver", "back"):
-		filters = _names(_at_stage(group))
-	elif group == "asked":
-		filters = _names(list(guided_orders.after_sale.waiting()))
-	elif group == COLLECT:
+	if group == COLLECT:
 		return _collect_list(search, start)
+	filters, or_filters = _group_filters(group), None
 	search = " ".join(str(search or "").split())[:80]
 	if search:
 		like = ("like", f"%{search}%")
@@ -423,8 +418,58 @@ def orders(group=None, search=None, start=0):
 		ROWS_ON_LIST + 1 - len(rows),
 		or_filters=or_filters,
 		start=start and max(start - len(exact), 0),
+		oldest_first=group in LONGEST_WAIT_FIRST and not search,
 	)
 	return {"rows": rows[:ROWS_ON_LIST], "more": len(rows) > ROWS_ON_LIST}
+
+
+def _group_filters(group):
+	"""Which orders a group of the first page holds; every order for any other word."""
+	if group == "payments":
+		return {"intake_state": NEEDS_A_PERSON, "payment_problem": 1}
+	if group == "stopped":
+		return {"intake_state": NEEDS_A_PERSON, "payment_problem": 0}
+	if group == "paid":
+		return _paid_filters()
+	if group == MONEY:
+		return _names(waiting_money.names(MOST_LOOKED_AT))
+	if group in ("submit", "deliver", "back"):
+		return _names(_at_stage(group))
+	if group == "asked":
+		return _names(list(guided_orders.after_sale.waiting()))
+	return {}
+
+
+@frappe.whitelist()
+@one_page()
+def next_in(group, record, following=None):
+	"""The next piece of work in the list somebody works through, once ``record`` has left that list:
+	``{"left": how many wait there, "next": …}``. None while it is still in it: then it is the work.
+
+	``group``: the list's address, ``tasks/book`` or ``orders/submit``. ``following``: the records that
+	stood after it on the person's screen, so that they go on from where they were. When none of those
+	waits any more, the list's first one is next."""
+	_require_user()
+	kind, _slash, key = cstr(group).partition("/")
+	if kind == "tasks":
+		found = guided_orders.whole_group(key, _may(ORDER)) or {"rows": []}
+		waiting = {f"{row['doctype']}/{row['name']}": row for row in found["rows"] if row.get("doctype")}
+	elif key in LONGEST_WAIT_FIRST and _may(ORDER):
+		fields = ["name", "order_number"]
+		rows = frappe.get_list(ORDER, _group_filters(key), fields, order_by=OLDEST_FIRST, limit=0)
+		waiting = {row.name: row for row in rows}
+	else:
+		return None
+	if record in waiting:
+		return None
+	rows = [row for row in frappe.parse_json(following) or [] if row in waiting] or list(waiting)
+	return {"left": len(waiting), "next": _next_row(waiting[rows[0]]) if rows else None}
+
+
+def _next_row(row):
+	if row.get("doctype"):
+		return {key: row.get(key) for key in ("title", "doctype", "name", "make")}
+	return {"title": _("Order {0}").format(row.order_number), "doctype": ORDER, "name": row.name}
 
 
 def _paid_filters():
@@ -470,13 +515,13 @@ def _at_stage(stage):
 	return [row.name for row in made if (row.sales_order in back) == (stage == "back")]
 
 
-def _order_rows(filters, limit, or_filters=None, start=0):
+def _order_rows(filters, limit, or_filters=None, start=0, oldest_first=False):
 	rows = frappe.get_list(
 		ORDER,
 		filters=filters,
 		or_filters=or_filters,
 		fields=list(ROW_FIELDS),
-		order_by="date_created desc, name desc",
+		order_by=OLDEST_FIRST if oldest_first else "date_created desc, name desc",
 		limit_start=start,
 		limit_page_length=limit,
 	)
@@ -749,8 +794,6 @@ def _after_sales_order(doc, standing, step):
 # -------------------------------------------------
 # One group on the first page, its list, and the order's own step. An order that is delivered to the
 # customer shows exactly as before.
-
-COLLECT = "collect"
 
 
 def _collect_group():

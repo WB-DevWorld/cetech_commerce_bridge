@@ -537,6 +537,7 @@
 			if (guided() && order.path) order.next = order.path.next;
 			view.order = order;
 			draw(orderHtml(order));
+			if (guided() && order.path) guided().askNext(order.path, el);
 		}
 
 		function tookProducts(answer) {
@@ -629,7 +630,8 @@
 				event.preventDefault();
 				// Kept, so that the order's page can name the list to return to.
 				const group = at.closest("[data-group]");
-				if (guided()) guided().remember(data.order, group ? group.dataset.group : view.group || "");
+				const rows = Array.from((group || el).querySelectorAll("[data-order]")).map((row) => row.dataset.order);
+				if (guided()) guided().remember(data.order, group ? group.dataset.group : view.group || "", rows.slice(rows.indexOf(data.order) + 1));
 				go("order/" + data.order);
 			} else if (data.go !== undefined) {
 				go(data.go);
