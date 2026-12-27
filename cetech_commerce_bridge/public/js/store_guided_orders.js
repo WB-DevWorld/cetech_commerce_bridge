@@ -24,9 +24,10 @@
 	const DELIVERY = "cetech_commerce_bridge.woocommerce.delivery.";
 	const COLLECTION = "cetech_commerce_bridge.collection.";
 	const CAME_BACK = "cetech_commerce_bridge.guided.came_back.";
+	const AFTER_SALE = "cetech_commerce_bridge.guided.after_sale.";
 	const PAGE = "store-home";
 	const ORDER = "Bridge Store Order";
-	const FORMS = ["Sales Order", "Delivery Note", "Payment Entry", "Sales Invoice", "Shipment"];
+	const FORMS = ["Sales Order", "Delivery Note", "Payment Entry", "Sales Invoice", "Shipment", "Warranty Claim"];
 	const KEPT = "store-guided-queue";
 	// The lists of Orders and Shops, under the names the page and the server use.
 	const QUEUES = {
@@ -36,6 +37,7 @@
 		submit: "Sales Orders to check",
 		deliver: "Orders to deliver",
 		back: "Goods that came back",
+		asked: "Customers who came back about an order",
 		collect: "Waiting to be collected",
 	};
 
@@ -104,7 +106,7 @@
 
 	// The whole way, which order, its steps and what was done: the top of every place an order is shown.
 	function topHtml(path, options) {
-		const way = root.pimJourney && root.pimJourney.strip ? root.pimJourney.strip("fulfilment") : "";
+		const way = root.pimJourney && root.pimJourney.strip ? root.pimJourney.strip(path.phase || "fulfilment") : "";
 		return way + whatHtml(path, options) + stepsHtml(path) + didHtml(path);
 	}
 
@@ -143,6 +145,11 @@
 		(path.others || []).forEach(function (line) {
 			html += '<p class="sg-others">' + esc(line) + "</p>";
 		});
+		// What a customer says about the order is written down here (store_guided_after_sale.js): a light
+		// button, since on most days nobody rings.
+		if (path.asks) {
+			html += '<div class="sg-also"><p>' + esc(path.asks.line) + '</p><div class="sg-buttons">' + buttonHtml(path.asks, "asks", false) + "</div></div>";
+		}
 		const queue = options && options.noQueue ? null : queueOf(path);
 		if (!path.back && !queue) return html;
 		html += '<nav class="sg-ways" aria-label="' + esc(t("The way back")) + '">';
@@ -248,7 +255,7 @@
 	// The presses of the order's own page, made from a form. Each is the function the page calls.
 	// Whoever packs an order may say it is ready to collect, and may not read the store order: that
 	// person's press names the order's Sales Order (collection.py, `packs`).
-	const BY_SALES_ORDER = ["ready_to_collect", "not_ready_after_all", "nothing_more"];
+	const BY_SALES_ORDER = ["ready_to_collect", "not_ready_after_all", "nothing_more", "hold", "not_after_all"];
 
 	function ways(path, note) {
 		const which = path.name ? { name: path.name } : { sales_order: path.sales_order };
@@ -260,6 +267,8 @@
 			ready_to_collect: [COLLECTION + "ready_to_collect", which],
 			not_ready_after_all: [COLLECTION + "not_ready_after_all", which],
 			nothing_more: [CAME_BACK + "nothing_more", { sales_order: path.sales_order, note: note }],
+			hold: [AFTER_SALE + "hold", { sales_order: path.sales_order }],
+			not_after_all: [AFTER_SALE + "not_after_all", { sales_order: path.sales_order, note: note }],
 		};
 	}
 
@@ -314,6 +323,30 @@
 		});
 	}
 
+	// A press whose button names its function on the server and what it is about. `confirm` is asked first.
+	// `gone`: the document it deletes; where that one is on the screen, the first page of Orders and Shops
+	// comes next.
+	function post(button, context) {
+		const frappe = context.frappe;
+		const go = () =>
+			frappe.call({
+				method: button.method,
+				args: button.args,
+				freeze: true,
+				callback: function (response) {
+					if (!response || !response.message) return;
+					frappe.show_alert({ message: t("Done"), indicator: "green" });
+					const doc = context.frm && context.frm.doc;
+					if (button.gone && doc && doc.doctype === button.gone.doctype && doc.name === button.gone.name) {
+						frappe.model.clear_doc(doc.doctype, doc.name);
+						return frappe.set_route(PAGE);
+					}
+					if (context.reload) context.reload();
+				},
+			});
+		return button.confirm ? frappe.confirm(esc(button.confirm), go) : go();
+	}
+
 	// Whether this press can be made for this person: the order has a name they may use for it.
 	function pressable(button, path) {
 		return Boolean(path.name || (BY_SALES_ORDER.indexOf(button.action) >= 0 && path.sales_order));
@@ -338,6 +371,25 @@
 		});
 	}
 
+	// A form can stay open while somebody else changes the order: a customer rings and wants it cancelled,
+	// while its parcel is packed. So the server is asked once more before a document is submitted. Where it
+	// no longer offers this press, the line is drawn anew and says what comes now.
+	function stillSo(button, frm, frappe, go) {
+		return frappe.call({
+			method: METHOD,
+			args: { doctype: frm.doctype, name: frm.doc.name },
+			freeze: true,
+			callback: function (response) {
+				const path = (response && response.message) || {};
+				const cards = [path.next].concat(path.also || []);
+				const offered = cards.some((card) => card && (card.buttons || []).some((one) => one.action === button.action));
+				if (offered) return go();
+				frappe.show_alert({ message: t("Something changed since you opened this. Read what comes next now."), indicator: "orange" }, 10);
+				onForm(frm);
+			},
+		});
+	}
+
 	// One button of the line. `context`: {frappe, frm, reload}. On a form, Submit and Save are the
 	// form's own, so ERPNext checks as it always does; before a submit it asks in the button's words
 	// where the requests' script is loaded (its `submitAsking`), and in its own words where it is not.
@@ -347,20 +399,32 @@
 		if (!button) return;
 		if (button.action === "open") return open(frappe, button);
 		if (button.action === "route") return frappe.set_route(button.route);
+		if (button.action === "post") return post(button, context);
 		if (button.action === "submit_here") {
-			if (!frm) return;
-			const requests = root.storeGuidedRequests;
-			return requests && requests.submitAsking ? requests.submitAsking(frm, frappe, button.label) : frm.savesubmit();
+			return frm && stillSo(button, frm, frappe, function () {
+				const requests = root.storeGuidedRequests;
+				return requests && requests.submitAsking ? requests.submitAsking(frm, frappe, button.label) : frm.savesubmit();
+			});
 		}
 		if (button.action === "save_here") return frm && frm.save();
 		if (button.action === "numbers_here") return frm && root.storeGuidedNumbers && root.storeGuidedNumbers.open(frm, root);
 		if (button.action === "which_here") return frm && root.storeGuidedNumbers && root.storeGuidedNumbers.askWhich(frm, root);
+		if (button.action === "broken_here") return frm && root.storeGuidedAfterSale && root.storeGuidedAfterSale.askBroken(frm, frappe, button.place);
 		if (button.action === "set_here") {
 			// One field of the form set to what the button says, and the form's own save: on a submitted
 			// Shipment that is ERPNext's Update. Asked first, in the button's words.
 			if (!frm || !button.field) return;
-			const set = () => Promise.resolve(frm.set_value(button.field, button.value)).then(() => frm.save_or_update());
-			return button.confirm ? frappe.confirm(esc(button.confirm), set) : set();
+			const set = (more) => Promise.resolve(frm.set_value(Object.assign({ [button.field]: button.value }, button.also, more))).then(() => frm.save_or_update());
+			if (button.asks_into) {
+				// What was typed belongs in a field further down the form: it is asked here and written there.
+				return frappe.prompt(
+					[{ fieldtype: "Small Text", fieldname: "words", label: esc(button.ask), reqd: 1, default: frm.doc[button.asks_into] || "" }],
+					(values) => set({ [button.asks_into]: values.words }),
+					esc(button.label),
+					esc(button.label)
+				);
+			}
+			return button.confirm ? frappe.confirm(esc(button.confirm), () => set()) : set();
 		}
 		if (button.action === "make_note") {
 			// On the Sales Order itself this is the form's own Create, Delivery Note, which asks for the day
@@ -414,6 +478,7 @@
 		const parts = String(data.sg || "").split(":");
 		if (parts[0] === "back") open(frappe, path.back);
 		else if (parts[0] === "queue") goTo(frappe, (queueOf(path) || {}).route);
+		else if (parts[0] === "asks") root.storeGuidedAfterSale && root.storeGuidedAfterSale.open(path.asks, context);
 		else if (parts[0] === "next") act(path.next.buttons[Number(parts[1])], path, context);
 		else if (parts[0] === "also") act(path.also[Number(parts[1])].buttons[Number(parts[2])], path, context);
 		return true;

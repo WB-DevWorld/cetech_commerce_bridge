@@ -32,6 +32,7 @@ KEYS = {
 	"company",
 	"kind",
 	"kind_words",
+	"phase",
 	"customer",
 	"total",
 	"steps",
@@ -39,6 +40,7 @@ KEYS = {
 	"next",
 	"also",
 	"others",
+	"asks",
 	"back",
 	"queue",
 }
@@ -887,14 +889,18 @@ class TestAnOrderTheShopTookBack(GuidedCase):
 			sales_order = self.taken_back(number, status, payment_problem)
 			found = self.path(number, self.lead)
 			self.assertEqual(found["next"]["title"], "Cancelled or refunded at the shop", status)
-			self.assertEqual(self.actions(found), ["open", "deal_with"], status)
+			self.assertEqual(self.actions(found), ["post", "deal_with"], status)
 			button = self.first(found)
 			self.assertEqual(
-				(button["label"], button["doctype"], button["name"]),
-				("Cancel or change the Sales Order", "Sales Order", sales_order.name),
+				(button["label"], button["method"], button["args"]),
+				(
+					"Cancel the Sales Order",
+					"cetech_commerce_bridge.guided.withdrawn.finish",
+					{"sales_order": sales_order.name},
+				),
 				status,
 			)
-			self.assertIn("Nothing is cancelled until you cancel it there", button["does"])
+			self.assertTrue(found["next"]["buttons"][1]["minor"])
 			self.assertIn(sales_order.name, found["next"]["why"])
 			steps = self.steps(found)
 			for key in ("ready", "handed_over"):
@@ -905,15 +911,14 @@ class TestAnOrderTheShopTookBack(GuidedCase):
 				)
 			self.assertNotIn("here", [state for key, state in self.states(found)], status)
 
-			# Somebody who may not decide is told who does, and has nothing to press.
-			asked = self.path(number, self.sales)
-			self.assertEqual(asked["next"]["buttons"], [], status)
-			self.assertEqual(asked["next"]["who"], "A Sales Manager does this.", status)
-
-			# On the Sales Order itself nothing opens it again: the words say what to do there.
+			# Whoever may cancel a Sales Order does it, and it is the same press on the Sales Order itself.
+			self.assertEqual(self.actions(self.path(number, self.sales)), ["post"], status)
 			on_form = self.on_form(self.lead, "Sales Order", sales_order.name)
-			self.assertEqual(self.actions(on_form), ["deal_with"], status)
-			self.assertIn("Dealt With by Hand", on_form["next"]["tip"], status)
+			self.assertEqual(self.first(on_form), button, status)
+			# Somebody who may not is told who does, and has nothing to press.
+			asked = self.on_form(self.keeper, "Sales Order", sales_order.name)
+			self.assertEqual(asked["next"]["buttons"], [], status)
+			self.assertIn("Sales User", asked["next"]["who"], status)
 
 	def test_once_its_sales_order_is_cancelled_only_dealt_with_by_hand_is_left(self):
 		for at, (status, payment_problem) in enumerate((("refunded", 0), ("canceled / refunded", 1))):
@@ -926,15 +931,13 @@ class TestAnOrderTheShopTookBack(GuidedCase):
 			self.assertEqual(self.actions(found), ["deal_with"], status)
 			self.assertIn("already cancelled", found["next"]["why"], status)
 
-	def test_a_draft_sales_order_is_changed_or_deleted(self):
+	def test_a_draft_sales_order_is_deleted(self):
 		draft = self.kept_order(7325)
 		self.mark(7325, "refunded", draft.name)
 		button = self.first(self.path(7325, self.lead))
-		self.assertEqual(
-			(button["action"], button["label"]), ("open", "Change or delete the draft Sales Order")
-		)
+		self.assertEqual((button["action"], button["label"]), ("post", "Delete the draft Sales Order"))
 
-	def test_its_draft_payment_is_not_offered_for_booking(self):
+	def test_its_draft_payment_says_what_the_shop_did_with_the_money(self):
 		self.payments_on()
 		self.taken_back(7326, "refunded", payment_method="paystack")
 		payment = self.kept(7326).payment_entry
@@ -942,18 +945,22 @@ class TestAnOrderTheShopTookBack(GuidedCase):
 		found = self.path(7326, self.lead)
 		self.assertEqual(
 			(self.steps(found)["payment"]["state"], self.steps(found)["payment"]["note"]),
-			("blocked", "Blocked: not to be booked: the shop cancelled or refunded this order"),
+			("open", "Open: the shop cancelled or refunded this order"),
 		)
-		self.assertTrue(any("not to be booked" in line for line in found["others"]))
+		self.assertTrue(any("Accounts look at its draft Payment Entry" in line for line in found["others"]))
 		books = self.on_form(self.accounts, "Payment Entry", payment)
-		self.assertEqual(books["next"]["title"], "Do not book this payment as it is")
-		self.assertEqual(books["next"]["buttons"], [])
+		# The shop shows no money given back: whether any came in is for a person to say.
+		self.assertEqual(books["next"]["title"], "The order was cancelled: look at its payment")
+		self.assertEqual(
+			[button["label"] for button in books["next"]["buttons"]],
+			["Book the payment", "No money came in: delete the draft"],
+		)
 		# The row among Payments to book says the same, and still opens the draft.
 		[group] = [
 			found for found in as_user(self.accounts, guided.home_groups, False) if found["key"] == "book"
 		]
 		[row] = [found for found in group["rows"] if found["name"] == payment]
-		self.assertEqual(row["title"], "Order 7326: do not book this payment as it is")
+		self.assertEqual(row["title"], "Order 7326: cancelled at the shop, look at its payment")
 		self.assertIn("the shop cancelled or refunded this order", row["line"])
 		self.assertEqual(frappe.db.get_value("Payment Entry", payment, "docstatus"), 0)
 
@@ -1192,7 +1199,7 @@ class TestOrdersAndShops(GuidedCase):
 		todo = next(row["todo"] for row in for_manager if row["number"] == "7505")
 		self.assertEqual(
 			(todo["mine"], todo["words"]),
-			(False, "Check the Sales Order Someone with the Sales User role does this."),
+			(False, "Check the Sales Order. Someone with the Sales User role does this."),
 		)
 
 	def test_a_press_that_was_taken_back_stays_in_the_history(self):

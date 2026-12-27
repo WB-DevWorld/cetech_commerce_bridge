@@ -184,6 +184,17 @@ class TestFromTheGoodsToTheMoney(InvoicesCase):
 		self.assertEqual((self.open(invoice.name), self.rows()), (0, []))
 		self.assertEqual(self.task(8204)["why"], "Nothing more needs doing.")
 
+	def test_a_payment_that_is_used_up_is_not_offered_for_matching(self):
+		invoice = self.written(self.sent(8206).name)
+		part = self.paid(invoice.name, book=False)
+		part.paid_amount = part.received_amount = part.references[0].allocated_amount = 30
+		as_user(self.accounts, part.save)
+		as_user(self.accounts, submit, PAYMENT, part.name)
+		self.assertEqual(self.open(invoice.name), 10)
+		card = self.on_form(self.accounts, INVOICE, invoice.name)["next"]
+		self.assertIn("10.00 is still to come in", card["title"])
+		self.assertEqual(card["buttons"][0]["method"], invoices.MAKE_PAYMENT)
+
 	def test_the_rest_of_an_order_is_invoiced_once_it_has_left_too(self):
 		sales_order = self.pick_up(8205, shipping_lines=FLAT_RATE)
 		first = self.draft_note(sales_order)
@@ -299,6 +310,33 @@ class TestWhatWentBack(InvoicesCase):
 		card = self.task(8215, self.lead)
 		self.assertEqual(card["title"], "Look at the money the shop gave back")
 		self.assertIn(credit.name, card["why"])
+
+	def test_money_that_went_back_before_the_invoice_is_credited_too(self):
+		note = self.sent(8217, paid=True)
+		self.shop_gave_back(8217, 5)
+		# Whoever checks payments said that the refund is right: then accounts write the invoice of all of it.
+		frappe.db.set_value(ORDER, self.name(8217), {"intake_state": "Made", "payment_problem": 0})
+		invoice = self.written(note.name)
+		self.assertEqual(flt(invoice.grand_total), 40)
+		[(title, name, make)] = self.rows()
+		self.assertEqual((name, make), (invoice.name, invoices.MAKE_CREDIT))
+		self.assertIn("the money that went back", title)
+		# The invoice's own form says it as well, and not only what is open on it.
+		card = self.on_form(self.accounts, INVOICE, invoice.name)["next"]
+		self.assertEqual(card["title"], "Write the credit note for the money that went back")
+		self.assertEqual(flt(self.written(name, invoices.credit_for).grand_total), -5)
+
+	def test_money_for_goods_that_no_invoice_counts_is_not_credited(self):
+		note = self.sent(8218, paid=True)
+		self.back(note, 1)
+		# One piece of 10.00 came back, and the shop kept 2.00 of it: the invoice is for the other three.
+		self.shop_gave_back(8218, 8)
+		frappe.db.set_value(ORDER, self.name(8218), {"intake_state": "Made", "payment_problem": 0})
+		invoice = self.written(note.name)
+		self.assertEqual(flt(invoice.grand_total), 30)
+		self.assertFalse([row for row in self.rows() if row[2] == invoices.MAKE_CREDIT], self.rows())
+		frappe.db.set_value(ORDER, self.name(8218), "intake_state", "Needs a Person")
+		self.assertFalse([row for row in self.rows() if row[2] == invoices.MAKE_CREDIT], self.rows())
 
 	def test_goods_that_come_after_their_money_are_not_given_back_twice(self):
 		note = self.sent(8216, paid=True)

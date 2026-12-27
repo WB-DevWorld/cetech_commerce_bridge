@@ -58,7 +58,7 @@ function desk() {
 				done.push(options.source_name ? ["mapped", options.method, options.source_name] : ["mapped", options.method]),
 		},
 	};
-	const frm = { savesubmit: () => done.push(["submit"]), save: () => done.push(["save"]), cscript: {} };
+	const frm = { doctype: "Sales Order", doc: { name: "SO-7" }, savesubmit: () => done.push(["submit"]), save: () => done.push(["save"]), cscript: {} };
 	return { done, frappe, frm };
 }
 
@@ -123,9 +123,27 @@ test("an order with nothing for this person to press says who acts and offers no
 
 test("on a form the main action is the form's own Submit, and Save for a note not saved yet", () => {
 	const { done, frappe, frm } = desk();
+	frappe.call = (options) => options.callback({ message: order() });
 	guided.clicked(at({ act: "sg", sg: "next:0" }), order(), { frappe, frm });
 	guided.act({ action: "save_here", label: "Save the draft Delivery Note" }, order(), { frappe, frm });
 	assert.deepEqual(done, [["submit"], ["save"]]);
+});
+
+test("a form left open while the customer cancels submits nothing: the order is looked at once more first", () => {
+	const { done, frappe, frm } = desk();
+	const said = [];
+	const asked = [];
+	frappe.show_alert = (alert) => said.push(alert.message);
+	const stopped = order({ next: { title: "Cancel it at the shop", buttons: [] }, also: [] });
+	frappe.call = (options) => (asked.push([options.method, options.args]), options.callback({ message: stopped }));
+	guided.clicked(at({ act: "sg", sg: "next:0" }), order(), { frappe, frm });
+	assert.deepEqual(asked, [["cetech_commerce_bridge.guided.orders.for_document", { doctype: "Sales Order", name: "SO-7" }]]);
+	assert.deepEqual(done, []);
+	assert.deepEqual(said, ["Something changed since you opened this. Read what comes next now."]);
+	// The line itself is gone, say because the document was deleted: nothing is submitted either.
+	frappe.call = (options) => options.callback({});
+	guided.clicked(at({ act: "sg", sg: "next:0" }), order(), { frappe, frm });
+	assert.deepEqual(done, []);
 });
 
 test("a press of the order's page made from a form asks first, calls the page's own function and draws again", () => {
@@ -231,14 +249,30 @@ test("after a failed delivery, sending again asks for the day and keeps the Ship
 
 test("on a Shipment's form, how the delivery ended is one field set and the form's own save, asked first", async () => {
 	const { done, frappe, frm } = desk();
-	frm.set_value = (field, value) => (done.push(["set", field, value]), Promise.resolve());
+	frm.set_value = (values) => (done.push(["set", values]), Promise.resolve());
 	frm.save_or_update = () => done.push(["save_or_update"]);
 	const arrived = { action: "set_here", field: "tracking_status", value: "Delivered", label: "The customer has the goods", confirm: "Say that the customer has the goods?" };
 	await guided.act(arrived, order({ name: null }), { frappe, frm });
-	assert.deepEqual(done, [["confirm", "Say that the customer has the goods?"], ["set", "tracking_status", "Delivered"], ["save_or_update"]]);
+	assert.deepEqual(done, [["confirm", "Say that the customer has the goods?"], ["set", { tracking_status: "Delivered" }], ["save_or_update"]]);
 	// Away from a form there is nothing to set.
 	guided.act(arrived, order(), { frappe });
 	assert.equal(done.length, 3);
+
+	// What was done with a claim is asked in a window and written into its own field with the rest.
+	done.length = 0;
+	frm.doc.resolution_details = "Seen";
+	frappe.prompt = (fields, answered, title, label) => {
+		done.push(["prompt", fields[0].default, title, label]);
+		answered({ words: "Replaced" });
+	};
+	const settled = { action: "set_here", field: "status", value: "Closed", also: { resolved_by: "a@b.test" }, asks_into: "resolution_details", ask: "What was done?", label: "Say that it is settled" };
+	await guided.act(settled, order({ name: null }), { frappe, frm });
+	await Promise.resolve();
+	assert.deepEqual(done, [
+		["prompt", "Seen", "Say that it is settled", "Say that it is settled"],
+		["set", { status: "Closed", resolved_by: "a@b.test", resolution_details: "Replaced" }],
+		["save_or_update"],
+	]);
 });
 
 test("a step opens its record and changes nothing; one without a record says so", () => {

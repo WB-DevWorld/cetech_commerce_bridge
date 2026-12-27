@@ -84,6 +84,7 @@
   "payment_checked_on",
   "payment_check_note",
   "payment_entry",
+  "refund_entry",
   "owed_entry",
   "dealt_with_section",
   "dealt_with_by",
@@ -610,6 +611,15 @@
    "description": "Made by the store app when the Sales Order was submitted, for what the store was paid. A person checks it and submits it."
   },
   {
+   "fieldname": "refund_entry",
+   "fieldtype": "Link",
+   "label": "Payment Entry of the Money That Went Back",
+   "options": "Payment Entry",
+   "read_only": 1,
+   "depends_on": "refund_entry",
+   "description": "Made when accounts press Write down the money that went back. A person checks it and submits it."
+  },
+  {
    "fieldname": "owed_entry",
    "fieldtype": "Link",
    "label": "Draft Entry of What Is Owed",
@@ -694,7 +704,7 @@
    "description": "The order exactly as the store gave it, in the store's own form, kept for checking. Everything above is read from it; nothing here needs reading in the usual run of things."
   }
  ],
- "modified": "2026-12-27 01:20:00.000000",
+ "modified": "2026-12-27 14:30:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Order",

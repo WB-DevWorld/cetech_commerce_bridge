@@ -110,12 +110,15 @@ def pack(source_name, target_doc=None):
 
 @frappe.whitelist()
 def goods_back(source_name, target_doc=None):
-	"""ERPNext's own return of goods that left with a Delivery Note, not saved."""
+	"""ERPNext's own return of goods that left with a Delivery Note, not saved: of the goods the customer
+	named, where somebody wrote that down on the order (guided/after_sale.py)."""
 	from erpnext.stock.doctype.delivery_note.delivery_note import make_sales_return
+
+	from cetech_commerce_bridge.guided import after_sale
 
 	_asked(NOTE, source_name, ["name"])
 	begun = frappe.db.get_value(NOTE, {"return_against": source_name, "docstatus": 0}, "name")
-	return draft(NOTE, begun) or make_sales_return(source_name, target_doc)
+	return draft(NOTE, begun) or after_sale.only_what_comes_back(make_sales_return(source_name, target_doc))
 
 
 def _asked(doctype, name, fields):

@@ -185,18 +185,17 @@ Unless a System Manager has switched on draft Payment Entries for the store, the
 
 The store app never sends money back and never makes a credit note. A refund has two halves, and both are done by people: the money at the store, and the books in ERPNext. When the store refunds a Medusa order after its draft was made, the store order goes to **Needs a Person** and says so.
 
-1. Agree the refund with whoever decides it in your business, and make it at the store (or in Paystack, or by Mobile Money). Write down the amount and its reference.
-2. In ERPNext, open the order's Sales Order. What to do depends on how far it went:
+1. Write on the order what the customer wants (When a customer comes back about an order, below). Agree the refund with whoever decides it in your business, and make it at the store (or in Paystack, or by Mobile Money). Write down the amount and its reference.
+2. The store app reads the refund at the store and the order's page says what comes next. What it is depends on how far the order went:
 
 | How far it went | What to do in ERPNext |
 | --- | --- |
-| The Sales Order is still a draft | Take the refunded line out or lower its quantity, or delete the draft if all of it was refunded |
-| Submitted, nothing delivered or invoiced | Cancel it if all of it was refunded; otherwise use **Update Items** to lower the quantity |
-| Delivered, not invoiced | If goods came back: on the Delivery Note, **Create > Sales Return**, keep only the goods that came back, submit. Then say on the order whether they are sent again (step 8 below) |
-| Invoiced | Goods that came back are booked in the same way first. Accounts then find the order under **Customers' invoices**, with the credit note filled in, for goods that came back and for money that was given back without goods (step 10 below) |
+| All of it was cancelled or refunded | One press on the order's page: delete the draft, cancel the Sales Order or close it (An order the shop cancelled, below) |
+| Part of it was refunded, and that part has not left | On the Sales Order: take the line out of a draft, or use **Update Items** to lower the quantity. Then press **The payment is right** |
+| Goods came back, or the customer keeps them for less | Nothing on the Sales Order. The line says what came back, what the customer wanted and how much the shop gave back: is that right? Then press **The payment is right** |
+| It was invoiced already | Accounts find the order under **Customers' invoices**, with the credit note filled in, for goods that came back and for money that was given back without goods (step 10 below) |
 
 3. If a payment was recorded, accounts write down the money that went back, from the same list, with the refund's reference.
-4. On the store order, sales staff press **The payment is right** once the line says that the credit note takes the money off the invoice, or **Dealt With by Hand**, and write what they checked or did, with the refund's reference.
 
 ### The Delivery Engine's details and the draft Delivery Note
 
@@ -220,9 +219,36 @@ The same line stands on the order's page and over its Sales Order, Delivery Note
 5. **An order that is delivered:** when the goods leave, open its Delivery Note and press **Send it out**. Where a rider's run or a courier's Shipment names the Delivery Note, the order also says whether it has arrived. 
 6. **When a courier brings it** (a login with the Stock Manager role): the first page has **Parcels with a courier**. Open the row and follow the dark button: fill in the Shipment and save it, press **Say it is with the courier** when the parcel is handed over, and press **The customer has the goods** once the courier says so. A signed slip or a photo can be attached to the Shipment.
 7. **When the delivery failed:** press **The delivery failed**. Then either **Send it again**, which asks for the day the courier collects it and keeps the same Shipment, or **Book the goods back into stock**, which opens a return: check it, save it and submit it. Fewer pieces with a serial number came back than went out? You are asked to tick the ones that did. After that the order asks you to agree with the customer first, and leads to a new Delivery Note if they still want the goods. For a parcel the courier lost, set Tracking Status to Lost in the form and save; what happens next is a person's decision.
-8. **When a customer brings goods back:** a storekeeper opens the Delivery Note, chooses **Create > Sales Return**, keeps only the goods that came back and submits it: they are in stock again. The order then leaves the packing list and stands under **Goods that came back** for sales staff. Agree with the customer, then press **Nothing more is sent** and write what you agreed, or **Send it again**, which makes a new Delivery Note. ERPNext closes the Sales Order with the first; Status, then Re-open, on the Sales Order takes that back. Has the customer kept part of the goods? Then accounts book the invoice for those first. In a store app before 0.37.1 the press is not there: open the Sales Order and choose **Status > Close**, or the goods are offered for packing a second time.
+8. **When a customer brings goods back:** somebody writes on the order what the customer wants (below), and a storekeeper presses **Take the goods back** on it. Once the return is booked the goods are in stock again, and the order leaves the packing list and stands under **Goods that came back**. Did nobody write down what the customer wants? Then sales staff are asked: press **Nothing more is sent** and write what you agreed, or **Send it again**, which makes a new Delivery Note. ERPNext closes the Sales Order with the first; Status, then Re-open, on the Sales Order takes that back. Has the customer kept part of the goods? Then accounts book the invoice for those first.
 9. **Accounts: write the customer's invoice.** Until it is booked, the sale and its VAT are not in the books. Once the goods have left and the payment is booked, the order stands under **Customers' invoices**. One press on the row opens the invoice filled in. Check it, press **Save the invoice**, then **Book the invoice**. A payment that is booked for the order is taken off by itself. Did the goods leave in an earlier month? The line says so and how to date the invoice. Money that comes later, such as cash paid at the door, stands last in the same list: open the row when the money is there and press **Write down the payment**.
 10. **Accounts: when something went back after the invoice.** Goods that came back, or money that the shop gave back without goods, stand first in **Customers' invoices**. Press the row, check the credit note, save it and book it. For money without goods it is filled in with exactly what was given back, its part of the delivery fee and the VAT included, and the goods stay with the customer. For goods that came back, was the delivery fee not given back? Type 0 in its row under Taxes and Charges before you save. A credit note moves no money. If the invoice was paid, press **Write down the money that went back** and write the reference of the refund. The same money is not asked for twice when the goods come back after it.
+
+### When a customer comes back about an order
+
+A customer rings, writes or stands at the counter. Open the order (search for its number or the customer's name in Orders and Shops) and press **Write down what the customer wants**, at the foot of its page or of the line over its Sales Order and Delivery Note. Choose what they want, type how many of which goods, and write their own words. The window says what happens then, and its button is named after it. What you wrote stays on the order, where everybody who opens it reads it. Nobody is told by it: the order goes to the list of whoever acts next.
+
+| The customer wants to | What happens next |
+| --- | --- |
+| **Cancel the order**, before anything left | Sales staff press **Stop the goods**: the Sales Order is on hold and ERPNext lets nobody send them. Cancel the order at the shop and give the money back there. Does the customer want it after all? **The customer wants it after all** lets it go on |
+| **Bring goods back and get the same again** | The storekeeper takes the goods back, then presses **Send it again** |
+| **Bring goods back and get the money back** | The storekeeper takes the goods back. The order then says **Give the money back at** the shop. Once the store app has read the refund there, press **Nothing more is sent** |
+| **Bring goods back and have something else** | As for the money. The customer orders the other goods at the shop as a new order |
+| **Have it repaired or replaced under its warranty** | A login with the Maintenance User role gets ERPNext's Warranty Claim, filled in. When it is done press **Say that it is settled** and write what was done: it stands on the order too. A claim moves no stock. Is it replaced? Write on the order that the customer brings it back and gets the same again |
+| **Keep the goods and get part of the money back** | The order says **Give part of the money back at** the shop until the store app has read there that it went back |
+| **Something else: a question or a complaint** | The words stay on the order. Ring or write to whoever answers the customer |
+
+- **Taking goods back** (storekeeper): the order stands under **Customers who came back about an order**. Look at the goods and count them, press **Take the goods back**, check the draft return and press **Book the goods back into stock**. Press **Some are broken** first for pieces that cannot be sold again: they go to the warehouse for damaged goods, where nobody sells them. What happens to them there is for a person to decide; nothing in the store app asks for it.
+- **The store app never sends money.** Money goes back at the shop, by whoever may do that there.
+- **Whoever checks payments** looks at each refund once: the line says how much went back, which goods came back and what the customer wanted.
+- Nothing is lost when the wrong thing was written: **The customer keeps them after all**, **The customer wants it after all** and **Nothing goes back at the shop** end what was asked for, with your words.
+
+### An order the shop cancelled
+
+When the shop cancelled an order or gave all of its money back after its Sales Order was made, three people each have an end of it. Each finds it on the first page.
+
+1. **Sales staff:** press the one dark button on the order: **Delete the draft Sales Order**, **Cancel the Sales Order**, or **Close the Sales Order** where goods went out and came back. Are the goods still with the customer? Then the line says to ask for them first; a Sales Manager can press **The customer keeps the goods**.
+2. **Storekeeper:** a parcel that was packed already stands under **Parcels that stay here**. Put the goods back on the shelf and press **The goods are back on the shelf**: that deletes the draft Delivery Note.
+3. **Accounts:** a draft payment stands under **Payments to book**. Did the money come in? Take it off the cancelled Sales Order where the line asks for that, and book it; the money that went back is written down next, from **Customers' invoices**, with the refund's reference, and the store app sets the two against each other. Did none come in? Press **No money came in: delete the draft**.
 
 **Only one button is dark**, here and at the top of ERPNext's own form. If you have just changed something on the form it is ERPNext's **Save**; otherwise it is the one on the line. When none is dark there is nothing for you to do on that document.
 

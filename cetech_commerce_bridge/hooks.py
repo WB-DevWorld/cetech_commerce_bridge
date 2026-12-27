@@ -42,8 +42,12 @@ page_js = {
 		"public/js/store_till_numbers.js",
 	],
 	# The way before the product, and the line of an order of a shop, on Orders and Shops. ERPNext's
-	# forms load the same two files below: no other page carries their weight.
-	"store-home": ["public/js/store_guided_requests.js", "public/js/store_guided_orders.js"],
+	# forms load the same files below: no other page carries their weight.
+	"store-home": [
+		"public/js/store_guided_requests.js",
+		"public/js/store_guided_after_sale.js",
+		"public/js/store_guided_orders.js",
+	],
 }
 
 # Names that begin with a line below are no hooks: Frappe leaves them out.
@@ -53,6 +57,7 @@ page_js = {
 _ORDER_FORM = [
 	"public/js/store_guided_lead.js",
 	"public/js/store_guided_requests.js",
+	"public/js/store_guided_after_sale.js",
 	"public/js/store_guided_orders.js",
 	"public/js/store_guided_form.js",
 ]
@@ -88,6 +93,8 @@ doctype_js = {
 	"Sales Invoice": _ORDER_FORM,
 	# A courier's Shipment of such an order: what to fill in, and how the delivery ended.
 	"Shipment": _ORDER_FORM,
+	# A Warranty Claim made from such an order (guided/after_sale.py).
+	"Warranty Claim": _ORDER_FORM,
 	# The delivery of a product, opened from its page in the PIM: what the form is for, and the way back.
 	"Bridge Product Delivery": _PRODUCT_DELIVERY,
 	"Bridge Delivery Set Up": _PRODUCT_DELIVERY,
@@ -304,7 +311,13 @@ doc_events = {
 	},
 	# A draft Payment Entry the store app made can be deleted as usual: its store order forgets it.
 	"Payment Entry": {
-		"on_trash": "cetech_commerce_bridge.payments.forget_payment_entry",
+		"on_trash": [
+			"cetech_commerce_bridge.payments.forget_payment_entry",
+			"cetech_commerce_bridge.guided.withdrawn.forget",
+		],
+		# Money that went back is set against the payment it had come with (guided/withdrawn.py). Nothing
+		# here can stop a payment being booked.
+		"on_submit": "cetech_commerce_bridge.guided.withdrawn.tie",
 		"validate": "cetech_commerce_bridge.order_tags.fill_platform",
 	},
 	# In the same way, the draft of what one company owes another (medusa/shared_payments.py).

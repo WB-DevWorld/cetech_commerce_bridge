@@ -61,8 +61,8 @@ test("the form is looked at when the line is drawn and at the first change after
 test("each form with a line of ours loads the rule first, and the page file does not carry it", () => {
 	const hooks = fs.readFileSync(path.join(ROOT, "hooks.py"), "utf8");
 	const everyPage = hooks.slice(hooks.indexOf("app_include_js"), hooks.indexOf("page_js"));
-	["store_guided_lead.js", "store_guided_orders.js"].forEach((name) => assert.ok(!everyPage.includes(name), name));
-	assert.match(hooks, /_ORDER_FORM = \[\s*"public\/js\/store_guided_lead\.js",\s*"public\/js\/store_guided_requests\.js",\s*"public\/js\/store_guided_orders\.js",\s*"public\/js\/store_guided_form\.js",\s*\]/);
+	["store_guided_lead.js", "store_guided_orders.js", "store_guided_after_sale.js"].forEach((name) => assert.ok(!everyPage.includes(name), name));
+	assert.match(hooks, /_ORDER_FORM = \[\s*"public\/js\/store_guided_lead\.js",\s*"public\/js\/store_guided_requests\.js",\s*"public\/js\/store_guided_after_sale\.js",\s*"public\/js\/store_guided_orders\.js",\s*"public\/js\/store_guided_form\.js",\s*\]/);
 	guided.FORMS.forEach((doctype) => {
 		// A payment is a customer's or a supplier's: that form has the line of buying beside this one.
 		const files =

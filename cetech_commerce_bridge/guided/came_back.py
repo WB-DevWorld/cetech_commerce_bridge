@@ -19,7 +19,7 @@ from frappe import _
 from frappe.utils import cint, flt, format_date, strip_html
 
 from cetech_commerce_bridge.collection import DELIVERABLE
-from cetech_commerce_bridge.guided import addresses
+from cetech_commerce_bridge.guided import addresses, after_sale
 
 SALES_ORDER = "Sales Order"
 NOTE = "Delivery Note"
@@ -133,7 +133,10 @@ def say_so(card, order, facts):
 	"""The card of an order whose goods came back. Returns True where goods came back, so that nothing is
 	said about goods to pack; ``facts.back`` says whether somebody decided what happens with them."""
 	sales_order = facts.sales_order
-	if not sales_order or sales_order.docstatus != 1 or facts.get("withdrawn"):
+	if not sales_order or sales_order.docstatus != 1:
+		return False
+	if facts.get("withdrawn") and sales_order.status != CLOSED:
+		# The shop took the whole order back: guided/withdrawn.py says what comes next.
 		return False
 	if flt(sales_order.per_delivered) >= 100 or not facts.returns:
 		return False
@@ -144,13 +147,18 @@ def say_so(card, order, facts):
 		return False
 	facts.back = OVER if over else CASE
 	if order.intake_state in DELIVERABLE:
-		(_over if over else _ask)(card, facts, rows)
+		if over:
+			_over(card, facts, rows)
+		else:
+			_ask(card, order, facts, rows)
 	# Else a payment to check or a question of the shop comes first.
 	return True
 
 
-def _ask(card, facts, rows):
+def _ask(card, order, facts, rows):
 	sales_order = facts.sales_order
+	# What the customer wanted when the goods came (guided/after_sale.py): the answer that fits it is first.
+	asked = after_sale.about_goods(facts)
 	decides = bool(frappe.has_permission(SALES_ORDER, "submit", doc=sales_order.name))
 	last = facts.returns[-1]
 	first = _before_it_is_closed(facts)
@@ -161,7 +169,11 @@ def _ask(card, facts, rows):
 		why=_("{0} came back on {1}. Nobody is asked to pack it again until somebody says so.").format(
 			words(rows), format_date(last.posting_date, "d MMM yyyy")
 		),
-		tip=_("Does the customer get money back? Give it back at the shop: the store app never sends money."),
+		tip=_("{0} Money goes back at the shop: the store app never sends any.").format(asked.words)
+		if asked
+		else _(
+			"Does the customer get money back? Give it back at the shop: the store app never sends money."
+		),
 		who=None,
 		buttons=[],
 	)
@@ -199,6 +211,139 @@ def _ask(card, facts, rows):
 				),
 			}
 		)
+	if asked and asked.wants == after_sale.SAME:
+		_the_same_again(card, asked, rows, last)
+	elif asked and order.get("date_paid"):
+		_the_money_back(card, order, facts, asked, rows)
+
+
+def _the_same_again(card, asked, rows, last):
+	"""The customer said already that they want the same again: whoever makes Delivery Notes sends it, and
+	nobody has to answer that question first. Closing the order stays the other way out."""
+	again = [button for button in card["buttons"] if button["action"] == "make_note"]
+	card.update(
+		title=_("Send the same again"),
+		why=_("{0} came back on {1}.").format(words(rows), format_date(last.posting_date, "d MMM yyyy")),
+		tip=asked.words,
+		who=None if again else _("Someone with the Stock User role packs it and makes its Delivery Note."),
+		buttons=again + [{**button, "minor": 1} for button in card["buttons"] if button not in again],
+	)
+	for button in again:
+		button.pop("minor", None)
+	card.pop("aside", None)
+	card.pop("waits_for", None)
+
+
+def _the_money_back(card, order, facts, asked, rows):
+	"""The customer said already that they want their money: nobody has to answer whether it is sent again.
+	First the money goes back, at the shop, and once the shop says so the order is closed. Both ways out stay:
+	money can go back another way, and a customer can change their mind."""
+	from cetech_commerce_bridge.simple import _money
+
+	shop = order.store_name or order.external_instance
+	last = facts.returns[-1]
+	decides = bool(frappe.has_permission(SALES_ORDER, "submit", doc=facts.sales_order.name))
+	came = _("{0} came back on {1}.").format(words(rows), format_date(last.posting_date, "d MMM yyyy"))
+	given = _given_back(order, asked)
+	if not given:
+		for button in card["buttons"]:
+			button["minor"] = 1
+		card.update(
+			title=_("Give the money back at {0}").format(shop),
+			why=f"{came} {asked.words}",
+			tip=" ".join(
+				filter(
+					None,
+					(
+						_("The customer orders the other goods there as a new order.")
+						if asked.wants == after_sale.OTHER
+						else None,
+						_(
+							"The shop had given {0} back before that. If it was for these goods, press Nothing more is sent."
+						).format(_money(asked.refunded, order.currency))
+						if asked.refunded
+						else None,
+						_(
+							"The store app never sends money. It reads at the shop that the money went back, and this page then says what comes next."
+						),
+					),
+				)
+			),
+			who=None if decides else _("Someone with the Sales User or Sales Manager role does this."),
+			waits_for=_("for the money to go back at {0}").format(shop),
+		)
+		card.pop("aside", None)
+		return
+	card.update(
+		title=_("Say that nothing more is sent"),
+		why=f"{came} {given}",
+		tip=asked.words,
+	)
+	for button in card["buttons"]:
+		if button["action"] == NOTHING_MORE:
+			# What was agreed stands on the order already: nobody types it a second time.
+			button.update(
+				action="post",
+				method="cetech_commerce_bridge.guided.came_back.nothing_more",
+				args={"sales_order": facts.sales_order.name, "note": given},
+				ask=None,
+				does=_(
+					"It closes the Sales Order. No stock and no money moves. It can be opened again there."
+				),
+			)
+
+
+def after_a_refund(order, facts):
+	"""Part of the money went back at the shop, and nothing of the order is left to be sent: what is known of
+	the goods and of what the customer wanted, in a few sentences for whoever checks it. None where something
+	never left: then the Sales Order is changed first, as the shop's own sentence says."""
+	from cetech_commerce_bridge.guided.orders import _refunded_on
+	from cetech_commerce_bridge.simple import _money
+
+	sales_order = facts.sales_order
+	if not sales_order or sales_order.docstatus != 1 or flt(order.refunded_total) <= 0:
+		return None
+	if not _says_a_refund(order) or not (facts.get("back") or flt(sales_order.per_delivered) >= 100):
+		return None
+	amount, when = _money(order.refunded_total, order.currency), _refunded_on(order)
+	said = [
+		_("The shop gave {0} back on {1}.").format(amount, format_date(when, "d MMM yyyy"))
+		if when
+		else _("The shop gave {0} back.").format(amount)
+	]
+	if facts.get("back"):
+		said.append(
+			_("{0} came back into stock on {1}.").format(
+				words(pieces([sales_order.name]).get(sales_order.name) or []),
+				format_date(facts.returns[-1].posting_date, "d MMM yyyy"),
+			)
+		)
+	else:
+		said.append(_("All the goods were sent."))
+	wanted = next(
+		(say for say in reversed(facts.get("says") or []) if say.wants in after_sale.FOR_MONEY), None
+	)
+	said.append(wanted.words if wanted else _("Nobody wrote down on this order why."))
+	return " ".join(said)
+
+
+def _says_a_refund(order):
+	"""Whether the order waits for a person over a refund, and not over a changed total or another payment
+	question: the sentence it waits with names what went back (``wording.refunded_after_its_sales_order``)."""
+	return f"{flt(order.refunded_total):.2f}" in str(order.problem or "")
+
+
+def _given_back(order, asked):
+	"""That the shop gave money back since the customer asked, in a sentence, or None."""
+	from cetech_commerce_bridge.guided.orders import _refunded_on
+	from cetech_commerce_bridge.simple import _money
+
+	if not after_sale.money_went_back(order, asked):
+		return None
+	amount, when = _money(flt(order.refunded_total) - asked.refunded, order.currency), _refunded_on(order)
+	if when:
+		return _("The shop gave {0} back on {1}.").format(amount, format_date(when, "d MMM yyyy"))
+	return _("The shop gave {0} back.").format(amount)
 
 
 def _before_it_is_closed(facts):
@@ -254,7 +399,7 @@ def nothing_more(sales_order, note):
 def said(sales_order):
 	"""``[(when, who, words)]``: each time somebody said that nothing more is sent."""
 	return [
-		(row.creation, row.comment_email or row.owner, " ".join(strip_html(row.content or "").split()))
+		(row.creation, row.comment_email or row.owner, after_sale.plain(row.content))
 		for row in frappe.get_all(
 			"Comment",
 			filters={

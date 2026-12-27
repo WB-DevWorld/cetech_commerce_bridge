@@ -1,0 +1,243 @@
+# Copyright (c) 2026, CETECH Ghana
+# License: MIT. See license.txt
+
+"""An order the shop cancelled or refunded in full after its Sales Order was made (guided/withdrawn.py).
+
+Three people finish it, each with one press: sales staff undo the Sales Order, the storekeeper puts a
+packed parcel back, and accounts write down the money that went back. The orders are read from a stand-in
+for the shop; Sales Orders, Delivery Notes and Payment Entries are ERPNext's own.
+"""
+
+import frappe
+from erpnext.stock.doctype.delivery_note.delivery_note import make_sales_return
+from frappe.utils import flt
+
+from cetech_commerce_bridge import simple
+from cetech_commerce_bridge.guided import after_sale, withdrawn
+from cetech_commerce_bridge.tests.test_collection import FLAT_RATE, as_user
+from cetech_commerce_bridge.tests.test_guided_invoices import NOTE, PAYMENT, InvoicesCase
+from cetech_commerce_bridge.tests.test_guided_orders import submit
+from cetech_commerce_bridge.woocommerce.orders import ORDER
+
+SALES_ORDER = "Sales Order"
+
+
+class TestAnOrderTheShopTookBack(InvoicesCase):
+	def ordered(self, number, paid=True, booked=True, submitted=True):
+		"""An order with its Sales Order, and its payment as a draft or booked."""
+		if paid:
+			self.payments_on()
+		draft = self.kept_order(
+			number, shipping_lines=FLAT_RATE, **({"payment_method": "paystack"} if paid else {})
+		)
+		if submitted:
+			submit(SALES_ORDER, draft.name)
+		if submitted and paid and booked:
+			as_user(self.accounts, submit, PAYMENT, self.kept(number).payment_entry)
+		return draft.name
+
+	def took_back(self, number, status="refunded", refunded=None):
+		"""As the reading of a shop leaves such an order."""
+		order = self.kept(number)
+		frappe.db.set_value(
+			ORDER,
+			order.name,
+			{
+				"store_status": status,
+				"refunded_total": order.total if refunded is None else refunded,
+				"intake_state": "Needs a Person",
+				"problem": "The store says this order is now " + status,
+			},
+		)
+
+	def labels(self, found):
+		return [(button["label"], bool(button.get("minor"))) for button in found["next"]["buttons"]]
+
+	def press(self, user, button):
+		return as_user(user, frappe.get_attr(button["method"]), **button["args"])
+
+	def groups(self, user):
+		return {group["key"]: group["rows"] for group in as_user(user, simple.home)["groups"]}
+
+	def docstatus(self, doctype, name):
+		return frappe.db.get_value(doctype, name, "docstatus")
+
+	def test_from_the_cancelled_order_to_money_that_is_written_down_and_a_parcel_that_is_unpacked(self):
+		sales_order = self.ordered(9401)
+		parcel = self.draft_note(frappe.get_doc(SALES_ORDER, sales_order)).name
+		came = self.kept(9401).payment_entry
+		# The customer rings first: the goods stop, and the storekeeper is told to keep the parcel.
+		as_user(self.sales, after_sale.about, sales_order, "cancel", "The wrong size", "{}")
+		form = self.on_form(self.keeper, NOTE, parcel)
+		self.assertEqual((form["next"]["title"], form["next"]["buttons"]), ("Do not send this order", []))
+		self.assertTrue(any("keep the parcel here" in line for line in form["others"]), form["others"])
+		rows = [row["title"] for row in self.groups(self.keeper)["stay"] if row["name"] == parcel]
+		self.assertEqual(rows, ["Order 9401: keep the parcel here for now"])
+		with self.assertRaises(frappe.ValidationError):
+			as_user(self.sales, withdrawn.finish, sales_order)
+		with self.assertRaises(frappe.ValidationError):
+			as_user(self.keeper, withdrawn.on_the_shelf, parcel)
+
+		self.took_back(9401)
+		found = self.path(9401)
+		self.assertEqual(found["phase"], "support")
+		self.assertEqual(self.labels(found), [("Cancel the Sales Order", False)])
+		self.press(self.sales, self.first(found))
+		self.assertEqual(self.docstatus(SALES_ORDER, sales_order), 2)
+		self.assertEqual(self.kept(9401).intake_state, "Dealt With by Hand")
+		self.assertIn(sales_order, self.kept(9401).dealt_with_note)
+		self.assertNotIn("9401", [row.get("number") for row in self.groups(self.sales).get("payments", [])])
+
+		# The storekeeper: the parcel is on a list until its goods are back in their place.
+		rows = [row["title"] for row in self.groups(self.keeper)["stay"] if row["name"] == parcel]
+		self.assertEqual(rows, ["Order 9401: put the goods back on the shelf"])
+		form = self.on_form(self.keeper, NOTE, parcel)
+		self.assertEqual(self.labels(form), [("The goods are back on the shelf", False)])
+		self.press(self.keeper, self.first(form))
+		self.assertFalse(frappe.db.exists(NOTE, parcel))
+		self.assertNotIn(parcel, [row["name"] for row in self.groups(self.keeper).get("stay", [])])
+
+		# Accounts: the money, once, out of the account it had come into.
+		rows = [row for row in self.rows() if "9401" in row[0]]
+		self.assertEqual(
+			rows, [("Order 9401: write down the money that went back", came, withdrawn.HERE + "refund_for")]
+		)
+		card = self.task(9401)
+		self.assertEqual(card["title"], "Write down the money that went back")
+		step = next(row for row in self.path(9401, self.accounts)["steps"] if row["key"] == "payment")
+		self.assertIn("the money that went back is still to write down", step["note"])
+		entry = as_user(self.accounts, withdrawn.refund_for, came)
+		again = as_user(self.accounts, withdrawn.refund_for, came)
+		self.assertEqual((again.name, entry.docstatus), (entry.name, 0))
+		paid = frappe.get_doc(PAYMENT, came)
+		self.assertEqual(
+			(entry.payment_type, entry.paid_from, entry.party, flt(entry.paid_amount)),
+			("Pay", paid.paid_to, paid.party, flt(paid.received_amount)),
+		)
+		self.assertEqual(
+			[row[0] for row in self.rows() if "9401" in row[0]],
+			["Order 9401: check and book the money that went back"],
+		)
+		form = self.on_form(self.accounts, PAYMENT, entry.name)
+		self.assertEqual(self.labels(form)[0], ("Book the money that went back", False))
+		as_user(self.accounts, submit, PAYMENT, entry.name)
+		# ERPNext holds neither for the customer's next invoice, and nothing is asked for any more.
+		self.assertEqual(flt(frappe.db.get_value(PAYMENT, came, "unallocated_amount")), 0)
+		self.assertEqual(flt(withdrawn.held(came)), 0)
+		self.assertEqual([row for row in self.rows() if "9401" in row[0]], [])
+		found = self.path(9401, self.accounts)
+		self.assertEqual(found["next"]["buttons"], [])
+		self.assertTrue(any("money that went back" in line for line in found["did"]), found["did"])
+		with self.assertRaisesRegex(frappe.ValidationError, "Somebody has done it since"):
+			as_user(self.accounts, withdrawn.refund_for, came)
+
+	def test_a_draft_payment_no_longer_names_the_cancelled_order_and_can_be_booked(self):
+		sales_order = self.ordered(9402, booked=False)
+		came = self.kept(9402).payment_entry
+		self.took_back(9402)
+		self.assertIn(
+			"Order 9402: cancelled at the shop, look at its payment",
+			[row["title"] for row in self.groups(self.accounts)["book"]],
+		)
+		card = self.task(9402)
+		self.assertEqual(card["title"], "Book this payment, then the money that went back")
+		self.assertEqual(
+			[button["label"] for button in card["buttons"]],
+			["Check and book the payment", "No money came in: delete the draft"],
+		)
+		as_user(self.sales, withdrawn.finish, sales_order)
+		self.assertEqual(frappe.get_doc(PAYMENT, came).references, [])
+		form = self.on_form(self.accounts, PAYMENT, came)
+		self.assertEqual(self.first(form)["action"], "submit_here")
+		as_user(self.accounts, submit, PAYMENT, came)
+		self.assertEqual(self.task(9402)["title"], "Write down the money that went back")
+
+	def test_a_sales_order_cancelled_in_erpnexts_menu_leaves_a_press_that_frees_the_payment(self):
+		# Where Accounts Settings leaves payments on a cancelled order, ERPNext books no draft that names it.
+		frappe.db.set_single_value("Accounts Settings", "unlink_advance_payment_on_cancelation_of_order", 0)
+		sales_order = self.ordered(9403, booked=False)
+		came = self.kept(9403).payment_entry
+		frappe.get_doc(SALES_ORDER, sales_order).cancel()
+		self.took_back(9403)
+		card = self.task(9403)
+		self.assertEqual(card["buttons"][0]["label"], "Take it off the cancelled Sales Order")
+		self.press(self.accounts, card["buttons"][0])
+		self.assertEqual(self.task(9403)["buttons"][0]["label"], "Check and book the payment")
+		with self.assertRaises(frappe.PermissionError):
+			as_user(self.keeper, withdrawn.no_money_came, came)
+		self.press(self.accounts, self.task(9403)["buttons"][1])
+		self.assertFalse(frappe.db.exists(PAYMENT, came))
+		self.assertFalse(self.kept(9403).payment_entry)
+
+	def test_a_draft_sales_order_is_deleted_in_one_press(self):
+		sales_order = self.ordered(9404, submitted=False, paid=False)
+		self.took_back(9404)
+		found = self.path(9404)
+		self.assertEqual(self.labels(found), [("Delete the draft Sales Order", False)])
+		self.assertEqual(self.first(found)["gone"], {"doctype": SALES_ORDER, "name": sales_order})
+		self.press(self.sales, self.first(found))
+		self.assertFalse(frappe.db.exists(SALES_ORDER, sales_order))
+		self.assertEqual(self.kept(9404).intake_state, "Dealt With by Hand")
+
+	def test_goods_the_customer_has_come_back_first_and_the_order_is_closed(self):
+		note = self.sent(9405, paid=True)
+		sales_order = self.kept(9405).sales_order
+		self.took_back(9405)
+		found = self.path(9405)
+		self.assertEqual(found["next"]["title"], "Ask the customer for the goods")
+		# Whoever decides what a store order waits for may also say that the goods stay with the customer.
+		managed = self.path(9405, self.lead)
+		self.assertIn(("The customer keeps the goods", True), self.labels(managed))
+		with self.assertRaisesRegex(frappe.ValidationError, "Book them back first"):
+			as_user(self.sales, withdrawn.finish, sales_order)
+		form = self.on_form(self.keeper, NOTE, note.name)
+		self.assertEqual((self.first(form)["action"], self.first(form)["name"]), ("goods_back", note.name))
+
+		def book():
+			back = make_sales_return(note.name)
+			back.insert()
+			return submit(NOTE, back.name)
+
+		as_user(self.keeper, book)
+		found = self.path(9405)
+		self.assertEqual(self.labels(found)[0], ("Close the Sales Order", False))
+		self.press(self.sales, self.first(found))
+		self.assertEqual(frappe.db.get_value(SALES_ORDER, sales_order, "status"), "Closed")
+		self.assertEqual(self.task(9405)["title"], "Write down the money that went back")
+
+	def test_who_may_not_cancel_it_reads_who_does(self):
+		sales_order = self.ordered(9406, paid=False)
+		self.took_back(9406, status="cancelled", refunded=0)
+		form = self.on_form(self.keeper, SALES_ORDER, sales_order)
+		self.assertEqual(form["next"]["buttons"], [])
+		self.assertIn("Sales User", form["next"]["who"])
+		with self.assertRaises(frappe.PermissionError):
+			as_user(self.keeper, withdrawn.finish, sales_order)
+		self.assertEqual(self.docstatus(SALES_ORDER, sales_order), 1)
+
+	def test_the_same_amount_of_two_orders_of_one_customer_is_asked_for_twice(self):
+		for number in (9407, 9408):
+			sales_order = self.ordered(number)
+			self.took_back(number)
+			as_user(self.sales, withdrawn.finish, sales_order)
+		first, second = (self.kept(number).payment_entry for number in (9407, 9408))
+		self.assertEqual(
+			frappe.db.get_value(PAYMENT, first, "party"), frappe.db.get_value(PAYMENT, second, "party")
+		)
+		entry = as_user(self.accounts, withdrawn.refund_for, first)
+		as_user(self.accounts, submit, PAYMENT, entry.name)
+		self.assertEqual([row[1] for row in self.rows() if "went back" in row[0]], [second])
+		# Somebody writes the second one down by hand, in ERPNext's own way: it is not asked for again.
+		by_hand = frappe.copy_doc(entry)
+		by_hand.docstatus = 0
+		as_user(self.accounts, by_hand.insert)
+		as_user(self.accounts, submit, PAYMENT, by_hand.name)
+		self.assertEqual([row[1] for row in self.rows() if "went back" in row[0]], [])
+
+	def test_messages_of_erpnexts_that_stand_in_the_way_are_left_out(self):
+		frappe.clear_messages()
+		for text in ("Payment Entries PE-1 are un-linked", "The stock is low"):
+			frappe.msgprint(text)
+		withdrawn._without_message("Payment Entries {0} are un-linked")
+		self.assertEqual([row["message"] for row in frappe.local.message_log], ["The stock is low"])
+		frappe.clear_messages()
