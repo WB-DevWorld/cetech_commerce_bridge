@@ -2,10 +2,6 @@
 
 ## Unreleased
 
-## 0.36.0 — 2026-12-27
-
-**Upgrade:** `bench migrate`, no patch, no box or switch, and no record that exists is changed. One new read-only field on a customer's request (**Product Being Added for It**). Goes into one image with PIM 0.42.0. Staff see at once: a product that is new to us goes on by itself once it is added, goods that came damaged or wrong have an owner, and a product a shop did not take has a reason and one press.
-
 - **A customer brings goods back at the till: the right pieces, the right money and the right shelf** (27 Dec 2026; the owner's staff workflow, test F: "a return or refund. Reconcile records", walked on the screens as a cashier, with money, stock and tax read back after each). No field, right or switch is new.
   - **Two money faults of ERPNext's till.** The second return of a sale paid by Mobile Money was put on the till's cash, and a sale paid partly in cash and partly by Mobile Money gave back nothing either way. The money now stands on the ways it was paid, each up to what was paid with it and not given back yet.
   - **One of three pieces could not be brought back:** ERPNext wants a negative number, which the till's own keys do not make. The screen now asks **What does the customer bring back?**, with a count for each line, what came back before, and **Broken or used: not for sale again**, which books a piece to the company's warehouse for damaged goods instead of the shelf. The two dark buttons say what they do: **Next: give back ₵ 25.00** and **The money is given back: finish the return**.
@@ -13,6 +9,11 @@
   - **A red message about another company's address** lay over the dark button at a till whose company is not the site's default one. A sale starts with its till's own company now.
   - Not covered: goods with a batch or serial number of which only some come back were not walked; a manager makes that return on the sale's own page. Broken pieces from customers are in the warehouse for damaged goods and on nobody's list yet.
   - Code: `till_returns.py`, `public/js/store_till_return.js` (new), `public/js/store_till.js`, `hooks.py`. Tests: `test_till_returns`, `test_store_till_return.js` (new), `test_store_till.js`.
+
+## 0.36.0 — 2026-12-27
+
+**Upgrade:** `bench migrate`, no patch, no box or switch, and no record that exists is changed. One new read-only field on a customer's request (**Product Being Added for It**). Goes into one image with PIM 0.42.0. Staff see at once: a product that is new to us goes on by itself once it is added, goods that came damaged or wrong have an owner, and a product a shop did not take has a reason and one press.
+
 - **A product that a shop did not take has an owner, a reason and one press** (27 Dec 2026; the owner's staff workflow, test E: "Simulate a send failure, retry only the failed target", walked on the screens with a real Medusa whose line was cut). No field, right or switch is new.
   - **The fault.** The product's page in the PIM told a PIM Manager that "a PIM Manager puts it right", without why. It called a product taken by every shop while a newer approved version had not even reached the send list. An update that was being tried again by itself read as one that nobody had touched.
   - **Now** the line says why in words: the shop did not answer, it did not accept our key (then a System Manager is named), or what the shop itself said; and that customers go on seeing what the shop had before. An update that is tried again by itself says from when. A newer version that waits is not called taken.
