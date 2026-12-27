@@ -162,6 +162,7 @@ Read **What Needs a Person**. The usual causes:
 | What Needs a Person says | What to do |
 | --- | --- |
 | ERPNext refused the draft Sales Order | Read the reason after it, such as a disabled item or a price below its floor. Put that right, then press **Make its draft Sales Order**. Nothing was half made |
+| The line ... may be Item ... (its number at the shop) or Item ... (its SKU) | ERPNext has two Items for this product. Look which one it is, usually the one with stock. A System Manager writes the number at the shop and that Item on the Store Connection, tab Orders, under **Shop Products under Another Item Code**; then press **Make its draft Sales Order** again |
 | No ERPNext Item for the line ... | The store sold something the PIM and ERPNext do not know yet. Ask a PIM Manager to match the store's product, then press **Make its draft Sales Order** again |
 | The line ... carries the SKU ..., which is the SKU of ... for this item, but this order is in the books of ... | The line names one company's own SKU, and the order stands with another company. Check at the shop who sold it. If it is a sale for ERPNext, make its Sales Order by hand for the right company, then press **Dealt With by Hand** |
 | The store marks this order "..." , which the store app does not know | A state that another add-on at the store uses (a delivery service, a till). Check the order at the store. When the store moves it on, the next reading puts it back to Waiting by itself. If it is a sale for ERPNext, make its Sales Order by hand; then **Dealt With by Hand** |

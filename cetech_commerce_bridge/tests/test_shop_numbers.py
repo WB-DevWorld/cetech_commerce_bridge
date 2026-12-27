@@ -44,14 +44,58 @@ class TestItemsWithTheShopsNumbers(OrdersCase):
 
 	def test_on_the_number_finds_the_item_before_the_sku_does(self):
 		self.on()
-		for sku in ("a-word", "", None, "770002", "SHOP-NUMBERS-OLD"):
+		for sku in ("a-word", "", None, "770001"):
 			self.assertEqual(self.found(sku, 770001), "770001", sku)
 		# The plain number belonged to other goods: the shop's product was brought in beside it.
 		self.assertEqual(self.found("770003", 770003), "770003-WEB")
 
+	def test_where_number_and_sku_lead_to_two_items_that_can_be_sold_a_person_decides(self):
+		self.on()
+		self.assertIsNone(self.found("SHOP-NUMBERS-OLD", 770001))
+		self.read(order(7703, lines=[line("SHOP-NUMBERS-OLD", 770001)]))
+		make_sales_order(f"{self.store}-o-7703")
+		stopped = self.state(7703)
+		self.assertEqual(stopped.intake_state, NEEDS_A_PERSON)
+		self.assertIn("may be Item 770001", stopped.problem)
+		self.assertIn("SHOP-NUMBERS-OLD", stopped.problem)
+		# Also where the numbered Item is switched off: the order names both.
+		frappe.db.set_value("Item", "770001", "disabled", 1)
+		self.assertIsNone(self.found("SHOP-NUMBERS-OLD", 770001))
+		frappe.db.set_value("Item", "770001", "disabled", 0)
+		# The Item under the SKU can't be sold: there is nothing to choose.
+		for field in ("disabled", "has_variants"):
+			frappe.db.set_value("Item", "SHOP-NUMBERS-OLD", field, 1)
+			self.assertEqual(self.found("SHOP-NUMBERS-OLD", 770001), "770001", field)
+			frappe.db.set_value("Item", "SHOP-NUMBERS-OLD", field, 0)
+		# The number's Item is a template: the SKU, as before.
+		frappe.db.set_value("Item", "770001", "has_variants", 1)
+		self.assertEqual(self.found("SHOP-NUMBERS-OLD", 770001), "SHOP-NUMBERS-OLD")
+
+	def rows(self, *rows):
+		connection = frappe.get_doc(CONNECTION, self.connection)
+		connection.set("shop_numbers", [{"shop_number": number, "item": item} for number, item in rows])
+		connection.save()
+
+	def test_a_line_on_the_connection_goes_before_the_number_and_the_sku(self):
+		self.rows((770001, "SHOP-NUMBERS-OLD"), (880001, "770002"))
+		for up_to in (0, 770005):
+			self.on(up_to)
+			self.assertEqual(self.found("770001", 770001), "SHOP-NUMBERS-OLD")
+			self.assertEqual(self.found("a-word", 5, 880001), "770002")
+			# Its parent's number is not its own.
+			self.assertIsNone(self.found("a-word", 880001, 880002))
+
+	def test_a_number_stands_once_and_never_for_a_template(self):
+		with self.assertRaises(frappe.ValidationError):
+			self.rows((770001, "770001"), (770001, "770002"))
+		frappe.db.set_value("Item", "770002", "has_variants", 1)
+		with self.assertRaises(frappe.ValidationError):
+			self.rows((770001, "770002"))
+
 	def test_a_choice_goes_by_its_own_number_and_never_by_its_parent_s(self):
 		self.on()
 		# WooCommerce sends the parent's SKU for a choice that has none.
+		frappe.db.set_value("Item", "770001", "has_variants", 1)
 		self.assertEqual(self.found("770001", 770001, 770002), "770002")
 		self.assertIsNone(self.found("a-word", 770001, 770004))
 
