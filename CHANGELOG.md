@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Which product of ERPNext a shop's product is, is said on the order's page, once for every order** (27 Dec 2026; the owner's staff workflow: "staff should not have to think about where to click"). No record type, field, right or switch is new.
+  - **The gap.** Where the shop's number and its SKU lead to two products that can both be sold, the order waited and named a table on the Store Connection to fill in. The page itself called the product unknown to ERPNext and offered to add it, a third time.
+  - **Now** the page names both, with how many ERPNext counts of each, and has **It is ...** for each of them: the one in stock leads. The press keeps the answer on the connection (Shop Products under Another Item Code) and makes the draft Sales Order; the next order of that product needs nobody. The same press stands on a product that ERPNext keeps under the shop's own number while the shop calls it by a word. Only who may write the Store Connection has it; anybody else reads whom to ask.
+  - Code: `guided/line_items.py`, `simple.py`; `docs/STAFF_GUIDE.md`, `docs/ORDERS.md`. Tests: `test_guided_line_items`.
 - **Goods that another store of the company has are brought for an order, and not bought** (27 Dec 2026; the owner's staff workflow: "a transfer option where supported, or the next buying step"; walked with a real WooCommerce as storekeeper and sales staff, from the order to the booked move and back, also with an order that the shop cancelled meanwhile, stock read back). No record type, field, right, status or switch is new.
   - **The gap.** The order's card named the other store and how many it has, and the only press on it asked a buyer for them.
   - **Now** the card has **Have them brought from ...** first, where one other store has enough that nobody else is promised. It is ERPNext's own Material Request for a Material Transfer with the Sales Order on each line. The storekeeper's list marks it "An order waits for this", the Stock Entry leads on to the order once it is booked, and **They cannot be brought** takes it back.

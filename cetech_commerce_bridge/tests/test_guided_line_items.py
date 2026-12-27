@@ -186,7 +186,7 @@ class TestAnOrderThatStopsOnAProduct(StopsCase):
 		self.new_item("98157", item_name="Boots")
 		boots = {**line("work-boots", "Boots for work"), "product_id": 98157}
 		self.refused(9323, boots)
-		keeper = make_user("guided.keeper@example.test", "System Manager")
+		keeper = make_user("guided.connections@example.test", "System Manager")
 		keeper.add_roles("Sales Manager", "Item Manager")
 		card = self.card(9323, user=keeper)
 		self.assertEqual(self.labels(card)[0], "It is 98157")
@@ -221,8 +221,10 @@ class TestAnOrderThatStopsOnAProduct(StopsCase):
 		)
 		self.assertNotIn("Add it to ERPNext", self.labels(card))
 		self.assertIn("tell a System Manager", card["tip"])
-		keeper = make_user("guided.keeper@example.test", "System Manager")
-		keeper.add_roles("Sales Manager")
+		self.assertEqual(card["who"], "A System Manager says which one it is.")
+		self.assertTrue(all(button.get("minor") for button in card["buttons"] if button["action"] == "make"))
+		keeper = make_user("guided.connections@example.test", "System Manager")
+		keeper.add_roles("Sales Manager", "Item Manager")
 		presses = self.card(9325, user=keeper)["buttons"]
 		self.assertEqual(next(b["label"] for b in presses if not b.get("minor")), "It is BOOTS-7")
 		other = next(b for b in presses if b["label"] == "It is 98158")

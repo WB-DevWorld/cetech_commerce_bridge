@@ -106,6 +106,10 @@ def say_so(card, order, lines=()):
 		title, why, first, tip = _versions(line, at_shop, corrects)
 	elif line["case"] == TWO:
 		title, why, first, tip = _two(order, line)
+		# Reading the order again changes nothing here: a person has to say which one it is.
+		make = _lesser(make)
+		if not first:
+			card["who"] = _("A System Manager says which one it is.")
 	else:
 		title, why, first, tip = _unknown(order, line, at_shop, corrects)
 	if len(stopped) > 1:
@@ -113,11 +117,12 @@ def say_so(card, order, lines=()):
 		why += " " + _("After it, also: {0}.").format(others)
 	leads = [button for button in first if not button.get("minor")]
 	lesser = [button for button in first if button.get("minor")]
+	again = make if corrects or not leads else []
 	card.update(
 		title=title,
 		why=why,
 		tip=tip,
-		buttons=leads + (make if corrects or not leads else []) + lesser + rest,
+		buttons=leads + (lesser + make if line["case"] == TWO else again + lesser) + rest,
 	)
 	if line["case"] == TWO or all(button["action"] == admin_pages.ACTION for button in leads):
 		card["case"] = CASE
