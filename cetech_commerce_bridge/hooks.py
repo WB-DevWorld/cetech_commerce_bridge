@@ -539,4 +539,8 @@ _also(
 _also(doc_events["Delivery Note"], "on_submit", "cetech_commerce_bridge.collection.on_delivery_note_submit")
 _also(doc_events["Delivery Note"], "on_cancel", "cetech_commerce_bridge.collection.on_delivery_note_cancel")
 _also(doc_events["Sales Order"], "on_cancel", "cetech_commerce_bridge.collection.on_sales_order_cancel")
+# What it lacked goes off the buyer's draft (guided/for_orders.py).
+_also(
+	doc_events["Sales Order"], "on_cancel", "cetech_commerce_bridge.guided.for_orders.on_sales_order_cancel"
+)
 _also(scheduler_events["cron"], "*/5 * * * *", "cetech_commerce_bridge.paid_orders.submit_due_stores")

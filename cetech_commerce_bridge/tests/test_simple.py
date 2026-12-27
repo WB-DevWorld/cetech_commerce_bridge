@@ -340,6 +340,7 @@ class TestAnOrdersNextStep(SimpleCase):
 			),
 		)
 		self.assertIn("your own login at the shop", press["does"])
+		self.assertIn("confirm the payment in that list", press["does"])
 		# The row of a list says that it waits, and not that something is to be opened.
 		row = as_user(self.sales_manager, lambda: guided.todo(frappe.get_doc(ORDER, self.name(9271))))
 		self.assertEqual(row, {"words": "Waits for its money", "mine": True})

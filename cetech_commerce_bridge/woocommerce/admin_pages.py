@@ -34,6 +34,17 @@ def order_button(order):
 	return _button(order_page(order), _("Open this order in the shop"))
 
 
+def money_button(order):
+	"""The same for an order whose money somebody at the shop still has to confirm. A shop's own Mobile Money
+	list sets the order's status by itself; a status set by hand leaves the payment unconfirmed there."""
+	found = order_button(order)
+	for button in found:
+		button["does"] = _(
+			"It opens in a new tab, with your own login at the shop. Does the shop have a list of its Mobile Money payments? Then confirm the payment in that list, and leave the order's status alone."
+		)
+	return found
+
+
 def product_button(order, line):
 	"""The same for the product of one of its lines, as ``simple._lines`` gives them."""
 	return _button(

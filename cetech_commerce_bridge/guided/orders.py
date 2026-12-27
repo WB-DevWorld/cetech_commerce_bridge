@@ -56,6 +56,7 @@ from cetech_commerce_bridge.guided import (
 	after_sale,
 	came_back,
 	cash,
+	for_orders,
 	invoices,
 	line_items,
 	lowered,
@@ -2422,6 +2423,10 @@ def todo(order):
 		# Not "Pack it" or "Submit it" in the list, for what the order's own page calls missing, and not
 		# one of two answers where the page asks a question.
 		return {"words": card["title"], "mine": card["case"] == shelf.NOT_THERE or not card.get("who")}
+	if card.get("case") == for_orders.CASE:
+		# It waits for the buyer or for a delivery. What this person can do for that is named; else the wait.
+		mine = bool(card.get("mine") and buttons)
+		return {"words": buttons[0]["label"] if mine else card["title"], "mine": mine}
 	if buttons:
 		return {"words": buttons[0]["label"], "mine": True}
 	if also:
@@ -2860,11 +2865,16 @@ def _pack_group(waiting):
 	rows = []
 	waiting = [order for order in waiting if not order.drafts]
 	missing = shelf.short([order.sales_order for order in waiting])
+	asked = for_orders.for_rows(missing)
 	# What is left here of goods that came back is after a delivery that failed.
 	back = came_back.pieces([order.sales_order for order in waiting])
 	# What can be packed comes first; an order whose goods are not there says so before it is opened.
 	for order in sorted(waiting, key=lambda order: order.sales_order in missing):
-		if order.collects and order.ready_to_collect_on:
+		if order.sales_order in asked:
+			what = _("Order {0}: waits for its goods")
+		elif order.sales_order in missing:
+			what = _("Order {0}: its goods are not on the shelf")
+		elif order.collects and order.ready_to_collect_on:
 			what = _("Order {0}: make its Delivery Note for the hand-over")
 		elif order.collects:
 			what = _("Order {0}: pack it and set it aside")
@@ -2880,7 +2890,7 @@ def _pack_group(waiting):
 					_("the customer collects it") if order.collects else _("it is delivered"),
 					order.collect_by and _("last day to collect {0}").format(_date(order.collect_by)),
 					cash.for_a_row(order),
-					shelf.named(missing.get(order.sales_order)),
+					asked.get(order.sales_order) or shelf.named(missing.get(order.sales_order)),
 				),
 				SALES_ORDER,
 				order.sales_order,

@@ -12,6 +12,9 @@ still to bring, and which other store of the same company holds some.
 Read from ERPNext's own counts (Bin), which can be wrong: nothing is refused here and every press stays.
 For a draft Sales Order the pieces that submitted orders asked for are taken off, as the shops are told
 their stock; a submitted one is asked for already, so its own shelf is looked at as it is.
+
+Goods that are truly not there are asked for from here, and the order then waits for them and says how far
+they are (``for_orders.py``).
 """
 
 import frappe
@@ -140,20 +143,25 @@ def say_so(card, facts):
 	lines = short([sales_order.name]).get(sales_order.name)
 	if not lines:
 		return
+	from cetech_commerce_bridge.guided import counting, for_orders
+
+	counts, asks = counting.may_count(), None
+	if sales_order.docstatus == 1:
+		rows = for_orders.look(sales_order, lines)
+		if for_orders.say_so(card, sales_order, rows, counting.button(sales_order.name) if counts else None):
+			return
+		asks = for_orders.button(sales_order.name, rows)
 	card.update(tone="orange", case=NOT_THERE, title=_("The goods are not on the shelf"))
 	said = [_line(row, sales_order.docstatus == 0) for row in lines[:MOST_NAMED]]
 	if len(lines) > MOST_NAMED:
 		said.append(_("{0} more of its products are short too.").format(len(lines) - MOST_NAMED))
 	said += list(filter(None, (_known(row, sales_order.company) for row in lines[:MOST_NAMED])))
-	from cetech_commerce_bridge.guided import counting
-
-	counts = counting.may_count()
 	if counts:
 		said.append(_("Look on the shelf first, because the books can be wrong. Are they there? Count them."))
 	if sales_order.docstatus == 0:
 		said.append(
 			_(
-				"Ask whoever keeps the store whether they can come. If they can, check and submit the Sales Order: this customer then waits for them. If they cannot, agree with the customer, then cancel or refund the order at the shop."
+				"Can they come? Then check and submit the Sales Order: the order's page asks the buyer for them next. If they cannot, agree with the customer, then cancel or refund the order at the shop."
 			)
 		)
 	else:
@@ -163,6 +171,10 @@ def say_so(card, facts):
 			)
 		said.append(
 			_(
+				"If they are not there, ask for them here: a buyer finds them on the first page, and this order waits. If they cannot come, agree with the customer and cancel or refund the order at the shop."
+			)
+			if asks
+			else _(
 				"If they are not there, ask whoever keeps the store whether they can come, or agree with the customer and cancel or refund the order at the shop."
 			)
 			if frappe.has_permission(SALES_ORDER, "write")
@@ -172,10 +184,13 @@ def say_so(card, facts):
 		)
 		for button in card.get("buttons") or []:
 			button["minor"] = 1
-	if counts:
-		# First once the order is the storekeeper's; before that, whoever checks the order submits it.
-		counted, others = [counting.button(sales_order.name)], card.get("buttons") or []
-		card["buttons"] = others + counted if sales_order.docstatus == 0 else counted + others
+	# First once the order is the storekeeper's; before that, whoever checks the order submits it.
+	first = [counting.button(sales_order.name)] if counts else []
+	if asks:
+		# The two answers to one question. Counting leads: a wrong count is the commoner reason, and quicker.
+		first.append(dict(asks, minor=1) if first else asks)
+	others = card.get("buttons") or []
+	card["buttons"] = others + first if sales_order.docstatus == 0 else first + others
 	card["why"] = " ".join(said)
 	for button in card.get("buttons") or []:
 		if sales_order.docstatus == 0 and button.get("doctype") == SALES_ORDER:

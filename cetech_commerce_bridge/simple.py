@@ -710,7 +710,7 @@ def next_step(doc, lines=()):
 			)
 			if decides and waiting_money.waits(doc):
 				# Whoever looks after payments confirms this one at the shop, so the page leads there.
-				step.update(buttons=admin_pages.order_button(doc), case=waiting_money.CASE)
+				step.update(buttons=admin_pages.money_button(doc), case=waiting_money.CASE)
 			return step
 	elif state == NOT_FOR_ERPNEXT:
 		step.update(tone="gray", title=_("Cancelled at the shop"), why=_("Nothing needs doing."))
@@ -740,7 +740,8 @@ def withdrawn_at_the_shop(doc):
 def _after_sales_order(doc, standing, step):
 	"""The same for an order whose Sales Order is made, or that a person dealt with by hand."""
 	dealt = doc.intake_state == DEALT_WITH
-	if not standing or standing.docstatus == 2:
+	undone = standing and standing.status == "Closed" and dealt and withdrawn_at_the_shop(doc)
+	if not standing or standing.docstatus == 2 or undone:
 		if dealt:
 			step.update(
 				tone="gray",

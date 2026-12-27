@@ -28,7 +28,7 @@ from frappe import _
 from frappe.utils import cint, flt, nowdate
 
 from cetech_commerce_bridge.amounts import amount_said
-from cetech_commerce_bridge.guided import after_sale, lowered, once
+from cetech_commerce_bridge.guided import after_sale, for_orders, lowered, once
 
 SALES_ORDER, NOTE, PAYMENT = "Sales Order", "Delivery Note", "Payment Entry"
 ORDER = "Bridge Store Order"
@@ -94,6 +94,15 @@ def say_so(card, order, facts):
 			),
 		),
 	}[way]
+	if way == CLOSE and not any(note.docstatus == 1 for note in facts.notes):
+		# ERPNext cancels no Sales Order whose goods were asked for or ordered in its name.
+		words = (
+			words[0],
+			_("Close Sales Order {0}? Nothing is sent for it."),
+			_(
+				"Its goods are with buying already, so ERPNext closes it instead of cancelling it. Nobody packs it, what comes for it is sold as stock, and the order goes off the lists."
+			),
+		)
 	first = _accounts_first(way, facts)
 	may = frappe.has_permission(SALES_ORDER, _right(way), doc=sales_order.name)
 	card.update(
@@ -160,7 +169,9 @@ def _goods_are_out(card, facts, lines, dealt):
 def _way(sales_order, notes):
 	if sales_order.docstatus == 0:
 		return DELETE
-	return CLOSE if any(note.docstatus == 1 for note in notes) else CANCEL
+	if any(note.docstatus == 1 for note in notes) or for_orders.is_with_buying(sales_order.name):
+		return CLOSE
+	return CANCEL
 
 
 def _right(way):
@@ -206,7 +217,12 @@ def finish(sales_order):
 		doc.check_permission("submit")
 		if doc.status != "Closed":
 			doc.update_status("Closed")
-		said = _("Closed Sales Order {0}: the goods are back, and the shop cancelled or refunded the order.")
+		for_orders.let_go(sales_order)
+		said = (
+			_("Closed Sales Order {0}: the goods are back, and the shop cancelled or refunded the order.")
+			if any(note.docstatus == 1 for note in _notes(sales_order))
+			else _("Closed Sales Order {0}: the shop cancelled or refunded the order.")
+		)
 	else:
 		if doc.status == "Closed":
 			# ERPNext cancels no closed Sales Order.

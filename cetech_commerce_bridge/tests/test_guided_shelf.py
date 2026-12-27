@@ -60,22 +60,20 @@ class TestGoodsThatAreNotThere(GuidedCase):
 		self.assertIn("12 more of Progress Rope are on order from a supplier.", why)
 		self.assertIn(f"Another store has some: {other} (7).", why)
 
-	def test_once_submitted_its_own_shelf_is_looked_at_and_no_press_leads(self):
+	def test_once_submitted_its_own_shelf_is_looked_at_and_asking_for_the_goods_leads(self):
 		self.count(4)
 		self.draft.submit()
 		# The order itself reserves its four pieces: that is no reason to say that they are gone.
 		self.assertEqual(self.card()["title"], "Get it ready to collect")
 		self.count(1, reserved=4)
-		for user, words in (
-			(self.sales, "ask whoever keeps the store"),
-			(self.keeper, "tell whoever looks after the shop's orders"),
-		):
+		for user in (self.sales, self.keeper):
 			card = self.path(7901, self.sales)["next"] if user == self.sales else self.on_the_order(user)
 			self.assertEqual(card["title"], GONE, user)
 			self.assertIn("By the books", card["why"])
-			self.assertIn(words, card["why"])
-			self.assertTrue(card["buttons"], "the count can be wrong: nothing is taken away")
-			self.assertTrue(all(button["minor"] for button in card["buttons"]))
+			self.assertIn("ask for them here", card["why"])
+			leads = [button["label"] for button in card["buttons"] if not button.get("minor")]
+			self.assertEqual(leads, ["They are not there: ask for them"])
+			self.assertGreater(len(card["buttons"]), 1, "the count can be wrong: nothing is taken away")
 
 	def on_the_order(self, user):
 		return self.on_form(user, "Sales Order", self.draft.name)["next"]

@@ -51,7 +51,7 @@ from cetech_commerce_bridge.customer_requests import (
 	TOLD,
 	WAITS_FOR_PRODUCT,
 )
-from cetech_commerce_bridge.guided import addresses, bring, checking, damaged, market, numbers
+from cetech_commerce_bridge.guided import addresses, bring, checking, damaged, for_orders, market, numbers
 from cetech_commerce_bridge.one_page import one_page
 from cetech_commerce_bridge.shop_shelves import why_no_shelf
 from cetech_commerce_bridge.wording import in_words
@@ -418,8 +418,12 @@ def _look_again(doc, key, title, why, action=None):
 def _buy(doc, memo):
 	"""A request that waits for goods: the task is wherever the buying stands in ERPNext, or the bringing
 	where they come from another shop or store of the company."""
-	if brought := bring.next_task(doc, memo):
-		return brought
+	return bring.next_task(doc, memo) or bought(doc, memo)
+
+
+def bought(doc, memo):
+	"""The task of goods that are bought, by where the buying stands. ``doc`` is a request, or the goods that
+	a shop's order waits for, with the same names on it (guided/for_orders.py)."""
 	found = _buying(doc, memo)
 	stage = found["stage"]
 	if here := _to_check(doc, stage, memo):
@@ -1634,6 +1638,7 @@ def banner(doctype, name=None, company=None, items=None, kind=None, party=None, 
 		return None
 	# A bill and its payment are between accounts and the supplier: no customer waits for them.
 	behind = [] if doctype in (BILL, PAYMENT) else _behind(form)
+	form.orders = [] if doctype in (BILL, PAYMENT) else _orders_behind(form)
 	asks_for_a_move = form.kind == bring.TRANSFER and form.docstatus == 1
 	if (
 		doctype == MATERIAL_REQUEST
@@ -1658,14 +1663,31 @@ def banner(doctype, name=None, company=None, items=None, kind=None, party=None, 
 	if not task:
 		return None
 	station, queue = task.pop("station"), task.pop("queue")
-	if task["who"] and behind:
+	if doctype in (RECEIPT, MOVE) and form.docstatus == 1 and not form.is_return:
+		_go_on_to_pack(form, task)
+	if task["who"] and (behind or form.orders):
 		# Somebody else has it: how this person learns the outcome without watching the form.
-		task["then"] = _(
-			"Nothing for you to do here. Each request named above says where it stands when you open it."
+		task["then"] = (
+			_("Nothing for you to do here. Each request named above says where it stands when you open it.")
+			if behind
+			else _(
+				"Nothing for you to do here. Each order named above says where it stands when you open it."
+			)
 		)
+	named = for_orders.entries(form.orders, MOST_NAMED)
 	return {
 		"station": station,
-		"about": _about(form, behind, memo),
+		"heading": None if behind or not form.orders else _("For orders that wait."),
+		"about": " ".join(
+			filter(
+				None,
+				(
+					_about(form, behind, memo),
+					for_orders.about(form.orders, lambda item: _item_name(item, memo)),
+				),
+			)
+		)
+		or None,
 		"requests": [
 			{
 				"name": doc.name,
@@ -1674,12 +1696,33 @@ def banner(doctype, name=None, company=None, items=None, kind=None, party=None, 
 				"go": "request/" + doc.name,
 			}
 			for doc in behind[:MOST_NAMED]
-		],
-		"more": max(len(behind) - MOST_NAMED, 0),
+		]
+		+ named,
+		"more": max(len(behind) - MOST_NAMED, 0) + len(form.orders) - len(named),
 		"task": task,
 		"back": _back(form, task["action"]),
-		"return": _return(behind, queue),
+		"return": _return(behind, queue, named),
 	}
+
+
+def _go_on_to_pack(form, task):
+	"""The goods came that an order waits for: whoever packs goes on to it from here."""
+	presses, said = for_orders.to_pack(form.orders)
+	if not presses:
+		return
+	task["why"] = " ".join(filter(None, (said, task["why"])))
+	if not task["action"]:
+		task["action"] = presses.pop(0)
+		if task["who"]:
+			# Somebody else goes on with the goods, and this person with the order.
+			task["why"] = " ".join((task["why"], task["who"]))
+			task["who"] = None
+	task["also"] = [*presses, *task["also"]]
+
+
+def _orders_behind(form):
+	"""The Sales Orders whose missing goods are on this record (guided/for_orders.py)."""
+	return for_orders.behind(_chain(form), {row.item_code for row in form.rows if row.item_code})
 
 
 def _form(doctype, name, company, items, kind=None, party=None, against=None):
@@ -1907,6 +1950,9 @@ def _on_request(form, behind):
 	"""A Material Request: pass it to buying, then order its goods."""
 	if form.docstatus == 2:
 		return None
+	gone = [order for order in form.orders if order.gone]
+	if form.docstatus == 0 and gone:
+		return _take_them_off(form, gone)
 	if form.docstatus == 1 and form.kind == bring.TRANSFER:
 		return bring.on_request(form, behind)
 	if form.docstatus == 0:
@@ -1929,8 +1975,10 @@ def _on_request(form, behind):
 		if mine:
 			task["help"] = bring.free_elsewhere(behind)
 		return task
-	if not behind and (form.status == "Stopped" or form.kind != "Purchase"):
+	if not behind and ((form.status == "Stopped" and not form.orders) or form.kind != "Purchase"):
 		return None
+	if form.status == "Stopped" and not behind:
+		return _stopped_for_orders(form)
 	if form.status == "Stopped":
 		return _form_task(
 			"request",
@@ -1944,6 +1992,8 @@ def _on_request(form, behind):
 			None,
 		)
 	if any(row.qty - row.ordered > TINY for row in form.rows):
+		if not behind and for_orders.nobody_waits(form.name):
+			return _nobody_waits(form)
 		if asking := _prices_asked(form.name, {}):
 			return _form_task(
 				"request",
@@ -1997,6 +2047,74 @@ def _on_request(form, behind):
 		False,
 		None,
 		None,
+	)
+
+
+def _nobody_waits(form):
+	"""Goods that were asked for only for orders which were taken back since."""
+	return _form_task(
+		"request",
+		"order",
+		_("Nobody waits for these goods any more"),
+		_(
+			"Every order they were asked for was taken back. Can the shop sell them all the same? Then order them."
+		),
+		_my_turn("order"),
+		_("A buyer stops this Material Request, or orders the goods for the shop."),
+		_set_status(form.name, "Stopped", _("Stop it: nothing is bought"), _("ERPNext keeps it as stopped.")),
+		also=[{"kind": "make", "method": MAKE_ORDER, "label": _("Order them all the same")}],
+	)
+
+
+def _stopped_for_orders(form):
+	waiting = [order for order in form.orders if not order.gone]
+	return _form_task(
+		"request",
+		"order",
+		_("This Material Request is stopped"),
+		_(
+			"Nothing more is bought on it, and {0} still waits for its goods. Open it again to order them."
+		).format(", ".join(for_orders.called(order) for order in waiting[:MOST_NAMED]))
+		if waiting
+		else _("Nothing more is bought on it."),
+		bool(waiting) and _my_turn("order"),
+		_("A buyer opens it again.") if waiting else None,
+		# ERPNext's own word for it on the form's Re-open.
+		_set_status(form.name, "Submitted", _("Open it again"), _("Its goods are to be ordered again.")),
+	)
+
+
+def _set_status(name, status, label, does):
+	"""ERPNext's own Stop and Re-open of a Material Request."""
+	return {
+		"kind": "call",
+		"label": label,
+		"does": does,
+		"method": "erpnext.stock.doctype.material_request.material_request.update_status",
+		"args": {"name": name, "status": status},
+	}
+
+
+def _take_them_off(form, gone):
+	"""ERPNext saves no Material Request that names a cancelled or closed Sales Order."""
+	return _form_task(
+		"request",
+		"pass_on",
+		_("Take off what nobody waits for any more"),
+		_("{0} was taken back. ERPNext does not let this draft go on while its goods are here.").format(
+			", ".join(for_orders.called(order) for order in gone[:MOST_NAMED])
+		),
+		_my_turn("pass_on"),
+		_("A buyer takes its goods off the draft Material Request."),
+		{
+			"kind": "call",
+			"label": _("Take its goods off this list")
+			if len(gone) == 1
+			else _("Take their goods off this list"),
+			"does": _("The other goods stay. Where nothing else is on it, the draft is deleted."),
+			"method": for_orders.HERE + "take_off",
+			"args": {"name": form.name},
+		},
 	)
 
 
@@ -2970,9 +3088,11 @@ def _back_to(names, doctype, action, label=None):
 	}
 
 
-def _return(behind, queue):
-	"""The way back from a form, which needs no browser history: the one request behind it, or the
+def _return(behind, queue, orders=()):
+	"""The way back from a form, which needs no browser history: the one request or order behind it, or the
 	list this record shows in. A task of the first page's own (no ``queue``) leads back there."""
+	if not behind and len(orders) == 1 and orders[0]["go"]:
+		return {"go": orders[0]["go"], "label": orders[0]["back"]}
 	if not queue:
 		return {"go": "", "label": _("Return to Orders and Shops")}
 	if len(behind) == 1:
