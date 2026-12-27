@@ -32,13 +32,13 @@ Without a country it returns one object with exactly these nine keys:
 | --- | --- |
 | `state` | One of `ready`, `missing`, `not_checked`, `held`, `off`, `unknown` (the table below) |
 | `title` | One line in staff words, with the shop's name: "Delivery is set up for Matlao" |
-| `lines` | A list of plain sentences, in this order: each delivery set-up of the shop for where it sells (the country and place, each delivery and pick-up choice with its promise in words, the first three of each kind by name and the rest as "and 4 more", and the day it was checked); why a set-up does not count yet; the product's own delivery wish at this shop, or that it has none; what is missing for a product the customer collects; whether a new listing waits |
+| `lines` | A list of plain sentences, in this order: each delivery set-up of the shop for where it sells (the country and place, each delivery and pick-up choice with its promise in words, the first three of each kind by name and the rest as "and 4 more", and the day it was checked); why a set-up does not count yet; the product's own delivery wish at this shop, or that it has none (and that a PIM Manager can give it one, for whoever may not); what is missing for a product the customer collects; whether a new listing waits |
 | `holds` | `true` when this shop holds a new listing of this product until delivery is put right: the listing waits on the send list now, or will wait when it is sent. `false` otherwise, also for a product the shop already has, which is never held |
 | `who` | Who can put it right, in words ("A PIM Manager"), or `null` when nothing is wrong or nothing is known |
 | `fix` | `{"label", "route"}` or `null`. The one task that puts delivery right at this shop, for a login that may do it (a PIM Manager or System Manager). `route` is a Desk address that opens it: the set-up to check, or a new set-up with the shop and its country filled in (`/desk/bridge-delivery-set-up/new?external_instance=…&country=…`). `null` for anybody else, and when the state is `ready` or `unknown` |
 | `shop` | The shop's name as staff know it, or `null` when the state is `unknown` |
 | `wish` | The product's own delivery wish at this shop in words ("Pick-up only"), or `null` when it follows the shop's set-up |
-| `change_wish` | `{"label", "route"}` or `null`. Where a PIM Manager writes or changes this product's wish, with the product and the shop already chosen. `null` for anybody else |
+| `change_wish` | `{"label", "route"}` or `null`. Where a PIM Manager writes or changes this product's wish, with the product and the shop already chosen, on a store of several shops also its sales channel. On that form a line leads back to the product's page. `null` for anybody else |
 
 | `state` | When |
 | --- | --- |

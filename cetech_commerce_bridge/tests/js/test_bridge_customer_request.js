@@ -48,10 +48,62 @@ test("the buttons fit where the request stands", () => {
 	assert.deepEqual(form.offered({ status: "Closed without goods" }), []);
 });
 
-test("the form offers the company's own shops and stores, and items that can be asked for", () => {
-	assert.deepEqual(form.filters("warehouse", { company: "Shop Ltd" }), { company: "Shop Ltd", is_group: 0, disabled: 0, is_rejected_warehouse: 0 });
-	assert.deepEqual(form.filters("item", {}), { disabled: 0, has_variants: 0 });
-	assert.equal(form.filters("note", {}), null);
+test("the form offers every shop and store, and items that can be asked for", () => {
+	assert.deepEqual(form.filters("warehouse"), { is_group: 0, disabled: 0, is_rejected_warehouse: 0 });
+	assert.deepEqual(form.filters("item"), { disabled: 0, has_variants: 0 });
+	assert.equal(form.filters("note"), null);
+});
+
+// A form whose boxes can be set, and a server that knows two shops of two companies.
+function shops(doc, last) {
+	const of = { "Stores - CB": "Consolidated Businesses", "Stores - CETECH": "CETECH Ghana" };
+	const frappe = {
+		session: { user: "ama@example.test" },
+		asked: [],
+		db: {
+			get_value: (_doctype, name) => Promise.resolve({ message: { company: of[name] } }),
+			get_list: (doctype, query) => (frappe.asked.push([doctype, query.filters.owner]), Promise.resolve(last ? [{ warehouse: last }] : [])),
+		},
+	};
+	const frm = {
+		doc: Object.assign({}, doc),
+		is_new: () => true,
+		set_value: (field, value) => ((frm.doc[field] = value), Promise.resolve()),
+	};
+	return { frappe: frappe, frm: frm };
+}
+
+test("the shop is chosen and its company follows, never the other way round", async () => {
+	const here = shops({ warehouse: "Stores - CB", company: "CETECH Ghana" });
+	await form.company_follows(here.frm, here.frappe);
+	assert.deepEqual(here.frm.doc, { warehouse: "Stores - CB", company: "Consolidated Businesses" });
+	// The company box then changes too: the shop fits it and stays.
+	await form.shop_follows(here.frm, here.frappe);
+	assert.equal(here.frm.doc.warehouse, "Stores - CB");
+	// A company chosen by hand takes a shop of another one out of the box.
+	here.frm.doc.company = "CETECH Ghana";
+	await form.shop_follows(here.frm, here.frappe);
+	assert.deepEqual(here.frm.doc, { warehouse: null, company: "CETECH Ghana" });
+	await form.company_follows(here.frm, here.frappe);
+	assert.equal(here.frm.doc.company, "CETECH Ghana");
+});
+
+test("a new request starts with the shop of the last one this person wrote down", async () => {
+	const again = shops({}, "Stores - CB");
+	await form.same_shop_again(again.frm, again.frappe);
+	assert.equal(again.frm.doc.warehouse, "Stores - CB");
+	assert.deepEqual(again.frappe.asked, [["Bridge Customer Request", "ama@example.test"]]);
+	// A shop that is there already, and a request that is saved, are left alone.
+	const chosen = shops({ warehouse: "Stores - CETECH" }, "Stores - CB");
+	await form.same_shop_again(chosen.frm, chosen.frappe);
+	assert.equal(chosen.frm.doc.warehouse, "Stores - CETECH");
+	const saved = shops({}, "Stores - CB");
+	saved.frm.is_new = () => false;
+	await form.same_shop_again(saved.frm, saved.frappe);
+	assert.equal(saved.frm.doc.warehouse, undefined);
+	const first = shops({});
+	await form.same_shop_again(first.frm, first.frappe);
+	assert.equal(first.frm.doc.warehouse, undefined);
 });
 
 test("pressing a button calls the server and shows only what it answered", () => {

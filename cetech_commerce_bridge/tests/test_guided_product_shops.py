@@ -171,6 +171,24 @@ class TestDeliveryAtOneShop(ShopsCase):
 			f"/desk/bridge-product-delivery/new?product={self.product}&external_instance=sender_store",
 		)
 
+	def test_a_wish_is_for_the_shop_it_was_asked_from_and_an_editor_reads_who_gives_one(self):
+		# A Medusa store that is two shops: the new wish names the channel of the shop on the page.
+		two = [{"value": "sc_1", "label": "One (sc_1)"}, {"value": "sc_2", "label": "Two (sc_2)"}]
+		for offered, ending in (
+			(two, "&medusa_sales_channel=sc_2"),
+			(two[1:], "external_instance=sender_store"),
+		):
+			with (
+				patch.object(product_shops, "_channels_of", return_value=["sc_2"]),
+				patch.object(delivery_setup, "channels_for_a_wish", return_value=offered),
+			):
+				answer = self.as_user(self.manager, delivery, self.product, self.surface)
+			self.assertTrue(answer["change_wish"]["route"].endswith(ending), answer["change_wish"]["route"])
+		told = "A PIM Manager can give it one."
+		self.assertFalse(any(told in line for line in answer["lines"]))
+		editor = self.as_user(self.editor, delivery, self.product, self.surface)
+		self.assertTrue(any(line.endswith(told) for line in editor["lines"]))
+
 	def test_the_country_the_shop_sells_in_goes_into_the_new_set_up(self):
 		self.hold()
 		# The country is the one of the shop's market (`delivery_setup.countries_of`).

@@ -321,6 +321,24 @@ test("the window asks once for each kind of goods and never takes more than ther
 	assert.equal(form.act({ doc: { items: [] } }, scope, { kind: "apart", place: place }), undefined);
 });
 
+test("the supplier's new day is asked for in one box, and the order says it afterwards", () => {
+	let shown = null;
+	const did = [];
+	const calls = [];
+	function Dialog(options) {
+		shown = options;
+		this.show = () => did.push("shown");
+		this.hide = () => did.push("hidden");
+	}
+	const scope = { frappe: { ui: { Dialog: Dialog }, call: (options) => (calls.push(options), options.callback({ message: { said: "The goods are expected by <b>5 Jan</b> now." } })), show_alert: (one) => did.push(one.message) } };
+	const frm = { doc: { name: "PUR-ORD-1" }, reload_doc: () => did.push("read again") };
+	form.act(frm, scope, { kind: "day" });
+	assert.deepEqual(shown.fields.map((field) => [field.fieldname, field.fieldtype, field.reqd]), [["day", "Date", 1]]);
+	shown.primary_action({ day: "2027-01-05" });
+	assert.deepEqual([calls[0].method, calls[0].args], ["cetech_commerce_bridge.guided.late.new_day", { name: "PUR-ORD-1", day: "2027-01-05" }]);
+	assert.deepEqual(did, ["shown", "hidden", "The goods are expected by &lt;b&gt;5 Jan&lt;/b&gt; now.", "read again"]);
+});
+
 test("a request that was just written down goes to its own page, a later save stays", () => {
 	const routes = [];
 	const scope = { setTimeout: (run) => run(), frappe: { set_route: (...parts) => routes.push(parts) } };

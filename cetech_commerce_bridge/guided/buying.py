@@ -12,6 +12,8 @@ for marked and first:
   still to come.
 - **Goods to check and put on the shelf**: what came into a checking area and can be sold by nobody
   until it is moved (guided/checking.py).
+- **Goods that are late**: submitted Purchase Orders whose goods should have come before today, for
+  whoever buys to ask the supplier (guided/late.py).
 - **Goods that came damaged or wrong**: what was turned down and still stands here, for whoever buys
   to settle with the supplier (guided/damaged.py).
 - **Purchase Orders that wait for your approval**: drafts above the amount of an ERPNext
@@ -30,20 +32,20 @@ import frappe
 from frappe import _
 from frappe.utils import flt, getdate, nowdate
 
-from cetech_commerce_bridge.guided import checking, damaged
+from cetech_commerce_bridge.guided import checking, damaged, late
 from cetech_commerce_bridge.guided import requests as guided
+from cetech_commerce_bridge.guided.late import TO_RECEIVE
 from cetech_commerce_bridge.guided.requests import MATERIAL_REQUEST, ORDER, RECEIPT
 
 RULE = "Authorization Rule"
-# ERPNext's own statuses of a submitted Purchase Order that still has goods to come, and of a
-# submitted Material Request that no Purchase Order holds all of.
-TO_RECEIVE = ("To Receive and Bill", "To Receive")
+# ERPNext's own statuses of a submitted Material Request that no Purchase Order holds all of.
 TO_ORDER = ("Pending", "Partially Ordered")
 MOST_NAMED = 3
 
 GROUPS = {
 	"receive": "Goods to receive",
 	"shelf": "Goods to check and put on the shelf",
+	"late": "Goods that are late",
 	"damaged": "Goods that came damaged or wrong",
 	"approve": "Purchase Orders that wait for your approval",
 	"check": "Material Requests to check",
@@ -66,6 +68,7 @@ def home(queues=None):
 	groups = (
 		_receive(queues.get("receive") or []),
 		_shelf(queues.get("shelf") or []),
+		_late(),
 		_damaged(queues.get("damaged") or []),
 		_approve(drafts),
 		_check(queues.get("pass_on") or []),
@@ -173,6 +176,20 @@ def _shelf(customers):
 				len(seen),
 			)
 		],
+	)
+
+
+def _late():
+	"""For whoever buys: a customer may wait for them or not, the supplier is asked all the same."""
+	found = late.standing() if late.may_write() else []
+	names = _names(ORDER, {"name": ("in", found)}, "creation asc") if found else []
+	# The longest late first, as they were found.
+	names = [name for name in found if name in set(names)]
+	return _group(
+		"late",
+		[("late", name) for name in names],
+		{"late": _late_row},
+		[_list(_("All Purchase Orders whose goods are late"), ORDER, {"name": ["in", names]}, len(names))],
 	)
 
 
@@ -301,7 +318,7 @@ def _receipt_row(name):
 
 
 def _order_row(name):
-	doc = frappe.db.get_value(ORDER, name, ["supplier_name", "schedule_date"], as_dict=True)
+	doc = frappe.db.get_value(ORDER, name, ["supplier_name"], as_dict=True)
 	mine, refused = guided._not_refused("receive", ORDER, name)
 	if mine:
 		action = guided._make(
@@ -320,10 +337,28 @@ def _order_row(name):
 		if doc.supplier_name
 		else _("Receive the goods"),
 		"line": _line(_("Purchase Order {0}").format(name), _goods(ORDER, name, left=True)),
-		**_by(doc.schedule_date, _("Expected by {0}"), _("Expected by {0}: that day has passed.")),
+		**_by(late.day_of(name), _("Expected by {0}"), _("Expected by {0}: that day has passed.")),
 		# For a login ERPNext would refuse: the row opens the order and says who receives the goods.
 		"stuck": refused,
 		"action": action,
+	}
+
+
+def _late_row(name):
+	supplier = frappe.db.get_value(ORDER, name, "supplier_name")
+	waiting = late.customers_behind(name)
+	return {
+		"title": _("Ask {0} when the goods come").format(supplier)
+		if supplier
+		else _("Ask the supplier when the goods come"),
+		"line": _line(_("Purchase Order {0}").format(name), _goods(ORDER, name, left=True)),
+		"mark": guided.in_words(waiting, _("A customer waits for this"), _("{0} customers wait for this"))
+		if waiting
+		else None,
+		**_by(late.day_of(name), _("Expected by {0}"), _("Expected by {0}: that day has passed.")),
+		"action": guided._open(
+			ORDER, name, _("Open the Purchase Order"), _("There you write the day the supplier names now.")
+		),
 	}
 
 

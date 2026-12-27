@@ -1513,8 +1513,19 @@ def _standing(shop, numbers):
 
 
 def _asked_for_by(material_request, item, warehouse):
-	"""The day a Material Request asks an Item for (Required By): on its row for that warehouse, else
-	on any row of the Item, else on the Material Request itself. None when it names no day."""
+	"""The day the goods are expected: the one its Purchase Order says once an order holds them, and the
+	supplier's new day where a buyer wrote one (guided/late.py). Before that the day a Material Request
+	asks an Item for (Required By): on its row for that warehouse, else on any row of the Item, else on
+	the Material Request itself. None when it names no day."""
+	ordered = frappe.db.sql(
+		"""select min(line.schedule_date) from `tabPurchase Order Item` line
+		join `tabPurchase Order` po on po.name = line.parent
+		where line.material_request = %s and line.item_code = %s and po.docstatus = 1
+		and po.status not in ('Closed', 'On Hold') and line.qty > line.received_qty""",
+		(material_request, item),
+	)
+	if ordered and ordered[0][0]:
+		return ordered[0][0]
 	days = frappe.get_all(
 		"Material Request Item",
 		filters={"parent": material_request, "item_code": item, "schedule_date": ("is", "set")},

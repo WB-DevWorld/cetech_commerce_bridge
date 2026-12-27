@@ -75,12 +75,45 @@
 		if (action.kind === "link") return toRoute(frappe, action.href);
 		if (action.kind === "open") return frappe.set_route("Form", action.doctype, action.name);
 		if (action.kind === "apart") return askApart(frm, scope, action.place);
+		if (action.kind === "day") return askDay(frm, scope);
 		if (action.kind === "make") {
 			// The Material Request's own button asks for the supplier where its Items have several.
 			if (action.method === MAKE_ORDER && frm.events && frm.events.make_purchase_order) return frm.events.make_purchase_order(frm);
 			return frappe.model.open_mapped_doc(mapped(action.method, { frm: frm }));
 		}
 		return undefined;
+	}
+
+	// The day the supplier names now, for the goods that are still to come (guided/late.py writes it).
+	function askDay(frm, scope) {
+		const frappe = scope.frappe;
+		const dialog = new frappe.ui.Dialog({
+			title: t("When does the supplier bring the goods?"),
+			fields: [
+				{
+					fieldtype: "Date",
+					fieldname: "day",
+					label: t("The day the supplier names now"),
+					description: t("Each customer's request that waits for these goods says the new day."),
+					reqd: 1,
+				},
+			],
+			primary_action_label: t("Save the new day"),
+			primary_action: function (values) {
+				return frappe.call({
+					method: "cetech_commerce_bridge.guided.late.new_day",
+					args: { name: frm.doc.name, day: values.day },
+					freeze: true,
+					callback: function (r) {
+						dialog.hide();
+						if (r.message) frappe.show_alert({ message: esc(r.message.said), indicator: "green" }, 10);
+						frm.reload_doc();
+					},
+				});
+			},
+		});
+		dialog.show();
+		return dialog;
 	}
 
 	// What a row of the move for damaged goods takes from the row they were counted in. Not the batch and

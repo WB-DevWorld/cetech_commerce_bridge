@@ -422,7 +422,9 @@ def _wish_at(product, store, surface):
 
 def _wish_words(wish):
 	if wish == delivery_setup.AS_THE_SHOP:
-		return _("This product has no delivery wish of its own here: it follows the shop's set-up.")
+		usual = _("This product has no delivery wish of its own here: it follows the shop's set-up.")
+		# Whoever may write one has the button for it right under these lines.
+		return usual if delivery_setup.may_manage() else f"{usual} {_('A PIM Manager can give it one.')}"
 	meaning = {
 		delivery_setup.PICK_UP_ONLY: _("The customer collects it."),
 		delivery_setup.NOT_DELIVERED: _("It is not delivered from this shop: the customer collects it."),
@@ -471,7 +473,7 @@ def _setup_words(name):
 		return _("{0}: no choice is written down yet.").format(where)
 	words = f"{where}. {'. '.join(kinds)}."
 	if delivery_setup.counts(doc):
-		words += " " + _("Checked on {0}.").format(format_date(doc.confirmed_on))
+		words += " " + _("Checked on {0}.").format(format_date(doc.confirmed_on, "d MMM yyyy"))
 	return words
 
 
@@ -568,9 +570,13 @@ def _wish_task(product, store, surface):
 			"label": _("Change this product's delivery wish"),
 			"route": _form(delivery_setup.WISH, (own or whole)[0].name),
 		}
+	values = {"product": product, "external_instance": store}
+	if channels and len({row["value"] for row in delivery_setup.channels_for_a_wish(store)}) > 1:
+		# Asked for from one of the store's shops, so it is for that shop; emptied, it is for them all.
+		values["medusa_sales_channel"] = channels[0]
 	return {
 		"label": _("Write a delivery wish for this product"),
-		"route": _new(delivery_setup.WISH, {"product": product, "external_instance": store}),
+		"route": _new(delivery_setup.WISH, values),
 	}
 
 

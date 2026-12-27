@@ -13,6 +13,19 @@
 	}
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
 	return {
+		"store-home": {
+			title: "Orders and Shops",
+			home: "Orders and Shops",
+			who: "sales, buying, stock and accounts staff, and whoever prepares products",
+		},
+		"dispatch-board": {
+			title: "Dispatch Board",
+			who: "whoever sends goods out (the roles Stock User and Stock Manager)",
+		},
+		"company-settings": {
+			title: "Company Settings",
+			who: "whoever sets how a company sells (the roles Sales Manager, PIM Manager and System Manager)",
+		},
 		"Bridge Store Order": {
 			title: "Store Orders",
 			about: "Every order customers placed in the shops. Open one to see where it stands and what to do.",

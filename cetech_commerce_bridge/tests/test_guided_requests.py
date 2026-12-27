@@ -736,6 +736,34 @@ class TestTheBannerOnBuyingForms(PathCase):
 		banner = self.banner(self.buyer, MR, by_hand.name)
 		self.assertEqual([row["name"] for row in banner["requests"]], [doc.name])
 		self.assertEqual(banner["task"]["action"]["label"], "Make the Purchase Order")
+		# Eight are left of the ten, so the next customer's eleven add only three: whoever buys reads
+		# three, on their first page and on the form, and not the eleven that this customer waits for.
+		second = self.ask(quantity=11, customer_name="Kofi Boateng", phone="0200000001")
+		self.assertEqual(second.added_qty, 3)
+		rows = [row for group in as_user(self.buyer, guided.home)["groups"] for row in group["rows"]]
+		[row] = [row for row in rows if row["about"] == second.material_request]
+		self.assertEqual(row["line"], f"3 {X} Claw Hammer · for 1 customer")
+		self.assertEqual(
+			self.banner(self.buyer, MR, second.material_request)["about"],
+			f"1 customer waits for 11 {X} Claw Hammer. Only 3 {X} Claw Hammer had to be asked for here: "
+			"the rest was already asked for or on order.",
+		)
+		# Once it is with buying, three stay three, and the first customer, whose goods come with the ten,
+		# is not named there. The ten are for both.
+		request = self.submit_request(second)
+		self.assertEqual(
+			self.banner(self.buyer, MR, request)["about"],
+			f"1 customer waits for 11 {X} Claw Hammer. Only 3 {X} Claw Hammer had to be asked for here: "
+			"the rest was already asked for or on order.",
+		)
+		self.assertEqual(
+			self.banner(self.buyer, MR, by_hand.name)["about"],
+			f"2 customers wait for 13 {X} Claw Hammer.",
+		)
+		# The three are ordered first: the first customer's page still waits for the ten to be ordered.
+		self.order(request)
+		self.assertEqual(self.task(doc, self.buyer)["key"], "to_order")
+		self.assertEqual(self.task(second, self.buyer)["key"], "to_receive")
 
 	def test_a_person_who_may_not_do_the_step_is_told_who_does(self):
 		doc = self.ask(quantity=2)
