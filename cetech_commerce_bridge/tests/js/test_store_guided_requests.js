@@ -268,7 +268,7 @@ test("the pages ask the server's own functions, and make new records by ERPNext'
 	assert.ok(open("check_again") && python.includes('"cetech_commerce_bridge.guided.requests.check_again"'));
 	assert.ok(python.includes('"' + MAKE_ORDER + '"') && python.includes('"' + MAKE_RECEIPT + '"'));
 	assert.ok(source.includes('"' + MAKE_ORDER + '"') && source.includes('"' + MAKE_RECEIPT + '"'));
-	assert.deepEqual(form.FORMS, ["Material Request", "Purchase Order", "Purchase Receipt"]);
+	assert.deepEqual(form.FORMS, ["Material Request", "Purchase Order", "Purchase Receipt", "Stock Entry"]);
 });
 
 test("the pages inside the first page are the request and the lists", () => {
@@ -304,5 +304,15 @@ test("the forms' part is loaded by the forms it serves and by no other page", ()
 	} finally {
 		delete globalThis.frappe;
 	}
-	assert.deepEqual(on, ["Material Request", "Purchase Order", "Purchase Receipt", "Bridge Customer Request"]);
+	assert.deepEqual(on, ["Material Request", "Purchase Order", "Purchase Receipt", "Stock Entry", "Bridge Customer Request"]);
+});
+
+test("a Stock Entry says where its goods go from and to, and by which receipt they came", () => {
+	// The server tells a move out of the checking area from every other Stock Entry by these alone.
+	const asks = fs.readFileSync(path.join(APP, "public/js/store_guided_requests_form.js"), "utf8");
+	assert.match(asks, /if \(frm\.doc\.purpose\) args\.kind = frm\.doc\.purpose;/);
+	for (const field of ["s_warehouse", "t_warehouse", "reference_purchase_receipt"]) {
+		assert.ok(asks.includes(field + ": row." + field), field);
+		assert.ok(python.includes('row.get("' + field + '")'), field);
+	}
 });

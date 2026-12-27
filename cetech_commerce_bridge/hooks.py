@@ -79,6 +79,7 @@ doctype_js = {
 	"Material Request": ["public/js/store_guided_lead.js", "public/js/store_guided_requests_form.js"],
 	"Purchase Order": ["public/js/store_guided_lead.js", "public/js/store_guided_requests_form.js"],
 	"Purchase Receipt": ["public/js/store_guided_lead.js", "public/js/store_guided_requests_form.js"],
+	"Stock Entry": ["public/js/store_guided_lead.js", "public/js/store_guided_requests_form.js"],
 }
 
 # The price list and the tax of a customer at the till go together (tills.party_details).

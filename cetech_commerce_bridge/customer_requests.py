@@ -95,6 +95,11 @@ its customers stand behind it, with no name and no contact: it tells its own cus
    Where its pieces are still asked for on a submitted Material Request they no longer count as coming
    (rule 9), and that Material Request gets one comment. With none of its goods here ``told`` is
    refused as before: a line nobody wants any more is rule 10's, and after the order it is staff's.
+12. **Goods that came and wait to be checked** (27 Dec 2026) stand in a warehouse of the type
+   Receiving, which nothing is sold from (``guided/checking.py``). They are off the Purchase Order and on
+   no shelf, so for a while ERPNext shows nothing on the way. They count as coming, so that the next
+   customer who asks is covered by them and nobody buys them twice. A request is marked as arrived when
+   they reach its own shop or store (rule 4), not before.
 
 Nothing here sends the customer a message, takes a payment or holds goods back for anyone.
 """
@@ -117,6 +122,7 @@ from frappe.utils import (
 	validate_email_address,
 )
 
+from cetech_commerce_bridge.guided import checking
 from cetech_commerce_bridge.markets import store_values
 from cetech_commerce_bridge.store_kinds import CONNECTION, MEDUSA, kind_of
 
@@ -670,7 +676,8 @@ def draft_pieces(item, company):
 
 def coming_pieces(item, company):
 	"""What ERPNext says is asked for or on order of an Item in the company's warehouses (Bin), less
-	what will not come that way any more (rule 9). Never below nought."""
+	what will not come that way any more (rule 9), and what came and waits to be checked: it is on no
+	shelf yet, and nobody buys it a second time (rule 12). Never below nought."""
 	found = frappe.db.sql(
 		"""select sum(bin.indented_qty + bin.ordered_qty) from `tabBin` bin
 		join `tabWarehouse` warehouse on warehouse.name = bin.warehouse
@@ -678,7 +685,8 @@ def coming_pieces(item, company):
 		(item, company),
 	)
 	coming = flt(found[0][0]) if found else 0
-	return max(coming - sum(_no_longer_coming(item, company).values()), 0)
+	coming = max(coming - sum(_no_longer_coming(item, company).values()), 0)
+	return coming + sum(checking.standing(company, item).values())
 
 
 def _no_longer_coming(item, company):
@@ -765,7 +773,11 @@ def _what_covers(item, company):
 		order by po.creation asc limit 1""",
 		(item, company),
 	)
-	return _("Purchase Order {0}").format(found[0][0]) if found else None
+	if found:
+		return _("Purchase Order {0}").format(found[0][0])
+	for (_item, warehouse), pieces in checking.standing(company, item).items():
+		return _("{0} that came and wait to be checked in {1}").format(_number(pieces), warehouse)
+	return None
 
 
 def _take_off(doc, said=None):

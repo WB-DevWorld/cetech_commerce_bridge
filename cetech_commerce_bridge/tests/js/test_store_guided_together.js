@@ -98,6 +98,20 @@ test("a storekeeper's page starts with goods to receive and orders to pack", () 
 	order(html, ["Goods to receive", "Orders to pack", "Customers to tell", "Purchase Orders to finish", "Payments to book", START]);
 });
 
+test("goods to check and put on the shelf follow goods to receive for a storekeeper", () => {
+	const shelf = {
+		key: "shelf",
+		title: "Goods to check and put on the shelf",
+		count: 1,
+		more: 0,
+		lists: [],
+		rows: [{ title: "Check the goods, then put them on the shelf", line: "72 pieces in Goods Received, To Check", action: { kind: "make", method: "x.to_the_shelf", doctype: "Purchase Receipt", name: "PR-1", label: "Put them on the shelf" } }],
+	};
+	const html = page.homeHtml(home({ lead: "stock", groups: [BOOK, PACK], buying: [RECEIVE, shelf, FINISH], requests: REQUESTS }));
+	order(html, ["Goods to receive", "Goods to check and put on the shelf", "Orders to pack", "Customers to tell", "Purchase Orders to finish"]);
+	assert.match(html, /data-rq="make" data-doctype="Purchase Receipt" data-name="PR-1" data-method="x.to_the_shelf"/);
+});
+
 test("a buyer's page starts with buying, accounts' with payments to book, sales staff's with orders and customers to tell", () => {
 	const all = { groups: [BOOK, PACK], buying: [RECEIVE, FINISH], requests: REQUESTS };
 	order(page.homeHtml(home(Object.assign({ lead: "buying" }, all))), ["Purchase Orders to finish", "Goods to receive", "Customers to tell", START]);
