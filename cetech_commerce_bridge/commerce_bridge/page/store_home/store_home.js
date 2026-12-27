@@ -491,15 +491,24 @@
 		// The presses of the requests' pages and rows are the guided file's own.
 		if (guidedRequests()) guidedRequests().listen(el, { frappe: frappe, call: call, draw: draw, go: go });
 
+		// After a press of the order's line: the order's page as it stands now.
+		const afresh = () => view.order && call("order", { name: view.order.name }).then(tookOrder);
+
 		function busy(on) {
 			el.querySelectorAll("button").forEach(function (button) {
 				button.disabled = on;
 			});
 		}
 
-		function doStep(step, note) {
-			const order = view.order;
-			const ways = {
+		// The presses of the store order itself. Any other press of its card opens, makes or changes a record of
+		// ERPNext (Make its Delivery Note, Send it again), and is the order's line's own, the same as over
+		// ERPNext's forms: this page once knew only its own, and those buttons did nothing but freeze it.
+		function isOwn(step) {
+			return !step.method && Object.prototype.hasOwnProperty.call(waysOf(view.order), step.action);
+		}
+
+		function waysOf(order, note) {
+			return {
 				make: [ORDERS + "make_sales_orders", { names: JSON.stringify([order.name]) }],
 				accept_payment: [ORDERS + "accept_payment", { name: order.name, note: note }],
 				deal_with: [ORDERS + "deal_with", { name: order.name, note: note }],
@@ -508,9 +517,14 @@
 				not_ready_after_all: [COLLECTION + "not_ready_after_all", { name: order.name }],
 				nothing_more: [CAME_BACK + "nothing_more", { sales_order: order.path && order.path.sales_order, note: note }],
 			};
+		}
+
+		function doStep(step, note) {
+			const order = view.order;
+			const way = waysOf(order, note)[step.action];
 			busy(true);
 			const ticket = asked;
-			return call(ways[step.action][0], ways[step.action][1])
+			return call(way[0], way[1])
 				.then(function (answer) {
 					if (step.action === "delivery_note" && answer && answer.name) {
 						return frappe.set_route("Form", "Delivery Note", answer.name);
@@ -543,9 +557,7 @@
 			if (guided() && String(data.act || "").indexOf("sg") === 0) {
 				// A step, the way back, or something else that is open: the order's line knows it.
 				event.preventDefault();
-				const order = view.order;
-				const reload = () => order && call("order", { name: order.name }).then(tookOrder);
-				guided().clicked(at, order && order.path, { frappe: frappe, reload: reload });
+				guided().clicked(at, view.order && view.order.path, { frappe: frappe, reload: afresh });
 			} else if (data.order !== undefined) {
 				event.preventDefault();
 				// Kept, so that the order's page can name the list to return to.
@@ -564,6 +576,7 @@
 				const step = view.order.next.buttons[Number(data.step)];
 				if (step.action === "open") return frappe.set_route("Form", step.doctype, step.name);
 				if (step.action === "route") return frappe.set_route(step.route);
+				if (guided() && !isOwn(step)) return guided().act(step, view.order.path, { frappe: frappe, reload: afresh });
 				// A press the shop may tell the customer about is asked once more (Ready to Collect), and so
 				// is taking it back (Not Ready After All).
 				if (step.confirm) return frappe.confirm(esc(step.confirm), () => doStep(step));

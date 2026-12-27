@@ -66,3 +66,79 @@ test("a phone number becomes one a phone can call", () => {
 	const order = { number: "1", next: { tone: "gray", title: "x", buttons: [] }, lines: [], money: [], papers: [], total: "GHS 1", customer: { phone: "024 000-0000" }, delivery: {} };
 	assert.match(page.orderHtml(order), /href="tel:0240000000"/);
 });
+
+// The page on a stand-in for the browser: enough to open an order and press the buttons of its card.
+function opened(next, more) {
+	const heard = {};
+	const asked = [];
+	const pressed = [];
+	const buttons = [{ disabled: false }];
+	const el = {
+		innerHTML: "",
+		contains: () => true,
+		querySelector: () => null,
+		querySelectorAll: () => buttons,
+		addEventListener: (type, act) => (heard[type] = heard[type] || act),
+		scrollIntoView: () => {},
+	};
+	const order = Object.assign({ name: "s-o-7", number: "7", customer: { name: "Ama" }, delivery: {}, lines: [], money: [], papers: [], total: "GHS 5.00" }, more, {
+		path: { name: "s-o-7", sales_order: "SO-7", steps: [], did: [], next: next },
+	});
+	const scope = {
+		document: { createElement: () => el, activeElement: null },
+		$: () => ({ find: () => ({ empty: () => ({ append: () => {} }) }) }),
+		frappe: {
+			call: (options) => {
+				asked.push(options.method);
+				options.callback({ message: JSON.parse(JSON.stringify(order)) });
+			},
+			set_route: () => {},
+			show_alert: () => {},
+			get_route: () => ["store-home", "order", "s-o-7"],
+		},
+	};
+	const line = { act: (button, path, context) => pressed.push([button.action, path.sales_order, typeof context.reload]), queueOf: () => null, topHtml: () => "", bottomHtml: () => "" };
+	globalThis.storeGuided = line;
+	const view = page.start({}, scope);
+	view.show(["store-home", "order", "s-o-7"]);
+	const settle = () => new Promise((done) => setTimeout(done, 0));
+	const press = (index) => heard.click({ target: { closest: () => ({ dataset: { step: String(index) } }) }, preventDefault: () => {} });
+	return { asked, buttons, press, pressed, settle };
+}
+
+test("a press that makes an ERPNext document works from the order's own page as it does over the forms", async () => {
+	const it = opened({ tone: "blue", title: "Deliver it", buttons: [{ action: "make_note", label: "Make its Delivery Note", name: "SO-7" }, { action: "ready_to_collect", label: "Ready to Collect" }] });
+	try {
+		await it.settle();
+		it.press(0);
+		assert.deepEqual(it.pressed, [["make_note", "SO-7", "function"]]);
+		assert.ok(it.buttons.every((button) => !button.disabled));
+		// The page's own press goes to its own function, and the page is there afterwards.
+		it.press(1);
+		await it.settle();
+		assert.ok(it.asked.includes("cetech_commerce_bridge.collection.ready_to_collect"));
+		assert.equal(it.pressed.length, 1);
+		assert.ok(it.buttons.every((button) => !button.disabled));
+	} finally {
+		delete globalThis.storeGuided;
+	}
+});
+
+test("every press the server puts on an order's card is known to the page or to the order's line", () => {
+	const read = (...parts) => fs.readFileSync(path.resolve(__dirname, "..", "..", ...parts), "utf8");
+	const own = [...read("commerce_bridge", "page", "store_home", "store_home.js").matchAll(/^\t{4}(\w+): \[[A-Z_]+ \+ /gm)].map((found) => found[1]);
+	const line = read("public", "js", "store_guided_orders.js");
+	const offered = new Set();
+	for (const file of fs.readdirSync(path.resolve(__dirname, "..", "..", "guided")).filter((name) => /^(orders|came_back|after_sale|invoices|shelf|courier)\.py$/.test(name))) {
+		const code = read("guided", file);
+		for (const found of code.matchAll(/"action": "(\w+)"|action="(\w+)"/g)) offered.add(found[1] || found[2]);
+		// Names that stand in a constant: "action": NOTHING_MORE.
+		for (const found of code.matchAll(/"action": ([A-Z_]+)/g)) offered.add(new RegExp("^" + found[1] + ' = "(\\w+)"', "m").exec(code)[1]);
+	}
+	for (const found of python.matchAll(/_button\(\s*"(\w+)"/g)) offered.add(found[1]);
+	assert.ok(offered.size > 12 && own.length > 5, [...offered].join(" "));
+	for (const action of offered) {
+		const known = own.includes(action) || line.includes('button.action === "' + action + '"') || new RegExp("^\\t\\t" + action + ": ", "m").test(line);
+		assert.ok(known, "nobody knows the press " + action);
+	}
+});

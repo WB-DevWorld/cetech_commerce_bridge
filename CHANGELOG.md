@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Every button on an order's own page works** (27 Dec 2026; the owner's staff workflow, "Confirm every primary action is visible and honest", walked as sales staff who hold stock rights). No field, right, box or switch is new, and nothing on the server changed.
+  - **The fault.** On Orders and Shops, on the page of an order whose goods can go, the one dark button is Make its Delivery Note. Pressed there it did nothing, and every button of the page stayed dead until the page was loaded again. So did Send it again and Book the goods back into stock after a delivery that failed, and Send it again for goods that came back. The page knew only the presses of the store order itself. The newer ones, which open or change a record of ERPNext, were taught to the line over ERPNext's forms: from the Sales Order the same buttons worked.
+  - **Now** the page hands every press that is not its own to that line, so both places do the same.
+  - Code: `store_home.js`. Tests: `test_store_home.js` (pressing on the page, and every press the server can offer is known to the page or to the line).
+
 ## 0.37.1 — 2026-12-27
 
 **Upgrade:** `bench migrate`, no patch, no new field, box or switch, and no record that exists is changed. Two repairs on 0.37.0, cut from its tag. Goes into one image with PIM 0.43.0. Staff see one new list: **Goods that came back**, for whoever may submit Sales Orders.
