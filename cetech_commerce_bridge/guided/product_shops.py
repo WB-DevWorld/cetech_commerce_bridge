@@ -62,6 +62,7 @@ from cetech_commerce_bridge.sending import (
 	SENDING,
 	SENT,
 	STOP_OPERATION,
+	WILL_RETRY,
 	WITHDRAWN_STATUSES,
 )
 from cetech_commerce_bridge.store_kinds import CONNECTION, MEDUSA, kind_of
@@ -74,6 +75,8 @@ MAPPING = "PIM External Entity Mapping"
 STORE_PRODUCT = "Bridge Store Product"
 DIFFERENCE = "Bridge Difference"
 LISTING = "PIM Listing"
+SKU = "PIM SKU"
+OFFER = "PIM Sellable Offer"
 
 # What `delivery` answers in `state`.
 READY, MISSING, NOT_CHECKED, HELD, OFF, UNKNOWN = "ready", "missing", "not_checked", "held", "off", "unknown"
@@ -89,6 +92,13 @@ NOT_PUBLISHED = "Not Published at the Store"
 OTHER_CHANNELS = "Sales Channels Differ at the Store"
 
 TRY_AGAIN = "cetech_commerce_bridge.guided.product_shops.try_again"
+# Why a change stopped: the shop could not be reached or was busy, so sending it again is what helps;
+# or it did not accept our key, which only a System Manager puts right.
+NO_ANSWER = frozenset({"unreachable", "http_408", "http_429", "http_500", "http_502", "http_503", "http_504"})
+KEY_REFUSED = frozenset({"http_401", "http_403"})
+CHANGE_FORM = "/desk/bridge-outgoing-change/"
+# How many products My Work of the PIM is told of at once. The rest come up as these are done.
+MOST_STOPPED = 24
 
 
 # Delivery at one shop
@@ -584,7 +594,7 @@ def _new(doctype, values):
 
 def reach(product, store, records, row):
 	"""What the line of one shop says beside its six words: ``surfaces``, ``stage``, ``stages``,
-	``last``, ``who`` and ``retry`` (`docs/FOR_THE_PIM.md`).
+	``last``, ``who``, ``retry``, ``newer`` and ``go`` (`docs/FOR_THE_PIM.md`).
 
 	``records``: the PIM records of the product that a change can be about, as ``simple`` gathers them.
 	``row``: the line ``simple`` worked out. The stage follows that line and never contradicts it; this
@@ -610,6 +620,9 @@ def reach(product, store, records, row):
 		stage = UNSURE
 	elif key == "waiting":
 		stage = HELD if waiting and len(held) == len(waiting) else QUEUED
+	elif key in ("sent", "there") and row.get("newer"):
+		# The shop has an older version, and nothing is on the send list for the newer one yet.
+		stage = PREPARED
 	elif key in ("sent", "there"):
 		stage = VISIBLE if looked and looked.visible else SEEN if looked and looked.seen else ACCEPTED
 	elif key == "not_sent":
@@ -618,13 +631,16 @@ def reach(product, store, records, row):
 		stage = NOT_FOR_SHOP
 
 	reason = _held_words(held[0].held_for) if held else None
+	unsure = [change for change in latest.values() if change.status == NOT_CONFIRMED]
 	return {
 		"surfaces": surfaces_of(store),
 		"stage": stage,
 		"stages": _stages(stage, row, reason, accepted_on, looked),
 		"last": _last(accepted_on, looked),
-		"who": _who(stage, held),
+		"who": _who(stage, held, failed),
 		"retry": _retry(product, store, failed) if stage == FAILED else None,
+		"newer": bool(row.get("newer")),
+		"go": _look_at(unsure) if stage == UNSURE else None,
 	}
 
 
@@ -642,7 +658,16 @@ def _changes(store, records):
 					"operation": ("!=", STOP_OPERATION),
 					"status": ("not in", WITHDRAWN_STATUSES),
 				},
-				fields=["name", "status", "held_for", "sent_on", "business_key", "creation", "operation"],
+				fields=[
+					"name",
+					"status",
+					"held_for",
+					"sent_on",
+					"business_key",
+					"creation",
+					"operation",
+					"last_error_code",
+				],
 				order_by="creation desc",
 				limit=200,
 			)
@@ -692,7 +717,7 @@ def _stages(stage, row, reason, accepted_on, looked):
 			steps[SEEN][1] = _("The shop has not been read since")
 	if accepted_on and steps[ACCEPTED][0] == done:
 		steps[ACCEPTED][1] = _("The shop took it on {0}").format(_day(accepted_on))
-	elif accepted_on and stage in (QUEUED, HELD, FAILED, UNSURE):
+	elif accepted_on and stage in (PREPARED, QUEUED, HELD, FAILED, UNSURE):
 		# An older version is at the shop while a newer one waits, failed or is not confirmed.
 		steps[ACCEPTED][1] = _("It has the version of {0}").format(_day(accepted_on))
 	labels = {
@@ -723,8 +748,94 @@ def _last(accepted_on, looked):
 	return None
 
 
-def _who(stage, held):
+def why_not_taken(change, there):
+	"""Why the shop did not take it, in staff words. ``there``: the shop has an older version."""
+	if change.last_error_code in NO_ANSWER:
+		words = _("The shop did not answer, and it was tried as often as allowed.")
+	elif change.last_error_code in KEY_REFUSED:
+		words = _(
+			"The shop did not accept our key. A System Manager checks the key on the Store Connection first."
+		)
+	else:
+		words = " ".join(str(change.last_error or "").split())
+		words = words if len(words) <= 300 else words[:297] + "…"
+	if there:
+		words = " ".join(filter(None, (words, _("Customers there go on seeing what the shop had before."))))
+	return words or None
+
+
+def tried_already(waiting):
+	"""That the last try failed and when the next one is, for changes that are tried again by themselves."""
+	days = [
+		change.next_attempt_after
+		for change in waiting
+		if change.status == WILL_RETRY and change.next_attempt_after
+	]
+	if not days:
+		return None
+	return _("The last try did not get through. It is tried again by itself, from {0}.").format(
+		_day(min(days))
+	)
+
+
+def _look_at(unsure):
+	"""The update nobody is sure of, for a login that may say whether it arrived."""
+	if not unsure or not _may_decide():
+		return None
+	return {"label": _("Look at the update"), "address": CHANGE_FORM + unsure[0].name}
+
+
+def stopped():
+	"""Hook ``pim_products_not_taken``: products that a shop did not take (``shops``, their names) or may
+	not have taken (``unsure``), for My Work of whoever may put it right: ``[{"product", "shops",
+	"unsure"}]``, the longest waiting first. Empty for every other login."""
+	from cetech_commerce_bridge.simple import product_in_shops
+
+	if not _may_decide():
+		return []
+	names = []
+	for change in frappe.get_all(
+		CHANGE,
+		filters={
+			"status": ("in", (NEEDS_ATTENTION, NOT_CONFIRMED)),
+			"operation": ("!=", STOP_OPERATION),
+			"subject_doctype": ("in", (MODEL, LISTING, SKU, OFFER)),
+		},
+		fields=["subject_doctype", "subject_name"],
+		order_by="modified asc",
+		limit=200,
+	):
+		product = _product_of(change)
+		if product and product not in names:
+			names.append(product)
+	rows = []
+	for product in names[:MOST_STOPPED]:
+		# The product's own page decides: a change that a newer one stands above is over.
+		at = {FAILED: [], UNSURE: []}
+		for row in product_in_shops(product):
+			if row["stage"] in at:
+				at[row["stage"]].append(row["title"])
+		if any(at.values()):
+			rows.append({"product": product, "shops": at[FAILED], "unsure": at[UNSURE]})
+	return rows
+
+
+def _product_of(change):
+	"""The product a change is about."""
+	name = change.subject_name
+	if change.subject_doctype == OFFER:
+		name = frappe.db.get_value(OFFER, name, "sku")
+	if change.subject_doctype in (OFFER, SKU):
+		return frappe.db.get_value(SKU, name, "product_model")
+	if change.subject_doctype == LISTING:
+		return frappe.db.get_value(LISTING, name, "product_model")
+	return name if frappe.db.exists(MODEL, name) else None
+
+
+def _who(stage, held, failed=()):
 	"""Who puts it right when it does not go on by itself; None when nobody has to."""
+	if stage == FAILED and any(change.last_error_code in KEY_REFUSED for change in failed):
+		return _("A System Manager")
 	if stage in (FAILED, UNSURE):
 		return _("A PIM Manager")
 	if stage == HELD and held:
@@ -753,6 +864,8 @@ def _retry(product, store, failed):
 		"confirm": _(
 			"Send this product to {0} again? Only what {0} did not take is sent again. Nothing goes to any other shop."
 		).format(shop),
+		# Whether sending it again is what helps: nothing about the product or the key was refused.
+		"helps": all(change.last_error_code in NO_ANSWER for change in failed),
 	}
 
 

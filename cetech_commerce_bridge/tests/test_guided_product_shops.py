@@ -31,13 +31,14 @@ from cetech_commerce_bridge.sending import (
 	NOT_CONFIRMED,
 	SENT,
 	WAITING,
+	WILL_RETRY,
 )
 from cetech_commerce_bridge.tests.test_delivery_setup import GHANA, TOGO, DeliveryCase
 from cetech_commerce_bridge.tests.test_sender import CONNECTION, MODEL
 
 DELIVERY_KEYS = {"state", "title", "lines", "holds", "who", "fix", "shop", "wish", "change_wish"}
 SIX = {"shop", "title", "key", "label", "tone", "note"}
-MORE = {"surfaces", "stage", "stages", "last", "who", "retry"}
+MORE = {"surfaces", "stage", "stages", "last", "who", "retry", "newer", "go"}
 
 
 class ShopsCase(DeliveryCase):
@@ -485,6 +486,55 @@ class TestHowFarAProductHasCome(ShopsCase):
 		line = self.line()
 		self.assertEqual((line["stage"], line["retry"]), ("unsure", None))
 		self.assertEqual(self.states(line)["queued"], "open")
+		# Whoever may say whether it arrived has the way to where that is said.
+		self.assertEqual(line["go"]["address"], f"/desk/bridge-outgoing-change/{change}")
+		self.assertIsNone(self.line(user=self.editor)["go"])
+
+	def test_it_says_why_the_shop_did_not_take_it_and_whether_sending_again_helps(self):
+		old = self.product_change(self.product)
+		self.set(old, status=SENT, sent_on=add_to_date(now_datetime(), days=-1))
+		change = self.product_change(self.product, extra={"again": 1})
+		self.set(change, status=NEEDS_ATTENTION, last_error_code="unreachable", last_error="Gone (X).")
+		line = self.line()
+		self.assertIn("The shop did not answer", line["note"])
+		self.assertIn("go on seeing what the shop had before", line["note"])
+		self.assertTrue(line["retry"]["helps"])
+		# A key that was refused is not the product's fault, nor a PIM Manager's to repair.
+		self.set(change, last_error_code="http_401", last_error="No key.")
+		line = self.line()
+		self.assertIn("did not accept our key", line["note"])
+		self.assertEqual((line["who"], line["retry"]["helps"]), ("A System Manager", False))
+		# Whatever else the shop said is given in its own words.
+		self.set(
+			change, last_error_code="http_400", last_error="The store did not take the product (handle)."
+		)
+		line = self.line()
+		self.assertIn("The store did not take the product (handle).", line["note"])
+		self.assertEqual((line["who"], line["retry"]["helps"]), ("A PIM Manager", False))
+
+	def test_a_change_that_is_tried_again_by_itself_says_when(self):
+		change = self.product_change(self.product)
+		self.set(change, status=WILL_RETRY, next_attempt_after=add_to_date(now_datetime(), minutes=5))
+		line = self.line()
+		self.assertEqual((line["stage"], line["who"]), ("queued", None))
+		self.assertIn("It is tried again by itself, from ", line["note"])
+
+	def test_what_a_shop_did_not_take_is_listed_for_whoever_may_send_it_again(self):
+		change = self.product_change(self.product)
+		self.set(change, status=NEEDS_ATTENTION, last_error_code="unreachable")
+
+		def mine(user):
+			rows = self.as_user(user, product_shops.stopped)
+			return [row for row in rows if row["product"] == self.product]
+
+		shop = self.line()["title"]
+		self.assertEqual(mine(self.manager), [{"product": self.product, "shops": [shop], "unsure": []}])
+		self.set(change, status=NOT_CONFIRMED)
+		self.assertEqual(mine(self.manager), [{"product": self.product, "shops": [], "unsure": [shop]}])
+		self.assertEqual(mine(self.editor), [])
+		# A newer version stands above it: the old one is over.
+		self.set(self.product_change(self.product, extra={"again": 1}), status=SENT, sent_on=now_datetime())
+		self.assertEqual(mine(self.manager), [])
 
 	def test_a_newer_version_that_failed_keeps_the_last_thing_the_shop_took(self):
 		old = self.product_change(self.product)

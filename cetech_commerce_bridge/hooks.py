@@ -29,16 +29,33 @@ add_to_apps_screen = [
 # One sentence over each list, in staff words; the PIM draws it (its pim_every_page.js).
 # The way before the product: a request's own page inside store-home (guided/requests.py). Its banner
 # on ERPNext's forms is a file of its own under doctype_js: every page of the Desk loads what is here.
-app_include_js = [
-	"/assets/cetech_commerce_bridge/js/store_every_page.js",
-	"/assets/cetech_commerce_bridge/js/store_guided_requests.js",
-	# The line of an order of a shop, on its page and over ERPNext's forms (guided/orders.py).
-	"/assets/cetech_commerce_bridge/js/store_guided_orders.js",
-]
+app_include_js = ["/assets/cetech_commerce_bridge/js/store_every_page.js"]
 app_include_css = ["/assets/cetech_commerce_bridge/css/store_guided.css"]
 
-# ERPNext's till: a shift is started at the cashier's own till, and yesterday's is closed first.
-page_js = {"point-of-sale": "public/js/store_till.js"}
+page_js = {
+	# ERPNext's till: a shift is started at the cashier's own till, and yesterday's is closed first.
+	"point-of-sale": "public/js/store_till.js",
+	# The way before the product, and the line of an order of a shop, on Orders and Shops. ERPNext's
+	# forms load the same two files below: no other page carries their weight.
+	"store-home": ["public/js/store_guided_requests.js", "public/js/store_guided_orders.js"],
+}
+
+# Names that begin with a line below are no hooks: Frappe leaves them out.
+# An order of a shop on ERPNext's own forms: its steps, the next action and the way back
+# (guided/orders.py). A document of no shop's order shows nothing. store_guided_lead.js keeps one
+# dark button on each form that carries a line of ours.
+_ORDER_FORM = [
+	"public/js/store_guided_lead.js",
+	"public/js/store_guided_requests.js",
+	"public/js/store_guided_orders.js",
+	"public/js/store_guided_form.js",
+]
+# What a form is for when it buys or receives goods, and the way back (guided/requests.py).
+_BUYING_FORM = [
+	"public/js/store_guided_lead.js",
+	"public/js/store_guided_requests.js",
+	"public/js/store_guided_requests_form.js",
+]
 
 # include js in doctype views
 doctype_js = {
@@ -54,15 +71,12 @@ doctype_js = {
 	],
 	# Erasing a customer's details when the customer asks (erasing.py).
 	"Bridge Store Order": "public/js/erase_customer.js",
-	# An order of a shop on ERPNext's own forms: its steps, the next action and the way back
-	# (guided/orders.py). A document of no shop's order shows nothing. store_guided_lead.js keeps one
-	# dark button on each form that carries a line of ours.
-	"Sales Order": ["public/js/store_guided_lead.js", "public/js/store_guided_form.js"],
-	"Delivery Note": ["public/js/store_guided_lead.js", "public/js/store_guided_form.js"],
-	"Payment Entry": ["public/js/store_guided_lead.js", "public/js/store_guided_form.js"],
-	"Sales Invoice": ["public/js/store_guided_lead.js", "public/js/store_guided_form.js"],
+	"Sales Order": _ORDER_FORM,
+	"Delivery Note": _ORDER_FORM,
+	"Payment Entry": _ORDER_FORM,
+	"Sales Invoice": _ORDER_FORM,
 	# A courier's Shipment of such an order: what to fill in, and how the delivery ended.
-	"Shipment": ["public/js/store_guided_lead.js", "public/js/store_guided_form.js"],
+	"Shipment": _ORDER_FORM,
 	# A bulk price that ends, after which the full price comes back (bulk_prices.py).
 	"Pricing Rule": "public/js/store_bulk_price.js",
 	# Closing a shift at the till: what to count, and the way to the next one.
@@ -70,16 +84,11 @@ doctype_js = {
 	"Bridge Store Customer": "public/js/erase_customer.js",
 	"Bridge Trade Request": "public/js/erase_customer.js",
 	# A customer who asked for goods we did not have is erased from their requests too (D75).
-	"Bridge Customer Request": [
-		"public/js/erase_customer.js",
-		"public/js/store_guided_lead.js",
-		"public/js/store_guided_requests_form.js",
-	],
-	# What a form is for when it buys or receives goods, and the way back (guided/requests.py).
-	"Material Request": ["public/js/store_guided_lead.js", "public/js/store_guided_requests_form.js"],
-	"Purchase Order": ["public/js/store_guided_lead.js", "public/js/store_guided_requests_form.js"],
-	"Purchase Receipt": ["public/js/store_guided_lead.js", "public/js/store_guided_requests_form.js"],
-	"Stock Entry": ["public/js/store_guided_lead.js", "public/js/store_guided_requests_form.js"],
+	"Bridge Customer Request": ["public/js/erase_customer.js", *_BUYING_FORM],
+	"Material Request": _BUYING_FORM,
+	"Purchase Order": _BUYING_FORM,
+	"Purchase Receipt": _BUYING_FORM,
+	"Stock Entry": _BUYING_FORM,
 }
 
 # The price list and the tax of a customer at the till go together (tills.party_details).
@@ -106,6 +115,8 @@ pim_product_in_shops = ["cetech_commerce_bridge.simple.product_in_shops"]
 # What one shop offers for delivery and pick-up, the product's own wish there, and whether a new
 # listing waits for it: for the step "Prepare a shop and market" of the PIM's page. It reads only.
 pim_product_delivery = ["cetech_commerce_bridge.guided.product_shops.delivery"]
+# Products that a shop did not take, for My Work of whoever may send them again.
+pim_products_not_taken = ["cetech_commerce_bridge.guided.product_shops.stopped"]
 # Products that customers asked for and we do not have (new_products.py; customer_requests.py, rule 13):
 # what waits for whoever adds products, that a product is waited for, and which product it became.
 pim_products_asked_for = ["cetech_commerce_bridge.new_products.waiting"]

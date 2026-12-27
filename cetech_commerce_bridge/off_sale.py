@@ -14,6 +14,7 @@ from frappe import _
 from frappe.utils import cint, get_datetime
 
 from cetech_commerce_bridge.sending import CHANGE, NEEDS_ATTENTION, NOT_CONFIRMED, SENT, WITHDRAWN_STATUSES
+from cetech_commerce_bridge.sending.outbox import store_held_reason
 from cetech_commerce_bridge.store_kinds import CONNECTION, MEDUSA, WOOCOMMERCE, kind_of
 
 # A Medusa shop's changes of a product have the same name (medusa/products.py).
@@ -246,6 +247,13 @@ def put_back_note(product, store, day):
 	).format(day(stop.sent_on))
 
 
+def _goes_by_itself(store):
+	"""Whether the round of every hour sends a new version to this Medusa store without anybody."""
+	return bool(
+		cint(frappe.db.get_value(CONNECTION, store, "send_products")) and not store_held_reason(store)
+	)
+
+
 def newer_version(product, store, surfaces, sent):
 	"""What waits when the approved product is newer than what the shop was sent, in words; else None.
 
@@ -282,5 +290,8 @@ def newer_version(product, store, surfaces, sent):
 			return _("A newer approved version waits until it is made ready for the shops.")
 		made = get_datetime(copy.generated_on)
 		if (not sent or made > get_datetime(sent)) and (not looked or made > get_datetime(looked)):
-			return _("A newer approved version waits to be sent.")
+			words = _("A newer approved version waits to be sent.")
+			if kind_of(store) == MEDUSA and _goes_by_itself(store):
+				words += " " + _("It goes by itself, usually within the hour.")
+			return words
 	return None
