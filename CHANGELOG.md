@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **A shop helper so that a card payment takes the goods off the shop's stock once** (27 Dec 2026; seen on the staging shop with the first test card through Paystack's own plugin). On no shop until the owner says so; nothing in the store app changed.
+  - **The fault.** Paystack's message and the customer's return reached the shop in the same second. The plugin (5.9.0, the newest) looks at the order without a lock, so both marked it paid: one piece sold, two taken off the shop's stock. The money, the order and the Sales Order were right.
+  - **The file** lets the second one wait until the first is through. It is in the CETECH Store Connector from version 1.2.0.
+  - Code: `shop_helpers/cetech-one-payment-at-a-time.php` (new). Tests: `test_picture_store` holds that the connector has every helper; the journey `a_payment_through_paystacks_own_plugin` in CETECH-ERPNext. Docs: `shop_helpers/README.md`.
+- **A paid order that the WooCommerce shop later calls failed waits for a person** (27 Dec 2026; found on the practice shop with Paystack's own plugin). No field, box, right or switch is new.
+  - **Before**, a customer who paid on one payment page and was refused on a second one, still open, left an order that the shop calls Failed. With its Sales Order made, ERPNext said nothing; read afterwards, it waited as an unpaid order. The money was at Paystack.
+  - **Now** it needs a person with **Payment Needs Checking**: the reference to look for, the Sales Order to hold back, and what to do in both cases.
+  - Code: `woocommerce/orders.py` (`failed_after_it_was_paid`). Tests: `test_orders` (two new); the journey `a_payment_through_paystacks_own_plugin` in CETECH-ERPNext. Docs: `docs/ORDERS.md`, `docs/STAFF_GUIDE.md`.
+- **ERPNext's Sales Order opens again where the CRM app is installed** (27 Dec 2026; walked on staging as sales staff). No field, right, box or switch is new, and nothing on the server changed.
+  - **The fault.** Frappe joins the scripts of all apps for one form into one text. The CRM app's script for the Sales Order ends without a semicolon, and ours, joined behind it, began with a bracket: the browser read both as one call and stopped. The form showed the customer's name and Submit, and no items. The practice system has no CRM app, so the tests and the walks there did not see it.
+  - **Now** every script that we join to a form or page of others begins with a semicolon of its own.
+  - Code: the files of `doctype_js` and `page_js`. Tests: `test_joined_behind_other_apps.js` (new).
 - **Which product of ERPNext a shop's product is, is said on the order's page, once for every order** (27 Dec 2026; the owner's staff workflow: "staff should not have to think about where to click"). No record type, field, right or switch is new.
   - **The gap.** Where the shop's number and its SKU lead to two products that can both be sold, the order waited and named a table on the Store Connection to fill in. The page itself called the product unknown to ERPNext and offered to add it, a third time.
   - **Now** the page names both, with how many ERPNext counts of each, and has **It is ...** for each of them: the one in stock leads. The press keeps the answer on the connection (Shop Products under Another Item Code) and makes the draft Sales Order; the next order of that product needs nobody. The same press stands on a product that ERPNext keeps under the shop's own number while the shop calls it by a word. Only who may write the Store Connection has it; anybody else reads whom to ask.
@@ -61,18 +73,6 @@
   - What was refunded, and what is booked on the Sales Order, is taken off the amount. Nothing is said once the shop has a day on which the order was paid, once its invoice is paid, or for an order the shop took back. It stops nothing.
   - The note over Orders to pack says "Checked by sales staff" instead of "Paid and checked".
   - Code: `guided/cash.py` (new), `guided/orders.py`, `simple.py`, `store_home.js`; `docs/STAFF_GUIDE.md`. Tests: `test_guided_cash` (new), `test_store_home.js`.
-- **A shop helper so that a card payment takes the goods off the shop's stock once** (27 Dec 2026; seen on the staging shop with the first test card through Paystack's own plugin). On no shop until the owner says so; nothing in the store app changed.
-  - **The fault.** Paystack's message and the customer's return reached the shop in the same second. The plugin (5.9.0, the newest) looks at the order without a lock, so both marked it paid: one piece sold, two taken off the shop's stock. The money, the order and the Sales Order were right.
-  - **The file** lets the second one wait until the first is through. It is in the CETECH Store Connector from version 1.2.0.
-  - Code: `shop_helpers/cetech-one-payment-at-a-time.php` (new). Tests: `test_picture_store` holds that the connector has every helper; the journey `a_payment_through_paystacks_own_plugin` in CETECH-ERPNext. Docs: `shop_helpers/README.md`.
-- **A paid order that the WooCommerce shop later calls failed waits for a person** (27 Dec 2026; found on the practice shop with Paystack's own plugin). No field, box, right or switch is new.
-  - **Before**, a customer who paid on one payment page and was refused on a second one, still open, left an order that the shop calls Failed. With its Sales Order made, ERPNext said nothing; read afterwards, it waited as an unpaid order. The money was at Paystack.
-  - **Now** it needs a person with **Payment Needs Checking**: the reference to look for, the Sales Order to hold back, and what to do in both cases.
-  - Code: `woocommerce/orders.py` (`failed_after_it_was_paid`). Tests: `test_orders` (two new); the journey `a_payment_through_paystacks_own_plugin` in CETECH-ERPNext. Docs: `docs/ORDERS.md`, `docs/STAFF_GUIDE.md`.
-- **ERPNext's Sales Order opens again where the CRM app is installed** (27 Dec 2026; walked on staging as sales staff). No field, right, box or switch is new, and nothing on the server changed.
-  - **The fault.** Frappe joins the scripts of all apps for one form into one text. The CRM app's script for the Sales Order ends without a semicolon, and ours, joined behind it, began with a bracket: the browser read both as one call and stopped. The form showed the customer's name and Submit, and no items. The practice system has no CRM app, so the tests and the walks there did not see it.
-  - **Now** every script that we join to a form or page of others begins with a semicolon of its own.
-  - Code: the files of `doctype_js` and `page_js`. Tests: `test_joined_behind_other_apps.js` (new).
 - **The picture store takes the linked pictures of a whole website** (27 Dec 2026; the owner asked for the pictures of the products loaded from the shop, almost six thousand links). Nothing changes on a site whose picture store is off. No field, box, right or switch is new.
   - **Before**, **Copy linked pictures** asked for each picture by itself while the person waited; a product approved meanwhile stood behind all of them, and after an hour went to the shop without its new pictures; a round kept the long queue for twenty minutes; and a website that was overloaded for five rounds left its pictures as Failed.
   - **Now** the asking takes a few statements. Files of approved products go first, links after them with the newest first and at most ten minutes of a round. An overloaded website, or Cloudflare's check page in front of it, uses up no try.
