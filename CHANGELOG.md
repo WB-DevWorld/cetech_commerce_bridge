@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **A cashier sells goods with a serial number or a batch, and takes back the right piece** (27 Dec 2026; the owner's staff workflow, test F, walked on the screens as a cashier, with stock, numbers and batches read back after each sale and return). No field, right or switch is new.
+  - **The fault.** A till role without rights of its own to POS Invoice and Serial and Batch Bundle, two records of ERPNext's, could not sell such goods at all. The scan of a serial number said "Not permitted" and the cart stayed empty; goods with a batch went into the cart and were refused at Complete Order, with the customer standing there. The till now asks for neither. A list of numbers belongs to the sale it is written for: it needs no right of its own while that sale is booked, and a cashier can neither open nor make one at any other time.
+  - **Said at the scan, not after the money:** a number that is in the cart already, one that was sold before, one that stands in another warehouse, and a line with fewer numbers than pieces.
+  - **More pieces than the oldest batch holds** were refused, because the till keeps the batch of the first piece for all. ERPNext now takes them from the oldest batches one after the other.
+  - **The cart names the piece**, by its serial number or batch. Where the product was pressed and no number scanned, the till asks whether the number it chose is on the piece.
+  - **Which piece comes back:** the return shows the numbers the customer still has, to be ticked. Before, all of a line's numbers stood on the return of one piece, and ERPNext refused it at the end.
+  - **Straight after a sale, a press on a sale in Recent Orders showed nothing** until somebody had pressed New Order first. This was so for every sale. The place beside the list is there now.
+  - Of a line that was sold from two batches at once the return does not ask which batch the piece is of: ERPNext takes the first.
+  - Code: `till_numbers.py`, `public/js/store_till_numbers.js` (new), `till_returns.py`, `public/js/store_till_return.js`, `hooks.py`. Tests: `test_till_numbers`, `test_store_till_numbers.js` (new), `test_store_till_return.js`.
+
 ## 0.37.0 — 2026-12-27
 
 **Upgrade:** `bench migrate`, no patch, no new field, box or switch, and no record that exists is changed. Goes into one image with PIM 0.43.0. Staff see at once: the menu says **Orders and Shops**, goods a supplier brings late have an owner and a new day, the buyer reads how many to buy, and a shop has one name everywhere.

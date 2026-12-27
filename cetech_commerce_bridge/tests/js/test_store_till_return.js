@@ -32,6 +32,8 @@ function till({ sale = {}, items = [], payments = [], total = -75, isReturn = 1 
 		cart: { $component: component, load_invoice: () => "filled" },
 		payment: { $component: component, checkout: () => went.push("the page of the money") },
 		recent_order_list: { $component: component, status_field: { set_value: (value) => went.push(`list ${value}`) } },
+		order_summary: { toggle_component: (show) => went.push(`beside the list ${show}`), toggle_summary_placeholder: () => went.push("choose a sale") },
+		toggle_recent_order_list: (show) => went.push(`ERPNext's list ${show}`),
 		on_cart_update: async () => went.push("a sale's own scan"),
 		load_new_invoice_on_pos: () => went.push("a new sale"),
 	};
@@ -117,7 +119,7 @@ test("the question is asked beside the cart, with what came back before and wher
 	assert.match(page, /From sale S-1 of 27-12-2026, Walk In\./);
 	assert.match(page, /3 Nos sold · GHS 25\.00 each · 1 came back before/);
 	assert.match(page, /value="2"/);
-	assert.match(page, /<input type="checkbox" checked>/);
+	assert.match(page, /<input type="checkbox" data-broken checked>/);
 	it.sold.broken = null;
 	const without = back.html(it.root, it.pos.storeReturn, it.doc);
 	assert.doesNotMatch(without, /checkbox/);
@@ -183,4 +185,49 @@ test("the money is worked out just before its page opens, and the list opens at 
 	it.pos.payment.checkout();
 	assert.equal(it.doc.payments[0].amount, -75);
 	assert.equal(it.went.at(-1), "the page of the money");
+});
+
+test("pieces with a serial number are named, not counted", async () => {
+	const numbered = { ...line("a", 3, 1), numbers: ["N-1", "N-3"], batches: ["LOT-7"] };
+	const it = till({ items: [row("a", -2, { serial_no: "N-3\nN-1" })], sale: { lines: [numbered] } });
+	const state = opened(it);
+	const page = back.html(it.root, state, it.doc);
+	assert.match(page, /Tick the numbers that come back:/);
+	assert.match(page, /data-number="N-1"[^>]* checked>/);
+	assert.match(page, /data-number="N-3"[^>]* checked>/);
+	assert.match(page, /batch LOT-7/);
+	assert.doesNotMatch(page, /data-step/, "no plus and minus beside the numbers");
+
+	const set = [];
+	it.pos.update_cart_html = () => {};
+	it.root.frappe.model.set_value = async (_doctype, _name, field, value) => set.push([field, value]);
+	await back.setNumbers(it.root, it.frm, "a", ["N-3"]);
+	assert.deepEqual(set, [["qty", -1]]);
+	assert.equal(it.doc.items[0].serial_no, "N-3");
+	assert.equal(it.doc.items[0].use_serial_batch_fields, 1);
+});
+
+test("a line without a number that was ticked again gets its row back with that number", async () => {
+	const it = till({ items: [], sale: { lines: [{ ...line("a", 2), numbers: ["N-1", "N-2"] }] } });
+	const state = opened(it);
+	state.out.a = { name: "old", sales_invoice_item: "a", serial_no: "N-1\nN-2", rate: 25 };
+	it.frm.add_child = () => (it.doc.items.push({ name: "new", doctype: "Sales Invoice Item" }), it.doc.items.at(-1));
+	it.pos.update_cart_html = () => {};
+	await back.setNumbers(it.root, it.frm, "a", ["N-2"]);
+	assert.deepEqual(it.doc.items.map((one) => [one.name, one.serial_no, one.sales_invoice_item]), [["new", "N-2", "a"]]);
+});
+
+test("straight after a sale the list of sales has its place for the sale that is pressed", () => {
+	const it = till({ isReturn: 0 });
+	back.pressed(it.root);
+	it.went.length = 0;
+	it.pos.toggle_recent_order_list(true);
+	assert.deepEqual(it.went, ["ERPNext's list true"], "before a sale is booked ERPNext does it by itself");
+	it.doc.docstatus = 1;
+	it.went.length = 0;
+	it.pos.toggle_recent_order_list(true);
+	assert.deepEqual(it.went, ["ERPNext's list true", "beside the list true", "choose a sale"]);
+	it.went.length = 0;
+	it.pos.toggle_recent_order_list(false);
+	assert.deepEqual(it.went, ["ERPNext's list false"]);
 });
