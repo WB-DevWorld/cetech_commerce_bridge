@@ -39,9 +39,7 @@ from cetech_commerce_bridge.guided.requests import ORDER
 
 RFQ = "Request for Quotation"
 ANSWER = "Supplier Quotation"
-MAKE_ANSWER = (
-	"erpnext.buying.doctype.request_for_quotation.request_for_quotation.make_supplier_quotation_from_rfq"
-)
+MAKE_ANSWER = "cetech_commerce_bridge.guided.prices.write_answer"
 MAKE_ORDER = "cetech_commerce_bridge.guided.prices.order_from"
 COMPARISON = "Supplier Quotation Comparison"
 # A Request for Quotation that no Material Request stands behind is finished by a Purchase Order. Where
@@ -246,6 +244,43 @@ def _open_lines(wanted):
 			(tuple(wanted),),
 			pluck=True,
 		)
+	)
+
+
+# The presses that make a document
+# -------------------------------
+
+
+@frappe.whitelist()
+def ask_for(source_name, target_doc=None):
+	"""ERPNext's own Request for Quotation from a Material Request, not saved. Where somebody asks for the
+	prices of its goods already, that one is opened: a page a few minutes old still offered a second."""
+	from erpnext.stock.doctype.material_request.material_request import make_request_for_quotation
+
+	once.still_to_order(source_name)
+	begun = once.draft(RFQ, asked([source_name]).get(source_name))
+	return begun or make_request_for_quotation(source_name, target_doc)
+
+
+@frappe.whitelist()
+def write_answer(source_name, target_doc=None, for_supplier=None):
+	"""ERPNext's own Supplier Quotation of one supplier who was asked, not saved. A draft that somebody has
+	begun for this supplier is opened. A newer price beside a submitted one is a new answer, as before."""
+	from erpnext.buying.doctype.request_for_quotation.request_for_quotation import (
+		make_supplier_quotation_from_rfq,
+	)
+
+	frappe.has_permission(RFQ, "read", source_name, throw=True)
+	begun = frappe.db.sql(
+		"""select answer.name from `tabSupplier Quotation` answer
+		join `tabSupplier Quotation Item` line on line.parent = answer.name
+		where answer.docstatus = 0 and answer.supplier = %s and line.request_for_quotation = %s
+		order by answer.creation asc limit 1""",
+		(for_supplier, source_name),
+		pluck=True,
+	)
+	return once.draft(ANSWER, begun[0] if begun else None) or make_supplier_quotation_from_rfq(
+		source_name, target_doc, for_supplier
 	)
 
 

@@ -76,6 +76,18 @@ def order(source_name, target_doc=None):
 def order_begun(request):
 	"""The draft Purchase Order that holds everything of this Material Request that is still to order. Refused
 	where nothing is. A draft with a part of it, for another supplier, leaves the rest to be ordered."""
+	lines = still_to_order(request)
+	held = frappe.get_all(
+		ORDER + " Item",
+		filters={"docstatus": 0, "material_request_item": ("in", lines)},
+		fields=["parent", "material_request_item"],
+		order_by="creation asc",
+	)
+	return draft(ORDER, held[0].parent) if {row.material_request_item for row in held} == set(lines) else None
+
+
+def still_to_order(request):
+	"""The lines of this Material Request whose goods nobody has ordered. Refused where there is none."""
 	_asked(REQUEST, request, ["name"])
 	lines = [
 		row.name
@@ -84,15 +96,7 @@ def order_begun(request):
 		)
 		if flt(row.stock_qty) - flt(row.ordered_qty) > TINY
 	]
-	if not lines:
-		done_already(request)
-	held = frappe.get_all(
-		ORDER + " Item",
-		filters={"docstatus": 0, "material_request_item": ("in", lines)},
-		fields=["parent", "material_request_item"],
-		order_by="creation asc",
-	)
-	return draft(ORDER, held[0].parent) if {row.material_request_item for row in held} == set(lines) else None
+	return lines or done_already(request)
 
 
 @frappe.whitelist()
@@ -110,12 +114,15 @@ def pack(source_name, target_doc=None):
 
 @frappe.whitelist()
 def goods_back(source_name, target_doc=None):
-	"""ERPNext's own return of goods that left with a Delivery Note, not saved."""
+	"""ERPNext's own return of goods that left with a Delivery Note, not saved: of the goods the customer
+	named, where somebody wrote that down on the order (guided/after_sale.py)."""
 	from erpnext.stock.doctype.delivery_note.delivery_note import make_sales_return
+
+	from cetech_commerce_bridge.guided import after_sale
 
 	_asked(NOTE, source_name, ["name"])
 	begun = frappe.db.get_value(NOTE, {"return_against": source_name, "docstatus": 0}, "name")
-	return draft(NOTE, begun) or make_sales_return(source_name, target_doc)
+	return draft(NOTE, begun) or after_sale.only_what_comes_back(make_sales_return(source_name, target_doc))
 
 
 def _asked(doctype, name, fields):

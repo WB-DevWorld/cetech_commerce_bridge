@@ -104,7 +104,11 @@ from cetech_commerce_bridge.paystack.check import stands_against
 from cetech_commerce_bridge.receiving.inbox import without_secrets
 from cetech_commerce_bridge.refused_drafts import make_or_hand_over
 from cetech_commerce_bridge.store_kinds import MEDUSA, stores
-from cetech_commerce_bridge.wording import in_words, withdrawn_after_its_sales_order
+from cetech_commerce_bridge.wording import (
+	in_words,
+	refunded_after_its_sales_order,
+	withdrawn_after_its_sales_order,
+)
 
 ORDER = "Bridge Store Order"
 READERS = frozenset({"System Manager", "Sales Manager"})
@@ -570,9 +574,9 @@ def keep_part(store, record, part):
 			intake_state=NEEDS_A_PERSON,
 			payment_problem=1,
 			payment_checked_on=None,
-			problem=_(
-				"The store refunded {0} of this order after its Sales Order {1} was made. Change the Sales Order to what is still to be sent, or make a credit note if it is invoiced, then press The payment is right."
-			).format(money(values["refunded_total"], values["currency"]), existing.sales_order),
+			problem=refunded_after_its_sales_order(
+				money(values["refunded_total"], values["currency"]), existing.sales_order
+			),
 		)
 	elif (
 		existing.sales_order

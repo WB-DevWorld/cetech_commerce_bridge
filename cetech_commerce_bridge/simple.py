@@ -187,6 +187,13 @@ def _order_groups():
 	if frappe.has_permission("Sales Order", "submit"):
 		groups.append(_orders_group("submit", _("Sales Orders to check"), _names(_at_stage("submit"))))
 		groups.append(_orders_group("back", _("Goods that came back"), _names(_at_stage("back"))))
+	if frappe.has_permission("Sales Order", "submit") or frappe.has_permission("Delivery Note", "create"):
+		# What a customer wants done about an order: cancel it, or take goods back (guided/after_sale.py).
+		groups.append(
+			_orders_group(
+				"asked", guided_orders.queue_title("asked"), _names(list(guided_orders.after_sale.waiting()))
+			)
+		)
 	if frappe.has_permission("Delivery Note", "create"):
 		groups.append(_orders_group("deliver", _("Orders to deliver"), _names(_at_stage("deliver"))))
 	# Orders a person made ready that the customer has not collected yet (collection.py, D79).
@@ -377,6 +384,8 @@ def orders(group=None, search=None, start=0):
 		filters = _names(waiting_money.names(MOST_LOOKED_AT))
 	elif group in ("submit", "deliver", "back"):
 		filters = _names(_at_stage(group))
+	elif group == "asked":
+		filters = _names(list(guided_orders.after_sale.waiting()))
 	elif group == COLLECT:
 		return _collect_list(search, start)
 	search = " ".join(str(search or "").split())[:80]

@@ -110,6 +110,35 @@ class PricesCase(BuyingCase):
 		return as_user(user or self.buyer, prices.step, name)
 
 
+class TestTwoBuyers(PricesCase):
+	"""The second one presses on a page that is a few minutes old (guided/once.py)."""
+
+	def test_the_same_goods_are_asked_for_once(self):
+		request = self.plain_request()
+		self.assertTrue(as_user(self.buyer, prices.ask_for, request).is_new())
+		draft = self.asking(request, submit=False)
+		self.assertEqual(as_user(self.manager, prices.ask_for, request).name, draft)
+		as_user(self.manager, frappe.get_doc(prices.RFQ, draft).submit)
+		self.assertEqual(as_user(self.buyer, prices.ask_for, request).name, draft)
+		self.order_from(self.answer(draft, FIRST, 20), submit=True)
+		with self.assertRaisesRegex(frappe.ValidationError, "Somebody has done it since"):
+			as_user(self.buyer, prices.ask_for, request)
+
+	def test_the_same_answer_is_written_down_once(self):
+		asking = self.asking(self.plain_request())
+		press = self.step(asking)["action"]
+		self.assertEqual((press["method"], press["supplier"]), (prices.MAKE_ANSWER, FIRST))
+		begun = self.answer(asking, FIRST, 20, submit=False)
+		self.assertEqual(as_user(self.manager, prices.write_answer, asking, for_supplier=FIRST).name, begun)
+		# The other supplier's is still to write, and a submitted one may be followed by a newer price.
+		other = as_user(self.buyer, prices.write_answer, asking, for_supplier=SECOND)
+		self.assertEqual((other.is_new(), other.supplier), (True, SECOND))
+		as_user(self.buyer, frappe.get_doc(prices.ANSWER, begun).submit)
+		self.assertTrue(as_user(self.buyer, prices.write_answer, asking, for_supplier=FIRST).is_new())
+		with self.assertRaises(frappe.PermissionError):
+			as_user(self.keeper, prices.write_answer, asking, for_supplier=SECOND)
+
+
 class TestAskingSuppliers(PricesCase):
 	def test_the_buyer_writes_it_and_the_head_of_buying_sends_it(self):
 		request = self.plain_request()

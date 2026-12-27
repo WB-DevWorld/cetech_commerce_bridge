@@ -98,7 +98,11 @@ from cetech_commerce_bridge.woocommerce.client import (
 	why_unreachable,
 )
 from cetech_commerce_bridge.woocommerce.stock import item_of
-from cetech_commerce_bridge.wording import in_words, withdrawn_after_its_sales_order
+from cetech_commerce_bridge.wording import (
+	in_words,
+	refunded_after_its_sales_order,
+	withdrawn_after_its_sales_order,
+)
 
 ORDER = "Bridge Store Order"
 STORE_CUSTOMER = "Bridge Store Customer"
@@ -441,9 +445,9 @@ def keep_order(store, record):
 		values.update(
 			intake_state=NEEDS_A_PERSON,
 			payment_problem=1,
-			problem=_(
-				"The store refunded {0} of this order after its Sales Order {1} was made. Change the Sales Order to what is still to be sent, then press The payment is right."
-			).format(money(values["refunded_total"], values.get("currency")), existing.sales_order),
+			problem=refunded_after_its_sales_order(
+				money(values["refunded_total"], values.get("currency")), existing.sales_order
+			),
 		)
 	elif (
 		existing.sales_order

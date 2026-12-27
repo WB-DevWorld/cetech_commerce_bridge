@@ -255,20 +255,31 @@ def done(found, delivered):
 
 
 def money_back(order, found):
-	"""``(invoice, amount)`` where the shop gave money back on this order, a person is still to deal with it,
-	and no credit note takes that much off the invoices; else None. Without the goods coming back nothing
-	else in ERPNext tells of it. Whoever presses Dealt With by Hand on the order has said that it is done."""
-	if order.intake_state != "Needs a Person" or flt(order.refunded_total) <= A_PESEWA:
+	"""``(invoice, amount)`` where the shop gave money back on this order and its invoices still count it as
+	sold; else None. Without the goods coming back nothing else in ERPNext tells of it. It does not matter
+	whether the refund came before the invoice or after it, nor who looked at it first: until 27 Dec 2026 it
+	was asked for only while the order waited for a person, and an invoice written after that stood too high.
+	Whoever presses Dealt With by Hand on the order has said that it is done, so there only what an invoice
+	still asks of the customer counts: nobody has written it down in any way.
+
+	What the invoices may count is what the customer paid less what went back. So goods that came back before
+	the invoice, and a Sales Order that was lowered for the refund, ask for nothing."""
+	if flt(order.refunded_total) <= A_PESEWA:
 		return None
 	credited = {}
 	for row in found.booked:
 		if cint(row.is_return):
-			credited[row.return_against] = credited.get(row.return_against, 0) + abs(_total(row))
+			credited[row.return_against] = credited.get(row.return_against, 0) + abs(total(row))
 	missing = flt(order.refunded_total) - sum(credited.values())
+	if flt(order.total) > 0:
+		counted = sum(total(row) for row in found.booked if not cint(row.is_return)) - sum(credited.values())
+		missing = min(missing, counted - (flt(order.total) - flt(order.refunded_total)))
 	left = [
-		(_total(row) - credited.get(row.name, 0), row.name)
+		(total(row) - credited.get(row.name, 0), row.name)
 		for row in found.booked
-		if not cint(row.is_return) and _total(row) - credited.get(row.name, 0) > A_PESEWA
+		if not cint(row.is_return)
+		and total(row) - credited.get(row.name, 0) > A_PESEWA
+		and (order.intake_state != "Dealt With by Hand" or flt(row.outstanding_amount) > missing - A_PESEWA)
 	]
 	if missing <= A_PESEWA or not left:
 		return None
@@ -321,7 +332,7 @@ def refund_is_in_the_books(order, facts):
 	return None
 
 
-def _total(row):
+def total(row):
 	return flt(row.rounded_total) or flt(row.grand_total)
 
 
@@ -616,7 +627,10 @@ def _the_order_of(invoice):
 	if len(orders) != 1:
 		return None
 	return frappe.db.get_value(
-		ORDER, {"sales_order": orders[0]}, ["sales_order", "intake_state", "refunded_total"], as_dict=True
+		ORDER,
+		{"sales_order": orders[0]},
+		["sales_order", "intake_state", "refunded_total", "total"],
+		as_dict=True,
 	)
 
 
@@ -631,7 +645,7 @@ def _only(note, amount):
 
 	ERPNext counts every product on a credit note as brought back, and refuses the credit note for goods
 	that do come back later. So the money stands on a row of its own, without the product."""
-	whole = abs(_total(note))
+	whole = abs(total(note))
 	if amount >= whole - A_PESEWA:
 		return
 	part = amount / whole
@@ -661,7 +675,7 @@ def _only(note, amount):
 		row.tax_amount = flt(flt(row.tax_amount) * part, 2)
 	note.ignore_pricing_rule = 1
 	note.run_method("calculate_taxes_and_totals")
-	left = flt(amount - abs(_total(note)), 2)
+	left = flt(amount - abs(total(note)), 2)
 	if left and fixed:
 		# Rounding leaves a pesewa or two: on the delivery fee where there is one, not on the VAT.
 		fee = next(
@@ -680,7 +694,7 @@ def _owes_the_customer(note, invoice):
 	"""Whether the money of a credit note is owed to the customer, because their invoice was paid. Where more
 	than that is still open on the invoice, the credit note makes the invoice lower instead."""
 	open_amount = flt(frappe.db.get_value(note.doctype, invoice, "outstanding_amount"))
-	return int(abs(_total(note)) > open_amount + A_PESEWA)
+	return int(abs(total(note)) > open_amount + A_PESEWA)
 
 
 def drop_void_advice(doc, method=None):
@@ -927,6 +941,13 @@ def on_invoice(name, order, facts):
 		return _draft_credit(doc, order, facts) if doc.is_return else _draft_invoice(doc, facts)
 	if doc.is_return:
 		return _booked_credit(doc, order)
+	found = facts.invoices
+	if not found.drafts and not found.to_credit and (given := money_back(order, found)):
+		if given[0] == doc.name:
+			owed = task(order, facts)
+			if not owed["mine"]:
+				owed["card"].update(who=owed["sentence"], buttons=[])
+			return owed["card"]
 	return _booked_invoice(doc, facts)
 
 
@@ -1005,7 +1026,7 @@ def _draft_credit(doc, order, facts):
 	mine = writes()
 	amount = _money(doc.amount, doc.currency)
 	given = flt(order.refunded_total)
-	credited = sum(abs(_total(row)) for row in facts.invoices.booked if cint(row.is_return))
+	credited = sum(abs(total(row)) for row in facts.invoices.booked if cint(row.is_return))
 	in_all = credited + abs(doc.amount)
 	more = given > A_PESEWA and in_all - given > A_PESEWA
 	if not doc.return_against:
@@ -1092,7 +1113,7 @@ def _booked_invoice(doc, facts):
 			else [],
 			who=None if mine else _("Accounts book it."),
 		)
-	if payment and payment.docstatus == 1 and not begun:
+	if payment and payment.docstatus == 1 and not begun and _not_used(payment):
 		# Booked against the Sales Order after this invoice was: ERPNext leaves the two side by side.
 		return _card(
 			_("Match the payment with this invoice"),
@@ -1108,6 +1129,16 @@ def _booked_invoice(doc, facts):
 		_payment_buttons(doc, begun, _("Write down the payment")),
 		who=None if _pays() else _("Accounts write it down when the money is there."),
 	)
+
+
+def _not_used(payment):
+	"""What of a booked payment is on no invoice yet: only that can be matched with one."""
+	used = frappe.get_all(
+		PAYMENT + " Reference",
+		filters={"parent": payment.name, "reference_doctype": INVOICE},
+		pluck="allocated_amount",
+	)
+	return flt(payment.paid_amount) - sum(map(flt, used)) > A_PESEWA
 
 
 def _pays():
@@ -1167,9 +1198,23 @@ def rows():
 	"""What is to be written and booked for shops' orders, for whoever writes customers' invoices, oldest
 	first: drafts to book, credit notes, money that went back, deliveries without an invoice, then booked
 	invoices that wait for their money. Each is a dict: ``kind`` (``draft``, ``credit_draft``, ``credit``,
-	``money``, ``owed``, ``note``, ``services``, ``unpaid``), ``name`` (the document), ``order_number``,
+	``money``, ``owed``, ``refund``, ``refund_draft``, ``note``, ``services``, ``unpaid``), ``name`` (the document), ``order_number``,
 	``shop``, ``day``, ``amount`` and ``currency``."""
-	found = [*_drafts(), *_backs(), *_given_back(), *_owed(), *_sent(), *_services(), *_unpaid()]
+	from cetech_commerce_bridge.guided import withdrawn
+
+	found = [
+		*_drafts(),
+		*_backs(),
+		*_given_back(),
+		*_owed(),
+		*withdrawn.refunds(),
+		*_sent(),
+		*_services(),
+		*_unpaid(),
+	]
+	# While a credit note is still to write for an invoice, what stands open on it is not the customer's to pay.
+	lowered = {row.get("lowers") or row.name for row in found if row.kind in ("credit", "money")}
+	found = [row for row in found if row.kind != "unpaid" or row.name not in lowered]
 	seen, kept = set(), []
 	for row in found:
 		if (row.kind, row.name) not in seen:
@@ -1203,7 +1248,9 @@ def _drafts():
 
 def _backs():
 	rows = frappe.db.sql(
-		f"""select distinct dn.name, dn.posting_date as day, dn.currency, dn.grand_total as amount, {_FIELDS}
+		f"""select distinct dn.name, dn.posting_date as day, dn.currency, dn.grand_total as amount, {_FIELDS},
+			(select max(sold.parent) from `tabSales Invoice Item` sold
+				where sold.delivery_note = dn.return_against and sold.docstatus = 1) as lowers
 		from `tabDelivery Note` dn join `tabDelivery Note Item` line on line.parent = dn.name
 		{_OF_A_SHOP.format(order="line.against_sales_order")}
 		where dn.docstatus = 1 and dn.is_return = 1
@@ -1219,12 +1266,16 @@ def _backs():
 
 
 def _given_back():
-	"""Orders on which the shop gave money back, that wait for a person, and whose invoices still count it."""
+	"""Orders on which the shop gave money back and whose invoices still count it."""
 	rows = frappe.db.sql(
 		f"""select distinct bo.modified as day, bo.currency, bo.sales_order, bo.intake_state,
-			bo.refunded_total, {_FIELDS}
+			bo.refunded_total, bo.total, {_FIELDS}
 		from `tabBridge Store Order` bo join `tabSales Invoice Item` line on line.sales_order = bo.sales_order
-		where bo.intake_state = 'Needs a Person' and bo.refunded_total > {A_PESEWA} and line.docstatus = 1
+		where bo.refunded_total > {A_PESEWA} and line.docstatus = 1
+		and (select sum(coalesce(nullif(si.rounded_total, 0), si.grand_total)) from `tabSales Invoice` si
+			where si.docstatus = 1 and si.name in (select sold.parent from `tabSales Invoice Item` sold
+				where sold.sales_order = bo.sales_order and sold.docstatus = 1)
+		) > coalesce(bo.total, 0) - bo.refunded_total + {A_PESEWA}
 		order by bo.modified asc limit {MOST_LOOKED_AT}""",
 		as_dict=True,
 	)

@@ -102,7 +102,7 @@ STOCK = {"Stock User", "Stock Manager"}
 ACCOUNTS = {"Accounts User", "Accounts Manager"}
 
 MAKE_ORDER = "cetech_commerce_bridge.guided.once.order"
-MAKE_QUOTATION = "erpnext.stock.doctype.material_request.material_request.make_request_for_quotation"
+MAKE_QUOTATION = "cetech_commerce_bridge.guided.prices.ask_for"
 MAKE_RECEIPT = "cetech_commerce_bridge.guided.once.receive"
 
 FIELDS = (

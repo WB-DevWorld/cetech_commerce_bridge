@@ -32,6 +32,14 @@ def withdrawn_after_its_sales_order(status, sales_order):
 	).format(status, sales_order)
 
 
+def refunded_after_its_sales_order(amount, sales_order):
+	"""What a store order says for a person when the shop gave part of the money back after its Sales
+	Order was made. ``amount``: all that went back so far, with its currency."""
+	return _(
+		"The store refunded {0} of this order after its Sales Order {1} was made. Change the Sales Order to what is still to be sent, or make a credit note if it is invoiced, then press The payment is right."
+	).format(amount, sales_order)
+
+
 def full_names(doc, fieldnames):
 	"""{field: the person's full name} for the logins a record names, for its page to show.
 
