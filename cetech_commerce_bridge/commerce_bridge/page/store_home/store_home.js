@@ -28,6 +28,7 @@
 	const ORDERS = "cetech_commerce_bridge.woocommerce.orders.";
 	const DELIVERY = "cetech_commerce_bridge.woocommerce.delivery.";
 	const COLLECTION = "cetech_commerce_bridge.collection.";
+	const CAME_BACK = "cetech_commerce_bridge.guided.came_back.";
 	const PAGE = "store-home";
 	// What a customer asked for and could not get (customer_requests.py): its own form and list.
 	const REQUEST = "Bridge Customer Request";
@@ -40,6 +41,8 @@
 		money: "Orders that wait for their money",
 		submit: "Sales Orders to check",
 		deliver: "Orders to deliver",
+		// Whether goods a customer brought back are sent again (guided/came_back.py).
+		back: "Goods that came back",
 		// Orders a person made ready that the customer has not collected yet (collection.py, D79).
 		collect: "Waiting to be collected",
 	};
@@ -254,7 +257,8 @@
 	function buttonHtml(button, index) {
 		return (
 			'<button class="cb-btn' +
-			(index ? "" : " primary") +
+			// A press that takes something back ("minor") is never the dark one, also when it stands alone.
+			(index || button.minor ? "" : " primary") +
 			'" data-step="' +
 			index +
 			'">' +
@@ -508,6 +512,7 @@
 				delivery_note: [DELIVERY + "make_delivery_note", { name: order.name }],
 				ready_to_collect: [COLLECTION + "ready_to_collect", { name: order.name }],
 				not_ready_after_all: [COLLECTION + "not_ready_after_all", { name: order.name }],
+				nothing_more: [CAME_BACK + "nothing_more", { sales_order: order.path && order.path.sales_order, note: note }],
 			};
 			busy(true);
 			const ticket = asked;

@@ -23,6 +23,7 @@
 	const ORDERS = "cetech_commerce_bridge.woocommerce.orders.";
 	const DELIVERY = "cetech_commerce_bridge.woocommerce.delivery.";
 	const COLLECTION = "cetech_commerce_bridge.collection.";
+	const CAME_BACK = "cetech_commerce_bridge.guided.came_back.";
 	const PAGE = "store-home";
 	const ORDER = "Bridge Store Order";
 	const FORMS = ["Sales Order", "Delivery Note", "Payment Entry", "Sales Invoice", "Shipment"];
@@ -34,6 +35,7 @@
 		paid: "Paid orders to start",
 		submit: "Sales Orders to check",
 		deliver: "Orders to deliver",
+		back: "Goods that came back",
 		collect: "Waiting to be collected",
 	};
 
@@ -236,7 +238,7 @@
 	// The presses of the order's own page, made from a form. Each is the function the page calls.
 	// Whoever packs an order may say it is ready to collect, and may not read the store order: that
 	// person's press names the order's Sales Order (collection.py, `packs`).
-	const BY_SALES_ORDER = ["ready_to_collect", "not_ready_after_all"];
+	const BY_SALES_ORDER = ["ready_to_collect", "not_ready_after_all", "nothing_more"];
 
 	function ways(path, note) {
 		const which = path.name ? { name: path.name } : { sales_order: path.sales_order };
@@ -247,6 +249,7 @@
 			delivery_note: [DELIVERY + "make_delivery_note", { name: path.name }],
 			ready_to_collect: [COLLECTION + "ready_to_collect", which],
 			not_ready_after_all: [COLLECTION + "not_ready_after_all", which],
+			nothing_more: [CAME_BACK + "nothing_more", { sales_order: path.sales_order, note: note }],
 		};
 	}
 
