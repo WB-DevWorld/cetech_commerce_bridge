@@ -53,7 +53,10 @@ function desk() {
 		confirm: (words, yes) => (done.push(["confirm", words]), yes()),
 		prompt: (fields, yes) => (done.push(["prompt", fields[0].label]), yes({ note: "Rang the customer" })),
 		call: (options) => (done.push(["call", options.method, options.args]), options.callback({ message: {} })),
-		model: { open_mapped_doc: (options) => done.push(["mapped", options.method]) },
+		model: {
+			open_mapped_doc: (options) =>
+				done.push(options.source_name ? ["mapped", options.method, options.source_name] : ["mapped", options.method]),
+		},
 	};
 	const frm = { savesubmit: () => done.push(["submit"]), save: () => done.push(["save"]), cscript: {} };
 	return { done, frappe, frm };
@@ -178,11 +181,54 @@ test("a press that takes something back is never drawn as the one thing to do", 
 test("making the Delivery Note from the Sales Order's form is ERPNext's own Create, Delivery Note", () => {
 	const { done, frappe, frm } = desk();
 	const button = { action: "make_note", label: "Make its Delivery Note", doctype: "Sales Order", name: "SO-7" };
+	const MAKE = "erpnext.selling.doctype.sales_order.sales_order.make_delivery_note";
+	Object.assign(frm, { doctype: "Sales Order", doc: { name: "SO-7" } });
 	guided.act(button, order(), { frappe, frm });
-	assert.deepEqual(done, [["mapped", "erpnext.selling.doctype.sales_order.sales_order.make_delivery_note"]]);
+	assert.deepEqual(done, [["mapped", MAKE]]);
 	frm.cscript.make_delivery_note_based_on_delivery_date = (reserved) => done.push(["create", reserved]);
 	guided.act(button, order(), { frappe, frm });
 	assert.deepEqual(done[1], ["create", true]);
+	// On the order's own page, and on the form of another document, it is the same function by name.
+	guided.act(button, order(), { frappe });
+	Object.assign(frm, { doctype: "Delivery Note", doc: { name: "DN-7" } });
+	guided.act(button, order(), { frappe, frm });
+	assert.deepEqual(done.slice(2), [["mapped", MAKE, "SO-7"], ["mapped", MAKE, "SO-7"]]);
+});
+
+test("after a failed delivery, sending again asks for the day and keeps the Shipment; booking back is ERPNext's own return", () => {
+	const { done, frappe, frm } = desk();
+	frappe.prompt = (fields, yes) => (done.push(["prompt", fields[0].fieldtype, fields[0].label]), yes({ day: "2026-12-29" }));
+	const again = { action: "send_again", label: "Send it again", doctype: "Shipment", name: "SHIP-7", ask_day: "Which day does the courier collect it again?" };
+	const back = { action: "goods_back", label: "Book the goods back into stock", doctype: "Delivery Note", name: "DN-7", minor: 1 };
+	// From the order's page and from a form alike, and also for whoever may not read the store order.
+	let reloaded = 0;
+	guided.act(again, order({ name: null }), { frappe, reload: () => (reloaded += 1) });
+	guided.act(back, order({ name: null }), { frappe, frm });
+	assert.deepEqual(done, [
+		["prompt", "Date", "Which day does the courier collect it again?"],
+		["call", "cetech_commerce_bridge.guided.courier.send_again", { shipment: "SHIP-7", day: "2026-12-29" }],
+		["alert", "Done"],
+		["mapped", "erpnext.stock.doctype.delivery_note.delivery_note.make_sales_return", "DN-7"],
+	]);
+	assert.equal(reloaded, 1);
+	// Without a Shipment to send again, nothing is asked.
+	guided.act({ action: "send_again", label: "Send it again" }, order(), { frappe });
+	assert.equal(done.length, 4);
+	// Sending again is the dark button; booking back and opening the failed Shipment are light.
+	const html = guided.cardHtml({ title: "The delivery failed", buttons: [again, back] });
+	assert.equal(html.split("sg-btn primary").length - 1, 1);
+});
+
+test("on a Shipment's form, how the delivery ended is one field set and the form's own save, asked first", async () => {
+	const { done, frappe, frm } = desk();
+	frm.set_value = (field, value) => (done.push(["set", field, value]), Promise.resolve());
+	frm.save_or_update = () => done.push(["save_or_update"]);
+	const arrived = { action: "set_here", field: "tracking_status", value: "Delivered", label: "The customer has the goods", confirm: "Say that the customer has the goods?" };
+	await guided.act(arrived, order({ name: null }), { frappe, frm });
+	assert.deepEqual(done, [["confirm", "Say that the customer has the goods?"], ["set", "tracking_status", "Delivered"], ["save_or_update"]]);
+	// Away from a form there is nothing to set.
+	guided.act(arrived, order(), { frappe });
+	assert.equal(done.length, 3);
 });
 
 test("a step opens its record and changes nothing; one without a record says so", () => {

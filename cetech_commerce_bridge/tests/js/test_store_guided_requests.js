@@ -291,7 +291,8 @@ test("the forms' part is loaded by the forms it serves and by no other page", ()
 	assert.ok(!everyPage.includes("store_guided_requests_form.js"));
 	const forms = hooks.slice(hooks.indexOf("doctype_js"));
 	form.FORMS.concat(["Bridge Customer Request"]).forEach((doctype) => {
-		assert.match(forms, new RegExp('"' + doctype + '": [^\\n]*store_guided_requests_form\\.js'), doctype);
+		// Before it the rule for one dark button, which the banner asks once it is drawn.
+		assert.match(forms, new RegExp('"' + doctype + '": \\[[^\\]]*store_guided_lead\\.js",\\s*"public/js/store_guided_requests_form\\.js'), doctype);
 	});
 	// Every name it takes from the shared file is there: a missing one would stop the banner.
 	const taken = source.match(/const \{ ([^}]+) \} = shared/)[1].split(", ");

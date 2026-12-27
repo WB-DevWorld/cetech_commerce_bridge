@@ -36,6 +36,8 @@
 		payments: "Check these payments",
 		stopped: "Orders that need help",
 		paid: "Paid orders to start",
+		// Money a person still has to confirm at the shop (waiting_money.py).
+		money: "Orders that wait for their money",
 		submit: "Sales Orders to check",
 		deliver: "Orders to deliver",
 		// Orders a person made ready that the customer has not collected yet (collection.py, D79).
@@ -146,7 +148,7 @@
 			buying: buying.filter((group) => group.key !== "receive").map(guidedRequests() ? guidedRequests().buyingHtml : () => "").join(""),
 			book: drawn(tasks.filter((group) => group.key === "book")),
 			goods: drawn(tasks.filter((group) => group.key !== "book")),
-			orders: drawn(mine.filter((group) => group.kind !== "list" && group.kind !== "tasks")),
+			orders: drawn(mine.filter((group) => !["list", "line", "tasks"].includes(group.kind))),
 			requests: requests,
 			start: start,
 		};
@@ -160,7 +162,7 @@
 		html += '<p class="cb-muted">' + esc(waits ? t("Here is what needs you, first things first.") : t("Nothing is waiting for you.")) + "</p></div>";
 		if (data.sees_orders) html += search("", t("Find an order: number, name or phone"));
 		html += (order[data.lead] || order.sales).map((key) => blocks[key]).join("");
-		html += linesCard("", mine.filter((group) => group.kind === "list"));
+		html += linesCard("", mine.filter((group) => group.kind === "list" || group.kind === "line"));
 		html += linesCard(t("Waiting for a Sales Manager"), data.groups.filter((group) => !group.mine));
 		html += '<nav class="cb-ways" aria-label="' + esc(t("Look something up")) + '">';
 		if (data.sees_orders) html += way("orders", t("All orders"), t("Newest first"));

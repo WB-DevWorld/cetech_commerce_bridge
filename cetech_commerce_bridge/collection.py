@@ -180,6 +180,8 @@ def standing(order):
 	handed over yet), ``take_back`` (and this login may say it is not ready after all), ``open`` (it
 	can be made ready now), ``offer`` (and this login may press Ready to Collect) and ``words``.
 	"""
+	from cetech_commerce_bridge.woocommerce.orders import NOT_FOR_ERPNEXT
+
 	ready_on = order.get("ready_to_collect_on")
 	if not ready_on and not is_pick_up(order):
 		return None
@@ -207,6 +209,9 @@ def standing(order):
 			found["take_back"] = may_press(order)
 			found["late"] = is_late(order.get("collect_by"))
 			found["words"] = _waiting_words(order, since, order.get("collect_by"), found["late"])
+		return found
+	if order.get("intake_state") == NOT_FOR_ERPNEXT:
+		# Cancelled at the shop before anything was made: nobody gets it ready, so nothing is said.
 		return found
 	why = _why_not_now(order, sales_order)
 	if not why:

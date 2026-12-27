@@ -80,6 +80,11 @@
 		return undefined;
 	}
 
+	// Which button of the form is the dark one (store_guided_lead.js, loaded by these forms only).
+	function lead(frm, scope) {
+		if (root.storeGuidedLead) root.storeGuidedLead.drawn(frm, scope.$);
+	}
+
 	function place(frm) {
 		const wrapper = frm.$wrapper || (frm.wrapper && root.$ && root.$(frm.wrapper));
 		if (!wrapper) return null;
@@ -121,9 +126,9 @@
 			args: args,
 			callback: function (r) {
 				const banner = r.message;
-				if (ticket !== frm.cetech_guide || !banner) return;
+				if (ticket !== frm.cetech_guide) return;
 				const target = place(frm);
-				if (!target || !target.length) return;
+				if (!banner || !target || !target.length) return lead(frm, scope);
 				const box = scope.$(bannerHtml(banner));
 				target.prepend(box);
 				box.on("click", "[data-rq], [data-go]", function (event) {
@@ -134,6 +139,7 @@
 					if (data.rq === "also") return act(frm, scope, banner.task.also[Number(data.index)]);
 					return act(frm, scope, banner.task.action);
 				});
+				lead(frm, scope);
 			},
 			error: function () {
 				// The form works without its banner.
@@ -184,6 +190,7 @@
 			const go = event.currentTarget.dataset.go;
 			scope.frappe.set_route.apply(scope.frappe, [PAGE].concat(go.split("/").filter(Boolean)));
 		});
+		lead(frm, scope);
 	}
 
 	// A request that was just written down goes to its own page, which says what is next.

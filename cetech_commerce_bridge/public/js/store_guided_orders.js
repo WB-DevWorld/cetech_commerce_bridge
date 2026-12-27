@@ -24,7 +24,7 @@
 	const COLLECTION = "cetech_commerce_bridge.collection.";
 	const PAGE = "store-home";
 	const ORDER = "Bridge Store Order";
-	const FORMS = ["Sales Order", "Delivery Note", "Payment Entry", "Sales Invoice"];
+	const FORMS = ["Sales Order", "Delivery Note", "Payment Entry", "Sales Invoice", "Shipment"];
 	const KEPT = "store-guided-queue";
 	// The lists of Orders and Shops, under the names the page and the server use.
 	const QUEUES = {
@@ -249,6 +249,38 @@
 		};
 	}
 
+	// Goods that came back are booked into stock with ERPNext's own return, opened filled in from the
+	// Delivery Note the button names. Nothing is booked until the person submits it.
+	const FROM_THE_NOTE = {
+		goods_back: "erpnext.stock.doctype.delivery_note.delivery_note.make_sales_return",
+	};
+	const COURIER = "cetech_commerce_bridge.guided.courier.";
+
+	// Goods that came back go out again with the same Shipment (guided/courier.py): the one thing
+	// asked is the day the courier collects them.
+	function sendAgain(button, context) {
+		const frappe = context.frappe;
+		if (!button.name) return;
+		const tomorrow = frappe.datetime && frappe.datetime.add_days ? frappe.datetime.add_days(frappe.datetime.get_today(), 1) : null;
+		return frappe.prompt(
+			[{ fieldname: "day", fieldtype: "Date", label: button.ask_day || button.label, reqd: 1, default: tomorrow }],
+			function (values) {
+				frappe.call({
+					method: COURIER + "send_again",
+					args: { shipment: button.name, day: values.day },
+					freeze: true,
+					callback: function (response) {
+						if (!response || !response.message) return;
+						frappe.show_alert({ message: t("Done"), indicator: "green" });
+						if (context.reload) context.reload();
+					},
+				});
+			},
+			button.label,
+			button.label
+		);
+	}
+
 	// Whether this press can be made for this person: the order has a name they may use for it.
 	function pressable(button, path) {
 		return Boolean(path.name || (BY_SALES_ORDER.indexOf(button.action) >= 0 && path.sales_order));
@@ -288,12 +320,28 @@
 			return requests && requests.submitAsking ? requests.submitAsking(frm, frappe, button.label) : frm.savesubmit();
 		}
 		if (button.action === "save_here") return frm && frm.save();
+		if (button.action === "set_here") {
+			// One field of the form set to what the button says, and the form's own save: on a submitted
+			// Shipment that is ERPNext's Update. Asked first, in the button's words.
+			if (!frm || !button.field) return;
+			const set = () => Promise.resolve(frm.set_value(button.field, button.value)).then(() => frm.save_or_update());
+			return button.confirm ? frappe.confirm(esc(button.confirm), set) : set();
+		}
 		if (button.action === "make_note") {
-			if (!frm) return open(frappe, button);
-			if (frm.cscript && frm.cscript.make_delivery_note_based_on_delivery_date) {
+			// On the Sales Order itself this is the form's own Create, Delivery Note, which asks for the day
+			// where the lines have several. From any other place it is the same function by name.
+			const here = frm && frm.doctype === "Sales Order" && frm.doc.name === button.name;
+			if (here && frm.cscript && frm.cscript.make_delivery_note_based_on_delivery_date) {
 				return frm.cscript.make_delivery_note_based_on_delivery_date(true);
 			}
-			return frappe.model.open_mapped_doc({ method: "erpnext.selling.doctype.sales_order.sales_order.make_delivery_note", frm: frm });
+			return frappe.model.open_mapped_doc(
+				Object.assign({ method: "erpnext.selling.doctype.sales_order.sales_order.make_delivery_note" }, here ? { frm: frm } : { source_name: button.name })
+			);
+		}
+		if (button.action === "send_again") return sendAgain(button, context);
+		if (FROM_THE_NOTE[button.action]) {
+			if (!button.name) return;
+			return frappe.model.open_mapped_doc({ method: FROM_THE_NOTE[button.action], source_name: button.name });
 		}
 		// Nothing is asked for a press that cannot be made.
 		if (!pressable(button, path)) return;
@@ -341,6 +389,17 @@
 		return row ? row.against_sales_order : null;
 	}
 
+	// The Delivery Note a Shipment carries: for one not saved yet, what it was made from.
+	function carries(frm) {
+		const row = (frm.doc.shipment_delivery_note || []).find((line) => line.delivery_note);
+		return row ? row.delivery_note : null;
+	}
+
+	// Which button of the form is the dark one (store_guided_lead.js, loaded by these forms only).
+	function lead(frm) {
+		if (root.storeGuidedLead) root.storeGuidedLead.drawn(frm, root.$);
+	}
+
 	function onForm(frm) {
 		const frappe = root.frappe;
 		const layout = frm.layout && frm.layout.wrapper;
@@ -349,8 +408,12 @@
 		const fresh = frm.is_new();
 		const args = { doctype: frm.doctype, name: fresh ? null : frm.doc.name };
 		if (fresh) {
-			if (frm.doctype !== "Delivery Note" || !madeFrom(frm)) return;
-			args.sales_order = madeFrom(frm);
+			// A document not saved yet is answered for by what it was made from.
+			// A return of goods is a Delivery Note too, and is answered for by the one it is against.
+			if (frm.doctype === "Delivery Note" && frm.doc.is_return && frm.doc.return_against) args.return_against = frm.doc.return_against;
+			else if (frm.doctype === "Delivery Note" && madeFrom(frm)) args.sales_order = madeFrom(frm);
+			else if (frm.doctype === "Shipment" && carries(frm)) args.delivery_note = carries(frm);
+			else return lead(frm);
 		}
 		const ticket = (frm.__store_guided = (frm.__store_guided || 0) + 1);
 		frappe.call({
@@ -358,8 +421,9 @@
 			args: args,
 			callback: function (response) {
 				const path = response && response.message;
-				if (!path || ticket !== frm.__store_guided) return;
+				if (ticket !== frm.__store_guided) return;
 				layout.children(".sg-holder").remove();
+				if (!path) return lead(frm);
 				const holder = root.document.createElement("div");
 				holder.className = "sg-holder";
 				holder.innerHTML = bannerHtml(path);
@@ -370,11 +434,12 @@
 					clicked(at, path, { frappe: frappe, frm: frm, reload: () => frm.reload_doc() });
 				});
 				layout.prepend(holder);
+				lead(frm);
 			},
 		});
 	}
 
-	// Called by the forms' script (store_guided_form.js), once however many of the four are opened.
+	// Called by the forms' script (store_guided_form.js), once however many of them are opened.
 	let wired = false;
 	function wire() {
 		if (wired || !root.frappe || !root.frappe.ui || !root.frappe.ui.form) return;
