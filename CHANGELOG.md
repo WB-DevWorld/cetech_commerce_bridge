@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **An order, or its product, opens in the shop's own admin in one press** (27 Dec 2026; the owner's staff workflow: "staff should not have to think about where to click"; walked with a real WooCommerce as a manager). WooCommerce shops only. No field, right, box or switch is new.
+  - **The gap.** Money that came by Mobile Money or a transfer is confirmed at the shop, and a product's code is corrected there. The order's page said so and had no way there: the person signed in to the shop and looked the order or the product up by its number.
+  - **Now** an order that waits for its money has **Open this order in the shop** for whoever starts web orders. An order that stops on a product the shop calls by another code has **Open the product in the shop**, and beside it **Read the order from the shop again** for when the code is right. Every order has **This order in the shop** among its records. Each opens in a new tab, with the person's own login at the shop.
+  - Code: `woocommerce/admin_pages.py` (new), `simple.py`, `guided/line_items.py`, `guided/orders.py`, `waiting_money.py`, `store_home.js`, `store_guided_orders.js`; `docs/STAFF_GUIDE.md`, `docs/ORDERS.md`. Tests: `test_simple`, `test_guided_line_items`, `test_store_home.js`, `test_store_guided_orders.js`.
 - **An order the customer collects is shown as one, also where nobody has written down a delivery set-up** (27 Dec 2026; found on the walk of staging). No field, right, box or switch is new.
   - **The fault.** An order of a Medusa store names only its delivery choice. What kind of choice that is was read from a delivery set-up a person had checked. Without one, "Pick up at the store" was shown as "It is delivered to the customer", without the steps Ready to Collect and Handed over.
   - **Now** the store itself is asked, in the same question that says where the choice sends from (tried with a real Medusa 2.24.3): it keeps each choice in a set for pick-up or in one for delivery. A checked set-up that names the choice still stands before what the store says. An order that is here already is put right at the next reading.

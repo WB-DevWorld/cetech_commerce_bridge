@@ -533,6 +533,20 @@ test("a product the shop sold and ERPNext does not have is added with its code a
 	assert.equal(again, 1);
 });
 
+test("the order or the product at the shop opens in a tab of its own, and only a web address does", () => {
+	const { frappe } = desk();
+	const seen = [];
+	globalThis.open = (...given) => seen.push(given);
+	try {
+		guided.act({ action: "shop", url: "https://shop.example.com/wp-admin/post.php?post=7&action=edit" }, order(), { frappe });
+		guided.act({ action: "shop", url: "javascript:alert(1)" }, order(), { frappe });
+		guided.act({ action: "shop" }, order(), { frappe });
+	} finally {
+		delete globalThis.open;
+	}
+	assert.deepEqual(seen, [["https://shop.example.com/wp-admin/post.php?post=7&action=edit", "_blank", "noopener,noreferrer"]]);
+});
+
 test("a press after which there is still no draft Sales Order does not say Done", () => {
 	const { done, frappe } = desk();
 	const press = { action: "post", method: "some.press", args: {} };

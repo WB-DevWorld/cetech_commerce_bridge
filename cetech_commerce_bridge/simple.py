@@ -43,7 +43,7 @@ from cetech_commerce_bridge.sending import (
 )
 from cetech_commerce_bridge.sending.outbox import store_held_reason
 from cetech_commerce_bridge.store_kinds import CONNECTION, MEDUSA, kind_of
-from cetech_commerce_bridge.woocommerce import delivery
+from cetech_commerce_bridge.woocommerce import admin_pages, delivery
 from cetech_commerce_bridge.woocommerce.orders import (
 	DEALT_WITH,
 	MADE,
@@ -600,6 +600,7 @@ def order(name):
 		},
 		"delivery": _delivery(doc, record),
 		"papers": _papers(doc),
+		"at_the_shop": admin_pages.order_page(doc),
 		# Its steps, who did what, the one next action and the way back (guided/orders.py). `next`
 		# above stays as it was for whoever reads it.
 		"path": guided_orders.path(doc, lines),
@@ -706,6 +707,9 @@ def next_step(doc, lines=()):
 				title=_("Waits for its money") if waiting_money.waits(doc) else _("Not paid yet"),
 				why=doc.problem or _("Nothing to do until the shop says the money is there."),
 			)
+			if decides and waiting_money.waits(doc):
+				# Whoever looks after payments confirms this one at the shop, so the page leads there.
+				step.update(buttons=admin_pages.order_button(doc), case=waiting_money.CASE)
 			return step
 	elif state == NOT_FOR_ERPNEXT:
 		step.update(tone="gray", title=_("Cancelled at the shop"), why=_("Nothing needs doing."))
@@ -967,6 +971,7 @@ def _lines(doc, record):
 				"known": bool(item),
 				# What the shop itself calls it: the version's number, then the product's.
 				"numbers": [str(line[key]) for key in ("variation_id", "product_id") if line.get(key)],
+				"shop_product": line.get("product_id"),
 			}
 		)
 	return rows

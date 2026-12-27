@@ -361,6 +361,7 @@
 		order.papers.forEach(function (paper, index) {
 			html += '<button class="cb-btn small" data-paper="' + index + '">' + esc(paper.label) + "</button>";
 		});
+		if (order.at_the_shop && guided()) html += '<button class="cb-btn small" data-act="shop">' + esc(t("This order in the shop")) + "</button>";
 		return html + '<button class="cb-btn small" data-act="full">' + esc(t("Every detail")) + "</button></section>";
 	}
 
@@ -679,6 +680,8 @@
 					.then((answer) => took(answer, false))
 					.catch(said)
 					.finally(() => busy(false));
+			} else if (data.act === "shop") {
+				guided().act({ action: "shop", url: view.order.at_the_shop }, null, { frappe: frappe });
 			} else if (data.act === "full") {
 				frappe.set_route("Form", "Bridge Store Order", view.order.name);
 			} else if (data.act === "ask") {

@@ -1248,7 +1248,7 @@ def _name_by_outcome(card, facts):
 	sales_order = facts.sales_order
 	for button in card.get("buttons") or []:
 		if button.get("action") != "open":
-			button["does"] = _what_a_press_does(button.get("action"))
+			button["does"] = _what_a_press_does(button.get("action")) or button.get("does")
 			if button.get("action") == "not_ready_after_all":
 				# Taking it back is the rarer press. It is never drawn as the one thing to do, also
 				# where it is the only button this person has.
@@ -2415,7 +2415,7 @@ def todo(order):
 	buttons = card.get("buttons") or []
 	if card.get("case") in after_sale.CASES:
 		return {"words": card["title"], "mine": not card.get("who")}
-	if buttons and card.get("case") in (shelf.NOT_THERE, came_back.CASE, line_items.CASE):
+	if buttons and card.get("case") in (shelf.NOT_THERE, came_back.CASE, line_items.CASE, waiting_money.CASE):
 		# Not "Pack it" or "Submit it" in the list, for what the order's own page calls missing, and not
 		# one of two answers where the page asks a question.
 		return {"words": card["title"], "mine": card["case"] == shelf.NOT_THERE or not card.get("who")}

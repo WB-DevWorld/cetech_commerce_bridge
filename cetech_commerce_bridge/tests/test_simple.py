@@ -13,9 +13,11 @@ import frappe
 from cetech_pim.tests.factories import make_user
 
 from cetech_commerce_bridge import simple
+from cetech_commerce_bridge.guided import orders as guided
 from cetech_commerce_bridge.sending import CHANGE, NEEDS_ATTENTION, NOT_CONFIRMED, SENT
 from cetech_commerce_bridge.sending.outbox import enqueue_change
 from cetech_commerce_bridge.tests.test_orders import OrdersCase, order
+from cetech_commerce_bridge.woocommerce import admin_pages
 from cetech_commerce_bridge.woocommerce.orders import ORDER, accept_payment, deal_with, make_sales_orders
 
 PAGE = Path(simple.__file__).parent / "commerce_bridge" / "page" / "store_home" / "store_home.json"
@@ -106,7 +108,7 @@ class TestWhatNeedsThisPerson(SimpleCase):
 		step = self.step(9106)
 		self.assertEqual(step["title"], "Waits for its money")
 		self.assertIn("Pack nothing for it yet", step["why"])
-		self.assertEqual(self.actions(9106), [])
+		self.assertEqual(self.actions(9106), ["shop"])
 		way = as_user(self.sales, simple.order, self.name(9106))["path"]["queue"]
 		happened = as_user(self.sales, simple.order, self.name(9106))["path"]["did"]
 		self.assertIn("Its money was not confirmed at the shop yet.", happened)
@@ -320,6 +322,52 @@ class TestAnOrdersNextStep(SimpleCase):
 		for number in (9241, 9242):
 			self.assertEqual(self.actions(9241 if number == 9241 else number), [])
 			self.assertTrue(self.step(number)["why"])
+
+	def test_an_order_that_waits_for_its_money_opens_at_the_shop_in_one_press(self):
+		momo = {"payment_method": "cetech_momo", "payment_method_title": "Mobile Money (manual)"}
+		self.read(order(9271, status="on-hold", date_paid_gmt=None, transaction_id="", **momo))
+		make_sales_orders(names=json.dumps([self.name(9271)]))
+		address = {"store_address": "https://shop.example.com/gh/"}
+		frappe.db.set_value("Bridge Store Connection", self.store, address)
+		page = as_user(self.sales_manager, simple.order, self.name(9271))
+		press = page["path"]["next"]["buttons"][0]
+		self.assertEqual(
+			(press["action"], press["label"], press["url"]),
+			(
+				"shop",
+				"Open this order in the shop",
+				"https://shop.example.com/gh/wp-admin/post.php?post=9271&action=edit",
+			),
+		)
+		self.assertIn("your own login at the shop", press["does"])
+		# The row of a list says that it waits, and not that something is to be opened.
+		row = as_user(self.sales_manager, lambda: guided.todo(frappe.get_doc(ORDER, self.name(9271))))
+		self.assertEqual(row, {"words": "Waits for its money", "mine": True})
+		# Sales staff do not confirm money: they read that it waits, and find the order among its records.
+		self.assertEqual(self.actions(9271, self.sales), [])
+		seen = as_user(self.sales, simple.order, self.name(9271))
+		self.assertEqual(seen["at_the_shop"], press["url"])
+
+	def test_only_a_woocommerce_shop_with_a_proper_address_is_opened(self):
+		self.read(order(9272))
+		doc = frappe.get_doc(ORDER, self.name(9272))
+		for address, opens in (
+			("https://shop.example.com", True),
+			("http://localhost:8080", True),
+			("javascript:alert(1)", False),
+			("shop.example.com", False),
+			("", False),
+		):
+			frappe.db.set_value("Bridge Store Connection", self.store, "store_address", address)
+			self.assertEqual(bool(admin_pages.order_page(doc)), opens, address)
+		frappe.db.set_value(
+			"Bridge Store Connection", self.store, "store_address", "https://shop.example.com"
+		)
+		doc.store_order_id = "12&action=trash"
+		self.assertIsNone(admin_pages.order_page(doc))
+		doc.store_order_id = "9272"
+		with patch.object(admin_pages, "kind_of", return_value="medusa"):
+			self.assertIsNone(admin_pages.order_page(doc))
 
 	def test_an_order_dealt_with_by_hand_shows_what_was_done(self):
 		self.read(order(9251, lines=UNKNOWN))

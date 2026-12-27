@@ -67,6 +67,18 @@ test("a phone number becomes one a phone can call", () => {
 	assert.match(page.orderHtml(order), /href="tel:0240000000"/);
 });
 
+test("an order at a shop whose admin is known opens there from its records", () => {
+	const order = { number: "1", next: { tone: "gray", title: "x", buttons: [] }, lines: [], money: [], papers: [], total: "GHS 1", customer: {}, delivery: {}, at_the_shop: "https://shop.example.com/wp-admin/post.php?post=1&action=edit" };
+	assert.doesNotMatch(page.orderHtml(order), /This order in the shop/);
+	globalThis.storeGuided = { topHtml: () => "", bottomHtml: () => "" };
+	try {
+		assert.match(page.orderHtml(order), /data-act="shop">This order in the shop/);
+		assert.doesNotMatch(page.orderHtml(Object.assign({}, order, { at_the_shop: null })), /This order in the shop/);
+	} finally {
+		delete globalThis.storeGuided;
+	}
+});
+
 // The page on a stand-in for the browser: enough to open an order and press the buttons of its card.
 function opened(next, more) {
 	const heard = {};
@@ -136,13 +148,14 @@ test("every press the server puts on an order's card is known to the page or to 
 	const own = [...read("commerce_bridge", "page", "store_home", "store_home.js").matchAll(/^\t{4}(\w+): \[[A-Z_]+ \+ /gm)].map((found) => found[1]);
 	const line = read("public", "js", "store_guided_orders.js");
 	const offered = new Set();
-	for (const file of fs.readdirSync(path.resolve(__dirname, "..", "..", "guided")).filter((name) => /^(orders|came_back|after_sale|invoices|shelf|courier)\.py$/.test(name))) {
+	for (const file of fs.readdirSync(path.resolve(__dirname, "..", "..", "guided")).filter((name) => /^(orders|came_back|after_sale|invoices|shelf|courier|line_items)\.py$/.test(name))) {
 		const code = read("guided", file);
 		for (const found of code.matchAll(/"action": "(\w+)"|action="(\w+)"/g)) offered.add(found[1] || found[2]);
 		// Names that stand in a constant: "action": NOTHING_MORE.
 		for (const found of code.matchAll(/"action": ([A-Z_]+)/g)) offered.add(new RegExp("^" + found[1] + ' = "(\\w+)"', "m").exec(code)[1]);
 	}
 	for (const found of python.matchAll(/_button\(\s*"(\w+)"/g)) offered.add(found[1]);
+	offered.add(/^ACTION = "(\w+)"/m.exec(read("woocommerce", "admin_pages.py"))[1]);
 	assert.ok(offered.size > 12 && own.length > 5, [...offered].join(" "));
 	for (const action of offered) {
 		const known = own.includes(action) || line.includes('button.action === "' + action + '"') || new RegExp("^\\t\\t" + action + ": ", "m").test(line);

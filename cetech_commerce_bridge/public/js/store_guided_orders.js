@@ -374,6 +374,12 @@
 		else frappe.set_route("Form", record.doctype, record.name);
 	}
 
+	// The order or the product in the shop's own admin (woocommerce/admin_pages.py), in a tab of its own, so
+	// that this page is still there when the person comes back.
+	function openAtTheShop(address) {
+		if (/^https?:\/\//.test(String(address || ""))) root.open(address, "_blank", "noopener,noreferrer");
+	}
+
 	// ERPNext's own new document, filled in from the one the button names. Nothing is saved by it.
 	function make(frappe, method, name, again) {
 		if (!method || !name) return undefined;
@@ -565,6 +571,7 @@
 		if (button.action === "open") return open(frappe, button);
 		if (button.action === "route") return frappe.set_route(button.route);
 		if (button.action === "post") return post(button, context);
+		if (button.action === "shop") return openAtTheShop(button.url);
 		if (button.action === "add_item") return addItem(button, context);
 		if (button.action === "count") {
 			// Loaded at the press: no other page or form needs the window that counts goods.

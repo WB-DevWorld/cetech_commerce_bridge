@@ -26,6 +26,7 @@ from frappe import _
 from frappe.utils import cint
 
 from cetech_commerce_bridge.store_kinds import MEDUSA, kind_of
+from cetech_commerce_bridge.woocommerce import admin_pages
 
 ORDER = "Bridge Store Order"
 ITEM = "Item"
@@ -94,12 +95,14 @@ def say_so(card, order, lines=()):
 				"does": _("If its products are right by then, the draft Sales Order is made."),
 			}
 		]
+	# Where the code is put right at the shop, the product's page there is one press away.
+	at_shop = admin_pages.product_button(order, line) if corrects else []
 	if line["case"] == OFF:
-		title, why, first, tip = _off(order, line, corrects, bool(make))
+		title, why, first, tip = _off(order, line, at_shop, corrects, bool(make))
 	elif line["case"] == VERSIONS:
-		title, why, first, tip = _versions(line, corrects)
+		title, why, first, tip = _versions(line, at_shop, corrects)
 	else:
-		title, why, first, tip = _unknown(order, line, corrects)
+		title, why, first, tip = _unknown(order, line, at_shop, corrects)
 	if len(stopped) > 1:
 		others = ", ".join(str(other["name"] or other["code"]) for other in stopped[1:4])
 		why += " " + _("After it, also: {0}.").format(others)
@@ -111,7 +114,7 @@ def say_so(card, order, lines=()):
 		tip=tip,
 		buttons=leads + (make if corrects or not leads else []) + lesser + rest,
 	)
-	if not leads:
+	if all(button["action"] == admin_pages.ACTION for button in leads):
 		card["case"] = CASE
 	return True
 
@@ -135,7 +138,11 @@ def _all_in_order(card, order, lines):
 	return True
 
 
-def _off(order, line, corrects, decides):
+def _lesser(buttons):
+	return [{**button, "minor": 1} for button in buttons]
+
+
+def _off(order, line, at_shop, corrects, decides):
 	why = _(
 		"The shop sold {0}. In ERPNext its code {1} is {2}, and that product is switched off, so no Sales Order can name it."
 	).format(line["name"], line["item"], line["item_name"] or line["item"])
@@ -162,10 +169,10 @@ def _off(order, line, corrects, decides):
 			)
 	else:
 		tip = _("Ask whoever looks after the stock items to switch it on. Then make the draft Sales Order.")
-	return _("A product of this order is switched off in ERPNext"), why, buttons, tip
+	return _("A product of this order is switched off in ERPNext"), why, buttons + _lesser(at_shop), tip
 
 
-def _versions(line, corrects):
+def _versions(line, at_shop, corrects):
 	rows = frappe.get_all(
 		ITEM,
 		filters={"variant_of": line["item"], "disabled": 0},
@@ -188,10 +195,10 @@ def _versions(line, corrects):
 		if corrects
 		else _("Ask a PIM Manager to match the shop's product to its version.")
 	)
-	return _("Which version did the customer buy?"), why, [], tip
+	return _("Which version did the customer buy?"), why, at_shop, tip
 
 
-def _unknown(order, line, corrects):
+def _unknown(order, line, at_shop, corrects):
 	title = _("ERPNext does not know this product")
 	if line["code"]:
 		why = _("The shop sold {0} with the code {1}, and no product in ERPNext has that code.").format(
@@ -215,11 +222,11 @@ def _unknown(order, line, corrects):
 		)
 		if add:
 			# The number may be another product's by chance: adding stays possible, and is never the dark press.
-			add = [{**add[0], "minor": 1}]
+			add = _lesser(add)
 		return (
 			title,
 			why,
-			add,
+			at_shop + add,
 			_(
 				"Is that the product? Then do not add it a second time: give the shop's product that code as its SKU, and press Read the order from the shop again."
 			),
@@ -229,19 +236,20 @@ def _unknown(order, line, corrects):
 	)
 	if same:
 		why += " " + _("A product of the same name has the code {0}.").format(_(" or ").join(same))
-		return title, why, [], _other_code()
+		return title, why, at_shop, _other_code()
 	if not line["code"]:
 		return (
 			title,
 			why,
-			[],
+			at_shop,
 			_(
 				"At the shop, give the product the code it has in ERPNext as SKU. Then press Read the order from the shop again."
 			),
 		)
 	if not add:
-		return title, why, [], _("Ask a PIM Manager to match the shop's product to ours, or to add it.")
-	return title, why, add, _other_code()
+		words = _("Ask a PIM Manager to match the shop's product to ours, or to add it.")
+		return title, why, _lesser(at_shop), words
+	return title, why, add + _lesser(at_shop), _other_code()
 
 
 def _add_button(order, line):

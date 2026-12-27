@@ -143,10 +143,43 @@ class TestAnOrderThatStopsOnAProduct(StopsCase):
 		)
 		self.assertIn("do not add it a second time", card["tip"])
 		# The number may be another product's by chance: adding stays possible, never as the dark press.
-		self.assertEqual(self.labels(card)[0], "Read the order from the shop again")
+		self.assertEqual(
+			self.labels(card)[:2], ["Open the product in the shop", "Read the order from the shop again"]
+		)
 		add = next(button for button in card["buttons"] if button["action"] == "add_item")
 		self.assertTrue(add["minor"])
 		self.assertFalse(next(b for b in card["buttons"] if b["action"] == "make").get("minor"))
+
+	def test_where_the_code_is_put_right_at_the_shop_its_product_opens_there_in_one_press(self):
+		self.new_item("98157", item_name="Boots")
+		self.new_item("ROPE-OFF", disabled=1)
+		self.refused(9323, {**line("boots", "Boots for work"), "variation_id": 98999, "product_id": 98157})
+		self.refused(9324, {**line("ROPE-NEW"), "product_id": 98158})
+		self.refused(9325, {**line("ROPE-OFF"), "product_id": 98159})
+		card = self.card(9323)
+		# The usual press comes first and is the dark one: open the product, type its code there, read again.
+		self.assertEqual(
+			self.labels(card),
+			[
+				"Open the product in the shop",
+				"Read the order from the shop again",
+				"Add it to ERPNext",
+				"Dealt With by Hand",
+			],
+		)
+		# The product's page, and not its version's, which has no page of its own at the shop.
+		self.assertEqual(
+			card["buttons"][0]["url"],
+			"https://shop.example.com/wp-admin/post.php?post=98157&action=edit",
+		)
+		row = as_user(self.manager, lambda: guided.todo(self.kept(9323)))
+		self.assertEqual(row["words"], "ERPNext does not know this product")
+		# Where something else is the usual press, it is a light button beside it.
+		for number, first in ((9324, "Add it to ERPNext"), (9325, "Switch it on in ERPNext")):
+			card = self.card(number)
+			self.assertEqual(self.labels(card)[0], first)
+			shop = next(button for button in card["buttons"] if button["action"] == "shop")
+			self.assertTrue(shop["minor"])
 
 	def test_a_product_without_a_code_is_found_by_the_shops_number_too(self):
 		self.new_item("98156", item_name="Boots")
