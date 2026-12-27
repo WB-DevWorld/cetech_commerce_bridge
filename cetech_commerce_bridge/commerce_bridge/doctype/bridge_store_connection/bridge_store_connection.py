@@ -97,6 +97,7 @@ class BridgeStoreConnection(Document):
 			self._check_sale_price_list()
 		self._check_hourly_orders()
 		self._check_orders_money()
+		self._check_shop_numbers()
 		# Wholesale groups (B2BKing): their checks live with the rest of that work.
 		from cetech_commerce_bridge.woocommerce.b2bking import check_groups
 
@@ -211,6 +212,27 @@ class BridgeStoreConnection(Document):
 		if problem := cost_center_problem(self.order_cost_center, self.order_company):
 			frappe.throw(problem, frappe.ValidationError)
 		check_payment_accounts(self)
+
+	def _check_shop_numbers(self):
+		"""Shop Products under Another Item Code: each number once, and an Item that can be sold."""
+		seen = set()
+		for row in self.get("shop_numbers") or []:
+			number = cint(row.shop_number)
+			if number <= 0 or number in seen:
+				frappe.throw(
+					_(
+						"Shop Products under Another Item Code, row {0}: write the product's number at the shop, each number once."
+					).format(row.idx),
+					frappe.ValidationError,
+				)
+			seen.add(number)
+			if frappe.db.get_value("Item", row.item, "has_variants"):
+				frappe.throw(
+					_(
+						"Shop Products under Another Item Code, row {0}: {1} is a template. Choose the Item of the choice that is sold."
+					).format(row.idx, row.item),
+					frappe.ValidationError,
+				)
 
 	def _check_hourly_orders(self):
 		self._check_hold_back()
