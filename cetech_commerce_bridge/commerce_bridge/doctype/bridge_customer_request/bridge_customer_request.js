@@ -90,14 +90,20 @@
 	}
 
 	// "Free to sell: 3 at Stores, 0 at Front Shop." The chosen shop is always named, the others when they hold some.
+	// Goods that wait to be checked, or are on the road, can be sold to nobody yet: they are said apart.
 	function whereWords(places, chosen) {
-		const shown = (places || []).filter((place) => place.pieces > 0 || place.warehouse === chosen);
-		if (!shown.some((place) => place.pieces > 0)) {
-			return translate("None of it is free to sell at any shop or store of this company.");
-		}
-		return translate("Free to sell: {0}.", [
-			shown.map((place) => translate("{0} at {1}", [number(place.pieces), place.title])).join(", "),
-		]);
+		const all = (places || []).filter((place) => place.pieces > 0 || place.warehouse === chosen);
+		const named = (some) => some.map((place) => translate("{0} at {1}", [number(place.pieces), place.title])).join(", ");
+		const shown = all.filter((place) => !place.wait);
+		const apart = (wait) => all.filter((place) => place.wait === wait && place.pieces > 0);
+		const said = [
+			shown.some((place) => place.pieces > 0)
+				? translate("Free to sell: {0}.", [named(shown)])
+				: translate("None of it is free to sell at any shop or store of this company."),
+		];
+		if (apart("check").length) said.push(translate("Came and still to be checked: {0}.", [named(apart("check"))]));
+		if (apart("road").length) said.push(translate("On the road: {0}.", [named(apart("road"))]));
+		return said.join(" ");
 	}
 
 	// What customers already wait for, and what is asked for or on order.

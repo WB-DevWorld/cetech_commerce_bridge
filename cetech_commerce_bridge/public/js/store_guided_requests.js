@@ -34,6 +34,7 @@
 		"cetech_commerce_bridge.guided.market.receipt_from",
 		"cetech_commerce_bridge.guided.bills.bill_for",
 		"cetech_commerce_bridge.guided.bills.payment_for",
+		"cetech_commerce_bridge.guided.bring.to_bring",
 	];
 
 	function t(text, values) {
@@ -74,6 +75,8 @@
 		["doctype", "name", "method", "href"].forEach(function (key) {
 			if (action[key]) pairs[key] = action[key];
 		});
+		// The shops and stores that hold the goods free, for a choice between several.
+		if (action.places) pairs.places = JSON.stringify(action.places);
 		return Object.keys(pairs)
 			.map((key) => "data-" + key + '="' + esc(pairs[key]) + '"')
 			.join(" ");
@@ -394,7 +397,8 @@
 		function took(before, fresh) {
 			const same = fresh.next.key === before.next.key && fresh.status === before.status;
 			state = { page: fresh, shown: null };
-			redraw(same ? t("It still waits for the same reason.") : t("Done. It now stands as: {0}.", [fresh.status]));
+			// What the press did in the server's own words, where the status alone does not say it.
+			redraw(fresh.did || (same ? t("It still waits for the same reason.") : t("Done. It now stands as: {0}.", [fresh.status])));
 			el.scrollIntoView({ block: "start" });
 		}
 
@@ -463,6 +467,28 @@
 			if (state.item.$input) state.item.$input.trigger("focus");
 		}
 
+		// From which shop or store the goods are brought: asked only where several hold them.
+		function askPlace(method, places) {
+			const from = (place) => run(method, { name: state.page.name, place: place });
+			if (places.length === 1) return from(places[0].value);
+			return frappe.prompt(
+				[
+					{
+						fieldname: "place",
+						fieldtype: "Select",
+						label: t("From which shop or store?"),
+						description: t("How many stand free there. A storekeeper finds the move on their first page."),
+						options: places,
+						default: places[0].value,
+						reqd: 1,
+					},
+				],
+				(values) => from(values.place),
+				t("Have them brought from another store"),
+				t("Have them brought")
+			);
+		}
+
 		el.addEventListener(
 			"click",
 			function (event) {
@@ -490,6 +516,7 @@
 					return undefined;
 				}
 				if (kind === "press") return run(data.method, { name: state.page.name });
+				if (kind === "bring") return askPlace(data.method, JSON.parse(data.places));
 				if (kind === "item") return pickItem(el.querySelector(".cb-item-pick"));
 				if (kind === "item-leave") {
 					const box = el.querySelector(".cb-item-pick");

@@ -8,7 +8,7 @@ whoever tells the customer. Each of them has to see, without being told where to
 this is, how far it has come, what they do now and what that does, or who has it when it is not
 theirs, and the way back.
 
-This module holds no rule. The rules are those of ``customer_requests.py`` (1 to 11) and ERPNext's
+This module holds no rule. The rules are those of ``customer_requests.py`` (1 to 14) and ERPNext's
 own. It reads where a request stands from the ordinary records, with the person's own rights, and
 says it in one place:
 
@@ -51,7 +51,7 @@ from cetech_commerce_bridge.customer_requests import (
 	TOLD,
 	WAITS_FOR_PRODUCT,
 )
-from cetech_commerce_bridge.guided import addresses, checking, damaged, market, numbers
+from cetech_commerce_bridge.guided import addresses, bring, checking, damaged, market, numbers
 from cetech_commerce_bridge.shop_shelves import why_no_shelf
 from cetech_commerce_bridge.wording import in_words
 
@@ -66,7 +66,8 @@ PAYMENT = "Payment Entry"
 # What the page says of a new Purchase Receipt that takes goods back to the supplier.
 RETURN = "Return"
 # The ERPNext forms that say what they are for, for the requests behind them. A Stock Entry only where
-# it moves goods out of a checking area (guided/checking.py).
+# it moves goods out of a checking area (guided/checking.py) or brings them from another shop or store
+# (guided/bring.py).
 FORMS = (MATERIAL_REQUEST, ASKING, ANSWER, ORDER, RECEIPT, MOVE, BILL, PAYMENT)
 PRODUCT = "PIM Product Model"
 PIM_SKU = "PIM SKU"
@@ -89,6 +90,7 @@ QUEUES = {
 	"order": "Goods to order for customers",
 	"receive": "Goods to receive for customers",
 	"shelf": "Goods to put on the shelf for customers",
+	"bring": "Goods to bring from another shop or store for customers",
 	"damaged": "Goods for customers that came damaged or wrong",
 	"waiting": "Requests that wait for someone else",
 }
@@ -413,7 +415,10 @@ def _look_again(doc, key, title, why, action=None):
 
 
 def _buy(doc, memo):
-	"""A request that waits for goods: the task is wherever the buying stands in ERPNext."""
+	"""A request that waits for goods: the task is wherever the buying stands in ERPNext, or the bringing
+	where they come from another shop or store of the company."""
+	if brought := bring.next_task(doc, memo):
+		return brought
 	found = _buying(doc, memo)
 	stage = found["stage"]
 	if here := _to_check(doc, stage, memo):
@@ -488,20 +493,20 @@ def _buy(doc, memo):
 		)
 		task["record"] = _record(MATERIAL_REQUEST, request)
 	elif stage == "to_move":
+		# Asked to be moved by somebody else, ERPNext's own reorder for example.
 		mine = _my_turn("move")
+		stands = bring.how_it_stands(request)
 		task = _task(
 			stage,
 			"ordered",
 			_turn(mine),
-			_("Move the goods of Material Request {0}").format(request),
-			_(
-				"Material Request {0} asks for the goods to be moved from another store. On it, choose Create, then Material Transfer."
-			).format(request),
-			queue="receive",
+			_("Bring the goods of Material Request {0}").format(request),
+			_("{0}. Take them from the shelf there.").format("; ".join(bring.ways(stands.rows))),
+			queue="bring",
 			mine=mine,
-			who=_("A storekeeper moves the goods."),
+			who=_("A storekeeper brings the goods."),
 			then=_know(doc),
-			action=_open(MATERIAL_REQUEST, request, _("Open the Material Request"), None),
+			action=bring.book(stands),
 		)
 		task["record"] = _record(MATERIAL_REQUEST, request)
 	elif stage == "order_draft":
@@ -595,14 +600,17 @@ def _buy(doc, memo):
 		task["record"] = _record(RECEIPT, receipt)
 	elif stage == "damaged":
 		task = _settle(doc, receipt, found["pieces"], memo)
+	elif here := bring.marking(doc):
+		return here
 	else:
 		task = _look_again(
 			doc,
 			"nothing_coming",
 			_("Nothing is on order for these goods now"),
 			_(
-				"ERPNext shows no Material Request and no Purchase Order that still has them to come: what covered this request was stopped, closed or cancelled. Ask a buyer whether the goods still come. If they do not, press Close Without Goods and write the request down again, so that the goods are asked for afresh."
+				"ERPNext shows no Material Request and no Purchase Order that still has them to come: what covered this request was stopped, closed or cancelled, or the goods went to somebody else. Does the customer still want them? Then ask for them again."
 			),
+			bring.again(),
 		)
 	return task
 
@@ -961,13 +969,13 @@ def _any_buying(item, company):
 	if found := _furthest(item, orders, None):
 		return found
 	asked = frappe.db.sql(
-		"""select mr.name, line.warehouse, mr.material_request_type, sum(line.stock_qty - line.ordered_qty)
+		f"""select mr.name, line.warehouse, mr.material_request_type, sum(line.stock_qty - line.ordered_qty)
 		from `tabMaterial Request Item` line
 		join `tabMaterial Request` mr on mr.name = line.parent
 		join `tabWarehouse` warehouse on warehouse.name = line.warehouse
 		where line.item_code = %s and warehouse.company = %s and mr.docstatus = 1
 		and mr.status != 'Stopped' and mr.material_request_type != 'Material Issue'
-		and line.stock_qty > line.ordered_qty
+		and line.stock_qty > line.ordered_qty and not ({customer_requests.FOR_ONE_CUSTOMER})
 		group by mr.name, line.warehouse, mr.material_request_type
 		order by mr.creation asc, mr.name asc""",
 		(item, company),
@@ -1299,6 +1307,7 @@ def request(name):
 	doc.check_permission("read")
 	memo = {}
 	task = next_task(doc, memo)
+	bring.offer(doc, task)
 	papers = _papers(doc, memo)
 	return {
 		"name": doc.name,
@@ -1355,6 +1364,8 @@ def _steps(doc, task, papers, memo):
 			note = _("Not needed")
 		elif in_stock and key == "came":
 			note = _("Was in stock")
+		elif key == "ordered" and state == "done" and bring.is_move(doc.material_request):
+			note = _("Not bought: brought from another store")
 		elif index == at and state == WAITING:
 			note = _("Waiting to be checked") if task["key"] == "to_shelf" else _waits_for(key)
 		elif index == at and state == "blocked":
@@ -1422,14 +1433,15 @@ def _said(doc, step, memo):
 			return []
 		said = [_("{0} did not hold enough that nobody else waited for.").format(doc.warehouse)]
 		if doc.material_request and flt(doc.added_qty) > TINY:
-			said.append(
-				_("{0} went on Material Request {1}.").format(
-					_times(doc.added_qty, _item_name(doc.item, memo)), doc.material_request
-				)
+			words = (
+				_("{0} are brought from another shop or store of the company, with Material Request {1}.")
+				if bring.is_move(doc.material_request)
+				else _("{0} went on Material Request {1}.")
 			)
+			said.append(words.format(_times(doc.added_qty, _item_name(doc.item, memo)), doc.material_request))
 		if doc.covered_by:
 			said.append(_("Covered by what was already asked for or on order: {0}.").format(doc.covered_by))
-		if doc.status == ON_REQUEST:
+		if doc.status == ON_REQUEST and not bring.is_move(doc.material_request):
 			said += _elsewhere(doc)
 		return said
 	if step == "came" and doc.status in READY:
@@ -1440,8 +1452,9 @@ def _said(doc, step, memo):
 
 
 def _elsewhere(doc):
-	"""Free pieces in the company's other shops and stores, for a request that still waits. Only said:
-	moving goods is a storekeeper's own decision, and nothing here moves any."""
+	"""Free pieces in the company's other shops and stores, for a request that still waits. Where one of
+	them holds all that is wanted, the page offers to have them brought (guided/bring.py); a part of it is
+	only said, and moving that is a storekeeper's own decision."""
 	try:
 		places = customer_requests.where_is_it(doc.item, doc.company)
 	except frappe.PermissionError:
@@ -1452,18 +1465,17 @@ def _elsewhere(doc):
 		if place["warehouse"] != doc.warehouse
 		and flt(place["pieces"]) > TINY
 		# Goods that wait to be checked or are on the road are free to sell nowhere.
-		and not why_no_shelf(place["warehouse"])
+		and not place["wait"]
 	]
 	if not held:
 		return []
+	where = ", ".join(_("{0} at {1}").format(_number(place["pieces"]), place["title"]) for place in held)
+	if any(flt(place["pieces"]) + TINY >= flt(doc.stock_qty) for place in held):
+		return [_("Free to sell elsewhere in {0}: {1}.").format(doc.company, where)]
 	return [
 		_(
-			"Free to sell elsewhere in {0}: {1}. A storekeeper can move them to {2} instead of waiting for the order: this request is marked when they are there."
-		).format(
-			doc.company,
-			", ".join(_("{0} at {1}").format(_number(place["pieces"]), place["title"]) for place in held),
-			doc.warehouse,
-		)
+			"Free to sell elsewhere in {0}: {1}. None of them holds all {2} of this request. A storekeeper can move them to {3} all the same: this request is marked once all of its goods are there."
+		).format(doc.company, where, _number(doc.stock_qty), doc.warehouse)
 	]
 
 
@@ -1497,6 +1509,8 @@ def _papers(doc, memo):
 	request = doc.material_request
 	if request and frappe.db.exists(MATERIAL_REQUEST, request):
 		papers.append(_paper("ordered", MATERIAL_REQUEST, request))
+	if bring.is_move(request):
+		return papers + [_paper("came", MOVE, name) for name in bring.booked_with(request)]
 	if request:
 		papers += [_paper("ordered", ASKING, name) for name in _asked_with(request)]
 		orders = frappe.db.sql(
@@ -1543,11 +1557,10 @@ def _asked_with(request):
 
 
 def _paper(step, doctype, name):
-	state = (
-		frappe.db.get_value(doctype, name, ["docstatus", "status", "owner", "creation"], as_dict=True)
-		or frappe._dict()
-	)
-	words = _("a draft") if not state.docstatus else _(state.status)
+	fields = ["docstatus", "owner", "creation", *([] if doctype == MOVE else ["status"])]
+	state = frappe.db.get_value(doctype, name, fields, as_dict=True) or frappe._dict()
+	# A Stock Entry has no status of its own.
+	words = _("a draft") if not state.docstatus else _(state.status or "submitted")
 	may = _may(doctype, "read")
 	# Who made it is said only to a person who may open the record itself. A Material Request that no
 	# customer's request is on was not made by the store app: ERPNext's own reorder makes them too.
@@ -1595,7 +1608,8 @@ def _happened(doc):
 def banner(doctype, name=None, company=None, items=None, kind=None, party=None, against=None):
 	"""What a Material Request, Purchase Order or Purchase Receipt is for on the way of the customers'
 	requests behind it, the one thing to do on it, and the way back. The same for a Stock Entry that
-	moves goods from where they wait to be checked to the shelf (``kind``: its purpose).
+	moves goods from where they wait to be checked to the shelf, or brings them from another shop or store
+	(``kind``: its purpose).
 
 	A new record that is not saved yet is described from its company and the Items on it (``items``:
 	a JSON list of ``{item_code, warehouse, material_request, purchase_order}``, for a Purchase
@@ -1605,16 +1619,23 @@ def banner(doctype, name=None, company=None, items=None, kind=None, party=None, 
 	A Request for Quotation and a Supplier Quotation are led from guided/prices.py, a supplier's bill and
 	its payment from guided/bills.py. The first two, a Purchase Order and a saved Material Request for
 	buying are led in the same words when no customer's request stands behind them: they are a buyer's own
-	work (guided/buying.py). A Material Request of another kind that nobody asked for stays as ERPNext has
-	it. A Purchase Receipt always says how to count and where the goods go next."""
+	work (guided/buying.py). So is a submitted Material Request that asks for goods to be moved, for a
+	storekeeper (guided/bring.py). One of another kind that nobody asked for stays as ERPNext has it. A
+	Purchase Receipt always says how to count and where the goods go next."""
 	if doctype not in FORMS:
 		return None
 	form = _form(doctype, name, company, items, kind, party, against)
-	if not form or (doctype == MOVE and not _leaves_the_checking_area(form)):
+	brings = bool(form and doctype == MOVE and bring.concerns(form))
+	if not form or (doctype == MOVE and not brings and not _leaves_the_checking_area(form)):
 		return None
 	# A bill and its payment are between accounts and the supplier: no customer waits for them.
 	behind = [] if doctype in (BILL, PAYMENT) else _behind(form)
-	if doctype == MATERIAL_REQUEST and not behind and (form.new or form.kind != "Purchase"):
+	asks_for_a_move = form.kind == bring.TRANSFER and form.docstatus == 1
+	if (
+		doctype == MATERIAL_REQUEST
+		and not behind
+		and (form.new or not (form.kind == "Purchase" or asks_for_a_move))
+	):
 		return None
 	memo = {}
 	from cetech_commerce_bridge.guided import bills, prices
@@ -1625,7 +1646,7 @@ def banner(doctype, name=None, company=None, items=None, kind=None, party=None, 
 		ANSWER: prices.on_answer,
 		ORDER: _on_order,
 		RECEIPT: lambda receipt, theirs: _with_its_bill(receipt, _on_receipt(receipt, theirs)),
-		MOVE: _on_move,
+		MOVE: bring.on_move if brings else _on_move,
 		BILL: lambda bill, _behind: bills.on_bill(bill),
 		PAYMENT: lambda payment, _behind: bills.on_payment(payment),
 	}
@@ -1765,10 +1786,10 @@ def _behind(form):
 	A request that is on a Material Request of its own stands behind that Material Request, the
 	Purchase Orders made from it and their Purchase Receipts: its own page follows the same records
 	(``_own_buying``). A request that another Material Request covered, a reorder for example, stands
-	behind that one in the same way. A request that is covered by something else has nothing of its own,
-	and stands behind every record of its company with its Item on it, as the rules count what is
-	coming. A submitted Purchase Receipt also names the requests whose goods it brought into their shop
-	or store."""
+	behind that one in the same way; a move made for one customer (rule 14) has that one alone behind it.
+	A request that is covered by something else has nothing of its own, and stands behind every record of
+	its company with its Item on it, as the rules count what is coming. A submitted Purchase Receipt also
+	names the requests whose goods it brought into their shop or store."""
 	items = sorted({row.item_code for row in form.rows if row.item_code})
 	if not items or not form.company or not _may(REQUEST, "read"):
 		return []
@@ -1790,6 +1811,9 @@ def _behind(form):
 	if form.doctype == MATERIAL_REQUEST and form.docstatus == 0 and not form.new:
 		# A draft is the store app's own collecting list: only the requests that are on it.
 		return [doc for doc in found if doc.material_request == form.name]
+	if chain and all(bring.for_one_customer(name) for name in chain):
+		# Brought for one customer alone: nobody else waits for these pieces.
+		return [doc for doc in found if doc.material_request in chain]
 	return [doc for doc in found if _stands_behind(doc, chain)]
 
 
@@ -1878,9 +1902,11 @@ def _on_request(form, behind):
 	"""A Material Request: pass it to buying, then order its goods."""
 	if form.docstatus == 2:
 		return None
+	if form.docstatus == 1 and form.kind == bring.TRANSFER:
+		return bring.on_request(form, behind)
 	if form.docstatus == 0:
 		mine = _my_turn("pass_on")
-		return _form_task(
+		task = _form_task(
 			"request",
 			"pass_on",
 			_("Check each line, then pass it to buying"),
@@ -1895,6 +1921,9 @@ def _on_request(form, behind):
 			_("A buyer checks the draft Material Request and submits it."),
 			{"kind": "submit", "label": _("Pass it to buying"), "does": _("Submits this Material Request.")},
 		)
+		if mine:
+			task["help"] = bring.free_elsewhere(behind)
+		return task
 	if not behind and (form.status == "Stopped" or form.kind != "Purchase"):
 		return None
 	if form.status == "Stopped":
@@ -1910,18 +1939,6 @@ def _on_request(form, behind):
 			None,
 		)
 	if any(row.qty - row.ordered > TINY for row in form.rows):
-		if form.kind == "Material Transfer":
-			return _form_task(
-				"request",
-				"receive",
-				_("Move the goods"),
-				_(
-					"This Material Request asks for goods to be moved from another store. Choose Create, then Material Transfer. The customers' requests are marked when the goods are in their shop or store."
-				),
-				False,
-				_("A storekeeper moves the goods."),
-				None,
-			)
 		if asking := _prices_asked(form.name, {}):
 			return _form_task(
 				"request",
@@ -1945,7 +1962,7 @@ def _on_request(form, behind):
 					)
 				],
 			)
-		return _form_task(
+		task = _form_task(
 			"request",
 			"order",
 			_("Order these goods"),
@@ -1962,6 +1979,9 @@ def _on_request(form, behind):
 			},
 			also=[*_ask_for_prices(form.name), *_bought_at_the_market(form.name)],
 		)
+		if task["mine"]:
+			task["help"] = bring.free_elsewhere(behind)
+		return task
 	return _form_task(
 		"request",
 		"receive",
@@ -2905,6 +2925,9 @@ def _back(form, action=None):
 		field, doctype = "purchase_order", ORDER
 	elif form.doctype == PAYMENT:
 		return _back_to(set(form.bills), BILL, action)
+	elif form.doctype == MOVE and any(row.material_request for row in form.rows if not row.receipt):
+		# Goods that are brought from another shop or store.
+		field, doctype = "material_request", MATERIAL_REQUEST
 	elif form.doctype in (BILL, MOVE):
 		field, doctype = "receipt", RECEIPT
 	else:

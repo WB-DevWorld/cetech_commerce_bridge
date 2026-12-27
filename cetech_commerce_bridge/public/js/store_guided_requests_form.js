@@ -10,7 +10,8 @@
 //                                    side (guided/prices.py)
 //   On a Purchase Invoice and a supplier's Payment Entry   what accounts do with a supplier's bill
 //                                    (guided/bills.py), only where goods or a supplier stand behind it
-//   On a Stock Entry                 the same, only where it moves goods out of the checking area
+//   On a Stock Entry                 the same, only where it moves goods out of the checking area or
+//                                    brings them from another shop or store (guided/bring.py)
 //   On a Bridge Customer Request     what to do on the full form, and the way back to its own page
 //
 // Only these forms load it (doctype_js in hooks.py), so that no other page carries its weight. What it
@@ -122,6 +123,7 @@
 		if (action.kind === "day") return askDay(frm, scope);
 		if (action.kind === "which") return pieces().askWhich(frm, scope);
 		if (action.kind === "numbers") return pieces().open(frm, scope);
+		if (action.kind === "press") return pressed(frm, frappe, action);
 		if (action.kind === "make") {
 			// The Material Request's own button asks for the supplier where its Items have several.
 			if (action.method === MAKE_ORDER && frm.events && frm.events.make_purchase_order) return frm.events.make_purchase_order(frm);
@@ -130,6 +132,22 @@
 			return frappe.model.open_mapped_doc(mapped(action.method, from));
 		}
 		return undefined;
+	}
+
+	// A press about the customer's request behind the form: its page then says what is next.
+	function pressed(frm, frappe, action) {
+		return frappe.call({
+			method: action.method,
+			args: { name: action.request },
+			freeze: true,
+			callback: function () {
+				// A form that was never saved is not wanted any more: the browser is not to ask about it.
+				if (frm.is_new && frm.is_new() && frm.beforeUnloadListener) {
+					root.removeEventListener("beforeunload", frm.beforeUnloadListener, { capture: true });
+				}
+				return frappe.set_route(PAGE, "request", action.request);
+			},
+		});
 	}
 
 	// A new Supplier Quotation for this one supplier, with the goods filled in, as ERPNext's own

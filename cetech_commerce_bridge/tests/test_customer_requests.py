@@ -177,6 +177,13 @@ class TestInStockAlready(RequestsCase):
 		self.assertNotIn(group.name, found)
 		self.assertNotIn(turned_down, found)
 		self.assertNotIn(f"Medusa Other - {SECOND_ABBR}", found)
+		# Goods that nobody has checked yet are named as that, and not as free to sell.
+		self.assertIsNone(found[self.stores]["wait"])
+		if not frappe.db.exists("Warehouse Type", "Receiving"):
+			frappe.get_doc({"doctype": "Warehouse Type", "name": "Receiving"}).insert(ignore_permissions=True)
+		frappe.db.set_value("Warehouse", self.stores, "warehouse_type", "Receiving")
+		found = {row["warehouse"]: row for row in requests.where_is_it(self.item, erp.COMPANY)}
+		self.assertEqual((found[self.stores]["pieces"], found[self.stores]["wait"]), (3, "check"))
 		# What stands ready for a customer who has not been told is not free.
 		erp.stock(self.item, self.shop, 2)
 		self.ask(quantity=2)

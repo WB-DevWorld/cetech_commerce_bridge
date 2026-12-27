@@ -12,6 +12,8 @@ for marked and first:
   still to come.
 - **Goods to check and put on the shelf**: what came into a checking area and can be sold by nobody
   until it is moved (guided/checking.py).
+- **Goods to bring from another shop or store**: submitted Material Requests that ask for goods to be
+  moved, for a customer or by ERPNext's own reorder (guided/bring.py).
 - **Goods that are late**: submitted Purchase Orders whose goods should have come before today, for
   whoever buys to ask the supplier (guided/late.py).
 - **Goods that came damaged or wrong**: what was turned down and still stands here, for whoever buys
@@ -37,7 +39,7 @@ import frappe
 from frappe import _
 from frappe.utils import flt, getdate, nowdate
 
-from cetech_commerce_bridge.guided import bills, checking, damaged, late, prices
+from cetech_commerce_bridge.guided import bills, bring, checking, damaged, late, prices
 from cetech_commerce_bridge.guided import requests as guided
 from cetech_commerce_bridge.guided.late import TO_RECEIVE
 from cetech_commerce_bridge.guided.requests import BILL, MATERIAL_REQUEST, ORDER, PAYMENT, RECEIPT
@@ -50,6 +52,7 @@ MOST_NAMED = 3
 GROUPS = {
 	"receive": "Goods to receive",
 	"shelf": "Goods to check and put on the shelf",
+	"bring": "Goods to bring from another shop or store",
 	"late": "Goods that are late",
 	"damaged": "Goods that came damaged or wrong",
 	"approve": "Purchase Orders that wait for your approval",
@@ -61,7 +64,7 @@ GROUPS = {
 	"pay": "Suppliers' bills to pay",
 }
 # The lists of guided/requests.py whose rows are shown here, so that nothing stands on the page twice.
-TAKES = ("receive", "shelf", "damaged", "order", "pass_on")
+TAKES = ("receive", "shelf", "bring", "damaged", "order", "pass_on")
 
 
 def home(queues=None):
@@ -76,6 +79,7 @@ def home(queues=None):
 	groups = (
 		_receive(queues.get("receive") or []),
 		_shelf(queues.get("shelf") or []),
+		_bring(queues.get("bring") or []),
 		_late(),
 		_damaged(queues.get("damaged") or []),
 		_approve(drafts),
@@ -187,6 +191,27 @@ def _shelf(customers):
 				len(seen),
 			)
 		],
+	)
+
+
+def _bring(customers):
+	mine = guided._my_turn("move")
+	if not mine and not customers:
+		return None
+	filters = {
+		"docstatus": 1,
+		"material_request_type": bring.TRANSFER,
+		"status": ["in", list(bring.TO_BRING)],
+	}
+	names = _names(MATERIAL_REQUEST, filters, "schedule_date asc, creation asc") if mine else []
+	theirs = {row.get("about") for row in customers}
+	entries = [("customers", row) for row in customers]
+	entries += [("bring", name) for name in names if name not in theirs]
+	return _group(
+		"bring",
+		entries,
+		{"bring": _bring_row},
+		[_list(_("All Material Requests with goods to bring"), MATERIAL_REQUEST, filters, len(names))],
 	)
 
 
@@ -467,6 +492,11 @@ def _came_row(what):
 		"needed": _("Came on {0}. Nobody can sell them yet.").format(guided._date(doc.posting_date)),
 		"action": guided._shelf_action(name),
 	}
+
+
+def _bring_row(name):
+	row = bring.row(name)
+	return {**row, **_by(row.pop("day"), _("Needed by {0}"), _("Needed by {0}: that day has passed."))}
 
 
 def _damaged_row(what):

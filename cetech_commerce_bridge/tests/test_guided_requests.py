@@ -287,14 +287,14 @@ class TestWhoseTurnItIs(PathCase):
 		task = self.task(second, self.keeper)
 		self.assertEqual((task["key"], task["record"]["name"]), ("to_receive", extra.name))
 
-	def test_nothing_on_order_any_more_is_said_and_offers_no_press(self):
+	def test_nothing_on_order_any_more_is_said_and_one_press_asks_again(self):
 		doc = self.ask(quantity=2)
 		request = frappe.get_doc(MR, self.submit_request(doc))
 		request.update_status("Stopped")
 		task = self.task(doc, self.buyer)
 		self.assertEqual((task["key"], task["state"], task["queue"]), ("nothing_coming", "open", "again"))
-		self.assertIsNone(task["action"])
-		self.assertIn("Close Without Goods", task["why"])
+		self.assertEqual(task["action"]["label"], "Ask for the goods again")
+		self.assertIn("stopped, closed or cancelled", task["why"])
 
 	def test_a_line_an_online_shop_answers_for_waits_for_the_shop(self):
 		erp.stock(self.item, self.shop, 5)

@@ -96,6 +96,9 @@ test("a smaller quantity asks which pieces, once, and only where our line stands
 	numbers.fewer(frm, "x", "r1", scope);
 	assert.equal(dialogs.length, 1);
 	assert.equal(dialogs[0].title, "Which pieces go to the shelf?");
+	const brought = form("Stock Entry", {}, [{ ...drills(2), t_warehouse: "Front Shop - C" }]);
+	numbers.fewer(brought.frm, "x", "r1", brought.scope);
+	assert.equal(brought.dialogs[0].title, "Which pieces go to Front Shop - C?");
 	assert.deepEqual(dialogs[0].fields[0].options.map((one) => one.value), ["SN-1", "SN-2", "SN-3"]);
 	const other = form("Stock Entry", {}, [drills(2)]);
 	other.frm.cetech_leads = false;
