@@ -137,7 +137,7 @@
 			"</span>" +
 			(row.why ? '<span class="cb-why">' + esc(shorter(row.why)) + "</span>" : "") +
 			todoHtml(row.todo) +
-			muted([row.shop, row.placed].filter(Boolean).join(" · ")) +
+			muted([row.shop, row.placed, row.collect].filter(Boolean).join(" · ")) +
 			'</span><span class="cb-row-end"><strong>' +
 			esc(row.total) +
 			"</strong>" +

@@ -1,0 +1,229 @@
+# Copyright (c) 2026, CETECH Ghana
+# License: MIT. See license.txt
+
+"""An order that ERPNext refuses for one of its products names the product and does the rest in one press
+(guided/line_items.py), and is read from its shop once more before its draft is made."""
+
+import json
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import frappe
+from cetech_pim.tests.factories import make_user
+
+from cetech_commerce_bridge import simple
+from cetech_commerce_bridge.guided import line_items
+from cetech_commerce_bridge.guided import orders as guided
+from cetech_commerce_bridge.tests.test_collection import as_user
+from cetech_commerce_bridge.tests.test_guided_orders import FLAT_RATE, GuidedCase
+from cetech_commerce_bridge.tests.test_orders import order
+from cetech_commerce_bridge.woocommerce import orders
+from cetech_commerce_bridge.woocommerce.client import StoreUnreachable
+from cetech_commerce_bridge.woocommerce.orders import MADE, NEEDS_A_PERSON, ORDER, make_sales_order
+
+
+def line(sku, name="Garden Rope", total="40.00"):
+	return {
+		"name": name,
+		"product_id": 0,
+		"variation_id": 0,
+		"quantity": 4,
+		"total": total,
+		"sku": sku,
+	}
+
+
+class StopsCase(GuidedCase):
+	def setUp(self):
+		super().setUp()
+		self.manager = make_user("guided.items@example.test", "Sales Manager")
+		self.manager.add_roles("Item Manager")
+		# Nothing is asked of a shop here, unless a test gives the shop's answer.
+		shop = patch.object(orders, "ReadOnlyClient")
+		self.shop = shop.start()
+		self.addCleanup(shop.stop)
+		self.shop.return_value.get.side_effect = StoreUnreachable("no shop here")
+
+	def new_item(self, code, **more):
+		doc = frappe.copy_doc(frappe.get_doc("Item", "PROG-ROPE"))
+		doc.update(
+			{"item_code": code, "item_name": f"Rope {code}", "barcodes": [], "opening_stock": 0, **more}
+		)
+		return doc.insert(ignore_permissions=True)
+
+	def refused(self, number, *lines):
+		self.read(order(number, total=f"{40 * len(lines)}.00", lines=list(lines), shipping_lines=FLAT_RATE))
+		self.assertEqual(make_sales_order(self.name(number)), NEEDS_A_PERSON)
+
+	def card(self, number, user=None):
+		return self.path(number, user=user or self.manager)["next"]
+
+	def labels(self, card):
+		return [button["label"] for button in card["buttons"]]
+
+
+class TestAnOrderThatStopsOnAProduct(StopsCase):
+	def test_a_product_that_is_switched_off_is_switched_on_in_one_press_and_the_draft_is_made(self):
+		self.new_item("ROPE-OFF", disabled=1)
+		self.refused(9301, line("ROPE-OFF"))
+		card = self.card(9301)
+		self.assertEqual(card["title"], "A product of this order is switched off in ERPNext")
+		self.assertIn("The shop sold Garden Rope. In ERPNext its code ROPE-OFF is Rope ROPE-OFF", card["why"])
+		self.assertEqual(
+			self.labels(card),
+			["Switch it on in ERPNext", "Read the order from the shop again", "Dealt With by Hand"],
+		)
+		press = card["buttons"][0]
+		self.assertIn("Is Garden Rope at the shop the same product as Rope ROPE-OFF", press["confirm"])
+		self.assertEqual(self.first(self.path(9301, user=self.manager))["label"], press["label"])
+
+		made = as_user(self.manager, frappe.get_attr(press["method"]), **press["args"])
+		self.assertEqual(made[MADE], 1)
+		self.assertFalse(frappe.db.get_value("Item", "ROPE-OFF", "disabled"))
+		self.assertTrue(self.kept(9301).sales_order)
+		# An old page that offers it once more is refused: the product may be off for a reason by then.
+		with self.assertRaises(frappe.ValidationError):
+			as_user(self.manager, line_items.switch_on, **press["args"])
+
+	def test_whoever_may_not_change_products_reads_whom_to_ask_and_is_refused(self):
+		self.new_item("ROPE-OFF", disabled=1)
+		self.refused(9302, line("ROPE-OFF"))
+		card = self.card(9302, self.lead)
+		self.assertEqual(self.labels(card), ["Read the order from the shop again", "Dealt With by Hand"])
+		self.assertIn("Ask whoever looks after the stock items to switch it on", card["tip"])
+		with self.assertRaises(frappe.PermissionError):
+			as_user(self.lead, line_items.switch_on, order=self.name(9302), item="ROPE-OFF")
+		self.assertTrue(frappe.db.get_value("Item", "ROPE-OFF", "disabled"))
+		# Somebody who starts no web orders gets no press, and reads who does it.
+		card = self.card(9302, self.sales)
+		self.assertEqual((card["buttons"], card["who"]), ([], "A Sales Manager does this."))
+
+	def test_only_a_product_that_stops_the_order_is_switched_on_from_it(self):
+		self.new_item("ROPE-OFF", disabled=1)
+		self.new_item("ROPE-OTHER", disabled=1)
+		self.refused(9303, line("ROPE-OFF"))
+		with self.assertRaises(frappe.ValidationError):
+			as_user(self.manager, line_items.switch_on, order=self.name(9303), item="ROPE-OTHER")
+		self.assertTrue(frappe.db.get_value("Item", "ROPE-OTHER", "disabled"))
+
+	def test_a_product_erpnext_does_not_have_is_added_with_the_shops_code_and_name(self):
+		self.refused(9304, line("ROPE-NEW"), line("ROPE-NEWER", "Second Rope"))
+		card = self.card(9304)
+		self.assertEqual(card["title"], "ERPNext does not know this product")
+		self.assertIn("Garden Rope with the code ROPE-NEW", card["why"])
+		self.assertIn("After it, also: Second Rope.", card["why"])
+		add = card["buttons"][0]
+		self.assertEqual(
+			(add["action"], add["label"], add["item"], add["order"]),
+			(
+				"add_item",
+				"Add it to ERPNext",
+				{"item_code": "ROPE-NEW", "item_name": "Garden Rope"},
+				self.name(9304),
+			),
+		)
+		self.assertNotIn("Add it to ERPNext", self.labels(self.card(9304, self.lead)))
+
+	def test_a_product_of_the_same_name_is_named_before_a_second_one_is_added(self):
+		self.new_item("ROPE-REAL", item_name="Garden Rope")
+		self.refused(9305, line("ROPE-WRONG"))
+		card = self.card(9305)
+		self.assertIn("A product of the same name has the code ROPE-REAL.", card["why"])
+		self.assertEqual(self.labels(card)[0], "Read the order from the shop again")
+		self.assertIn("give the shop's product that code as its SKU", card["tip"])
+
+	def test_a_product_with_versions_names_them(self):
+		if not frappe.db.exists("Item Attribute", "Rope Colour"):
+			frappe.get_doc(
+				{
+					"doctype": "Item Attribute",
+					"attribute_name": "Rope Colour",
+					"item_attribute_values": [
+						{"attribute_value": "Red", "abbr": "RED"},
+						{"attribute_value": "Blue", "abbr": "BLU"},
+					],
+				}
+			).insert(ignore_permissions=True)
+		self.new_item("ROPE-ALL", has_variants=1, attributes=[{"attribute": "Rope Colour"}])
+		self.new_item(
+			"ROPE-ALL-RED",
+			variant_of="ROPE-ALL",
+			has_variants=0,
+			attributes=[{"attribute": "Rope Colour", "attribute_value": "Red"}],
+		)
+		self.refused(9306, line("ROPE-ALL"))
+		card = self.card(9306)
+		self.assertEqual(card["title"], "Which version did the customer buy?")
+		self.assertIn("ROPE-ALL-RED (", card["why"])
+		# The row of the list asks the question too: no press helps before it is answered.
+		row = as_user(self.manager, lambda: guided.todo(self.kept(9306)))
+		self.assertEqual(row, {"words": card["title"], "mine": True})
+		self.assertEqual(self.labels(card)[0], "Read the order from the shop again")
+
+	def test_what_was_put_right_elsewhere_is_said_until_erpnext_has_answered_again(self):
+		self.new_item("ROPE-OFF", disabled=1)
+		self.refused(9307, line("ROPE-OFF"))
+		doc = frappe.get_doc("Item", "ROPE-OFF")
+		doc.disabled = 0
+		doc.save(ignore_permissions=True)
+		card = self.card(9307)
+		self.assertEqual(card["title"], "Its products are in order now")
+		self.assertEqual(self.labels(card), ["Make its draft Sales Order", "Dealt With by Hand"])
+		# ERPNext answered after that and still refuses: its answer is shown, and not our sentence.
+		frappe.db.set_value(
+			ORDER, self.name(9307), {"problem": "ROPE-OFF: another reason", "modified": "2099-01-01"}
+		)
+		card = self.card(9307)
+		self.assertEqual((card["title"], card["why"]), ("This order needs help", "ROPE-OFF: another reason"))
+
+	def test_the_row_of_the_list_and_the_page_name_the_same_press(self):
+		self.new_item("ROPE-OFF", disabled=1)
+		self.refused(9308, line("ROPE-OFF"))
+		page = as_user(self.manager, simple.order, name=self.name(9308))
+		self.assertEqual(page["path"]["next"]["buttons"][0]["label"], "Switch it on in ERPNext")
+		home = as_user(self.manager, simple.home)
+		rows = [
+			row for group in home["groups"] for row in group["rows"] if row.get("name") == self.name(9308)
+		]
+		self.assertIn("Switch it on in ERPNext", json.dumps(rows, default=str))
+
+
+class TestTheShopIsReadOnceMore(StopsCase):
+	"""A code corrected at the shop does not change its order, so the shop's list never names it again."""
+
+	def answer(self, record):
+		self.shop.return_value.get.side_effect = None
+		self.shop.return_value.get.return_value = SimpleNamespace(data=record)
+
+	def test_a_code_corrected_at_the_shop_counts_when_the_draft_is_made(self):
+		self.refused(9311, line("ROPE-WRONG"))
+		self.answer(order(9311, total="40.00", lines=[line("PROG-ROPE")], shipping_lines=FLAT_RATE))
+		made = as_user(self.manager, orders.make_sales_orders, names=json.dumps([self.name(9311)]))
+		self.shop.return_value.get.assert_called_once_with("orders/9311")
+		self.assertEqual(made[MADE], 1)
+		sales_order = frappe.get_doc("Sales Order", self.kept(9311).sales_order)
+		self.assertEqual([row.item_code for row in sales_order.items], ["PROG-ROPE"])
+
+	def test_an_order_cancelled_at_the_shop_meanwhile_gets_no_draft(self):
+		self.refused(9312, line("ROPE-WRONG"))
+		self.answer(order(9312, status="cancelled", lines=[line("PROG-ROPE")]))
+		made = as_user(self.manager, orders.make_sales_orders, names=json.dumps([self.name(9312)]))
+		self.assertEqual(made[MADE], 0)
+		self.assertFalse(self.kept(9312).sales_order)
+
+	def test_a_shop_that_does_not_answer_or_answers_something_else_stops_nothing(self):
+		self.refused(9313, line("ROPE-LATE"))
+		self.new_item("ROPE-LATE")
+		for answer in (None, {"id": 1, "line_items": []}):
+			if answer:
+				self.answer(answer)
+			self.assertFalse(orders.read_again(self.name(9313)))
+		made = as_user(self.manager, orders.make_sales_orders, names=json.dumps([self.name(9313)]))
+		self.assertEqual(made[MADE], 1)
+
+	def test_only_an_order_that_waits_for_a_person_is_read_again(self):
+		self.kept_order(9314, shipping_lines=FLAT_RATE)
+		self.read(order(9315, lines=[line("PROG-ROPE")]))
+		self.assertFalse(orders.read_again(self.name(9314)))
+		self.assertFalse(orders.read_again(self.name(9315)))
+		self.shop.return_value.get.assert_not_called()

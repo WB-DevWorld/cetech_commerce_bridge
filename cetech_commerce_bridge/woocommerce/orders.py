@@ -578,6 +578,8 @@ def make_sales_orders(names=None, store=None):
 	_erpnext_reads_items()
 	if isinstance(names, str):
 		names = frappe.parse_json(names) if names.strip().startswith("[") else [names]
+	for name in names or []:
+		read_again(name)
 	older = 0
 	if not names:
 		start = _drafts_start(store)
@@ -596,6 +598,29 @@ def make_sales_orders(names=None, store=None):
 		state = make_sales_order(name)
 		counts[state if state in counts else "skipped"] += 1
 	return counts
+
+
+def read_again(name):
+	"""Read one order that waits for a person from its WooCommerce shop once more, before its draft is made.
+
+	Somebody corrected something at the shop, such as a product's code. The shop's list names an order only
+	when the order itself changed, so the correction would never come. Where the shop can't be reached, or
+	refuses, the order is made from what was read before. Returns whether it was read."""
+	order = frappe.db.get_value(
+		ORDER, name, ["external_instance", "store_order_id", "intake_state", "sales_order"], as_dict=True
+	)
+	if not order or order.sales_order or order.intake_state != NEEDS_A_PERSON:
+		return False
+	if kind_of(order.external_instance) == MEDUSA or not cint(order.store_order_id):
+		return False
+	try:
+		record = ReadOnlyClient(order.external_instance).get(f"orders/{cint(order.store_order_id)}").data
+	except (StoreUnreachable, StoreRefused, frappe.ValidationError):
+		return False
+	if not isinstance(record, dict) or str(record.get("id")) != str(order.store_order_id):
+		return False
+	keep_order(order.external_instance, record)
+	return True
 
 
 def _drafts_start(store):

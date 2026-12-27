@@ -51,7 +51,16 @@ from frappe import _
 from frappe.utils import cint, flt, format_date, get_datetime, getdate
 
 from cetech_commerce_bridge import collection, paid_orders, waiting_money
-from cetech_commerce_bridge.guided import addresses, after_sale, came_back, invoices, shelf, withdrawn
+from cetech_commerce_bridge.guided import (
+	addresses,
+	after_sale,
+	came_back,
+	cash,
+	invoices,
+	line_items,
+	shelf,
+	withdrawn,
+)
 from cetech_commerce_bridge.one_page import once_a_page, one_page
 from cetech_commerce_bridge.store_kinds import CONNECTION
 
@@ -174,7 +183,7 @@ def _decide(order, lines=(), here=None):
 	_name_by_outcome(card, facts)
 	withdrawn.say_so(card, order, facts)
 	_not_into_a_refusal(card, facts)
-	if not came_back.say_so(card, order, facts):
+	if not line_items.say_so(card, order, lines) and not came_back.say_so(card, order, facts):
 		shelf.say_so(card, facts)
 	checks = order.intake_state == NEEDS_A_PERSON and cint(order.payment_problem) and not facts.withdrawn
 	known = checks and (
@@ -197,6 +206,7 @@ def _decide(order, lines=(), here=None):
 	facts.refund = refund
 	invoicing = invoices.task(order, facts)
 	_say_what_left(card, order, facts, invoicing)
+	cash.say_so(card, order, facts, invoicing)
 	card = _failed_delivery(facts) or _still_on_the_way(card, facts)
 	also, others = after_sale.claims(facts)
 	if asked := after_sale.card(order, facts):
@@ -305,6 +315,7 @@ def _for_new_delivery_note(sales_order):
 		return None
 	found = path(frappe.get_doc(ORDER, order), here=(DELIVERY_NOTE, None))
 	collects = found["kind"] == COLLECT
+	amount = cash.to_collect(frappe.get_doc(ORDER, order))
 	found["others"] = [_then(found["next"]), *found["others"]]
 	found["next"] = {
 		"tone": "blue",
@@ -312,7 +323,11 @@ def _for_new_delivery_note(sales_order):
 		"why": _(
 			"It is made from the Sales Order and not saved yet. Check the quantities against the goods you packed."
 		),
-		"tip": None,
+		"tip": _(
+			"Not paid yet: collect {0} from the customer when the goods are handed over. Tell whoever brings them, or write it on the paper that goes with the parcel."
+		).format(amount)
+		if amount
+		else None,
 		"who": None,
 		"buttons": [
 			{
@@ -1909,7 +1924,8 @@ def _act_here(card, here, facts):
 		button["action"] = "submit_here"
 		if doctype == SALES_ORDER:
 			button["label"] = _("Submit the Sales Order")
-			card["why"] = _("It is a draft made from the shop's order. Check it, then submit it.")
+			words = _("It is a draft made from the shop's order. Check it, then submit it.")
+			card["why"] = f"{facts.collect} {words}" if facts.get("collect") else words
 			button["does"] = _(
 				"Check it against the shop's order first. Submitting holds the goods for this customer; it books no money."
 			)
@@ -1985,7 +2001,11 @@ def _did(order, facts):
 	elif waiting_money.waits(order):
 		did.append(_("Its money was not confirmed at the shop yet."))
 	elif order.intake_state != NOT_FOR_ERPNEXT:
-		did.append(_("The shop has no day it was paid: cash on delivery, or not paid yet."))
+		did.append(
+			_("Cash on delivery: the customer pays when the goods are handed over.")
+			if cash.is_cash_on_delivery(order)
+			else _("The shop has no day on which it was paid.")
+		)
 	sales_order = facts.sales_order
 	checked = None
 	if order.payment_checked_on:
@@ -2395,7 +2415,7 @@ def todo(order):
 	buttons = card.get("buttons") or []
 	if card.get("case") in after_sale.CASES:
 		return {"words": card["title"], "mine": not card.get("who")}
-	if buttons and card.get("case") in (shelf.NOT_THERE, came_back.CASE):
+	if buttons and card.get("case") in (shelf.NOT_THERE, came_back.CASE, line_items.CASE):
 		# Not "Pack it" or "Submit it" in the list, for what the order's own page calls missing, and not
 		# one of two answers where the page asks a question.
 		return {"words": card["title"], "mine": card["case"] == shelf.NOT_THERE or not card.get("who")}
@@ -2787,6 +2807,7 @@ def _open_sales_orders():
 			"ready_to_collect_on",
 			"collect_by",
 			"store_record",
+			*cash.FIELDS,
 		],
 		order_by="date_created asc",
 	)
@@ -2855,13 +2876,16 @@ def _pack_group(waiting):
 					order.shop,
 					_("the customer collects it") if order.collects else _("it is delivered"),
 					order.collect_by and _("last day to collect {0}").format(_date(order.collect_by)),
+					cash.for_a_row(order),
 					shelf.named(missing.get(order.sales_order)),
 				),
 				SALES_ORDER,
 				order.sales_order,
 			)
 		)
-	return _group("pack", _("Paid and checked. Each opens its Sales Order, which says what to do."), rows)
+	return _group(
+		"pack", _("Checked by sales staff. Each opens its Sales Order, which says what to do."), rows
+	)
 
 
 def _hand_group(waiting):
@@ -2880,6 +2904,7 @@ def _hand_group(waiting):
 						_("ready to collect")
 						if order.ready_to_collect_on
 						else (_("not marked ready to collect yet") if order.collects else None),
+						cash.for_a_row(order),
 						draft,
 					),
 					DELIVERY_NOTE,

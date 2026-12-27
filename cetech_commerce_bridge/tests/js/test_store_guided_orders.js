@@ -511,3 +511,35 @@ test("the order's own page names the order once: its heading does, the line unde
 	// An ERPNext form has no such heading: there the line names the order.
 	assert.ok(guided.topHtml(order()).includes("<strong>Order " + order().number + "</strong>"));
 });
+
+test("a product the shop sold and ERPNext does not have is added with its code and name, and the draft is made", () => {
+	const { done, frappe } = desk();
+	let opened, again = 0;
+	frappe.ui = {
+		form: {
+			make_quick_entry: (doctype, saved) => {
+				opened = [doctype, frappe.route_options];
+				saved({ name: "ROPE-9" });
+			},
+		},
+	};
+	const button = { action: "add_item", label: "Add it to ERPNext", item: { item_code: "ROPE-9", item_name: "Garden Rope" }, order: "s-o-7" };
+	guided.act(button, order(), { frappe, reload: () => (again += 1) });
+	assert.deepEqual(opened, ["Item", { item_code: "ROPE-9", item_name: "Garden Rope" }]);
+	assert.deepEqual(done, [
+		["call", "cetech_commerce_bridge.woocommerce.orders.make_sales_orders", { names: '["s-o-7"]' }],
+		["alert", "Done"],
+	]);
+	assert.equal(again, 1);
+});
+
+test("a press after which there is still no draft Sales Order does not say Done", () => {
+	const { done, frappe } = desk();
+	const press = { action: "post", method: "some.press", args: {} };
+	frappe.call = (options) => options.callback({ message: { Made: 0, "Needs a Person": 1 } });
+	guided.act(press, order(), { frappe });
+	assert.deepEqual(done, [["alert", "No draft Sales Order was made. The order says why."]]);
+	frappe.call = (options) => options.callback({ message: { Made: 1 } });
+	guided.act(press, order(), { frappe });
+	assert.deepEqual(done.at(-1), ["alert", "Done"]);
+});

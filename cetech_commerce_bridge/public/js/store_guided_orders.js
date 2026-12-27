@@ -458,6 +458,36 @@
 		});
 	}
 
+	// What came of a press on Make its draft Sales Order: the answer counts the orders by how they stand now
+	// (woocommerce/orders.py). One that still waits says why on its page, so "Done" would not be true.
+	function saysMade(frappe, answer) {
+		const waits = answer && answer.Made === 0;
+		frappe.show_alert(
+			waits
+				? { message: t("No draft Sales Order was made. The order says why."), indicator: "orange" }
+				: { message: t("Done"), indicator: "green" },
+			waits ? 10 : undefined
+		);
+	}
+
+	// A product of the shop's order that ERPNext does not have: its window opens with the shop's code and
+	// name filled in, and once it is saved the draft Sales Order is made (guided/line_items.py).
+	function addItem(button, context) {
+		const frappe = context.frappe;
+		frappe.route_options = Object.assign({}, button.item);
+		return frappe.ui.form.make_quick_entry("Item", function () {
+			frappe.call({
+				method: ORDERS + "make_sales_orders",
+				args: { names: JSON.stringify([button.order]) },
+				freeze: true,
+				callback: function (response) {
+					saysMade(frappe, response && response.message);
+					if (context.reload) context.reload();
+				},
+			});
+		});
+	}
+
 	// A press whose button names its function on the server and what it is about. `confirm` is asked first.
 	// `gone`: the document it deletes; where that one is on the screen, the first page of Orders and Shops
 	// comes next.
@@ -470,7 +500,7 @@
 				freeze: true,
 				callback: function (response) {
 					if (!response || !response.message) return;
-					frappe.show_alert({ message: t("Done"), indicator: "green" });
+					saysMade(frappe, response.message);
 					const doc = context.frm && context.frm.doc;
 					if (button.gone && doc && doc.doctype === button.gone.doctype && doc.name === button.gone.name) {
 						frappe.model.clear_doc(doc.doctype, doc.name);
@@ -500,7 +530,7 @@
 				if (button.action === "delivery_note" && answer && answer.name) {
 					return frappe.set_route("Form", "Delivery Note", answer.name);
 				}
-				frappe.show_alert({ message: t("Done"), indicator: "green" });
+				saysMade(frappe, answer);
 				if (context.reload) context.reload();
 			},
 		});
@@ -535,6 +565,7 @@
 		if (button.action === "open") return open(frappe, button);
 		if (button.action === "route") return frappe.set_route(button.route);
 		if (button.action === "post") return post(button, context);
+		if (button.action === "add_item") return addItem(button, context);
 		if (button.action === "submit_here") {
 			return frm && stillSo(button, frm, frappe, function () {
 				const requests = root.storeGuidedRequests;

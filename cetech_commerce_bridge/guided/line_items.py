@@ -1,0 +1,243 @@
+# Copyright (c) 2026, CETECH Ghana
+# License: MIT. See license.txt
+
+"""An order that stops because ERPNext cannot take one of its products: which product, why, and one press.
+
+A shop sells thousands of products, and some of them stand in ERPNext switched off, under another code,
+as a product with versions, or not at all. Such an order waits under Orders that need help. Its page said
+what ERPNext had answered and left the rest to the person: the product was to be found by its code in a
+list that hides switched-off products, and a code that was corrected at the shop was not read again,
+because the shop tells of an order only when the order itself changed.
+
+Now the page looks at the products itself, says for the first one what is wrong and what puts it right,
+and does what can be done in one press: **Switch it on in ERPNext**, or **Add it to ERPNext** with the
+shop's code and name filled in. Both make the draft Sales Order straight after. **Read the order from the
+shop again** does so for a code that was corrected at a WooCommerce shop, and makes the draft
+(`orders.read_again`).
+
+It gives nobody a right: ERPNext's own rules for Item decide who may switch one on or add one, and a
+person without them reads whom to ask.
+"""
+
+import json
+
+import frappe
+from frappe import _
+from frappe.utils import cint
+
+from cetech_commerce_bridge.store_kinds import MEDUSA, kind_of
+
+ORDER = "Bridge Store Order"
+ITEM = "Item"
+OFF, VERSIONS, UNKNOWN = "off", "versions", "unknown"
+SWITCH_ON = "cetech_commerce_bridge.guided.line_items.switch_on"
+VERSIONS_NAMED = 6
+# The card's case where something is to be found out or put right at the shop before a press helps: the
+# row of a list then says that, and not the press.
+CASE = "line_item"
+
+
+def _lines_of(order):
+	from cetech_commerce_bridge import simple
+
+	return simple._lines(order, simple._record(order))
+
+
+def stopped_lines(lines):
+	"""The lines that no Sales Order can name, as they stand on the order, each with its ``case``."""
+	items = {
+		row.name: row
+		for row in frappe.get_all(
+			ITEM,
+			filters={"name": ("in", [line["item"] for line in lines if line["item"]] or [""])},
+			fields=["name", "item_name", "disabled", "has_variants"],
+		)
+	}
+	stopped = []
+	for line in lines:
+		item = items.get(line["item"])
+		if not item:
+			case = UNKNOWN
+		elif cint(item.disabled):
+			case = OFF
+		elif cint(item.has_variants):
+			case = VERSIONS
+		else:
+			continue
+		if not any(line["code"] == before["code"] and case == before["case"] for before in stopped):
+			stopped.append({**line, "case": case, "item_name": item and item.item_name})
+	return stopped
+
+
+def say_so(card, order, lines=()):
+	"""Say on the card what is wrong with the first product that stops this order, and what puts it right.
+	``lines`` as ``simple._lines`` gives them, where the page has them already. True when the card is about
+	a product now."""
+	if order.sales_order or cint(order.payment_problem) or order.intake_state != "Needs a Person":
+		return False
+	lines = lines or _lines_of(order)
+	stopped = stopped_lines(lines)
+	if not stopped:
+		return _all_in_order(card, order, lines)
+	line = stopped[0]
+	make = [button for button in card["buttons"] if button.get("action") == "make"]
+	rest = [button for button in card["buttons"] if button.get("action") != "make"]
+	# Only a WooCommerce shop is read once more: there the product's code is typed in by hand.
+	corrects = kind_of(order.external_instance) != MEDUSA and bool(make)
+	if corrects:
+		make = [
+			{
+				**make[0],
+				"label": _("Read the order from the shop again"),
+				"does": _("If its products are right by then, the draft Sales Order is made."),
+			}
+		]
+	if line["case"] == OFF:
+		title, why, first, tip = _off(order, line, corrects, bool(make))
+	elif line["case"] == VERSIONS:
+		title, why, first, tip = _versions(line, corrects)
+	else:
+		title, why, first, tip = _unknown(order, line, corrects)
+	if len(stopped) > 1:
+		others = ", ".join(str(other["name"] or other["code"]) for other in stopped[1:4])
+		why += " " + _("After it, also: {0}.").format(others)
+	card.update(title=title, why=why, tip=tip, buttons=first + (make if corrects or not first else []) + rest)
+	if not first:
+		card["case"] = CASE
+	return True
+
+
+def _all_in_order(card, order, lines):
+	"""Its products were put right somewhere else, and the order still says what ERPNext answered before.
+	Only while a product it was refused for is newer than that answer: an answer that came later is about
+	something else, and stays on the page."""
+	words = str(order.problem or "")
+	named = [line["item"] for line in lines if str(line["code"] or line["name"]) in words]
+	since = {"name": ("in", named), "modified": (">", order.modified)}
+	if not named or not any(button.get("action") == "make" for button in card["buttons"]):
+		return False
+	if not frappe.db.exists(ITEM, since):
+		return False
+	card.update(
+		title=_("Its products are in order now"),
+		why=_("ERPNext can take every product of this order. Make its draft Sales Order."),
+		tip=None,
+	)
+	return True
+
+
+def _off(order, line, corrects, decides):
+	why = _(
+		"The shop sold {0}. In ERPNext its code {1} is {2}, and that product is switched off, so no Sales Order can name it."
+	).format(line["name"], line["item"], line["item_name"] or line["item"])
+	buttons, tip = [], None
+	if not decides:
+		return _("A product of this order is switched off in ERPNext"), why, buttons, tip
+	if frappe.has_permission(ITEM, "write"):
+		buttons = [
+			{
+				"action": "post",
+				"label": _("Switch it on in ERPNext"),
+				"method": SWITCH_ON,
+				"args": {"order": order.name, "item": line["item"]},
+				"confirm": _(
+					"Is {0} at the shop the same product as {1} in ERPNext, and do we sell it? It is switched on for everybody, and the draft Sales Order is made."
+				).format(line["name"], line["item_name"] or line["item"]),
+				"ask": None,
+				"does": _("It asks once more, switches the product on, and makes the draft Sales Order."),
+			}
+		]
+		if corrects:
+			tip = _(
+				"Did the shop sell something else? Then give the shop's product the code of the right product as its SKU, and press Read the order from the shop again."
+			)
+	else:
+		tip = _("Ask whoever looks after the stock items to switch it on. Then make the draft Sales Order.")
+	return _("A product of this order is switched off in ERPNext"), why, buttons, tip
+
+
+def _versions(line, corrects):
+	rows = frappe.get_all(
+		ITEM,
+		filters={"variant_of": line["item"], "disabled": 0},
+		fields=["name", "item_name"],
+		order_by="name asc",
+		limit=VERSIONS_NAMED + 1,
+	)
+	named = "; ".join(f"{row.name} ({row.item_name})" for row in rows[:VERSIONS_NAMED])
+	if len(rows) > VERSIONS_NAMED:
+		named += "; ..."
+	why = _(
+		"The shop sold {0} with the code {1}. In ERPNext that is a product with versions, and a Sales Order names one of them."
+	).format(line["name"], line["item"])
+	if named:
+		why += " " + _("Its versions: {0}.").format(named)
+	tip = (
+		_(
+			"At the shop, give the product the code of its version as SKU. If the order does not say which one, ask the customer. Then press Read the order from the shop again."
+		)
+		if corrects
+		else _("Ask a PIM Manager to match the shop's product to its version.")
+	)
+	return _("Which version did the customer buy?"), why, [], tip
+
+
+def _unknown(order, line, corrects):
+	title = _("ERPNext does not know this product")
+	if not line["code"]:
+		why = _("The shop sold {0}, and the product has no code (SKU) there.").format(line["name"])
+		tip = (
+			_(
+				"At the shop, give the product the code it has in ERPNext as SKU. Then press Read the order from the shop again."
+			)
+			if corrects
+			else _("Ask a PIM Manager to match the shop's product to ours.")
+		)
+		return title, why, [], tip
+	why = _("The shop sold {0} with the code {1}, and no product in ERPNext has that code.").format(
+		line["name"], line["code"]
+	)
+	same = frappe.get_all(
+		ITEM, filters={"item_name": line["name"], "disabled": 0, "has_variants": 0}, pluck="name", limit=3
+	)
+	if same and corrects:
+		why += " " + _("A product of the same name has the code {0}.").format(_(" or ").join(same))
+		return title, why, [], _other_code(corrects)
+	if not corrects or not frappe.has_permission(ITEM, "create"):
+		# At a Medusa shop every product comes from the PIM: one it does not know is matched there.
+		return title, why, [], _("Ask a PIM Manager to match the shop's product to ours, or to add it.")
+	button = {
+		"action": "add_item",
+		"label": _("Add it to ERPNext"),
+		"item": {"item_code": line["code"], "item_name": line["name"]},
+		"order": order.name,
+		"ask": None,
+		"does": _(
+			"It opens a new product with this code and name. Once it is saved, the draft Sales Order is made."
+		),
+	}
+	return title, why, [button], _other_code(corrects)
+
+
+def _other_code(corrects):
+	if not corrects:
+		return None
+	return _(
+		"Is it in ERPNext under another code? Then give the shop's product that code as its SKU, and press Read the order from the shop again."
+	)
+
+
+@frappe.whitelist(methods=["POST"])
+def switch_on(order, item):
+	"""Switch on a product that stops this order, as the person who asks, and make the draft Sales Order."""
+	from cetech_commerce_bridge.woocommerce import orders
+
+	orders._check(orders.READERS)
+	lines = _lines_of(frappe.get_doc(ORDER, order))
+	if not any(line["case"] == OFF and line["item"] == item for line in stopped_lines(lines)):
+		frappe.throw(_("This product does not stop the order any more. Open the order again."))
+	product = frappe.get_doc(ITEM, item)
+	product.check_permission("write")
+	product.disabled = 0
+	product.save()
+	return orders.make_sales_orders(names=json.dumps([order]))

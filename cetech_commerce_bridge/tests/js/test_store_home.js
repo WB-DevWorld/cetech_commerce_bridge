@@ -107,6 +107,12 @@ function opened(next, more) {
 	return { asked, buttons, press, pressed, settle };
 }
 
+test("a row says what is to be collected for an order that is not paid", () => {
+	const row = Object.assign({}, ROW, { collect: "not paid yet: collect GHS 5.00" });
+	assert.ok(page.ordersHtml({ group: "", rows: [row] }).includes("Shop · 1 Dec · not paid yet: collect GHS 5.00"));
+	assert.ok(!page.ordersHtml({ group: "", rows: [ROW] }).includes("collect"));
+});
+
 test("a press that makes an ERPNext document works from the order's own page as it does over the forms", async () => {
 	const it = opened({ tone: "blue", title: "Deliver it", buttons: [{ action: "make_note", label: "Make its Delivery Note", name: "SO-7" }, { action: "ready_to_collect", label: "Ready to Collect" }] });
 	try {
