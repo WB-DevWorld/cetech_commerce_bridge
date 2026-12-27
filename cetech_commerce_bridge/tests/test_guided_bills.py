@@ -154,6 +154,23 @@ class TestFromTheDeliveryToThePayment(BillsCase):
 			self.banner(self.accounts, bills.PAYMENT, payment.name)["task"]["title"], "The payment is booked"
 		)
 
+	def test_the_next_bill_is_named_once_one_is_booked_and_once_one_is_paid(self):
+		first, second = (self.count(self.plain_order(4), good=4, bad=0) for _each in range(2))
+		rows = self.in_group("bills")
+		self.assertEqual([row["record"] for row in rows], [first, second])
+
+		def next_in(group, record):
+			return as_user(self.accounts, buying.next_in, group, record, "[]", 1)
+
+		bill = self.bill(first)
+		found = next_in("bills", first)
+		self.assertEqual((found["left"], found["next"]["record"]), (1, second))
+		self.assertEqual(found["next"]["action"], rows[1]["action"])
+		other = self.bill(second)
+		self.assertEqual(next_in("bills", second), {"title": buying.GROUPS["bills"], "left": 0, "next": None})
+		self.pay(bill.name)
+		self.assertEqual(next_in("pay", bill.name)["next"]["record"], other.name)
+
 	def test_a_bill_on_hold_and_one_for_no_goods(self):
 		bill = self.bill(self.count(self.plain_order(4), good=4, bad=0))
 		frappe.db.set_value(bills.BILL, bill.name, {"on_hold": 1, "release_date": add_days(nowdate(), 5)})
@@ -221,6 +238,58 @@ class TestGoodsThatWentBack(BillsCase):
 		self.assertEqual(self.in_group("bills"), [])
 		self.assertEqual([row["action"]["name"] for row in self.in_group("pay")], [bill.name])
 		self.assertEqual(bills._left([receipt]), {receipt: (0, 0)})
+
+	def test_what_the_supplier_replaced_needs_no_second_paper(self):
+		order = self.plain_order(5)
+		receipt = self.count(order, good=3, bad=2)
+		self.bill(receipt)
+		back = self.back(receipt).name
+		self.assertEqual([row["record"] for row in self.in_group("bills")], [back])
+		# Two new ones come for the two that were broken: the paper counted five, and five are here.
+		new = self.count(order, good=2, bad=0)
+		self.assertEqual(self.in_group("bills"), [])
+		self.assertEqual((bills.to_write([new]), bills.to_credit([back])), ([], []))
+		self.refused(bills.bill_for, new)
+		told = self.banner(self.accounts, PR, new)["task"]["help"]
+		self.assertTrue(any("a bill counts them already" in words for words in told), told)
+		told = self.banner(self.accounts, PR, back)["task"]["help"]
+		self.assertTrue(any("replaced these goods" in words for words in told), told)
+		# Only whoever writes bills reads it.
+		self.assertFalse(self.banner(self.keeper, PR, new)["task"].get("help"))
+
+	def test_only_the_pieces_that_replace_others_stay_off_the_next_bill(self):
+		order = self.plain_order(10)
+		receipt = self.count(order, good=3, bad=2)
+		self.bill(receipt)
+		self.back(receipt)
+		new = self.count(order, good=5, bad=0)
+		[row] = self.in_group("bills")
+		self.assertEqual(row["record"], new)
+		line = {"item_code": self.item, "purchase_receipt": new}
+		task = as_user(self.accounts, guided.banner, bills.BILL, None, erp.COMPANY, [line], None, WHO)["task"]
+		self.assertIn(f"2 {X} Claw Hammer came in the place of goods that went back.", " ".join(task["help"]))
+		second = self.bill(new, bill_no="B-2")
+		self.assertEqual((flt(second.items[0].qty), flt(second.grand_total)), (3, 30))
+		self.assertEqual(self.in_group("bills"), [])
+		# The last two of the order come: they are billed, and nothing is asked for twice.
+		last = self.count(order, good=2, bad=0)
+		self.assertEqual([row["record"] for row in self.in_group("bills")], [last])
+		self.assertEqual(flt(self.bill(last, bill_no="B-3").items[0].qty), 2)
+		self.assertEqual(self.in_group("bills"), [])
+
+	def test_after_the_debit_note_the_goods_that_come_instead_are_billed(self):
+		order = self.plain_order(5)
+		receipt = self.count(order, good=3, bad=2)
+		self.bill(receipt)
+		note = self.bill(self.back(receipt).name)
+		new = self.count(order, good=2, bad=0)
+		self.assertEqual([row["record"] for row in self.in_group("bills")], [new])
+		line = {"item_code": self.item, "purchase_receipt": new}
+		task = as_user(self.accounts, guided.banner, bills.BILL, None, erp.COMPANY, [line], None, WHO)["task"]
+		self.assertIn(f"Debit note {note.name} took off goods", " ".join(task["help"]))
+		# ERPNext refused it for as long as the debit note left the order fully billed.
+		self.assertEqual(self.bill(new, bill_no=None).docstatus, 1)
+		self.assertEqual(self.in_group("bills"), [])
 
 	def test_after_a_bill_that_is_paid_the_supplier_owes_the_money(self):
 		receipt = self.count(self.plain_order(5), good=3, bad=2)

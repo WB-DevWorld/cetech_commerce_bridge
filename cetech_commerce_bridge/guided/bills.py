@@ -75,20 +75,79 @@ def to_credit(returns):
 
 
 def _left(receipts):
-	"""``{Purchase Receipt: (pieces no bill counts yet, pieces a bill counts and that went back)}``.
+	"""``{Purchase Receipt: (pieces no bill counts yet, pieces a bill counts and that went back)}``, without
+	what the supplier replaced (``_replaced``)."""
+	if not receipts:
+		return {}
+	lines = _lines(receipts)
+	replaced = _replaced(lines)
+	found = {}
+	for name, line in lines.items():
+		write, credit = found.get(line.receipt, (0, 0))
+		new, old = replaced.get(name, (0, 0))
+		found[line.receipt] = (write + line.write - new, credit + line.credit - old)
+	return found
+
+
+def _replaced(lines):
+	"""``{line: (its pieces that replace others, its pieces that were replaced)}``.
+
+	The supplier's paper counts all three, one of them broken. It went back, and a new one came for it on the
+	same row of the Purchase Order. Nobody gets a second paper, ERPNext refuses a fourth piece on the bills of
+	three, and the books are even: what came in the place of a piece that a bill counts needs no bill, and
+	the piece that went back no debit note. A debit note that was booked before the new one came took that
+	piece off, so the new one is then billed."""
+	rows = {line.order_row for line in lines.values() if line.order_row}
+	returned = set(
+		frappe.get_all(
+			RECEIPT + " Item",
+			filters={
+				"purchase_order_item": ("in", list(rows) or [""]),
+				"purchase_receipt_item": ("is", "set"),
+				"docstatus": 1,
+			},
+			pluck="purchase_order_item",
+		)
+	)
+	if not returned:
+		return {}
+	theirs = frappe.get_all(
+		RECEIPT + " Item",
+		filters={"purchase_order_item": ("in", list(returned)), "docstatus": 1, "received_qty": (">", 0)},
+		pluck="parent",
+		distinct=True,
+	)
+	replaced, by_row = {}, {}
+	for name, line in _lines(sorted(theirs)).items():
+		if line.order_row in returned:
+			by_row.setdefault(line.order_row, []).append((name, line))
+	for found in by_row.values():
+		new = old = min(sum(line.write for _name, line in found), sum(line.credit for _name, line in found))
+		# A delivery whose bill left them out holds the pieces that came in the place of others, else the
+		# one that came last.
+		for name, line in sorted(reversed(found), key=lambda one: not one[1].begun):
+			came, went = min(new, line.write), min(old, line.credit)
+			new, old = new - came, old - went
+			replaced[name] = (came, went)
+	return replaced
+
+
+def _lines(receipts):
+	"""``{row of a Purchase Receipt: {receipt, order_row, begun, write, credit}}``, the oldest delivery
+	first: whether a bill counts any of it, the pieces no bill counts yet, and those a bill counts and that
+	went back.
 
 	Money a supplier takes off without goods going back (a debit note made from the bill) does not ask for
 	the bill again, though ERPNext then calls the delivery partly billed."""
-	if not receipts:
-		return {}
 	# ERPNext bills what was delivered or only what was accepted, by one box in Buying Settings.
 	all_delivered = cint(
 		frappe.db.get_single_value("Buying Settings", "bill_for_rejected_quantity_in_purchase_invoice")
 	)
 	rows = frappe.db.sql(
 		"""select line.name, line.parent, coalesce(nullif(line.conversion_factor, 0), 1) * line.received_qty,
-			coalesce(nullif(line.conversion_factor, 0), 1) * line.qty
-		from `tabPurchase Receipt Item` line where line.parent in %s""",
+			coalesce(nullif(line.conversion_factor, 0), 1) * line.qty, line.purchase_order_item
+		from `tabPurchase Receipt Item` line join `tabPurchase Receipt` pr on pr.name = line.parent
+		where line.parent in %s order by pr.posting_date asc, pr.creation asc, line.idx asc""",
 		(tuple(receipts),),
 	)
 	names = [row[0] for row in rows]
@@ -114,14 +173,16 @@ def _left(receipts):
 		billed[origin] = billed.get(origin, 0) + flt(bought)
 		stands[origin] = stands.get(origin, 0) + flt(pieces)
 	found = {}
-	for name, receipt, received, accepted in rows:
+	for name, receipt, received, accepted, order_row in rows:
 		kept = flt(received) - flt(went_back.get(name))
 		if not all_delivered:
 			kept = min(kept, flt(accepted))
-		write, credit = found.get(receipt, (0, 0))
-		found[receipt] = (
-			write + max(kept - flt(billed.get(name)), 0),
-			credit + max(flt(stands.get(name)) - kept, 0),
+		found[name] = frappe._dict(
+			receipt=receipt,
+			order_row=order_row,
+			begun=flt(billed.get(name)) > TINY,
+			write=max(kept - flt(billed.get(name)), 0),
+			credit=max(flt(stands.get(name)) - kept, 0),
 		)
 	return found
 
@@ -173,9 +234,29 @@ def bill_for(source_name, target_doc=None):
 	bill = make_purchase_invoice(source_name, target_doc)
 	if receipt.is_return:
 		_against(bill, receipt.return_against)
-	elif market.is_market(receipt.supplier):
+		# The Purchase Order expects these goods again. Without this tick ERPNext goes on counting them as
+		# billed, and refuses the bill for those that come in their place.
+		bill.update_billed_amount_in_purchase_order = 1
+		return bill
+	_leave_out_what_replaces(bill, receipt.name)
+	if market.is_market(receipt.supplier):
 		_paid_in_cash(bill)
 	return bill
+
+
+def _leave_out_what_replaces(bill, receipt):
+	"""Pieces that came in the place of others that a bill counts already are not billed again."""
+	replaced = {name: came for name, (came, _went) in _replaced(_lines([receipt])).items() if came > TINY}
+	rows = [row for row in bill.items if row.pr_detail in replaced]
+	if not rows:
+		return
+	for row in rows:
+		pack = flt(row.conversion_factor) or 1
+		row.qty = row.received_qty = flt(row.qty) - replaced[row.pr_detail] / pack
+		row.stock_qty = row.qty * pack
+	bill.set("items", [row for row in bill.items if row.qty > TINY])
+	bill.run_method("calculate_taxes_and_totals")
+	bill.set_payment_schedule()
 
 
 def _against(note, receipt):
@@ -386,6 +467,51 @@ def _what_came_wrong(form):
 			else _(
 				"{0} came damaged or wrong and are not on this bill. Does the paper charge for them? Ask for a new bill or a credit note."
 			).format(", ".join(wrong))
+		)
+	return [*said, *_what_replaces(receipts, memo)]
+
+
+def _what_replaces(receipts, memo):
+	"""What on these deliveries came in the place of goods that went back, for whoever has the paper."""
+	lines = _lines(receipts)
+	replaced = _replaced(lines)
+	items = {
+		row.name: row
+		for row in frappe.get_all(
+			RECEIPT + " Item",
+			filters={"name": ("in", list(lines))},
+			fields=["name", "item_code", "purchase_order_item"],
+			order_by="idx asc",
+		)
+	}
+	counted = [
+		guided._times(replaced[name][0], guided._item_name(row.item_code, memo))
+		for name, row in items.items()
+		if replaced.get(name, (0, 0))[0] > TINY
+	]
+	said = []
+	if counted:
+		said.append(
+			_(
+				"{0} came in the place of goods that went back. A bill counts them already, so they are not on this one. Does the paper charge for them all the same? Then add them to the quantity here."
+			).format(", ".join(counted))
+		)
+	notes = frappe.get_all(
+		BILL + " Item",
+		filters={
+			"po_detail": ("in", [row.purchase_order_item for row in items.values()] or [""]),
+			"qty": ("<", 0),
+			"docstatus": 1,
+		},
+		pluck="parent",
+		distinct=True,
+		order_by="parent asc",
+	)
+	if notes:
+		said.append(
+			_(
+				"Debit note {0} took off goods of the same Purchase Order that went back. Did these come in their place, without a paper of their own? Then save this bill without a number."
+			).format(", ".join(notes[:MOST_NAMED]))
 		)
 	return said
 
@@ -675,6 +801,27 @@ def on_receipt(form):
 			"why": _("These goods came, and no bill holds them yet."),
 			"action": write(form.name),
 		}
+	if not waits and (words := _nothing_to_write(form)):
+		return {"title": None, "why": words, "action": None}
+	return None
+
+
+def _nothing_to_write(form):
+	"""Why goods that ERPNext calls not billed need no paper: they came in the place of others, or others
+	came in theirs."""
+	receipt = frappe.db.get_value(RECEIPT, form.name, "return_against") if form.is_return else form.name
+	if not receipt:
+		return None
+	new, old = 0, 0
+	for name, (came, went) in _replaced(_lines([receipt])).items():
+		if frappe.db.get_value(RECEIPT + " Item", name, "parent") == receipt:
+			new, old = new + came, old + went
+	if form.is_return and old > TINY:
+		return _("For accounts: the supplier replaced these goods, so no debit note is needed.")
+	if not form.is_return and new > TINY:
+		return _(
+			"For accounts: these came in the place of goods that went back, and a bill counts them already. No other bill is needed."
+		)
 	return None
 
 

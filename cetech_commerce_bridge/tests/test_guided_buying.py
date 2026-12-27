@@ -236,6 +236,70 @@ class TestGoodsToReceive(BuyingCase):
 		)
 
 
+class TestTheNextOne(BuyingCase):
+	"""Whoever is through with one delivery is led to the next one of the list they opened it from."""
+
+	def came(self, order, quantity):
+		"""The storekeeper counts what one delivery of this order brought, and puts it into stock."""
+		receipt = frappe.get_doc(PR, self.receipt(order))
+		receipt.items[0].qty = receipt.items[0].received_qty = quantity
+		as_user(self.keeper, receipt.save)
+		as_user(self.keeper, receipt.submit)
+
+	def next_in(self, group, record, following=None, made=0, user=None):
+		return as_user(
+			user or self.keeper, buying.next_in, group, record, frappe.as_json(following or []), made
+		)
+
+	def test_the_next_one_is_named_once_the_first_has_left_the_list(self):
+		first, second, third = (self.plain_order() for _each in range(3))
+		rows = self.groups(self.keeper)["receive"]["rows"]
+		self.assertEqual({row["record"] for row in rows}, {first, second, third})
+		# Its goods still wait: it is the work.
+		self.assertIsNone(self.next_in("receive", first, [second, third]))
+		self.came(first, 4)
+		found = self.next_in("receive", first, [second, third], made=1)
+		self.assertEqual((found["title"], found["left"]), ("Goods to receive", 2))
+		self.assertEqual(found["next"]["record"], second)
+		self.assertEqual(found["next"]["action"]["name"], second)
+		self.assertEqual(
+			found["next"]["title"], next(row for row in rows if row["record"] == second)["title"]
+		)
+		# From where the person was, and from the top when none of those waits any more.
+		self.assertEqual(self.next_in("receive", first, [third], made=1)["next"]["record"], third)
+		self.assertIn(self.next_in("receive", first, [first], made=1)["next"]["record"], (second, third))
+
+	def test_a_part_that_came_leads_on_and_the_rest_goes_on_waiting(self):
+		first, second = self.plain_order(), self.plain_order()
+		self.came(first, 1)
+		found = self.next_in("receive", first, [second], made=1)
+		self.assertEqual((found["left"], found["next"]["record"]), (1, second))
+		self.came(second, 4)
+		# Only the rest of the first still waits, for the supplier: nothing is named, nor called finished.
+		self.assertIsNone(self.next_in("receive", first, [], made=1))
+		self.came(first, 3)
+		self.assertEqual(
+			self.next_in("receive", first, [], made=1),
+			{"title": "Goods to receive", "left": 0, "next": None},
+		)
+
+	def test_what_a_customer_waits_for_is_named_too(self):
+		for_customer = self.order(self.submit_request(self.ask(quantity=2)))
+		plain = self.plain_order()
+		self.came(plain, 4)
+		following = self.next_in("receive", plain, [for_customer], made=1)["next"]
+		self.assertEqual(
+			(following["record"], following["mark"]), (for_customer, "A customer waits for this")
+		)
+
+	def test_nobody_is_led_to_work_that_is_not_theirs(self):
+		first, second = self.plain_order(), self.plain_order()
+		self.came(first, 4)
+		found = self.next_in("receive", first, [second], user=self.accounts)
+		self.assertEqual((found["left"], found["next"]), (0, None))
+		self.assertIsNone(self.next_in("no such list", first))
+
+
 class TestTheReceiptSaysHowUnitsAreCounted(BuyingCase):
 	def test_twelve_packs_of_six_are_seventy_two_pieces(self):
 		order = self.packs(12, 6)

@@ -37,12 +37,13 @@ leads to ERPNext's own list under the same filter.
 
 import frappe
 from frappe import _
-from frappe.utils import flt, getdate, nowdate
+from frappe.utils import cint, flt, getdate, nowdate
 
 from cetech_commerce_bridge.guided import bills, bring, checking, damaged, late, prices
 from cetech_commerce_bridge.guided import requests as guided
 from cetech_commerce_bridge.guided.late import TO_RECEIVE
 from cetech_commerce_bridge.guided.requests import BILL, MATERIAL_REQUEST, ORDER, PAYMENT, RECEIPT
+from cetech_commerce_bridge.one_page import once_a_page, one_page
 
 RULE = "Authorization Rule"
 # ERPNext's own statuses of a submitted Material Request that no Purchase Order holds all of.
@@ -65,6 +66,8 @@ GROUPS = {
 }
 # The lists of guided/requests.py whose rows are shown here, so that nothing stands on the page twice.
 TAKES = ("receive", "shelf", "bring", "damaged", "order", "pass_on")
+# The groups that hold rows of theirs, for which the customers' requests are looked through.
+TAKES_FROM = ("receive", "shelf", "bring", "damaged", "check", "prices", "order", "finish")
 
 
 def home(queues=None):
@@ -73,24 +76,60 @@ def home(queues=None):
 	``queues``: what ``guided.requests._queues()`` found for this person, whose rows for goods to
 	receive, to order and to check are put first and marked. A group is ``{key, title, count,
 	rows, more, lists}``; ``lists`` are ERPNext's own lists with the same filter, for the rest."""
-	queues = queues or {}
+	groups = (find() for find in _groups(queues or {}).values())
+	return [_shown(group) for group in groups if group and group["entries"]]
+
+
+def _groups(queues):
+	"""``{key: how it is found}``, so that one list can be asked for alone. Each gives ``{key, entries,
+	makers, lists}`` or None: every piece of work in it, none of them written out yet."""
 	ordering = queues.get("order") or []
-	drafts = _draft_orders()
-	groups = (
-		_receive(queues.get("receive") or []),
-		_shelf(queues.get("shelf") or []),
-		_bring(queues.get("bring") or []),
-		_late(),
-		_damaged(queues.get("damaged") or []),
-		_approve(drafts),
-		_check(queues.get("pass_on") or []),
-		_prices([row for row in ordering if _of(row) in (prices.RFQ, prices.ANSWER)]),
-		_to_order([row for row in ordering if _of(row) == MATERIAL_REQUEST]),
-		_finish([row for row in ordering if _of(row) == ORDER], drafts),
-		_bills(),
-		_pay(),
-	)
-	return [group for group in groups if group and group["count"]]
+
+	def of(*doctypes):
+		return [row for row in ordering if _of(row) in doctypes]
+
+	return {
+		"receive": lambda: _receive(queues.get("receive") or []),
+		"shelf": lambda: _shelf(queues.get("shelf") or []),
+		"bring": lambda: _bring(queues.get("bring") or []),
+		"late": _late,
+		"damaged": lambda: _damaged(queues.get("damaged") or []),
+		"approve": lambda: _approve(_draft_orders()),
+		"check": lambda: _check(queues.get("pass_on") or []),
+		"prices": lambda: _prices(of(prices.RFQ, prices.ANSWER)),
+		"order": lambda: _to_order(of(MATERIAL_REQUEST)),
+		"finish": lambda: _finish(of(ORDER), _draft_orders()),
+		"bills": _bills,
+		"pay": _pay,
+	}
+
+
+@frappe.whitelist()
+@one_page()
+def next_in(group, record, following=None, made=0):
+	"""The next piece of work in the list somebody works through, once ``record`` has left that list:
+	``{title, left, next}``, ``left`` being how many others wait there and ``next`` a row, or None when
+	nothing does. None while the record is still in it: then it is the work.
+
+	``made``: the person has just submitted a document made from the record. A supplier brings a part, and
+	the rest of that order goes on waiting: its own row is not the next thing to do then. ``following``:
+	the records that stood after it on the person's screen, so that they go on from where they were. When
+	none of those waits any more, the list's first one is next."""
+	if group not in GROUPS:
+		return None
+	asked_for = group in TAKES_FROM and guided._may(guided.REQUEST, "read")
+	found = _groups(guided._queues() if asked_for else {})[group]() or {"entries": []}
+	waiting = {_record_of(kind, what): (kind, what) for kind, what in found["entries"]}
+	still = waiting.pop(record, None)
+	if still and not (cint(made) and waiting):
+		return None
+	name = next((name for name in frappe.parse_json(following) or [] if name in waiting), None)
+	name = name or next(iter(waiting), None)
+	return {
+		"title": _(GROUPS[group]),
+		"left": len(waiting),
+		"next": _written(found, *waiting[name]) if name else None,
+	}
 
 
 def approval(company, total):
@@ -339,21 +378,40 @@ def _finish(customers, drafts):
 
 
 def _group(key, entries, makers, lists):
-	"""A bounded group: its first rows are made in full, the rest are only counted."""
-	shown = entries[: guided.ROWS_ON_HOME]
-	rows = [
-		dict(what, mark=_("A customer waits for this")) if kind == "customers" else makers[kind](what)
-		for kind, what in shown
-	]
+	return {"key": key, "entries": entries, "makers": makers, "lists": lists}
+
+
+def _shown(group):
+	"""A bounded group: its first rows are written out, the rest are only counted."""
+	entries = group["entries"]
+	rows = [_written(group, kind, what) for kind, what in entries[: guided.ROWS_ON_HOME]]
 	more = len(entries) - len(rows)
 	return {
-		"key": key,
-		"title": _(GROUPS[key]),
+		"key": group["key"],
+		"title": _(GROUPS[group["key"]]),
 		"count": len(entries),
 		"rows": rows,
 		"more": more,
-		"lists": [found for found in lists if found["count"]] if more else [],
+		"lists": [found for found in group["lists"] if found["count"]] if more else [],
 	}
+
+
+def _written(group, kind, what):
+	if kind == "customers":
+		row = dict(what, mark=_("A customer waits for this"))
+	else:
+		row = group["makers"][kind](what)
+	return {**row, "record": _record_of(kind, what)}
+
+
+def _record_of(kind, what):
+	"""Which piece of work a row is, whatever was begun for it since: the record it is about, or the
+	warehouse or the customer's request where there is none."""
+	if kind == "customers":
+		return what.get("about") or what["go"]
+	if isinstance(what, tuple):
+		return what[0]
+	return what if isinstance(what, str) else what["name"]
 
 
 def _list(label, doctype, filters, count):
@@ -729,6 +787,7 @@ def _names(doctype, filters, order_by):
 	)
 
 
+@once_a_page
 def _draft_orders():
 	"""The draft Purchase Orders this person may read, each with who approves it where a rule says so.
 	Only read for whoever places orders or approves them."""
