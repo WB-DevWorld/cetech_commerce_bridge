@@ -545,6 +545,9 @@ def next_step(doc, lines=()):
 			step["buttons"].append(
 				_button("accept_payment", _("The payment is right"), ask=_("What did you check?"))
 			)
+			if standing and standing.docstatus != 2:
+				# After a part was refunded the sentence above says to change the Sales Order first.
+				step["buttons"].append(_open("Sales Order", doc.sales_order, _("Open the Sales Order")))
 			if state == NEEDS_A_PERSON:
 				step["buttons"].append(_dealt_button())
 	elif state == NEEDS_A_PERSON:

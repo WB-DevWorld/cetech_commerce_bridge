@@ -924,6 +924,12 @@ class TestAnOrderTheShopTookBack(GuidedCase):
 		found = self.path(7327, self.lead)
 		self.assertEqual(found["next"]["title"], "Check the payment")
 		self.assertEqual(self.actions(found)[0], "accept_payment")
+		# The sentence says to change the Sales Order first: it is one press away.
+		way = found["next"]["buttons"][1]
+		self.assertEqual(
+			(way["action"], way["doctype"], way["name"]),
+			("open", "Sales Order", self.kept(7327).sales_order),
+		)
 
 	def test_what_a_person_answered_is_told_after_the_refund_it_answered(self):
 		# Walked on the practice system, 26 Dec 2026: sales staff checked a part refund, and the line
@@ -1083,8 +1089,8 @@ class TestOrdersAndShops(GuidedCase):
 	def test_accounts_see_payments_to_book_only_where_a_shop_makes_them(self):
 		sales_order = self.pick_up(7501, payment_method="paystack")
 		self.assertFalse(self.kept(7501).payment_entry)
-		with self.assertRaises(frappe.PermissionError):
-			as_user(self.accounts, simple.home)
+		# They have the page for suppliers' bills (test_guided_bills.py), and no payment of a shop on it.
+		self.assertEqual(self.keys(self.accounts), [])
 
 		self.payments_on()
 		self.pick_up(7502, payment_method="paystack")
@@ -1149,6 +1155,20 @@ class TestOrdersAndShops(GuidedCase):
 			(todo["mine"], todo["words"]),
 			(False, "Check the Sales Order Someone with the Sales User role does this."),
 		)
+
+	def test_a_press_that_was_taken_back_stays_in_the_history(self):
+		draft = self.kept_order(7161)
+		draft.submit()
+		self.press(7161)
+		as_user(self.sales, collection.not_ready_after_all, self.name(7161))
+		did = self.path(7161)["did"]
+		self.assertFalse(any("marked it ready to collect" in line for line in did))
+		self.assertRegex(did[-1], r" said on .+ that it was not ready to collect after all\.$")
+		# Made ready again: both are told, in their order, and the line "Last:" names the newer one.
+		self.press(7161)
+		did = self.path(7161)["did"]
+		self.assertIn("marked it ready to collect", did[-1])
+		self.assertIn("not ready to collect after all", did[-2])
 
 	def test_ready_to_collect_is_for_whoever_sells_the_order_and_whoever_packs_it(self):
 		sales_order = self.pick_up(7506)
