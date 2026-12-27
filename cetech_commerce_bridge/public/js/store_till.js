@@ -1,0 +1,194 @@
+// Copyright (c) 2026, CETECH Ghana
+// License: MIT. See license.txt
+
+// ERPNext's till, from the start of a shift to its end, for a cashier who should not have to guess.
+//
+// Starting a shift   ERPNext asks for a company, a till and the opening amounts, and offers the site's
+//                    default company. Whoever is named on one till finds that till filled in, and only
+//                    counts the cash.
+// A shift left open  ERPNext says that the entry is outdated and leaves the way to a menu. The same box
+//                    now has the button.
+// Taking the money   ERPNext puts the whole amount on Cash. Another way of paying that is pressed after it
+//                    showed nothing, and the sale was booked as cash. The whole amount now moves to the way
+//                    that was pressed. An amount somebody split is left as it is.
+// A trade customer   Whoever buys at a price list of their own is named with it, because ERPNext shows 0.00
+//                    and "Price is not set" for goods that list does not hold.
+// Closing a shift    A line over the POS Closing Entry says what to count and where to type it, and once it
+//                    is submitted, how the count came out. After an earlier day's shift the next step is
+//                    today's; after today's there is none.
+//
+// Only what is shown and filled in changes. ERPNext's own box, rules and rights do the work.
+(function (root, factory) {
+	const api = factory();
+	if (typeof module === "object" && module.exports) module.exports = api;
+	if (root.frappe && root.$) api.wire(root);
+})(typeof globalThis !== "undefined" ? globalThis : this, function () {
+	"use strict";
+
+	const TILL = "point-of-sale";
+	// ERPNext's own words, by which its message is known in any language.
+	const LEFT_OPEN = "The current POS opening entry is outdated. Please close it and create a new one.";
+
+	// The box that starts a shift: it has these three, and nobody chose a till in it yet.
+	function starts(dialog) {
+		const fields = (dialog && dialog.fields_dict) || {};
+		return Boolean(fields.company && fields.pos_profile && fields.balance_details && !fields.pos_profile.get_value());
+	}
+
+	async function fillStart(root, dialog) {
+		const { frappe, __ } = root;
+		dialog.set_title(__("Start your shift at the till"));
+		dialog.get_primary_btn().text(__("Start the shift"));
+		const { message } = await frappe.call("cetech_commerce_bridge.tills.my_tills");
+		const mine = message || [];
+		// Several tills, or none that names them: the choice stays theirs, in ERPNext's own box.
+		if (mine.length !== 1 || !dialog.display || !starts(dialog)) return false;
+		await dialog.set_value("company", mine[0].company);
+		await dialog.set_value("pos_profile", mine[0].name);
+		const at = root.document.activeElement;
+		if (at && at.blur) at.blur();
+		dialog.set_alert(
+			__("This is your till. Count the cash in the drawer and type it as the Opening Amount of Cash."),
+			"info",
+		);
+		return true;
+	}
+
+	function leftOpen(root, dialog) {
+		const box = root.frappe.msg_dialog;
+		return Boolean(box && dialog === box && root.cur_pos && box.msg_area && box.msg_area.text().includes(root.__(LEFT_OPEN)));
+	}
+
+	function sayLeftOpen(root, dialog) {
+		const { frappe, __ } = root;
+		const pos = root.cur_pos;
+		const day = frappe.datetime.str_to_user(String(pos.pos_opening_time || "").slice(0, 10));
+		dialog.set_title(__("Your last shift is still open"));
+		dialog.msg_area.text(
+			__("It was started on {0}. Count the cash in the drawer and close it. Then start today's shift.", [day]),
+		);
+		dialog.set_primary_action(__("Count the cash and close it"), () => {
+			dialog.hide();
+			pos.close_pos();
+		});
+		// Frappe hides this button again for the next message, which has none.
+		dialog.get_primary_btn().removeClass("hide");
+		dialog.has_primary_action = true;
+	}
+
+	function shown(root) {
+		const { frappe } = root;
+		if ((frappe.get_route() || [])[0] !== TILL) return;
+		const dialog = root.cur_dialog;
+		if (starts(dialog)) fillStart(root, dialog);
+		else if (leftOpen(root, dialog)) sayLeftOpen(root, dialog);
+	}
+
+	// The row that holds the whole amount although another way of paying was pressed, or null.
+	function onTheOtherWay(doc, chosen) {
+		const total = Number(doc.rounded_total) || Number(doc.grand_total) || 0;
+		const paid = (doc.payments || []).filter((row) => Number(row.amount));
+		if (!total || !chosen || paid.length !== 1 || paid[0] === chosen) return null;
+		return Math.abs(Number(paid[0].amount) - total) < 0.005 ? paid[0] : null;
+	}
+
+	// After ERPNext's own answer to the press. A way pressed a second time is let go there: none is chosen then.
+	async function wayPressed(root, mode) {
+		const { frappe, __ } = root;
+		const payment = root.cur_pos && root.cur_pos.payment;
+		const doc = payment && root.cur_pos.frm && root.cur_pos.frm.doc;
+		if (!doc || !payment.selected_mode || payment.selected_mode !== payment[`${mode}_control`]) return false;
+		const chosen = (doc.payments || []).find((row) => payment.sanitize_mode_of_payment(row.mode_of_payment) === mode);
+		const from = onTheOtherWay(doc, chosen);
+		if (!from) return false;
+		const total = from.amount;
+		await frappe.model.set_value(from.doctype, from.name, "amount", 0);
+		await frappe.model.set_value(chosen.doctype, chosen.name, "amount", total);
+		payment.hide_zero_amount();
+		frappe.show_alert({ message: __("The whole amount is now {0}.", [__(chosen.mode_of_payment)]), indicator: "blue" });
+		return true;
+	}
+
+	// The prices on the screen changed with the customer: whose they are, and what 0.00 then means.
+	function listOf(root, frm) {
+		const { frappe, __ } = root;
+		const pos = root.cur_pos;
+		if ((frappe.get_route() || [])[0] !== TILL || !pos || frm !== pos.frm || !frm.doc.customer) return false;
+		const own = pos.settings && pos.settings.selling_price_list;
+		const list = frm.doc.selling_price_list;
+		if (!own || !list || list === own) return false;
+		frappe.show_alert(
+			{
+				message: __(
+					"{0} buys at the price list {1}. Goods that show 0 have no price there: ask sales staff for one, or sell them to an ordinary customer.",
+					[frm.doc.customer_name || frm.doc.customer, list].map((word) => frappe.utils.escape_html(word)),
+				),
+				indicator: "blue",
+			},
+			12,
+		);
+		return true;
+	}
+
+	// The shift's own sums, after it was closed: what was counted against what was expected.
+	function outcome(rows, words) {
+		const off = (rows || []).filter((row) => Math.abs(Number(row.difference) || 0) >= 0.005);
+		if (!off.length) return words.even;
+		return off
+			.map((row) => (row.difference < 0 ? words.short : words.over)(row.mode_of_payment, Math.abs(row.difference)))
+			.join(" ");
+	}
+
+	// An earlier day's shift was closed today, so today's is still to be started. A shift closed on its own
+	// day is the end of the day's work: nothing is asked for after it.
+	function nextShift(doc, today) {
+		return String(doc.posting_date) === today && String(doc.period_start_date).slice(0, 10) < today;
+	}
+
+	function closing(root, frm) {
+		const { frappe, __ } = root;
+		if (frm.doc.docstatus === 0 && frm.doc.pos_opening_entry) {
+			frm.set_intro(
+				__(
+					"Count the cash in the drawer and type what you counted as its Closing Amount. ERPNext filled in what it expects there. Then press Save, and Submit.",
+				),
+				"blue",
+			);
+			// The count stands under every sale of the shift: a long way down after a busy day.
+			frm.add_custom_button(__("Go to the count"), () => frm.scroll_to_field("payment_reconciliation"));
+		}
+		if (frm.doc.docstatus !== 1 || frm.doc.status === "Failed") return;
+		const money = (amount) => frappe.format(amount, { fieldtype: "Currency" }, { only_value: true }, frm.doc);
+		frm.set_intro(
+			`${__("This shift is closed.")} ${outcome(frm.doc.payment_reconciliation, {
+				even: __("What was counted is what was expected."),
+				short: (way, amount) => __("{0}: {1} less than expected.", [__(way), money(amount)]),
+				over: (way, amount) => __("{0}: {1} more than expected.", [__(way), money(amount)]),
+			})}`,
+			"green",
+		);
+		if (frm.doc.user !== frappe.session.user) return;
+		const next = nextShift(frm.doc, frappe.datetime.get_today());
+		const button = frm.add_custom_button(next ? __("Start today's shift") : __("Go to the till"), () => frappe.set_route(TILL));
+		if (next) button.addClass("btn-primary");
+	}
+
+	function wire(root) {
+		const { frappe, $ } = root;
+		if (root.storeTillWired) return;
+		root.storeTillWired = true;
+		$(root.document).on("frappe.ui.Dialog:shown", () => shown(root));
+		$(root.document).on("click.store_till", ".payment-modes .mode-of-payment", (event) => {
+			// A press inside the box of an amount is typing, not choosing.
+			if (event.target === event.currentTarget) wayPressed(root, event.currentTarget.getAttribute("data-mode"));
+		});
+		frappe.ui.form.on("Sales Invoice", { selling_price_list: (frm) => void listOf(root, frm) });
+		frappe.ui.form.on("POS Closing Entry", {
+			refresh: (frm) => closing(root, frm),
+			// The count was typed far down the page, and what came of it stands at the top.
+			on_submit: () => frappe.utils.scroll_to(0),
+		});
+	}
+
+	return { LEFT_OPEN, closing, fillStart, leftOpen, listOf, nextShift, onTheOtherWay, outcome, sayLeftOpen, shown, starts, wayPressed, wire };
+});
