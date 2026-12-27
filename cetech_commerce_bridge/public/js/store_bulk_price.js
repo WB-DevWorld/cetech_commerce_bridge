@@ -4,7 +4,7 @@
 // Over a Pricing Rule that ends at a quantity after which no other price follows: ERPNext then charges
 // the full price again for every piece. The line says so, and one press lets the price go on
 // (bulk_prices.py). A rule that something follows, or that has no end, shows nothing.
-(function (root, factory) {
+;(function (root, factory) {
 	const api = factory();
 	if (typeof module === "object" && module.exports) module.exports = api;
 	if (root.frappe && root.frappe.ui) api.wire(root);

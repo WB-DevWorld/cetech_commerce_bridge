@@ -13,7 +13,7 @@
 // Where the PIM's `pimJourney` is loaded it draws the whole way and the steps, so that both apps show
 // one picture. Without it the steps are a plain list and the whole way is left out.
 
-(function (root, factory) {
+;(function (root, factory) {
 	const api = factory(root);
 	if (typeof module === "object" && module.exports) module.exports = api;
 	// Orders and Shops loads it, and each form that needs it: the first one stays.

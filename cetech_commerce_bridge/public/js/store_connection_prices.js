@@ -3,7 +3,7 @@
 
 // Wholesale and quantity prices on a Store Connection: read the B2BKing groups, read the store's
 // price rules, send group prices now. `buttons` decides which are offered and touches no screen.
-(function (root, factory) {
+;(function (root, factory) {
 	const api = factory();
 	if (typeof module === "object" && module.exports) {
 		module.exports = api;

@@ -2,7 +2,7 @@
 // the button that puts the product on the send list. This script saves nothing by itself and
 // sends nothing to a store: the send list does, when the store allows it.
 
-(function (root, factory) {
+;(function (root, factory) {
 	const api = factory();
 	if (typeof module === "object" && module.exports) {
 		module.exports = api;
