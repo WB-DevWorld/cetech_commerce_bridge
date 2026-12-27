@@ -111,9 +111,10 @@ oldest first:
 | Material Requests to check for customers | Buying staff | One draft Material Request: opens it |
 | Goods to order for customers | Buying staff | One Material Request with goods not yet ordered: opens a new Purchase Order with them filled in. A draft Purchase Order: opens it |
 | Goods to receive for customers | Stock staff | One Purchase Order with goods to come: opens a new Purchase Receipt with them filled in. A draft Purchase Receipt: opens it. A Material Request that asks for goods to be moved from another store: opens it |
+| Goods for customers that came damaged or wrong | Buying staff | One Purchase Receipt whose last pieces came damaged or wrong, with nothing else on order for them: opens it, and it says how to settle them |
 | Goods to put on the shelf for customers | Stock staff | One Purchase Receipt whose goods came and wait to be checked: opens a new Stock Entry with them filled in, or the draft somebody began |
 
-On the first page the last four stand inside each person's own buying work (`guided/buying.py`): **Material Requests to check**, **Material Requests to order**, **Purchase Orders to finish**, **Goods to receive** and **Goods to check and put on the shelf** hold every such record the person may read, with the rows customers wait for marked **A customer waits for this** and first. The lists above remain as pages of their own, reached from a form's **Return to**.
+On the first page the last five stand inside each person's own buying work (`guided/buying.py`): **Material Requests to check**, **Material Requests to order**, **Purchase Orders to finish**, **Goods to receive**, **Goods that came damaged or wrong** and **Goods to check and put on the shelf** hold every such record the person may read, with the rows customers wait for marked **A customer waits for this** and first. The lists above remain as pages of their own, reached from a form's **Return to**.
 
 A row for an ERPNext record says for how many customers it is. **Requests that wait for someone else**
 is one line with its count, and its list says for each request who has it now. A day the customer
@@ -139,6 +140,27 @@ record of its company with its Item on it. On a Purchase Receipt the box says ho
 short and damaged goods and cartons, and once the goods are in stock it leads to the product in the
 PIM: its page where it is not approved yet, **Start the product from photos** where it has none, or the
 words of who prepares it next for somebody who may not open the PIM.
+
+**Goods that came damaged or wrong** (27 December 2026, `guided/damaged.py`, `test_guided_damaged`).
+ERPNext counts a piece that was turned down as delivered. Until this was built nobody had it: the box on the
+receipt said "Receiving is finished", and the request of a customer who waited for that piece said "Nothing is
+on order for these goods now", or went on waiting for an order that expected nothing. Now:
+
+- *What is counted* is what still stands in a warehouse with **Is Rejected Warehouse** ticked and came there by
+  a Purchase Receipt: turned down on it (Rejected Quantity), or moved there in its name when the delivery was
+  checked, less what was sent back from there, and never more than ERPNext's own count (Bin). What customers
+  brought back came by no receipt and is no part of it.
+- *Who has it* is whoever buys: a group of its own on the first page, and on the receipt what to do in each case
+  (a replacement, the money back, a supplier who does not take them). **Send them back to the supplier** opens
+  ERPNext's own return of that receipt with only these goods filled in, in the units they came in. Once it is
+  submitted the Purchase Order expects as many again, which is ERPNext's own rule, and the replacement is
+  received like any delivery. Nothing is decided or sent by itself.
+- *Everybody else* reads the outstanding quantity and its owner: the receipt, the move and the request name what
+  is still to come on which Purchase Order, what came damaged and that a buyer has it, and "Receiving is
+  finished" is said only when nothing is open. A request says how many of its pieces are here already.
+- *In the check* the move out of the checking area has **Some are damaged or wrong**: one number for each kind of
+  goods, and the form writes the row to the company's warehouse for them. Where a company has none, or several
+  and none named "Damaged on Arrival", the box says what to do by hand.
 
 **From the checking area to the shelf** (27 December 2026, `guided/checking.py`, `test_guided_checking`).
 A company may receive its goods into a warehouse of the type Receiving, "Goods Received, To Check" in

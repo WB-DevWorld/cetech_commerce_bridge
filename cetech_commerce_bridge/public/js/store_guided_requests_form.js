@@ -73,12 +73,104 @@
 		if (action.kind === "submit") return submitAsking(frm, frappe, action.label);
 		if (action.kind === "save") return frm.save();
 		if (action.kind === "link") return toRoute(frappe, action.href);
+		if (action.kind === "open") return frappe.set_route("Form", action.doctype, action.name);
+		if (action.kind === "apart") return askApart(frm, scope, action.place);
 		if (action.kind === "make") {
 			// The Material Request's own button asks for the supplier where its Items have several.
 			if (action.method === MAKE_ORDER && frm.events && frm.events.make_purchase_order) return frm.events.make_purchase_order(frm);
 			return frappe.model.open_mapped_doc(mapped(action.method, { frm: frm }));
 		}
 		return undefined;
+	}
+
+	// What a row of the move for damaged goods takes from the row they were counted in. Not the batch and
+	// serial numbers where ERPNext keeps them in a bundle, and not the Material Request: nobody asked for
+	// broken goods.
+	const SAME = [
+		"item_code", "item_name", "description", "item_group", "uom", "stock_uom", "conversion_factor", "s_warehouse",
+		"basic_rate", "batch_no", "use_serial_batch_fields", "expense_account", "cost_center", "reference_purchase_receipt",
+	];
+
+	// Which rows change when a person found some of the goods bad: ``typed`` is one number for each row, in
+	// the row's own unit. Nothing is written here.
+	function split(rows, typed, place) {
+		const changed = [];
+		const added = [];
+		let numbers = false;
+		rows.forEach(function (row, index) {
+			const bad = Number(typed[index]) || 0;
+			const qty = Number(row.qty) || 0;
+			if (bad <= 0) return;
+			if (bad >= qty) {
+				changed.push({ row: row, field: "t_warehouse", value: place });
+				return;
+			}
+			changed.push({ row: row, field: "qty", value: Number((qty - bad).toFixed(9)) });
+			if (row.serial_no || row.serial_and_batch_bundle) {
+				// Which of the numbered pieces are the bad ones is for the person to pick.
+				numbers = true;
+				changed.push({ row: row, field: "serial_no", value: null }, { row: row, field: "serial_and_batch_bundle", value: null });
+			}
+			const apart = { qty: bad, transfer_qty: bad * (Number(row.conversion_factor) || 1), t_warehouse: place };
+			SAME.forEach(function (field) {
+				if (row[field] !== undefined && row[field] !== null) apart[field] = row[field];
+			});
+			added.push(apart);
+		});
+		return { changed: changed, added: added, numbers: numbers };
+	}
+
+	function tooMany(rows, typed) {
+		return rows.filter((row, index) => (Number(typed[index]) || 0) > (Number(row.qty) || 0) || Number(typed[index]) < 0);
+	}
+
+	// "3", and "2 Carton" where the row does not count single pieces.
+	function counted(row) {
+		return row.uom && row.stock_uom && row.uom !== row.stock_uom ? row.qty + " " + t(row.uom) : String(row.qty);
+	}
+
+	// The rows of the move are written by this, so that nobody has to add a row and fill in its warehouses.
+	function askApart(frm, scope, place) {
+		const frappe = scope.frappe;
+		const rows = (frm.doc.items || []).filter((row) => row.item_code && Number(row.qty) > 0 && row.t_warehouse !== place);
+		if (!rows.length) return undefined;
+		const intro = t("They go to {0} in a row of their own. Nobody can sell them from there, and a buyer settles them with the supplier.", [place]);
+		const dialog = new frappe.ui.Dialog({
+			title: t("How many came damaged or wrong?"),
+			fields: [{ fieldtype: "HTML", fieldname: "intro", options: "<p>" + esc(intro) + "</p>" }].concat(
+				rows.map((row, index) => ({
+					fieldtype: "Float",
+					fieldname: "bad_" + index,
+					label: esc(t("{0} ({1} on this move)", [row.item_name || row.item_code, counted(row)])),
+				}))
+			),
+			primary_action_label: t("Put them apart"),
+			primary_action: function (values) {
+				const typed = rows.map((row, index) => values["bad_" + index]);
+				const over = tooMany(rows, typed);
+				if (over.length) {
+					return frappe.msgprint(esc(t("There are only {0} of {1} on this move. Type that many or fewer.", [counted(over[0]), over[0].item_name || over[0].item_code])));
+				}
+				dialog.hide();
+				return putApart(frm, scope, split(rows, typed, place));
+			},
+		});
+		dialog.show();
+		return dialog;
+	}
+
+	function putApart(frm, scope, found) {
+		const frappe = scope.frappe;
+		if (!found.changed.length) return undefined;
+		found.added.forEach((row) => frm.add_child("items", row));
+		const done = found.changed.map((one) => frappe.model.set_value(one.row.doctype, one.row.name, one.field, one.value));
+		return Promise.all(done).then(function () {
+			frm.dirty();
+			frm.refresh_field("items");
+			if (found.numbers) frappe.msgprint(esc(t("These goods have serial or batch numbers. Pick the numbers of each row again before you save.")));
+			// A move that was saved before is asked about by its name: the line follows with the next save.
+			if (frm.is_new()) mount(frm, scope);
+		});
 	}
 
 	// Which button of the form is the dark one (store_guided_lead.js, loaded by these forms only).
@@ -105,6 +197,7 @@
 		if (fresh) {
 			args.company = frm.doc.company;
 			if (frm.doc.purpose) args.kind = frm.doc.purpose;
+			if (frm.doc.is_return) args.kind = "Return";
 			args.items = JSON.stringify(
 				(frm.doc.items || []).map(function (row) {
 					return {
@@ -253,12 +346,16 @@
 	return {
 		FORMS: FORMS,
 		act: act,
+		askApart: askApart,
 		afterFirstSave: afterFirstSave,
 		bannerHtml: bannerHtml,
 		mount: mount,
 		mountOnRequest: mountOnRequest,
 		onRequestHtml: onRequestHtml,
+		putApart: putApart,
 		rejected: rejected,
+		split: split,
+		tooMany: tooMany,
 		wire: wire,
 	};
 });

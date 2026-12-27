@@ -51,13 +51,15 @@ from cetech_commerce_bridge.customer_requests import (
 	TOLD,
 	WAITS_FOR_PRODUCT,
 )
-from cetech_commerce_bridge.guided import addresses, checking
+from cetech_commerce_bridge.guided import addresses, checking, damaged
 from cetech_commerce_bridge.shop_shelves import why_no_shelf
 from cetech_commerce_bridge.wording import in_words
 
 ORDER = "Purchase Order"
 RECEIPT = "Purchase Receipt"
 MOVE = checking.MOVE
+# What the page says of a new Purchase Receipt that takes goods back to the supplier.
+RETURN = "Return"
 # The ERPNext forms that say what they are for, for the requests behind them. A Stock Entry only where
 # it moves goods out of a checking area (guided/checking.py).
 FORMS = (MATERIAL_REQUEST, ORDER, RECEIPT, MOVE)
@@ -82,6 +84,7 @@ QUEUES = {
 	"order": "Goods to order for customers",
 	"receive": "Goods to receive for customers",
 	"shelf": "Goods to put on the shelf for customers",
+	"damaged": "Goods for customers that came damaged or wrong",
 	"waiting": "Requests that wait for someone else",
 }
 WAITING = "waiting"
@@ -502,6 +505,7 @@ def _buy(doc, memo):
 		task["record"] = _record(ORDER, order)
 	elif stage == "to_receive":
 		mine, refused = _not_refused("receive", ORDER, order)
+		here = _here_already(doc)
 		task = _task(
 			stage,
 			"came",
@@ -515,7 +519,10 @@ def _buy(doc, memo):
 						_("They are expected by {0}.").format(_date(found["expected"]))
 						if found.get("expected")
 						else None,
-						_("When they come, count them and make the Purchase Receipt."),
+						here,
+						_("When the rest comes, count it and make the Purchase Receipt.")
+						if here
+						else _("When they come, count them and make the Purchase Receipt."),
 					),
 				)
 			),
@@ -534,7 +541,7 @@ def _buy(doc, memo):
 			),
 			also=[_open(ORDER, order, _("Open Purchase Order {0}").format(order), None)],
 		)
-		task["record"] = _record(ORDER, order)
+		task["record"], task["pieces"] = _record(ORDER, order), found["pieces"]
 	elif stage == "receipt_draft":
 		mine, refused = _not_refused("put_in", RECEIPT, receipt)
 		task = _task(
@@ -557,6 +564,8 @@ def _buy(doc, memo):
 			),
 		)
 		task["record"] = _record(RECEIPT, receipt)
+	elif stage == "damaged":
+		task = _settle(doc, receipt, found["pieces"], memo)
 	else:
 		task = _look_again(
 			doc,
@@ -566,6 +575,51 @@ def _buy(doc, memo):
 				"ERPNext shows no Material Request and no Purchase Order that still has them to come: what covered this request was stopped, closed or cancelled. Ask a buyer whether the goods still come. If they do not, press Close Without Goods and write the request down again, so that the goods are asked for afresh."
 			),
 		)
+	return task
+
+
+def _here_already(doc):
+	"""A part of what this request waits for is here and promised to nobody. It is marked when all is."""
+	free = customer_requests.free_pieces(doc.item, doc.warehouse)
+	if free <= TINY or free + TINY >= flt(doc.stock_qty):
+		return None
+	return _("{0} of the {1} are free at {2} already.").format(
+		_number(free), _number(doc.stock_qty), doc.warehouse
+	)
+
+
+def _settle(doc, receipt, pieces, memo):
+	"""Nothing more is on its way because a part came damaged or wrong: until that is settled with the
+	supplier, ERPNext counts it as delivered and expects no other."""
+	mine = _my_turn("send_back")
+	task = _task(
+		"damaged",
+		"came",
+		_turn(mine),
+		_("Settle what came damaged on Purchase Receipt {0} with the supplier").format(receipt),
+		" ".join(
+			filter(
+				None,
+				(
+					_("{0} came damaged or wrong, and no other is on order for it.").format(
+						_times(pieces, _item_name(doc.item, memo))
+					),
+					_here_already(doc),
+				),
+			)
+		),
+		queue="damaged",
+		mine=mine,
+		who=_("A buyer settles it with the supplier: a replacement, or the money back."),
+		then=_know(doc),
+		action=_open(
+			RECEIPT,
+			receipt,
+			_("Settle the damaged goods"),
+			_("Opens {0}, which says how. Nothing is changed by opening it.").format(receipt),
+		),
+	)
+	task["record"], task["pieces"] = _record(RECEIPT, receipt), pieces
 	return task
 
 
@@ -579,7 +633,8 @@ def _to_check(doc, stage, memo):
 	places = {row.warehouse for rows in receipts.values() for row in rows.values()} | set(rest)
 	pieces = sum(row.pieces for rows in receipts.values() for row in rows.values())
 	pieces += sum(sum(found.values()) for found in rest.values())
-	if pieces <= TINY or (stage != "nothing_coming" and pieces + TINY < flt(doc.stock_qty)):
+	settled = stage in ("nothing_coming", "damaged")
+	if pieces <= TINY or (not settled and pieces + TINY < flt(doc.stock_qty)):
 		return None
 	mine = _my_turn("move")
 	# The oldest delivery first: it has waited longest.
@@ -602,6 +657,7 @@ def _to_check(doc, stage, memo):
 		action=_shelf_action(receipt, place),
 	)
 	task["record"] = _record(RECEIPT, receipt) if receipt else _record("Warehouse", place)
+	task["pieces"] = pieces
 	return task
 
 
@@ -665,7 +721,8 @@ def _own_buying(item, material_request):
 	if request.docstatus == 0:
 		return {"stage": "request_draft", "material_request": material_request}
 	orders = frappe.db.sql(
-		"""select po.name, po.docstatus, min(line.schedule_date), sum(line.qty - line.received_qty)
+		"""select po.name, po.docstatus, min(line.schedule_date),
+			sum((line.qty - line.received_qty) * coalesce(nullif(line.conversion_factor, 0), 1))
 		from `tabPurchase Order Item` line join `tabPurchase Order` po on po.name = line.parent
 		where line.material_request = %s and line.item_code = %s and po.docstatus < 2
 		and po.status not in ('Closed', 'On Hold')
@@ -681,14 +738,32 @@ def _own_buying(item, material_request):
 	)
 	if request.status != "Stopped" and still_open and flt(still_open[0][0]) > TINY:
 		return _asks_for(material_request, request.material_request_type)
-	return None
+	return _came_damaged(item, [row[0] for row in orders if row[1] == 1], material_request)
+
+
+def _came_damaged(item, orders, material_request):
+	"""Every piece these Purchase Orders asked for was delivered, and some of them came damaged."""
+	if not orders:
+		return None
+	company = frappe.db.get_value(ORDER, orders[0], "company")
+	found = damaged.of_orders(orders, item, company)
+	if not found:
+		return None
+	name = next(reversed(found))
+	return {
+		"stage": "damaged",
+		"material_request": material_request,
+		"receipt": name,
+		"pieces": found[name],
+	}
 
 
 def _any_buying(item, company):
 	"""The same for a request that added nothing of its own: it is covered by what was asked for or on
 	order already, so whatever still has its Item to come for the company is what it waits for."""
 	orders = frappe.db.sql(
-		"""select po.name, po.docstatus, min(line.schedule_date), sum(line.qty - line.received_qty)
+		"""select po.name, po.docstatus, min(line.schedule_date),
+			sum((line.qty - line.received_qty) * coalesce(nullif(line.conversion_factor, 0), 1))
 		from `tabPurchase Order Item` line join `tabPurchase Order` po on po.name = line.parent
 		where line.item_code = %s and po.company = %s and po.docstatus < 2
 		and po.status not in ('Closed', 'On Hold')
@@ -714,7 +789,7 @@ def _any_buying(item, company):
 	for name, warehouse, kind, still_open in asked:
 		if flt(still_open) - gone.get((name, warehouse), 0) > TINY:
 			return _asks_for(name, kind)
-	return None
+	return _came_damaged(item, [row[0] for row in orders if row[1] == 1], None)
 
 
 def _asks_for(material_request, kind):
@@ -730,7 +805,7 @@ def _furthest(item, orders, material_request):
 		receipt = frappe.db.sql(
 			"""select pr.name from `tabPurchase Receipt Item` line
 			join `tabPurchase Receipt` pr on pr.name = line.parent
-			where line.purchase_order = %s and line.item_code = %s and pr.docstatus = 0
+			where line.purchase_order = %s and line.item_code = %s and pr.docstatus = 0 and pr.is_return = 0
 			order by pr.creation asc limit 1""",
 			(name, item),
 		)
@@ -743,12 +818,13 @@ def _furthest(item, orders, material_request):
 				"expected": expected,
 			}
 	if coming:
-		name, _state, expected, _left = coming[0]
+		name, _state, expected, left = coming[0]
 		return {
 			"stage": "to_receive",
 			"material_request": material_request,
 			"order": name,
 			"expected": expected,
+			"pieces": flt(left),
 		}
 	drafts = [row for row in orders if row[1] == 0]
 	if drafts:
@@ -778,6 +854,7 @@ TURNS = {
 	"move": (STOCK, "Stock Entry", "create"),
 	"receive": (STOCK, RECEIPT, "create"),
 	"put_in": (STOCK, RECEIPT, "submit"),
+	"send_back": (BUYING, RECEIPT, "create"),
 }
 
 
@@ -937,9 +1014,11 @@ def _queues():
 			continue
 		key = (task["key"], task["record"]["name"])
 		if key not in records:
-			records[key] = {"task": task, "behind": []}
+			records[key] = {"task": task, "behind": [], "pieces": {}}
 			queues.setdefault(task["queue"], []).append(records[key])
 		records[key]["behind"].append(doc)
+		if task.get("pieces"):
+			records[key]["pieces"][doc.item] = task["pieces"]
 	for key, rows in queues.items():
 		queues[key] = [_record_row(row, memo) if "behind" in row else row for row in rows]
 	return queues
@@ -964,11 +1043,14 @@ def _waiting_row(doc, task, memo):
 
 
 def _record_row(row, memo):
-	"""One row for a record of ERPNext: what to do with it, the goods and how many customers wait."""
+	"""One row for a record of ERPNext: what to do with it, the goods and how many customers wait. Where
+	less is at stake than the customers asked for (a part came already), the row names that."""
 	task, behind = row["task"], row["behind"]
 	pieces = {}
 	for doc in behind:
 		pieces[doc.item] = pieces.get(doc.item, 0) + flt(doc.stock_qty)
+	for item, at_stake in row["pieces"].items():
+		pieces[item] = min(pieces[item], at_stake)
 	goods = [_times(pieces[item], _item_name(item, memo)) for item in list(pieces)[:MOST_NAMED]]
 	if len(pieces) > MOST_NAMED:
 		goods.append(_("and more"))
@@ -1374,7 +1456,7 @@ def _form(doctype, name, company, items, kind=None):
 		status=None,
 		kind=kind,
 		company=company,
-		is_return=0,
+		is_return=cint(doctype == RECEIPT and kind == RETURN),
 		rows=[
 			frappe._dict(
 				item_code=str(row.get("item_code") or ""),
@@ -1413,7 +1495,7 @@ def _behind(form):
 	if not items or not form.company or not _may(REQUEST, "read"):
 		return []
 	filters = {"company": form.company, "item": ("in", items), "status": ON_REQUEST}
-	if form.docstatus == 1 and form.doctype in (RECEIPT, MOVE):
+	if form.docstatus == 1 and form.doctype in (RECEIPT, MOVE) and not form.is_return:
 		places = {row.to if form.doctype == MOVE else row.warehouse for row in form.rows}
 		# Goods that wait to be checked reached nobody's shop yet: their requests still wait.
 		if form.doctype == MOVE or not places & set(checking.areas(form.company)):
@@ -1664,15 +1746,15 @@ def _on_order(form, behind):
 	)
 
 
-def _counting(damaged=None):
-	"""How to count a delivery. ``damaged`` is the warehouse the form fills in for what is turned down."""
+def _counting(apart=None):
+	"""How to count a delivery. ``apart`` is the warehouse the form fills in for what is turned down."""
 	return [
 		_("Accepted Quantity is what came and is good. It goes into stock at the row's warehouse."),
 		_("Short: type only what came. What did not come stays on the Purchase Order as still to come."),
 		_(
 			"Damaged or wrong: type it under Rejected Quantity. It goes to {0} and is never free to sell."
-		).format(damaged)
-		if damaged
+		).format(apart)
+		if apart
 		else _(
 			"Damaged or wrong: type it under Rejected Quantity and choose the Rejected Warehouse. It is never free to sell."
 		),
@@ -1683,11 +1765,14 @@ def _counting(damaged=None):
 
 
 def _on_receipt(form, behind):
-	"""A Purchase Receipt: count, put the goods into stock, then go on to the product."""
-	if form.docstatus == 2 or form.is_return:
+	"""A Purchase Receipt: count, put the goods into stock, then go on to the product. A return of one
+	has its own words."""
+	if form.docstatus == 2:
 		return None
-	damaged = checking.damaged_place(form.company) if form.company else None
-	counting = [*_units(form), *_counting(damaged)]
+	if form.is_return:
+		return _on_return(form)
+	apart = checking.damaged_place(form.company) if form.company else None
+	counting = [*_units(form), *_counting(apart)]
 	if form.new:
 		task = _form_task(
 			"receiving",
@@ -1702,7 +1787,7 @@ def _on_receipt(form, behind):
 				"does": _("Saves it as a draft. Nothing is in stock yet."),
 			},
 		)
-		task |= {"help": counting, "damaged": damaged}
+		task |= {"help": counting, "damaged": apart}
 		return task
 	if form.docstatus == 0:
 		mine, refused = _not_refused("put_in", RECEIPT, form.name)
@@ -1728,14 +1813,185 @@ def _on_receipt(form, behind):
 				"does": _("Submits this Purchase Receipt."),
 			},
 		)
-		task |= {"help": counting, "damaged": damaged}
+		task |= {"help": counting, "damaged": apart}
 		return task
 	left = checking.of_receipt(form.name, form.company)
+	broken = damaged.of_receipt(form.name, form.company)
+	form.missing = _still_to_come(form)
+	if broken and _my_turn("send_back") and not (left and _my_turn("move")):
+		return _send_them_back(form, behind, broken)
+	form.broken = broken
 	if left:
 		return _next_the_shelf(form, behind, left)
 	area = _checking_area(form)
 	return _to_the_product(
 		form, behind, _("The accepted goods were checked and are out of {0}.").format(area) if area else None
+	)
+
+
+def _still_to_come(form):
+	"""``{Purchase Order: {Item: pieces}}`` of the goods on this record that did not come yet."""
+	orders = sorted({row.purchase_order for row in form.rows if row.get("purchase_order")})
+	if not orders:
+		return {}
+	coming = {}
+	for name, item, pieces in frappe.db.sql(
+		"""select line.parent, line.item_code,
+			sum((line.qty - line.received_qty) * coalesce(nullif(line.conversion_factor, 0), 1))
+		from `tabPurchase Order Item` line join `tabPurchase Order` po on po.name = line.parent
+		where po.name in %s and po.docstatus = 1 and po.status not in ('Closed', 'On Hold')
+		and line.item_code in %s and line.qty > line.received_qty
+		group by line.parent, line.item_code order by line.parent asc, min(line.idx) asc""",
+		(tuple(orders), tuple({row.item_code for row in form.rows})),
+	):
+		coming.setdefault(name, {})[item] = flt(pieces)
+	return coming
+
+
+def _named_goods(pieces, memo=None):
+	memo = {} if memo is None else memo
+	goods = [_times(count, _item_name(item, memo)) for item, count in list(pieces.items())[:MOST_NAMED]]
+	return ", ".join(goods + ([_("and more")] if len(pieces) > MOST_NAMED else []))
+
+
+def _by_item(rows):
+	pieces = {}
+	for row in rows:
+		pieces[row.item] = pieces.get(row.item, 0) + row.pieces
+	return pieces
+
+
+def _what_is_open(form):
+	"""What of a submitted receipt is not settled, in sentences: what did not come, and what came
+	damaged. So that nobody reads "in stock" as "all of it"."""
+	said = [
+		_("Still to come on Purchase Order {0}: {1}.").format(order, _named_goods(pieces))
+		for order, pieces in (form.get("missing") or {}).items()
+	]
+	if broken := form.get("broken"):
+		said.append(
+			_("Came damaged or wrong: {0}, in {1}. A buyer settles it with the supplier.").format(
+				_named_goods(_by_item(broken.values())),
+				_(" and ").join(sorted({row.warehouse for row in broken.values()})),
+			)
+		)
+	return " ".join(said)
+
+
+def _send_them_back(form, behind, broken):
+	"""A submitted receipt with goods that came damaged or wrong, for whoever settles them."""
+	form.broken = None
+	goods = _named_goods(_by_item(broken.values()))
+	place = _(" and ").join(sorted({row.warehouse for row in broken.values()}))
+	begun = damaged.begun([form.name]).get(form.name)
+	onward = _to_the_product(form, behind, "")
+	task = _form_task(
+		"receiving",
+		"damaged",
+		_("Settle with the supplier what came damaged or wrong"),
+		" ".join(
+			filter(
+				None,
+				(
+					_(
+						"In {0}: {1}. Nobody can sell these goods, and ERPNext counts them as delivered until they go back."
+					).format(place, goods),
+					_what_is_open(form),
+				),
+			)
+		),
+		True,
+		None,
+		_open(
+			RECEIPT,
+			begun,
+			_("Finish the return"),
+			_("Opens the draft {0}. Nothing has left stock until it is submitted.").format(begun),
+		)
+		if begun
+		else _make(
+			damaged.SEND_BACK,
+			RECEIPT,
+			form.name,
+			_("Send them back to the supplier"),
+			_("Opens a new return with these goods filled in. Nothing leaves stock until it is submitted."),
+		),
+		also=[onward["action"]] if onward["action"] else [],
+	)
+	task["help"] = [
+		_("The supplier sends new ones: send these back. The Purchase Order then expects as many again."),
+		_(
+			"The supplier gives the money back and sends none: send these back, then close the Purchase Order under Status."
+		),
+		_(
+			"The supplier does not take them: somebody with the Stock Manager role takes them out of {0} with a Stock Entry of the type Material Issue. This task then goes away."
+		).format(place),
+	]
+	task["products"] = onward["products"]
+	return task
+
+
+def _on_return(form):
+	"""Goods that go back to the supplier: check, submit once they are gone, and what is expected again."""
+	places = _(" and ").join(sorted({row.warehouse for row in form.rows if row.warehouse}))
+	who = _("Whoever settles it with the supplier submits the return once the goods are gone.")
+	if form.new:
+		return _form_task(
+			"receiving",
+			"damaged",
+			_("Check what goes back to the supplier, then save"),
+			_(
+				"The goods are filled in with a minus before their number, because they leave {0}. Take out what stays here."
+			).format(places),
+			True,
+			None,
+			{
+				"kind": "save",
+				"label": _("Save the return"),
+				"does": _("Saves it as a draft. Nothing has left stock yet."),
+			},
+		)
+	if form.docstatus == 0:
+		mine, refused = _not_refused("send_back", RECEIPT, form.name)
+		if not mine and not refused:
+			mine, refused = _not_refused("put_in", RECEIPT, form.name)
+		return _form_task(
+			"receiving",
+			"damaged",
+			_("Give the goods to the supplier, then submit"),
+			_(
+				"Once it is submitted they are out of {0}, and the Purchase Order expects as many again."
+			).format(places),
+			mine,
+			refused or who,
+			{
+				"kind": "submit",
+				"label": _("The goods went back"),
+				"does": _("Submits this return. The goods are taken out of stock."),
+			},
+		)
+	coming = _still_to_come(form)
+	again = "; ".join(
+		_("Purchase Order {0} expects {1}").format(order, _named_goods(pieces))
+		for order, pieces in coming.items()
+	)
+	return _form_task(
+		"receiving",
+		"damaged",
+		_("The goods went back to the supplier"),
+		" ".join(
+			(
+				_("They are out of stock."),
+				again + ". " + _("No more comes? Then close the Purchase Order under Status.")
+				if again
+				else _("Nothing more is expected for them."),
+			)
+		),
+		False,
+		_("A storekeeper receives the replacement when it comes, from the same Purchase Order.")
+		if again
+		else None,
+		None,
 	)
 
 
@@ -1756,6 +2012,7 @@ def _next_the_shelf(form, behind, left):
 	why = _("{0}: they wait in {1}. No till and no shop sells from there.").format(", ".join(goods), place)
 	if behind:
 		why += " " + _("The customers who wait for them are found once the goods are on the shelf.")
+	why = " ".join(filter(None, (why, _what_is_open(form))))
 	onward = _to_the_product(form, behind, "")
 	task = _form_task(
 		"receiving",
@@ -1786,33 +2043,49 @@ def _on_move(form, behind):
 	if form.docstatus == 2:
 		return None
 	area = form.rows[0].warehouse
-	shelves = sorted({row.to for row in form.rows if row.to})
+	bad = set(damaged.places(form.company))
+	good_rows = [row for row in form.rows if row.to not in bad]
+	bad_rows = [row for row in form.rows if row.to in bad]
+	shelves = sorted({row.to for row in good_rows if row.to})
 	if form.docstatus == 1:
-		return _on_the_shelf(form, behind, area, shelves)
-	damaged = checking.damaged_place(form.company)
+		return _on_the_shelf(form, behind, area, shelves, good_rows, bad_rows)
+	apart = checking.damaged_place(form.company)
 	looking = [
 		*(
 			[]
-			if shelves
+			if all(row.to for row in form.rows)
 			else [_("Target Warehouse is empty: choose the shop or store the goods are sold from.")]
 		),
 		_(
 			"Qty is what you looked at and found good. What you leave out stays in {0} and on the first page."
 		).format(area),
-		_("Damaged or wrong: give them a row of their own with {0} as its Target Warehouse.").format(damaged)
-		if damaged
+		_("Damaged or wrong: press Some are damaged or wrong and type how many. They go to {0}.").format(
+			apart
+		)
+		if apart
 		else _(
 			"Damaged or wrong: give them a row of their own, with your warehouse for damaged goods as its Target Warehouse."
 		),
 	]
-	goods = _moving(form)
-	goes = (
-		_("{0} go from {1} to {2}.").format(goods, area, ", ".join(shelves))
-		if shelves
-		else _("{0} leave {1}.").format(goods, area)
-	)
+	goes = []
+	if good_rows:
+		goods = _moving(form, good_rows)
+		goes.append(
+			_("{0} go from {1} to {2}.").format(goods, area, ", ".join(shelves))
+			if shelves
+			else _("{0} leave {1}.").format(goods, area)
+		)
+	if bad_rows:
+		goes.append(
+			_("Damaged or wrong, to {0}: {1}.").format(
+				", ".join(sorted({row.to for row in bad_rows})), _moving(form, bad_rows)
+			)
+		)
+	goes = " ".join(goes)
 	mine = _my_turn("move") and _may(MOVE, "submit")
 	who = _("A storekeeper checks the goods and puts them on the shelf.")
+	# The form writes the rows itself (store_guided_requests_form.js): nobody has to know the warehouse.
+	ways = [{"kind": "apart", "label": _("Some are damaged or wrong"), "place": apart}] if apart else []
 	if form.new:
 		task = _form_task(
 			"receiving",
@@ -1826,29 +2099,39 @@ def _on_move(form, behind):
 				"label": _("Save what you checked"),
 				"does": _("Saves it as a draft. The goods still wait in {0}.").format(area),
 			},
+			also=ways,
 		)
 	else:
 		task = _form_task(
 			"receiving",
 			"shelf",
-			_("Put the goods on the shelf"),
-			goes + " " + _("Once this is submitted they can be sold from there."),
+			_("Put the goods on the shelf") if good_rows else _("Put the damaged goods apart"),
+			" ".join(
+				filter(
+					None,
+					(
+						goes,
+						_("Once this is submitted, what is on the shelf can be sold.") if good_rows else None,
+					),
+				)
+			),
 			mine,
 			who,
 			{
 				"kind": "submit",
-				"label": _("Put them on the shelf"),
+				"label": _("Put them on the shelf") if good_rows else _("Put them apart"),
 				"does": _("Submits this Stock Entry."),
 			},
+			also=ways,
 		)
 	task["help"] = looking
 	return task
 
 
-def _moving(form):
-	"""The goods of the move in words, in pieces, however their rows count them."""
+def _moving(form, rows):
+	"""These goods of the move in words, in pieces, however their rows count them."""
 	memo, pieces = {}, {}
-	for row in form.rows:
+	for row in rows:
 		count = flt(row.count) * (flt(row.factor) or 1) if form.new else flt(row.qty)
 		pieces[row.item_code] = pieces.get(row.item_code, 0) + count
 	goods = [_times(pieces[item], _item_name(item, memo)) for item in list(pieces)[:MOST_NAMED]]
@@ -1857,15 +2140,45 @@ def _moving(form):
 	return ", ".join(goods)
 
 
-def _on_the_shelf(form, behind, area, shelves):
+def _on_the_shelf(form, behind, area, shelves, good_rows, bad_rows):
 	"""The goods are where they are sold from. What is still missing for the till is said here, because
 	the till needs a price and nothing else: no photo, no words and no approval."""
-	told = [_("The goods stand in {0} now.").format(", ".join(shelves))]
 	receipts = sorted({row.receipt for row in form.rows if row.receipt})
+	_still_open_of(form, receipts, {row.item_code for row in form.rows})
+	waits = None
 	if any(checking.of_receipt(receipt, form.company) for receipt in receipts):
-		told.append(_("Some of this delivery still waits in {0}: it stays on the first page.").format(area))
-	told.append(_till_words({row.item_code for row in form.rows}, form.company, shelves))
+		waits = _("Some of this delivery still waits in {0}: it stays on the first page.").format(area)
+	if not good_rows:
+		return _form_task(
+			"receiving",
+			"shelf",
+			_("The damaged goods stand apart"),
+			" ".join(filter(None, (_what_is_open(form), waits))),
+			False,
+			_("A buyer settles them with the supplier: a replacement, or the money back."),
+			None,
+		)
+	told = [_("The goods stand in {0} now.").format(", ".join(shelves)), waits]
+	told.append(_till_words({row.item_code for row in good_rows}, form.company, shelves))
 	return _to_the_product(form, behind, " ".join(filter(None, told)))
+
+
+def _still_open_of(form, receipts, items):
+	"""For a move: what of its deliveries did not come yet and what came damaged, as on the receipt."""
+	came = (
+		frappe.get_all(
+			"Purchase Receipt Item",
+			filters={"parent": ("in", receipts), "item_code": ("in", sorted(items))},
+			fields=["item_code", "purchase_order"],
+		)
+		if receipts
+		else []
+	)
+	form.missing = _still_to_come(frappe._dict(rows=came)) if came else {}
+	form.broken = {}
+	for receipt in receipts:
+		found = damaged.of_receipt(receipt, form.company)
+		form.broken.update({name: row for name, row in found.items() if row.item in items})
 
 
 def _till_words(items, company, shelves):
@@ -1930,8 +2243,16 @@ def _to_the_product(form, behind, told=None):
 	says where the goods are now, where there is more to say than that they are in stock."""
 	told = _("The accepted goods are in stock.") if told is None else told
 	products = _products(sorted({row.item_code for row in form.rows if row.item_code}))
+	still_open = _what_is_open(form)
 	if behind:
-		told += " " + _("Sales staff tell the customers who waited: their requests are named here.")
+		told += " " + (
+			_("Each customer named here is told once all that they asked for is here.")
+			if still_open
+			else _("Sales staff tell the customers who waited: their requests are named here.")
+		)
+	told = " ".join(filter(None, (told, still_open)))
+	# With a part missing or broken, "finished" would be read as "all of it".
+	finished = _("What came good is in stock") if still_open else _("Receiving is finished")
 	unfinished = next(
 		(row for row in products if row["product"] and row["open"] and not row["approved"]), None
 	)
@@ -1988,7 +2309,7 @@ def _to_the_product(form, behind, told=None):
 		task = _form_task(
 			"receiving",
 			"receive",
-			_("Receiving is finished"),
+			finished,
 			" ".join((told, _("Still to be prepared for the shops: {0}.").format(named))),
 			False,
 			_("Somebody with the PIM Editor role prepares the product next."),
@@ -1998,7 +2319,7 @@ def _to_the_product(form, behind, told=None):
 		task = _form_task(
 			"receiving",
 			"receive",
-			_("Receiving is finished"),
+			finished,
 			" ".join(
 				(told, _("Every product on this receipt is prepared already. Nothing more to do here."))
 			),
