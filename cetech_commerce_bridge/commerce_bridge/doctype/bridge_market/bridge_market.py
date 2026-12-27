@@ -70,19 +70,20 @@ class BridgeMarket(Document):
 		"""A market's stores sell in its currency: a change of currency may not leave one behind.
 
 		A store whose main currency was found to be another one after it was given this market (a
-		connection test reads it) stops the market from being saved too, with a message that says so.
+		connection test reads it) stops the market from being saved too, with a message that says so,
+		unless the store is only read (`markets.market_problem`).
 		"""
 		if self.is_new():
 			return
 		before = self.get_doc_before_save()
 		changed = before is not None and before.currency != self.currency
-		for store, main in frappe.get_all(
+		for store, main, sending in frappe.get_all(
 			CONNECTION,
 			filters={"market": self.name, "store_main_currency": ("is", "set")},
-			fields=["name", "store_main_currency"],
+			fields=["name", "store_main_currency", "sending_allowed"],
 			as_list=True,
 		):
-			if main == self.currency:
+			if main == self.currency or not (changed or sending):
 				continue
 			if changed:
 				frappe.throw(

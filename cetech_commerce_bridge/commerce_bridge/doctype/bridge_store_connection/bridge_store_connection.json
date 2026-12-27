@@ -158,11 +158,15 @@
   "b2bking_groups",
   "send_group_prices",
   "add_vat_to_group_prices",
+  "send_quantity_prices",
+  "quantity_prices_are_prices",
   "read_customer_groups",
   "column_break_wholesale",
   "last_groups_on",
   "last_group_prices_on",
   "last_group_prices_note",
+  "last_quantity_prices_on",
+  "last_quantity_prices_note",
   "last_price_lines_on",
   "last_price_lines_note",
   "trade_prices_section",
@@ -1144,7 +1148,7 @@
    "label": "Wholesale and Quantity Prices",
    "description": "For a store with B2BKing (wholesale groups) or WoodMart's quantity discounts. Everything here starts switched off.",
    "collapsible": 1,
-   "collapsible_depends_on": "eval:doc.send_group_prices || doc.read_customer_groups || (doc.b2bking_groups || []).length"
+   "collapsible_depends_on": "eval:doc.send_group_prices || doc.send_quantity_prices || doc.read_customer_groups || (doc.b2bking_groups || []).length"
   },
   {
    "fieldname": "b2bking_groups",
@@ -1167,6 +1171,22 @@
    "default": "0",
    "depends_on": "eval:doc.send_group_prices",
    "description": "Tick when the groups' price lists are written before VAT and the store shows prices with tax included. Each group price then goes with the company's VAT, NHIL and GETFund added (20% in Ghana), from the company's default sales template. When the company's VAT is switched off nothing is added. Unticked, the price goes as the list holds it."
+  },
+  {
+   "fieldname": "send_quantity_prices",
+   "fieldtype": "Check",
+   "label": "Send Quantity Prices to This Store",
+   "default": "0",
+   "description": "Every hour, ERPNext's quantity prices (selling Pricing Rules on the item) go to the store's products as B2BKing's tiered prices: the rules for everyone, and each paired group's own. Above the last quantity its price goes on. Only products the store already has, only what changed."
+  },
+  {
+   "fieldname": "quantity_prices_are_prices",
+   "fieldtype": "Check",
+   "label": "B2BKing Takes Them as Prices",
+   "default": "0",
+   "depends_on": "eval:doc.send_quantity_prices",
+   "mandatory_depends_on": "eval:doc.send_quantity_prices",
+   "description": "Tick after looking in the shop: in B2BKing's settings, Enter % Instead of Prices is off. With it on, the shop would read 320.00 as 320% off. The store app cannot read that setting."
   },
   {
    "fieldname": "read_customer_groups",
@@ -1195,6 +1215,18 @@
    "fieldname": "last_group_prices_note",
    "fieldtype": "Small Text",
    "label": "What Was Found About Group Prices",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_quantity_prices_on",
+   "fieldtype": "Datetime",
+   "label": "Quantity Prices Last Worked Out",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_quantity_prices_note",
+   "fieldtype": "Small Text",
+   "label": "What Was Found About Quantity Prices",
    "read_only": 1
   },
   {
@@ -1367,7 +1399,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-26 22:02:00.000000",
+ "modified": "2026-12-27 19:20:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Connection",

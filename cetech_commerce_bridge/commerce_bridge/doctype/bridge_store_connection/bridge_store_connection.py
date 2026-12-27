@@ -4,6 +4,7 @@
 import frappe
 from frappe import _
 from frappe.model.document import Document
+from frappe.utils import cint
 
 from cetech_commerce_bridge.sending.outbox import store_held_reason
 
@@ -100,6 +101,10 @@ class BridgeStoreConnection(Document):
 		from cetech_commerce_bridge.woocommerce.b2bking import check_groups
 
 		check_groups(self)
+		# Quantity prices only where a person said that the shop takes them as prices.
+		from cetech_commerce_bridge.woocommerce import quantity_tiers
+
+		quantity_tiers.check_connection(self)
 		self._check_market()
 		self._check_medusa_surfaces()
 		# Who sells the same product in which shop (medusa/sellers.py).
@@ -139,9 +144,10 @@ class BridgeStoreConnection(Document):
 	def on_update(self):
 		# Group prices still waiting to go are taken back when Send Group Prices is unticked,
 		# and prices and sale prices when Send Prices is.
-		from cetech_commerce_bridge.woocommerce import b2bking, prices
+		from cetech_commerce_bridge.woocommerce import b2bking, prices, quantity_tiers
 
 		b2bking.take_back_when_unticked(self)
+		quantity_tiers.take_back_when_unticked(self)
 		prices.take_back_when_unticked(self)
 		if self.store_kind == MEDUSA:
 			from cetech_commerce_bridge.medusa import products
@@ -297,7 +303,8 @@ class BridgeStoreConnection(Document):
 			self.paystack_since = frappe.utils.now_datetime()
 
 	def _check_market(self):
-		"""A store in a market sells in the market's currency (docs/MARKETS.md)."""
+		"""A store in a market sells in the market's currency (docs/MARKETS.md). One that is only read may
+		keep its prices in another: its orders say in which currency they were paid."""
 		if not self.market:
 			return
 		market = frappe.db.get_value(
@@ -307,12 +314,20 @@ class BridgeStoreConnection(Document):
 			return
 		main = self.store_main_currency
 		if main and main != market.currency and not self.flags.from_connection_test:
-			frappe.throw(
-				_(
-					"This store's main currency is {0}, but the market {1} is in {2}. Choose a market in {0}, or leave Market empty."
-				).format(main, self.market, market.currency),
-				frappe.ValidationError,
-			)
+			if cint(self.sending_allowed):
+				frappe.throw(
+					_(
+						"This store's main currency is {0}, but the market {1} is in {2}. Choose a market in {0}, or leave Market empty. To only read the store's orders that were paid in {2}, untick Sending to This Store Is Allowed."
+					).format(main, self.market, market.currency),
+					frappe.ValidationError,
+				)
+			if self.has_value_changed("market"):
+				frappe.msgprint(
+					_(
+						"This store keeps its prices in {0} and the market {1} is in {2}. Its orders paid in {2} become draft Sales Orders; an order paid in any other currency waits for a person. Nothing can be sent to this store while it has this market."
+					).format(main, self.market, market.currency),
+					alert=True,
+				)
 		if self.send_prices and not market.store_price_list:
 			frappe.throw(
 				_(

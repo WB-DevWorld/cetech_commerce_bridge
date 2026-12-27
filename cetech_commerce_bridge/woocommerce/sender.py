@@ -50,6 +50,9 @@ What it does with a change:
   own routes. It reads the shipment first and never moves it back. Never the order itself.
 - **A B2BKing group's price** (`price.group.save`, from `woocommerce/b2bking.py`): one product's
   price for one wholesale group, in B2BKing's own field for that group. Nothing else.
+- **A product's quantity prices** (`price.tiers.save`, from `woocommerce/quantity_tiers.py`): what one
+  piece costs from each quantity, for everyone or for one wholesale group, in B2BKing's own field for
+  them. They are taken away only while the store still shows what the store app sent.
 - **A stop** (`catalogue.product.stop`, from `woocommerce/stops.py`): a product the PIM keeps back becomes
   private at the store. It asks the PIM and reads the product first, and changes only one that is still
   kept back and still shown. The store app never puts it back on sale.
@@ -106,6 +109,8 @@ STOCK = "stock.level.save"
 PRICE = "price.regular.save"
 SALE = "price.sale.save"
 GROUP_PRICE = "price.group.save"
+# A product's quantity prices, for B2BKing (woocommerce/quantity_tiers.py).
+QUANTITY_PRICE = "price.tiers.save"
 STOP = "catalogue.product.stop"
 ORDER_STATUS = "order.status.save"
 # A Delivery Engine shipment's tracking and status (woocommerce/engine_progress.py).
@@ -119,11 +124,12 @@ OPERATIONS = (
 	SALE,
 	ORDER_STATUS,
 	GROUP_PRICE,
+	QUANTITY_PRICE,
 	STOP,
 	ENGINE_SHIPMENT,
 )
 # Changes whose payload is not a document of the store's.
-NO_DOCUMENT = (STOCK, PRICE, SALE, ORDER_STATUS, GROUP_PRICE, STOP, ENGINE_SHIPMENT)
+NO_DOCUMENT = (STOCK, PRICE, SALE, ORDER_STATUS, GROUP_PRICE, QUANTITY_PRICE, STOP, ENGINE_SHIPMENT)
 # The only status the store app gives an order, and the only ones it changes an order from.
 ORDER_STATUSES_SET = ("completed",)
 ORDER_CHANGED_FROM = ("processing", "on-hold")
@@ -205,6 +211,10 @@ class Sender:
 			from cetech_commerce_bridge.woocommerce.b2bking import send_group_price
 
 			return send_group_price(writer, change.get("payload") or {})
+		if operation == QUANTITY_PRICE:
+			from cetech_commerce_bridge.woocommerce import quantity_tiers
+
+			return quantity_tiers.send(writer, change.get("payload") or {})
 		if operation == CATEGORY:
 			return _category(writer, document, store)
 		base = "products"

@@ -25,7 +25,7 @@ Built on 28 November 2026 for feature 5 of the Commerce Bridge brief. **Switched
 | Price List for the Store's Prices | A selling price list in the market's currency. It also fills the Selling Price List of the draft Sales Orders |
 | Price List for Sale Prices | Optional: a second selling price list in the market's currency, as on a Store Connection (`docs/PRICES.md`) |
 
-When a market is saved, it is refused, with what to do, if: its company's accounts are kept in another currency; a price list is not for selling, or in another currency; the sale list is the same as the normal one; a warehouse, account or template is not of its company; or its currency is changed while a store of it sells in another. While a store of the market has another main currency (a connection test can find that after the store was given the market), any save of the market is refused, naming the store and saying what to do: a System Manager chooses a market in that currency for the store on its Store Connection, or empties its Market box. Messages name a store by its name, not its code.
+When a market is saved, it is refused, with what to do, if: its company's accounts are kept in another currency; a price list is not for selling, or in another currency; the sale list is the same as the normal one; a warehouse, account or template is not of its company; or its currency is changed while a store of it sells in another. While a store of the market has another main currency (a connection test can find that after the store was given the market), any save of the market is refused (unless the store is only read), naming the store and saying what to do: a System Manager chooses a market in that currency for the store on its Store Connection, or empties its Market box. Messages name a store by its name, not its code.
 
 What an order or a price waits for names who acts: Sales staff can neither open a Store Connection nor change a market, so the message says a System Manager chooses the market, the company or the price list, and a System Manager or PIM Manager presses Test the connection.
 
@@ -37,7 +37,7 @@ On the store's **Store Connection**, in the section **Market** at the end, a Sys
 
 **The Store's Main Currency**, beside it, is read each time the connection is tested, from the store's own settings: the currency its prices are kept in. A currency switcher at a store shows prices, and takes payment, in other currencies too. On the staging shop (WOOCS 1.5.7.1, USD main, GHS beside it) the switcher also changes the currency the store's status reports to the store app, to GHS, while the shop keeps its prices in USD. That is why the market is checked against the main currency and not the reported one. The connection's Store Currency still shows the reported one. Read on 28 and 30 November: `training.cetechbpa.com` sells in GHS only; `training.flairoc.com` is GHS main with USD beside it, so its status and its setting both say GHS, and an order paid there in USD would wait.
 
-A connection can name a market only in its store's main currency, when that is known.
+A connection can name a market only in its store's main currency, when that is known. **A store that is only read is the exception** (Sending to This Store Is Allowed is unticked; since 27 December 2026): it may keep its prices in one currency and have a market in another, for a shop that keeps its prices in dollars and lets customers in Ghana pay in cedis. An order says in which currency it was paid, on every amount, so the orders paid in the market's currency become draft Sales Orders with the market's company and tax, and any other waits for a person. A price does not say its currency, so nothing is worked out for such a store, and sending cannot be allowed while it has that market.
 
 ## The currencies must agree
 
@@ -46,7 +46,7 @@ Nothing is converted. A store with a market is used only while these are one cur
 | What does not agree | What happens |
 | --- | --- |
 | The store's main currency is not yet known | Its orders wait for a person, and no stock figure or price is worked out: "Press Test the connection" |
-| The store's main currency is not the market's (a USD store in a GHS market) | The same, saying both currencies: choose a market in the store's currency |
+| The store's main currency is not the market's (a USD store in a GHS market) | The same, saying both currencies: choose a market in the store's currency. For a store that is only read, only an order paid in another currency than the market's waits |
 | The market's company, or one of its price lists, is in another currency (changed after the market was saved) | The same, naming the company or the list |
 | An order paid in another currency than the market's (a customer who paid in GHS through the switcher, at a USD store in a USD market) | That order waits for a person: check it at the store, make its Sales Order by hand if it is a sale for ERPNext, then press Dealt With by Hand |
 
