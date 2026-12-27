@@ -30,7 +30,7 @@ from frappe import _
 from frappe.utils import flt
 
 from cetech_commerce_bridge import shop_shelves
-from cetech_commerce_bridge.guided import numbers
+from cetech_commerce_bridge.guided import numbers, once
 
 RECEIPT = "Purchase Receipt"
 MOVE = "Stock Entry"
@@ -189,6 +189,8 @@ def to_the_shelf(source_name, target_doc=None):
 
 	receipt = frappe.get_doc(RECEIPT, source_name)
 	receipt.check_permission("read")
+	if begun := once.draft(MOVE, drafts([source_name]).get(source_name)):
+		return begun
 	left = of_receipt(source_name, receipt.company)
 	if not left:
 		_nothing_waits(source_name)

@@ -64,6 +64,7 @@ class DamagedCase(CheckingCase):
 		"""The buyer presses the one button, saves what it filled in, and submits it."""
 		back = as_user(self.buyer, damaged.send_back, receipt)
 		as_user(self.buyer, back.insert)
+		self.assertEqual(as_user(self.buyer, damaged.send_back, receipt).name, back.name)
 		if submit:
 			as_user(self.buyer, back.submit)
 		return back

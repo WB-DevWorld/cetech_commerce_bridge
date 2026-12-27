@@ -33,6 +33,7 @@ from frappe import _
 from frappe.utils import add_days, cint, flt, fmt_money, getdate, nowdate
 
 from cetech_commerce_bridge.customer_requests import MATERIAL_REQUEST
+from cetech_commerce_bridge.guided import once
 from cetech_commerce_bridge.guided import requests as guided
 from cetech_commerce_bridge.guided.requests import ORDER
 
@@ -256,6 +257,11 @@ def order_from(source_name, target_doc=None):
 
 	doc = frappe.get_doc(ANSWER, source_name)
 	doc.check_permission("read")
+	started = frappe.db.get_value(
+		"Purchase Order Item", {"supplier_quotation": source_name, "docstatus": 0}, "parent"
+	)
+	if begun := once.draft("Purchase Order", started):
+		return begun
 	wanted = [row.material_request_item for row in doc.items if row.material_request_item]
 	left = _open_lines(wanted) if wanted else set()
 	rows = [

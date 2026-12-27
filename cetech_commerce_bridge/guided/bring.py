@@ -26,7 +26,7 @@ import frappe
 from frappe import _
 from frappe.utils import flt, getdate, nowdate
 
-from cetech_commerce_bridge.guided import numbers
+from cetech_commerce_bridge.guided import numbers, once
 
 REQUEST = "Bridge Customer Request"
 MATERIAL_REQUEST = "Material Request"
@@ -710,6 +710,8 @@ def to_bring(source_name: str, target_doc: str | dict | None = None):
 		frappe.throw(_("{0} asks for no move.").format(source_name), frappe.ValidationError)
 	if not (frappe.has_permission(MATERIAL_REQUEST, "read", source_name) or _requests_of(source_name)):
 		frappe.throw(_("Your login may not see this move."), frappe.PermissionError)
+	if draft := once.draft(MOVE, stands.begun):
+		return draft
 	if stands.left <= TINY:
 		frappe.throw(
 			_("Nothing is left to bring with Material Request {0}: it was moved or stopped already.").format(

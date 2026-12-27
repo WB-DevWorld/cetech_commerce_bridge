@@ -168,6 +168,7 @@
 				esc(row.doctype) +
 				'" data-name="' +
 				esc(row.name) +
+				(row.make ? '" data-make="' + esc(row.make) : "") +
 				'"><span class="cb-row-main"><span class="cb-row-name">' +
 				esc(row.title) +
 				'</span><span class="cb-muted">' +
@@ -231,6 +232,15 @@
 		else frappe.set_route("Form", record.doctype, record.name);
 	}
 
+	// ERPNext's own new document, filled in from the one the button names. Nothing is saved by it.
+	function make(frappe, method, name, again) {
+		if (!method || !name) return undefined;
+		const asked = frappe.model.open_mapped_doc({ method: method, source_name: name });
+		// Refused: somebody has done it since this page was read, so the page is read again (guided/once.py).
+		if (asked && asked.then && again) asked.then(null, again);
+		return asked;
+	}
+
 	function goTo(frappe, route) {
 		frappe.set_route.apply(frappe, [PAGE].concat(String(route || "").split("/").filter(Boolean)));
 	}
@@ -256,8 +266,9 @@
 	// Goods that came back are booked into stock with ERPNext's own return, opened filled in from the
 	// Delivery Note the button names. Nothing is booked until the person submits it.
 	const FROM_THE_NOTE = {
-		goods_back: "erpnext.stock.doctype.delivery_note.delivery_note.make_sales_return",
+		goods_back: "cetech_commerce_bridge.guided.once.goods_back",
 	};
+	const TO_INVOICE = "cetech_commerce_bridge.guided.invoices.take_it_off_the_invoice";
 	const COURIER = "cetech_commerce_bridge.guided.courier.";
 
 	// Goods that came back go out again with the same Shipment (guided/courier.py): the one thing
@@ -283,6 +294,24 @@
 			button.label,
 			button.label
 		);
+	}
+
+	// A draft payment that names the Sales Order names its invoice instead (guided/invoices.py).
+	function toInvoice(button, context) {
+		const frappe = context.frappe;
+		if (!button.name) return;
+		frappe.call({
+			method: TO_INVOICE,
+			args: { payment: button.name },
+			freeze: true,
+			callback: function (response) {
+				if (!response || !response.message) return;
+				frappe.show_alert({ message: t("Done"), indicator: "green" });
+				const frm = context.frm;
+				if (frm && frm.doc && frm.doc.name === button.name) return context.reload && context.reload();
+				open(frappe, { doctype: "Payment Entry", name: button.name });
+			},
+		});
 	}
 
 	// Whether this press can be made for this person: the order has a name they may use for it.
@@ -341,10 +370,12 @@
 				return frm.cscript.make_delivery_note_based_on_delivery_date(true);
 			}
 			return frappe.model.open_mapped_doc(
-				Object.assign({ method: "erpnext.selling.doctype.sales_order.sales_order.make_delivery_note" }, here ? { frm: frm } : { source_name: button.name })
+				Object.assign({ method: "cetech_commerce_bridge.guided.once.pack" }, here ? { frm: frm } : { source_name: button.name })
 			);
 		}
 		if (button.action === "send_again") return sendAgain(button, context);
+		if (button.action === "make") return make(frappe, button.method, button.name, context.reload);
+		if (button.action === "payment_to_invoice") return toInvoice(button, context);
 		if (FROM_THE_NOTE[button.action]) {
 			if (!button.name) return;
 			return frappe.model.open_mapped_doc({ method: FROM_THE_NOTE[button.action], source_name: button.name });
@@ -368,7 +399,8 @@
 		const data = at.dataset;
 		const frappe = context.frappe;
 		if (data.act === "sg-open") {
-			open(frappe, { doctype: data.doctype, name: data.name });
+			if (data.make) make(frappe, data.make, data.name, context.reload);
+			else open(frappe, { doctype: data.doctype, name: data.name });
 			return true;
 		}
 		if (!path) return false;
@@ -401,6 +433,20 @@
 		return row ? row.delivery_note : null;
 	}
 
+	// What an invoice, a credit note or a payment that is not saved yet was made from.
+	function billedFrom(frm) {
+		const row = (frm.doc.items || []).find((item) => item.delivery_note || item.sales_order);
+		if (!row) return null;
+		const made = row.delivery_note ? { delivery_note: row.delivery_note } : { sales_order: row.sales_order };
+		if (frm.doc.is_return && frm.doc.return_against) made.return_against = frm.doc.return_against;
+		return made;
+	}
+
+	function paysFor(frm) {
+		const row = (frm.doc.references || []).find((line) => line.reference_doctype === "Sales Invoice" && line.reference_name);
+		return row ? { sales_invoice: row.reference_name } : null;
+	}
+
 	// Which button of the form is the dark one (store_guided_lead.js, loaded by these forms only).
 	function lead(frm) {
 		if (root.storeGuidedLead) root.storeGuidedLead.drawn(frm, root.$);
@@ -419,6 +465,8 @@
 			if (frm.doctype === "Delivery Note" && frm.doc.is_return && frm.doc.return_against) args.return_against = frm.doc.return_against;
 			else if (frm.doctype === "Delivery Note" && madeFrom(frm)) args.sales_order = madeFrom(frm);
 			else if (frm.doctype === "Shipment" && carries(frm)) args.delivery_note = carries(frm);
+			else if (frm.doctype === "Sales Invoice" && !frm.doc.is_pos && billedFrom(frm)) Object.assign(args, billedFrom(frm));
+			else if (frm.doctype === "Payment Entry" && paysFor(frm)) Object.assign(args, paysFor(frm));
 			else return lead(frm);
 		}
 		const ticket = (frm.__store_guided = (frm.__store_guided || 0) + 1);

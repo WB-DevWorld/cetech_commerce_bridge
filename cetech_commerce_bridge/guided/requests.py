@@ -101,9 +101,9 @@ BUYING = {"Purchase User", "Purchase Manager"}
 STOCK = {"Stock User", "Stock Manager"}
 ACCOUNTS = {"Accounts User", "Accounts Manager"}
 
-MAKE_ORDER = "erpnext.stock.doctype.material_request.material_request.make_purchase_order"
+MAKE_ORDER = "cetech_commerce_bridge.guided.once.order"
 MAKE_QUOTATION = "erpnext.stock.doctype.material_request.material_request.make_request_for_quotation"
-MAKE_RECEIPT = "erpnext.buying.doctype.purchase_order.purchase_order.make_purchase_receipt"
+MAKE_RECEIPT = "cetech_commerce_bridge.guided.once.receive"
 
 FIELDS = (
 	"name",

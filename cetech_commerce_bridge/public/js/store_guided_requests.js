@@ -29,7 +29,7 @@
 	const PAGE = "store-home";
 	// Opened as they are made, without looking the links up again: what they were made from has decided.
 	const AS_MADE = [
-		"erpnext.buying.doctype.purchase_order.purchase_order.make_purchase_receipt",
+		"cetech_commerce_bridge.guided.once.receive",
 		"cetech_commerce_bridge.guided.market.order_from",
 		"cetech_commerce_bridge.guided.market.receipt_from",
 		"cetech_commerce_bridge.guided.bills.bill_for",
@@ -506,7 +506,12 @@
 				if (kind === "open") return frappe.set_route("Form", data.doctype, data.name);
 				if (kind === "full") return frappe.set_route("Form", REQUEST, data.name);
 				if (kind === "link") return toRoute(frappe, data.href);
-				if (kind === "make") return frappe.model.open_mapped_doc(mapped(data.method, { source_name: data.name }));
+				if (kind === "make") {
+					const asked = frappe.model.open_mapped_doc(mapped(data.method, { source_name: data.name }));
+					// Refused: somebody has done it since this page was read, so the page is read again.
+					if (asked && asked.then && ctx.again) asked.then(null, ctx.again);
+					return asked;
+				}
 				if (!state.page) return undefined;
 				if (kind === "step") {
 					state.shown = data.key || data.step;

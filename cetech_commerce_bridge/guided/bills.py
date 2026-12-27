@@ -25,7 +25,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, fmt_money, getdate, nowdate
 
-from cetech_commerce_bridge.guided import market
+from cetech_commerce_bridge.guided import market, once
 from cetech_commerce_bridge.guided import requests as guided
 from cetech_commerce_bridge.guided.requests import BILL, PAYMENT, RECEIPT
 
@@ -75,7 +75,10 @@ def to_credit(returns):
 
 
 def _left(receipts):
-	"""``{Purchase Receipt: (pieces no bill counts yet, pieces a bill counts and that went back)}``."""
+	"""``{Purchase Receipt: (pieces no bill counts yet, pieces a bill counts and that went back)}``.
+
+	Money a supplier takes off without goods going back (a debit note made from the bill) does not ask for
+	the bill again, though ERPNext then calls the delivery partly billed."""
 	if not receipts:
 		return {}
 	# ERPNext bills what was delivered or only what was accepted, by one box in Buying Settings.
@@ -89,7 +92,7 @@ def _left(receipts):
 		(tuple(receipts),),
 	)
 	names = [row[0] for row in rows]
-	came_from, went_back, billed = {}, {}, {}
+	came_from, went_back, billed, stands = {}, {}, {}, {}
 	for back, origin, pieces in frappe.db.sql(
 		"""select line.name, line.purchase_receipt_item,
 			-line.received_qty * coalesce(nullif(line.conversion_factor, 0), 1)
@@ -99,23 +102,27 @@ def _left(receipts):
 	):
 		came_from[back] = origin
 		went_back[origin] = went_back.get(origin, 0) + flt(pieces)
-	for detail, pieces in frappe.db.sql(
-		"""select line.pr_detail, sum(line.stock_qty) from `tabPurchase Invoice Item` line
+	for detail, bought, pieces in frappe.db.sql(
+		"""select line.pr_detail, sum(greatest(line.stock_qty, 0)), sum(line.stock_qty)
+		from `tabPurchase Invoice Item` line
 		join `tabPurchase Invoice` pi on pi.name = line.parent
 		where pi.docstatus = 1 and line.pr_detail in %s group by line.pr_detail""",
 		(tuple([*names, *came_from]) or ("",),),
 	):
 		# A debit note's rows name the goods that went back, with a minus before their number.
 		origin = came_from.get(detail, detail)
-		billed[origin] = billed.get(origin, 0) + flt(pieces)
+		billed[origin] = billed.get(origin, 0) + flt(bought)
+		stands[origin] = stands.get(origin, 0) + flt(pieces)
 	found = {}
 	for name, receipt, received, accepted in rows:
 		kept = flt(received) - flt(went_back.get(name))
 		if not all_delivered:
 			kept = min(kept, flt(accepted))
-		over = flt(billed.get(name)) - kept
 		write, credit = found.get(receipt, (0, 0))
-		found[receipt] = (write + max(-over, 0), credit + max(over, 0))
+		found[receipt] = (
+			write + max(kept - flt(billed.get(name)), 0),
+			credit + max(flt(stands.get(name)) - kept, 0),
+		)
 	return found
 
 
@@ -159,6 +166,10 @@ def bill_for(source_name, target_doc=None):
 	receipt = frappe.get_doc(RECEIPT, source_name)
 	receipt.check_permission("read")
 	frappe.has_permission(BILL, "create", throw=True)
+	if begun := once.draft(BILL, _draft_of(receipt.name)):
+		return begun
+	if not (to_credit([receipt.name]) if receipt.is_return else to_write([receipt.name])):
+		once.done_already(receipt.name)
 	bill = make_purchase_invoice(source_name, target_doc)
 	if receipt.is_return:
 		_against(bill, receipt.return_against)
@@ -251,6 +262,10 @@ def payment_for(source_name, target_doc=None):
 	"""ERPNext's own Payment Entry for a bill that is not paid, or for money a supplier gives back."""
 	from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
 
+	if begun := once.draft(PAYMENT, being_paid([source_name]).get(source_name)):
+		return begun
+	if abs(flt(frappe.db.get_value(BILL, source_name, "outstanding_amount"))) <= TINY:
+		once.done_already(source_name)
 	return get_payment_entry(BILL, source_name)
 
 

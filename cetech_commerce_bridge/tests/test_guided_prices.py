@@ -225,6 +225,7 @@ class TestComparingAndOrdering(PricesCase):
 		)
 
 		order = self.order_from(cheap)
+		self.assertEqual(as_user(self.manager, prices.order_from, cheap).name, order.name)
 		self.assertEqual((order.supplier, order.items[0].rate, order.items[0].qty), (FIRST, 10, 4))
 		self.assertEqual(order.items[0].material_request, request)
 		said = self.step(name)

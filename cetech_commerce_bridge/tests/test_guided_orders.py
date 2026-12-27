@@ -17,7 +17,7 @@ from cetech_pim.tests.factories import make_user
 from erpnext.selling.doctype.sales_order.sales_order import make_delivery_note
 
 from cetech_commerce_bridge import collection, dispatch, simple, wording
-from cetech_commerce_bridge.guided import addresses
+from cetech_commerce_bridge.guided import addresses, invoices
 from cetech_commerce_bridge.guided import orders as guided
 from cetech_commerce_bridge.tests.test_collection import FLAT_RATE, CollectCase, as_user
 from cetech_commerce_bridge.tests.test_orders import CONNECTION
@@ -91,6 +91,16 @@ class GuidedCase(CollectCase):
 
 		return as_user(user or self.keeper, make)
 
+	def invoice_of(self, note):
+		"""Accounts write and book the customer's invoice of a Delivery Note."""
+
+		def write():
+			invoice = invoices.invoice_for(note.name)
+			invoice.insert()
+			return submit("Sales Invoice", invoice.name)
+
+		return as_user(self.accounts, write)
+
 
 class TestAnOrderTheCustomerCollects(GuidedCase):
 	def test_each_person_has_one_next_action_from_the_draft_to_the_hand_over(self):
@@ -111,6 +121,7 @@ class TestAnOrderTheCustomerCollects(GuidedCase):
 				("payment", "todo"),
 				("ready", "todo"),
 				("handed_over", "todo"),
+				("invoiced", "todo"),
 			],
 		)
 		button = self.first(found)
@@ -151,6 +162,7 @@ class TestAnOrderTheCustomerCollects(GuidedCase):
 				("payment", "waiting"),
 				("ready", "here"),
 				("handed_over", "todo"),
+				("invoiced", "todo"),
 			],
 		)
 		self.assertEqual(
@@ -201,6 +213,7 @@ class TestAnOrderTheCustomerCollects(GuidedCase):
 				("payment", "done"),
 				("ready", "done"),
 				("handed_over", "here"),
+				("invoiced", "todo"),
 			],
 		)
 		# The draft that is there is the one to hand over: no second Delivery Note is offered.
@@ -224,8 +237,13 @@ class TestAnOrderTheCustomerCollects(GuidedCase):
 		self.assertIn("once", self.first(hands)["does"])
 		self.assertTrue(self.steps(hands)["handed_over"]["shown"])
 
-		# Handed over, once: nothing is left to press for anybody.
+		# Handed over, once: nothing is left to press for them, and accounts write the invoice.
 		as_user(self.keeper, submit, "Delivery Note", note.name)
+		for user in (self.sales, self.lead, self.keeper):
+			found = self.path(7101, user)
+			self.assertEqual(self.states(found)[-2:], [("handed_over", "done"), ("invoiced", "waiting")])
+			self.assertEqual(found["next"]["buttons"], [], user.name)
+		self.invoice_of(note)
 		for user in (self.sales, self.lead):
 			found = self.path(7101, user)
 			self.assertEqual({state for _key, state in self.states(found)}, {"done"}, user.name)
@@ -276,7 +294,8 @@ class TestAnOrderThatIsDelivered(GuidedCase):
 		found = self.path(7201)
 		self.assertEqual(found["kind"], "deliver")
 		self.assertEqual(
-			[key for key, _state in self.states(found)], ["order", "sales_order", "packed", "sent"]
+			[key for key, _state in self.states(found)],
+			["order", "sales_order", "packed", "sent", "invoiced"],
 		)
 		draft.submit()
 		found = self.path(7201)
@@ -305,7 +324,16 @@ class TestAnOrderThatIsDelivered(GuidedCase):
 
 		as_user(self.keeper, submit, "Delivery Note", note.name)
 		found = self.path(7201)
-		self.assertEqual({state for _key, state in self.states(found)}, {"done"})
+		self.assertEqual(
+			self.states(found),
+			[
+				("order", "done"),
+				("sales_order", "done"),
+				("packed", "done"),
+				("sent", "done"),
+				("invoiced", "waiting"),
+			],
+		)
 		# Nothing names its Delivery Note on a run or a Shipment, so no step claims that it arrived.
 		self.assertNotIn("arrived", self.steps(found))
 		self.assertTrue(any("sent it out on" in line for line in found["did"]))
@@ -657,17 +685,18 @@ class TestOnceTheGoodsHaveLeft(GuidedCase):
 	def test_it_says_sent_out_or_handed_over_and_delivered_only_when_something_records_it(self):
 		sent = self.pick_up(7251, shipping_lines=FLAT_RATE)
 		note = self.deliver(sent)
-		self.assertEqual(self.card(self.path(7251)), ("green", "Sent out", "Nothing more needs doing."))
+		left = "Nothing more needs doing for the goods. Its invoice is still to book."
+		self.assertEqual(self.card(self.path(7251)), ("blue", "Sent out", left))
 		handed = self.pick_up(7252)
 		self.deliver(handed)
-		self.assertEqual(self.card(self.path(7252)), ("green", "Handed over", "Nothing more needs doing."))
+		self.assertEqual(self.card(self.path(7252)), ("blue", "Handed over", left))
 		# A rider's stop that is marked says the customer has it: only then is it Delivered.
 		order = self.kept(7251)
 		facts = guided._facts(order)
 		facts.stops = [frappe._dict(delivery_note=note.name, visited=1, parent="TRIP-1")]
 		facts.visited = [note.name]
 		card = as_user(self.sales, simple.next_step, order, ())
-		guided._say_what_left(card, order, facts)
+		guided._say_what_left(card, order, facts, None)
 		self.assertEqual(card["title"], "Delivered")
 
 	def test_a_payment_still_to_book_is_named_and_what_happened_last_is_told_last(self):
@@ -691,10 +720,13 @@ class TestOnceTheGoodsHaveLeft(GuidedCase):
 		accounts = self.path(7253, self.accounts)
 		self.assertEqual(accounts["next"]["title"], "Book the payment")
 		self.assertIn("For the goods: Sent out.", accounts["others"])
-		# Booked after the goods left: that is what happened last, and now nothing is open.
+		# Booked after the goods left: that is what happened last, and now only the invoice is open.
 		as_user(self.accounts, submit, "Payment Entry", payment)
 		done = self.path(7253)
-		self.assertEqual(self.card(done), ("green", "Sent out", "Nothing more needs doing."))
+		self.assertEqual(
+			self.card(done),
+			("blue", "Sent out", "Nothing more needs doing for the goods. Its invoice is still to book."),
+		)
 		self.assertIn("booked the payment on", done["did"][-1])
 		self.assertTrue(any("sent it out on" in line for line in done["did"][:-1]))
 
