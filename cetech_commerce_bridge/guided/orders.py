@@ -60,7 +60,8 @@ SALES_ORDER, DELIVERY_NOTE, PAYMENT_ENTRY, SALES_INVOICE = (
 	"Sales Invoice",
 )
 # The ERPNext forms that carry the line of an order of a shop.
-FORMS = (SALES_ORDER, DELIVERY_NOTE, PAYMENT_ENTRY, SALES_INVOICE)
+SHIPMENT = "Shipment"
+FORMS = (SALES_ORDER, DELIVERY_NOTE, PAYMENT_ENTRY, SALES_INVOICE, SHIPMENT)
 
 WAITING = "Waiting"
 MADE = "Made"
@@ -82,7 +83,9 @@ ORDER_STEP, CHECKED, PAID, READY, HANDED, PACKED, SENT, ARRIVED = (
 )
 DONE, HERE, TODO, OPEN, WAITS, BLOCKED = "done", "here", "todo", "open", "waiting", "blocked"
 # ERPNext's own words for a Shipment that did not reach the customer.
-FAILED_DELIVERY = ("Returned", "Lost")
+RETURNED, LOST = "Returned", "Lost"
+FAILED_DELIVERY = (RETURNED, LOST)
+ON_ITS_WAY = "In Progress"
 DELIVERED = "Delivered"
 
 ROWS_ON_LIST = 20
@@ -168,21 +171,29 @@ def _decide(order, lines=(), here=None):
 		others.append(booking["sentence"])
 	card = _failed_delivery(facts) or _still_on_the_way(card, facts)
 	if here and here[1]:
+		card = _on_its_shipment(card, here, facts)
+		card = _on_its_return(card, here)
 		_act_here(card, here, facts)
 	return facts, card, booking, also, others, goods
 
 
 @frappe.whitelist()
-def for_document(doctype, name=None, sales_order=None):
-	"""The same for the ERPNext form a person has open: a Sales Order, Delivery Note, Payment Entry
-	or Sales Invoice that belongs to an order of a shop. None for any other document, and for a
-	person who may not read that document. It reads only.
+def for_document(doctype, name=None, sales_order=None, delivery_note=None, return_against=None):
+	"""The same for the ERPNext form a person has open: a Sales Order, Delivery Note, Payment Entry,
+	Sales Invoice or courier's Shipment that belongs to an order of a shop. None for any other
+	document, and for a person who may not read that document. It reads only.
 
-	``sales_order``: for a Delivery Note that is not saved yet, the Sales Order it was made from."""
+	``sales_order``: for a Delivery Note that is not saved yet, the Sales Order it was made from.
+	``delivery_note``: for a Shipment that is not saved yet, the Delivery Note it was made from.
+	``return_against``: for a return of goods that is not saved yet, the Delivery Note it is against."""
 	if doctype not in FORMS:
 		return None
+	if doctype == DELIVERY_NOTE and return_against and not (name and frappe.db.exists(doctype, name)):
+		return _for_new_return(return_against)
 	if doctype == DELIVERY_NOTE and sales_order and not (name and frappe.db.exists(doctype, name)):
 		return _for_new_delivery_note(sales_order)
+	if doctype == SHIPMENT and delivery_note and not (name and frappe.db.exists(doctype, name)):
+		return _for_new_shipment(delivery_note)
 	if not name or not frappe.db.exists(doctype, name):
 		return None
 	if not frappe.has_permission(doctype, "read", doc=name):
@@ -230,10 +241,95 @@ def _for_new_delivery_note(sales_order):
 	return found
 
 
+def _for_new_return(delivery_note):
+	"""A return of goods just made against a Delivery Note and not saved yet. It is a Delivery Note
+	too, and nothing of what the line says about packing fits it."""
+	if not frappe.db.exists(DELIVERY_NOTE, delivery_note):
+		return None
+	if not frappe.has_permission(DELIVERY_NOTE, "read", doc=delivery_note):
+		return None
+	order = order_of(DELIVERY_NOTE, delivery_note)
+	if not order or not frappe.has_permission(DELIVERY_NOTE, "create"):
+		return None
+	found = path(frappe.get_doc(ORDER, order), here=(DELIVERY_NOTE, None))
+	found["others"] = [_then(found["next"]), *found["others"]]
+	found["next"] = {
+		"tone": "blue",
+		"title": _("Check this return and save it"),
+		"why": _(
+			"It is a return against Delivery Note {0} and not saved yet. Keep the lines of the goods that came back, with how many, and take out a line whose goods did not."
+		).format(delivery_note),
+		"tip": None,
+		"who": None,
+		"buttons": [
+			{
+				"action": "save_here",
+				"label": _("Save the draft return"),
+				"ask": None,
+				"does": _(
+					"Saving moves no stock. The goods are in stock again once the return is submitted."
+				),
+			}
+		],
+	}
+	found["back"] = {
+		"label": _("Back to the Delivery Note"),
+		"doctype": DELIVERY_NOTE,
+		"name": delivery_note,
+	}
+	return found
+
+
+def _for_new_shipment(delivery_note):
+	"""A courier's Shipment just made from a Delivery Note and not saved yet. ERPNext's form asks for
+	four things and names none of them as the next thing to do: the line does."""
+	if not frappe.db.exists(DELIVERY_NOTE, delivery_note):
+		return None
+	if not frappe.has_permission(DELIVERY_NOTE, "read", doc=delivery_note):
+		return None
+	order = order_of(DELIVERY_NOTE, delivery_note)
+	if not order or not frappe.has_permission(SHIPMENT, "create"):
+		return None
+	found = path(frappe.get_doc(ORDER, order), here=(SHIPMENT, None))
+	found["others"] = [_then(found["next"]), *found["others"]]
+	found["next"] = {
+		"tone": "blue",
+		"title": _("Fill in this Shipment and save it"),
+		"why": _(
+			"It is made from Delivery Note {0} and not saved yet. ERPNext asks for four things: the address the courier collects from, the day of collection, what is in the parcel, and one line under Parcels with its weight and how many there are."
+		).format(delivery_note),
+		"tip": None,
+		"who": None,
+		"buttons": [
+			{
+				"action": "save_here",
+				"label": _("Save the draft Shipment"),
+				"ask": None,
+				"does": _(
+					"Saving sends nothing and tells nobody. The goods count as with the courier once the Shipment is submitted."
+				),
+			}
+		],
+	}
+	found["back"] = {
+		"label": _("Back to the Delivery Note"),
+		"doctype": DELIVERY_NOTE,
+		"name": delivery_note,
+	}
+	return found
+
+
 def order_of(doctype, name):
 	"""The store order an ERPNext document belongs to, or None."""
 	sales_orders = []
-	if doctype == SALES_ORDER:
+	if doctype == SHIPMENT:
+		notes = frappe.get_all(
+			"Shipment Delivery Note",
+			filters={"parent": name, "parenttype": SHIPMENT},
+			pluck="delivery_note",
+		)
+		sales_orders = _against(DELIVERY_NOTE, notes, "against_sales_order")
+	elif doctype == SALES_ORDER:
 		sales_orders = [name, frappe.db.get_value(SALES_ORDER, name, "amended_from")]
 	elif doctype == DELIVERY_NOTE:
 		against = frappe.db.get_value(DELIVERY_NOTE, name, "return_against")
@@ -282,8 +378,10 @@ def _facts(order):
 		sales_order=None,
 		notes=[],
 		returns=[],
+		return_drafts=[],
 		payment=None,
 		shipments=[],
+		shipment_drafts=[],
 		stops=[],
 		visited=[],
 		on_board=False,
@@ -318,7 +416,7 @@ def _facts(order):
 			frappe.get_all(
 				DELIVERY_NOTE,
 				filters={"name": ("in", names), "docstatus": ("<", 2)},
-				fields=["name", "docstatus", "is_return", "posting_date", "creation"],
+				fields=["name", "docstatus", "is_return", "return_against", "posting_date", "creation"],
 				order_by="creation asc",
 			)
 			if names
@@ -326,10 +424,12 @@ def _facts(order):
 		)
 		facts.notes = [row for row in rows if not cint(row.is_return)]
 		facts.returns = [row for row in rows if cint(row.is_return) and row.docstatus == 1]
+		facts.return_drafts = [row for row in rows if cint(row.is_return) and row.docstatus == 0]
 		facts.payment = _payment(order, order.sales_order)
 		sent = [row.name for row in facts.notes if row.docstatus == 1]
 		if sent:
 			facts.shipments = _shipments(sent)
+			facts.shipment_drafts = _shipments(sent, drafts=True)
 			facts.stops = _stops(sent)
 			facts.visited = [row.delivery_note for row in facts.stops if cint(row.visited)]
 			facts.on_board = _on_the_board(facts.sales_order.company)
@@ -403,19 +503,62 @@ def _on_the_board(company):
 	return bool(cint(config.enabled) and config.company and config.company == company)
 
 
-def _shipments(notes):
-	names = frappe.get_all(
+def _shipments(notes, drafts=False):
+	"""The submitted Shipments that carry these Delivery Notes, oldest first, each with ``notes``: the
+	ones of these it carries. ``drafts``: the ones not submitted yet instead."""
+	carried = {}
+	for row in frappe.get_all(
 		"Shipment Delivery Note",
 		filters={"delivery_note": ("in", notes), "parenttype": "Shipment"},
-		pluck="parent",
-	)
-	if not names:
+		fields=["parent", "delivery_note"],
+	):
+		carried.setdefault(row.parent, []).append(row.delivery_note)
+	if not carried:
 		return []
-	return frappe.get_all(
+	rows = frappe.get_all(
 		"Shipment",
-		filters={"name": ("in", list(dict.fromkeys(names))), "docstatus": 1},
-		fields=["name", "tracking_status", "modified"],
+		filters={"name": ("in", list(carried)), "docstatus": 0 if drafts else 1},
+		fields=["name", "tracking_status", "creation", "modified"],
 		order_by="creation asc",
+	)
+	told = {} if drafts else _told_of([row.name for row in rows])
+	for row in rows:
+		row.notes = carried[row.name]
+		row.told = told.get(row.name, [])
+	return rows
+
+
+def _told_of(names):
+	"""What was said about each of these Shipments after it was submitted, oldest first, as
+	``(when, who, before, now)``: each change of its Tracking Status in ERPNext's own record of its
+	changes. That record is the only place that keeps a delivery that failed once the same Shipment is
+	on its way again."""
+	told = {}
+	if not names:
+		return told
+	for version in frappe.get_all(
+		"Version",
+		filters={"ref_doctype": SHIPMENT, "docname": ("in", names)},
+		fields=["docname", "owner", "creation", "data"],
+		order_by="creation asc",
+		limit=MOST_LOOKED_AT,
+	):
+		try:
+			changed = (json.loads(version.data or "{}") or {}).get("changed") or []
+		except ValueError:
+			continue
+		for row in changed:
+			if row and row[0] == "tracking_status" and len(row) >= 3:
+				told.setdefault(version.docname, []).append(
+					(version.creation, version.owner, row[1] or "", row[2] or "")
+				)
+	return told
+
+
+def _failed_before(row):
+	"""Whether this Shipment, which is on its way, said before that its delivery failed."""
+	return row.tracking_status not in FAILED_DELIVERY and any(
+		now in FAILED_DELIVERY for _when, _who, _before, now in row.get("told") or []
 	)
 
 
@@ -630,24 +773,57 @@ def _on_the_way(facts):
 	Delivery Trip, whose stop the rider marks), a courier's Shipment and its Tracking Status, or the
 	Dispatch Board where it is on. None for an order that none of them names: nothing then says
 	whether the customer has the goods, and the order has no step for it."""
-	sent = [row.name for row in facts.notes if row.docstatus == 1]
-	if not sent or not (facts.shipments or facts.stops or facts.on_board):
+	sent = _still_out(facts)
+	drafts = facts.get("shipment_drafts")
+	shipments = _shipments_out(facts)
+	if not sent or not (shipments or facts.stops or facts.on_board or drafts):
 		return None
-	statuses = [row.tracking_status for row in facts.shipments]
+	statuses = [row.tracking_status for row in shipments]
 	if statuses and statuses[-1] in FAILED_DELIVERY and not facts.visited:
 		return BLOCKED, _("its Shipment says {0}. The delivery failed").format(_(statuses[-1]))
 	arrived = set(facts.visited)
-	if statuses and all(status == DELIVERED for status in statuses):
-		arrived.update(sent)
+	# The last Shipment that carried a Delivery Note says where its goods are: a delivery that failed
+	# and was sent again has arrived once the second Shipment says Delivered.
+	last = {}
+	for row in shipments:
+		for note in row.get("notes") or sent:
+			last[note] = row.tracking_status
+	arrived.update(note for note in sent if last.get(note) == DELIVERED)
 	if arrived.issuperset(sent):
 		return DONE, _("the customer has it")
-	if any(status in FAILED_DELIVERY for status in statuses):
-		return WAITS, _("a delivery failed. It is on its way again")
+	if any(_failed_before(row) for row in shipments):
+		return WAITS, _("with the courier again, after a delivery that failed")
 	if facts.stops:
 		return WAITS, _("on a rider's run")
-	if facts.shipments:
+	if shipments:
 		return WAITS, _("with the courier")
+	if drafts:
+		return WAITS, _("not with the courier yet: their Shipment is a draft")
 	return WAITS, _("on the Dispatch Board, for a rider's run or a courier")
+
+
+def _came_back(facts):
+	"""The Delivery Notes whose delivery failed and whose goods were then booked back into stock with
+	a return: nothing of them is on its way any more. The order is packed and sent anew, as its Sales
+	Order says, and what happened stays in "Everything so far"."""
+	back = {row.get("return_against") for row in facts.get("returns") or []}
+	last = {}
+	for row in facts.shipments:
+		for note in row.get("notes") or []:
+			last[note] = row.tracking_status
+	return {note for note in back if note and last.get(note) in FAILED_DELIVERY}
+
+
+def _still_out(facts):
+	"""The submitted Delivery Notes whose goods did not come back after a failed delivery."""
+	back = _came_back(facts)
+	return [row.name for row in facts.notes if row.docstatus == 1 and row.name not in back]
+
+
+def _shipments_out(facts):
+	"""The Shipments that carry goods which are still out, oldest first."""
+	out = set(_still_out(facts))
+	return [row for row in facts.shipments if not row.get("notes") or out & set(row.notes)]
 
 
 def _draft_note(facts):
@@ -711,6 +887,8 @@ def _step_of(here, facts):
 			return HANDED
 		note = next((row for row in facts.notes if row.name == name), None)
 		return PACKED if not name or (note and note.docstatus == 0) else SENT
+	if doctype == SHIPMENT:
+		return ARRIVED
 	return None
 
 
@@ -777,11 +955,28 @@ def _name_by_outcome(card, facts):
 				"It opens the draft. Submitting it holds the goods for this customer; it books no money."
 			)
 		elif button.get("doctype") == SALES_ORDER and sales_order and sales_order.docstatus == 1:
-			if sales_order.status in ("On Hold", "Closed"):
+			if sales_order.status in ("On Hold", "Closed") or not frappe.has_permission(
+				DELIVERY_NOTE, "create"
+			):
 				continue
-			button["label"] = _("Make its Delivery Note")
-			button["does"] = _("It opens the Sales Order: choose Create, then Delivery Note.")
-			button["make_note"] = 1
+			# ERPNext's own "Create, Delivery Note" of the Sales Order, in one press from wherever the
+			# order is looked at. The note opens filled in, and is the person's to check and save.
+			button.update(
+				action="make_note",
+				make_note=1,
+				label=_("Make its Delivery Note"),
+				does=_(
+					"It opens a new Delivery Note, filled in from the Sales Order. It is a draft: nothing leaves stock yet."
+				),
+			)
+			if card.get("why") == _("On the Sales Order, choose Create, then Delivery Note."):
+				card["why"] = _("Pack the goods. Then make its Delivery Note.")
+			if _came_back(facts):
+				# What to agree with the customer comes before a second try.
+				card["title"] = _("Send it again")
+				card["why"] = _(
+					"The delivery failed and the goods are back in stock. Agree a new delivery with the customer, pack the goods and make a new Delivery Note. If they no longer want them, cancel and refund the order at the shop."
+				)
 
 
 def _not_into_a_refusal(card, facts):
@@ -958,7 +1153,23 @@ def _still_on_the_way(card, facts):
 		"who": None,
 		"buttons": [],
 	}
-	if not (facts.stops or facts.shipments):
+	drafts = facts.get("shipment_drafts")
+	if drafts and not (facts.stops or facts.shipments):
+		draft = drafts[-1]
+		if frappe.has_permission(SHIPMENT, "write", doc=draft.name):
+			card["buttons"].append(
+				{
+					"action": "open",
+					"label": _("Finish its Shipment"),
+					"doctype": SHIPMENT,
+					"name": draft.name,
+					"ask": None,
+					"does": _("It opens the draft Shipment. Nothing is sent until you submit it."),
+				}
+			)
+		else:
+			card["who"] = _("Someone with the Stock Manager role finishes its Shipment.")
+	elif not (facts.stops or facts.shipments):
 		if set(board.ROLES) & set(frappe.get_roles()):
 			card["buttons"].append(
 				{
@@ -973,41 +1184,250 @@ def _still_on_the_way(card, facts):
 			card["who"] = _("Stock staff do this on the Dispatch Board.")
 	else:
 		card["who"] = _("The rider or the courier's Shipment says when it has arrived.")
+		if facts.shipments and frappe.has_permission("Shipment", "write"):
+			# Whoever keeps the courier's Shipment says how it ended, on ERPNext's own form.
+			last = facts.shipments[-1]
+			card["buttons"].append(
+				{
+					"action": "open",
+					"label": _("Say whether it arrived"),
+					"doctype": "Shipment",
+					"name": last.name,
+					"ask": None,
+					"does": _(
+						"It opens Shipment {0}. Set its Tracking Status to Delivered once the customer has the goods, or to Returned or Lost if the delivery failed, then save."
+					).format(last.name),
+				}
+			)
 	return card
 
 
 def _failed_delivery(facts):
-	"""A Shipment that says Returned or Lost, with none after it: a person decides what happens. Both
-	ways are ERPNext's own. None while no delivery has failed, or once it is on its way again."""
-	if not facts.shipments or facts.visited:
+	"""A Shipment that says Returned or Lost: a person decides what happens. None while no delivery
+	has failed, once it is on its way again, and once the goods were booked back into stock.
+
+	ERPNext lets a Delivery Note be in one submitted Shipment only, so goods that came back go out
+	again with the same Shipment: a new day of collection, and In Progress again (guided/courier.py).
+	The other way is ERPNext's return against the Delivery Note. A parcel the courier lost is neither
+	sent again nor booked back: the goods are gone, and a person decides what the customer gets."""
+	shipments = _shipments_out(facts)
+	if not shipments or facts.visited:
 		return None
-	last = facts.shipments[-1]
+	last = shipments[-1]
 	if last.tracking_status not in FAILED_DELIVERY:
 		return None
+	reads = bool(frappe.has_permission(SHIPMENT, "read", doc=last.name))
+	opens = {
+		"action": "open",
+		"label": _("Open the Shipment"),
+		"doctype": SHIPMENT,
+		"name": last.name,
+		"ask": None,
+		"minor": 1,
+		"does": _("It opens the Shipment. Opening it changes nothing."),
+	}
+	if last.tracking_status == LOST:
+		return {
+			"tone": "orange",
+			"title": _("The courier lost the parcel"),
+			"why": _(
+				"Shipment {0} says Lost. The goods are gone, so a person decides what the customer gets: the money back at the shop, or the same goods again on a new Sales Order. If the parcel turns up, say so on the Shipment: set its Tracking Status to what happened."
+			).format(last.name),
+			"tip": None,
+			"who": None,
+			"buttons": [opens] if reads else [],
+		}
 	card = {
 		"tone": "orange",
 		"title": _("The delivery failed"),
 		"why": _(
-			"Shipment {0} says {1}. Send the goods again with a new Shipment, or book them back with a return against the Delivery Note."
-		).format(last.name, _(last.tracking_status)),
+			"Shipment {0} says Returned: the goods came back. Send them again with the same Shipment, or book them back into stock with a return against the Delivery Note."
+		).format(last.name),
 		"tip": None,
 		"who": None,
 		"buttons": [],
 	}
-	if frappe.has_permission("Shipment", "read"):
+	sent = _still_out(facts)
+	note = next((name for name in last.get("notes") or [] if name in sent), None) or (
+		sent[-1] if sent else None
+	)
+	if frappe.has_permission(SHIPMENT, "write", doc=last.name):
 		card["buttons"].append(
 			{
-				"action": "open",
-				"label": _("Open the Shipment"),
-				"doctype": "Shipment",
+				"action": "send_again",
+				"label": _("Send it again"),
+				"doctype": SHIPMENT,
 				"name": last.name,
 				"ask": None,
-				"does": _("It opens the Shipment. Opening it changes nothing."),
+				"ask_day": _("Which day does the courier collect it again?"),
+				"does": _(
+					"It asks for the day the courier collects the goods again, writes it on Shipment {0} and sets its Tracking Status to In Progress. The order then says With the courier."
+				).format(last.name),
 			}
 		)
 	else:
-		card["who"] = _("Someone with the Stock Manager role does this.")
+		card["who"] = _("Someone with the Stock Manager role sends it again.")
+	begun = next((row for row in facts.get("return_drafts") or [] if row.get("return_against") == note), None)
+	if begun and frappe.has_permission(DELIVERY_NOTE, "read", doc=begun.name):
+		# Booking back was begun: that draft is finished, not a second one made.
+		card["why"] = _(
+			"Shipment {0} says Returned: the goods came back. A return, {1}, is made as a draft: check it and submit it, and the goods are in stock again."
+		).format(last.name, begun.name)
+		card["buttons"] = [
+			{
+				"action": "open",
+				"label": _("Finish booking the goods back"),
+				"doctype": DELIVERY_NOTE,
+				"name": begun.name,
+				"ask": None,
+				"does": _("It opens the draft return. Nothing is booked until you submit it."),
+			}
+		]
+	elif (
+		note
+		and frappe.has_permission(DELIVERY_NOTE, "create")
+		and not addresses.of_selling(facts.sales_order)
+	):
+		# A return is a Delivery Note too: it is not offered to a login ERPNext would refuse over the
+		# customer's address (guided/addresses.py).
+		card["buttons"].append(
+			{
+				"action": "goods_back",
+				"label": _("Book the goods back into stock"),
+				"doctype": DELIVERY_NOTE,
+				"name": note,
+				"ask": None,
+				"minor": 1,
+				"does": _(
+					"It opens a return against Delivery Note {0}. Nothing is booked until you submit it."
+				).format(note),
+			}
+		)
+	if reads:
+		card["buttons"].append(opens)
 	return card
+
+
+def _on_its_shipment(card, here, facts):
+	"""On the form of a courier's Shipment of this order the card is about that Shipment: a draft is
+	submitted once the courier has the goods, and one that is with the courier is told how it ended.
+	Both are the form's own Submit and Save, so ERPNext checks as it always does. A Shipment that has
+	ended keeps the order's own card, without a button that would open the form it stands on."""
+	doctype, name = here
+	if doctype != SHIPMENT:
+		return card
+	row = frappe.db.get_value(SHIPMENT, name, ["docstatus", "tracking_status"], as_dict=True)
+	if not row:
+		return card
+	if row.docstatus == 0:
+		mine = bool(frappe.has_permission(SHIPMENT, "submit", doc=name))
+		return {
+			"tone": "blue",
+			"title": _("Give it to the courier"),
+			"why": _(
+				"This Shipment is a draft. Check the address the courier collects from, the day and the parcel. Submit it once the courier has the goods."
+			),
+			"tip": None,
+			"who": None if mine else _("Someone with the Stock Manager role submits it."),
+			"buttons": [
+				{
+					"action": "submit_here",
+					"label": _("Say it is with the courier"),
+					"ask": None,
+					"does": _(
+						"It submits this Shipment. The order then says that its goods are with the courier."
+					),
+				}
+			]
+			if mine
+			else [],
+		}
+	newest = facts.shipments[-1].name if facts.shipments else None
+	if row.docstatus == 1 and name == newest and row.tracking_status not in (DELIVERED, *FAILED_DELIVERY):
+		mine = bool(frappe.has_permission(SHIPMENT, "write", doc=name))
+		return {
+			"tone": "blue",
+			"title": _("With the courier"),
+			"why": _(
+				"When the courier reports, say here how it ended. For a parcel the courier lost, set Tracking Status to Lost in the form and save."
+			),
+			"tip": _(
+				"Proof from the courier, such as a signed slip or a photo, can be attached to this Shipment, beside the form, before you say how it ended."
+			),
+			"who": None if mine else _("Someone with the Stock Manager role says how it ended."),
+			"buttons": [
+				{
+					"action": "set_here",
+					"field": "tracking_status",
+					"value": DELIVERED,
+					"label": _("The customer has the goods"),
+					"ask": None,
+					"confirm": _(
+						"Say that the customer has the goods? It sets this Shipment's Tracking Status to Delivered and saves it. A shop that is told how deliveries go is told at once."
+					),
+					"does": _(
+						"It sets Tracking Status to Delivered and saves. The order then says Delivered."
+					),
+				},
+				{
+					"action": "set_here",
+					"field": "tracking_status",
+					"value": RETURNED,
+					"label": _("The delivery failed"),
+					"ask": None,
+					"minor": 1,
+					"confirm": _(
+						"Say that the delivery failed and the goods came back? It sets this Shipment's Tracking Status to Returned and saves it. The order then asks whether to send them again or to book them back into stock."
+					),
+					"does": _("It sets Tracking Status to Returned and saves."),
+				},
+			]
+			if mine
+			else [],
+		}
+	card["buttons"] = [
+		button
+		for button in card.get("buttons") or []
+		if not (
+			button.get("action") == "open"
+			and button.get("doctype") == SHIPMENT
+			and button.get("name") == name
+		)
+	]
+	return card
+
+
+def _on_its_return(card, here):
+	"""On the form of a draft return of this order's goods, the card is about that return: check it
+	and submit it. The submit is the form's own. A submitted return keeps the order's card."""
+	doctype, name = here
+	if doctype != DELIVERY_NOTE:
+		return card
+	row = frappe.db.get_value(doctype, name, ["docstatus", "is_return", "return_against"], as_dict=True)
+	if not row or not cint(row.is_return) or row.docstatus != 0:
+		return card
+	mine = bool(frappe.has_permission(DELIVERY_NOTE, "submit", doc=name))
+	return {
+		"tone": "blue",
+		"title": _("Book the goods back into stock"),
+		"why": _(
+			"This is a draft return against Delivery Note {0}. Check that its lines are the goods that came back, with how many."
+		).format(row.return_against),
+		"tip": None,
+		"who": None if mine else _("Someone with the Stock User or the Sales User role submits it."),
+		"buttons": [
+			{
+				"action": "submit_here",
+				"label": _("Book the goods back into stock"),
+				"ask": None,
+				"does": _(
+					"It submits this return: the goods are in stock again, once. The order then says what is still to deliver."
+				),
+			}
+		]
+		if mine
+		else [],
+	}
 
 
 def _act_here(card, here, facts):
@@ -1029,15 +1449,6 @@ def _act_here(card, here, facts):
 			)
 			return
 		if frappe.db.get_value(doctype, name, "docstatus") != 0:
-			if button.get("make_note"):
-				if card.get("why") == _("On the Sales Order, choose Create, then Delivery Note."):
-					card["why"] = _("Pack the goods. Then make its Delivery Note here.")
-				button.update(
-					action="make_note",
-					does=_(
-						"It makes the Delivery Note from this Sales Order, as Create, Delivery Note does. It is a draft: nothing leaves stock yet."
-					),
-				)
 			continue
 		if not frappe.has_permission(doctype, "submit", doc=name):
 			continue
@@ -1148,13 +1559,35 @@ def _did(order, facts):
 		# Where no record of its changes tells when it was submitted, the note's own time places it.
 		later.append((when or note.creation, words))
 	for row in facts.shipments:
-		if row.tracking_status:
-			later.append((row.modified, _("Shipment {0}: {1}.").format(row.name, _(row.tracking_status))))
+		when, words = _submitted(
+			SHIPMENT,
+			row.name,
+			_("{0} gave it to the courier on {1}."),
+			_("It was given to the courier."),
+		)
+		later.append((when or row.get("creation") or row.modified, words))
+		told = row.get("told") or []
+		for when, who, before, now in told:
+			sentence = _said_of_a_shipment(before, now)
+			if sentence:
+				later.append((when, sentence.format(_person(who), _day(when), row.name)))
+		if row.tracking_status in (DELIVERED, *FAILED_DELIVERY) and not any(
+			now == row.tracking_status for _when, _who, _before, now in told
+		):
+			# Said when the Shipment was made, or where no record of its changes is kept.
+			plain = {
+				DELIVERED: _("The courier delivered it (Shipment {0})."),
+				RETURNED: _("The delivery failed and the goods came back (Shipment {0})."),
+				LOST: _("The courier lost the parcel (Shipment {0})."),
+			}[row.tracking_status]
+			later.append((row.modified, plain.format(row.name)))
 	for note in facts.returns:
 		later.append(
 			(
 				note.creation,
-				_("Goods came back on {0} (return {1}).").format(_date(note.posting_date), note.name),
+				_("The goods were booked back into stock on {0} (return {1}).").format(
+					_date(note.posting_date), note.name
+				),
 			)
 		)
 	# What a person answered the shop with has its time too: "Last:" names the check of a payment once
@@ -1186,6 +1619,20 @@ def _did(order, facts):
 		else:
 			did.insert(min(answered), refund)
 	return [line for line in did if line]
+
+
+def _said_of_a_shipment(before, now):
+	"""The sentence for one change of a Shipment's Tracking Status, to be filled with who, when and
+	the Shipment. None for a change that tells the customer nothing new."""
+	if now == DELIVERED:
+		return _("{0} said on {1} that the customer has the goods (Shipment {2}).")
+	if now == RETURNED:
+		return _("{0} said on {1} that the delivery failed and the goods came back (Shipment {2}).")
+	if now == LOST:
+		return _("{0} said on {1} that the courier lost the parcel (Shipment {2}).")
+	if now == ON_ITS_WAY and before in FAILED_DELIVERY:
+		return _("{0} sent it out again on {1} (Shipment {2}).")
+	return None
 
 
 def _refunded_on(order):
@@ -1317,6 +1764,7 @@ def queue_title(key):
 		"book": _("Payments to book"),
 		"pack": _("Orders to pack"),
 		"hand": _("Delivery Notes to hand over or send out"),
+		"courier": _("Parcels with a courier"),
 	}.get(key, _("All orders"))
 
 
@@ -1373,7 +1821,7 @@ def home_groups(reads_orders):
 	out. Each row opens its document in one press, where the line of the order says what to do.
 
 	Somebody who reads store orders has those two in Orders to deliver and Waiting to be collected."""
-	groups = [_book_group()]
+	groups = [_book_group(), _courier_group()]
 	if not reads_orders and frappe.has_permission(DELIVERY_NOTE, "create"):
 		waiting = _open_sales_orders()
 		groups += [_pack_group(waiting), _hand_group(waiting)]
@@ -1465,6 +1913,114 @@ def _book_group():
 			"Each is a draft the store app made. Check it against the shop's payment, then submit it. A row says when the shop took the order back: that draft is deleted, or the refund is booked."
 		),
 		rows,
+	)
+
+
+def _courier_group():
+	"""The Shipments of shops' orders that have not ended well yet, for whoever may change a Shipment:
+	a delivery that failed first, then drafts to finish, then the ones a courier has. Each row opens
+	its Shipment, where the order's line says what to do. Only the newest Shipment of a Delivery Note
+	counts: a failed one whose goods were sent again or booked back asks for nothing."""
+	if not frappe.has_permission(SHIPMENT, "write"):
+		return None
+	open_ = frappe.get_list(
+		SHIPMENT,
+		filters={"docstatus": ("<", 2), "tracking_status": ("!=", DELIVERED)},
+		fields=["name", "docstatus", "tracking_status", "creation", "modified"],
+		order_by="creation asc",
+		limit_page_length=MOST_LOOKED_AT,
+	)
+	if not open_:
+		return None
+	carried = {}
+	for row in frappe.get_all(
+		"Shipment Delivery Note",
+		filters={"parent": ("in", [row.name for row in open_]), "parenttype": SHIPMENT},
+		fields=["parent", "delivery_note"],
+	):
+		carried.setdefault(row.parent, []).append(row.delivery_note)
+	notes = list(dict.fromkeys(note for names in carried.values() for note in names))
+	if not notes:
+		return None
+	newest = {}
+	for row in _shipments(notes) + _shipments(notes, drafts=True):
+		for note in row.notes:
+			if note not in newest or row.creation > newest[note].creation:
+				newest[note] = row
+	back = set(
+		frappe.get_all(
+			DELIVERY_NOTE,
+			filters={"return_against": ("in", notes), "docstatus": 1, "is_return": 1},
+			pluck="return_against",
+		)
+	)
+	of_note = {}
+	for row in frappe.get_all(
+		f"{DELIVERY_NOTE} Item",
+		filters={"parent": ("in", notes), "parenttype": DELIVERY_NOTE},
+		fields=["parent", "against_sales_order"],
+	):
+		if row.against_sales_order:
+			of_note.setdefault(row.parent, row.against_sales_order)
+	orders = (
+		{
+			row.sales_order: row
+			for row in frappe.get_all(
+				ORDER,
+				filters={"sales_order": ("in", list(set(of_note.values())))},
+				fields=["order_number", "store_name", "external_instance", "sales_order"],
+				order_by="creation desc",
+			)
+		}
+		if of_note
+		else {}
+	)
+	failed, drafts, out = [], [], []
+	for row in open_:
+		mine = [
+			note for note in carried.get(row.name, []) if newest.get(note) and newest[note].name == row.name
+		]
+		order = next((orders[of_note[note]] for note in mine if of_note.get(note) in orders), None)
+		if not order:
+			continue
+		shop = order.store_name or order.external_instance
+		if row.tracking_status in FAILED_DELIVERY:
+			if all(note in back for note in mine):
+				continue
+			failed.append(
+				_row(
+					_("Order {0}: the delivery failed").format(order.order_number),
+					(
+						shop,
+						_("Shipment {0} says {1}").format(row.name, _(row.tracking_status)),
+						_("send it again or book the goods back"),
+					),
+					SHIPMENT,
+					row.name,
+				)
+			)
+		elif row.docstatus == 0:
+			drafts.append(
+				_row(
+					_("Order {0}: finish its Shipment").format(order.order_number),
+					(shop, _("a draft, not with the courier yet"), row.name),
+					SHIPMENT,
+					row.name,
+				)
+			)
+		else:
+			out.append(
+				_row(
+					_("Order {0}: say whether it arrived").format(order.order_number),
+					(shop, _("with the courier since {0}").format(_day(row.creation)), row.name),
+					SHIPMENT,
+					row.name,
+				)
+			)
+	return _group(
+		"courier",
+		_("Each opens its Shipment, which says what to do. A delivery that failed comes first."),
+		failed + drafts + out,
 	)
 
 

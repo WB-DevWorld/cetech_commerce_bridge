@@ -285,7 +285,7 @@ class TestAnOrderThatIsDelivered(GuidedCase):
 		self.assertEqual(found["queue"]["key"], "deliver")
 		packs = self.on_form(self.keeper, "Sales Order", draft.name)
 		self.assertEqual(self.first(packs)["action"], "make_note")
-		self.assertEqual(packs["next"]["why"], "Pack the goods. Then make its Delivery Note here.")
+		self.assertEqual(packs["next"]["why"], "Pack the goods. Then make its Delivery Note.")
 		# Ready to Collect is not offered for it, to anybody.
 		for user in (self.sales, self.lead):
 			actions = [button["action"] for button in self.path(7201, user)["next"]["buttons"]]
@@ -329,30 +329,318 @@ class TestAnOrderThatIsDelivered(GuidedCase):
 		board = as_user(self.keeper, lambda: guided.path(self.kept(7202)))["next"]["buttons"][0]
 		self.assertEqual((board["action"], board["route"]), ("route", "dispatch-board"))
 
-		def with_shipments(*statuses):
+		def with_shipments(*statuses, told=()):
 			facts = guided._facts(self.kept(7202))
 			facts.shipments = [
-				frappe._dict(name=f"SHIP-{index}", tracking_status=status)
+				frappe._dict(name=f"SHIP-{index}", tracking_status=status, notes=[note.name], told=list(told))
 				for index, status in enumerate(statuses)
 			]
 			return facts
 
-		self.assertEqual(guided._on_the_way(with_shipments("In Progress"))[0], "waiting")
+		def actions(card):
+			return [(button["action"], bool(button.get("minor"))) for button in card["buttons"]]
+
+		self.assertEqual(guided._on_the_way(with_shipments("In Progress")), ("waiting", "with the courier"))
 		self.assertEqual(guided._on_the_way(with_shipments("Delivered")), ("done", "the customer has it"))
 		failed = with_shipments("Returned")
 		self.assertEqual(guided._on_the_way(failed)[0], "blocked")
-		card = as_user(self.sales, guided._failed_delivery, failed)
-		self.assertEqual((card["title"], card["buttons"]), ("The delivery failed", []))
-		self.assertEqual(card["who"], "Someone with the Stock Manager role does this.")
-		# Sent again: it waits, and says that one delivery failed.
-		again = with_shipments("Returned", "In Progress")
-		self.assertEqual(guided._on_the_way(again), ("waiting", "a delivery failed. It is on its way again"))
+		# Sales staff may book the goods back, as ERPNext lets them; sending again is a Stock Manager's.
+		# (The Shipments here are made up, so the rights are asked for Shipments as a kind.)
+		asked = frappe.has_permission
+
+		def of_the_kind(doctype, ptype="read", doc=None, **more):
+			return asked(doctype, ptype, doc=None if doctype == "Shipment" else doc, **more)
+
+		with patch.object(guided.frappe, "has_permission", side_effect=of_the_kind):
+			card = as_user(self.sales, guided._failed_delivery, failed)
+		self.assertEqual((card["title"], actions(card)), ("The delivery failed", [("goods_back", True)]))
+		self.assertEqual(card["who"], "Someone with the Stock Manager role sends it again.")
+		self.assertEqual(card["buttons"][0]["name"], note.name)
+		# A Stock Manager has both ways on. Sending again is the one dark button, and it names the
+		# Shipment: ERPNext lets a Delivery Note be in one Shipment, so the same one carries the goods
+		# again. Booking back is a return against the Delivery Note the Shipment carried.
+		with patch.object(guided.frappe, "has_permission", return_value=True):
+			card = guided._failed_delivery(failed)
+		self.assertEqual(actions(card), [("send_again", False), ("goods_back", True), ("open", True)])
+		self.assertEqual([button["name"] for button in card["buttons"]], ["SHIP-0", note.name, "SHIP-0"])
+		self.assertEqual(card["buttons"][0]["ask_day"], "Which day does the courier collect it again?")
+		self.assertIsNone(card["who"])
+		# A login ERPNext would refuse a return over the customer's address is not offered one.
+		with (
+			patch.object(guided.frappe, "has_permission", return_value=True),
+			patch.object(guided.addresses, "closed", return_value=["ADDR-1"]),
+		):
+			card = guided._failed_delivery(failed)
+		self.assertEqual(actions(card), [("send_again", False), ("open", True)])
+		# A parcel the courier lost is neither sent again nor booked back: a person decides.
+		with patch.object(guided.frappe, "has_permission", return_value=True):
+			lost = guided._failed_delivery(with_shipments("Lost"))
+		self.assertEqual((lost["title"], actions(lost)), ("The courier lost the parcel", [("open", True)]))
+		self.assertIn("the money back at the shop", lost["why"])
+		# Sent again with the same Shipment: it waits, and says that one delivery failed. Only the
+		# Shipment's own record of its changes still tells that.
+		again = with_shipments(
+			"In Progress",
+			told=[
+				("2026-12-01 10:00:00", "somebody@example.test", "", "Returned"),
+				("2026-12-01 11:00:00", "somebody@example.test", "Returned", "In Progress"),
+			],
+		)
+		self.assertEqual(
+			guided._on_the_way(again), ("waiting", "with the courier again, after a delivery that failed")
+		)
 		self.assertIsNone(guided._failed_delivery(again))
+		# The goods were booked back into stock after the failure: nothing of that Delivery Note is on
+		# its way any more, and nothing asks for the failed Shipment again.
+		back = with_shipments("Returned")
+		back.returns = [frappe._dict(name="RET-1", return_against=note.name)]
+		self.assertIsNone(guided._on_the_way(back))
+		self.assertIsNone(guided._failed_delivery(back))
+		# A piece the customer sent back after it arrived changes nothing about the delivery.
+		arrived = with_shipments("Delivered")
+		arrived.returns = [frappe._dict(name="RET-2", return_against=note.name)]
+		self.assertEqual(guided._on_the_way(arrived), ("done", "the customer has it"))
+		# Two Delivery Notes, each with its own Shipment: both have to arrive.
+		two = with_shipments("Delivered")
+		two.notes = [*two.notes, frappe._dict(name="DN-OTHER", docstatus=1)]
+		self.assertEqual(guided._on_the_way(two)[0], "waiting")
 		# A rider's stop that is marked says the customer has it.
 		facts = guided._facts(self.kept(7202))
 		facts.stops = [frappe._dict(delivery_note=note.name, visited=1, parent="TRIP-1")]
 		facts.visited = [note.name]
 		self.assertEqual(guided._on_the_way(facts), ("done", "the customer has it"))
+
+
+class TestACouriersShipment(GuidedCase):
+	"""ERPNext's own Shipment, made, submitted and told how it ended as a Stock Manager does it."""
+
+	def setUp(self):
+		super().setUp()
+		self.manager = make_user("guided.courier@example.test", "Stock User")
+		self.manager.add_roles("Stock Manager")
+
+	def shipment_of(self, note):
+		"""A draft Shipment as ERPNext makes it from a Delivery Note, with what its form asks for."""
+		from erpnext.stock.doctype.delivery_note.delivery_note import make_shipment
+
+		doc = make_shipment(note.name)
+		doc.pickup_address_name = doc.pickup_address_name or self.address_of("Company", doc.pickup_company)
+		doc.delivery_address_name = doc.delivery_address_name or self.address_of(
+			"Customer", doc.delivery_customer
+		)
+		doc.pickup_date = frappe.utils.nowdate()
+		doc.pickup_from, doc.pickup_to = "09:00:00", "17:00:00"
+		doc.description_of_content = "Goods of a test order"
+		doc.append("shipment_parcel", {"weight": 1, "count": 1})
+		doc.insert()
+		return doc
+
+	def address_of(self, doctype, name):
+		linked = frappe.get_all(
+			"Dynamic Link",
+			filters={"link_doctype": doctype, "link_name": name, "parenttype": "Address"},
+			pluck="parent",
+			limit=1,
+		)
+		if linked:
+			return linked[0]
+		address = frappe.get_doc(
+			{
+				"doctype": "Address",
+				"address_title": f"{name} courier test",
+				"address_type": "Office",
+				"address_line1": "1 Test Street",
+				"city": "Accra",
+				"country": "Ghana",
+				"links": [{"link_doctype": doctype, "link_name": name}],
+			}
+		)
+		address.insert(ignore_permissions=True)
+		return address.name
+
+	def say(self, shipment, **values):
+		"""A change made on the submitted Shipment's form, kept in ERPNext's record of its changes."""
+
+		def save():
+			doc = frappe.get_doc("Shipment", shipment)
+			doc.update(values)
+			doc.save(ignore_version=False)
+
+		as_user(self.manager, save)
+
+	def rows(self, user=None):
+		group = as_user(user or self.manager, guided._courier_group)
+		return [(row["title"], row["name"]) for row in group["rows"]] if group else []
+
+	def test_from_its_draft_to_the_customer_with_a_delivery_that_failed_between(self):
+		from cetech_commerce_bridge.guided import courier
+
+		sales_order = self.pick_up(7301, shipping_lines=FLAT_RATE)
+		note = self.deliver(sales_order)
+
+		# Not saved yet: the line says what ERPNext's form asks for, to whoever may make a Shipment.
+		fresh = self.on_form(self.manager, "Shipment", None, delivery_note=note.name)
+		self.assertEqual(fresh["next"]["title"], "Fill in this Shipment and save it")
+		self.assertEqual(self.first(fresh)["action"], "save_here")
+		self.assertEqual(
+			fresh["back"],
+			{"label": "Back to the Delivery Note", "doctype": "Delivery Note", "name": note.name},
+		)
+		self.assertIsNone(self.on_form(self.sales, "Shipment", None, delivery_note=note.name))
+
+		# The draft: the order says the goods are not with the courier yet, and the form what to do.
+		shipment = as_user(self.manager, self.shipment_of, note).name
+		self.assertEqual(guided.order_of("Shipment", shipment), self.name(7301))
+		step = self.steps(self.path(7301))["arrived"]
+		self.assertEqual(
+			(step["state"], step["note"]),
+			("waiting", "Waiting: not with the courier yet: their Shipment is a draft"),
+		)
+		draft = self.on_form(self.manager, "Shipment", shipment)
+		self.assertEqual(draft["next"]["title"], "Give it to the courier")
+		self.assertEqual(
+			(self.first(draft)["action"], self.first(draft)["label"]),
+			("submit_here", "Say it is with the courier"),
+		)
+		self.assertEqual(self.rows(), [("Order 7301: finish its Shipment", shipment)])
+		# Somebody who may not change Shipments has no such list, and is told who finishes it.
+		self.assertEqual(self.rows(self.sales), [])
+		self.assertEqual(
+			self.path(7301)["next"]["who"], "Someone with the Stock Manager role finishes its Shipment."
+		)
+
+		# Submitted: with the courier. On its form, how it ended is one press, asked first.
+		as_user(self.manager, submit, "Shipment", shipment)
+		self.assertEqual(self.steps(self.path(7301))["arrived"]["note"], "Waiting: with the courier")
+		out = self.on_form(self.manager, "Shipment", shipment)["next"]
+		self.assertEqual(out["title"], "With the courier")
+		self.assertEqual(
+			[(b["action"], b["field"], b["value"], bool(b.get("minor"))) for b in out["buttons"]],
+			[
+				("set_here", "tracking_status", "Delivered", False),
+				("set_here", "tracking_status", "Returned", True),
+			],
+		)
+		self.assertTrue(all(button["confirm"] for button in out["buttons"]))
+		self.assertIn("can be attached to this Shipment", out["tip"])
+		self.assertEqual(self.rows(), [("Order 7301: say whether it arrived", shipment)])
+
+		# The delivery failed: the order is blocked, and the failure stands first on the first page.
+		self.say(shipment, tracking_status="Returned")
+		found = self.path(7301)
+		self.assertEqual(self.steps(found)["arrived"]["state"], "blocked")
+		self.assertEqual(found["next"]["title"], "The delivery failed")
+		self.assertIn("said on", found["did"][-1])
+		self.assertIn("that the delivery failed and the goods came back", found["did"][-1])
+		self.assertEqual(self.rows(), [("Order 7301: the delivery failed", shipment)])
+		# On the failed Shipment's own form there is no button that opens the form one stands on.
+		failed = self.on_form(self.manager, "Shipment", shipment)["next"]
+		self.assertEqual([b["action"] for b in failed["buttons"]], ["send_again", "goods_back"])
+		self.assertEqual(failed["buttons"][0]["name"], shipment)
+
+		# Sending again: not for whoever may not change the Shipment, and not for a day that is past.
+		tomorrow = frappe.utils.add_days(frappe.utils.nowdate(), 1)
+		self.assertRaises(frappe.PermissionError, as_user, self.sales, courier.send_again, shipment, tomorrow)
+		self.assertRaises(
+			frappe.ValidationError,
+			as_user,
+			self.manager,
+			courier.send_again,
+			shipment,
+			frappe.utils.add_days(frappe.utils.nowdate(), -1),
+		)
+		self.assertEqual(frappe.db.get_value("Shipment", shipment, "tracking_status"), "Returned")
+		sent = as_user(self.manager, courier.send_again, shipment, tomorrow)
+		self.assertEqual(sent, {"name": shipment, "pickup_date": str(tomorrow)})
+		kept = frappe.db.get_value("Shipment", shipment, ["tracking_status", "pickup_date"], as_dict=True)
+		self.assertEqual((kept.tracking_status, str(kept.pickup_date)), ("In Progress", str(tomorrow)))
+		# It is with the courier, and nothing is left to send again.
+		self.assertIsNone(guided._failed_delivery(guided._facts(self.kept(7301))))
+		self.assertRaises(
+			frappe.ValidationError, as_user, self.manager, courier.send_again, shipment, tomorrow
+		)
+		self.assertEqual(self.rows(), [("Order 7301: say whether it arrived", shipment)])
+
+		# The customer has the goods: the order says Delivered, and the list is empty again.
+		self.say(shipment, tracking_status="Delivered")
+		found = self.path(7301)
+		self.assertEqual(
+			(self.steps(found)["arrived"]["state"], self.steps(found)["arrived"]["note"]),
+			("done", "Done: the customer has it"),
+		)
+		self.assertEqual((found["next"]["title"], found["next"]["buttons"]), ("Delivered", []))
+		self.assertIn("that the customer has the goods", found["did"][-1])
+		self.assertEqual(self.rows(), [])
+		# On the ended Shipment's form the order's own card stands, with nothing to press.
+		self.assertEqual(self.on_form(self.manager, "Shipment", shipment)["next"]["buttons"], [])
+
+	def test_goods_of_a_failed_delivery_are_booked_back_and_then_sent_with_a_new_note(self):
+		from erpnext.stock.doctype.delivery_note.delivery_note import make_sales_return
+
+		sales_order = self.pick_up(7303, shipping_lines=FLAT_RATE)
+		note = self.deliver(sales_order)
+		shipment = as_user(self.manager, self.shipment_of, note).name
+		as_user(self.manager, submit, "Shipment", shipment)
+		self.say(shipment, tracking_status="Returned")
+
+		# The return just made and not saved: the line is about the return, not about packing.
+		fresh = self.on_form(self.manager, "Delivery Note", None, return_against=note.name)
+		self.assertEqual(fresh["next"]["title"], "Check this return and save it")
+		self.assertEqual(self.first(fresh)["action"], "save_here")
+		self.assertEqual(
+			fresh["back"],
+			{"label": "Back to the Delivery Note", "doctype": "Delivery Note", "name": note.name},
+		)
+		self.assertIsNone(self.on_form(self.manager, "Delivery Note", None, return_against="No Such Note"))
+
+		# Its draft: one press submits it, and the failed delivery leads to it instead of to a second one.
+		def drafted():
+			doc = make_sales_return(note.name)
+			doc.insert()
+			return doc
+
+		back = as_user(self.manager, drafted)
+		draft = self.on_form(self.manager, "Delivery Note", back.name)
+		self.assertEqual(draft["next"]["title"], "Book the goods back into stock")
+		self.assertEqual(self.first(draft)["action"], "submit_here")
+		self.assertIn(note.name, draft["next"]["why"])
+		failed = self.on_form(self.manager, "Shipment", shipment)["next"]
+		self.assertEqual(
+			(failed["buttons"][0]["doctype"], failed["buttons"][0]["name"]), ("Delivery Note", back.name)
+		)
+		self.assertNotIn("goods_back", [button["action"] for button in failed["buttons"]])
+
+		# In stock again: nothing is on its way, and the next thing is agreed with the customer first.
+		as_user(self.manager, submit, "Delivery Note", back.name)
+		found = self.path(7303)
+		self.assertNotIn("arrived", self.steps(found))
+		self.assertNotEqual(self.steps(found)["sent"]["state"], "done")
+		self.assertTrue(any("booked back into stock" in line for line in found["did"]), found["did"])
+		again = self.on_form(self.manager, "Delivery Note", back.name)
+		self.assertEqual(again["next"]["title"], "Send it again")
+		self.assertIn("Agree a new delivery with the customer", again["next"]["why"])
+		self.assertEqual(
+			(self.first(again)["action"], self.first(again)["name"]), ("make_note", sales_order.name)
+		)
+		self.assertEqual(self.rows(), [])
+
+	def test_a_shipment_sent_again_says_so_from_its_own_record_of_changes(self):
+		sales_order = self.pick_up(7302, shipping_lines=FLAT_RATE)
+		note = self.deliver(sales_order)
+		shipment = as_user(self.manager, self.shipment_of, note).name
+		as_user(self.manager, submit, "Shipment", shipment)
+		self.say(shipment, tracking_status="Returned")
+		self.say(shipment, tracking_status="In Progress")
+		found = self.path(7302)
+		self.assertEqual(
+			self.steps(found)["arrived"]["note"],
+			"Waiting: with the courier again, after a delivery that failed",
+		)
+		told = [line for line in found["did"] if shipment in line]
+		self.assertEqual(len(told), 2)
+		self.assertIn("that the delivery failed and the goods came back", told[0])
+		self.assertIn("sent it out again on", told[1])
+		self.assertTrue(any("gave it to the courier on" in line for line in found["did"]))
 
 
 class TestOnceTheGoodsHaveLeft(GuidedCase):

@@ -52,19 +52,26 @@ doctype_js = {
 	# Erasing a customer's details when the customer asks (erasing.py).
 	"Bridge Store Order": "public/js/erase_customer.js",
 	# An order of a shop on ERPNext's own forms: its steps, the next action and the way back
-	# (guided/orders.py). A document of no shop's order shows nothing.
-	"Sales Order": "public/js/store_guided_form.js",
-	"Delivery Note": "public/js/store_guided_form.js",
-	"Payment Entry": "public/js/store_guided_form.js",
-	"Sales Invoice": "public/js/store_guided_form.js",
+	# (guided/orders.py). A document of no shop's order shows nothing. store_guided_lead.js keeps one
+	# dark button on each form that carries a line of ours.
+	"Sales Order": ["public/js/store_guided_lead.js", "public/js/store_guided_form.js"],
+	"Delivery Note": ["public/js/store_guided_lead.js", "public/js/store_guided_form.js"],
+	"Payment Entry": ["public/js/store_guided_lead.js", "public/js/store_guided_form.js"],
+	"Sales Invoice": ["public/js/store_guided_lead.js", "public/js/store_guided_form.js"],
+	# A courier's Shipment of such an order: what to fill in, and how the delivery ended.
+	"Shipment": ["public/js/store_guided_lead.js", "public/js/store_guided_form.js"],
 	"Bridge Store Customer": "public/js/erase_customer.js",
 	"Bridge Trade Request": "public/js/erase_customer.js",
 	# A customer who asked for goods we did not have is erased from their requests too (D75).
-	"Bridge Customer Request": ["public/js/erase_customer.js", "public/js/store_guided_requests_form.js"],
+	"Bridge Customer Request": [
+		"public/js/erase_customer.js",
+		"public/js/store_guided_lead.js",
+		"public/js/store_guided_requests_form.js",
+	],
 	# What a form is for when it buys or receives goods, and the way back (guided/requests.py).
-	"Material Request": "public/js/store_guided_requests_form.js",
-	"Purchase Order": "public/js/store_guided_requests_form.js",
-	"Purchase Receipt": "public/js/store_guided_requests_form.js",
+	"Material Request": ["public/js/store_guided_lead.js", "public/js/store_guided_requests_form.js"],
+	"Purchase Order": ["public/js/store_guided_lead.js", "public/js/store_guided_requests_form.js"],
+	"Purchase Receipt": ["public/js/store_guided_lead.js", "public/js/store_guided_requests_form.js"],
 }
 
 # Kinds of store

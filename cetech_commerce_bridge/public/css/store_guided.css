@@ -84,6 +84,15 @@
 .sg-btn:hover { background: var(--subtle-fg); }
 .sg-btn.primary { background: var(--btn-primary, var(--primary)); border-color: transparent; color: var(--neutral, #fff); }
 .sg-btn.primary:hover { opacity: 0.88; }
+
+/* One dark button on a form that carries our line: store_guided_lead.js says which. The other one keeps
+   its place, its words and what it does, and is drawn as a plain button. */
+.cb-lead-line .page-head .es-button[data-variant="solid"]:not([data-theme="red"]),
+.cb-lead-line .page-head .es-button[data-variant="solid"]:not([data-theme="red"]):hover,
+.cb-lead-line .page-head .es-button[data-variant="solid"]:not([data-theme="red"]):active { background: var(--bt-fill-bg); color: var(--bt-fg); }
+.cb-lead-line .page-head .btn.btn-primary { background: var(--btn-default-bg); color: var(--text-color); }
+.cb-lead-form .sg-btn.primary { background: var(--card-bg, var(--bg-color)); border-color: var(--border-color); color: var(--text-color); }
+.cb-lead-form .cb-guide .btn-primary { background: var(--btn-default-bg); color: var(--text-color); }
 .sg-also { border-top: 1px solid var(--border-color); padding-top: 10px; margin: 0 0 10px; }
 .sg-ways { display: flex; flex-wrap: wrap; gap: 4px 20px; border-top: 1px solid var(--border-color); padding-top: 6px; }
 .sg-link { min-height: 44px; padding: 8px 0; border: 0; background: none; color: var(--text-color); font-size: 15px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; text-align: left; }
