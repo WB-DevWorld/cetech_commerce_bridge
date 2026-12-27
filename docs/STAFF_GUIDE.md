@@ -226,6 +226,8 @@ Once the goods have left, the line says **Sent out** or **Handed over**. It says
 
 If the line says "ERPNext does not let your login read this customer's address" (or, on a Purchase Order, "this supplier's address"), the button to make or submit that document is not there for you: ERPNext would refuse it. Do what the line says: someone with the role it names does that step, or a System Manager lets your role read addresses. Everything else on the line stays yours.
 
+**The goods are not on the shelf.** The till can sell the last piece while a web order for it still waits, because the customer at the till has it in hand. The order then says so before anybody promises or packs it: how many it needs, how many ERPNext counts there, what a supplier still brings, and which other store of the company has some. While its Sales Order is a draft, ask whoever keeps the store whether the goods can come. If they can, check and submit it: the customer waits for them. If not, agree with the customer and cancel or refund the order at the shop. Once it is submitted, look on the shelf first, because the count can be wrong. The buttons stay, none of them dark. In Orders to pack such an order stands last and names the goods.
+
 Payment and packing do not wait for each other. A cancelled order says so on every step that was still to come and offers nothing to press. A till cashier's login opens neither this page nor a Delivery Note: the hand-over is made by a login with the Sales User or Stock User role.
 
 ### An order the customer collects
@@ -279,6 +281,17 @@ The column **Store and ERPNext** says Agrees, Differs, Only at the Store, Only i
 A Sales Manager may read **Markets** (Shops, in the menu, or the card Stores and prices on the overview), to see which company, warehouse, price lists, tax and Sales Region a store's orders use, and **Sales Regions** in the menu. Only a System Manager changes one.
 
 A Sales Manager may also read **Company Settings** in the menu: the cut-off times, the days with delivery and the closed days that hold for each company, storefront, location, market and country, and under **Check a case** which of them holds for one order (see Company settings under PIM Manager). They decide the day a customer is promised, never whether a customer can order or pay.
+
+## The till
+
+For a cashier. The till is ERPNext's own (Point of Sale); the store app only fills in what is known and says what comes next.
+
+1. **Start your shift.** The box **Start your shift at the till** has your till filled in, if you are named on one (POS Profile, Applicable for Users). Count the cash in the drawer, type it as the Opening Amount of Cash and press **Start the shift**. If you are named on several tills, or on none, choose the company and the till yourself.
+2. **Your last shift is still open.** ERPNext refuses sales on a shift of another day. Press **Count the cash and close it** in that message, and start today's shift afterwards.
+3. **Take the money.** The whole amount stands on Cash. For Mobile Money or a card, press that way of paying: the whole amount moves to it, and the screen says "The whole amount is now Mobile Money." To type another amount, press Delete until it is gone and type it with its pesewas: 3000 is 30.00. To split the payment, type the cash part that way, then press the other way of paying: it takes the rest. **For a return**, press the way the customer paid, because ERPNext puts a refund on Cash too.
+4. **A business customer with prices of their own.** Choose the customer first. The screen then shows the prices of their list and names it; where that list is before VAT, the VAT comes on top in the Grand Total. Goods that show 0 have no price in that list, and the till refuses them: ask sales staff for a price, or sell them to an ordinary customer (Walk in). Everybody else buys at the shelf price, with its VAT inside.
+5. **An order waits for these goods.** Where a System Manager switched it on, this message says that a web order needs the piece you are selling. The sale can go on. The order itself then says that its goods are not on the shelf, for sales staff and the storekeeper.
+6. **Close your shift.** In the menu (the three dots) choose **Close the POS**. Count the cash, press **Go to the count** and type what you counted as the Closing Amount: ERPNext has filled in what it expects, so do not leave it unread. Press **Save**, then **Submit**. The line at the top says how the count came out.
 
 ## A customer asks for something we do not have
 

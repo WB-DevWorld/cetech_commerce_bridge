@@ -1,0 +1,231 @@
+# Copyright (c) 2026, CETECH Ghana
+# License: MIT. See license.txt
+
+"""Whether the goods of an order are on the shelf, said before anybody promises or packs them.
+
+The last piece can go at the till while a web order for it still waits: the till never refuses the
+customer who has it in hand (``till_warning.py``). The order's page then still said "Submitting it holds
+the goods for this customer", and the storekeeper was told to pack what is not there and met ERPNext's
+refusal at the Delivery Note. Now the card says so first, with what else is known: what a supplier is
+still to bring, and which other store of the same company holds some.
+
+Read from ERPNext's own counts (Bin), which can be wrong: nothing is refused here and every press stays.
+For a draft Sales Order the pieces that submitted orders asked for are taken off, as the shops are told
+their stock; a submitted one is asked for already, so its own shelf is looked at as it is.
+"""
+
+import frappe
+from frappe import _
+from frappe.utils import cint, flt
+
+SALES_ORDER = "Sales Order"
+NOT_THERE = "not_on_the_shelf"
+ENOUGH = 1e-9
+# More names than this and nobody reads the sentence.
+MOST_NAMED = 2
+
+
+def short(sales_orders):
+	"""``{sales order: [line]}`` for those that need more than the shelf holds. A line has ``item``,
+	``title``, ``warehouse``, ``needs``, ``holds`` and ``ordered``: what suppliers still bring there."""
+	names = sorted({name for name in sales_orders if name})
+	if not names:
+		return {}
+	state = dict(
+		frappe.get_all(
+			SALES_ORDER, filters={"name": ("in", names)}, fields=["name", "docstatus"], as_list=True
+		)
+	)
+	needed = _needed(names, state)
+	bins = _bins(needed)
+	found = {}
+	for (name, item, warehouse), row in needed.items():
+		held = bins.get((item, warehouse)) or frappe._dict()
+		holds = flt(held.actual_qty)
+		if state[name] == 0:
+			holds -= flt(held.reserved_qty)
+		if holds + ENOUGH < row.needs:
+			row.update(holds=max(holds, 0), ordered=flt(held.ordered_qty))
+			found.setdefault(name, []).append(row)
+	return found
+
+
+def _needed(names, state):
+	"""What is still to go of each stock Item of these orders, from each warehouse."""
+	rows = frappe.get_all(
+		"Sales Order Item",
+		filters={"parent": ("in", names), "parenttype": SALES_ORDER, "delivered_by_supplier": 0},
+		fields=[
+			"parent",
+			"item_code",
+			"item_name",
+			"warehouse",
+			"stock_qty",
+			"delivered_qty",
+			"conversion_factor",
+		],
+		order_by="parent asc, idx asc",
+	)
+	stocked = set(
+		frappe.get_all(
+			"Item",
+			filters={"name": ("in", list({row.item_code for row in rows}) or [""]), "is_stock_item": 1},
+			pluck="name",
+		)
+	)
+	elsewhere = _ordered_from_a_business([name for name in names if state.get(name) == 0])
+	needed = {}
+	for row in rows:
+		if not row.warehouse or row.item_code not in stocked or (row.parent, row.item_code) in elsewhere:
+			continue
+		left = flt(row.stock_qty) - flt(row.delivered_qty) * (flt(row.conversion_factor) or 1)
+		if left <= ENOUGH:
+			continue
+		line = needed.setdefault(
+			(row.parent, row.item_code, row.warehouse),
+			frappe._dict(
+				item=row.item_code, title=row.item_name or row.item_code, warehouse=row.warehouse, needs=0
+			),
+		)
+		line.needs += left
+	return needed
+
+
+def _ordered_from_a_business(drafts):
+	"""The goods of a draft that its owner supplies order by order (``supply_orders.py``): they are
+	never on the shop's shelf before the Sales Order is submitted, and submitting it orders them."""
+	from cetech_commerce_bridge.order_tags import has_field
+	from cetech_commerce_bridge.supply_orders import OWNER, SUPPLIES, lines_by_owner
+
+	if not drafts or not has_field("Item", OWNER) or not has_field("Company", SUPPLIES):
+		return set()
+	if not frappe.db.exists("Company", {SUPPLIES: 1}):
+		return set()
+	return {
+		(name, row.item_code)
+		for name in drafts
+		for rows in lines_by_owner(frappe.get_doc(SALES_ORDER, name)).values()
+		for row in rows
+	}
+
+
+def _bins(needed):
+	if not needed:
+		return {}
+	return {
+		(row.item_code, row.warehouse): row
+		for row in frappe.get_all(
+			"Bin",
+			filters={
+				"item_code": ("in", list({key[1] for key in needed})),
+				"warehouse": ("in", list({key[2] for key in needed})),
+			},
+			fields=["item_code", "warehouse", "actual_qty", "reserved_qty", "ordered_qty"],
+		)
+	}
+
+
+def say_so(card, facts):
+	"""The card of an order whose goods are not on the shelf, by the books: that is what is said first.
+	The buttons stay, since the books can be wrong and the goods can still come."""
+	sales_order = facts.sales_order
+	if not sales_order or sales_order.docstatus > 1 or facts.get("withdrawn") or card.get("tone") == "gray":
+		return
+	# A payment to check, a question of the shop or an order on hold comes before the goods.
+	if card.get("tone") not in ("blue", None) or flt(sales_order.per_delivered) >= 100:
+		return
+	if cint(sales_order.skip_delivery_note):
+		return
+	lines = short([sales_order.name]).get(sales_order.name)
+	if not lines:
+		return
+	card.update(tone="orange", case=NOT_THERE, title=_("The goods are not on the shelf"))
+	said = [_line(row, sales_order.docstatus == 0) for row in lines[:MOST_NAMED]]
+	if len(lines) > MOST_NAMED:
+		said.append(_("{0} more of its products are short too.").format(len(lines) - MOST_NAMED))
+	said += list(filter(None, (_known(row, sales_order.company) for row in lines[:MOST_NAMED])))
+	if sales_order.docstatus == 0:
+		said.append(
+			_(
+				"Ask whoever keeps the store whether they can come. If they can, check and submit the Sales Order: this customer then waits for them. If they cannot, agree with the customer, then cancel or refund the order at the shop."
+			)
+		)
+	else:
+		said.append(
+			_("Look on the shelf first: the count can be wrong, and then the stock is to be counted.")
+		)
+		said.append(
+			_(
+				"If they are not there, ask whoever keeps the store whether they can come, or agree with the customer and cancel or refund the order at the shop."
+			)
+			if frappe.has_permission(SALES_ORDER, "write")
+			else _(
+				"If they are not there, tell whoever looks after the shop's orders. The customer waits for new goods, or gets the money back at the shop."
+			)
+		)
+		for button in card.get("buttons") or []:
+			button["minor"] = 1
+	card["why"] = " ".join(said)
+	for button in card.get("buttons") or []:
+		if sales_order.docstatus == 0 and button.get("doctype") == SALES_ORDER:
+			button["does"] = _(
+				"It opens the draft. Submitting it puts this customer in line for the goods; it books no money."
+			)
+
+
+def named(lines):
+	"""For the row of a list: which goods are not there, or None."""
+	if not lines:
+		return None
+	titles = list(dict.fromkeys(row.title for row in lines))
+	more = _(" and {0} more").format(len(titles) - MOST_NAMED) if len(titles) > MOST_NAMED else ""
+	return _("not on the shelf: {0}").format(", ".join(titles[:MOST_NAMED]) + more)
+
+
+def _line(row, draft):
+	words = (
+		_("This order needs {0} of {1}. {2} has {3} that no other order has asked for.")
+		if draft
+		else _("This order needs {0} of {1}. By the books {2} has {3}.")
+	)
+	return words.format(_count(row.needs), row.title, row.warehouse, _count(row.holds))
+
+
+def _known(row, company):
+	"""Where else some are, in a sentence, or None."""
+	said = []
+	if row.ordered > ENOUGH:
+		said.append(_("{0} more of {1} are on order from a supplier.").format(_count(row.ordered), row.title))
+	stores = _other_stores(row, company)
+	if stores:
+		said.append(
+			_("Another store has some: {0}.").format(
+				", ".join(f"{store.warehouse} ({_count(store.free)})" for store in stores)
+			)
+		)
+	return " ".join(said) or None
+
+
+def _other_stores(row, company):
+	stores = set(
+		frappe.get_all(
+			"Warehouse",
+			filters={"company": company, "is_group": 0, "disabled": 0, "name": ("!=", row.warehouse)},
+			pluck="name",
+		)
+	)
+	found = []
+	for held in frappe.get_all(
+		"Bin",
+		filters={"item_code": row.item, "actual_qty": (">", 0)},
+		fields=["warehouse", "actual_qty", "reserved_qty"],
+		order_by="actual_qty desc",
+	):
+		held.free = flt(held.actual_qty) - flt(held.reserved_qty)
+		if held.warehouse in stores and held.free > ENOUGH:
+			found.append(held)
+	return found[:MOST_NAMED]
+
+
+def _count(value):
+	return f"{flt(value):g}"
