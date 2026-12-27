@@ -58,6 +58,27 @@
    "options": "Payment Entry",
    "label": "Draft Payment Entry",
    "read_only": 1
+  },
+  {
+   "fieldname": "failed_on",
+   "fieldtype": "Datetime",
+   "label": "Not Delivered On",
+   "read_only": 1,
+   "description": "When the rider, or the shop for them, said that this order could not be delivered. Its Delivery Note is then free for another run or a courier."
+  },
+  {
+   "fieldname": "failed_why",
+   "fieldtype": "Small Text",
+   "label": "Why It Was Not Delivered",
+   "read_only": 1
+  },
+  {
+   "fieldname": "said_by",
+   "fieldtype": "Link",
+   "options": "User",
+   "label": "Said by the Shop",
+   "read_only": 1,
+   "description": "Empty when the rider said on their own page how it went. Otherwise who wrote it down for them."
   }
  ],
  "doctype": "DocType",
@@ -66,7 +87,7 @@
  "owner": "Administrator",
  "modified_by": "Administrator",
  "creation": "2026-12-24 03:00:00.000000",
- "modified": "2026-12-24 03:00:00.000000",
+ "modified": "2026-12-27 15:30:00.000000",
  "engine": "InnoDB",
  "actions": [],
  "links": [],
@@ -82,6 +103,9 @@
   "to_collect",
   "delivered_on",
   "cash_collected",
-  "payment_entry"
+  "payment_entry",
+  "failed_on",
+  "failed_why",
+  "said_by"
  ]
 }

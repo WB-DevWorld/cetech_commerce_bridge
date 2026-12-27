@@ -63,6 +63,7 @@ SALES_ORDER, DELIVERY_NOTE, PAYMENT_ENTRY, SALES_INVOICE = (
 )
 # The ERPNext forms that carry the line of an order of a shop.
 SHIPMENT = "Shipment"
+RUN = "Bridge Dispatch Run"
 # What is asked after the goods left: the order then stands at Support on the whole way.
 SUPPORT = (*after_sale.CASES, came_back.CASE, withdrawn.CASE)
 FORMS = (SALES_ORDER, DELIVERY_NOTE, PAYMENT_ENTRY, SALES_INVOICE, SHIPMENT, after_sale.CLAIM)
@@ -541,6 +542,8 @@ def _facts(order):
 		stops=[],
 		visited=[],
 		on_board=False,
+		tries=[],
+		failed={},
 		collect=None,
 		invoices=None,
 	)
@@ -591,8 +594,8 @@ def _facts(order):
 			facts.shipments = _shipments(sent)
 			facts.shipment_drafts = _shipments(sent, drafts=True)
 			facts.stops = _stops(sent)
-			facts.visited = [row.delivery_note for row in facts.stops if cint(row.visited)]
 			facts.on_board = _on_the_board(facts.sales_order.company)
+			_read_the_riders(facts, sent)
 	facts.invoices = facts.invoices or invoices.of_order(None)
 	facts.collect = collection.standing(order)
 	facts.kind = COLLECT if facts.collect else DELIVER
@@ -654,23 +657,49 @@ def _payment(order, found):
 
 
 def _stops(notes):
-	"""The stops of riders' runs (Delivery Trips that are not cancelled) that name these Delivery Notes."""
-	rows = frappe.get_all(
-		"Delivery Stop",
-		filters={"delivery_note": ("in", notes), "parenttype": "Delivery Trip", "docstatus": ("<", 2)},
-		fields=["delivery_note", "visited", "parent"],
-		order_by="creation asc",
+	"""The stops of riders' runs (Delivery Trips that are not cancelled) that name these Delivery Notes. The
+	trip itself is asked: the rows of a draft that was discarded stay drafts."""
+	if not notes:
+		return []
+	return frappe.db.sql(
+		"""select stop.delivery_note, stop.visited, stop.parent, stop.creation, trip.docstatus
+		from `tabDelivery Stop` stop join `tabDelivery Trip` trip on trip.name = stop.parent
+		where stop.delivery_note in %s and trip.docstatus < 2 order by stop.creation asc""",
+		(tuple(notes),),
+		as_dict=True,
 	)
-	return rows
 
 
 def _on_the_board(company):
 	"""True where the Dispatch Board is on for this company (dispatch/, ADR-0013): a submitted Delivery
 	Note then waits there for a rider's run or a courier."""
-	from cetech_commerce_bridge import dispatch
+	from cetech_commerce_bridge.dispatch import board
 
-	config = dispatch.settings()
-	return bool(cint(config.enabled) and config.company and config.company == company)
+	return bool(company) and board.is_on(company)
+
+
+def _read_the_riders(facts, sent):
+	"""How the deliveries with our own riders went: ``visited`` (the customer has the goods, also where the
+	shop said so without a rider), ``tries`` (each one that failed) and ``failed`` (the Delivery Notes whose
+	last way out is such a try, with it). ``stops`` keeps the runs that brought the goods or still may."""
+	from cetech_commerce_bridge.dispatch import board
+
+	facts.tries = board.tries(sent)
+	gave_up = {(row["delivery_note"], row["trip"]) for row in facts.tries}
+	facts.stops = [
+		row for row in facts.stops if cint(row.visited) or (row.delivery_note, row.parent) not in gave_up
+	]
+	facts.visited = [row.delivery_note for row in facts.stops if cint(row.visited)]
+	facts.visited += [note for note in board.customer_has(sent) if note not in facts.visited]
+	again = {row.delivery_note for row in facts.stops}
+	for row in facts.tries:
+		note = row["delivery_note"]
+		with_a_courier = any(
+			note in parcel.notes and parcel.creation > row["when"]
+			for parcel in [*facts.shipments, *facts.shipment_drafts]
+		)
+		if note not in again and note not in facts.visited and not with_a_courier:
+			facts.failed[note] = row
 
 
 def _shipments(notes, drafts=False):
@@ -1008,7 +1037,7 @@ def _deliver_steps(facts, after, delivered):
 		if facts.shipments:
 			step["opens"] = ("Shipment", facts.shipments[-1].name)
 		elif facts.stops:
-			step["opens"] = ("Delivery Trip", facts.stops[-1].parent)
+			step["opens"] = _run_of(facts)
 		steps.append(step)
 	return steps
 
@@ -1021,10 +1050,13 @@ def _on_the_way(facts):
 	sent = _still_out(facts)
 	drafts = facts.get("shipment_drafts")
 	shipments = _shipments_out(facts)
-	if not sent or not (shipments or facts.stops or facts.on_board or drafts):
+	if not sent or not (shipments or facts.stops or facts.on_board or facts.failed or drafts):
 		return None
+	gave_up = _failed_with_a_rider(facts)
+	if gave_up:
+		return BLOCKED, _("the rider could not deliver it: {0}").format(gave_up["why"])
 	statuses = [row.tracking_status for row in shipments]
-	if statuses and statuses[-1] in FAILED_DELIVERY and not facts.visited:
+	if statuses and statuses[-1] in FAILED_DELIVERY and not (facts.visited or _with_a_rider_since(facts)):
 		return BLOCKED, _("its Shipment says {0}. The delivery failed").format(_(statuses[-1]))
 	arrived = set(facts.visited)
 	# The last Shipment that carried a Delivery Note says where its goods are: a delivery that failed
@@ -1038,13 +1070,35 @@ def _on_the_way(facts):
 		return DONE, _("the customer has it")
 	if any(_failed_before(row) for row in shipments):
 		return WAITS, _("with the courier again, after a delivery that failed")
+	if _with_a_rider_since(facts) and facts.tries:
+		return WAITS, _("on a rider's run again, after a delivery that failed")
 	if facts.stops:
+		if all(not row.docstatus for row in facts.stops):
+			return WAITS, _("on a rider's run that has not left yet")
 		return WAITS, _("on a rider's run")
 	if shipments:
 		return WAITS, _("with the courier")
 	if drafts:
 		return WAITS, _("not with the courier yet: their Shipment is a draft")
 	return WAITS, _("on the Dispatch Board, for a rider's run or a courier")
+
+
+def _run_of(facts):
+	"""The page of the run that has the goods, or ERPNext's trip where somebody made it there."""
+	trip = facts.stops[-1].parent
+	return (RUN if frappe.db.exists(RUN, trip) else "Delivery Trip", trip)
+
+
+def _failed_with_a_rider(facts):
+	"""The last delivery with a rider that failed, of goods that are still out, or None."""
+	out = set(_still_out(facts))
+	return next((row for note, row in facts.failed.items() if note in out), None)
+
+
+def _with_a_rider_since(facts):
+	"""Whether a rider's run has the goods, and no courier was given them after it."""
+	last = max((row.creation for row in facts.shipments), default=None)
+	return any(not cint(row.visited) and (last is None or row.creation > last) for row in facts.stops)
 
 
 def _back_after_failing(facts):
@@ -1056,7 +1110,7 @@ def _back_after_failing(facts):
 	for row in facts.shipments:
 		for note in row.get("notes") or []:
 			last[note] = row.tracking_status
-	return {note for note in back if note and last.get(note) in FAILED_DELIVERY}
+	return {note for note in back if note and (last.get(note) in FAILED_DELIVERY or note in facts.failed)}
 
 
 def _still_out(facts):
@@ -1440,18 +1494,35 @@ def _still_on_the_way(card, facts):
 		else:
 			card["who"] = _("Someone with the Stock Manager role finishes its Shipment.")
 	elif not (facts.stops or facts.shipments):
-		if set(board.ROLES) & set(frappe.get_roles()):
+		if board.may_use():
 			card["buttons"].append(
 				{
 					"action": "route",
-					"label": _("Put it on a run or send it by courier"),
-					"route": "dispatch-board",
+					"label": _("Send it with a rider or a courier"),
+					"route": board.board_for(_still_out(facts)),
 					"ask": None,
 					"does": _("It opens the Dispatch Board. Opening it changes nothing."),
 				}
 			)
 		else:
 			card["who"] = _("Stock staff do this on the Dispatch Board.")
+	elif _with_a_rider_since(facts):
+		kind, trip = _run_of(facts)
+		left = any(row.docstatus for row in facts.stops)
+		card["who"] = _("The rider says at the door how it went.") if left else None
+		if kind == RUN and board.may_use():
+			card["buttons"].append(
+				{
+					"action": "route",
+					"label": _("Open the rider's run"),
+					"route": f"store-home/run/{trip}",
+					"ask": None,
+					"minor": 1 if left else 0,
+					"does": _(
+						"It shows who has the parcels and how each delivery went. Opening it changes nothing."
+					),
+				}
+			)
 	else:
 		card["who"] = _("The rider or the courier's Shipment says when it has arrived.")
 		if facts.shipments and frappe.has_permission("Shipment", "write"):
@@ -1480,8 +1551,11 @@ def _failed_delivery(facts):
 	again with the same Shipment: a new day of collection, and In Progress again (guided/courier.py).
 	The other way is ERPNext's return against the Delivery Note. A parcel the courier lost is neither
 	sent again nor booked back: the goods are gone, and a person decides what the customer gets."""
+	gave_up = _failed_with_a_rider(facts)
+	if gave_up:
+		return _failed_by_the_rider(facts, gave_up)
 	shipments = _shipments_out(facts)
-	if not shipments or facts.visited:
+	if not shipments or facts.visited or _with_a_rider_since(facts):
 		return None
 	last = shipments[-1]
 	if last.tracking_status not in FAILED_DELIVERY:
@@ -1537,12 +1611,67 @@ def _failed_delivery(facts):
 		)
 	else:
 		card["who"] = _("Someone with the Stock Manager role sends it again.")
+	_or_book_it_back(
+		card,
+		facts,
+		note,
+		_("Shipment {0} says Returned: the goods came back.").format(last.name),
+	)
+	if reads:
+		card["buttons"].append(opens)
+	return card
+
+
+def _failed_by_the_rider(facts, gave_up):
+	"""Our own rider could not deliver it: it goes out again from the Dispatch Board, with a rider or a
+	courier, or its goods are booked back into stock. ERPNext's trip has given its Delivery Note free."""
+	from cetech_commerce_bridge.dispatch import board
+
+	card = {
+		"tone": "orange",
+		"title": _("The delivery failed"),
+		"why": " ".join(
+			(
+				gave_up["words"].rstrip(".") + ".",
+				_(
+					"Take the parcel back from the rider and agree a new day with the customer. Then send it again, or book the goods back into stock."
+				),
+			)
+		),
+		"tip": None,
+		"who": None,
+		"buttons": [],
+	}
+	if board.may_use():
+		card["buttons"].append(
+			{
+				"action": "route",
+				"label": _("Send it again"),
+				"route": board.board_for([gave_up["delivery_note"]]),
+				"ask": None,
+				"does": _("It opens the Dispatch Board, where it waits for another run or a courier."),
+			}
+		)
+	else:
+		card["who"] = _("Stock staff send it again from the Dispatch Board.")
+	_or_book_it_back(card, facts, gave_up["delivery_note"], gave_up["words"].rstrip(".") + ".")
+	return card
+
+
+def _or_book_it_back(card, facts, note, what):
+	"""The other way after a delivery that failed: ERPNext's return against the Delivery Note ``note``, or
+	the draft of it that somebody has begun."""
 	begun = next((row for row in facts.get("return_drafts") or [] if row.get("return_against") == note), None)
 	if begun and frappe.has_permission(DELIVERY_NOTE, "read", doc=begun.name):
 		# Booking back was begun: that draft is finished, not a second one made.
-		card["why"] = _(
-			"Shipment {0} says Returned: the goods came back. A return, {1}, is made as a draft: check it and submit it, and the goods are in stock again."
-		).format(last.name, begun.name)
+		card["why"] = " ".join(
+			(
+				what,
+				_(
+					"A return, {0}, is made as a draft: check it and submit it, and the goods are in stock again."
+				).format(begun.name),
+			)
+		)
 		card["buttons"] = [
 			{
 				"action": "open",
@@ -1573,9 +1702,6 @@ def _failed_delivery(facts):
 				).format(note),
 			}
 		)
-	if reads:
-		card["buttons"].append(opens)
-	return card
 
 
 def _on_its_shipment(card, here, facts):
@@ -1939,6 +2065,7 @@ def _did(order, facts):
 				LOST: _("The courier lost the parcel (Shipment {0})."),
 			}[row.tracking_status]
 			later.append((row.modified, plain.format(row.name)))
+	later += _riders_said(facts)
 	for row in facts.invoices.booked:
 		later.append(
 			_submitted(
@@ -2027,6 +2154,32 @@ def _did(order, facts):
 		else:
 			did.insert(min(answered), refund)
 	return [line for line in did if line]
+
+
+def _riders_said(facts):
+	"""How each delivery with our own riders went, for "Everything so far"."""
+	said = []
+	for row in facts.tries:
+		words = row["words"].rstrip(".") + "."
+		if row["by"]:
+			words += " " + _("Written down by {0}.").format(_person(row["by"]))
+		said.append((row["when"], words))
+	trips = [row.parent for row in facts.stops if cint(row.visited)]
+	if trips:
+		for row in frappe.get_all(
+			"Bridge Dispatch Run Stop",
+			filters={
+				"parent": ("in", trips),
+				"parenttype": RUN,
+				"delivery_note": ("in", facts.visited),
+				"delivered_on": ("is", "set"),
+			},
+			fields=["parent", "delivered_on"],
+		):
+			driver = frappe.db.get_value(RUN, row.parent, "driver")
+			who = frappe.db.get_value("Driver", driver, "full_name") or driver
+			said.append((row.delivered_on, _("{0} delivered it on {1}.").format(who, _day(row.delivered_on))))
+	return said
 
 
 def _said_of_a_shipment(before, now):
@@ -2249,7 +2402,16 @@ def home_groups(reads_orders):
 	out. Each row opens its document in one press, where the line of the order says what to do.
 
 	Somebody who reads store orders has those two in Orders to deliver and Waiting to be collected."""
-	groups = [_book_group(), _invoice_group(), _courier_group(), _claims_group()]
+	from cetech_commerce_bridge.dispatch import board, cash
+
+	groups = [
+		_book_group(),
+		_invoice_group(),
+		cash.home_group(),
+		board.home_group(),
+		_courier_group(),
+		_claims_group(),
+	]
 	if not reads_orders and frappe.has_permission(DELIVERY_NOTE, "create"):
 		waiting = _open_sales_orders()
 		# Somebody stands at the counter with those goods, or is about to.

@@ -16,6 +16,7 @@ from frappe import _
 from frappe.utils import cint, flt, get_datetime
 
 from cetech_commerce_bridge import collection, customer_requests, delivery_setup, off_sale, waiting_money
+from cetech_commerce_bridge.dispatch import board as dispatch_board
 from cetech_commerce_bridge.guided import buying as guided_buying
 from cetech_commerce_bridge.guided import came_back, product_shops
 from cetech_commerce_bridge.guided import market as guided_market
@@ -560,6 +561,8 @@ def opened(what, args=None):
 		"products": products,
 		"request": guided_requests.request,
 		"queue": guided_requests.queue,
+		"runs": dispatch_board.page,
+		"run": dispatch_board.run,
 	}
 	if what not in pages:
 		frappe.throw(_("There is no such page."), frappe.DoesNotExistError)

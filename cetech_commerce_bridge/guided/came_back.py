@@ -96,7 +96,9 @@ def waits(sales_order):
 
 
 def _failed(sales_orders):
-	"""Those whose last return is of a delivery that failed, as the courier's Shipment says it."""
+	"""Those whose last return is of a delivery that failed, as the courier's Shipment or our own rider's
+	run says it."""
+	from cetech_commerce_bridge.dispatch import board
 	from cetech_commerce_bridge.guided.orders import FAILED_DELIVERY
 
 	last = {}
@@ -118,6 +120,7 @@ def _failed(sales_orders):
 			(tuple(last.values()), tuple(FAILED_DELIVERY)),
 		)
 	)
+	failed |= set(board.failures(last.values())) - board.delivered_by_riders(last.values())
 	return {order for order, delivered in last.items() if delivered in failed}
 
 

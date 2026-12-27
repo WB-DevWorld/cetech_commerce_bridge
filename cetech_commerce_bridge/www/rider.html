@@ -1,76 +1,207 @@
 {% extends "templates/web.html" %}
 {% block title %}Your run{% endblock %}
-{% block head_include %}<meta name="referrer" content="no-referrer">{% endblock %}
+{# A rider has one thing to do here: no menu and no footer that lead away from the run. #}
+{% block navbar %}{% endblock %}
+{% block footer %}{% endblock %}
+{% block head_include %}<meta name="referrer" content="no-referrer">
+<style>
+	#rider { max-width: 34rem; margin: 0 auto; padding: 20px 4px 48px; font-size: 1.1rem; line-height: 1.5; color: #1f272e; }
+	#rider h1 { font-size: 1.5rem; margin: 0 0 4px; }
+	#rider h2 { font-size: 1.15rem; margin: 0 0 4px; }
+	#rider [hidden] { display: none !important; }
+	#rider .said { margin: 12px 0; padding: 12px 16px; border-radius: 12px; background: #e4f5e9; color: #16794c; font-weight: 500; }
+	#rider .said.wrong { background: #fff1e7; color: #a33e00; }
+	#rider ol { list-style: none; margin: 16px 0 0; padding: 0; }
+	#rider li { margin: 0 0 16px; padding: 16px; border: 1px solid #d1d8dd; border-radius: 14px; background: #fff; }
+	#rider li.over { background: #f8f9fa; color: #525252; }
+	#rider .money { font-weight: 600; }
+	#rider .ways { display: grid; gap: 10px; margin-top: 14px; }
+	#rider button, #rider a.way { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 52px; padding: 10px 16px; border: 1px solid #a6b1b9; border-radius: 12px; background: #fff; color: #1f272e; font-size: 1.05rem; font-weight: 500; text-decoration: none; }
+	#rider button.main { border-color: transparent; background: #171717; color: #fff; }
+	#rider button[disabled] { opacity: 0.55; }
+	#rider label { display: block; margin: 12px 0 4px; font-weight: 500; }
+	#rider input, #rider select { width: 100%; min-height: 52px; padding: 10px 12px; border: 1px solid #a6b1b9; border-radius: 12px; background: #fff; color: #1f272e; font-size: 1.1rem; }
+	#rider :is(button, a, input, select):focus-visible { outline: 3px solid #0289f7; outline-offset: 2px; }
+</style>{% endblock %}
 {% block page_content %}
-<div id="rider" style="max-width:34rem;margin:0 auto;font-size:1.1rem">
-	<h1 style="font-size:1.5rem">Your run</h1>
-	<p id="rider-note">Loading…</p>
-	<ol id="rider-drops" style="padding-left:1.2rem"></ol>
+<div id="rider">
+	<h1>Your run</h1>
+	<p id="rider-note">Opening…</p>
+	<p id="rider-said" class="said" role="status" hidden></p>
+	<ol id="rider-drops"></ol>
 </div>
 <script>
 (function () {
 	var secret = new URLSearchParams(window.location.search).get("run") || "";
 	var note = document.getElementById("rider-note");
+	var said = document.getElementById("rider-said");
 	var list = document.getElementById("rider-drops");
+	// The same words as at the shop (store_guided_runs.js). The last one asks for a few of the rider's own.
+	var REASONS = ["Nobody was there", "The customer wants it on another day", "The address was not found", "The customer does not want it", "Something else"];
+	var run = null;
+
 	function call(method, args) {
-		var body = new URLSearchParams(args);
 		return fetch("/api/method/cetech_commerce_bridge.dispatch.rider." + method, {
 			method: "POST",
 			headers: { Accept: "application/json" },
-			body: body,
-		}).then(function (r) {
-			return r.json().then(function (data) {
-				if (!r.ok) {
-					var said = "This did not work.";
-					try { said = JSON.parse(JSON.parse(data._server_messages)[0]).message; } catch (e) {}
-					throw new Error(said);
-				}
-				return data.message;
-			});
-		});
+			body: new URLSearchParams(args),
+		}).then(
+			function (r) {
+				return r.json().then(function (data) {
+					if (r.ok) return data.message;
+					var words = r.status === 429 ? "Wait a minute, then try again." : "This did not work. Try again, or call the shop.";
+					try { words = JSON.parse(JSON.parse(data._server_messages)[0]).message; } catch (e) {}
+					throw new Error(words);
+				});
+			},
+			function () { throw new Error("There is no connection. Press again when there is: it is written down only once."); }
+		);
 	}
-	function text(tag, words) { var el = document.createElement(tag); el.textContent = words; return el; }
-	function show(run) {
-		note.textContent = (run.rider ? run.rider + ": " : "") + run.drops.length + " drops.";
+	function el(tag, words, look) {
+		var made = document.createElement(tag);
+		if (words) made.textContent = words;
+		if (look) made.className = look;
+		return made;
+	}
+	function field(tag, words, id) {
+		var made = document.createElement(tag);
+		made.id = id;
+		var label = el("label", words);
+		label.htmlFor = id;
+		return { label: label, box: made };
+	}
+	function say(words, wrong) {
+		said.hidden = !words;
+		said.className = "said" + (wrong ? " wrong" : "");
+		said.textContent = words || "";
+		if (words) said.scrollIntoView({ block: "center" });
+	}
+
+	function show(fresh) {
+		run = fresh;
 		list.textContent = "";
-		run.drops.forEach(function (drop) {
-			var item = document.createElement("li");
-			item.style.marginBottom = "1.5rem";
-			item.appendChild(text("strong", drop.customer));
-			item.appendChild(text("div", drop.address));
-			if (drop.phone) {
-				var phone = text("a", drop.phone);
-				phone.href = "tel:" + drop.phone.replace(/[^0-9+]/g, "");
-				item.appendChild(phone);
-			}
-			if (run.takes_cash && drop.to_collect) item.appendChild(text("div", "To collect: " + drop.to_collect.toFixed(2)));
-			if (drop.delivered) { item.appendChild(text("div", "Delivered.")); list.appendChild(item); return; }
-			var code = document.createElement("input");
-			var cash = document.createElement("input");
-			if (run.asks_code) { code.placeholder = "Customer's code"; code.inputMode = "numeric"; item.appendChild(code); }
-			if (run.takes_cash) { cash.placeholder = "Cash collected"; cash.inputMode = "decimal"; item.appendChild(cash); }
-			var button = text("button", "Delivered");
-			button.style.display = "block";
-			button.style.marginTop = ".5rem";
-			var said = text("div", "");
-			button.addEventListener("click", function () {
-				button.disabled = true;
-				call("delivered", { run: secret, delivery_note: drop.delivery_note, code: code.value, cash: cash.value })
-					.then(function (answer) {
-						said.textContent = answer.message;
-						if (!answer.delivered) { button.disabled = false; return; }
-						return call("view", { run: secret }).then(show, function (ended) {
-							list.textContent = "";
-							note.textContent = ended.message;
-						});
-					})
-					.catch(function (error) { said.textContent = error.message; button.disabled = false; });
-			});
-			item.appendChild(button);
-			item.appendChild(said);
-			list.appendChild(item);
-		});
+		if (run.finished) return finished();
+		var open = run.drops.filter(function (drop) { return !drop.delivered && !drop.failed; }).length;
+		note.textContent = (run.rider ? run.rider + ", " : "") + open + (open === 1 ? " door is left." : " doors are left.");
+		var next = run.drops.findIndex(function (drop) { return !drop.delivered && !drop.failed; });
+		run.drops.forEach(function (drop, index) { list.appendChild(door(drop, index, index === next)); });
 	}
+
+	// After the last door: what is still in the rider's hands.
+	function finished() {
+		note.textContent = "This run is finished. Thank you" + (run.rider ? ", " + run.rider : "") + ".";
+		if (run.bring_back.length) list.appendChild(el("li", "Take back to the shop: " + run.bring_back.join(", ") + "."));
+		if (run.hand_in) list.appendChild(el("li", "Hand in the cash at the shop: " + run.hand_in + "."));
+	}
+
+	// One dark button on the whole page: the next door's. The others can be pressed first all the same.
+	function door(drop, index, isNext) {
+		var over = drop.delivered || drop.failed;
+		var item = el("li", "", over ? "over" : "");
+		item.appendChild(el("h2", index + 1 + ". " + drop.customer));
+		if (over) {
+			item.appendChild(el("div", drop.delivered ? "Delivered." : "Not delivered. Bring the parcel back to the shop."));
+			return item;
+		}
+		item.appendChild(el("div", drop.address));
+		item.appendChild(el("div", "Parcel: " + drop.title));
+		item.appendChild(
+			el(
+				"div",
+				drop.to_collect_words ? (run.takes_cash ? "Collect " + drop.to_collect_words + " in cash." : "Not paid yet. Call the shop before you hand it over.") : "Paid already. Collect nothing.",
+				"money"
+			)
+		);
+		var ways = el("div", "", "ways");
+		if (drop.phone) {
+			var phone = el("a", "Call " + drop.phone, "way");
+			phone.href = "tel:" + drop.phone.replace(/[^0-9+]/g, "");
+			ways.appendChild(phone);
+		}
+		var yes = el("button", "The customer has it", isNext ? "main" : "");
+		var no = el("button", "I could not deliver it");
+		ways.appendChild(yes);
+		ways.appendChild(no);
+		item.appendChild(ways);
+		yes.addEventListener("click", function () { ways.hidden = true; item.appendChild(arrived(drop, index, back)); });
+		no.addEventListener("click", function () { ways.hidden = true; item.appendChild(failed(drop, index, back)); });
+		function back(form) { form.remove(); ways.hidden = false; }
+		return item;
+	}
+
+	function form(fill, main, back, send) {
+		var made = document.createElement("form");
+		fill(made);
+		var ways = el("div", "", "ways");
+		var go = el("button", main, "main");
+		var leave = el("button", "Go back");
+		leave.type = "button";
+		leave.addEventListener("click", function () { back(made); });
+		ways.appendChild(go);
+		ways.appendChild(leave);
+		made.appendChild(ways);
+		made.addEventListener("submit", function (event) {
+			event.preventDefault();
+			go.disabled = true;
+			send().then(function (answer) {
+				if (answer.run) show(answer.run);
+				say(answer.message, !answer.run);
+				go.disabled = false;
+			}).catch(function (error) {
+				say(error.message, true);
+				go.disabled = false;
+			});
+		});
+		return made;
+	}
+
+	function arrived(drop, index, back) {
+		var code = field("input", "The customer's delivery code", "code-" + index);
+		var cash = field("input", "Cash you collected, such as " + drop.to_collect.toFixed(2) + ", or 0", "cash-" + index);
+		code.box.inputMode = "numeric";
+		cash.box.inputMode = "decimal";
+		var takes = run.takes_cash && drop.to_collect;
+		var sure = "";
+		return form(
+			function (made) {
+				if (run.asks_code) { made.appendChild(code.label); made.appendChild(code.box); code.box.required = true; }
+				if (takes) { made.appendChild(cash.label); made.appendChild(cash.box); cash.box.required = true; }
+			},
+			"Yes, " + drop.customer + " has it",
+			back,
+			function () {
+				// Less than the order asks may be right, or a slip of the thumb: the same press twice says which.
+				var typed = Number(cash.box.value.replace(/[^0-9.]/g, ""));
+				if (takes && typed < drop.to_collect && sure !== cash.box.value) {
+					sure = cash.box.value;
+					return Promise.reject(new Error("That is less than " + drop.to_collect_words + ". If the customer gave no more, press the button again."));
+				}
+				return call("delivered", { run: secret, delivery_note: drop.delivery_note, code: code.box.value, cash: takes ? cash.box.value : "" });
+			}
+		);
+	}
+
+	function failed(drop, index, back) {
+		var why = field("select", "Why?", "why-" + index);
+		var words = field("input", "In a few words", "words-" + index);
+		var none = el("option", "Choose what happened");
+		none.value = "";
+		why.box.appendChild(none);
+		why.box.required = true;
+		REASONS.forEach(function (reason) { why.box.appendChild(el("option", reason)); });
+		var other = REASONS.length;
+		function asks() { words.label.hidden = words.box.hidden = why.box.selectedIndex !== other; words.box.required = why.box.selectedIndex === other; }
+		why.box.addEventListener("change", asks);
+		words.box.maxLength = 300;
+		asks();
+		return form(
+			function (made) { [why.label, why.box, words.label, words.box].forEach(function (one) { made.appendChild(one); }); },
+			"Tell the shop",
+			back,
+			function () { return call("not_delivered", { run: secret, delivery_note: drop.delivery_note, why: why.box.selectedIndex === other ? words.box.value : REASONS[why.box.selectedIndex - 1] }); }
+		);
+	}
+
 	call("view", { run: secret }).then(show).catch(function (error) { note.textContent = error.message; });
 })();
 </script>

@@ -69,3 +69,18 @@ a.cb-row:hover .cb-row-name, button.cb-row:hover .cb-row-name { text-decoration:
 .cb-papers { display: flex; flex-wrap: wrap; gap: 8px; }
 .cb-empty { padding: 32px 0; text-align: center; color: var(--text-muted); }
 .cb-empty .cb-buttons { justify-content: center; }
+
+/* The Dispatch Board and a rider's run (public/js/store_guided_runs.js). */
+.cb-tick { cursor: pointer; margin: 0; font-weight: 400; }
+.cb-tick .cb-btn { align-self: flex-start; margin-top: 6px; }
+.cb-tick input { width: 20px; height: 20px; margin: 0; flex: none; }
+/* Who takes the ticked orders stays in sight while a long list is ticked. */
+.cb-take-holder { position: sticky; bottom: 8px; z-index: 2; }
+.cb-take { box-shadow: var(--shadow-md, 0 4px 16px rgba(0, 0, 0, 0.12)); }
+.cb-simple :is(.cb-select, .cb-text, .cb-link) { width: 100%; min-height: 46px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border-color); background: var(--control-bg); color: var(--text-color); font-size: 16px; }
+.cb-ask .cb-text, .cb-ask .cb-select { margin-bottom: 8px; }
+.cb-ask fieldset { border: 0; margin: 0 0 8px; padding: 0; }
+.cb-ask legend { font-size: 15px; font-weight: 500; margin: 0 0 4px; }
+.cb-simple .cb-choice { display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 0; font-weight: 400; cursor: pointer; }
+.cb-choice input { width: 20px; height: 20px; margin: 0; }
+.cb-drop { align-items: flex-start; }
