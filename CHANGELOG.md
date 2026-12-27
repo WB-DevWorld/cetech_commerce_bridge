@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **A paid order that the WooCommerce shop later calls failed waits for a person** (27 Dec 2026; found on the practice shop with Paystack's own plugin). No field, box, right or switch is new.
+  - **Before**, a customer who paid on one payment page and was refused on a second one, still open, left an order that the shop calls Failed. With its Sales Order made, ERPNext said nothing; read afterwards, it waited as an unpaid order. The money was at Paystack.
+  - **Now** it needs a person with **Payment Needs Checking**: the reference to look for, the Sales Order to hold back, and what to do in both cases.
+  - Code: `woocommerce/orders.py` (`failed_after_it_was_paid`). Tests: `test_orders` (two new); the journey `a_payment_through_paystacks_own_plugin` in CETECH-ERPNext. Docs: `docs/ORDERS.md`, `docs/STAFF_GUIDE.md`.
 - **The picture store takes the linked pictures of a whole website** (27 Dec 2026; the owner asked for the pictures of the products loaded from the shop, almost six thousand links). Nothing changes on a site whose picture store is off. No field, box, right or switch is new.
   - **Before**, **Copy linked pictures** asked for each picture by itself while the person waited; a product approved meanwhile stood behind all of them, and after an hour went to the shop without its new pictures; a round kept the long queue for twenty minutes; and a website that was overloaded for five rounds left its pictures as Failed.
   - **Now** the asking takes a few statements. Files of approved products go first, links after them with the newest first and at most ten minutes of a round. An overloaded website, or Cloudflare's check page in front of it, uses up no try.

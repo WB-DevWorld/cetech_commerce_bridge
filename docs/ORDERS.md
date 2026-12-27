@@ -50,7 +50,7 @@ Under Orders, **Make draft Sales Orders** sorts the orders like this:
 | --- | --- |
 | Processing, completed, or on hold with a day paid | A draft Sales Order is made, if every line is recognised |
 | On hold with no day paid | It waits: the shop has not seen the money yet (see below) |
-| Pending, failed, checkout draft | It waits: the store has not been paid yet |
+| Pending, failed, checkout draft | It waits: the store has not been paid yet. Failed with a day paid: a person looks (see below) |
 | Cancelled, refunded, in the bin | Not for ERPNext |
 | Any other state (one another plugin added, such as a till's "in the kitchen") | It waits for a person, saying the state. It is never dropped unseen. When the store moves it on (to processing, say), the next reading puts it back to waiting |
 
@@ -69,6 +69,13 @@ Under Orders, **Make draft Sales Orders** sorts the orders like this:
 - Set to Processing at the shop later, such an order looks like any paid one. It then waits for a person under Payments to check, who compares what Paystack took with the order's total and presses **The payment is right**; only then is its draft made. So a Sales Order never says the full total was paid because somebody at the shop moved the order on.
 - A later payment with a reference of its own, in full, asks for nobody.
 - It is told by the order having been read while it was on hold. An order moved on between two readings is not caught by this; **Check Payments with Paystack** below compares every payment's amount and catches it.
+
+**A paid order that the shop calls failed** (from 27 Dec 2026). A customer may have Paystack's page open twice: paid on one, the card refused on the other. Paystack's plugin for WooCommerce (5.9.0) then turns the paid order to Failed at the shop. The day paid and the payment reference stay, and so does the money at Paystack.
+
+- With a Sales Order already made: the store order goes to Needs a Person with **Payment Needs Checking**, names the payment reference and the Sales Order, and says to send nothing until it is clear. The Sales Order itself is not touched.
+- Read for the first time when it is already Failed, with a day paid: it needs a person too, and does not wait as an unpaid order would.
+- A person looks for the reference at the payment service. The payment stands: set the order to Processing at the shop, then press **The payment is right**. It does not: cancel the order at the shop.
+- An order that was never paid has no day paid and waits as before.
 
 **How it was paid, on the draft** (from 26 Dec 2026). The comment "From the store: ..." on a draft Sales Order ends with the payment method as the shop names it and the payment reference the shop holds (`transaction_id`): "payment method Paystack, payment reference T123", or "payment method Mobile Money (manual), no payment reference". For money a person confirmed, the reference is the one the shop keeps for it; a second order that carries the same reference waits for a person, who is told to look where the money came in.
 
