@@ -309,15 +309,47 @@ test("back goes to the step before, and return to the list the order was opened 
 	}
 });
 
-test("a group of documents opens each in one press and says how many are not shown", () => {
+test("a group of documents opens each in one press, and all of them are one press away", () => {
 	const row = { title: "Order 7: check and book the payment", line: "Shop · paid on 1 Dec", end: "GHS 5.00", doctype: "Payment Entry", name: "ACC-PAY-7" };
 	const html = guided.tasksHtml({ key: "book", title: "Payments to book", note: "Each is a draft.", count: 3, rows: [row] });
 	assert.match(html, /href="\/desk\/payment-entry\/ACC-PAY-7"/);
 	assert.match(html, /data-act="sg-open" data-doctype="Payment Entry" data-name="ACC-PAY-7"/);
-	assert.match(html, /The first 1 are shown\./);
+	assert.match(html, /<button type="button" class="cb-btn link" data-go="tasks\/book">See all 3<\/button>/);
+	assert.doesNotMatch(guided.tasksHtml({ key: "book", title: "Payments to book", count: 1, rows: [row] }), /See all/);
+	// One row of the Dispatch Board speaks for all the packed orders.
+	assert.doesNotMatch(guided.tasksHtml({ key: "runs", title: "Dispatch Board", count: 9, rows: [row], counted_in_rows: true }), /See all/);
+	const page = guided.tasksPageHtml({ key: "book", title: "Payments to book", note: "Each is a draft.", count: 1, rows: [row] });
+	assert.match(page, /data-go="">‹ Return to Orders and Shops<\/button><h1>Payments to book<\/h1>[^]*Each is a draft\.[^]*data-name="ACC-PAY-7"/);
+	assert.match(guided.tasksPageHtml({ key: "x", title: "", count: 0, rows: [] }), /Return to Orders and Shops[^]*<h1>Nothing is waiting here<\/h1>[^]*Nothing in this list waits for you now\./);
 	const { done, frappe } = desk();
 	guided.clicked(at({ act: "sg-open", doctype: "Payment Entry", name: "ACC-PAY-7" }), null, { frappe });
 	assert.deepEqual(done, [["route", "Form", "Payment Entry", "ACC-PAY-7"]]);
+});
+
+test("from a document opened from its list, the way back is that list, also on what follows it", () => {
+	const { frappe } = desk();
+	const kept = {};
+	globalThis.sessionStorage = { getItem: (key) => kept[key] || null, setItem: (key, value) => (kept[key] = value) };
+	const inList = (data) => Object.assign(at(data), { closest: () => ({ dataset: { group: "invoices", title: "Customers' invoices" } }) });
+	const back = { key: "invoices", label: "Customers' invoices", route: "tasks/invoices" };
+	try {
+		guided.clicked(inList({ act: "sg-open", doctype: "Sales Invoice", name: "INV-7" }), null, { frappe });
+		// Not yet: another document opened by its own address knows nothing of the list.
+		guided.belongs(order(), "Payment Entry/PAY-1");
+		assert.equal(guided.queueOf(order()).key, "submit");
+		guided.belongs(order(), "Sales Invoice/INV-7");
+		assert.deepEqual(guided.queueOf(order()), back);
+		// The next document of the same order leads back there too, and another order does not.
+		guided.belongs(order({ number: "8" }), "Payment Entry/PAY-8");
+		assert.deepEqual(guided.queueOf(order()), back);
+		assert.equal(guided.queueOf(order({ number: "8" })).key, "submit");
+		// A row that starts a new document: that one has no name yet.
+		guided.clicked(inList({ act: "sg-open", doctype: "Delivery Note", name: "DN-8", make: "app.invoice_for" }), null, { frappe });
+		guided.belongs(order({ number: "8" }), "");
+		assert.deepEqual(guided.queueOf(order({ number: "8" })), back);
+	} finally {
+		delete globalThis.sessionStorage;
+	}
 });
 
 test("a row that starts a new document opens it filled in, and a button does the same", () => {

@@ -498,6 +498,12 @@
 				view = { name: "orders", group: group, search: wanted, rows: [], more: false };
 				open(read("orders", { group: group, search: wanted }), (answer) => took(answer, true));
 				wanted = "";
+			} else if (where === "tasks" && guided()) {
+				view = { name: "tasks" };
+				open(read("tasks", { group: route[2] || "" }), function (group) {
+					draw(guided().tasksPageHtml(group));
+					guided().backAtRow(el);
+				});
 			} else if (where === "order" && route[2]) {
 				view = { name: "order" };
 				open(read("order", { name: route[2] }), tookOrder);

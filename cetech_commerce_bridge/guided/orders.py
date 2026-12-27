@@ -52,7 +52,7 @@ from frappe.utils import cint, flt, format_date, get_datetime, getdate
 
 from cetech_commerce_bridge import collection, paid_orders, waiting_money
 from cetech_commerce_bridge.guided import addresses, after_sale, came_back, invoices, shelf, withdrawn
-from cetech_commerce_bridge.one_page import one_page
+from cetech_commerce_bridge.one_page import once_a_page, one_page
 from cetech_commerce_bridge.store_kinds import CONNECTION
 
 ORDER = "Bridge Store Order"
@@ -2403,21 +2403,38 @@ def home_groups(reads_orders):
 	out. Each row opens its document in one press, where the line of the order says what to do.
 
 	Somebody who reads store orders has those two in Orders to deliver and Waiting to be collected."""
+	groups = [make() for make in _group_makers(reads_orders).values()]
+	return [group | {"rows": group["rows"][:ROWS_ON_LIST]} for group in groups if group and group["count"]]
+
+
+def whole_group(key, reads_orders):
+	"""One of `home_groups` with every row, for the page of its own that "See all 43" opens. None for a
+	group this person does not have."""
+	make = _group_makers(reads_orders).get(key)
+	return make and make()
+
+
+def _group_makers(reads_orders):
+	"""``{key: a function that gives the group with all its rows, or None}``, in the page's order."""
 	from cetech_commerce_bridge.dispatch import board, cash
 
-	groups = [
-		_book_group(),
-		_invoice_group(),
-		cash.home_group(),
-		board.home_group(),
-		_courier_group(),
-		_claims_group(),
-	]
+	makers = {
+		"book": _book_group,
+		"invoices": _invoice_group,
+		"rider_cash": cash.home_group,
+		"runs": board.home_group,
+		"courier": _courier_group,
+		"claims": _claims_group,
+	}
 	if not reads_orders and frappe.has_permission(DELIVERY_NOTE, "create"):
-		waiting = _open_sales_orders()
 		# Somebody stands at the counter with those goods, or is about to.
-		groups += [_asked_group(), _stay_group(), _pack_group(waiting), _hand_group(waiting)]
-	return [group for group in groups if group and group["count"]]
+		makers |= {
+			"asked": _asked_group,
+			"stay": _stay_group,
+			"pack": lambda: _pack_group(_open_sales_orders()),
+			"hand": lambda: _hand_group(_open_sales_orders()),
+		}
+	return makers
 
 
 def _group(key, note, rows):
@@ -2426,7 +2443,7 @@ def _group(key, note, rows):
 		"title": queue_title(key),
 		"note": note,
 		"count": len(rows),
-		"rows": rows[:ROWS_ON_LIST],
+		"rows": rows,
 		"mine": True,
 		"kind": "tasks",
 	}
@@ -2733,6 +2750,7 @@ def _courier_group():
 	)
 
 
+@once_a_page
 def _open_sales_orders():
 	"""The store orders whose submitted Sales Order still has goods to hand over or send, the oldest
 	first, among the Sales Orders this person may read, each with its draft Delivery Notes."""
