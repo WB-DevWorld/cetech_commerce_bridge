@@ -49,7 +49,7 @@ from frappe import _
 from frappe.utils import cint, flt, format_date, get_datetime, getdate
 
 from cetech_commerce_bridge import collection, paid_orders, waiting_money
-from cetech_commerce_bridge.guided import addresses, shelf
+from cetech_commerce_bridge.guided import addresses, came_back, shelf
 from cetech_commerce_bridge.store_kinds import CONNECTION
 
 ORDER = "Bridge Store Order"
@@ -156,7 +156,8 @@ def _decide(order, lines=(), here=None):
 	facts.withdrawn = card.get("case") == simple.WITHDRAWN_AFTER
 	_name_by_outcome(card, facts)
 	_not_into_a_refusal(card, facts)
-	shelf.say_so(card, facts)
+	if not came_back.say_so(card, order, facts):
+		shelf.say_so(card, facts)
 	booking = _booking(facts)
 	_say_what_left(card, order, facts)
 	also, others, goods = [], [], card
@@ -570,17 +571,21 @@ def _failed_before(row):
 def _steps(order, facts, card, booking, here):
 	"""The named steps of this order, each with where it stands in words."""
 	sales_order = facts.sales_order
-	steps = [_order_step(order, sales_order), _checked_step(order, sales_order)]
+	over = facts.get("back") == came_back.OVER
+	steps = [_order_step(order, sales_order), _checked_step(order, sales_order, over)]
 	if facts.payment or (facts.makes_payments and order.date_paid):
 		steps.append(_payment_step(facts, booking))
 	after = bool(sales_order and sales_order.docstatus == 1)
-	delivered = after and flt(sales_order.per_delivered) >= 100
+	delivered = over or (after and flt(sales_order.per_delivered) >= 100)
 	if facts.kind == COLLECT:
 		steps += _collect_steps(order, facts, after, delivered)
 	else:
 		steps += _deliver_steps(facts, after, delivered)
+	if facts.get("back"):
+		_say_it_came_back(steps, facts)
 	_stopped(steps, order, sales_order, facts.get("withdrawn"))
-	_mark_current(steps, card, addresses.step_words() if facts.get("address_closed") else None)
+	for_whom = addresses.step_words() if facts.get("address_closed") else card.get("waits_for")
+	_mark_current(steps, card, for_whom)
 	shown = _one_present(steps, _step_of(here, facts) if here else _current(steps), booking, bool(here))
 	for number, step in enumerate(steps, start=1):
 		step["number"] = number
@@ -591,6 +596,20 @@ def _steps(order, facts, card, booking, here):
 			words = state_words(step["state"])
 			step["note"] = f"{words}: {step['note']}" if step["note"] else words
 	return steps
+
+
+def _say_it_came_back(steps, facts):
+	"""The goods had left and came back: the steps of the goods say that, and not that they are to be
+	packed."""
+	last = next(step for step in reversed(steps) if step["key"] in (SENT, HANDED))
+	for step in steps:
+		if step["key"] in (PACKED, READY):
+			step.update(state=DONE, note=None)
+	back = _("it came back on {0}").format(_date(facts.returns[-1].posting_date))
+	if facts.back == came_back.OVER:
+		last["note"] = _("{0}, and is not sent again").format(back)
+	else:
+		last.update(state=TODO, note=back)
 
 
 def _one_present(steps, shown, booking, on_form):
@@ -657,7 +676,8 @@ def _order_step(order, sales_order):
 	return step
 
 
-def _checked_step(order, sales_order):
+def _checked_step(order, sales_order, over=False):
+	"""``over``: goods came back, and somebody said that nothing more is sent."""
 	step = _step(CHECKED, _("Sales Order checked"))
 	if not sales_order:
 		return step
@@ -670,7 +690,9 @@ def _checked_step(order, sales_order):
 			state=DONE,
 			note=_("submitted by the store app") if by_itself else _("submitted"),
 		)
-		if sales_order.status in ("On Hold", "Closed"):
+		if over:
+			step["note"] = _("submitted, and closed after goods came back")
+		elif sales_order.status in ("On Hold", "Closed"):
 			step.update(state=BLOCKED, note=_("on hold") if sales_order.status == "On Hold" else _("closed"))
 	elif order.self_submit_result == paid_orders.LEFT:
 		step["note"] = _("a draft, left for a person to check")
@@ -803,7 +825,7 @@ def _on_the_way(facts):
 	return WAITS, _("on the Dispatch Board, for a rider's run or a courier")
 
 
-def _came_back(facts):
+def _back_after_failing(facts):
 	"""The Delivery Notes whose delivery failed and whose goods were then booked back into stock with
 	a return: nothing of them is on its way any more. The order is packed and sent anew, as its Sales
 	Order says, and what happened stays in "Everything so far"."""
@@ -817,7 +839,7 @@ def _came_back(facts):
 
 def _still_out(facts):
 	"""The submitted Delivery Notes whose goods did not come back after a failed delivery."""
-	back = _came_back(facts)
+	back = _back_after_failing(facts)
 	return [row.name for row in facts.notes if row.docstatus == 1 and row.name not in back]
 
 
@@ -972,7 +994,7 @@ def _name_by_outcome(card, facts):
 			)
 			if card.get("why") == _("On the Sales Order, choose Create, then Delivery Note."):
 				card["why"] = _("Pack the goods. Then make its Delivery Note.")
-			if _came_back(facts):
+			if _back_after_failing(facts):
 				# What to agree with the customer comes before a second try.
 				card["title"] = _("Send it again")
 				card["why"] = _(
@@ -1593,6 +1615,10 @@ def _did(order, facts):
 				),
 			)
 		)
+	if facts.returns:
+		for when, who, words in came_back.said(sales_order.name):
+			# With what was agreed: "Nothing more is sent. She gets the money for one."
+			later.append((when, _("{0} on {1}: {2}").format(_person(who), _day(when), words)))
 	# What a person answered the shop with has its time too: "Last:" names the check of a payment once
 	# it is made, not the refund it answered.
 	if checked:
@@ -1751,6 +1777,8 @@ def _queue(order, facts, reads_order):
 		key = "money"
 	elif sales_order and sales_order.docstatus == 0:
 		key = "submit"
+	elif came_back.waits(sales_order):
+		key = "back"
 	elif facts.collect and facts.collect.get("waits"):
 		key = "collect"
 	elif sales_order and sales_order.docstatus == 1 and flt(sales_order.per_delivered) < 100:
@@ -1766,6 +1794,7 @@ def queue_title(key):
 		"money": _("Orders that wait for their money"),
 		"submit": _("Sales Orders to check"),
 		"deliver": _("Orders to deliver"),
+		"back": _("Goods that came back"),
 		"collect": _("Waiting to be collected"),
 		"book": _("Payments to book"),
 		"pack": _("Orders to pack"),
@@ -1808,9 +1837,10 @@ def todo(order):
 	decided = _decide(order)
 	card, also = decided[1], decided[3]
 	buttons = card.get("buttons") or []
-	if buttons and card.get("case") == shelf.NOT_THERE:
-		# Not "Pack it" or "Submit it" in the list, for what the order's own page calls missing.
-		return {"words": card["title"], "mine": True}
+	if buttons and card.get("case") in (shelf.NOT_THERE, came_back.CASE):
+		# Not "Pack it" or "Submit it" in the list, for what the order's own page calls missing, and not
+		# one of two answers where the page asks a question.
+		return {"words": card["title"], "mine": card["case"] == shelf.NOT_THERE or not card.get("who")}
 	if buttons:
 		return {"words": buttons[0]["label"], "mine": True}
 	if also:
@@ -2064,9 +2094,13 @@ def _open_sales_orders():
 			limit_page_length=MOST_LOOKED_AT,
 		)
 	)
+	back = came_back.undecided(may)
 	found = []
 	for order in orders:
 		if order.sales_order not in may:
+			continue
+		if order.sales_order in back:
+			# Sales staff say first whether it is sent again (guided/came_back.py).
 			continue
 		names = _from_sales_order(DELIVERY_NOTE, order.sales_order)
 		order.drafts = (
@@ -2089,12 +2123,16 @@ def _pack_group(waiting):
 	rows = []
 	waiting = [order for order in waiting if not order.drafts]
 	missing = shelf.short([order.sales_order for order in waiting])
+	# What is left here of goods that came back is after a delivery that failed.
+	back = came_back.pieces([order.sales_order for order in waiting])
 	# What can be packed comes first; an order whose goods are not there says so before it is opened.
 	for order in sorted(waiting, key=lambda order: order.sales_order in missing):
 		if order.collects and order.ready_to_collect_on:
 			what = _("Order {0}: make its Delivery Note for the hand-over")
 		elif order.collects:
 			what = _("Order {0}: pack it and set it aside")
+		elif order.sales_order in back:
+			what = _("Order {0}: agree a new delivery, then send it again")
 		else:
 			what = _("Order {0}: pack it")
 		rows.append(

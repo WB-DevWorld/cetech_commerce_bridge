@@ -167,6 +167,16 @@ test("whoever packs an order presses Ready to Collect by its Sales Order, and no
 	assert.deepEqual(calls()[2][2], { name: "s-o-7" });
 });
 
+test("nothing more is sent: asked what was agreed, then said for the Sales Order", () => {
+	const { done, frappe, frm } = desk();
+	let drawn = 0;
+	const button = { action: "nothing_more", label: "Nothing more is sent", ask: "What did you agree with the customer?" };
+	guided.act(button, order({ sales_order: "SO-7" }), { frappe, frm, reload: () => drawn++ });
+	assert.deepEqual(done[0], ["prompt", "What did you agree with the customer?"]);
+	assert.deepEqual(done[1], ["call", "cetech_commerce_bridge.guided.came_back.nothing_more", { sales_order: "SO-7", note: "Rang the customer" }]);
+	assert.equal(drawn, 1);
+});
+
 test("a press that takes something back is never drawn as the one thing to do", () => {
 	const back = { action: "not_ready_after_all", label: "Not Ready After All", minor: 1 };
 	const alone = guided.cardHtml({ tone: "blue", title: "Waiting to be collected", why: null, who: "Someone with the Sales User role makes and submits the Delivery Note.", buttons: [back] });

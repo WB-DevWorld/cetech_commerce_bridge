@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Goods a customer brought back are not packed a second time by mistake** (27 Dec 2026; the owner's staff workflow, after-sales: "Check the downstream stock and financial effects", walked on the screens with a real refund at a practice shop). No field, right, status or switch is new.
+  - **The fault.** ERPNext takes a return off what was delivered, so the Sales Order says To Deliver again, and the storekeeper's list said "pack it": the goods could go a second time to a customer who has the money back. An order that was collected and brought back stood under Waiting to be collected.
+  - **Now** such an order leaves both lists and stands under **Goods that came back** for whoever may submit Sales Orders. They press **Nothing more is sent**, which closes the Sales Order with ERPNext's own Close and keeps what was agreed on it, or **Send it again**, which makes a new Delivery Note. While what the customer kept is not invoiced the first is not offered, and the card says why: ERPNext takes no invoice for a closed Sales Order.
+  - A parcel whose courier said that the delivery failed goes on as before; the packing list now says "agree a new delivery, then send it again". An order of which something never left goes on being packed.
+  - A press that only takes something back is not dark on the order's own page either.
+  - Code: `guided/came_back.py` (new), `guided/orders.py`, `simple.py`, `collection.py`, `store_home.js`, `store_guided_orders.js`; `docs/STAFF_GUIDE.md`. Tests: `test_guided_came_back` (new), `test_guided_orders`, `test_store_guided_orders.js`, `test_store_home.js`.
+
 ## 0.37.0 — 2026-12-27
 
 **Upgrade:** `bench migrate`, no patch, no new field, box or switch, and no record that exists is changed. Goes into one image with PIM 0.43.0. Staff see at once: the menu says **Orders and Shops**, goods a supplier brings late have an owner and a new day, the buyer reads how many to buy, and a shop has one name everywhere.

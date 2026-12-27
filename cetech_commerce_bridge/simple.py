@@ -17,8 +17,8 @@ from frappe.utils import cint, flt, get_datetime
 
 from cetech_commerce_bridge import collection, customer_requests, delivery_setup, off_sale, waiting_money
 from cetech_commerce_bridge.guided import buying as guided_buying
+from cetech_commerce_bridge.guided import came_back, product_shops
 from cetech_commerce_bridge.guided import orders as guided_orders
-from cetech_commerce_bridge.guided import product_shops
 from cetech_commerce_bridge.guided import requests as guided_requests
 from cetech_commerce_bridge.medusa.stock import erpnext_item
 from cetech_commerce_bridge.permissions import has_app_permission
@@ -180,6 +180,7 @@ def _order_groups():
 	]
 	if frappe.has_permission("Sales Order", "submit"):
 		groups.append(_orders_group("submit", _("Sales Orders to check"), _names(_at_stage("submit"))))
+		groups.append(_orders_group("back", _("Goods that came back"), _names(_at_stage("back"))))
 	if frappe.has_permission("Delivery Note", "create"):
 		groups.append(_orders_group("deliver", _("Orders to deliver"), _names(_at_stage("deliver"))))
 	# Orders a person made ready that the customer has not collected yet (collection.py, D79).
@@ -368,7 +369,7 @@ def orders(group=None, search=None, start=0):
 		filters = _paid_filters()
 	elif group == MONEY:
 		filters = _names(waiting_money.names(MOST_LOOKED_AT))
-	elif group in ("submit", "deliver"):
+	elif group in ("submit", "deliver", "back"):
 		filters = _names(_at_stage(group))
 	elif group == COLLECT:
 		return _collect_list(search, start)
@@ -400,7 +401,8 @@ def _names(names):
 
 
 def _at_stage(stage):
-	"""The orders whose Sales Order waits to be submitted, or to be delivered."""
+	"""The orders whose Sales Order waits to be submitted (``submit``), to be delivered (``deliver``), or
+	for somebody to say whether goods that came back are sent again (``back``)."""
 	made = frappe.get_all(
 		ORDER,
 		filters={"intake_state": ("in", [MADE, DEALT_WITH]), "sales_order": ("is", "set")},
@@ -421,6 +423,9 @@ def _at_stage(stage):
 			skip_delivery_note=0,
 		)
 	found = set(frappe.get_all("Sales Order", filters=wanted, pluck="name"))
+	if stage != "submit":
+		back = set(came_back.undecided(found))
+		found = back if stage == "back" else found - back
 	return [row.name for row in made if row.sales_order in found]
 
 

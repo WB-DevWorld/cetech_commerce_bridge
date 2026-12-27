@@ -623,6 +623,13 @@ class TestACouriersShipment(GuidedCase):
 			(self.first(again)["action"], self.first(again)["name"]), ("make_note", sales_order.name)
 		)
 		self.assertEqual(self.rows(), [])
+		# Nobody has to say whether it is sent again: the list says what comes before packing it.
+		(packs,) = (
+			group for group in as_user(self.keeper, guided.home_groups, False) if group["key"] == "pack"
+		)
+		self.assertIn(
+			"Order 7303: agree a new delivery, then send it again", [row["title"] for row in packs["rows"]]
+		)
 
 	def test_a_shipment_sent_again_says_so_from_its_own_record_of_changes(self):
 		sales_order = self.pick_up(7302, shipping_lines=FLAT_RATE)
