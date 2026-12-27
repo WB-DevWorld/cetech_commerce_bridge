@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **A web order finds goods that ERPNext keeps under the shop's product number** (27 Dec 2026; a shop's whole catalogue had been brought into ERPNext with its product numbers as Item Codes, but some of its products carry a word or an old code as SKU). Off until a number is written; nothing changes on any connection by upgrading. Needs `bench migrate` (one field on Store Connection).
+  - **The gap.** An order line was found by its SKU only. A product whose SKU is a word had an Item and still stopped the order: "No ERPNext Item for the line". A choice without a SKU is sent by WooCommerce with its parent's, and found the template. And a SKU that is another product's number found the wrong goods.
+  - **Now** a person can write on the connection, tab Orders, up to which number the Item Codes are the shop's: **Item Codes Are This Shop's Product Numbers, up to**. A line with a number up to it takes the Item with that number, or with `-WEB` behind it where the plain number belonged to other goods already. The number the PIM keeps still goes before everything, and the SKU is looked at last. A choice is never found by its parent's number. A higher number, a product added at the shop later, goes by its SKU as before.
+  - An Item that is switched off, or a template, stops the order with its reason, as before.
+  - Code: `woocommerce/orders.py` (`_numbered_item`), `bridge_store_connection.json`. Tests: `test_shop_numbers` (new). `docs/ORDERS.md`.
 - **A WooCommerce shop that is only read may keep its prices in another currency than its market** (27 Dec 2026; also cut as part of 0.37.3; for a shop priced in dollars that lets customers in Ghana pay in cedis). No field, box, right or switch is new.
   - **Before**, the connection could not be saved with the Ghana market, and an order in cedis from such a shop waited, or, without a market, became a draft with no VAT.
   - **Now**, while Sending to This Store Is Allowed is unticked, each order goes by the currency it was paid in: in the market's currency it becomes a draft with the market's company, delivery account and VAT; in any other it waits for a person and says both currencies. Nothing is converted. Prices, stock and offers keep the strict rule, and sending cannot be allowed for such a shop while it has that market.

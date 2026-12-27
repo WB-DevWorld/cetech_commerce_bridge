@@ -20,7 +20,8 @@ submits; the store's total is kept as the store accepted it.
      shop's staff set it to processing (`waits_for_its_money`; 26 Dec 2026, as a Medusa store's
      manual Mobile Money already did);
    - each line's product is found through the store number the PIM keeps (or an ERPNext Item
-     whose code is the line's SKU); a line with no product stops the order for a person;
+     whose code is the line's SKU; where the connection says that Item Codes are this shop's
+     product numbers, that number goes first); a line with no product stops the order for a person;
    - the customer is found by the store's customer number, when the store app has kept it for
      this store (`Bridge Store Customer`); else by email (an ERPNext Contact linked to a
      Customer); else made, with a Contact. The number is then kept with that Customer, so that a
@@ -1019,7 +1020,8 @@ def _address(customer, block, kind, order):
 
 
 def _line_item(store, line):
-	"""(ERPNext Item, pack size) for one order line, through the store number the PIM keeps, or its SKU."""
+	"""(ERPNext Item, pack size) for one order line, through the store number the PIM keeps, the Item
+	that has the store's number as its code (`_numbered_item`), or its SKU."""
 	for number, entity in ((line.get("variation_id"), "variation"), (line.get("product_id"), "product")):
 		if not number:
 			continue
@@ -1033,12 +1035,40 @@ def _line_item(store, line):
 			item, pack, _model = item_of(mapping.internal_doctype, mapping.internal_name)
 			if item:
 				return item, pack
+	if item := _numbered_item(store, line):
+		return item, 1
 	sku = (line.get("sku") or "").strip()
 	if sku and frappe.db.exists("Item", sku):
 		return sku, 1
 	# A company's own SKU for an item (PIM D73): one unit of that item. Asked last, so every line
 	# that found its Item before finds it the same way (company_skus.py).
 	return company_sku_owner(sku)[0], 1
+
+
+# Behind a store's number in an Item Code, where the plain number already belonged to other goods.
+WEB = "-WEB"
+
+
+def _numbered_item(store, line):
+	"""The Item brought in from this store under its product number, or None.
+
+	Only where a person wrote on the connection up to which number the Item Codes are the store's
+	(Item Codes Are This Shop's Product Numbers, up to; 0 is off). It goes before the SKU, because a
+	store may keep a word as SKU, sends a choice without a SKU with its parent's, and may have used
+	another product's number. The Item with -WEB goes before the plain number: it was made because
+	the plain one is something else. A choice is looked for by its own number alone, never by its
+	parent's, whose Item is only the template.
+	"""
+	number = cint(line.get("variation_id")) or cint(line.get("product_id"))
+	if number <= 0:
+		return None
+	up_to = cint(frappe.db.get_value(CONNECTION, store, "shop_numbers_up_to"))
+	if number > up_to:
+		return None
+	for code in (f"{number}{WEB}", str(number)):
+		if frappe.db.exists("Item", code):
+			return code
+	return None
 
 
 def _customer(order, record):
