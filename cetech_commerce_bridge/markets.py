@@ -18,12 +18,17 @@ market's currency, its company's currency and the currency of its price lists. W
 store stops for a person, in plain words: its orders wait, and no stock figure or price is worked out
 for it. An order paid in another currency than the market's waits too (a currency switcher at the
 store lets customers pay in a second currency). Nothing is converted. `docs/MARKETS.md`.
+
+A store that is only read (Sending to This Store Is Allowed is unticked) may have a market in another
+currency than its own: a shop that keeps its prices in dollars and lets customers in Ghana pay in cedis.
+An order carries the currency it was paid in, on every amount, so that is what counts for it. A price
+carries none, so nothing is ever sent to such a store.
 """
 
 import frappe
 from frappe import _
 from frappe.model import child_table_fields, default_fields
-from frappe.utils import flt
+from frappe.utils import cint, flt
 
 CONNECTION = "Bridge Store Connection"
 MARKET = "Bridge Market"
@@ -101,12 +106,16 @@ def settings_of(store):
 	return connection
 
 
-def market_problem(store):
+def market_problem(store, for_an_order=False):
 	"""Why this store cannot use its market's settings now, in plain words.
 
-	None when it can, and always None for a store with no market.
+	None when it can, and always None for a store with no market. ``for_an_order``: asked for an order
+	that says itself in which currency it was paid. For a store that is only read, the store's own
+	currency then does not matter (`order_problem` looks at the order's).
 	"""
-	connection = frappe.db.get_value(CONNECTION, store, ["market", "store_main_currency"], as_dict=True)
+	connection = frappe.db.get_value(
+		CONNECTION, store, ["market", "store_main_currency", "sending_allowed"], as_dict=True
+	)
 	if not connection or not connection.market:
 		return None
 	market = frappe.db.get_value(
@@ -124,7 +133,7 @@ def market_problem(store):
 		return _(
 			"The store app does not know this store's main currency yet, so it cannot check it against the market {0} ({1}). A System Manager or PIM Manager presses Test the connection on the Store Connection: ask one."
 		).format(market.name, market.currency)
-	if main != market.currency:
+	if main != market.currency and not (for_an_order and not cint(connection.sending_allowed)):
 		return _(
 			"This store's main currency is {0}, but its market {1} is in {2}. Nothing is worked out for the store until they agree: a System Manager chooses a market in {0} on the Store Connection. Ask one."
 		).format(main, market.name, market.currency)
@@ -174,11 +183,17 @@ def order_problem(order):
 				"make its Sales Order by hand, then press Dealt With by Hand."
 			).format(order.currency, company, books)
 		return None
-	problem = market_problem(order.external_instance)
+	problem = market_problem(order.external_instance, for_an_order=True)
 	if problem:
 		return problem
 	currency = frappe.db.get_value(MARKET, market, "currency")
 	if (order.currency or "") != currency:
+		if frappe.db.get_value(CONNECTION, order.external_instance, "store_main_currency") != currency:
+			return _(
+				"This order was paid in {0}, but this store's market, {1}, is in {2}. "
+				"The store app converts nothing. Check the order at the store. If it is a sale for ERPNext, "
+				"make its Sales Order by hand, then press Dealt With by Hand."
+			).format(order.currency or _("no currency"), market, currency)
 		return _(
 			"This order was paid in {0}, but the store's main currency is {1}, the currency of its market {2}. "
 			"The store app converts nothing. Check the order at the store. If it is a sale for ERPNext, "
