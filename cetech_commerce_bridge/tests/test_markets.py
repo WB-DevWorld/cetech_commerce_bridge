@@ -484,7 +484,9 @@ class TestStockAndPricesOfTwoMarkets(MarketCase):
 
 class TestCurrenciesThatDoNotAgree(MarketCase):
 	def test_a_store_whose_main_currency_is_not_its_markets_stops_everything(self):
-		frappe.db.set_value(CONNECTION, self.training_connection, "store_main_currency", self.home)
+		frappe.db.set_value(
+			CONNECTION, self.training_connection, {"store_main_currency": self.home, "sending_allowed": 1}
+		)
 		problem = market_problem(self.training_store)
 		self.assertIn(f"main currency is {self.home}", problem)
 		self.assertIn(f"Training (test) is in {self.away}", problem)
@@ -503,6 +505,39 @@ class TestCurrenciesThatDoNotAgree(MarketCase):
 			frappe.db.get_value(CONNECTION, self.training_connection, "last_prices_note"), problem
 		)
 		self.assertFalse(frappe.db.exists(CHANGE, {"external_instance": self.training_store}))
+
+	def test_a_store_that_is_only_read_goes_by_the_currency_of_each_order(self):
+		"""One shop keeps its prices in one currency and lets some customers pay in the market's (27 Dec 2026)."""
+		frappe.db.set_value(CONNECTION, self.training_connection, "store_main_currency", self.home)
+		paid_here = self.order(
+			self.training_store, 6111, self.away, 801, "reads.a@example.com", base=self.home
+		)
+		self.assertEqual(make_sales_order(paid_here), MADE, self.state(paid_here).problem)
+		draft = frappe.get_doc("Sales Order", self.state(paid_here).sales_order)
+		self.assertEqual((draft.company, draft.currency, draft.conversion_rate), (SECOND, self.away, 1))
+		elsewhere = self.order(self.training_store, 6112, self.home, 801, "reads.b@example.com")
+		self.assertEqual(make_sales_order(elsewhere), NEEDS_A_PERSON)
+		self.assertIn(
+			f"paid in {self.home}, but this store's market, Training (test), is in {self.away}",
+			self.state(elsewhere).problem,
+		)
+		self.assertIsNone(self.state(elsewhere).sales_order)
+		# A price does not say its currency, so nothing is worked out for the store.
+		self.assertIn(f"main currency is {self.home}", market_problem(self.training_store))
+		frappe.db.set_value(CONNECTION, self.training_connection, "send_prices", 1)
+		self.assertEqual(queue_prices(self.training_store, commit=False)["listed"], 0)
+
+	def test_such_a_store_can_be_saved_and_its_market_too_until_sending_is_allowed(self):
+		doc = frappe.get_doc(CONNECTION, self.ghana_connection)
+		doc.market = self.training
+		doc.save(ignore_permissions=True)
+		market = frappe.get_doc(MARKET, self.training)
+		market.tax_account = None
+		market.save(ignore_permissions=True)
+		doc.reload()
+		doc.update({"key_access": "Read and Write", "sending_allowed": 1})
+		with self.assertRaisesRegex(frappe.ValidationError, "untick Sending to This Store Is Allowed"):
+			doc.save(ignore_permissions=True)
 
 	def test_an_order_paid_in_the_second_currency_waits_and_nothing_is_converted(self):
 		name = self.order(self.training_store, 6201, self.home, 801, "switcher@example.com", base=self.away)
@@ -567,6 +602,9 @@ class TestCurrenciesThatDoNotAgree(MarketCase):
 		self.assertEqual(queue_prices(self.ghana_store, commit=False)["listed"], 0)
 
 	def test_a_connection_may_not_name_a_market_in_another_currency(self):
+		frappe.db.set_value(
+			CONNECTION, self.ghana_connection, {"key_access": "Read and Write", "sending_allowed": 1}
+		)
 		doc = frappe.get_doc(CONNECTION, self.ghana_connection)
 		doc.market = self.training
 		with self.assertRaises(frappe.ValidationError) as caught:
@@ -631,7 +669,9 @@ class TestTheMarketsOwnChecks(MarketCase):
 
 	def test_a_market_saved_for_another_reason_says_which_store_is_in_another_currency(self):
 		"""Removing its tax template, say, while a store of it has another main currency (check, 5.x)."""
-		frappe.db.set_value(CONNECTION, self.training_connection, "store_main_currency", self.home)
+		frappe.db.set_value(
+			CONNECTION, self.training_connection, {"store_main_currency": self.home, "sending_allowed": 1}
+		)
 		doc = frappe.get_doc(MARKET, self.training)
 		doc.tax_account = None
 		with self.assertRaises(frappe.ValidationError) as caught:

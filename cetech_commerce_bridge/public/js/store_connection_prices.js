@@ -21,6 +21,7 @@
 	const READ_GROUPS = "cetech_commerce_bridge.woocommerce.b2bking.read_groups_now";
 	const READ_RULES = "cetech_commerce_bridge.woocommerce.price_lines.read_price_rules";
 	const SEND_GROUP_PRICES = "cetech_commerce_bridge.woocommerce.b2bking.send_group_prices_now";
+	const SEND_QUANTITY_PRICES = "cetech_commerce_bridge.woocommerce.quantity_tiers.send_quantity_prices_now";
 
 	function buttons(doc, roles) {
 		if (!doc || doc.__islocal || doc.__unsaved) {
@@ -36,6 +37,9 @@
 		}
 		if (manager && doc.send_group_prices) {
 			shown.push("send_group_prices");
+		}
+		if (manager && doc.send_quantity_prices) {
+			shown.push("send_quantity_prices");
 		}
 		return shown;
 	}
@@ -117,6 +121,25 @@
 				translate(GROUP)
 			);
 		}
+		if (shown.includes("send_quantity_prices")) {
+			frm.add_custom_button(
+				translate("Send quantity prices now"),
+				function () {
+					frappe.call({
+						method: SEND_QUANTITY_PRICES,
+						args: { store: store },
+						freeze: true,
+						callback(r) {
+							if (r.message) {
+								frm.reload_doc();
+								frappe.show_alert({ message: quantity_prices_sent(r.message), indicator: "blue" });
+							}
+						},
+					});
+				},
+				translate(GROUP)
+			);
+		}
 	}
 
 	// After Read the store's price rules: with nothing read, the reason is said here, on the
@@ -159,6 +182,16 @@
 		return text;
 	}
 
+	function quantity_prices_sent(counts) {
+		const listed = ((counts && counts.listed) || 0) + ((counts && counts.ended) || 0);
+		if (!listed) {
+			return translate("Nothing to send. What was found is on this page, under Wholesale and Quantity Prices.");
+		}
+		return listed === 1
+			? translate("Quantity prices of 1 product put on the send list.")
+			: translate("Quantity prices of {0} products put on the send list.", [listed]);
+	}
+
 	function groups_found(counts) {
 		const found =
 			counts.groups === 1
@@ -195,9 +228,11 @@
 		READ_GROUPS: READ_GROUPS,
 		READ_RULES: READ_RULES,
 		SEND_GROUP_PRICES: SEND_GROUP_PRICES,
+		SEND_QUANTITY_PRICES: SEND_QUANTITY_PRICES,
 		buttons: buttons,
 		groups_found: groups_found,
 		group_prices_sent: group_prices_sent,
+		quantity_prices_sent: quantity_prices_sent,
 		read_rules_done: read_rules_done,
 		mount: mount,
 	};

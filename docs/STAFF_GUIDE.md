@@ -92,6 +92,7 @@ Each switch is off until the person named switches it on, on Frank's word. Untic
 | A paid order's Sales Order submitted by the store app | Store Connection, Paid Orders: **Submit a Paid Order by Itself** | System Manager |
 | Holding a new product until the shop has a checked delivery set-up | Store Connection, Delivery Set-ups: **Hold New Products Until Delivery Is Set Up** | System Manager |
 | Wholesale group prices to the store | Store Connection, Wholesale and Quantity Prices: **Send Group Prices to This Store** | System Manager |
+| Bulk prices ("5 to 20 pieces: 320 each") to a shop with B2BKing | Make them in ERPNext as Pricing Rules that name the shop's price list. Then Store Connection, Wholesale and Quantity Prices: **Send Quantity Prices to This Store**, and **B2BKing Takes Them as Prices** after looking in the shop (`docs/WHOLESALE.md`) | System Manager |
 | Customers' wholesale groups from the store | Store Connection, Wholesale and Quantity Prices: **Set Customers' Groups from the Store** | System Manager |
 | A market for a store | Store Connection, Market: **Market** | System Manager |
 | A market's draft Sales Orders tagged with its place | Market: **Sales Region** (it tags nothing while ERPNext has no Sales Region accounting dimension, or has it switched off; the go-live set-up makes it) | System Manager |
@@ -778,7 +779,7 @@ A market is the country and currency stores sell in, with what those stores use 
 
 **Sales Regions** (Shops > Sales Regions) are the places sales are made: Ghana, Nigeria, Togo and so on. A System Manager adds one with its name, which cannot be changed afterwards, and chooses it in a market's **Sales Region** box. Every draft Sales Order the store app then makes for that market's stores carries it, on the order, each line, and the delivery and tax rows, so that ERPNext's accounts can show revenue, cost and profit for each place. Leave the box empty to tag nothing. Staff tag their own costs for a place (a courier abroad, customs) in the same Sales Region box on the purchase or journal entry. PIM Managers and Sales Managers may open the list; Sales Users and accounts, purchase and stock staff pick a region in the box without opening the list.
 
-Nothing is converted between currencies. The store's main currency (read by Test the connection), the market's currency, its company's and its price lists' must be one. When they are not, the store's orders wait for a person and no stock or price is worked out, each saying why. An order paid in another currency than the market's waits for a person.
+Nothing is converted between currencies. The store's main currency (read by Test the connection), the market's currency, its company's and its price lists' must be one. When they are not, the store's orders wait for a person and no stock or price is worked out, each saying why. An order paid in another currency than the market's waits for a person. A store that is only read (Sending to This Store Is Allowed is unticked) may keep its prices in another currency than its market: its orders paid in the market's currency become drafts, all others wait.
 
 ### The daily comparison
 

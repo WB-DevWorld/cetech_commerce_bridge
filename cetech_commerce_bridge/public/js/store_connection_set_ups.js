@@ -44,6 +44,7 @@
 		send_package_sizes: "The shop may work out delivery charges from them. Check a few products with whoever looks after the shop first.",
 		send_local_words: "Needs a helper file at the shop, or customers do not see them.",
 		send_group_prices: "Read the B2BKing groups and pair each with a price list first.",
+		send_quantity_prices: "Somebody must first look in the shop that B2BKing takes prices there and not percentages. Try it on a practice shop with one product first.",
 		send_packs: "A basket with a pack and its single unit could sell more than there is in stock, until the people who look after the Medusa server have changed that.",
 		send_categories: "The people who look after the Medusa server must first let the key reach categories.",
 		send_product_facts: "Agree it first with everyone whose shop reads from this store.",
@@ -66,7 +67,7 @@
 		send_delivery_settings: "The people who look after the Medusa server must first say that their side takes them. Until then the store keeps its own days and times.",
 	};
 
-	const LATER_WOOCOMMERCE = ["tell_store_completed", "tell_engine_progress", "check_paystack", "seo_fields", "send_package_sizes", "send_local_words", "send_group_prices", "submit_paid_orders", "only_country_words", "till_sales_too"];
+	const LATER_WOOCOMMERCE = ["tell_store_completed", "tell_engine_progress", "check_paystack", "seo_fields", "send_package_sizes", "send_local_words", "send_group_prices", "send_quantity_prices", "submit_paid_orders", "only_country_words", "till_sales_too"];
 	const LATER_MEDUSA = [
 		"tell_store_shipped", "check_paystack", "send_package_sizes", "send_packs", "send_categories", "send_product_facts", "send_key_features",
 		"send_page_details", "several_sellers", "send_exchange_rate", "send_sale_prices", "send_trade_prices",
@@ -127,6 +128,8 @@
 		send_stock: { goes: 1, says: "How many of each product can be sold, soon after it changes." },
 		send_prices: { goes: 1, kind: WOOCOMMERCE, says: "Prices, every hour." },
 		send_group_prices: { goes: 1, kind: WOOCOMMERCE, says: "Wholesale prices for each B2BKing group, every hour." },
+		send_quantity_prices: { goes: 1, kind: WOOCOMMERCE, says: "Quantity prices from ERPNext's Pricing Rules, every hour, for a shop with B2BKing." },
+		quantity_prices_are_prices: { goes: 1, kind: WOOCOMMERCE, needs: "send_quantity_prices", says: "Somebody looked in the shop: it takes quantity prices as prices, not as percentages." },
 		add_vat_to_group_prices: { goes: 1, kind: WOOCOMMERCE, needs: "send_group_prices", says: "VAT is added to the wholesale prices." },
 		send_trade_prices: { goes: 1, kind: MEDUSA, says: "Trade prices for business customers, every hour." },
 		set_trade_customer_groups: { goes: 1, kind: MEDUSA, says: "Business customers are put in their trade group." },
