@@ -24,6 +24,8 @@ for marked and first:
 - **Material Requests to order**: submitted purchase requests that no Purchase Order holds all of and
   whose prices nobody is asking for.
 - **Purchase Orders to finish**: drafts.
+- **Suppliers' bills to write down** and **Suppliers' bills to pay**: the part of accounts, from the
+  delivery that no bill holds yet to the payment (guided/bills.py).
 
 Every list is read with ERPNext's own rights (``frappe.get_list``) from ERPNext's own records and
 statuses, and whose turn a task is comes from ``guided.requests.TURNS``. Nothing is stored and
@@ -35,10 +37,10 @@ import frappe
 from frappe import _
 from frappe.utils import flt, getdate, nowdate
 
-from cetech_commerce_bridge.guided import checking, damaged, late, prices
+from cetech_commerce_bridge.guided import bills, checking, damaged, late, prices
 from cetech_commerce_bridge.guided import requests as guided
 from cetech_commerce_bridge.guided.late import TO_RECEIVE
-from cetech_commerce_bridge.guided.requests import MATERIAL_REQUEST, ORDER, RECEIPT
+from cetech_commerce_bridge.guided.requests import BILL, MATERIAL_REQUEST, ORDER, PAYMENT, RECEIPT
 
 RULE = "Authorization Rule"
 # ERPNext's own statuses of a submitted Material Request that no Purchase Order holds all of.
@@ -55,6 +57,8 @@ GROUPS = {
 	"prices": "Suppliers' prices to ask for and compare",
 	"order": "Material Requests to order",
 	"finish": "Purchase Orders to finish",
+	"bills": "Suppliers' bills to write down",
+	"pay": "Suppliers' bills to pay",
 }
 # The lists of guided/requests.py whose rows are shown here, so that nothing stands on the page twice.
 TAKES = ("receive", "shelf", "damaged", "order", "pass_on")
@@ -79,6 +83,8 @@ def home(queues=None):
 		_prices([row for row in ordering if _of(row) in (prices.RFQ, prices.ANSWER)]),
 		_to_order([row for row in ordering if _of(row) == MATERIAL_REQUEST]),
 		_finish([row for row in ordering if _of(row) == ORDER], drafts),
+		_bills(),
+		_pay(),
 	)
 	return [group for group in groups if group and group["count"]]
 
@@ -329,6 +335,58 @@ def _list(label, doctype, filters, count):
 	return {"label": label, "doctype": doctype, "filters": filters, "count": count}
 
 
+def _bills():
+	"""For accounts: the draft bills, the deliveries that no bill holds yet, and the goods that went back
+	after a bill had counted them."""
+	if not guided._my_turn("bill"):
+		return None
+	ours = {"is_internal_supplier": 0}
+	drafts_of = {"docstatus": 0, **ours}
+	drafts = _names(BILL, drafts_of, "creation asc")
+	came = {"docstatus": 1, "is_return": 0, "status": ["in", list(bills.NOT_BILLED)], **ours}
+	receipts = bills.to_write(_names(RECEIPT, came, "posting_date asc, creation asc"))
+	went = {"docstatus": 1, "is_return": 1, "per_billed": ["<", 100], **ours}
+	returns = bills.to_credit(_names(RECEIPT, went, "posting_date asc, creation asc"))
+	held = bills.on_a_draft(receipts)
+	receipts = [name for name in receipts if name not in held]
+	entries = [("draft", name) for name in drafts]
+	# Money to get back is forgotten first, and it is little: it stands before the deliveries.
+	entries += [("return", name) for name in returns]
+	entries += [("receipt", name) for name in receipts]
+	return _group(
+		"bills",
+		entries,
+		{"draft": _draft_bill_row, "receipt": _bill_row, "return": _note_row},
+		[
+			_list(_("All draft bills"), BILL, drafts_of, len(drafts)),
+			_list(_("All deliveries without a bill"), RECEIPT, {"name": ["in", receipts]}, len(receipts)),
+			_list(_("All goods that went back"), RECEIPT, {"name": ["in", returns]}, len(returns)),
+		],
+	)
+
+
+def _pay():
+	"""For accounts: what is owed on suppliers' bills, the first that is due first, and what a supplier
+	owes us for goods that went back."""
+	if not guided._my_turn("pay"):
+		return None
+	ours = {"docstatus": 1, "is_internal_supplier": 0}
+	owed = {**ours, "is_return": 0, "on_hold": 0, "outstanding_amount": [">", 0]}
+	back = {**ours, "is_return": 1, "outstanding_amount": ["<", 0]}
+	open_bills = _names(BILL, owed, "due_date asc, creation asc")
+	owed_to_us = _names(BILL, back, "posting_date asc, creation asc")
+	begun = bills.being_paid([*open_bills, *owed_to_us])
+	return _group(
+		"pay",
+		[("bill", (name, begun.get(name))) for name in [*open_bills, *owed_to_us]],
+		{"bill": _pay_row},
+		[
+			_list(_("All bills that are not paid"), BILL, owed, len(open_bills)),
+			_list(_("All debit notes that are open"), BILL, back, len(owed_to_us)),
+		],
+	)
+
+
 # The rows
 # --------
 
@@ -354,7 +412,7 @@ def _order_row(name):
 	mine, refused = guided._not_refused("receive", ORDER, name)
 	if mine:
 		action = guided._make(
-			guided.MAKE_RECEIPT,
+			guided._receipt_method(name),
 			ORDER,
 			name,
 			_("Receive the goods"),
@@ -518,6 +576,76 @@ def _to_order_row(name):
 	}
 
 
+def _draft_bill_row(name):
+	doc = bills.facts(name)
+	return {
+		"title": _("Compare it with the paper, then book the bill of {0}").format(doc.supplier_name),
+		"line": _line(
+			_("Purchase Invoice {0}").format(name),
+			bills.money(doc.rounded_total or doc.grand_total, doc.currency),
+		),
+		"late": None,
+		"needed": None,
+		"action": guided._open(
+			BILL, name, _("Open the draft"), _("Nothing is booked until it is submitted.")
+		),
+	}
+
+
+def _bill_row(name):
+	doc = frappe.db.get_value(RECEIPT, name, ["supplier_name", "posting_date"], as_dict=True)
+	return {
+		"title": _("Write down the bill of {0}").format(doc.supplier_name),
+		"line": _line(_("Purchase Receipt {0}").format(name), _goods(RECEIPT, name)),
+		"late": None,
+		"needed": _("The goods came on {0}.").format(guided._date(doc.posting_date)),
+		"action": bills.write(name),
+	}
+
+
+def _note_row(name):
+	doc = frappe.db.get_value(RECEIPT, name, ["supplier_name", "posting_date"], as_dict=True)
+	return {
+		"title": _("Write the debit note for what went back to {0}").format(doc.supplier_name),
+		"line": _line(_("Purchase Receipt {0}").format(name), _goods(RECEIPT, name, back=True)),
+		"late": None,
+		"needed": _("It went back on {0}, and a bill counts it.").format(guided._date(doc.posting_date)),
+		"action": bills.write_note(name),
+	}
+
+
+def _pay_row(what):
+	name, begun = what
+	doc = bills.facts(name)
+	amount = bills.money(doc.outstanding_amount, doc.currency)
+	ours = flt(doc.outstanding_amount) < 0
+	if begun:
+		title = _("Finish the payment with {0}").format(doc.supplier_name)
+	else:
+		title = (_("Get back {0} from {1}") if ours else _("Pay {0} to {1}")).format(
+			amount, doc.supplier_name
+		)
+	return {
+		"title": title,
+		"line": _line(
+			_("Purchase Invoice {0}").format(name),
+			_("supplier's number {0}").format(doc.bill_no) if doc.bill_no else None,
+		),
+		**(
+			{"late": None, "needed": _("For goods that went back.")}
+			if ours
+			else _by(doc.due_date, _("Due by {0}"), _("Due by {0}: that day has passed."))
+		),
+		"action": guided._open(
+			PAYMENT, begun, _("Finish the payment"), _("It opens the draft. Nothing is booked yet.")
+		)
+		if begun
+		else guided._open(
+			BILL, name, _("Open the bill"), _("It says what is open, and you write the payment down there.")
+		),
+	}
+
+
 def _finish_row(row):
 	waits = row.approval and not row.approval["mine"]
 	return {
@@ -632,9 +760,9 @@ def _named(rows, doctype):
 	return {row["action"]["name"] for row in rows if _of(row) == doctype}
 
 
-def _goods(doctype, name, left=False, ordered=False):
+def _goods(doctype, name, left=False, ordered=False, back=False):
 	"""The first goods of a record in words, in the unit of its row: for a Purchase Order what is
-	still to come, for a Material Request what is still to order."""
+	still to come, for a Material Request what is still to order, for a return what went ``back``."""
 	fields = ["item_code", "item_name", "qty", "uom", "stock_uom"]
 	if left:
 		fields.append("received_qty")
@@ -649,7 +777,7 @@ def _goods(doctype, name, left=False, ordered=False):
 	)
 	words = []
 	for row in rows:
-		quantity = flt(row.qty)
+		quantity = -flt(row.qty) if back else flt(row.qty)
 		if left:
 			quantity -= flt(row.received_qty)
 		if ordered:

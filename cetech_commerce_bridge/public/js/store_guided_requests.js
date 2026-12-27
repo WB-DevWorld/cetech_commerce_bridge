@@ -27,7 +27,14 @@
 	const REQUESTS = "cetech_commerce_bridge.customer_requests.";
 	const REQUEST = "Bridge Customer Request";
 	const PAGE = "store-home";
-	const MAKE_RECEIPT = "erpnext.buying.doctype.purchase_order.purchase_order.make_purchase_receipt";
+	// Opened as they are made, without looking the links up again: what they were made from has decided.
+	const AS_MADE = [
+		"erpnext.buying.doctype.purchase_order.purchase_order.make_purchase_receipt",
+		"cetech_commerce_bridge.guided.market.order_from",
+		"cetech_commerce_bridge.guided.market.receipt_from",
+		"cetech_commerce_bridge.guided.bills.bill_for",
+		"cetech_commerce_bridge.guided.bills.payment_for",
+	];
 
 	function t(text, values) {
 		let out = typeof root.__ === "function" ? root.__(text) : text;
@@ -56,7 +63,7 @@
 	}
 
 	function strip(station) {
-		return journey() ? journey().strip(station) : "";
+		return station && journey() ? journey().strip(station) : "";
 	}
 
 	// ---- What a press carries -----------------------------------------------------------------
@@ -487,10 +494,11 @@
 
 	// A new record made from another one, opened as ERPNext's own "Create" button opens it: an order
 	// from a Material Request looks its links up again, a receipt from an order does not (a
-	// storekeeper may not read every list an order points at, and ERPNext does not ask them to).
+	// storekeeper may not read every list an order points at, and ERPNext does not ask them to), and
+	// neither does what was paid at the market or a supplier's bill (their tax lines would come back).
 	function mapped(method, more) {
 		const args = Object.assign({ method: method }, more);
-		if (method !== MAKE_RECEIPT) args.run_link_triggers = true;
+		if (!AS_MADE.includes(method)) args.run_link_triggers = true;
 		return args;
 	}
 

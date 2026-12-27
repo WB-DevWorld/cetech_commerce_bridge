@@ -8,6 +8,8 @@
 //                                    browser history
 //   On a Request for Quotation and a Supplier Quotation   the same, with the suppliers' prices side by
 //                                    side (guided/prices.py)
+//   On a Purchase Invoice and a supplier's Payment Entry   what accounts do with a supplier's bill
+//                                    (guided/bills.py), only where goods or a supplier stand behind it
 //   On a Stock Entry                 the same, only where it moves goods out of the checking area
 //   On a Bridge Customer Request     what to do on the full form, and the way back to its own page
 //
@@ -26,7 +28,7 @@
 
 	const { REQUEST, esc, mapped, muted, strip, submitAsking, t, toRoute } = shared || {};
 	const METHOD = "cetech_commerce_bridge.guided.requests.";
-	const FORMS = ["Material Request", "Request for Quotation", "Supplier Quotation", "Purchase Order", "Purchase Receipt", "Stock Entry"];
+	const FORMS = ["Material Request", "Request for Quotation", "Supplier Quotation", "Purchase Order", "Purchase Receipt", "Stock Entry", "Purchase Invoice", "Payment Entry"];
 	const PAGE = "store-home";
 	const MAKE_ORDER = "erpnext.stock.doctype.material_request.material_request.make_purchase_order";
 
@@ -276,28 +278,43 @@
 		return wrapper.find(".form-layout").first();
 	}
 
+	// A payment is asked about only where it is one with a supplier: the money of a shop's orders has a
+	// line of its own (store_guided_orders.js).
+	function concerns(frm) {
+		return frm.doctype !== "Payment Entry" || frm.doc.party_type === "Supplier";
+	}
+
 	// Asked afresh on every refresh, so that after a save or a submit the banner says what is next.
 	function mount(frm, scope) {
 		const frappe = scope.frappe;
+		// Frappe keeps one form for all records of a type: the line of the one before goes first.
 		const at = place(frm);
-		if (!at || !at.length) return;
 		frm.cetech_guide = (frm.cetech_guide || 0) + 1;
+		if (!at || !at.length || !concerns(frm)) return;
 		const ticket = frm.cetech_guide;
 		const fresh = frm.is_new();
 		const args = { doctype: frm.doctype };
 		if (fresh) {
 			args.company = frm.doc.company;
 			if (frm.doc.purpose) args.kind = frm.doc.purpose;
+			if (frm.doc.payment_type) args.kind = frm.doc.payment_type;
 			if (frm.doc.is_return) args.kind = "Return";
+			if (frm.doc.supplier || frm.doc.party) args.party = frm.doc.supplier || frm.doc.party;
+			if (frm.doc.return_against) args.against = frm.doc.return_against;
 			args.items = JSON.stringify(
-				(frm.doc.items || []).map(function (row) {
+				(frm.doc.items || frm.doc.references || []).map(function (row) {
 					return {
 						item_code: row.item_code,
+						// A payment: the bills it is for.
+						reference_doctype: row.reference_doctype,
+						reference_name: row.reference_name,
 						warehouse: row.warehouse,
 						// A Stock Entry: from where, to where, and the receipt the goods came by.
 						s_warehouse: row.s_warehouse,
 						t_warehouse: row.t_warehouse,
 						reference_purchase_receipt: row.reference_purchase_receipt,
+						// A supplier's bill: the delivery it is for.
+						purchase_receipt: row.purchase_receipt,
 						material_request: row.material_request,
 						purchase_order: row.purchase_order,
 						request_for_quotation: row.request_for_quotation,
@@ -410,6 +427,19 @@
 		}, 0);
 	}
 
+	// ERPNext puts the company's usual purchase tax on every new form without tax lines, also on one that
+	// was made without them on purpose: goods from the market, where nobody charged VAT and none may be
+	// claimed (guided/market.py says so on the new record).
+	function withoutTax(frm) {
+		const own = frm.cscript && frm.cscript.apply_default_taxes;
+		if (typeof own !== "function") return;
+		frm.cscript.apply_default_taxes = function () {
+			const told = frm.doc.__onload;
+			if (frm.is_new() && told && told.cetech_without_tax) return undefined;
+			return own.apply(this, arguments);
+		};
+	}
+
 	function wire() {
 		const form = root.frappe && root.frappe.ui && root.frappe.ui.form;
 		if (!form || typeof form.on !== "function") return;
@@ -417,6 +447,13 @@
 			form.on(doctype, {
 				refresh(frm) {
 					mount(frm, root);
+				},
+			});
+		});
+		["Purchase Order", "Purchase Receipt", "Purchase Invoice"].forEach(function (doctype) {
+			form.on(doctype, {
+				setup(frm) {
+					withoutTax(frm);
 				},
 			});
 		});
@@ -453,6 +490,7 @@
 		split: split,
 		tooMany: tooMany,
 		wire: wire,
+		withoutTax: withoutTax,
 		writePrice: writePrice,
 	};
 });

@@ -80,7 +80,8 @@ doctype_js = {
 	"Bridge Store Order": "public/js/erase_customer.js",
 	"Sales Order": _ORDER_FORM,
 	"Delivery Note": _ORDER_FORM,
-	"Payment Entry": _ORDER_FORM,
+	# Also a supplier's payment (guided/bills.py): one of the two lines answers, never both.
+	"Payment Entry": [*_ORDER_FORM, "public/js/store_guided_requests_form.js"],
 	"Sales Invoice": _ORDER_FORM,
 	# A courier's Shipment of such an order: what to fill in, and how the delivery ended.
 	"Shipment": _ORDER_FORM,
@@ -100,6 +101,7 @@ doctype_js = {
 	"Supplier Quotation": _BUYING_FORM,
 	"Purchase Order": _BUYING_FORM,
 	"Purchase Receipt": _BUYING_FORM,
+	"Purchase Invoice": _BUYING_FORM,
 	"Stock Entry": _BUYING_FORM,
 }
 

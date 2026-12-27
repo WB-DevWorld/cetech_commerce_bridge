@@ -49,15 +49,22 @@ def has_app_permission() -> bool:
 	if frappe.get_cached_value("User", user, "user_type") != "System User":
 		return False
 	return (
-		any(frappe.has_permission(doctype, "read") for doctype in MENU_RECORD_TYPES) or books_shop_payments()
+		any(frappe.has_permission(doctype, "read") for doctype in MENU_RECORD_TYPES)
+		or books_shop_payments()
+		or books_suppliers_bills()
 	)
 
 
 def books_shop_payments() -> bool:
 	"""Accounts, where a shop's connection makes draft Payment Entries (the box Make Payment Entries,
-	ADR-0010): they check and book those drafts from Orders and Shops (guided/orders.py), and see
-	nothing else there. Until a person ticks that box on a shop, they are not shown the tile."""
+	ADR-0010): they check and book those drafts from Orders and Shops (guided/orders.py)."""
 	return bool(
 		frappe.has_permission("Payment Entry", "submit")
 		and frappe.db.exists("Bridge Store Connection", {"make_payment_entries": 1})
 	)
+
+
+def books_suppliers_bills() -> bool:
+	"""Accounts, for the last part of buying: a delivery without a bill, and a bill that is not paid, stand
+	on Orders and Shops for whoever ERPNext lets book them (guided/bills.py, 27 Dec 2026)."""
+	return bool(frappe.has_permission("Purchase Invoice", "submit"))
