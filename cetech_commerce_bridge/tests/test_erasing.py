@@ -239,6 +239,17 @@ class TestErasing(ErasingCase, OrdersCase):
 		self.message(person_order(5131), status="Received")
 		self.assertIn("incoming message", erasing.look(ORDER, name)["blocked"][0])
 
+	def test_an_order_the_shop_holds_for_its_money_is_not_in_hand(self):
+		# On hold with no day paid: nobody has seen the money, and no Sales Order is to be made yet.
+		self.read(person_order(5136, status="on-hold", date_paid_gmt=None, transaction_id=""))
+		name = self.name(5136)
+		make_sales_order(name)
+		self.assertIsNone(frappe.db.get_value(ORDER, name, "sales_order"))
+		self.assertFalse(erasing.look(ORDER, name)["blocked"])
+		# The same order with its day paid is one to finish first.
+		self.read(person_order(5136, status="on-hold"))
+		self.assertIn("5136", erasing.look(ORDER, name)["blocked"][0])
+
 	def test_the_word_is_typed_and_the_list_is_the_one_that_was_shown(self):
 		name = self.made(5141)
 		logged = frappe.db.count(erasing.LOG)

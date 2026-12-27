@@ -208,6 +208,19 @@ class TestAPaidOrderSubmitsItself(PaidCase):
 			self.assertIsNone(self.kept(number).self_submit_on)
 			self.assertFalse(any("store app" in text for text in self.comments(sales_order)))
 
+	def test_money_that_the_shops_staff_confirmed_is_left_for_a_person_with_a_reference_too(self):
+		# Mobile Money confirmed by hand may carry the reference a person typed: it is no payment
+		# service's word, whatever the method is called.
+		sales_order = self.draft(
+			6107,
+			payment_method="cetech_momo",
+			payment_method_title="Mobile Money (manual)",
+			transaction_id="MOMO-6107",
+		)
+		self.assertEqual(self.round(), {SUBMITTED: 0, LEFT: 1, "waits": 0})
+		self.left(6107, sales_order, "not paid through a payment service the store app knows")
+		self.assertIn("Mobile Money (manual)", self.kept(6107).self_submit_note)
+
 	def test_cash_on_delivery_marked_completed_at_the_shop_is_still_left_for_a_person(self):
 		sales_order = self.draft(6106, payment_method="cod", payment_method_title="Cash on delivery")
 		self.round()
@@ -340,7 +353,7 @@ class TestAPaidOrderSubmitsItself(PaidCase):
 		with patch.object(SalesOrder, "submit", side_effect=frappe.QueryDeadlockError):
 			self.assertEqual(self.round(), {SUBMITTED: 0, LEFT: 0, "waits": 1})
 		self.assertIsNone(self.kept(6116).self_submit_on)
-		self.assertEqual(self.comments(sales_order), [])
+		self.assertFalse(any("store app" in text for text in self.comments(sales_order)))
 		self.assertEqual(self.round()[SUBMITTED], 1)
 
 	def test_one_order_that_cannot_be_submitted_does_not_stop_the_next(self):
@@ -371,10 +384,12 @@ class TestWhereThePaystackCheckIsOn(PaidCase):
 		sales_order.reload()
 		self.assertEqual(sales_order.docstatus, 1)
 
-	def test_a_payment_paystack_cannot_be_asked_about_is_left_for_a_person(self):
+	def test_a_payment_through_a_service_the_store_app_does_not_know_is_left_for_a_person(self):
+		# Before 26 Dec 2026 it was left because Paystack could not be asked about it; now such a
+		# payment is left on any shop, with the check on or off.
 		sales_order = self.draft(6202, payment_method="hubtel", payment_method_title="Hubtel")
 		self.round()
-		self.left(6202, sales_order, "not one Paystack can be asked about")
+		self.left(6202, sales_order, "not paid through a payment service the store app knows (Hubtel)")
 
 	def test_a_payment_paystack_does_not_agree_with_is_never_submitted(self):
 		sales_order = self.draft(6203)

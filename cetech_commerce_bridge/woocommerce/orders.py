@@ -14,7 +14,11 @@ submits; the store's total is kept as the store accepted it.
    wanted). It only reads from the store. Reading a store's real orders brings in its customers'
    names and addresses; on the staging shop that waits for Frank's word.
 2. **Make draft Sales Orders** turns each waiting order into a draft Sales Order:
-   - only an order the store has been paid for, or is handling (processing, on-hold, completed);
+   - only an order the store has been paid for, or is handling (processing, on-hold, completed).
+     An order the shop holds until a person has seen its money (on hold, with no day paid: a
+     transfer or Mobile Money confirmed by hand) waits like an unpaid one, and is made when the
+     shop's staff set it to processing (`waits_for_its_money`; 26 Dec 2026, as a Medusa store's
+     manual Mobile Money already did);
    - each line's product is found through the store number the PIM keeps (or an ERPNext Item
      whose code is the line's SKU); a line with no product stops the order for a person;
    - the customer is found by the store's customer number, when the store app has kept it for
@@ -34,6 +38,12 @@ submits; the store's total is kept as the store accepted it.
    changed it presses The payment is right. So does an order in a state the store app does not know
    (another plugin's). A Sales Manager who has dealt with such an order presses Dealt With by
    Hand; nothing more is made from it.
+4. A sale at the shop's own till is not a web order: the customer has the goods. A till writes
+   such a sale as an order with a mark of its own: WooCommerce's Point of Sale in `created_via`
+   (`TILL_MARKS`), the plugin Vitepos in a hidden field of the order (`TILL_FIELDS`). It is left
+   out, with nothing of it kept, unless the connection has Make Draft Sales Orders for Till Sales
+   Too ticked; the note of the reading says how many were left out. Ticked, a till sale is kept
+   and made into a draft like any order, and the draft's comment says the customer has the goods.
 
 Every hour (Frank's choice of 23 Nov 2026), for a store whose connection has Read Orders Every Hour
 ticked, the store app does steps 1 and 2 by itself, but makes drafts only of the orders placed from
@@ -107,10 +117,24 @@ NOT_PAID_YET = ("pending", "failed", "checkout-draft")
 WITHDRAWN = ("cancelled", "refunded", "trash")
 KNOWN = TO_MAKE + NOT_PAID_YET + WITHDRAWN
 DROPPED = ("_links", "customer_ip_address", "customer_user_agent", "payment_url", "cart_hash")
+# How a shop holds an order whose money a person has to see first: a transfer, or Mobile Money
+# confirmed by hand. WooCommerce's own words for the state are "Awaiting payment". The shop gives
+# the order its day paid when its staff set it to processing.
+HELD_FOR_MONEY = "on-hold"
 # Payment methods that always leave a reference at the store when they are paid.
 REFERENCE_EXPECTED = ("paystack",)
 # The longest customer's note kept from the store's checkout.
 NOTE_LENGTH = 1000
+# How a shop's own till marks a sale, in the order's `created_via`. WooCommerce's Point of Sale (the
+# till of its phone and tablet app) writes pos-rest-api: its PointOfSaleOrderUtil, read in WooCommerce
+# 11.4.1. Another till writes a word of its own; it goes here once it has been read on a shop.
+TILL_MARKS = frozenset({"pos-rest-api"})
+# A till that is a plugin inside the shop may leave `created_via` empty and mark the sale in a hidden
+# field of the order instead: the field's name, and the value that says yes, both in small letters.
+# Vitepos writes `_is_vitepos` with Y on every sale (its class-pos-payment.php and
+# class-pos-order-api.php, read in Vitepos 3.6.2), and WooCommerce gives the field in the order's
+# `meta_data` (tried with WooCommerce 11.4.1). Another plugin's field goes here once it has been read.
+TILL_FIELDS = {"_is_vitepos": "y"}
 
 
 # Reading
@@ -230,7 +254,7 @@ def read_orders(store, client=None, commit=True):
 	them changed since the last reading, so that an older order is never read, even when the store
 	changes it later. Without that day nothing is asked of the store, and the connection's note says
 	why. Returns counts of what was found."""
-	counts = {"read": 0, "new": 0, "changed": 0}
+	counts = {"read": 0, "new": 0, "changed": 0, "till": 0}
 	connection = frappe.db.get_value(CONNECTION, store, ["orders_read_until", "drafts_from"], as_dict=True)
 	if not connection or not connection.drafts_from:
 		# Never every order the store ever had, with its customers' details (5 Dec 2026).
@@ -278,16 +302,22 @@ def read_orders(store, client=None, commit=True):
 			commit,
 		)
 		return counts
-	_note(
-		store,
-		_("{0}: {1} new, {2} changed.").format(
-			in_words(counts["read"], _("1 order read"), _("{0} orders read")),
-			counts["new"],
-			counts["changed"],
-		),
-		started,
-		commit,
+	found = _("{0}: {1} new, {2} changed.").format(
+		in_words(counts["read"], _("1 order read"), _("{0} orders read")),
+		counts["new"],
+		counts["changed"],
 	)
+	if counts["till"]:
+		found += " " + _(
+			"{0}: no Sales Order is made for a till sale (Orders, Make Draft Sales Orders for Till Sales Too)."
+		).format(
+			in_words(
+				counts["till"],
+				_("1 of them is a sale at the shop's till and was left out"),
+				_("{0} of them are sales at the shop's till and were left out"),
+			)
+		)
+	_note(store, found, started, commit)
 	return counts
 
 
@@ -301,15 +331,43 @@ def no_day_words():
 	)
 
 
+def sold_at_the_till(record):
+	"""Whether the shop made this order at its own till: the customer has the goods."""
+	return till_mark(record) is not None
+
+
+def till_mark(record):
+	"""The mark that says the shop made this order at its own till, or None: what `created_via`
+	says (`TILL_MARKS`), or the name of the till plugin's hidden field (`TILL_FIELDS`)."""
+	made = str(record.get("created_via") or "").strip().lower()
+	if made in TILL_MARKS:
+		return made
+	for field in record.get("meta_data") or []:
+		if not isinstance(field, dict):
+			continue
+		name = str(field.get("key") or "").strip().lower()
+		if name in TILL_FIELDS and str(field.get("value") or "").strip().lower() == TILL_FIELDS[name]:
+			return name
+	return None
+
+
 def keep_order(store, record):
-	"""Keep one order as the store has it. Returns new, changed or read."""
+	"""Keep one order as the store has it. Returns new, changed or read; or till for a sale at the
+	shop's own till that is left out, of which nothing is kept."""
 	record = {key: value for key, value in record.items() if key not in DROPPED}
 	record = without_secrets(record)
 	number = str(record.get("id") or "")
+	name = f"{store}-o-{number}"
+	if (
+		sold_at_the_till(record)
+		and not cint(frappe.db.get_value(CONNECTION, store, "till_sales_too"))
+		# One kept while the box was ticked is followed to its end.
+		and not frappe.db.exists(ORDER, name)
+	):
+		return "till"
 	erased = is_erased(store, number)
 	if erased:
 		record = erased_record(record)
-	name = f"{store}-o-{number}"
 	billing = record.get("billing") or {}
 	status = str(record.get("status") or "")
 	values = {
@@ -346,7 +404,15 @@ def keep_order(store, record):
 	existing = frappe.db.get_value(
 		ORDER,
 		name,
-		["intake_state", "sales_order", "store_status", "refunded_total", "total", "store_record"],
+		[
+			"intake_state",
+			"sales_order",
+			"store_status",
+			"date_paid",
+			"refunded_total",
+			"total",
+			"store_record",
+		],
 		as_dict=True,
 	)
 	if not existing:
@@ -399,11 +465,39 @@ def keep_order(store, record):
 			values.update(intake_state=WAITING, problem=None)
 		else:
 			values["intake_state"] = existing.intake_state
+		if existing.intake_state == WAITING and (
+			status != existing.store_status or bool(values["date_paid"]) != bool(existing.date_paid)
+		):
+			# What a waiting order says is why it is not paid yet. The store has moved it on:
+			# the next Make draft Sales Orders says it afresh, or makes the draft.
+			values["problem"] = None
 	doc = frappe.get_doc(ORDER, name)
 	doc.update(values)
 	doc.flags.from_orders = True
 	doc.save(ignore_permissions=True)
 	return "changed" if existing.store_status != status else "read"
+
+
+def waits_for_its_money(status, date_paid):
+	"""Whether the shop still waits for this order's money: on hold there, with no day paid.
+
+	A WooCommerce shop puts an order on hold when the customer chose a payment that a person
+	confirms by hand (a transfer, Mobile Money). Its pieces are taken from the shop's stock at once,
+	and its day paid stays empty until the shop's staff have seen the money and set the order to
+	processing. Until then nothing is to be packed, so no draft Sales Order is made. A paid order
+	that a person put on hold keeps its day paid: it is made as before."""
+	return status == HELD_FOR_MONEY and not date_paid
+
+
+def money_not_seen_words(order):
+	how = order.payment_method_title or order.payment_method
+	if how:
+		return _(
+			"The shop is waiting for this order's money ({0}): the order is on hold there. Pack nothing for it yet. Its draft Sales Order is made once the shop's staff have seen the money and set the order to Processing."
+		).format(how)
+	return _(
+		"The shop is waiting for this order's money: the order is on hold there. Pack nothing for it yet. Its draft Sales Order is made once the shop's staff have seen the money and set the order to Processing."
+	)
 
 
 def _changed_at_the_store(existing, record, currency):
@@ -511,6 +605,8 @@ def _make_sales_order(name):
 			WAITING,
 			_("The store has not been paid for this order yet ({0}).").format(order.store_status),
 		)
+	if waits_for_its_money(order.store_status, order.date_paid):
+		return _set(order, WAITING, money_not_seen_words(order))
 	if order.store_status in WITHDRAWN:
 		return _set(order, NOT_FOR_ERPNEXT, None)
 	if order.details_erased_on:
@@ -679,20 +775,39 @@ def _customer_note(record):
 
 
 def _tell_sales_order(sales_order, order, record):
-	"""Say on the draft Sales Order, as a comment, how it is to be delivered and what the customer
-	wrote, when the store says either. Nothing else of the Sales Order is touched."""
+	"""Say on the draft Sales Order, as a comment, how it was paid, how it is to be delivered and
+	what the customer wrote, when the store says any of them. Nothing else of the Sales Order is
+	touched."""
 	# An order read before these were kept has them in the store's record only.
 	order.delivery_method = order.delivery_method or _delivery_method(record)
 	order.customer_note = order.customer_note or _customer_note(record)
 	parts = []
+	if sold_at_the_till(record):
+		parts.append(_("sold at the shop's till, so the customer already has the goods"))
 	if order.delivery_method:
 		parts.append(_("delivery method {0}").format(escape_html(order.delivery_method)))
 	if order.customer_note:
 		note = escape_html(order.customer_note).replace("\n", "<br>")
 		parts.append(_('the customer\'s note "{0}"').format(note))
+	if payment := _payment_words(order):
+		parts.append(payment)
 	if parts:
 		sales_order.add_comment("Comment", _("From the store: {0}.").format("; ".join(parts)))
 	delivery.tell_sales_order(sales_order, order, record)
+
+
+def _payment_words(order):
+	"""How the shop says the order is paid for, with the reference the shop holds for the payment:
+	a payment service's own, or the one a person typed when they had seen the money."""
+	how = escape_html(order.payment_method_title or order.payment_method or "")
+	reference = escape_html(order.transaction_id or "")
+	if how and reference:
+		return _("payment method {0}, payment reference {1}").format(how, reference)
+	if how:
+		return _("payment method {0}, no payment reference").format(how)
+	if reference:
+		return _("payment reference {0}").format(reference)
+	return None
 
 
 # Payments
@@ -718,6 +833,11 @@ def payment_problem(order):
 		"order_number",
 	)
 	if other:
+		if not any(word in method for word in REFERENCE_EXPECTED):
+			# A reference the shop's staff typed, for a transfer or Mobile Money they confirmed by hand.
+			return _(
+				"The payment reference {0} is also on store order {1}. One payment never counts for two orders: look where the money came in, then press The payment is right."
+			).format(order.transaction_id, other)
 		return _(
 			"The payment reference {0} is also on store order {1}. One payment never counts for two orders: check it in Paystack, then press The payment is right."
 		).format(order.transaction_id, other)

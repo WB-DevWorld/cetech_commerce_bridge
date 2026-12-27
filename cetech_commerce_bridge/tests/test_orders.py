@@ -6,6 +6,8 @@
 No store is reached and no real order is read: the orders here are made up for the test.
 """
 
+import json
+
 import frappe
 from cetech_pim.tests.base import PIMTestCase
 from cetech_pim.tests.factories import (
@@ -21,6 +23,7 @@ from cetech_pim.tests.factories import (
 	make_user,
 )
 
+from cetech_commerce_bridge.receiving import MESSAGE, inbox
 from cetech_commerce_bridge.tests import erp
 from cetech_commerce_bridge.woocommerce.client import Answer
 from cetech_commerce_bridge.woocommerce.orders import (
@@ -36,6 +39,7 @@ from cetech_commerce_bridge.woocommerce.orders import (
 	make_sales_order,
 	make_sales_orders,
 	read_orders,
+	till_mark,
 )
 
 CONNECTION = "Bridge Store Connection"
@@ -519,6 +523,125 @@ class TestDraftSalesOrders(OrdersCase):
 		self.assertTrue(self.state(2010).sales_order)
 
 
+MOMO = {"payment_method": "cetech_momo", "payment_method_title": "Mobile Money (manual)"}
+
+
+def held(number, **extra):
+	"""An order the shop holds until a person has seen its money: on hold, no day paid, no reference."""
+	return order(
+		number, **{"status": "on-hold", "date_paid_gmt": None, "transaction_id": "", **MOMO, **extra}
+	)
+
+
+class TestOrdersTheShopHoldsForTheirMoney(OrdersCase):
+	"""A transfer or Mobile Money that a person confirms by hand: on hold until the money is seen."""
+
+	def comments(self, sales_order):
+		return frappe.get_all(
+			"Comment",
+			filters={"reference_doctype": "Sales Order", "reference_name": sales_order},
+			pluck="content",
+		)
+
+	def test_it_waits_and_no_draft_is_made_whatever_the_payment_method_is_called(self):
+		self.read(held(3301), held(3302, payment_method="bacs", payment_method_title="Direct bank transfer"))
+		self.read(held(3303, payment_method=None, payment_method_title=None))
+		counts = make_sales_orders(store=self.store)
+		self.assertEqual((counts[WAITING], counts[MADE], counts[NEEDS_A_PERSON]), (3, 0, 0))
+		for number, words in (
+			(3301, "(Mobile Money (manual))"),
+			(3302, "(Direct bank transfer)"),
+			(3303, ""),
+		):
+			state = self.state(number)
+			self.assertEqual((state.intake_state, state.sales_order), (WAITING, None))
+			self.assertIn("waiting for this order's money", state.problem)
+			self.assertIn("Pack nothing for it yet", state.problem)
+			self.assertIn(words, state.problem)
+		self.assertEqual(frappe.db.count("Sales Order", {"po_no": ("like", "Store order 33%")}), 0)
+		# Pressed again, and read again unchanged: it still waits.
+		self.read(held(3301))
+		self.assertEqual(make_sales_order(f"{self.store}-o-3301"), WAITING)
+		self.assertIsNone(self.state(3301).sales_order)
+
+	def test_its_draft_is_made_once_the_shop_has_seen_the_money(self):
+		self.read(held(3311))
+		self.assertEqual(make_sales_order(f"{self.store}-o-3311"), WAITING)
+		# The shop's staff saw the money and set the order to processing: the shop gives it a day paid.
+		self.read(order(3311, transaction_id="", **MOMO))
+		state = self.state(3311)
+		self.assertEqual((state.intake_state, state.problem), (WAITING, None))
+		self.assertEqual(make_sales_order(f"{self.store}-o-3311"), MADE)
+		state = self.state(3311)
+		sales_order = frappe.get_doc("Sales Order", state.sales_order)
+		self.assertEqual((sales_order.docstatus, sales_order.grand_total), (0, 250))
+		self.assertIsNone(state.problem)
+		self.assertEqual(frappe.db.get_value(ORDER, f"{self.store}-o-3311", "payment_problem"), 0)
+		said = " ".join(self.comments(sales_order.name))
+		self.assertIn("payment method Mobile Money (manual), no payment reference", said)
+
+	def test_a_reference_the_shop_keeps_for_the_money_is_named_on_the_draft(self):
+		self.read(held(3321))
+		make_sales_order(f"{self.store}-o-3321")
+		self.read(order(3321, transaction_id="MOMO <b>778</b>", **MOMO))
+		self.assertEqual(make_sales_order(f"{self.store}-o-3321"), MADE)
+		said = " ".join(self.comments(self.state(3321).sales_order))
+		self.assertIn("payment method Mobile Money (manual), payment reference MOMO", said)
+		self.assertIn("778", said)
+		self.assertNotIn("<b>", said)
+		self.assertEqual(
+			frappe.db.get_value(ORDER, f"{self.store}-o-3321", "transaction_id"), "MOMO <b>778</b>"
+		)
+
+	def test_one_reference_for_the_money_never_counts_for_two_orders(self):
+		self.read(order(3331, transaction_id="MOMO-1", **MOMO))
+		self.assertEqual(make_sales_order(f"{self.store}-o-3331"), MADE)
+		self.read(order(3332, transaction_id="MOMO-1", **MOMO))
+		self.assertEqual(make_sales_order(f"{self.store}-o-3332"), NEEDS_A_PERSON)
+		problem = self.state(3332).problem
+		self.assertIn("MOMO-1", problem)
+		self.assertIn("look where the money came in", problem)
+		self.assertNotIn("Paystack", problem)
+
+	def test_cancelled_at_the_shop_while_it_waited_it_is_not_for_erpnext(self):
+		self.read(held(3341))
+		self.assertEqual(make_sales_order(f"{self.store}-o-3341"), WAITING)
+		self.read(held(3341, status="cancelled"))
+		state = self.state(3341)
+		self.assertEqual(
+			(state.intake_state, state.sales_order, state.problem), (NOT_FOR_ERPNEXT, None, None)
+		)
+		self.assertEqual(make_sales_orders(store=self.store)[MADE], 0)
+		self.assertEqual(frappe.db.count("Sales Order", {"po_no": "Store order 3341"}), 0)
+
+	def test_changed_at_the_shop_while_it_waited_the_draft_is_the_order_as_paid(self):
+		self.read(held(3351))
+		make_sales_order(f"{self.store}-o-3351")
+		more = [{"name": "Drill", "product_id": 901, "variation_id": 0, "quantity": 3, "total": "375.00"}]
+		self.read(held(3351, lines=more, total="375.00"))
+		self.assertEqual(make_sales_order(f"{self.store}-o-3351"), WAITING)
+		self.read(order(3351, lines=more, total="375.00", transaction_id="", **MOMO))
+		self.assertEqual(make_sales_order(f"{self.store}-o-3351"), MADE)
+		state = self.state(3351)
+		sales_order = frappe.get_doc("Sales Order", state.sales_order)
+		self.assertEqual([(row.qty, row.rate) for row in sales_order.items], [(3, 125)])
+		self.assertEqual((state.intake_state, state.problem), (MADE, None))
+
+	def test_a_paid_order_that_a_person_put_on_hold_is_made_as_before(self):
+		self.read(order(3361, status="on-hold"))
+		self.assertEqual(make_sales_order(f"{self.store}-o-3361"), MADE)
+		self.assertTrue(self.state(3361).sales_order)
+
+	def test_an_unpaid_order_that_becomes_held_for_its_money_says_so_afresh(self):
+		self.read(order(3371, status="pending", date_paid_gmt=None, transaction_id="", **MOMO))
+		self.assertEqual(make_sales_order(f"{self.store}-o-3371"), WAITING)
+		self.assertIn("not been paid", self.state(3371).problem)
+		self.read(held(3371))
+		self.assertIsNone(self.state(3371).problem)
+		self.assertEqual(make_sales_order(f"{self.store}-o-3371"), WAITING)
+		self.assertIn("waiting for this order's money", self.state(3371).problem)
+
+
 class TestPayments(OrdersCase):
 	def test_a_payment_reference_on_two_orders_waits_for_a_person_until_checked(self):
 		self.read(order(3001))
@@ -973,17 +1096,23 @@ class TestDeliveryMethodAndNote(OrdersCase):
 		)
 		self.assertEqual((sales_order.grand_total, len(sales_order.taxes)), (250, 0))
 
-	def test_only_what_the_store_says_and_no_comment_when_it_says_neither(self):
+	def test_only_what_the_store_says_and_only_the_payment_when_it_says_neither(self):
 		self.read(order(6004, shipping_lines=PICKUP), order(6005, customer_note="Leave it with the guard"))
 		self.read(order(6006, customer_note="   "))
 		for number in (6004, 6005, 6006):
 			self.assertEqual(make_sales_order(f"{self.store}-o-{number}"), MADE)
 		(pickup,) = self.comments(self.state(6004).sales_order)
-		self.assertEqual(pickup, "From the store: delivery method Local pickup.")
+		self.assertEqual(
+			pickup,
+			"From the store: delivery method Local pickup; payment method Paystack, payment reference T6004.",
+		)
 		(note,) = self.comments(self.state(6005).sales_order)
 		self.assertIn("From the store: the customer's note", note)
 		self.assertNotIn("delivery method", note)
-		self.assertEqual(self.comments(self.state(6006).sales_order), [])
+		self.assertEqual(
+			self.comments(self.state(6006).sales_order),
+			["From the store: payment method Paystack, payment reference T6006."],
+		)
 
 	def test_an_order_read_before_they_were_kept_takes_them_from_the_stores_record(self):
 		self.read(order(6007, shipping_lines=PICKUP, customer_note="Call first"))
@@ -999,3 +1128,188 @@ class TestDeliveryMethodAndNote(OrdersCase):
 		(comment,) = self.comments(kept.sales_order)
 		self.assertIn("Local pickup", comment)
 		self.assertIn("Call first", comment)
+
+
+TILL = {"created_via": "pos-rest-api"}
+# A sale as the plugin Vitepos leaves it: nothing in `created_via`, and its own hidden fields.
+PLUGIN_TILL = {
+	"created_via": "",
+	"meta_data": [
+		{"id": 901, "key": "_vt_tax_method", "value": "woo"},
+		{"id": 902, "key": "_is_vitepos", "value": "Y"},
+		{"id": 903, "key": "_vtp_outlet_id", "value": "1"},
+	],
+}
+
+
+class TestSalesAtTheShopsTill(OrdersCase):
+	"""A sale at the shop's own till is not a web order: the customer has the goods."""
+
+	comments = TestDeliveryMethodAndNote.comments
+
+	def note(self):
+		return frappe.db.get_value(CONNECTION, self.connection, "last_orders_note")
+
+	def till_sales_too(self, ticked):
+		frappe.db.set_value(CONNECTION, self.connection, "till_sales_too", ticked)
+
+	def test_a_till_sale_is_left_out_and_the_note_says_how_many(self):
+		counts = self.read(
+			order(8001, created_via="checkout"),
+			order(8002, "completed", **TILL),
+			order(8003, "completed", **TILL),
+			order(8004, created_via="admin"),
+		)
+		self.assertEqual((counts["read"], counts["new"], counts["till"]), (4, 2, 2))
+		# Nothing of a till sale is kept, the customer's name least of all.
+		self.assertIsNone(self.state(8002))
+		self.assertIsNone(self.state(8003))
+		for number in (8001, 8004):
+			self.assertEqual(self.state(number).intake_state, WAITING)
+		self.assertEqual(
+			self.note(),
+			"4 orders read: 2 new, 0 changed. 2 of them are sales at the shop's till and were left out: "
+			"no Sales Order is made for a till sale (Orders, Make Draft Sales Orders for Till Sales Too).",
+		)
+		self.read(order(8005, "completed", **TILL))
+		self.assertIn("1 of them is a sale at the shop's till and was left out", self.note())
+		self.read(order(8006))
+		self.assertEqual(self.note(), "1 order read: 1 new, 0 changed.")
+
+	def test_an_order_that_says_nothing_of_how_it_was_made_is_read_as_before(self):
+		for number, said in ((8011, {}), (8012, {"created_via": ""}), (8013, {"created_via": "store-api"})):
+			self.assertEqual(self.read(order(number, **said))["till"], 0)
+			self.assertEqual(self.state(number).intake_state, WAITING)
+
+	def test_a_sale_at_a_till_plugin_is_known_by_its_hidden_field(self):
+		counts = self.read(
+			order(8051, "completed", **PLUGIN_TILL),
+			order(8052, "completed", meta_data=[{"id": 1, "key": "_IS_VITEPOS", "value": " y "}]),
+			order(8053, created_via="checkout", meta_data=[{"id": 2, "key": "_is_vitepos", "value": "N"}]),
+			order(8054, meta_data=[{"id": 3, "key": "_is_vitepos", "value": ""}, "not a field"]),
+			order(8055, meta_data=[{"id": 4, "key": "is_vitepos", "value": "Y"}]),
+		)
+		self.assertEqual((counts["read"], counts["new"], counts["till"]), (5, 3, 2))
+		self.assertIsNone(self.state(8051))
+		self.assertIsNone(self.state(8052))
+		for number in (8053, 8054, 8055):
+			self.assertEqual(self.state(number).intake_state, WAITING)
+		self.assertIn("2 of them are sales at the shop's till and were left out", self.note())
+		self.assertEqual(till_mark(order(8051, **PLUGIN_TILL)), "_is_vitepos")
+		self.assertEqual(till_mark(order(8002, **TILL)), "pos-rest-api")
+		self.assertIsNone(till_mark(order(8053)))
+		self.till_sales_too(1)
+		self.assertEqual(self.read(order(8056, "completed", **PLUGIN_TILL))["till"], 0)
+		self.assertEqual(make_sales_order(f"{self.store}-o-8056"), MADE)
+		self.assertEqual(
+			self.comments(self.state(8056).sales_order),
+			[
+				"From the store: sold at the shop's till, so the customer already has the goods; "
+				"payment method Paystack, payment reference T8056."
+			],
+		)
+
+	def test_ticked_a_till_sale_becomes_a_draft_that_says_the_customer_has_the_goods(self):
+		self.till_sales_too(1)
+		counts = self.read(
+			order(8021, "completed", **TILL), order(8022, "completed", **TILL, shipping_lines=PICKUP)
+		)
+		self.assertEqual((counts["new"], counts["till"]), (2, 0))
+		self.assertEqual(make_sales_order(f"{self.store}-o-8021"), MADE)
+		self.assertEqual(make_sales_order(f"{self.store}-o-8022"), MADE)
+		self.assertEqual(frappe.db.get_value("Sales Order", self.state(8021).sales_order, "docstatus"), 0)
+		self.assertEqual(
+			self.comments(self.state(8021).sales_order),
+			[
+				"From the store: sold at the shop's till, so the customer already has the goods; "
+				"payment method Paystack, payment reference T8021."
+			],
+		)
+		self.assertEqual(
+			self.comments(self.state(8022).sales_order),
+			[
+				"From the store: sold at the shop's till, so the customer already has the goods; "
+				"delivery method Local pickup; payment method Paystack, payment reference T8022."
+			],
+		)
+		# A web order's draft says nothing of a till.
+		self.read(order(8023))
+		self.assertEqual(make_sales_order(f"{self.store}-o-8023"), MADE)
+		self.assertEqual(
+			self.comments(self.state(8023).sales_order),
+			["From the store: payment method Paystack, payment reference T8023."],
+		)
+
+	def test_a_till_sale_kept_while_the_box_was_ticked_is_followed_after_it_is_unticked(self):
+		self.till_sales_too(1)
+		self.read(order(8031, "completed", **TILL))
+		self.assertEqual(make_sales_order(f"{self.store}-o-8031"), MADE)
+		self.till_sales_too(0)
+		counts = self.read(order(8031, "refunded", **TILL), order(8032, "completed", **TILL))
+		self.assertEqual((counts["changed"], counts["till"]), (1, 1))
+		refunded = self.state(8031)
+		self.assertEqual(refunded.intake_state, NEEDS_A_PERSON)
+		self.assertIn(refunded.sales_order, refunded.problem)
+		self.assertIsNone(self.state(8032))
+
+	def test_a_message_from_the_shop_about_a_till_sale_is_not_kept_either(self):
+		from cetech_commerce_bridge.woocommerce.order_messages import order_changed
+
+		frappe.db.set_value(
+			CONNECTION,
+			self.connection,
+			{"read_orders_hourly": 1, "hourly_orders_from": "2026-01-01 00:00:00"},
+		)
+		sale = order(8041, "completed", date_created_gmt="2026-12-20T10:00:00", **TILL)
+		kept = inbox.record_message(
+			external_instance=self.store,
+			topic="order.created",
+			payload=sale,
+			event_id="till-8041",
+			business_key="order:8041",
+		)
+		said = order_changed(
+			{"name": kept["name"], "store": self.store, "topic": "order.created", "payload": sale}
+		)
+		self.assertIn("Not kept: a sale at the shop's till.", said.message)
+		self.assertIsNone(self.state(8041))
+		# The message keeps the sale's number, its state and how it was made, and nobody's name.
+		self.assertEqual(
+			json.loads(frappe.db.get_value(MESSAGE, kept["name"], "payload")),
+			{"id": 8041, "number": "8041", "status": "completed", "created_via": "pos-rest-api"},
+		)
+		# A till plugin's sale keeps its one hidden field that says so, and none of its other fields.
+		sale_by_plugin = order(8043, "completed", date_created_gmt="2026-12-20T10:00:00", **PLUGIN_TILL)
+		kept = inbox.record_message(
+			external_instance=self.store,
+			topic="order.created",
+			payload=sale_by_plugin,
+			event_id="till-8043",
+			business_key="order:8043",
+		)
+		said = order_changed(
+			{"name": kept["name"], "store": self.store, "topic": "order.created", "payload": sale_by_plugin}
+		)
+		self.assertIn("Not kept: a sale at the shop's till.", said.message)
+		self.assertIsNone(self.state(8043))
+		reduced = json.loads(frappe.db.get_value(MESSAGE, kept["name"], "payload"))
+		self.assertEqual(
+			reduced,
+			{
+				"id": 8043,
+				"number": "8043",
+				"status": "completed",
+				"created_via": "",
+				"meta_data": [{"key": "_is_vitepos", "value": "Y"}],
+			},
+		)
+		# What is left of the message still says it was a till sale.
+		self.assertEqual(till_mark(reduced), "_is_vitepos")
+		web = order(8042, date_created_gmt="2026-12-20T10:00:00", created_via="checkout")
+		said = order_changed({"store": self.store, "topic": "order.created", "payload": web})
+		self.assertIn("Order kept (new).", said.message)
+		self.assertEqual(self.state(8042).intake_state, MADE)
+		self.till_sales_too(1)
+		said = order_changed({"store": self.store, "topic": "order.updated", "payload": sale})
+		self.assertIn("Order kept (new).", said.message)
+		self.assertEqual(self.state(8041).intake_state, MADE)

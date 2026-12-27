@@ -51,6 +51,7 @@ from cetech_commerce_bridge.woocommerce.orders import (
 	TO_MAKE,
 	WAITING,
 	_line_item,
+	waits_for_its_money,
 )
 from cetech_commerce_bridge.wording import in_words
 
@@ -88,6 +89,7 @@ ROW_FIELDS = (
 	"total",
 	"currency",
 	"date_created",
+	"date_paid",
 )
 
 
@@ -360,14 +362,15 @@ def orders(group=None, search=None, start=0):
 def _paid_filters():
 	"""Orders the shop has been paid for, or is handling, that have no Sales Order yet. A payment that
 	is only promised (Medusa's "authorized") is not counted: nobody has seen that money."""
-	names = frappe.get_all(
+	rows = frappe.get_all(
 		ORDER,
 		filters={"intake_state": WAITING},
 		or_filters=[["store_status", "in", TO_MAKE], ["store_status", "like", "% / captured"]],
-		pluck="name",
+		fields=["name", "store_status", "date_paid"],
 		limit=MOST_LOOKED_AT,
 	)
-	return _names(names)
+	# An order a WooCommerce shop holds until a person has seen its money is not paid yet.
+	return _names([row.name for row in rows if _is_paid(row)])
 
 
 def _names(names):
@@ -433,7 +436,7 @@ def _short_state(row):
 			return {"label": _("Check payment"), "tone": "orange"}
 		return {"label": _("Needs help"), "tone": "orange"}
 	if row.intake_state == WAITING:
-		if _is_paid(row.store_status):
+		if _is_paid(row):
 			return {"label": _("Ready to start"), "tone": "blue"}
 		return {"label": _("Not paid yet"), "tone": "gray"}
 	if row.intake_state == MADE:
@@ -443,7 +446,12 @@ def _short_state(row):
 	return {"label": _("Dealt with"), "tone": "gray"}
 
 
-def _is_paid(status):
+def _is_paid(order):
+	"""Whether the shop has been paid for this order, or is handling it. An order a WooCommerce
+	shop holds until a person has seen its money (on hold, no day paid) is not."""
+	status = order.store_status
+	if waits_for_its_money(status, order.date_paid):
+		return False
 	return status in TO_MAKE or str(status or "").endswith("/ captured")
 
 
@@ -523,7 +531,7 @@ def next_step(doc, lines=()):
 				step["buttons"].append(_open("Sales Order", doc.sales_order, _("Open the Sales Order")))
 			step["buttons"].append(_dealt_button())
 	elif state == WAITING:
-		if _is_paid(doc.store_status):
+		if _is_paid(doc):
 			step.update(
 				title=_("Ready to start"),
 				why=_("Make its draft Sales Order, then check it and submit it."),

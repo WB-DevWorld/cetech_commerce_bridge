@@ -83,6 +83,34 @@ class TestWhatNeedsThisPerson(SimpleCase):
 		self.assertNotIn(self.name(9105), everywhere)
 		self.assertEqual(len(everywhere), len(set(everywhere)))
 
+	def test_an_order_the_shop_holds_for_its_money_is_not_a_paid_order_to_start(self):
+		momo = {"payment_method": "cetech_momo", "payment_method_title": "Mobile Money (manual)"}
+		self.read(
+			order(9106, status="on-hold", date_paid_gmt=None, transaction_id="", **momo),
+			# A paid order that a person put on hold is one to start, as before.
+			order(9107, status="on-hold"),
+		)
+		groups = self.groups(self.sales_manager)
+		self.assertEqual(self.rows(groups["paid"]), [self.name(9107)])
+		make_sales_orders(names=json.dumps([self.name(9106)]))
+		groups = self.groups(self.sales_manager)
+		everywhere = [name for group in groups.values() for name in self.rows(group)]
+		self.assertNotIn(self.name(9106), everywhere)
+		step = self.step(9106)
+		self.assertEqual(step["title"], "Not paid yet")
+		self.assertIn("Pack nothing for it yet", step["why"])
+		self.assertEqual(self.actions(9106), [])
+		[row] = [
+			row
+			for row in as_user(self.sales_manager, simple.orders)["rows"]
+			if row["name"] == self.name(9106)
+		]
+		self.assertEqual(row["state"]["label"], "Not paid yet")
+		# The shop's staff saw the money: now it is one to start.
+		self.read(order(9106, transaction_id="", **momo))
+		self.assertIn(self.name(9106), self.rows(self.groups(self.sales_manager)["paid"]))
+		self.assertEqual(self.step(9106)["title"], "Ready to start")
+
 	def test_what_a_sales_manager_does_is_not_a_sales_users_to_do(self):
 		self.read(order(9111))
 		self.assertTrue(self.groups(self.sales_manager)["paid"]["mine"])

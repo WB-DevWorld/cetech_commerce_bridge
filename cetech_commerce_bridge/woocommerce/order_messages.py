@@ -15,6 +15,8 @@ Sales Order:
 The handler is handed the same message only once, and doing it twice changes nothing more.
 """
 
+import json
+
 import frappe
 from frappe import _
 from frappe.utils import get_datetime
@@ -25,11 +27,13 @@ from cetech_commerce_bridge.receiving.handlers import HandleResult
 from cetech_commerce_bridge.woocommerce.client import CONNECTION
 from cetech_commerce_bridge.woocommerce.orders import (
 	ORDER,
+	TILL_FIELDS,
 	WAITING,
 	_when,
 	in_gmt,
 	keep_order,
 	make_sales_order,
+	till_mark,
 )
 
 
@@ -52,6 +56,16 @@ def order_changed(message):
 			message=_("Not kept: the order was placed before the day in Only Orders Placed From."),
 		)
 	result = keep_order(store, record)
+	if result == "till":
+		if message.get("name"):
+			# Nothing of a till sale is kept: the message keeps its number, its state and how it was made.
+			frappe.db.set_value(MESSAGE, message["name"], "payload", _without_the_sale(record))
+		return HandleResult(
+			OUTCOME_HANDLED,
+			message=_(
+				"Not kept: a sale at the shop's till. No Sales Order is made for a till sale (Orders, Make Draft Sales Orders for Till Sales Too)."
+			),
+		)
 	if message.get("name") and is_erased(store, record.get("id")):
 		# The customer's details were erased: the message does not keep them either.
 		frappe.db.set_value(MESSAGE, message["name"], "payload", erased_payload(record))
@@ -66,3 +80,16 @@ def order_changed(message):
 		state = make_sales_order(name)
 		text += " " + _("Draft Sales Order: {0}.").format(state)
 	return HandleResult(OUTCOME_HANDLED, message=text)
+
+
+def _without_the_sale(record):
+	"""A till sale's message with its number, its state and the till's mark, and nothing else."""
+	kept = {key: record.get(key) for key in ("id", "number", "status", "created_via")}
+	mark = till_mark(record)
+	if mark in TILL_FIELDS:
+		kept["meta_data"] = [
+			{"key": field.get("key"), "value": field.get("value")}
+			for field in record.get("meta_data") or []
+			if isinstance(field, dict) and str(field.get("key") or "").strip().lower() == mark
+		]
+	return json.dumps(kept, sort_keys=True, separators=(",", ":"), ensure_ascii=False)

@@ -290,6 +290,7 @@ def _held(doctype, name):
 			"store_status",
 			"intake_state",
 			"date_created",
+			"date_paid",
 			"customer_name",
 			"customer_phone",
 			"customer",
@@ -453,6 +454,10 @@ def _blocked(held):
 
 def _unpaid(row):
 	status = str(row.store_status or "")
+	if status == "on-hold" and not row.get("date_paid"):
+		# A WooCommerce shop holds it until a person has seen its money: the rule of
+		# woocommerce/orders.py (`waits_for_its_money`), which imports this file and so is not asked.
+		return True
 	return status in UNPAID or status.rpartition(" / ")[2] in UNPAID_AT_MEDUSA
 
 
