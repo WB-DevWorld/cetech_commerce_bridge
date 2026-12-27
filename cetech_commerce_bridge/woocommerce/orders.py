@@ -119,7 +119,8 @@ NOT_FOR_ERPNEXT = "Not for ERPNext"
 DEALT_WITH = "Dealt With by Hand"
 
 TO_MAKE = ("processing", "on-hold", "completed")
-NOT_PAID_YET = ("pending", "failed", "checkout-draft")
+FAILED = "failed"
+NOT_PAID_YET = ("pending", FAILED, "checkout-draft")
 WITHDRAWN = ("cancelled", "refunded", "trash")
 KNOWN = TO_MAKE + NOT_PAID_YET + WITHDRAWN
 DROPPED = ("_links", "customer_ip_address", "customer_user_agent", "payment_url", "cart_hash")
@@ -452,6 +453,18 @@ def keep_order(store, record):
 		)
 	elif (
 		existing.sales_order
+		and status == FAILED
+		and existing.store_status not in NOT_PAID_YET
+		and existing.intake_state != DEALT_WITH
+	):
+		values.update(
+			intake_state=NEEDS_A_PERSON,
+			payment_problem=1,
+			payment_checked_on=None,
+			problem=failed_after_it_was_paid(values["transaction_id"], existing.sales_order),
+		)
+	elif (
+		existing.sales_order
 		and status not in WITHDRAWN
 		and existing.intake_state != DEALT_WITH
 		and (changed := _changed_at_the_store(existing, record, values.get("currency")))
@@ -515,6 +528,29 @@ def held_by_the_payment_service(values):
 def _through_a_payment_service(order):
 	method = " ".join(filter(None, (order.get("payment_method"), order.get("payment_method_title")))).lower()
 	return any(word in method for word in REFERENCE_EXPECTED)
+
+
+def failed_after_it_was_paid(reference, sales_order=None):
+	"""What to tell a person when the shop calls an order unpaid that it had called paid before.
+
+	Paystack's plugin does so when a customer had the payment page open twice: paid on the first, and
+	the card refused on the second. The order turns to failed there, although its money is in (read in
+	its version 5.9.0 and seen on a practice shop). The day paid and the reference stay."""
+	words = [
+		_(
+			'The shop marks this order "failed" although it was paid before (payment reference {0}). That happens when a customer had two payment pages open: paid on one, refused on the other.'
+		).format(reference or "-")
+	]
+	if sales_order:
+		words.append(
+			_("Its Sales Order {0} is made already: send nothing until this is clear.").format(sales_order)
+		)
+	words.append(
+		_(
+			"Look for that reference at the payment service. If the payment stands, set the order to Processing at the shop, then press The payment is right. If it does not, cancel the order at the shop."
+		)
+	)
+	return " ".join(words)
 
 
 def money_not_seen_words(order):
@@ -631,6 +667,9 @@ def _make_sales_order(name):
 	order = frappe.get_doc(ORDER, name)
 	if order.sales_order or order.intake_state not in (WAITING, NEEDS_A_PERSON):
 		return "skipped"
+	if order.store_status == FAILED and order.date_paid and not order.payment_checked_on:
+		order.payment_problem = 1
+		return _set(order, NEEDS_A_PERSON, failed_after_it_was_paid(order.transaction_id))
 	if order.store_status in NOT_PAID_YET:
 		return _set(
 			order,

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **A paid order that the WooCommerce shop later calls failed waits for a person** (27 Dec 2026; found on the practice shop with Paystack's own plugin). No field, box, right or switch is new.
+  - **Before**, a customer who paid on one payment page and was refused on a second one, still open, left an order that the shop calls Failed. With its Sales Order made, ERPNext said nothing; read afterwards, it waited as an unpaid order. The money was at Paystack.
+  - **Now** it needs a person with **Payment Needs Checking**: the reference to look for, the Sales Order to hold back, and what to do in both cases.
+  - Code: `woocommerce/orders.py` (`failed_after_it_was_paid`). Tests: `test_orders` (two new); the journey `a_payment_through_paystacks_own_plugin` in CETECH-ERPNext. Docs: `docs/ORDERS.md`, `docs/STAFF_GUIDE.md`.
 - **ERPNext's Sales Order opens again where the CRM app is installed** (27 Dec 2026; walked on staging as sales staff). No field, right, box or switch is new, and nothing on the server changed.
   - **The fault.** Frappe joins the scripts of all apps for one form into one text. The CRM app's script for the Sales Order ends without a semicolon, and ours, joined behind it, began with a bracket: the browser read both as one call and stopped. The form showed the customer's name and Submit, and no items. The practice system has no CRM app, so the tests and the walks there did not see it.
   - **Now** every script that we join to a form or page of others begins with a semicolon of its own.
