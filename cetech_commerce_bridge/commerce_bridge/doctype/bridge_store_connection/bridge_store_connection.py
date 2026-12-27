@@ -100,6 +100,10 @@ class BridgeStoreConnection(Document):
 		from cetech_commerce_bridge.woocommerce.b2bking import check_groups
 
 		check_groups(self)
+		# Quantity prices only where a person said that the shop takes them as prices.
+		from cetech_commerce_bridge.woocommerce import quantity_tiers
+
+		quantity_tiers.check_connection(self)
 		self._check_market()
 		self._check_medusa_surfaces()
 		# Who sells the same product in which shop (medusa/sellers.py).
@@ -139,9 +143,10 @@ class BridgeStoreConnection(Document):
 	def on_update(self):
 		# Group prices still waiting to go are taken back when Send Group Prices is unticked,
 		# and prices and sale prices when Send Prices is.
-		from cetech_commerce_bridge.woocommerce import b2bking, prices
+		from cetech_commerce_bridge.woocommerce import b2bking, prices, quantity_tiers
 
 		b2bking.take_back_when_unticked(self)
+		quantity_tiers.take_back_when_unticked(self)
 		prices.take_back_when_unticked(self)
 		if self.store_kind == MEDUSA:
 			from cetech_commerce_bridge.medusa import products

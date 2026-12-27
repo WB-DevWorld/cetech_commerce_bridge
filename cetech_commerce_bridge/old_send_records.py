@@ -32,7 +32,13 @@ from cetech_commerce_bridge.wording import in_words
 
 CONNECTION = "Bridge Store Connection"
 SWITCH = "remove_old_records"
-OPERATIONS = ("stock.level.save", "price.regular.save", "price.sale.save", "price.group.save")
+OPERATIONS = (
+	"stock.level.save",
+	"price.regular.save",
+	"price.sale.save",
+	"price.group.save",
+	"price.tiers.save",
+)
 DAYS = 180
 # The report How Fast Changes Reach the Shops looks back this far.
 FEWEST_DAYS = 90

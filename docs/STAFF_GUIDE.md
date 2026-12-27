@@ -92,6 +92,7 @@ Each switch is off until the person named switches it on, on Frank's word. Untic
 | A paid order's Sales Order submitted by the store app | Store Connection, Paid Orders: **Submit a Paid Order by Itself** | System Manager |
 | Holding a new product until the shop has a checked delivery set-up | Store Connection, Delivery Set-ups: **Hold New Products Until Delivery Is Set Up** | System Manager |
 | Wholesale group prices to the store | Store Connection, Wholesale and Quantity Prices: **Send Group Prices to This Store** | System Manager |
+| Bulk prices ("5 to 20 pieces: 320 each") to a shop with B2BKing | Make them in ERPNext as Pricing Rules that name the shop's price list. Then Store Connection, Wholesale and Quantity Prices: **Send Quantity Prices to This Store**, and **B2BKing Takes Them as Prices** after looking in the shop (`docs/WHOLESALE.md`) | System Manager |
 | Customers' wholesale groups from the store | Store Connection, Wholesale and Quantity Prices: **Set Customers' Groups from the Store** | System Manager |
 | A market for a store | Store Connection, Market: **Market** | System Manager |
 | A market's draft Sales Orders tagged with its place | Market: **Sales Region** (it tags nothing while ERPNext has no Sales Region accounting dimension, or has it switched off; the go-live set-up makes it) | System Manager |

@@ -5,7 +5,8 @@ Feature 3 of Frank's list of 27 November 2026: B2BKing's groups, group prices an
 - **Groups**: each B2BKing group of a store is paired, on its Store Connection, with an ERPNext Customer Group and a price list.
 - **ERPNext to the store**: each group's price, from its price list, goes to the store's products in B2BKing's own field for that group.
 - **The store to ERPNext**: a customer's B2BKing group puts their ERPNext Customer in the paired Customer Group, when the store app makes or finds the Customer for an order.
-- **Read and listed, never written**: B2BKing's rules, the group prices and tiered prices the store holds, beside what ERPNext holds.
+- **Quantity prices to the store** (since 27 December 2026): ERPNext's selling Pricing Rules on an item, for everyone and for each paired group, go to B2BKing's tiered prices.
+- **Read and listed, never written**: B2BKing's rules. Listed beside what ERPNext holds: the group prices and tiered prices the store has.
 
 No ERPNext price record is written, and nothing the store holds becomes an ERPNext price. The only ERPNext record changed is a Customer's group.
 
@@ -59,7 +60,22 @@ Group prices go only while sending to the store is allowed, as products and pric
 
 **A choice whose stock is counted on its main product** at 0 or none, and that still shows in stock, gets no group price: the change stops for a person (`docs/PRICES.md`, What the store is told).
 
-**Not sent**: a group's sale price, and tiered prices. Tiered prices are listed only: whether their figures are prices or percentages depends on a B2BKing setting that the store's key cannot read, so a price sent there could be taken as a percentage if someone changed that setting. If Frank wants them sent, the field is `b2bking_product_pricetiers_group_<group>`, from ERPNext Pricing Rules for the group's Customer Group that give a price; the setting would have to be checked by a person first.
+**Not sent**: a group's sale price.
+
+## Quantity prices to the store
+
+Asked for by the owner on 27 December 2026: bulk prices are made once, in ERPNext, and the shop shows them. Off until a System Manager ticks **Send Quantity Prices to This Store**. Every hour, and at once with **Send quantity prices now** (Wholesale and quantity prices):
+
+- **From which rules.** The selling Pricing Rules on the item, valid today, for the store's company or for none, that give a rate, a percentage off or an amount off from a quantity. The rules for everyone go to `b2bking_product_pricetiers_group_b2c`, counted from the price in the list for the store's prices; the rules of a Customer Group that is paired with a B2BKing group go to that group's field, counted from the group's own price list (with VAT where Add VAT to Group Prices is ticked). A Medusa shop's quantity prices follow the same rules (`medusa/quantity_prices.py`), so both kinds of shop charge what ERPNext says.
+- **What it looks like at the store.** ERPNext: 5 to 20 at 320, 21 to 30 at 310. The store: `5:320.00;21:310.00;`. A B2BKing tier has a beginning only and runs to the next one. So a gap between two rules goes as a tier at the price of one, and above the last rule its price goes on: the owner's rule for bulk prices (more may be bought at the last bulk price). ERPNext itself, at the till for instance, asks the full price again above the last rule until somebody presses **Let this price go on** on that Pricing Rule; Store Price Lines says "Differs" for that last step until then.
+- **Left out and counted in the note**: a rule that names no price list (nothing then says whether its figure has the tax inside; a percentage needs none), one in another unit or currency, one that is not below the price of one, one with a coupon, a warehouse, an amount or a condition; all rules of an item where two begin at the same quantity with different prices; an item without a price of one; a product sold as a pack of several.
+- **Counted, and sent as ERPNext uses it**: a product where a larger quantity costs more each than a smaller one, because an earlier rule without an end holds again. Give that rule its last quantity.
+- **Only what changed**, only products the store has (`price.tiers.save`). A product whose rules are gone from ERPNext gets an empty field, but only while the store still shows what the store app sent. Tiers that a person typed in the shop for a product without a rule in ERPNext are never touched; where ERPNext has a rule, ERPNext's figures replace them.
+- **Taken back**: what still waits when the box is unticked, when the rule is gone, or when the store's currency or market no longer fits. What has gone stays at the store.
+
+**Prices, not percentages: a person looks first.** B2BKing reads the same figures as percentages when **Enter % Instead of Prices** is on (B2BKing, Settings, Tiered Pricing), and the store's key cannot read that setting: 320.00 would be 320% off. So the connection asks for a second tick, **B2BKing Takes Them as Prices**, and refuses the first without it. Whoever changes that setting later first unticks Send Quantity Prices.
+
+**Not tried yet at a real B2BKing**, because the plugin is not on the practice shop. On the staging shop, before it is ticked for a live one, with one product: the table on the product's page; the basket at 1, 4, 5, 20, 21 and 40 pieces; two choices of one product together; a customer of a wholesale group; a product on sale; WoodMart's quantity discounts, which have to be off for the same products (`docs/QUANTITY_PRICES.md`).
 
 ## Customers' groups from the store
 
@@ -115,8 +131,8 @@ The shapes the store app relies on were the same at all three readings: group pr
 1. Which ERPNext Customer Group and price list for each B2BKing group (proposed: one Customer Group and one selling price list for each of the training shop's eight groups, named after them, under a "Wholesale" heading; B2B Users paired with the general wholesale list). Answered on 5 December 2026: the recommendation stands. Since 6 Dec 2026 the general list is called **B2B Users**, as its group (the plan's recommendation; the name is still to confirm with Frank).
 2. How the store app should read B2BKing's list of groups and rules: as now, or with a WordPress application password (a second key)?
 3. When a shop customer leaves wholesale (a retail order after wholesale ones), should their ERPNext Customer go back to the retail group? Today it is left where it is.
-4. Should tiered prices be sent (see above), and should group sale prices come from a second list per group?
+4. Should tiered prices be sent, and should group sale prices come from a second list per group? Tiered prices: yes, 27 December 2026 (Quantity prices to the store, above).
 
 ## For whoever builds on it
 
-`woocommerce/b2bking.py` (`read_groups`, `check_groups`, `queue_group_prices`, `send_group_price`, `apply_store_group`, `rule_lines`, `holding_list_lines`), `woocommerce/price_lines.py`, `woocommerce/client.py` (`get_public`, for the two public lists only, never with the key). Record types `Bridge B2BKing Group` (the table on the connection) and `Bridge Store Price Line`; fields on `Bridge Store Customer`. Tests: `tests/test_wholesale.py`.
+`woocommerce/b2bking.py` (`read_groups`, `check_groups`, `queue_group_prices`, `send_group_price`, `apply_store_group`, `rule_lines`, `holding_list_lines`), `woocommerce/quantity_tiers.py` (quantity prices to the store), `woocommerce/price_lines.py`, `woocommerce/client.py` (`get_public`, for the two public lists only, never with the key). Record types `Bridge B2BKing Group` (the table on the connection) and `Bridge Store Price Line`; fields on `Bridge Store Customer`. Tests: `tests/test_wholesale.py`, `tests/test_quantity_tiers.py`.
