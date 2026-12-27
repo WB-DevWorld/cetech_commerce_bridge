@@ -108,7 +108,7 @@ def _own(sales_orders):
 	``open`` the pieces that are asked for or on order; ``asked`` what ERPNext counts against the order, also
 	where nothing comes of it any more; ``came`` what was received; ``day`` when a supplier is to bring the
 	first of them. What another store of the company is to give: ``moving`` pieces with ``move``, the newest
-	Material Request for them; they are part of ``open``."""
+	Material Request for them; they are part of ``open``. ``moved``: what such a move has brought."""
 	names = tuple({name for name in sales_orders if name})
 	if not names:
 		return {}
@@ -128,6 +128,8 @@ def _own(sales_orders):
 		pieces = 0 if row.status == "Stopped" else flt(row.open)
 		own["asked" if row.docstatus else "drafts"] += flt(row.pieces)
 		own.open += pieces
+		if row.kind == moves.TRANSFER and row.docstatus:
+			own.moved += flt(row.pieces) - flt(row.open)
 		if row.kind == moves.TRANSFER and pieces > TINY:
 			own.moving += pieces
 			own.move = row.name
@@ -160,7 +162,7 @@ def _own(sales_orders):
 
 def _nothing_asked():
 	return frappe._dict(
-		request=None, brings=False, move=None, moving=0, open=0, asked=0, drafts=0, came=0, day=None
+		request=None, brings=False, move=None, moving=0, moved=0, open=0, asked=0, drafts=0, came=0, day=None
 	)
 
 
@@ -182,7 +184,7 @@ def look(sales_order, lines):
 		item, short = left[line.item], line.needs - line.holds
 		row = frappe._dict(line, short=short, own=mine, ask=0, refused=False)
 		if item.coming + TINY < short:
-			wanted = min(line.needs - item.coming, item.missing)
+			wanted = min(short - item.coming, item.missing)
 			row.ask = max(min(wanted, item.allowed), 0) if wanted > TINY else 0
 			row.refused = wanted > TINY >= row.ask
 			item.missing -= row.ask
@@ -233,18 +235,18 @@ def _ordered_by_the_customer(sales_order, item):
 # --------------------
 
 
-def button(sales_order, rows):
-	"""The press for the goods nobody has asked for yet, or None."""
+def button(sales_order, rows, others_first=False):
+	"""The press for the goods nobody has asked for yet, or None. ``others_first``: the shelf has them, and
+	they are for orders that come first (``turns.py``)."""
 	from cetech_commerce_bridge.guided import requests as guided
 
 	open_ones = [row for row in rows if row.ask > TINY]
 	if not open_ones or not may_ask():
 		return None
 	goods = _several([guided._times(row.ask, row.title) for row in open_ones])
-	more = _more_than_short(open_ones)
 	return {
 		"action": "post",
-		"label": _("They are not there: ask for them"),
+		"label": _("Ask for more") if others_first else _("They are not there: ask for them"),
 		"does": _(
 			"It puts what is missing on the buyer's list. Nothing is ordered yet, and this order waits for its goods."
 		),
@@ -252,13 +254,9 @@ def button(sales_order, rows):
 		"args": {"sales_order": sales_order},
 		"ask": None,
 		"confirm": " ".join(
-			filter(
-				None,
-				(
-					_("Did you look on the shelf? Then ask for {0}.").format(goods),
-					more,
-					_("A buyer checks it before anything is ordered."),
-				),
+			(
+				_("Did you look on the shelf? Then ask for {0}.").format(goods),
+				_("A buyer checks it before anything is ordered."),
 			)
 		),
 	}
@@ -292,24 +290,9 @@ def bring_button(sales_order, rows):
 		"method": HERE + "bring",
 		"args": {"sales_order": sales_order.name},
 		"ask": None,
-		"confirm": " ".join(
-			filter(
-				None,
-				(
-					_("Did you look on the shelf? Then have {0} brought.").format(_several(goods)),
-					_more_than_short(there),
-				),
-			)
-		),
+		"confirm": _("Did you look on the shelf? Then have {0} brought.").format(_several(goods)),
 		"whole": whole,
 	}
-
-
-def _more_than_short(rows):
-	"""Why more is asked for than the shelf lacks at this moment."""
-	if all(row.ask <= row.short + TINY for row in rows):
-		return None
-	return _("What stands on the shelf is held for other orders too.")
 
 
 def stands(row, company, memo):
@@ -325,8 +308,8 @@ def stands(row, company, memo):
 		parts.append((own.move, own.moving))
 	if bought > TINY or own.came > TINY or not own.move:
 		parts.append((own.request, bought))
-	# With a count where only a part is meant. Else without: more may be asked for than the shelf lacks at
-	# this moment (``_more_than_short``).
+	# With a count where only a part is meant. Else without: more may be on its way than the shelf lacks at
+	# this moment.
 	counts = len(parts) > 1 or row.ask > TINY
 	return [
 		_stands(
@@ -410,6 +393,8 @@ def say_so(card, sales_order, rows, counting=None):
 		if later and not mine
 		else _("Once they stand on the shelf, this order can be packed.")
 	)
+	if not stopped and any(row.first and row.there > TINY for row in rows):
+		said.append(_("What stands there now is for other orders, which come first."))
 	when_they_come = _pressed(later["action"]) if later and not mine else None
 	brought = {task["record"]["name"] for task in tasks if task["key"] == "to_move"}
 	others = [

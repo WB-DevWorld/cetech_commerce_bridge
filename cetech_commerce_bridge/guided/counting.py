@@ -41,10 +41,11 @@ def may_count():
 	)
 
 
-def button(sales_order):
+def button(sales_order, others_first=False):
+	"""``others_first``: the shelf has them, by the books, and they are for orders that come first."""
 	return {
 		"action": "count",
-		"label": _("They are there: count them"),
+		"label": _("There are more: count them") if others_first else _("They are there: count them"),
 		"sales_order": sales_order,
 		"does": _(
 			"It asks how many are in the store, and books them into ERPNext's stock. The order goes on from there."
@@ -126,6 +127,7 @@ def _asked_for(row, doc, currency):
 		uom=item.stock_uom,
 		needs=row.needs,
 		books=books,
+		after=shelf.after_the_others(row),
 		opening=opening,
 		# ERPNext keeps the cost it has: nobody is asked for another one.
 		keeps_cost=bool(not opening and cost and not estimate),

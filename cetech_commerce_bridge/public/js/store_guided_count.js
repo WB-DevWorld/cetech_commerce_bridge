@@ -20,7 +20,7 @@
 	function fields(found) {
 		const boxes = [];
 		found.lines.forEach(function (line, at) {
-			const words = t("This order needs {0}. By the books {1} has {2}.", [line.needs, line.warehouse, line.books]);
+			const words = [t("This order needs {0}. By the books {1} has {2}.", [line.needs, line.warehouse, line.books]), line.after].filter(Boolean).join(" ");
 			boxes.push(
 				{ fieldtype: "Section Break", fieldname: "part_" + at, hide_border: at ? 0 : 1 },
 				{ fieldtype: "HTML", fieldname: "about_" + at, options: "<p><strong>" + esc(line.title) + "</strong> " + esc(line.item) + "<br>" + muted(words) + "</p>" }

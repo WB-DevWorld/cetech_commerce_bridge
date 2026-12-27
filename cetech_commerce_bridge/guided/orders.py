@@ -2881,6 +2881,8 @@ def _pack_group(waiting):
 	for order in sorted(waiting, key=lambda order: order.sales_order in missing):
 		if order.sales_order in asked:
 			what = _("Order {0}: waits for its goods")
+		elif shelf.others_come_first(missing.get(order.sales_order)):
+			what = _("Order {0}: other orders come first for its goods")
 		elif order.sales_order in missing:
 			what = _("Order {0}: its goods are not on the shelf")
 		elif order.collects and order.ready_to_collect_on:

@@ -158,15 +158,37 @@ class TestHowMany(ForOrders):
 
 	def test_two_orders_share_a_draft_and_together_ask_for_what_is_missing(self):
 		second = self.pick_up(7963, 4)
-		# Three are there and eight are wanted: five are missing, though each order alone lacks one.
+		# Three are there and eight are wanted: five are missing. The first gets the three, and the other
+		# knows it at once, not when it is to be packed.
 		erp.stock(ROPE, self.place, 3, reserved=8)
-		press = self.card()["buttons"][0]
-		self.assertIn(f"ask for {rope(4)}", press["confirm"])
-		self.assertIn("held for other orders too", press["confirm"])
-		first, other = self.ask()["made"], self.ask(second)["made"]
+		self.assertIn(f"ask for {rope(1)}", self.card()["buttons"][0]["confirm"])
+		card = self.card(7963)
+		self.assertEqual((card["title"], self.labels(card)), (GONE, [ASK]))
+		self.assertIn("Those for order 7961 go first, which leaves none for this one.", card["why"])
+		self.assertIn(f"ask for {rope(4)}", card["buttons"][0]["confirm"])
+		# The one asks before the other: it makes no difference to what each of them is short of.
+		first, other = self.ask(second)["made"], self.ask()["made"]
 		self.assertEqual(first, other)
-		self.assertEqual([row[2:] for row in self.rows(first)], [(self.order.name, 4), (second.name, 1)])
+		self.assertEqual([row[2:] for row in self.rows(first)], [(second.name, 4), (self.order.name, 1)])
 		self.assertEqual(for_orders.missing(ROPE, self.order.company), 0)
+
+	def test_what_came_for_an_order_is_that_orders(self):
+		"""An older order that nobody asked anything for does not take what a later one was bought."""
+		erp.stock(ROPE, self.place, 0, reserved=4)
+		second = self.pick_up(7963, 4)
+		erp.stock(ROPE, self.place, 0, reserved=8)
+		request = frappe.get_doc(MR, self.ask(second)["made"])
+		as_user(self.buyer, request.submit)
+		receipt = self.receipt(self.buy(request.name))
+		as_user(self.keeper, frappe.get_doc("Purchase Receipt", receipt).submit)
+		erp.stock(ROPE, self.place, 4, reserved=8)
+		task = self.banner(self.keeper, "Purchase Receipt", receipt)["task"]
+		self.assertIn("Order 7963 has all its goods now and can be packed.", task["why"])
+		card = self.card()
+		self.assertEqual(
+			(card["title"], self.labels(card)), ("Other orders come first for these goods", ["Ask for more"])
+		)
+		self.assertIn(f"ask for {rope(4)}", card["buttons"][0]["confirm"])
 
 	def test_what_is_on_order_anyway_is_not_asked_for_again(self):
 		reorder = self.request_of(6)

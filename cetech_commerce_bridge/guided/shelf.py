@@ -11,7 +11,8 @@ still to bring, and which other store of the same company holds some.
 
 Read from ERPNext's own counts (Bin), which can be wrong: nothing is refused here and every press stays.
 For a draft Sales Order the pieces that submitted orders asked for are taken off, as the shops are told
-their stock; a submitted one is asked for already, so its own shelf is looked at as it is.
+their stock. Among submitted ones that the shelf cannot serve together, who came first comes first
+(``turns.py``), so that two orders are not both sent to pack the last piece.
 
 Goods that are truly not there are asked for from here, and the order then waits for them and says how far
 they are (``for_orders.py``).
@@ -21,6 +22,8 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt
 
+from cetech_commerce_bridge.guided import turns
+
 SALES_ORDER = "Sales Order"
 NOT_THERE = "not_on_the_shelf"
 ENOUGH = 1e-9
@@ -29,8 +32,9 @@ MOST_NAMED = 2
 
 
 def short(sales_orders):
-	"""``{sales order: [line]}`` for those that need more than the shelf holds. A line has ``item``,
-	``title``, ``warehouse``, ``needs``, ``holds`` and ``ordered``: what suppliers still bring there."""
+	"""``{sales order: [line]}`` for those that need more than the shelf holds for them. A line has ``item``,
+	``title``, ``warehouse``, ``needs``, ``holds``, ``ordered`` (what suppliers still bring there), ``there``
+	(what the books have) and ``first`` (the other orders that some of it is for)."""
 	names = sorted({name for name in sales_orders if name})
 	if not names:
 		return {}
@@ -41,14 +45,30 @@ def short(sales_orders):
 	)
 	needed = _needed(names, state)
 	bins = _bins(needed)
+	contested = {
+		(item, warehouse)
+		for (name, item, warehouse) in needed
+		if state[name] == 1
+		and (held := bins.get((item, warehouse)))
+		and flt(held.reserved_qty) > flt(held.actual_qty) + ENOUGH
+	}
+	given = turns.given(contested)
 	found = {}
 	for (name, item, warehouse), row in needed.items():
 		held = bins.get((item, warehouse)) or frappe._dict()
-		holds = flt(held.actual_qty)
+		holds = there = flt(held.actual_qty)
+		mine = given.get((name, item, warehouse))
 		if state[name] == 0:
 			holds -= flt(held.reserved_qty)
+		elif mine:
+			holds = mine.pieces
 		if holds + ENOUGH < row.needs:
-			row.update(holds=max(holds, 0), ordered=flt(held.ordered_qty))
+			row.update(
+				holds=max(holds, 0),
+				ordered=flt(held.ordered_qty),
+				there=max(there, 0),
+				first=mine.first if mine else [],
+			)
 			found.setdefault(name, []).append(row)
 	return found
 
@@ -128,6 +148,12 @@ def _bins(needed):
 	}
 
 
+def others_come_first(lines):
+	"""Whether the shelf has as many as the order needs, and all that is short is for orders that come
+	first."""
+	return bool(lines) and all(row.first and row.there + ENOUGH >= row.needs for row in lines)
+
+
 def say_so(card, facts):
 	"""The card of an order whose goods are not on the shelf, by the books: that is what is said first.
 	The buttons stay, since the books can be wrong and the goods can still come. Whoever may count goods in
@@ -146,21 +172,34 @@ def say_so(card, facts):
 	from cetech_commerce_bridge.guided import counting, for_orders
 
 	counts, asks, brings, coming = counting.may_count(), None, None, []
+	turn = sales_order.docstatus == 1 and others_come_first(lines)
+	count = counting.button(sales_order.name, turn) if counts else None
 	if sales_order.docstatus == 1:
 		rows = for_orders.look(sales_order, lines)
-		if for_orders.say_so(card, sales_order, rows, counting.button(sales_order.name) if counts else None):
+		if for_orders.say_so(card, sales_order, rows, count):
 			return
-		asks, brings = for_orders.button(sales_order.name, rows), for_orders.bring_button(sales_order, rows)
+		asks, brings = (
+			for_orders.button(sales_order.name, rows, turn),
+			for_orders.bring_button(sales_order, rows),
+		)
 		coming = for_orders.on_their_way(rows, sales_order.company)
-	card.update(tone="orange", case=NOT_THERE, title=_("The goods are not on the shelf"))
+	card.update(
+		tone="orange",
+		case=NOT_THERE,
+		title=_("Other orders come first for these goods") if turn else _("The goods are not on the shelf"),
+	)
 	said = [_line(row, sales_order.docstatus == 0) for row in lines[:MOST_NAMED]]
 	if len(lines) > MOST_NAMED:
 		said.append(_("{0} more of its products are short too.").format(len(lines) - MOST_NAMED))
 	said += coming[:MOST_NAMED]
 	said += list(filter(None, (_known(row, sales_order.company) for row in lines[:MOST_NAMED])))
-	if counts:
+	if counts and not turn:
 		said.append(_("Look on the shelf first, because the books can be wrong. Are they there? Count them."))
-	if sales_order.docstatus == 0:
+	if turn:
+		said.append(_what_to_do_meanwhile(asks, brings))
+		if counts:
+			said.append(_("Are there more on the shelf than the books say? Count them."))
+	elif sales_order.docstatus == 0:
 		said.append(
 			_(
 				"Can they come? Then check and submit the Sales Order: the order's page asks the buyer for them next. If they cannot, agree with the customer, then cancel or refund the order at the shop."
@@ -192,13 +231,19 @@ def say_so(card, facts):
 				"If they are not there, tell whoever looks after the shop's orders. The customer waits for new goods, or gets the money back at the shop."
 			)
 		)
+	if sales_order.docstatus == 1:
 		for button in card.get("buttons") or []:
 			button["minor"] = 1
+			if turn and button.get("make_note"):
+				button["does"] = _(
+					"It packs this order all the same, and the orders that come first wait longer. The goods leave the books when it is submitted."
+				)
 	# First once the order is the storekeeper's; before that, whoever checks the order submits it.
-	first = [counting.button(sales_order.name)] if counts else []
-	# The answers to one question. Counting leads: a wrong count is the commoner reason, and quicker. To bring
-	# goods from another store comes before buying them.
-	for answer in filter(None, (brings, asks)):
+	# The answers to one question. Counting leads: a wrong count is the commoner reason, and quicker. Where the
+	# goods are there and are for other orders, it comes last. To bring goods from another store comes before
+	# buying them.
+	first = []
+	for answer in filter(None, (brings, asks, count) if turn else (count, brings, asks)):
 		first.append(dict(answer, minor=1) if first else answer)
 	others = card.get("buttons") or []
 	card["buttons"] = others + first if sales_order.docstatus == 0 else first + others
@@ -210,13 +255,30 @@ def say_so(card, facts):
 			)
 
 
+def _what_to_do_meanwhile(asks, brings):
+	if brings and brings["whole"]:
+		return _(
+			"Have more brought from the other store: a storekeeper finds them on the first page, and this order waits. Nothing has to be bought."
+		)
+	if brings:
+		return _(
+			"Have what the other store has brought first. What is missing after that is asked for here: a buyer finds it on the first page, and this order waits."
+		)
+	if asks:
+		return _(
+			"Ask for more here: a buyer finds them on the first page, and this order waits. If they cannot come, agree with the customer and cancel or refund the order at the shop."
+		)
+	return _("Ask whoever keeps the store whether more can come.")
+
+
 def named(lines):
 	"""For the row of a list: which goods are not there, or None."""
 	if not lines:
 		return None
 	titles = list(dict.fromkeys(row.title for row in lines))
 	more = _(" and {0} more").format(len(titles) - MOST_NAMED) if len(titles) > MOST_NAMED else ""
-	return _("not on the shelf: {0}").format(", ".join(titles[:MOST_NAMED]) + more)
+	words = _("for other orders first: {0}") if others_come_first(lines) else _("not on the shelf: {0}")
+	return words.format(", ".join(titles[:MOST_NAMED]) + more)
 
 
 def _line(row, draft):
@@ -225,7 +287,32 @@ def _line(row, draft):
 		if draft
 		else _("This order needs {0} of {1}. By the books {2} has {3}.")
 	)
-	return words.format(_count(row.needs), row.title, row.warehouse, _count(row.holds))
+	said = words.format(
+		_count(row.needs), row.title, row.warehouse, _count(row.holds if draft else row.there)
+	)
+	return " ".join(filter(None, (said, None if draft else after_the_others(row))))
+
+
+def after_the_others(row):
+	"""What the orders that come first leave for this one, in a sentence, or None where there are none."""
+	if not row.first or row.there <= ENOUGH:
+		return None
+	words = (
+		_("Those for {0} go first, which leaves {1} for this one.")
+		if row.holds > ENOUGH
+		else _("Those for {0} go first, which leaves none for this one.")
+	)
+	return words.format(_who(row.first), _count(row.holds))
+
+
+def _who(orders):
+	names = [
+		_("order {0}").format(order.number) if order.number else _("Sales Order {0}").format(order.name)
+		for order in orders[:MOST_NAMED]
+	]
+	if len(orders) > MOST_NAMED:
+		return _("{0} and {1} more").format(", ".join(names), len(orders) - MOST_NAMED)
+	return _("{0} and {1}").format(*names) if len(names) > 1 else names[0]
 
 
 def _known(row, company):

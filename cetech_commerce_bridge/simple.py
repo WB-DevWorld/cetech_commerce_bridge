@@ -394,6 +394,7 @@ def held_words(reason):
 
 
 @frappe.whitelist()
+@one_page()
 def orders(group=None, search=None, start=0):
 	"""One group of the first page, whoever has waited longest first; or all orders, or the ones whose
 	number, customer or phone holds the words searched for, the newest first."""
