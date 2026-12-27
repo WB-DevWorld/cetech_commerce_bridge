@@ -90,7 +90,8 @@ function opened(next, more) {
 		frappe: {
 			call: (options) => {
 				asked.push(options.method);
-				options.callback({ message: JSON.parse(JSON.stringify(order)) });
+				const answer = JSON.parse(JSON.stringify(order));
+				options.callback({ message: options.method.endsWith(".opened") ? { answer: answer } : answer });
 			},
 			set_route: () => {},
 			show_alert: () => {},
@@ -141,4 +142,39 @@ test("every press the server puts on an order's card is known to the page or to 
 		const known = own.includes(action) || line.includes('button.action === "' + action + '"') || new RegExp("^\\t\\t" + action + ": ", "m").test(line);
 		assert.ok(known, "nobody knows the press " + action);
 	}
+});
+
+test("a page that did not open says why and has one way on", () => {
+	const gone = page.notOpenedHtml("gone", "order", null);
+	assert.match(gone, /nothing at this address/);
+	assert.match(gone, /data-go="">Go to Orders and Shops/);
+	const lost = page.notOpenedHtml("", "order", null);
+	assert.match(lost, /Check your connection/);
+	assert.match(lost, /class="cb-btn primary" data-act="again"/);
+	assert.doesNotMatch(page.notOpenedHtml("", "home", null), /data-go/);
+	assert.match(page.notOpenedHtml("refused", "request", null), /Your login does not open this page/);
+	assert.doesNotMatch(page.notOpenedHtml("refused", "order", { number: "<b>7", sales_order: "SO-7" }), /<b>7/);
+});
+
+test("whoever was sent the link of an order they may not read is led to its Sales Order", async () => {
+	const heard = {};
+	const routes = [];
+	const asked = [];
+	const el = { innerHTML: "", contains: () => true, querySelector: () => null, querySelectorAll: () => [], addEventListener: (type, act) => (heard[type] = heard[type] || act) };
+	const frappe = {
+		call: (options) => {
+			asked.push([options.method, options.args]);
+			options.callback({ message: { refused: true, instead: { number: "7", sales_order: "SO-7" } } });
+		},
+		set_route: (...route) => routes.push(route),
+		get_route: () => ["store-home", "order", "s-o-7"],
+	};
+	const scope = { document: { createElement: () => el, activeElement: null }, $: () => ({ find: () => ({ empty: () => ({ append: () => {} }) }) }), frappe: frappe };
+	page.start({}, scope).show(["store-home", "order", "s-o-7"]);
+	await new Promise((done) => setTimeout(done, 0));
+	assert.deepEqual(asked, [["cetech_commerce_bridge.simple.opened", { what: "order", args: '{"name":"s-o-7"}' }]]);
+	assert.match(el.innerHTML, /Your part of order 7 is on its Sales Order/);
+	assert.doesNotMatch(el.innerHTML, /connection/);
+	heard.click({ target: { closest: () => ({ dataset: { act: "instead" } }) }, preventDefault: () => {} });
+	assert.deepEqual(routes, [["Form", "Sales Order", "SO-7"]]);
 });

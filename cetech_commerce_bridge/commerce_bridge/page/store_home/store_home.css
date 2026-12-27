@@ -68,3 +68,4 @@ a.cb-row:hover .cb-row-name, button.cb-row:hover .cb-row-name { text-decoration:
 .cb-simple .cb-total { color: var(--text-color); font-weight: 600; }
 .cb-papers { display: flex; flex-wrap: wrap; gap: 8px; }
 .cb-empty { padding: 32px 0; text-align: center; color: var(--text-muted); }
+.cb-empty .cb-buttons { justify-content: center; }

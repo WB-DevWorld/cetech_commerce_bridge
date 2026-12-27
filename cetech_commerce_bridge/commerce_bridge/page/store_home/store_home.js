@@ -378,6 +378,32 @@
 			.join("");
 	}
 
+	// What stands on a page that did not open: why, and one way on. ``instead``: where this person does their
+	// part of the order, or null.
+	function notOpenedHtml(why, where, instead) {
+		const home = (kind) => '<button class="cb-btn ' + kind + '" data-go="">' + esc(t("Go to Orders and Shops")) + "</button>";
+		let words;
+		let ways = home("primary");
+		if (why === "refused") {
+			words = {
+				order: t("This page is for whoever sells the shops' orders. Your login does not open it."),
+				orders: t("This list is for whoever sells the shops' orders. Your login does not open it."),
+			}[where] || t("Your login does not open this page.");
+			if (instead) {
+				words += " " + t("Your part of order {0} is on its Sales Order.", [instead.number]);
+				ways = '<button class="cb-btn primary" data-act="instead">' + esc(t("Open the Sales Order")) + "</button> " + home("");
+			} else {
+				words += " " + t("What needs you is on your first page.");
+			}
+		} else if (why === "gone") {
+			words = t("There is nothing at this address any more, or a part of the link is missing.");
+		} else {
+			words = t("This page could not be opened. Check your connection and try again.");
+			ways = '<button class="cb-btn primary" data-act="again">' + esc(t("Try again")) + "</button>" + (where === "home" ? "" : " " + home(""));
+		}
+		return '<div class="cb-empty" role="alert"><p>' + esc(words) + '</p><div class="cb-buttons">' + ways + "</div></div>";
+	}
+
 	// ---- The page itself ----------------------------------------------------------------------
 
 	function start(wrapper, scope) {
@@ -435,38 +461,44 @@
 		function show(route) {
 			const where = route[1] || "home";
 			const ticket = ++asked;
+			function notOpened(why, instead) {
+				view = { name: "failed", again: () => show(route), instead: instead && instead.sales_order };
+				draw(notOpenedHtml(why, where, instead));
+			}
 			function open(promise, work) {
 				promise.then(
-					(answer) => ticket === asked && work(answer),
-					function () {
+					function (answer) {
 						if (ticket !== asked) return;
-						view = { name: "failed", again: () => show(route) };
-						draw(
-							'<div class="cb-empty" role="alert"><p>' +
-								esc(t("This page could not be opened. Check your connection and try again.")) +
-								'</p><button class="cb-btn primary" data-act="again">' +
-								esc(t("Try again")) +
-								"</button></div>"
-						);
-					}
+						if (answer && answer.not_opened) return notOpened(answer.not_opened, answer.instead);
+						work(answer);
+					},
+					() => ticket === asked && notOpened("", null)
 				);
+			}
+			// Somebody passes on the address of a page, and the other person's login may not read it: until
+			// 27 Dec 2026 a box named a record type and a permission, and the page blamed the connection.
+			function read(what, args) {
+				return call("opened", { what: what.split(".").pop(), args: JSON.stringify(args || {}) }).then(function (found) {
+					if (found.refused || found.gone) return { not_opened: found.gone ? "gone" : "refused", instead: found.instead };
+					return found.answer;
+				});
 			}
 			draw('<p class="cb-empty" role="status">' + esc(t("Opening…")) + "</p>");
 			if (where === "orders") {
 				const group = Object.prototype.hasOwnProperty.call(GROUPS, route[2]) ? route[2] : "";
 				view = { name: "orders", group: group, search: wanted, rows: [], more: false };
-				open(call("orders", { group: group, search: wanted }), (answer) => took(answer, true));
+				open(read("orders", { group: group, search: wanted }), (answer) => took(answer, true));
 				wanted = "";
 			} else if (where === "order" && route[2]) {
 				view = { name: "order" };
-				open(call("order", { name: route[2] }), tookOrder);
+				open(read("order", { name: route[2] }), tookOrder);
 			} else if (where === "products") {
 				view = { name: "products", search: "", rows: [] };
-				open(call("products"), tookProducts);
+				open(read("products"), tookProducts);
 			} else if (guidedRequests() && guidedRequests().shows(where)) {
 				// One request, or one list of them: read and drawn by the guided file.
 				view = { name: "guided" };
-				open(guidedRequests().load(call, route), (answer) => draw(guidedRequests().pageHtml(route, answer)));
+				open(guidedRequests().load(read, route), (answer) => draw(guidedRequests().pageHtml(route, answer)));
 			} else {
 				view = { name: "home" };
 				open(call("home"), function (data) {
@@ -613,6 +645,8 @@
 				buttons.querySelector("button").focus();
 			} else if (data.act === "again") {
 				view.again();
+			} else if (data.act === "instead") {
+				frappe.set_route("Form", "Sales Order", view.instead);
 			} else if (data.act === "more") {
 				busy(true);
 				call("orders", { group: view.group, search: view.search, start: view.rows.length })
@@ -662,6 +696,7 @@
 		esc: esc,
 		homeHtml: homeHtml,
 		nextHtml: nextHtml,
+		notOpenedHtml: notOpenedHtml,
 		orderHtml: orderHtml,
 		ordersHtml: ordersHtml,
 		productsHtml: productsHtml,

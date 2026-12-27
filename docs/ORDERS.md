@@ -133,7 +133,7 @@ Off by default, per Store Connection: under Check with Paystack, tick **Check Pa
 - Kept: whether it agrees, when it was asked, and a sentence. Who paid, the card and the address are not kept.
 - **The key.** Paystack has no key that may only look: whoever holds it can also refund and pay out. The store app's one file that calls Paystack only looks, and the tests hold it to that. If the key may have been seen by someone else, make a new one in Paystack.
 
-A refund the store makes after the draft Sales Order was made: the order waits for a person, who changes the Sales Order to what is still to be sent; nothing in it is changed by the store app.
+A refund the store makes after the draft Sales Order was made: the order waits for a person, who says whether the customer still gets all the goods (`guided/came_back.before_all_is_sent`) and changes the Sales Order where they do not; nothing in it is changed by the store app.
 
 ## Addresses
 

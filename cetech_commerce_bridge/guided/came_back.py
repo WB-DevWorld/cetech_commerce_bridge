@@ -296,7 +296,7 @@ def _the_money_back(card, order, facts, asked, rows):
 def after_a_refund(order, facts):
 	"""Part of the money went back at the shop, and nothing of the order is left to be sent: what is known of
 	the goods and of what the customer wanted, in a few sentences for whoever checks it. None where something
-	never left: then the Sales Order is changed first, as the shop's own sentence says."""
+	never left: then ``before_all_is_sent`` asks."""
 	from cetech_commerce_bridge.guided.orders import _refunded_on
 	from cetech_commerce_bridge.simple import _money
 
@@ -325,6 +325,51 @@ def after_a_refund(order, facts):
 	)
 	said.append(wanted.words if wanted else _("Nobody wrote down on this order why."))
 	return " ".join(said)
+
+
+def before_all_is_sent(card, order, facts):
+	"""Part of the money went back at the shop while goods are still to be sent. Whoever checks it is asked
+	the one thing that only a person knows: whether the customer still gets all of them. Until 27 Dec 2026 the
+	card said to change the Sales Order, whatever the money was for, beside a button that made its Delivery
+	Note. Returns whether it is such an order."""
+	from cetech_commerce_bridge.guided.orders import _refunded_on
+	from cetech_commerce_bridge.simple import _money
+
+	sales_order = facts.sales_order
+	if not sales_order or sales_order.docstatus > 1 or not _says_a_refund(order) or not card.get("buttons"):
+		return False
+	amount, when = _money(order.refunded_total, order.currency), _refunded_on(order)
+	went = (
+		_("The shop gave {0} back on {1}.").format(amount, format_date(when, "d MMM yyyy"))
+		if when
+		else _("The shop gave {0} back.").format(amount)
+	)
+	draft = sales_order.docstatus == 0
+	card.update(
+		title=_("Does the customer still get all the goods?"),
+		why=" ".join(
+			[
+				went,
+				_("Yes: press The payment is right. Accounts credit the money once the order is invoiced."),
+				_("No: change the Sales Order first, so that nobody packs too much."),
+			]
+		),
+		tip=None if draft else _("On the Sales Order, Update Items changes how many are sent."),
+	)
+	for button in card["buttons"]:
+		if button.get("doctype") in ("Sales Order", "Delivery Note"):
+			button.pop("make_note", None)
+			button.update(
+				action="open",
+				doctype="Sales Order",
+				name=sales_order.name,
+				minor=1,
+				label=_("Change the Sales Order"),
+				does=_("It opens the draft: take out there what the customer does not get, then save it.")
+				if draft
+				else _("It opens the Sales Order. Opening it changes nothing."),
+			)
+	return True
 
 
 def _says_a_refund(order):
