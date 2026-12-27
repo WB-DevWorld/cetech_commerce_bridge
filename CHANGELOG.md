@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **The picture store takes the linked pictures of a whole website** (27 Dec 2026; the owner asked for the pictures of the products loaded from the shop, almost six thousand links). Nothing changes on a site whose picture store is off. No field, box, right or switch is new.
+  - **Before**, **Copy linked pictures** asked for each picture by itself while the person waited; a product approved meanwhile stood behind all of them, and after an hour went to the shop without its new pictures; a round kept the long queue for twenty minutes; and a website that was overloaded for five rounds left its pictures as Failed.
+  - **Now** the asking takes a few statements. Files of approved products go first, links after them with the newest first and at most ten minutes of a round. An overloaded website, or Cloudflare's check page in front of it, uses up no try.
+  - Tried against a stand-in only, not on a real bucket. Code: `picture_store/copies.py`, `picture_store/client.py`. Tests: `test_picture_store` (four new). Docs: `docs/PICTURE_STORE.md`.
 - **A WooCommerce shop that is only read may keep its prices in another currency than its market** (27 Dec 2026; also cut as part of 0.37.3; for a shop priced in dollars that lets customers in Ghana pay in cedis). No field, box, right or switch is new.
   - **Before**, the connection could not be saved with the Ghana market, and an order in cedis from such a shop waited, or, without a market, became a draft with no VAT.
   - **Now**, while Sending to This Store Is Allowed is unticked, each order goes by the currency it was paid in: in the market's currency it becomes a draft with the market's company, delivery account and VAT; in any other it waits for a person and says both currencies. Nothing is converted. Prices, stock and offers keep the strict rule, and sending cannot be allowed for such a shop while it has that market.

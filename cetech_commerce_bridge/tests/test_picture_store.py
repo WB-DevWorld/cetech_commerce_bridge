@@ -42,9 +42,10 @@ SECRET = "not-a-real-secret"
 
 
 class Answer:
-	def __init__(self, status_code, content=b""):
+	def __init__(self, status_code, content=b"", headers=None):
 		self.status_code = status_code
 		self.content = content
+		self.headers = headers or {}
 
 	def __enter__(self):
 		return self
@@ -577,6 +578,66 @@ class TestOneFileOnce(WithStore, PIMTestCase):
 		self.assertTrue(frappe.db.get_value("Item", item.name, "image").startswith(f"{PUBLIC}/p1/"))
 		# Still used, now through the Item's own address.
 		self.assertIn(self.folder_of(LINK), cleaning.in_use()[1])
+
+	def test_a_whole_website_is_asked_for_in_few_statements(self):
+		links = [LINK.replace("pump", f"pump\u2013{number}") for number in range(300)]
+		addresses = {*links, "https://elsewhere.example.com/a.jpg"}
+		with (
+			patch.object(copies, "_linked_addresses", return_value=addresses),
+			patch.object(copies, "_ask", side_effect=AssertionError("one by one")),
+		):
+			self.assertEqual(copies.copy_linked_pictures(), {"asked": 300, "ready": 0, "elsewhere": 1})
+			# Pressed twice: the same ones wait, and none stands there twice.
+			self.assertEqual(copies.copy_linked_pictures()["asked"], 300)
+		rows = frappe.get_all(copies.COPY, {"source_url": ("in", links)}, ["state", "kind", "tries"])
+		self.assertEqual(len(rows), 300)
+		self.assertEqual({(row.state, row.kind, row.tries) for row in rows}, {(copies.WAITING, "Image", 0)})
+		self.store_files.website[links[7]] = (200, photo(500, 500))
+		copies._copy_round(None, commit=False)
+		self.assertEqual(copies.copy_of(self.linked(links[7])).state, copies.READY)
+
+	def test_one_that_failed_is_asked_again_and_one_taken_down_is_not(self):
+		down = LINK.replace("pump", "drill")
+		copies.copy_of(self.linked()), copies.copy_of(self.linked(down))
+		for link, state in ((LINK, copies.FAILED), (down, copies.TAKEN_DOWN)):
+			frappe.db.set_value(copies.COPY, {"source_url": link}, {"state": state, "tries": 5})
+		with patch.object(copies, "_linked_addresses", return_value={LINK, down}):
+			self.assertEqual(copies.copy_linked_pictures(), {"asked": 1, "ready": 0, "elsewhere": 0})
+		states = dict(frappe.get_all(copies.COPY, fields=["source_url", "state"], as_list=True))
+		self.assertEqual((states[LINK], states[down]), (copies.WAITING, copies.TAKEN_DOWN))
+		self.assertEqual(frappe.db.get_value(copies.COPY, {"source_url": LINK}, "tries"), 0)
+
+	def test_a_product_does_not_wait_behind_the_links_of_a_whole_website(self):
+		older, newer = LINK, LINK.replace("pump", "drill")
+		copies.copy_of(self.linked(older))
+		frappe.db.set_value(copies.COPY, {"source_url": older}, "creation", "2026-12-01 10:00:00")
+		copies.copy_of(self.linked(newer))
+		copies.copy_of(self.media("ps_before_links"))
+		done = []
+		with patch.object(copies, "_copy", side_effect=lambda doc, *_: done.append(doc.source_url) or 0):
+			copies.copy_waiting(commit=False)
+		self.assertFalse(done[0])
+		self.assertEqual([link for link in done if link in (older, newer)], [newer, older])
+		# When their share of the round is over, links wait; the products' files are still copied.
+		done.clear()
+		with (
+			patch.object(copies, "LINK_SECONDS", -1),
+			patch.object(copies, "_copy", side_effect=lambda doc, *_: done.append(doc.source_url) or 0),
+		):
+			copies.copy_waiting(commit=False)
+		self.assertTrue(done)
+		self.assertFalse(any(done))
+
+	def test_a_website_that_is_overloaded_or_checks_visitors_uses_up_no_try(self):
+		copies.copy_of(self.linked())
+		for answer in ((503,), (522,), (403, b"check", {"cf-mitigated": "challenge"})):
+			self.store_files.website[LINK] = answer
+			copies.copy_waiting(commit=False)
+			row = frappe.db.get_value(copies.COPY, {"source_url": LINK}, ["state", "tries"])
+			self.assertEqual(row, (copies.WAITING, 0), answer)
+		self.store_files.website[LINK] = (403,)
+		copies.copy_waiting(commit=False)
+		self.assertEqual(frappe.db.get_value(copies.COPY, {"source_url": LINK}, "tries"), 1)
 
 	def folder_of(self, link):
 		return frappe.db.get_value(copies.COPY, {"source_url": link}, "original_digest")[:20]
