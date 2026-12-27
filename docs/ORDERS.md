@@ -64,6 +64,7 @@ Under Orders, **Make draft Sales Orders** sorts the orders like this:
 - When the shop says it is paid, the next reading makes the draft from the order as it then stands, so a piece added while it waited is on the draft. When the shop cancels it because the money never came, it becomes Not for ERPNext: no Sales Order was ever made, and nobody has anything to undo.
 - Up to 0.33.0 such an order got its draft at once. A draft made then stays, and what is said under "changed after its Sales Order was made" holds for it.
 - It is the rule a Medusa store's manual Mobile Money already followed (docs/MEDUSA.md): the order waits until the shop's staff have seen the money.
+- The customer's transaction number may be missing while the order waits: a payment plugin may write it into the order's `transaction_id` only when somebody confirms the payment (seen on a staging shop, 27 Dec 2026). So the money is compared at the shop, and the reference reaches the draft payment with the reading after the confirmation.
 
 **A payment the shop did not take as in order** (from 27 Dec 2026). Paystack's plugin for WooCommerce puts an order on hold when less was paid than its total, or in another currency: no day paid, but with the reference of that payment. The store app keeps that reference on the order (**Payment the Shop Held**) and says what happened in place of "waiting for this order's money".
 

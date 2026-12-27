@@ -6,7 +6,7 @@
 // docs/PERSONAL_DATA.md). It first shows what the store app holds and what stays; the word is typed on
 // the same page, and only then is anything erased. `page` makes what is shown from the server's answer
 // and touches no screen.
-(function (root, factory) {
+;(function (root, factory) {
 	const api = factory();
 	if (typeof module === "object" && module.exports) {
 		module.exports = api;

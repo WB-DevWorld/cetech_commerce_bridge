@@ -5,7 +5,7 @@
 // each one counts, how many new products wait for one, and a button to add a set-up for a country
 // (delivery_setup.py, docs/DELIVERY_SETUP.md). `html` decides what is shown and touches no screen.
 // Nothing here prices a delivery or sends anything to a shop.
-(function (root, factory) {
+;(function (root, factory) {
 	const api = factory();
 	if (typeof module === "object" && module.exports) {
 		module.exports = api;

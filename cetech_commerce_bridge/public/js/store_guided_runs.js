@@ -3,7 +3,7 @@
 // run, from the hand-over of the parcels to the last door and the cash. What a page says and which presses it
 // offers come from the server; a page is drawn again from the answer to each press.
 
-(function (root, factory) {
+;(function (root, factory) {
 	const api = factory(root);
 	if (typeof module === "object" && module.exports) module.exports = api;
 	root.storeGuidedRuns = api;

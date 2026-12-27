@@ -24,7 +24,7 @@
 //                    today's; after today's there is none.
 //
 // Only what is shown and filled in changes. ERPNext's own box, rules and rights do the work.
-(function (root, factory) {
+;(function (root, factory) {
 	const api = factory();
 	if (typeof module === "object" && module.exports) module.exports = api;
 	if (root.frappe && root.$) api.wire(root);

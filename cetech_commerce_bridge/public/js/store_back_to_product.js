@@ -7,7 +7,7 @@
 //
 // The way back is the last page of a product that this browser tab showed: shop and market are in its
 // address. Somebody who opened the form from its list came from no product and sees no line.
-(function (root, factory) {
+;(function (root, factory) {
 	const api = factory();
 	if (typeof module === "object" && module.exports) module.exports = api;
 	if (root.frappe && root.frappe.ui && root.frappe.ui.form) api.wire(root);

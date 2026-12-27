@@ -5,7 +5,7 @@
 // and what follows): the window that writes down what the customer wants, on the order's own page and over
 // its Sales Order and Delivery Note. And, on a return of goods, the window that keeps the broken ones off
 // the shelf. Nothing here is a rule: the server checks what was typed again.
-(function (root, factory) {
+;(function (root, factory) {
 	const node = typeof module === "object" && module.exports;
 	const api = factory(root, node ? require("./store_guided_requests.js") : root.storeGuidedRequests);
 	if (node) module.exports = api;
