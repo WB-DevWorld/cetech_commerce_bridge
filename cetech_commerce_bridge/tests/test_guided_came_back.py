@@ -92,7 +92,9 @@ class TestGoodsThatCameBack(GuidedCase):
 		found = self.path(8101)
 		self.assertEqual((found["next"]["title"], found["next"]["tone"]), ("Nothing more is sent", "green"))
 		self.assertTrue(all(button.get("minor") for button in found["next"]["buttons"]))
-		self.assertEqual({state for _key, state in self.states(found)}, {"done"})
+		# Only the money for what she kept is still to come: nobody has paid that invoice.
+		self.assertEqual({state for _key, state in self.states(found)[:-1]}, {"done"})
+		self.assertEqual(self.steps(found)["invoiced"]["note"], "Waiting: for its money")
 		self.assertIn("is not sent again", self.steps(found)["sent"]["note"])
 		self.assertTrue(any("She gets the money for" in line for line in found["did"]), found["did"])
 		for user in (self.keeper, self.sales):

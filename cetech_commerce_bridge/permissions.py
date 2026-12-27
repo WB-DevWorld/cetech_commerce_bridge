@@ -52,6 +52,7 @@ def has_app_permission() -> bool:
 		any(frappe.has_permission(doctype, "read") for doctype in MENU_RECORD_TYPES)
 		or books_shop_payments()
 		or books_suppliers_bills()
+		or books_customers_invoices()
 	)
 
 
@@ -68,3 +69,11 @@ def books_suppliers_bills() -> bool:
 	"""Accounts, for the last part of buying: a delivery without a bill, and a bill that is not paid, stand
 	on Orders and Shops for whoever ERPNext lets book them (guided/bills.py, 27 Dec 2026)."""
 	return bool(frappe.has_permission("Purchase Invoice", "submit"))
+
+
+def books_customers_invoices() -> bool:
+	"""Accounts, for the last part of a shop's order: its customer's invoice stands on Orders and Shops for
+	whoever ERPNext lets write it (guided/invoices.py, 27 Dec 2026). A cashier writes invoices at the till only."""
+	from cetech_commerce_bridge.guided import invoices
+
+	return bool(invoices.writes() and frappe.db.exists("Bridge Store Order", {"sales_order": ["is", "set"]}))

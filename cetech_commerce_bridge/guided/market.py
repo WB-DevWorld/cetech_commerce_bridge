@@ -20,6 +20,8 @@ import frappe
 from frappe import _
 from frappe.utils import cint, nowdate
 
+from cetech_commerce_bridge.guided import once
+
 SUPPLIER = "Supplier"
 MAKE_ORDER = "cetech_commerce_bridge.guided.market.order_from"
 MAKE_RECEIPT = "cetech_commerce_bridge.guided.market.receipt_from"
@@ -54,7 +56,8 @@ def order_from(source_name, target_doc=None):
 	name = supplier()
 	if not name:
 		frappe.throw(_("No supplier stands for the market on this site. Make the Purchase Order as usual."))
-	frappe.get_doc("Material Request", source_name).check_permission("read")
+	if begun := once.order_begun(source_name):
+		return begun
 	order = make_purchase_order(source_name, target_doc, args={"supplier": name})
 	order.schedule_date = nowdate()
 	without_tax(order)
@@ -97,7 +100,7 @@ def receipt_from(source_name, target_doc=None):
 	"""ERPNext's own Purchase Receipt of what was bought at the market, without tax lines as its order."""
 	from erpnext.buying.doctype.purchase_order.purchase_order import make_purchase_receipt
 
-	return without_tax(make_purchase_receipt(source_name, target_doc))
+	return once.receipt_begun(source_name) or without_tax(make_purchase_receipt(source_name, target_doc))
 
 
 def without_tax(doc):

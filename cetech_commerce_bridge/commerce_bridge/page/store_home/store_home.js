@@ -52,6 +52,8 @@
 	const RECEIVING = ["receive", "shelf", "bring"];
 	// ... and those of accounts: a supplier's bill and its payment (guided/bills.py).
 	const BILLS = ["bills", "pay"];
+	// ... and their part of a shop's order: the payment and the customer's invoice (guided/orders.py).
+	const MONEY = ["book", "invoices"];
 
 	// The way before the product (public/js/store_guided_requests.js). Absent in a test that loads this file alone.
 	function guidedRequests() {
@@ -158,8 +160,8 @@
 			receive: lists((key) => RECEIVING.includes(key)),
 			buying: lists((key) => !RECEIVING.includes(key) && !BILLS.includes(key)),
 			bills: lists((key) => BILLS.includes(key)),
-			book: drawn(tasks.filter((group) => group.key === "book")),
-			goods: drawn(tasks.filter((group) => group.key !== "book")),
+			book: drawn(tasks.filter((group) => MONEY.includes(group.key))),
+			goods: drawn(tasks.filter((group) => !MONEY.includes(group.key))),
 			orders: drawn(mine.filter((group) => !["list", "line", "tasks"].includes(group.kind))),
 			requests: requests,
 			start: start + market,
@@ -494,8 +496,11 @@
 		// Frappe shows the server's own words in a dialog; the page stays as it is.
 		function said() {}
 
+		// A press was refused because somebody did it in the meantime: the page behind the words is read afresh.
+		const again = () => show(frappe.get_route());
+
 		// The presses of the requests' pages and rows are the guided file's own.
-		if (guidedRequests()) guidedRequests().listen(el, { frappe: frappe, call: call, draw: draw, go: go });
+		if (guidedRequests()) guidedRequests().listen(el, { frappe: frappe, call: call, draw: draw, go: go, again: again });
 
 		function busy(on) {
 			el.querySelectorAll("button").forEach(function (button) {
@@ -549,8 +554,11 @@
 			if (guided() && String(data.act || "").indexOf("sg") === 0) {
 				// A step, the way back, or something else that is open: the order's line knows it.
 				event.preventDefault();
+				// Frappe follows the address of every link that is pressed. A row that starts a new record has
+				// the old one's address, and whichever of the two opened last stayed on the screen.
+				if (data.make) event.stopPropagation();
 				const order = view.order;
-				const reload = () => order && call("order", { name: order.name }).then(tookOrder);
+				const reload = () => (order ? call("order", { name: order.name }).then(tookOrder) : again());
 				guided().clicked(at, order && order.path, { frappe: frappe, reload: reload });
 			} else if (data.order !== undefined) {
 				event.preventDefault();

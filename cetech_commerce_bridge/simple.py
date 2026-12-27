@@ -384,7 +384,24 @@ def orders(group=None, search=None, start=0):
 		like = ("like", f"%{search}%")
 		or_filters = {"order_number": like, "customer_name": like, "customer_phone": like}
 	start = max(cint(start), 0)
-	rows = _order_rows(filters, ROWS_ON_LIST + 1, or_filters=or_filters, start=start)
+	# Whoever types an order's number means that order. Phone numbers hold the same digits, so without this
+	# order 20 stood behind every newer order of a customer whose number begins with 020.
+	exact = _order_rows({**filters, "order_number": search.lstrip("#")}, ROWS_ON_LIST) if search else []
+	if exact:
+		filters = [
+			*(
+				[field, *(value if isinstance(value, tuple) else ("=", value))]
+				for field, value in filters.items()
+			),
+			["name", "not in", [row["name"] for row in exact]],
+		]
+	rows = exact if not start else []
+	rows = rows + _order_rows(
+		filters,
+		ROWS_ON_LIST + 1 - len(rows),
+		or_filters=or_filters,
+		start=start and max(start - len(exact), 0),
+	)
 	return {"rows": rows[:ROWS_ON_LIST], "more": len(rows) > ROWS_ON_LIST}
 
 
@@ -720,6 +737,8 @@ def _collect_list(search, start):
 			)
 		)
 		rows = [row for row in rows if row["name"] in wanted]
+		# The order of exactly that number first, as in ``orders``.
+		rows.sort(key=lambda row: str(row["number"]) != search.lstrip("#"))
 	start = max(cint(start), 0)
 	page = rows[start : start + ROWS_ON_LIST + 1]
 	return {"rows": page[:ROWS_ON_LIST], "more": len(page) > ROWS_ON_LIST}

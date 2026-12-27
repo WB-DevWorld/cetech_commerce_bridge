@@ -75,8 +75,10 @@ class BringCase(PathCase):
 
 	def book(self, move, submit=True):
 		"""The storekeeper presses Book the move, saves what it filled in, and submits it."""
-		entry = as_user(self.keeper, bring.to_bring, move.name if hasattr(move, "name") else move)
+		name = move.name if hasattr(move, "name") else move
+		entry = as_user(self.keeper, bring.to_bring, name)
 		as_user(self.keeper, entry.insert)
+		self.assertEqual(as_user(self.keeper, bring.to_bring, name).name, entry.name)
 		if submit:
 			as_user(self.keeper, entry.submit)
 		return entry

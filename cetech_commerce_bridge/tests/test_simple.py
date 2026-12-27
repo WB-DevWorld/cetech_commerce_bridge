@@ -133,6 +133,27 @@ class TestWhatNeedsThisPerson(SimpleCase):
 		self.assertTrue(self.groups(self.sales_manager)["paid"]["mine"])
 		self.assertFalse(self.groups(self.sales)["paid"]["mine"])
 
+	def test_an_order_number_typed_is_that_order_first_and_each_order_once(self):
+		self.read(*(order(number) for number in range(9131, 9136)))
+		# The number as part of a newer customer's phone, as every 020 number holds "20".
+		frappe.db.set_value(
+			ORDER, {"order_number": ("in", ["9132", "9133", "9134", "9135"])}, "customer_phone", "0209131000"
+		)
+
+		def found(words, start=0, group=None):
+			answer = as_user(self.sales_manager, simple.orders, group=group, search=words, start=start)
+			return [row["number"] for row in answer["rows"]], answer["more"]
+
+		numbers, more = found("9131")
+		self.assertEqual((numbers[0], sorted(numbers), more), ("9131", sorted(set(numbers)), False))
+		self.assertEqual(len(numbers), 5)
+		self.assertEqual(found("#9131")[0], ["9131"])
+		self.assertEqual(found("9131", group="paid")[0], numbers)
+		with patch.object(simple, "ROWS_ON_LIST", 2):
+			pages = [found("9131", start) for start in (0, 2, 4)]
+		self.assertEqual([number for page, _more in pages for number in page], numbers)
+		self.assertEqual([more for _page, more in pages], [True, True, False])
+
 	def test_an_editor_sees_no_order_and_no_shop(self):
 		self.read(order(9121))
 		page = as_user(self.editor, simple.home)

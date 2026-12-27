@@ -34,7 +34,7 @@
 	const METHOD = "cetech_commerce_bridge.guided.requests.";
 	const FORMS = ["Material Request", "Request for Quotation", "Supplier Quotation", "Purchase Order", "Purchase Receipt", "Stock Entry", "Purchase Invoice", "Payment Entry"];
 	const PAGE = "store-home";
-	const MAKE_ORDER = "erpnext.stock.doctype.material_request.material_request.make_purchase_order";
+	const MAKE_ORDER = "cetech_commerce_bridge.guided.once.order";
 
 	// ---- The banner on ERPNext's forms --------------------------------------------------------
 

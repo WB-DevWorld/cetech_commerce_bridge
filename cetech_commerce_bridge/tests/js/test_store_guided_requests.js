@@ -10,8 +10,8 @@ const python = fs.readFileSync(path.join(APP, "guided", "requests.py"), "utf8");
 const source = ["store_guided_requests.js", "store_guided_requests_form.js"].map((file) => fs.readFileSync(path.join(APP, "public", "js", file), "utf8")).join("\n");
 
 const FORMS = ["Material Request", "Request for Quotation", "Supplier Quotation", "Purchase Order", "Purchase Receipt", "Stock Entry", "Purchase Invoice", "Payment Entry"];
-const MAKE_ORDER = "erpnext.stock.doctype.material_request.material_request.make_purchase_order";
-const MAKE_RECEIPT = "erpnext.buying.doctype.purchase_order.purchase_order.make_purchase_receipt";
+const MAKE_ORDER = "cetech_commerce_bridge.guided.once.order";
+const MAKE_RECEIPT = "cetech_commerce_bridge.guided.once.receive";
 
 const step = (key, label, number, state, more) => Object.assign({ key: key, label: label, number: number, state: state, note: null, shown: false, said: [], facts: [], records: [] }, more);
 const next = (more) => Object.assign({ key: "tell", step: "told", state: "here", queue: "tell", title: "Tell Ama Mensah", why: "The goods are at Front Shop.", mine: true, who: null, then: null, action: { kind: "press", method: "cetech_commerce_bridge.customer_requests.customer_told", label: "Customer Told", does: "Marks the request as told." }, also: [] }, more);

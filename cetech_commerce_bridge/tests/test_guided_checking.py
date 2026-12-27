@@ -64,6 +64,8 @@ class CheckingCase(BuyingCase):
 		for row in move.items:
 			row.update(changes)
 		as_user(self.keeper, move.insert)
+		# Pressed again from an older page, the draft that is begun opens.
+		self.assertEqual(as_user(self.keeper, checking.to_the_shelf, receipt).name, move.name)
 		if submit:
 			as_user(self.keeper, move.submit)
 		return move

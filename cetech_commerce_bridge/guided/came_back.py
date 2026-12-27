@@ -16,7 +16,7 @@ by itself (guided/courier.py). Nothing is kept for all this: it is read from ERP
 
 import frappe
 from frappe import _
-from frappe.utils import flt, format_date, strip_html
+from frappe.utils import cint, flt, format_date, strip_html
 
 from cetech_commerce_bridge.collection import DELIVERABLE
 from cetech_commerce_bridge.guided import addresses
@@ -171,6 +171,8 @@ def _ask(card, facts, rows):
 	elif first:
 		card["who"] = first
 		card["waits_for"] = _("for its invoice, by accounts")
+		# Whoever writes the invoice too starts with that.
+		card["aside"] = True
 	else:
 		card["buttons"].append(
 			{
@@ -200,14 +202,13 @@ def _ask(card, facts, rows):
 
 
 def _before_it_is_closed(facts):
-	"""What accounts do first, in a sentence: ERPNext takes no invoice for a closed Sales Order, and what
-	the customer kept is still to be invoiced."""
-	sent = [row.name for row in facts.notes if row.docstatus == 1]
-	if sent and frappe.db.exists(
-		NOTE, {"name": ("in", sent), "status": ("in", ("To Bill", "Partially Billed"))}
-	):
+	"""What accounts do first, in a sentence: ERPNext takes no invoice for a closed Sales Order."""
+	found = facts.get("invoices")
+	if not found:
+		return None
+	if found.to_write or any(not cint(row.is_return) for row in found.drafts):
 		return _(
-			"Accounts first book the invoice for what the customer kept: ERPNext takes none once the Sales Order is closed. After that you can say that nothing more is sent."
+			"Accounts first book the invoice for what the customer kept. After that you can say that nothing more is sent."
 		)
 	return None
 
@@ -228,6 +229,7 @@ def _over(card, facts, rows):
 				"It opens the Sales Order. Is it sent again after all? Choose Status, then Re-open, there."
 			),
 		)
+	card["aside"] = True
 
 
 @frappe.whitelist(methods=["POST"])

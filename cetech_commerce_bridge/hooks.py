@@ -336,7 +336,10 @@ doc_events = {
 	**{
 		doctype: {
 			"before_validate": "cetech_commerce_bridge.internal_rounding.exact_between_own_companies",
-			"validate": "cetech_commerce_bridge.order_tags.fill_platform",
+			"validate": [
+				"cetech_commerce_bridge.order_tags.fill_platform",
+				"cetech_commerce_bridge.guided.invoices.drop_void_advice",
+			],
 		}
 		for doctype in ("Purchase Order", "Purchase Invoice")
 	},
@@ -360,6 +363,8 @@ doc_events = {
 			# Goods an order still waits for are named before payment, when Bridge Dispatch Settings
 			# asks for it (till_warning.py). It never stops the sale.
 			"cetech_commerce_bridge.till_warning.on_till_sale",
+			# A window of ERPNext that asks for what it would undo again (guided/invoices.py).
+			"cetech_commerce_bridge.guided.invoices.drop_void_advice",
 		],
 		# A cashier sells goods with a batch or a serial number (till_numbers.py).
 		"before_submit": "cetech_commerce_bridge.till_numbers.booking_begins",

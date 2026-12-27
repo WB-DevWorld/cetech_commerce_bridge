@@ -26,7 +26,7 @@ import frappe
 from frappe import _
 from frappe.utils import flt
 
-from cetech_commerce_bridge.guided import checking, numbers
+from cetech_commerce_bridge.guided import checking, numbers, once
 from cetech_commerce_bridge.guided.checking import RECEIPT, TINY
 
 SEND_BACK = "cetech_commerce_bridge.guided.damaged.send_back"
@@ -200,6 +200,8 @@ def send_back(source_name, target_doc=None):
 	receipt = frappe.get_doc(RECEIPT, source_name)
 	receipt.check_permission("read")
 	frappe.has_permission(RECEIPT, "create", throw=True)
+	if draft := once.draft(RECEIPT, begun([source_name]).get(source_name)):
+		return draft
 	found = of_receipt(source_name, receipt.company)
 	if not found:
 		frappe.throw(

@@ -191,7 +191,7 @@ test("a press that takes something back is never drawn as the one thing to do", 
 test("making the Delivery Note from the Sales Order's form is ERPNext's own Create, Delivery Note", () => {
 	const { done, frappe, frm } = desk();
 	const button = { action: "make_note", label: "Make its Delivery Note", doctype: "Sales Order", name: "SO-7" };
-	const MAKE = "erpnext.selling.doctype.sales_order.sales_order.make_delivery_note";
+	const MAKE = "cetech_commerce_bridge.guided.once.pack";
 	Object.assign(frm, { doctype: "Sales Order", doc: { name: "SO-7" } });
 	guided.act(button, order(), { frappe, frm });
 	assert.deepEqual(done, [["mapped", MAKE]]);
@@ -218,7 +218,7 @@ test("after a failed delivery, sending again asks for the day and keeps the Ship
 		["prompt", "Date", "Which day does the courier collect it again?"],
 		["call", "cetech_commerce_bridge.guided.courier.send_again", { shipment: "SHIP-7", day: "2026-12-29" }],
 		["alert", "Done"],
-		["mapped", "erpnext.stock.doctype.delivery_note.delivery_note.make_sales_return", "DN-7"],
+		["mapped", "cetech_commerce_bridge.guided.once.goods_back", "DN-7"],
 	]);
 	assert.equal(reloaded, 1);
 	// Without a Shipment to send again, nothing is asked.
@@ -284,6 +284,76 @@ test("a group of documents opens each in one press and says how many are not sho
 	const { done, frappe } = desk();
 	guided.clicked(at({ act: "sg-open", doctype: "Payment Entry", name: "ACC-PAY-7" }), null, { frappe });
 	assert.deepEqual(done, [["route", "Form", "Payment Entry", "ACC-PAY-7"]]);
+});
+
+test("a row that starts a new document opens it filled in, and a button does the same", () => {
+	const make = "app.guided.invoices.invoice_for";
+	const row = { title: "Order 7: write the customer's invoice", line: "Shop", doctype: "Delivery Note", name: "DN-7", make: make };
+	assert.match(guided.tasksHtml({ key: "invoices", title: "Customers' invoices", count: 1, rows: [row] }), /data-make="app\.guided\.invoices\.invoice_for"/);
+	const { done, frappe } = desk();
+	guided.clicked(at({ act: "sg-open", doctype: "Delivery Note", name: "DN-7", make: make }), null, { frappe });
+	guided.act({ action: "make", method: make, name: "DN-7" }, order(), { frappe });
+	assert.deepEqual(done, [["mapped", make, "DN-7"], ["mapped", make, "DN-7"]]);
+});
+
+test("a press that is refused because somebody was quicker has the page read again", async () => {
+	const { frappe } = desk();
+	const read = [];
+	frappe.model.open_mapped_doc = () => Promise.reject(new Error("Done already"));
+	const again = () => read.push("again");
+	guided.clicked(at({ act: "sg-open", doctype: "Delivery Note", name: "DN-7", make: "app.invoice_for" }), null, { frappe, reload: again });
+	guided.act({ action: "make", method: "app.invoice_for", name: "DN-7" }, order(), { frappe, reload: again });
+	await new Promise((done) => setTimeout(done));
+	assert.deepEqual(read, ["again", "again"]);
+});
+
+test("a draft payment is put on the order's invoice, and is read again where it is open", () => {
+	const button = { action: "payment_to_invoice", name: "ACC-PAY-7" };
+	const { done, frappe } = desk();
+	frappe.call = (options) => (done.push(["call", options.method.split(".").pop(), options.args]), options.callback({ message: "SINV-7" }));
+	guided.act(button, order(), { frappe, frm: { doc: { name: "ACC-PAY-7" } }, reload: () => done.push(["again"]) });
+	assert.deepEqual(done, [["call", "take_it_off_the_invoice", { payment: "ACC-PAY-7" }], ["alert", "Done"], ["again"]]);
+	done.length = 0;
+	guided.act(button, order(), { frappe });
+	assert.deepEqual(done.pop(), ["route", "Form", "Payment Entry", "ACC-PAY-7"]);
+});
+
+test("a new invoice, credit note or payment is asked about by what it was made from", () => {
+	const asked = [];
+	globalThis.frappe = { call: (options) => asked.push(options.args) };
+	const form = (doctype, doc) => ({
+		doctype: doctype,
+		doc: doc,
+		is_new: () => true,
+		layout: { wrapper: { length: 1, children: () => ({ remove: () => {} }) } },
+	});
+	try {
+		const goods = [{ delivery_note: "DN-7", sales_order: "SO-7" }];
+		guided.onForm(form("Sales Invoice", { items: goods }));
+		guided.onForm(form("Sales Invoice", { items: [{ sales_order: "SO-8" }] }));
+		guided.onForm(form("Sales Invoice", { items: goods, is_return: 1, return_against: "SINV-7" }));
+		guided.onForm(form("Payment Entry", { references: [{ reference_doctype: "Sales Invoice", reference_name: "SINV-7" }] }));
+		// A sale at the till, and a form that nothing was filled into, belong to no order of a shop.
+		guided.onForm(form("Sales Invoice", { items: goods, is_pos: 1 }));
+		guided.onForm(form("Sales Invoice", { items: [{}] }));
+		guided.onForm(form("Payment Entry", {}));
+	} finally {
+		delete globalThis.frappe;
+	}
+	assert.deepEqual(asked, [
+		{ doctype: "Sales Invoice", name: null, delivery_note: "DN-7" },
+		{ doctype: "Sales Invoice", name: null, sales_order: "SO-8" },
+		{ doctype: "Sales Invoice", name: null, delivery_note: "DN-7", return_against: "SINV-7" },
+		{ doctype: "Payment Entry", name: null, sales_invoice: "SINV-7" },
+	]);
+});
+
+test("accounts read their part of the shops' orders together, before the goods", () => {
+	const task = (key, title) => ({ key, title, count: 1, mine: true, kind: "tasks", rows: [{ title: title + " row", line: "Shop", doctype: "Sales Invoice", name: "X" }] });
+	const html = page.homeHtml({ first_name: "Ama", shops: [], sees_orders: true,  lead: "accounts", groups: [task("hand", "Delivery Notes"), task("invoices", "Customers' invoices"), task("book", "Payments to book")] });
+	const at = ["Customers&#39; invoices row", "Payments to book row", "Delivery Notes row"].map((words) => html.indexOf(words));
+	assert.ok(at.every((place) => place > 0), String(at));
+	assert.ok(at[0] < at[2] && at[1] < at[2], String(at));
 });
 
 test("the order's page shows its path over the one next action, and its rows say what comes next", () => {

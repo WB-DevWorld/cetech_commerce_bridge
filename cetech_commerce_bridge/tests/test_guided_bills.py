@@ -55,6 +55,10 @@ class BillsCase(DamagedCase):
 			as_user(self.accounts, doc.submit)
 		return doc
 
+	def refused(self, make, name):
+		with self.assertRaisesRegex(frappe.ValidationError, "Somebody has done it since"):
+			as_user(self.accounts, make, name)
+
 	def owed(self, bill):
 		return flt(frappe.db.get_value(bills.BILL, bill, "outstanding_amount"))
 
@@ -116,7 +120,10 @@ class TestFromTheDeliveryToThePayment(BillsCase):
 		frappe.db.set_value(bills.BILL, bill.name, "bill_no", "B-7")
 		self.assertNotIn("Supplier Invoice No is empty", self.on(bill.name)["why"])
 
+		# Somebody else has the list from before open: the same draft opens, and later nothing.
+		self.assertEqual(as_user(self.accounts, bills.bill_for, receipt).name, bill.name)
 		as_user(self.accounts, frappe.get_doc(bills.BILL, bill.name).submit)
+		self.refused(bills.bill_for, receipt)
 		self.assertEqual(self.in_group("bills"), [])
 		[row] = self.in_group("pay")
 		self.assertTrue(row["title"].startswith("Pay "), row["title"])
@@ -138,7 +145,9 @@ class TestFromTheDeliveryToThePayment(BillsCase):
 		self.assertEqual(banner["task"]["action"]["label"], "The money has gone out")
 		self.assertIn(payment.paid_from, banner["task"]["why"])
 		self.assertEqual((banner["back"]["doctype"], banner["back"]["name"]), (bills.BILL, bill.name))
+		self.assertEqual(as_user(self.accounts, bills.payment_for, bill.name).name, payment.name)
 		as_user(self.accounts, payment.submit)
+		self.refused(bills.payment_for, bill.name)
 		self.assertEqual(self.in_group("pay"), [])
 		self.assertEqual(self.on(bill.name)["title"], "This bill is paid")
 		self.assertEqual(
@@ -246,6 +255,23 @@ class TestGoodsThatWentBack(BillsCase):
 		as_user(self.accounts, payment.submit)
 		self.assertEqual(self.owed(note.name), 0)
 		self.assertFalse(self.on(second.name).get("help"))
+
+	def test_a_lower_price_without_goods_going_back_does_not_ask_for_the_bill_again(self):
+		from erpnext.accounts.doctype.purchase_invoice.purchase_invoice import make_debit_note
+
+		receipt = self.count(self.plain_order(5), good=5, bad=0)
+		bill = self.bill(receipt)
+
+		def lower():
+			note = make_debit_note(bill.name)
+			note.items[0].update({"qty": -1, "received_qty": -1, "rate": 2, "price_list_rate": 0})
+			note.insert()
+			return note.submit()
+
+		as_user(self.accounts, lower)
+		self.assertEqual(frappe.db.get_value(guided.RECEIPT, receipt, "docstatus"), 1)
+		self.assertEqual(bills.to_write([receipt]), [])
+		self.assertEqual(self.in_group("bills"), [])
 
 	def test_all_that_a_supplier_owes_is_added_up_and_three_are_named(self):
 		notes = [frappe._dict(name=f"N-{number}", outstanding_amount=-10) for number in range(5)]
