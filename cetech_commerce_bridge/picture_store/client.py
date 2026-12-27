@@ -36,6 +36,9 @@ METHODS = ("PUT", "GET", "DELETE")
 PICTURE_SERVICE = re.compile(r"^i[0-3]\.wp\.com$")
 SITE_NAME = re.compile(r"^(?=.{4,253}$)([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$")
 MOST_BYTES = 25 * 1024 * 1024
+# The website is overloaded or its server does not answer; 520 to 524 are Cloudflare's own. Cloudflare's
+# check page for visitors (header cf-mitigated) says nothing about the picture either.
+SITE_BUSY = frozenset((429, 502, 503, 504, 520, 521, 522, 523, 524))
 
 
 class StoreProblem(Exception):
@@ -218,7 +221,7 @@ def read_linked_picture(address, sites):
 			allow_redirects=False,
 			stream=True,
 		) as answer:
-			if answer.status_code == 429:
+			if answer.status_code in SITE_BUSY or answer.headers.get("cf-mitigated"):
 				raise SiteDown
 			if answer.status_code != 200:
 				raise FileRefused(
