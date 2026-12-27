@@ -8,6 +8,9 @@
 // public/js/store_guided_requests.js (`storeGuidedRequests`), which also has store-home/requests/<list>
 // and store-home/request/<name>; this page only gives it its place.
 //
+// The Dispatch Board and a rider's run (store-home/runs, store-home/run/<Delivery Trip>) are drawn by
+// public/js/store_guided_runs.js (`storeGuidedRuns`).
+//
 // An order's steps, its one next action and the way back are drawn by store_guided_orders.js
 // (`storeGuided`), the same as over ERPNext's forms. Without either file the page is as it was.
 
@@ -53,12 +56,18 @@
 	const RECEIVING = ["receive", "shelf", "bring"];
 	// ... and those of accounts: a supplier's bill and its payment (guided/bills.py).
 	const BILLS = ["bills", "pay"];
-	// ... and their part of a shop's order: the payment and the customer's invoice (guided/orders.py).
-	const MONEY = ["book", "invoices"];
+	// ... and their part of a shop's order: the payment, the customer's invoice (guided/orders.py) and the
+	// cash our riders bring back (dispatch/cash.py).
+	const MONEY = ["book", "invoices", "rider_cash"];
 
 	// The way before the product (public/js/store_guided_requests.js). Absent in a test that loads this file alone.
 	function guidedRequests() {
 		return root.storeGuidedRequests || null;
+	}
+
+	// The Dispatch Board and a rider's run (public/js/store_guided_runs.js), where it is loaded.
+	function guidedRuns() {
+		return root.storeGuidedRuns || null;
 	}
 
 	// The line of an order (public/js/store_guided_orders.js), where it is loaded.
@@ -499,6 +508,9 @@
 				// One request, or one list of them: read and drawn by the guided file.
 				view = { name: "guided" };
 				open(guidedRequests().load(read, route), (answer) => draw(guidedRequests().pageHtml(route, answer)));
+			} else if (guidedRuns() && guidedRuns().shows(where)) {
+				view = { name: "guided" };
+				open(guidedRuns().load(read, route), (answer) => draw(guidedRuns().pageHtml(route, answer)));
 			} else {
 				view = { name: "home" };
 				open(call("home"), function (data) {
@@ -532,8 +544,8 @@
 		// A press was refused because somebody did it in the meantime: the page behind the words is read afresh.
 		const again = () => show(frappe.get_route());
 
-		// The presses of the requests' pages and rows are the guided file's own.
-		if (guidedRequests()) guidedRequests().listen(el, { frappe: frappe, call: call, draw: draw, go: go, again: again });
+		// The presses of the requests' pages, and of the riders', are those files' own.
+		[guidedRequests(), guidedRuns()].forEach((file) => file && file.listen(el, { frappe: frappe, call: call, draw: draw, go: go, again: again }));
 
 		// After a press of the order's line: the order's page, or the list, as it stands now.
 		const afresh = () => (view.order ? call("order", { name: view.order.name }).then(tookOrder) : again());

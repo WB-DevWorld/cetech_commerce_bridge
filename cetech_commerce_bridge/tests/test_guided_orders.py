@@ -340,6 +340,50 @@ class TestAnOrderThatIsDelivered(GuidedCase):
 		self.assertNotIn("arrived", self.steps(found))
 		self.assertTrue(any("sent it out on" in line for line in found["did"]))
 
+	def test_what_a_rider_says_at_the_door_is_on_the_order(self):
+		sales_order = self.pick_up(7203, shipping_lines=FLAT_RATE)
+		note = self.deliver(sales_order)
+		config = dispatch.settings()
+		config.enabled, config.company = 1, sales_order.company
+		config.flags.ignore_mandatory = True
+		config.save(ignore_permissions=True)
+		when = frappe.utils.now_datetime()
+		run = frappe._dict(delivery_note=note.name, visited=0, parent="TRIP-1", creation=when, docstatus=1)
+		gave_up = {
+			"delivery_note": note.name,
+			"trip": "TRIP-1",
+			"when": when,
+			"words": "Kofi gave up: the gate",
+			"why": "the gate",
+			"rider": "Kofi",
+			"by": None,
+		}
+
+		def card(user, stops, tries=(), shipments=()):
+			with (
+				patch.object(guided, "_stops", return_value=[frappe._dict(row) for row in stops]),
+				patch.object(guided, "_shipments", return_value=list(shipments)),
+				patch.object(guided, "_may_open", return_value=False),
+				patch.object(guided, "_run_of", lambda facts: (guided.RUN, facts.stops[-1].parent)),
+				patch("cetech_commerce_bridge.dispatch.board.tries", return_value=list(tries)),
+			):
+				return as_user(user, lambda: guided.path(self.kept(7203)))["next"]
+
+		def presses(found):
+			return [(button.get("route"), bool(button.get("minor"))) for button in found["buttons"]]
+
+		# With the rider: the run's page, as a light press, because the rider acts.
+		on_the_way = card(self.keeper, [run])
+		self.assertEqual(presses(on_the_way), [("store-home/run/TRIP-1", True)])
+		self.assertIn("rider", on_the_way["who"])
+		# Not delivered: it goes out again from the board, where this order is ticked already.
+		failed = card(self.keeper, [run], [gave_up])
+		self.assertIn("Kofi gave up: the gate.", failed["why"])
+		self.assertEqual(presses(failed)[0], (f"store-home/runs/{note.name}", False))
+		# On another run since: that run is what counts.
+		again = card(self.keeper, [run, dict(run, parent="TRIP-2")], [gave_up])
+		self.assertEqual(presses(again), [("store-home/run/TRIP-2", True)])
+
 	def test_a_run_or_a_shipment_says_whether_it_arrived_and_a_failed_delivery_is_blocked(self):
 		sales_order = self.pick_up(7202, shipping_lines=FLAT_RATE)
 		note = self.deliver(sales_order)
@@ -357,7 +401,7 @@ class TestAnOrderThatIsDelivered(GuidedCase):
 		self.assertEqual(found["next"]["title"], "Sent out, not with the customer yet")
 		self.assertEqual(found["next"]["who"], "Stock staff do this on the Dispatch Board.")
 		board = as_user(self.keeper, lambda: guided.path(self.kept(7202)))["next"]["buttons"][0]
-		self.assertEqual((board["action"], board["route"]), ("route", "dispatch-board"))
+		self.assertEqual((board["action"], board["route"]), ("route", f"store-home/runs/{note.name}"))
 
 		def with_shipments(*statuses, told=()):
 			facts = guided._facts(self.kept(7202))

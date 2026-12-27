@@ -20,6 +20,12 @@
    "description": "Off until ticked. Then the Dispatch Board lists the shop's packed orders and makes riders' runs, and a rider opens a run by its link. Nothing about an order changes until a person makes a run."
   },
   {
+   "fieldname": "packed_from",
+   "fieldtype": "Date",
+   "label": "Packed Orders From",
+   "description": "The board shows the orders that left stock on this day or later. It is filled in with the day the box above is ticked, so that the orders delivered before that day do not stand there as if they were waiting."
+  },
+  {
    "fieldname": "router_enabled",
    "fieldtype": "Check",
    "label": "Plan Each Paid Order",
@@ -70,14 +76,14 @@
    "fieldtype": "Int",
    "label": "A Run's Link Works For (Hours)",
    "default": "18",
-   "description": "After this many hours the rider's link stops working. Make a new link from the Dispatch Board if needed."
+   "description": "After this many hours the rider's link stops working. The run's page makes a new one."
   },
   {
    "fieldname": "require_delivery_code",
    "fieldtype": "Check",
    "label": "Ask for the Customer's Delivery Code",
    "default": "0",
-   "description": "Off until ticked. Then each order on a run gets a four-digit code, shown on the Dispatch Board for staff to give the customer, and the rider can mark a drop delivered only with that code."
+   "description": "Off until ticked. Then each order on a run gets a four-digit code, shown on the run's page for staff to give the customer, and the rider can mark a drop delivered only with that code."
   },
   {
    "fieldname": "couriers",
@@ -107,8 +113,8 @@
   {
    "fieldname": "rider_cash_limit",
    "fieldtype": "Currency",
-   "label": "Most Cash One Rider May Hold in a Day",
-   "description": "Frank's choice. Empty or 0: no limit. Cash that would take a rider above it is refused on the rider page, and the rider is told to hand in first."
+   "label": "Most Cash One Rider May Hold",
+   "description": "Frank's choice. Cash that would take a rider above it is refused on the rider page, and the rider is told to hand in first. What accounts have counted is held no longer."
   },
   {
    "fieldname": "rider_cash_account",
@@ -123,7 +129,7 @@
    "options": "Account",
    "label": "Account Riders Hand Cash In To",
    "depends_on": "riders_collect_cash",
-   "description": "Where a rider's cash goes when it is handed in at the shop, such as the till's cash account. Cash Handed In on a run makes one draft Journal Entry from the Account for Riders' Cash to this account, for the run's checked cash."
+   "description": "Where a rider's cash goes when it is handed in at the shop, such as the till's cash account. Whoever counts the cash of a run on its page moves it there from the Account for Riders' Cash."
   }
  ],
  "doctype": "DocType",
@@ -132,7 +138,7 @@
  "owner": "Administrator",
  "modified_by": "Administrator",
  "creation": "2026-12-24 03:00:00.000000",
- "modified": "2026-12-24 23:30:00.000000",
+ "modified": "2026-12-27 15:30:00.000000",
  "engine": "InnoDB",
  "actions": [],
  "links": [],
@@ -142,6 +148,7 @@
  "index_web_pages_for_search": 0,
  "field_order": [
   "enabled",
+  "packed_from",
   "router_enabled",
   "warn_at_till",
   "company",

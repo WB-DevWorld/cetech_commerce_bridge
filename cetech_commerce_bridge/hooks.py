@@ -42,11 +42,13 @@ page_js = {
 		"public/js/store_till_numbers.js",
 	],
 	# The way before the product, and the line of an order of a shop, on Orders and Shops. ERPNext's
-	# forms load the same files below: no other page carries their weight.
+	# forms load the same files below: no other page carries their weight. Last, the Dispatch Board and
+	# a rider's run (dispatch/board.py).
 	"store-home": [
 		"public/js/store_guided_requests.js",
 		"public/js/store_guided_after_sale.js",
 		"public/js/store_guided_orders.js",
+		"public/js/store_guided_runs.js",
 	],
 }
 
@@ -93,6 +95,8 @@ doctype_js = {
 	"Sales Invoice": _ORDER_FORM,
 	# A courier's Shipment of such an order: what to fill in, and how the delivery ended.
 	"Shipment": _ORDER_FORM,
+	# ERPNext's record of a rider's run: the way to the run's page (dispatch/board.py).
+	"Delivery Trip": "public/js/store_delivery_trip.js",
 	# A Warranty Claim made from such an order (guided/after_sale.py).
 	"Warranty Claim": _ORDER_FORM,
 	# The delivery of a product, opened from its page in the PIM: what the form is for, and the way back.
@@ -214,6 +218,8 @@ default_log_clearing_doctypes = {"AccessLobby Session": 30}
 
 # When a Manager changes the catalogue's main language, a new profile starts in it too.
 doc_events = {
+	# A discarded draft lets go of the goods on its lines, as a cancelled record does (discarded.py).
+	"*": {"on_discard": "cetech_commerce_bridge.discarded.close_the_lines"},
 	"PIM Settings": {"on_update": "cetech_commerce_bridge.install.ensure_locale_default"},
 	# A store product's suggested PIM product is only the store app's guess. When that PIM
 	# product is deleted, the guess goes with it, so that it never stands in the way.

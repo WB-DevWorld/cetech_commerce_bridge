@@ -50,12 +50,19 @@
    "in_list_view": 1
   },
   {
+   "fieldname": "left_on",
+   "fieldtype": "Datetime",
+   "label": "Left On",
+   "read_only": 1,
+   "description": "When the rider left the shop with the parcels."
+  },
+  {
    "fieldname": "hand_in_entry",
    "fieldtype": "Link",
    "options": "Journal Entry",
    "label": "Cash Handed In",
    "read_only": 1,
-   "description": "The draft Journal Entry made by Cash Handed In: the run's cash, from the Account for Riders' Cash to the account it is handed in to."
+   "description": "The Journal Entry of the last count of this run's cash: from the Account for Riders' Cash to the account it is handed in to."
   },
   {
    "fieldname": "token_hash",
@@ -79,7 +86,7 @@
  "owner": "Administrator",
  "modified_by": "Administrator",
  "creation": "2026-12-24 03:00:00.000000",
- "modified": "2026-12-24 03:00:00.000000",
+ "modified": "2026-12-27 15:30:00.000000",
  "engine": "InnoDB",
  "actions": [],
  "links": [],
@@ -91,6 +98,7 @@
   "delivery_trip",
   "driver",
   "link_expires_on",
+  "left_on",
   "hand_in_entry",
   "token_hash",
   "stops"

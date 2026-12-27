@@ -27,6 +27,7 @@
 	const AFTER_SALE = "cetech_commerce_bridge.guided.after_sale.";
 	const PAGE = "store-home";
 	const ORDER = "Bridge Store Order";
+	const RUN = "Bridge Dispatch Run";
 	const FORMS = ["Sales Order", "Delivery Note", "Payment Entry", "Sales Invoice", "Shipment", "Warranty Claim"];
 	const KEPT = "store-guided-queue";
 	// The lists of Orders and Shops, under the names the page and the server use.
@@ -168,14 +169,12 @@
 		let html = '<section class="cb-card" data-group="' + esc(group.key) + '"><h2>' + esc(group.title) + ' <span class="cb-count">' + group.count + "</span></h2>";
 		if (group.note) html += '<p class="cb-muted">' + esc(group.note) + "</p>";
 		group.rows.forEach(function (row) {
+			// A row of the Dispatch Board or a rider's run is a page of this one, not a record of ERPNext.
 			html +=
 				'<a class="cb-row" href="' +
-				esc(address(row)) +
-				'" data-act="sg-open" data-doctype="' +
-				esc(row.doctype) +
-				'" data-name="' +
-				esc(row.name) +
-				(row.make ? '" data-make="' + esc(row.make) : "") +
+				(row.go
+					? "/desk/" + PAGE + "/" + esc(row.go) + '" data-go="' + esc(row.go)
+					: esc(address(row)) + '" data-act="sg-open" data-doctype="' + esc(row.doctype) + '" data-name="' + esc(row.name) + (row.make ? '" data-make="' + esc(row.make) : "")) +
 				'"><span class="cb-row-main"><span class="cb-row-name">' +
 				esc(row.title) +
 				'</span><span class="cb-muted">' +
@@ -184,7 +183,7 @@
 				(row.end ? '<span class="cb-row-end"><strong>' + esc(row.end) + "</strong></span>" : "") +
 				"</a>";
 		});
-		if (group.count > group.rows.length) {
+		if (group.count > group.rows.length && !group.counted_in_rows) {
 			html += '<p class="cb-muted">' + esc(t("The first {0} are shown.", [group.rows.length])) + "</p>";
 		}
 		return html + "</section>";
@@ -236,6 +235,7 @@
 	function open(frappe, record) {
 		if (!record || !record.name) return;
 		if (record.doctype === ORDER) frappe.set_route(PAGE, "order", record.name);
+		else if (record.doctype === RUN) frappe.set_route(PAGE, "run", record.name);
 		else frappe.set_route("Form", record.doctype, record.name);
 	}
 

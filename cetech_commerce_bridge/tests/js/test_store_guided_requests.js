@@ -469,7 +469,7 @@ test("the forms' part is loaded by the forms it serves and by no other page", ()
 	assert.ok(!everyPage.includes("store_guided_requests"));
 	// Orders and Shops has the shared part, and each form has it before its own. Before both stands the
 	// rule for one dark button, which the banner asks once it is drawn.
-	assert.match(hooks, /"store-home": \[\s*"public\/js\/store_guided_requests\.js",\s*"public\/js\/store_guided_after_sale\.js",\s*"public\/js\/store_guided_orders\.js",\s*\]/);
+	assert.match(hooks, /"store-home": \[\s*"public\/js\/store_guided_requests\.js",\s*"public\/js\/store_guided_after_sale\.js",\s*"public\/js\/store_guided_orders\.js",\s*"public\/js\/store_guided_runs\.js",\s*\]/);
 	assert.match(hooks, /_BUYING_FORM = \[\s*"public\/js\/store_guided_lead\.js",\s*"public\/js\/store_guided_requests\.js",\s*"public\/js\/store_guided_requests_form\.js",\s*\]/);
 	const forms = hooks.slice(hooks.indexOf("doctype_js"));
 	form.FORMS.concat(["Bridge Customer Request"]).forEach((doctype) => {

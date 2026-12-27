@@ -132,7 +132,7 @@ What ERPNext and the Bridge record (Bridge main since 24 Dec 2026, PRs 79 and 87
 | Cash collected | `cash_collected`, a draft Payment Entry | stays in ERPNext |
 | Carrier, tracking number and link | Shipment (`carrier`, `awb_number`, `tracking_url`, `tracking_status`) | sent to Medusa since PR 79 |
 | Photo, signature, receiver's name | **not recorded** | |
-| Failed attempt | **not recorded** (the rider page has no button for it yet) | |
+| Failed attempt | Bridge Dispatch Run Stop `failed_on` and `failed_why` (27 Dec 2026); not told to a shop | |
 
 What the Bridge needs, and which way (most needed first; posted on issue 96, 24 Dec 2026):
 
