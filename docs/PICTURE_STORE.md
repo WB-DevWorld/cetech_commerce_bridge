@@ -59,7 +59,9 @@ Many ERPNext Items show a picture by its address on the old website, and lose it
 2. **Pictures that are links > Copy linked pictures.** Every picture of the PIM and of ERPNext Items that is a link to a named site is copied in the background. Press it again to try failed ones again.
 3. **Pictures that are links > Show the copies on Items.** Each Item then shows the copy. The old address stays on the Picture Copies record.
 
-Only https, only the named sites, no redirect, at most 25 MB. A site that does not answer is left for the next round.
+Only https, only the named sites, no redirect, at most 25 MB. A site that does not answer is left for the next round. So is one that is overloaded, or whose Cloudflare shows its check page for visitors: no picture is counted as failed for that.
+
+**Thousands of them** take many rounds, by themselves. Pictures and documents of approved products always go first. Links get at most ten minutes of a round and are read one after the other, so that other work of the long queue gets its turn and the website is not flooded. Not timed on a real site yet: press the button on the staging site first and see how many are Ready after an hour.
 
 ## The clean-up
 
