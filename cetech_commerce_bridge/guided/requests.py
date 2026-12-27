@@ -1664,19 +1664,30 @@ def _on_order(form, behind):
 	)
 
 
-COUNTING = (
-	"Accepted Quantity is what came and is good. It goes into stock at the row's warehouse.",
-	"Short: type only what came. What did not come stays on the Purchase Order as still to come.",
-	"Damaged or wrong: type it under Rejected Quantity and choose the Rejected Warehouse. It is never free to sell.",
-	"Cartons and packs: the row's unit and its conversion factor say how many pieces one holds. Stock Quantity is what goes into stock, in pieces.",
-)
+def _counting(damaged=None):
+	"""How to count a delivery. ``damaged`` is the warehouse the form fills in for what is turned down."""
+	return [
+		_("Accepted Quantity is what came and is good. It goes into stock at the row's warehouse."),
+		_("Short: type only what came. What did not come stays on the Purchase Order as still to come."),
+		_(
+			"Damaged or wrong: type it under Rejected Quantity. It goes to {0} and is never free to sell."
+		).format(damaged)
+		if damaged
+		else _(
+			"Damaged or wrong: type it under Rejected Quantity and choose the Rejected Warehouse. It is never free to sell."
+		),
+		_(
+			"Cartons and packs: the row's unit and its conversion factor say how many pieces one holds. Stock Quantity is what goes into stock, in pieces."
+		),
+	]
 
 
 def _on_receipt(form, behind):
 	"""A Purchase Receipt: count, put the goods into stock, then go on to the product."""
 	if form.docstatus == 2 or form.is_return:
 		return None
-	counting = [*_units(form), *(_(line) for line in COUNTING)]
+	damaged = checking.damaged_place(form.company) if form.company else None
+	counting = [*_units(form), *_counting(damaged)]
 	if form.new:
 		task = _form_task(
 			"receiving",
@@ -1691,7 +1702,7 @@ def _on_receipt(form, behind):
 				"does": _("Saves it as a draft. Nothing is in stock yet."),
 			},
 		)
-		task["help"] = counting
+		task |= {"help": counting, "damaged": damaged}
 		return task
 	if form.docstatus == 0:
 		mine, refused = _not_refused("put_in", RECEIPT, form.name)
@@ -1717,7 +1728,7 @@ def _on_receipt(form, behind):
 				"does": _("Submits this Purchase Receipt."),
 			},
 		)
-		task["help"] = counting
+		task |= {"help": counting, "damaged": damaged}
 		return task
 	left = checking.of_receipt(form.name, form.company)
 	if left:

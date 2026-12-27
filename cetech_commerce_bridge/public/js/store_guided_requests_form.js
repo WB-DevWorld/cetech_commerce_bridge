@@ -134,6 +134,7 @@
 				const banner = r.message;
 				if (ticket !== frm.cetech_guide) return;
 				const target = place(frm);
+				frm.cetech_damaged = (banner && banner.task && banner.task.damaged) || null;
 				if (!banner || !target || !target.length) return lead(frm, scope);
 				const box = scope.$(bannerHtml(banner));
 				target.prepend(box);
@@ -151,6 +152,18 @@
 				// The form works without its banner.
 			},
 		});
+	}
+
+	// What is turned down goes to the company's warehouse for damaged goods, which the server names where
+	// it is clear (guided/checking.py). ERPNext asks for it on every row and refuses to save without it.
+	// A warehouse that a person chose, on the row or for the whole receipt, stays.
+	function rejected(frm, cdt, cdn, scope) {
+		const frappe = scope.frappe;
+		const row = frappe.get_doc(cdt, cdn);
+		const place = frm.cetech_damaged;
+		if (!row || !place || !(Number(row.rejected_qty) > 0) || row.rejected_warehouse || frm.doc.rejected_warehouse) return undefined;
+		frappe.show_alert({ message: esc(t("What came damaged or wrong goes to {0}.", [place])), indicator: "blue" });
+		return frappe.model.set_value(cdt, cdn, "rejected_warehouse", place);
 	}
 
 	// ---- The request's own full form ----------------------------------------------------------
@@ -219,6 +232,11 @@
 				},
 			});
 		});
+		form.on("Purchase Receipt Item", {
+			rejected_qty(frm, cdt, cdn) {
+				return rejected(frm, cdt, cdn, root);
+			},
+		});
 		form.on(REQUEST, {
 			refresh(frm) {
 				mountOnRequest(frm, root);
@@ -240,6 +258,7 @@
 		mount: mount,
 		mountOnRequest: mountOnRequest,
 		onRequestHtml: onRequestHtml,
+		rejected: rejected,
 		wire: wire,
 	};
 });

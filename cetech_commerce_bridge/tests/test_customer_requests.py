@@ -308,6 +308,26 @@ class TestKnownProductNotInStock(RequestsCase):
 		self.assertEqual(self.rows(submitted.name), [(self.item, self.shop, 2)])
 		self.assertEqual(frappe.db.get_value(MR, submitted.name, "docstatus"), 1)
 
+	def test_what_erpnext_says_in_passing_of_the_draft_is_not_shown_to_sales(self):
+		def saved():
+			frappe.msgprint("Before the save", alert=True)
+			requests._as_the_store_app(
+				lambda: (
+					frappe.msgprint("Item rates have been updated", alert=True),
+					frappe.msgprint("Read this"),
+				)
+			)
+			return [row["message"] for row in frappe.local.message_log]
+
+		frappe.clear_messages()
+		self.assertEqual(as_user(self.seller, saved), ["Before the save", "Read this"])
+		frappe.clear_messages()
+		# A refusal keeps its words, and the person is back at the screen.
+		with self.assertRaises(frappe.ValidationError):
+			as_user(self.seller, requests._as_the_store_app, lambda: frappe.throw("No such warehouse"))
+		self.assertEqual([row["message"] for row in frappe.local.message_log], ["No such warehouse"])
+		frappe.clear_messages()
+
 	def test_a_request_erpnext_refuses_is_kept_and_says_why(self):
 		with patch(
 			"erpnext.stock.doctype.material_request.material_request.MaterialRequest.validate",

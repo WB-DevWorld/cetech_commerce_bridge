@@ -602,13 +602,21 @@ def _as_the_store_app(work):
 	may not read Items: the shop's login at the online door may read nothing, and ERPNext gives a Sales
 	Manager no right to Items. Whoever may write a request down may have its goods asked for, so the
 	draft is the store app's own, as a Store Order's draft Sales Order is. Only this one save or delete
-	runs so, and the person is put back whatever happens."""
+	runs so, and the person is put back whatever happens.
+
+	What ERPNext tells whoever saved it in passing ("Item rates have been updated based on the selected
+	Buying Price List…") is not shown: sales staff wrote a request down and saved no such draft. A
+	refusal and every other message stay."""
 	person = frappe.session.user
+	said = len(frappe.local.message_log or [])
 	frappe.session.user = "Administrator"
 	try:
-		return work()
+		done = work()
 	finally:
 		frappe.session.user = person
+	log = frappe.local.message_log or []
+	frappe.local.message_log = log[:said] + [row for row in log[said:] if not row.get("alert")]
+	return done
 
 
 def _row(request, item, warehouse):
