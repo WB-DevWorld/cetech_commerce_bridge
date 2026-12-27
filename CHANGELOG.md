@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-Upgrading: `bench migrate`, no patch, no switch, one new read-only field on a customer's request (**Product Being Added for It**), and no record that exists is changed. What a customer asks for that is new to us needs the PIM release that has its decision D81 point 17, and the products that a shop did not take are listed by the PIM release that has point 18, so the two apps go into one image.
+## 0.36.0 — 2026-12-27
+
+**Upgrade:** `bench migrate`, no patch, no box or switch, and no record that exists is changed. One new read-only field on a customer's request (**Product Being Added for It**). Goes into one image with PIM 0.42.0. Staff see at once: a product that is new to us goes on by itself once it is added, goods that came damaged or wrong have an owner, and a product a shop did not take has a reason and one press.
 
 - **A customer brings goods back at the till: the right pieces, the right money and the right shelf** (27 Dec 2026; the owner's staff workflow, test F: "a return or refund. Reconcile records", walked on the screens as a cashier, with money, stock and tax read back after each). No field, right or switch is new.
   - **Two money faults of ERPNext's till.** The second return of a sale paid by Mobile Money was put on the till's cash, and a sale paid partly in cash and partly by Mobile Money gave back nothing either way. The money now stands on the ways it was paid, each up to what was paid with it and not given back yet.
