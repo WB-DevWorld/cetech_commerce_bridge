@@ -35,7 +35,12 @@ app_include_css = ["/assets/cetech_commerce_bridge/css/store_guided.css"]
 page_js = {
 	# ERPNext's till: a shift is started at the cashier's own till, and yesterday's is closed first.
 	# A customer brings goods back: which, and whether they are broken (till_returns.py).
-	"point-of-sale": ["public/js/store_till.js", "public/js/store_till_return.js"],
+	# Goods with a serial number or a batch (till_numbers.py).
+	"point-of-sale": [
+		"public/js/store_till.js",
+		"public/js/store_till_return.js",
+		"public/js/store_till_numbers.js",
+	],
 	# The way before the product, and the line of an order of a shop, on Orders and Shops. ERPNext's
 	# forms load the same two files below: no other page carries their weight.
 	"store-home": ["public/js/store_guided_requests.js", "public/js/store_guided_orders.js"],
@@ -96,11 +101,19 @@ doctype_js = {
 	"Stock Entry": _BUYING_FORM,
 }
 
-# ERPNext's own functions that the till asks, answered here (tills.py, till_returns.py).
+# ERPNext's own functions that the till asks, answered here (tills.py, till_returns.py, till_numbers.py).
 override_whitelisted_methods = {
 	"erpnext.accounts.party.get_party_details": "cetech_commerce_bridge.tills.party_details",
 	# A sale is found again after its shift was closed, and after a first piece came back.
 	"erpnext.selling.page.point_of_sale.point_of_sale.get_past_order_list": "cetech_commerce_bridge.till_returns.past_sales",
+	# Goods with a serial number, sold by a cashier who may not read POS Invoice.
+	"erpnext.stock.doctype.serial_no.serial_no.get_pos_reserved_serial_nos": "cetech_commerce_bridge.till_numbers.numbers_already_sold",
+	"erpnext.stock.doctype.serial_no.serial_no.auto_fetch_serial_number": "cetech_commerce_bridge.till_numbers.numbers_to_sell",
+}
+
+# The list of serial numbers or batches that ERPNext writes for a till sale belongs to that sale.
+extend_doctype_class = {
+	"Serial and Batch Bundle": ["cetech_commerce_bridge.till_numbers.TillSaleBundle"],
 }
 
 # Kinds of store
@@ -290,16 +303,20 @@ doc_events = {
 	# In the same way, the draft of what one company owes another (medusa/shared_payments.py).
 	"Journal Entry": {"on_trash": "cetech_commerce_bridge.medusa.shared_payments.forget_owed_entry"},
 	"POS Invoice": {
-		**{
-			event: "cetech_commerce_bridge.woocommerce.stock.on_selling_document"
-			for event in ("on_submit", "on_cancel")
-		},
+		"before_validate": "cetech_commerce_bridge.till_numbers.short_batches_left_open",
 		"validate": [
 			"cetech_commerce_bridge.order_tags.fill_platform",
 			# Every till sale carries its till's Sales Channel (channels.py).
 			"cetech_commerce_bridge.channels.tag_till_sale",
 			"cetech_commerce_bridge.till_warning.on_till_sale",
 		],
+		# A cashier sells goods with a batch or a serial number (till_numbers.py).
+		"before_submit": "cetech_commerce_bridge.till_numbers.booking_begins",
+		"on_submit": [
+			"cetech_commerce_bridge.till_numbers.booking_ends",
+			"cetech_commerce_bridge.woocommerce.stock.on_selling_document",
+		],
+		"on_cancel": "cetech_commerce_bridge.woocommerce.stock.on_selling_document",
 	},
 	"Purchase Receipt": {"validate": "cetech_commerce_bridge.order_tags.fill_platform"},
 	# Exact to the pesewa between own companies (internal_rounding.py, Frank 21 Dec 2026): set before
@@ -319,6 +336,7 @@ doc_events = {
 			"cetech_commerce_bridge.internal_rounding.exact_between_own_companies",
 			"cetech_commerce_bridge.agreed_prices.keep_agreed_prices",
 			"cetech_commerce_bridge.order_parts.share_fixed_amounts",
+			"cetech_commerce_bridge.till_numbers.short_batches_left_open",
 		],
 		"validate": [
 			"cetech_commerce_bridge.tills.refuse_desk_invoice_for_cashier",
@@ -331,6 +349,9 @@ doc_events = {
 			# asks for it (till_warning.py). It never stops the sale.
 			"cetech_commerce_bridge.till_warning.on_till_sale",
 		],
+		# A cashier sells goods with a batch or a serial number (till_numbers.py).
+		"before_submit": "cetech_commerce_bridge.till_numbers.booking_begins",
+		"on_submit": "cetech_commerce_bridge.till_numbers.booking_ends",
 	},
 	# A sales template saved (a rate changed, VAT switched off or on): a Medusa store that asks for
 	# tax lines is told again soon (medusa/tax_lines.py). Only a note: it stops no save.

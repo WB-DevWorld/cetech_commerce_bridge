@@ -25,12 +25,16 @@
 		return sale.lines
 			.map((line) => ({
 				...line,
+				numbers: line.numbers || [],
 				most: Math.max(line.sold - line.back, 0),
 				row: (doc.items || []).find((row) => lineOf(row) === line.name),
 			}))
 			.filter((line) => line.most > 0)
-			.map((line) => ({ ...line, count: line.row ? Math.abs(Number(line.row.qty)) : 0 }));
+			.map((line) => ({ ...line, count: line.row ? Math.abs(Number(line.row.qty)) : 0, ticked: numbersOf(line.row) }));
 	}
+
+	// The serial numbers that are on a row of the return.
+	const numbersOf = (row) => String((row && row.serial_no) || "").split("\n").map((one) => one.trim()).filter(Boolean);
 
 	// What somebody typed, as a number of pieces that can come back.
 	function pieces(typed, most) {
@@ -68,20 +72,30 @@
 			const price = line.row || state.out[line.name] || {};
 			const known = [__("{0} {1} sold", [line.sold, __(line.unit)]), __("{0} each", [money(Math.abs(price.rate || 0))])];
 			if (line.back) known.push(__("{0} came back before", [line.back]));
+			if ((line.batches || []).length) known.push(__("batch {0}", [line.batches.join(", ")]));
 			const broken = Boolean(line.row && state.sale.broken && line.row.warehouse === state.sale.broken);
 			const step = (by, sign, label) =>
 				`<button type="button" class="btn btn-default" data-step="${by}" aria-label="${esc(label)}" style="min-width:44px;min-height:44px">${sign}</button>`;
-			return `<li data-line="${esc(line.name)}" style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:14px 0;border-top:1px solid var(--border-color)">
-				<div style="flex:1 1 200px"><strong>${name}</strong><div class="text-muted">${known.map(esc).join(" · ")}</div></div>
-				<div style="display:flex;gap:6px;align-items:center">
+			// Pieces with a number of their own are not counted but named: each is one.
+			const howMany = `<div style="display:flex;gap:6px;align-items:center">
 					${step(-1, "−", __("One less of {0}", [line.item]))}
 					<input type="text" inputmode="decimal" class="form-control" value="${line.count}" aria-label="${esc(__("How many of {0} come back", [line.item]))}" style="width:64px;height:44px;text-align:center">
 					${step(1, "+", __("One more of {0}", [line.item]))}
-				</div>
+				</div>`;
+			const which = `<fieldset style="flex:1 0 100%;margin:0"><legend class="text-muted" style="font-size:inherit;margin:0 0 4px;border:0">${esc(__("Tick the numbers that come back:"))}</legend>
+				<div style="display:flex;flex-wrap:wrap;gap:4px 20px">${line.numbers
+					.map(
+						(number) =>
+							`<label style="margin:0;display:flex;gap:8px;align-items:center;min-height:44px"><input type="checkbox" data-number="${esc(number)}" aria-label="${esc(__("{0} of {1}", [number, line.item]))}" ${line.ticked.includes(number) ? "checked" : ""}> ${esc(number)}</label>`,
+					)
+					.join("")}</div></fieldset>`;
+			return `<li data-line="${esc(line.name)}" style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:14px 0;border-top:1px solid var(--border-color)">
+				<div style="flex:1 1 200px"><strong>${name}</strong><div class="text-muted">${known.map(esc).join(" · ")}</div></div>
+				${line.numbers.length ? which : howMany}
 				${state.says && state.says.line === line.name ? `<div role="status" style="flex:1 0 100%;color:var(--text-on-orange,#8a4b00)">${esc(state.says.text)}</div>` : ""}
 				${
 					state.sale.broken && line.count
-						? `<label style="flex:1 0 100%;margin:0;display:flex;gap:8px;align-items:center;min-height:32px"><input type="checkbox" ${broken ? "checked" : ""}> ${esc(__("Broken or used: not for sale again"))}</label>`
+						? `<label style="flex:1 0 100%;margin:0;display:flex;gap:8px;align-items:center;min-height:32px"><input type="checkbox" data-broken ${broken ? "checked" : ""}> ${esc(__("Broken or used: not for sale again"))}</label>`
 						: ""
 				}
 			</li>`;
@@ -191,6 +205,21 @@
 		return state.busy;
 	}
 
+	function setNumbers(root, frm, line, numbers) {
+		delete root.cur_pos.storeReturn.says;
+		return change(root, frm, async () => {
+			let row = (frm.doc.items || []).find((one) => lineOf(one) === line);
+			if (!numbers.length) return row && takeOut(root, frm, row);
+			row = row || putBack(root, frm, line);
+			row.use_serial_batch_fields = 1;
+			row.serial_and_batch_bundle = null;
+			row.serial_no = numbers.join("\n");
+			await root.frappe.model.set_value(row.doctype, row.name, "qty", -numbers.length);
+			await answered(root);
+			root.cur_pos.update_cart_html(row);
+		});
+	}
+
 	function setCount(root, frm, line, count) {
 		delete root.cur_pos.storeReturn.says;
 		return change(root, frm, async () => {
@@ -261,6 +290,15 @@
 			say(root, pos.frm, root.__("A return is open. Finish it or stop it first, then sell something new."));
 			return Promise.resolve();
 		};
+		// Straight after a sale ERPNext opened the list and kept the place beside it hidden: a sale that was
+		// pressed there showed nothing, until somebody had pressed New Order first.
+		const list = pos.toggle_recent_order_list.bind(pos);
+		pos.toggle_recent_order_list = (show) => {
+			list(show);
+			if (!show || pos.frm.doc.docstatus !== 1) return;
+			pos.order_summary.toggle_component(true);
+			pos.order_summary.toggle_summary_placeholder(true);
+		};
 		// ERPNext opens the list at the sales somebody left half done. The paid ones are what is looked for.
 		if (!pos.recent_order_list.$component.is(":visible")) pos.recent_order_list.status_field.set_value("Paid");
 	}
@@ -295,6 +333,8 @@
 			for (const row of [...frm.doc.items]) if (!Number(row.qty)) await takeOut(root, frm, row);
 		}
 		draw(root, frm);
+		// ERPNext closed its list of sales by itself, and the button in the corner still said to hide it.
+		if (pos.page && pos.page.btn_secondary) pos.page.btn_secondary.text(root.__("Recent Orders"));
 		return true;
 	}
 
@@ -321,7 +361,14 @@
 				say(root, root.cur_pos.frm, root.__("At most {0} can come back: the customer has no more of them.", [one.most]), one.name);
 			}
 		});
-		$page.on("change.store_return", ".store-return input[type=checkbox]", (event) => setBroken(root, root.cur_pos.frm, line(event), event.currentTarget.checked));
+		$page.on("change.store_return", ".store-return input[data-number]", (event) => {
+			const one = most(line(event));
+			const { number } = event.currentTarget.dataset;
+			const now = event.currentTarget.checked ? [...one.ticked, number] : one.ticked.filter((other) => other !== number);
+			// In the order of the sale, whatever order they were ticked in.
+			setNumbers(root, root.cur_pos.frm, one.name, one.numbers.filter((other) => now.includes(other)));
+		});
+		$page.on("change.store_return", ".store-return input[data-broken]", (event) => setBroken(root, root.cur_pos.frm, line(event), event.currentTarget.checked));
 		$page.on("click.store_return", ".store-return [data-stop]", () => stop(root));
 		// A line of the cart opens ERPNext's boxes for a sale: during a return its question is asked beside it.
 		root.document.addEventListener(
@@ -331,15 +378,13 @@
 				const pos = root.cur_pos;
 				if (!at || !pos || !pos.storeReturn || !open(pos.frm)) return;
 				const row = pos.frm.doc.items.find((one) => one.name === at.getAttribute("data-row-name"));
-				// Which of the numbered pieces it is can only be said in ERPNext's own box.
-				if (row && (row.serial_no || row.batch_no || row.serial_and_batch_bundle)) return;
 				event.stopPropagation();
-				const box = row && root.document.querySelector(`.store-return [data-line="${lineOf(row)}"] input[type=text]`);
+				const box = row && root.document.querySelector(`.store-return [data-line="${lineOf(row)}"] input`);
 				if (box) box.focus();
 			},
 			true,
 		);
 	}
 
-	return { buttons, draw, guardCart, html, lines, moneyBack, pieces, pressed, shareOut, shown, wire };
+	return { buttons, draw, guardCart, html, lines, moneyBack, numbersOf, pieces, pressed, setNumbers, shareOut, shown, wire };
 });
