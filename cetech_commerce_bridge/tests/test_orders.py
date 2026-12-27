@@ -641,6 +641,44 @@ class TestOrdersTheShopHoldsForTheirMoney(OrdersCase):
 		self.assertEqual(make_sales_order(f"{self.store}-o-3371"), WAITING)
 		self.assertIn("waiting for this order's money", self.state(3371).problem)
 
+	def test_a_payment_that_was_too_small_is_checked_by_a_person_before_the_draft(self):
+		# As Paystack's plugin leaves it: on hold, no day paid, with the reference of what was paid.
+		card = {"payment_method": "paystack", "payment_method_title": "Debit/Credit Cards"}
+		name = f"{self.store}-o-3381"
+		self.read(held(3381, transaction_id="3381_1798333903", **card))
+		self.assertEqual(make_sales_order(name), WAITING)
+		problem = self.state(3381).problem
+		self.assertIn("too little was paid, or in another currency", problem)
+		self.assertIn("3381_1798333903", problem)
+		self.assertIn("Pack nothing for it yet", problem)
+		# Somebody at the shop sets it to processing: it now looks like any paid order.
+		self.read(order(3381, transaction_id="3381_1798333903", **card))
+		self.assertEqual(make_sales_order(name), NEEDS_A_PERSON)
+		state = self.state(3381)
+		self.assertIsNone(state.sales_order)
+		self.assertIn("250.00", state.problem)
+		self.assertIn("The payment is right", state.problem)
+		self.assertEqual(frappe.db.get_value(ORDER, name, "payment_problem"), 1)
+		# Read and pressed again it still waits; a person's word lets it go on.
+		self.read(order(3381, transaction_id="3381_1798333903", **card))
+		self.assertEqual(make_sales_order(name), NEEDS_A_PERSON)
+		accept_payment(name, "The customer sent the rest by Mobile Money.")
+		self.assertEqual(make_sales_order(name), MADE)
+		self.assertTrue(self.state(3381).sales_order)
+
+	def test_a_payment_in_full_after_one_that_was_held_asks_for_nobody(self):
+		card = {"payment_method": "paystack", "payment_method_title": "Debit/Credit Cards"}
+		self.read(held(3391, transaction_id="3391_1", **card))
+		make_sales_order(f"{self.store}-o-3391")
+		self.read(order(3391, transaction_id="3391_2", **card))
+		self.assertEqual(make_sales_order(f"{self.store}-o-3391"), MADE)
+		# A reference typed for Mobile Money before the money was seen is no payment service's word.
+		self.read(held(3392, transaction_id="MOMO-3392"))
+		self.assertEqual(make_sales_order(f"{self.store}-o-3392"), WAITING)
+		self.assertIn("waiting for this order's money", self.state(3392).problem)
+		self.read(order(3392, transaction_id="MOMO-3392", **MOMO))
+		self.assertEqual(make_sales_order(f"{self.store}-o-3392"), MADE)
+
 
 class TestPayments(OrdersCase):
 	def test_a_payment_reference_on_two_orders_waits_for_a_person_until_checked(self):

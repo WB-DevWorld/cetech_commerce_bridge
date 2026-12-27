@@ -401,6 +401,9 @@ def keep_order(store, record):
 	if delivery.keeps_details(store) and not erased:
 		# The Delivery Engine's record, when the store's connection asks for it (woocommerce/delivery.py).
 		values.update(delivery.details(record))
+	if held_by_the_payment_service(values):
+		# Kept when the shop moves the order on: then only this says that the payment was not in order.
+		values["held_payment"] = values["transaction_id"]
 	existing = frappe.db.get_value(
 		ORDER,
 		name,
@@ -489,8 +492,30 @@ def waits_for_its_money(status, date_paid):
 	return status == HELD_FOR_MONEY and not date_paid
 
 
+def held_by_the_payment_service(values):
+	"""Whether a payment service took a payment for this order and the shop still put it on hold.
+
+	Paystack's plugin does so when less was paid than the order's total, or in another currency: the
+	order is on hold with no day paid, and carries the reference of that payment (read in its version
+	5.9.0 and tried on a practice shop)."""
+	return bool(
+		values["transaction_id"]
+		and waits_for_its_money(values["store_status"], values["date_paid"])
+		and _through_a_payment_service(values)
+	)
+
+
+def _through_a_payment_service(order):
+	method = " ".join(filter(None, (order.get("payment_method"), order.get("payment_method_title")))).lower()
+	return any(word in method for word in REFERENCE_EXPECTED)
+
+
 def money_not_seen_words(order):
 	how = order.payment_method_title or order.payment_method
+	if order.held_payment and order.held_payment == order.transaction_id:
+		return _(
+			"The shop put this order on hold although a payment arrived ({0}, payment reference {1}): too little was paid, or in another currency. The order's notes at the shop say which. Pack nothing for it yet. Settle it there: the rest is paid, or the order is cancelled and the money given back."
+		).format(how, order.transaction_id)
 	if how:
 		return _(
 			"The shop is waiting for this order's money ({0}): the order is on hold there. Pack nothing for it yet. Its draft Sales Order is made once the shop's staff have seen the money and set the order to Processing."
@@ -820,9 +845,8 @@ def payment_problem(order):
 		return _(
 			"The store refunded {0} of this order. Check what is still to be sent, then press The payment is right."
 		).format(order.refunded_total)
-	method = " ".join(filter(None, (order.payment_method, order.payment_method_title))).lower()
 	if not order.transaction_id:
-		if any(word in method for word in REFERENCE_EXPECTED):
+		if _through_a_payment_service(order):
 			return _(
 				"The store says this order was paid with {0}, but it holds no payment reference. Check the payment in Paystack, then press The payment is right."
 			).format(order.payment_method_title or order.payment_method)
@@ -833,7 +857,7 @@ def payment_problem(order):
 		"order_number",
 	)
 	if other:
-		if not any(word in method for word in REFERENCE_EXPECTED):
+		if not _through_a_payment_service(order):
 			# A reference the shop's staff typed, for a transfer or Mobile Money they confirmed by hand.
 			return _(
 				"The payment reference {0} is also on store order {1}. One payment never counts for two orders: look where the money came in, then press The payment is right."
@@ -843,6 +867,10 @@ def payment_problem(order):
 		).format(order.transaction_id, other)
 	if stands_against(order):
 		return _("{0} Check it in Paystack, then press The payment is right.").format(order.paystack_note)
+	if order.held_payment and order.held_payment == order.transaction_id:
+		return _(
+			"The shop had put this order on hold although a payment arrived (payment reference {0}): too little was paid, or in another currency. Compare what Paystack took with the order's total of {1}, and read the order's notes at the shop. When all of it is paid, press The payment is right."
+		).format(order.transaction_id, money(order.total, order.currency))
 	return None
 
 

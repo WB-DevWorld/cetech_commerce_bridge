@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **An order paid too little by card is checked by a person before its Sales Order** (27 Dec 2026; found by paying through Paystack's own plugin for WooCommerce, version 5.9.0, on the practice system). When less was paid than the order's total, or in another currency, the plugin puts the order on hold with the reference of that payment. Once somebody at the shop set it to Processing it looked like any paid order: a draft Sales Order for the full total, and with Submit a Paid Order by Itself ticked it would have submitted itself. Upgrading: `bench migrate` (one new read-only field on a Store Order, **Payment the Shop Held**); no patch, no switch, no record is changed.
+  - While it is on hold it says what happened, in place of "waiting for this order's money". Set to Processing later, it waits under Payments to check until a Sales Manager has compared the money and presses **The payment is right**. A later payment in full with a reference of its own asks for nobody.
+  - It is known by the order having been read while it was on hold. **Check Payments with Paystack** (off until ticked) compares every payment's amount and catches the rest.
+  - Tried: two new tests in `test_orders` (72); and the journey `a_payment_through_paystacks_own_plugin` in CETECH-ERPNext, 15 checks with the real plugin and Paystack's answers stood in: paid, told twice, forged, declined, cancelled and paid after all, too little, and this app's own check with Paystack on the plugin's references. Not tried: a payment at Paystack itself.
+
 ## 0.34.0 — 2026-12-27
 
 **Upgrade:** `bench migrate`, no patch, and no record that exists is changed. New fields on a Store Connection, all empty: **Send the Company's Delivery Days and Times to This Store** with two read-only notes (a Medusa store; leave it unticked until Medusa's server takes the documents) and **Make Draft Sales Orders for Till Sales Too** (a WooCommerce shop, unticked). One more hourly job, idle while that first box is unticked. **Changed with no switch:** whoever packs an order may press Ready to Collect; at a WooCommerce shop a till's own sale is left out when orders are read, an order on hold with no day paid waits for its money before it gets a draft Sales Order, and only an order paid through Paystack can submit itself where that box is ticked.
