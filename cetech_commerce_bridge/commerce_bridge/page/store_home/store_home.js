@@ -44,8 +44,9 @@
 		collect: "Waiting to be collected",
 	};
 
-	// The lists of buying (guided/buying.py) that are a storekeeper's: goods to receive, goods to put on the shelf.
-	const RECEIVING = ["receive", "shelf"];
+	// The lists of buying (guided/buying.py) that are a storekeeper's: goods to receive, to put on the shelf and
+	// to bring from another shop or store.
+	const RECEIVING = ["receive", "shelf", "bring"];
 	// ... and those of accounts: a supplier's bill and its payment (guided/bills.py).
 	const BILLS = ["bills", "pay"];
 

@@ -586,8 +586,6 @@ def _check_out(line, serials, taken):
 def batches_to_pack(doc):
 	"""Which batches ERPNext books out for a draft Delivery Note, in words for whoever packs: the parcel has
 	to hold the same ones. None where none of its goods have a batch."""
-	from erpnext.stock.doctype.serial_and_batch_bundle.serial_and_batch_bundle import get_auto_batch_nos
-
 	said = []
 	for row in doc.items:
 		if flt(row.stock_qty) <= TINY:
@@ -600,16 +598,12 @@ def batches_to_pack(doc):
 		if written := _batches_of(row, flt(row.stock_qty), 0):
 			batches = [frappe._dict(batch_no=one["batch"], qty=one["good"]) for one in written]
 		else:
-			batches = get_auto_batch_nos(
-				frappe._dict(
-					item_code=row.item_code,
-					warehouse=row.warehouse,
-					qty=flt(row.stock_qty),
-					based_on=frappe.get_single_value("Stock Settings", "pick_serial_and_batch_based_on"),
-				)
-			)
+			batches = [
+				frappe._dict(batch_no=batch, qty=count)
+				for batch, count in _taken_first(row.item_code, row.warehouse, flt(row.stock_qty))
+			]
 		named = []
-		for batch in batches or []:
+		for batch in batches:
 			until = frappe.db.get_value("Batch", batch.batch_no, "expiry_date")
 			named.append(
 				_("{0} of batch {1} (expires {2})").format(_count(batch.qty), batch.batch_no, _day(until))
@@ -661,6 +655,41 @@ def standing_anyhow(item, place, pieces):
 			frappe._dict(batch_no=batch, qty=count) for batch, count in _batches_in(item, place).items()
 		]
 	return _still_there(item, place, pieces, entries)
+
+
+def to_take(row, place, pieces, count):
+	"""``row`` of a new move as one row for each batch that ERPNext would take from ``place``, by its own
+	order for that (Pick Serial / Batch Based On). Pieces with a serial number are for the person to tick:
+	where more stand there than go, the row carries them all and ``unsaid`` asks which."""
+	if not place or not _numbered(row.item_code):
+		return [row]
+	if frappe.get_cached_value("Item", row.item_code, "has_serial_no"):
+		here = standing_anyhow(row.item_code, place, pieces)
+		serials = [number for group in here for number in group.serials]
+		if len(serials) <= pieces:
+			return shared_out(row, here, count)
+		row.update({"use_serial_batch_fields": 1, "serial_no": "\n".join(serials)})
+		return [row]
+	taken = _taken_first(row.item_code, place, pieces)
+	return shared_out(row, [frappe._dict(batch=b, serials=[], pieces=n) for b, n in taken], count)
+
+
+def _taken_first(item, place, pieces):
+	"""``[(batch, pieces)]`` in the order ERPNext takes the batches of an Item from a warehouse."""
+	from erpnext.stock.doctype.serial_and_batch_bundle.serial_and_batch_bundle import get_auto_batch_nos
+
+	return [
+		(batch.batch_no, flt(batch.qty))
+		for batch in get_auto_batch_nos(
+			frappe._dict(
+				item_code=item,
+				warehouse=place,
+				qty=pieces,
+				based_on=frappe.get_single_value("Stock Settings", "pick_serial_and_batch_based_on"),
+			)
+		)
+		or []
+	]
 
 
 def _numbered(item):

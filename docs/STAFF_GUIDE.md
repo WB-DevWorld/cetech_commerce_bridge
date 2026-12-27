@@ -317,7 +317,7 @@ Nothing here sends the customer a message, takes a payment or holds goods back. 
 4. **How Many**, and the **Shop or Store** the customer wants it at. The one of your last request is filled in already; the **Company** that would sell it follows from the shop. **Needed By** when the customer named a day.
 5. Save. The request's own page opens and says what happens next: tell the customer, or who buys the goods.
 
-With an Item and a company chosen, the form says where the Item is free to sell, for example "Free to sell: 3 at Stores, 0 at Front Shop.", and what customers already wait for. Goods at another of your shops are yours to offer: say so to the customer, or choose that shop.
+With an Item and a company chosen, the form says where the Item is free to sell, for example "Free to sell: 3 at Stores, 0 at Front Shop.", and what customers already wait for. Goods that came and still have to be checked, or are on the road, are named apart: nobody can sell them yet. Goods at another of your shops are yours to offer: say so to the customer and choose that shop, or save the request and have them brought (see "Goods that stand in another store" below).
 
 ### What the request then says
 
@@ -357,11 +357,20 @@ On a Material Request, a Request for Quotation, a Supplier Quotation, a Purchase
 | A buyer | **Write down the price of ...**, or **Compare the prices, then order from one supplier**, under Suppliers' prices to ask for and compare: opens the Request for Quotation | Write down each price as it comes, then **Order from ...** |
 | A storekeeper | **Receive the goods of Purchase Order ...**, under Goods to receive: opens a new Purchase Receipt with the goods filled in | Count, then **Save the count**, then **Put the goods into stock** |
 | A storekeeper | **Check the count on Purchase Receipt ...** for a receipt that is saved and not yet submitted | **Put the goods into stock** |
+| A storekeeper | **Bring ... from ... to ...**, under Goods to bring from another shop or store: opens a new Stock Entry with the goods filled in | Take them from the shelf, then **Save the move**, then **They are there: book the move** |
 | A storekeeper | **Check the goods, then put them on the shelf**, under Goods to check and put on the shelf: opens a new Stock Entry with the goods filled in | Look at the goods, then **Save what you checked**, then **Put them on the shelf** |
 | A buyer | **Ask ... when the goods come**, under Goods that are late: opens the Purchase Order | Ask the supplier, then **Write the supplier's new day** and choose the day |
 | A buyer | **Settle with ... what came damaged or wrong**, under Goods that came damaged or wrong: opens the Purchase Receipt they came by | **Send them back to the supplier** opens a new return with these goods filled in; then **Save the return**, then **The goods went back** |
 
 **From the checking area to the shelf.** Your company may receive its goods into a warehouse where they wait to be looked at, such as "Goods Received, To Check". No till and no shop sells from there, so receiving is finished only once they are on the shelf. The box on the submitted Purchase Receipt says so, with **Put them on the shelf**, and the row stays on the first page until it is done. The new Stock Entry has what still waits, from where and to which shelf: the shop or store the goods were asked for, or the one they usually stand in. When its Target Warehouse is empty, choose it. Take out what is not good: a smaller **Qty** leaves the rest in the checking area and on your list. For damaged or wrong goods press **Some are damaged or wrong** and type how many: the form writes their row itself, to the warehouse for damaged goods. Afterwards the box says where the goods stand and whether the till can sell them: the till needs a price and nothing else, no photo, no words and no approval. A customer who waits for the goods is found when they are on the shelf, not before.
+
+**Goods that stand in another store.** A customer waits for something at your shop, and another shop or store of the same company has enough of it. Then it need not be bought.
+
+1. The request's page says where it stands free and has **Have them brought from ...**. Several stores have it? A window asks from which one. Sales, stock and buying staff can press it.
+2. A storekeeper finds it on Orders and Shops, under **Goods to bring from another shop or store**. The row opens a new Stock Entry with everything filled in. Take the goods from the shelf and press **Save the move**. Goods with serial numbers: **Tick the pieces that go**.
+3. When the goods are in the customer's shop, press **They are there: book the move**. Only now can they be sold there. The customer's request says Arrived within a few minutes.
+
+Fewer on the shelf than it says? Write how many you take under Qty; the rest stays asked for. None there, or they are needed where they are? Press **They cannot be brought: buy them instead**: a buyer gets them on the list. Once a move is asked for, its pieces are promised to that customer, and no other customer's request is offered them. The till and the online shops can still sell them, so take them off the shelf soon.
 
 **Suppliers' prices, before you order.** You do not have to know the supplier or the price when you open a new Purchase Order: press **Ask suppliers for prices first**.
 
@@ -423,7 +432,8 @@ Once a request is on a Material Request, its Item, How Many, Unit, Company and S
 ### For whoever buys
 
 - Every request of one company joins one **draft** Material Request of type Purchase: one row for each Item and warehouse, and only what is not already asked for or on order. Its notes name the requests that added to it. Check it, change it as you see fit and submit it; the next request then starts a new draft.
-- Deleting the draft puts its requests back to New, with a note. Goods you take off the draft, or an order you cancel later, are not asked for again by themselves: close those requests or tell whoever wrote them down.
+- Deleting the draft puts its requests back to New, with a note. Goods you take off the draft, or an order you cancel later, are not asked for again by themselves: each request says that nothing is on its way, with **Ask for the goods again**, or can be closed.
+- The box on a Material Request says which customers' goods stand free in another store and need not be bought: press the customer's request there, then **Have them brought from ...**.
 - Buy at the market with **Bought at the market with cash** on the Material Request. Goods that come in another way (a Purchase Invoice with Update Stock, a Stock Entry) come without it, and it stays Pending. Its notes then name the customer request whose goods came, and the next customer's goods are asked for in full. When nothing more is to be bought on it, press **Stop** on the Material Request.
 - The report **What Customers Asked For** (in the menu on the left) adds up what was asked for: one line for each Item, and one for each thing we do not have yet, with how many customers, how many pieces, at which shops, and how many still wait. A line an online shop added up counts for as many customers as the shop said; **The Shop Tells** counts such lines whose goods are here.
 - The row of a shop's line on the draft may change by itself while the draft is a draft, when the shop sends other numbers. The draft's notes say so each time. Once you submit it, nothing here changes it.

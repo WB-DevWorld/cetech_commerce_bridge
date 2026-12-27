@@ -104,6 +104,13 @@ its customers stand behind it, with no name and no contact: it tells its own cus
    for a product (rule 3) shows to whoever adds products, in the PIM. Once it is added, the request
    names it, with every other waiting request in the same words, and takes its Item by itself as soon
    as there is nothing to choose. Where the product has versions a person chooses on the request.
+14. **Brought instead of bought** (27 Dec 2026; ``guided/bring.py``). Where another shop or store of the
+   company holds all that a request waits for, a person may have it brought. What the request added comes
+   off its draft, and the request goes on a Material Request of ERPNext's kind Material Transfer, made for
+   it alone and submitted at once: it buys nothing and moves nothing. Until a storekeeper has booked the
+   move those pieces are free to nobody where they stand. The goods are for that customer: when they come,
+   a request whose move is booked is marked before the others. Where it is marked from other goods, told
+   or closed before, its move is stopped. For the shop this is still ``on_order``, with no day.
 
 Nothing here sends the customer a message, takes a payment or holds goods back for anyone.
 """
@@ -126,8 +133,9 @@ from frappe.utils import (
 	validate_email_address,
 )
 
-from cetech_commerce_bridge.guided import checking
+from cetech_commerce_bridge.guided import bring, checking
 from cetech_commerce_bridge.markets import store_values
+from cetech_commerce_bridge.shop_shelves import RECEIVING, TRANSIT
 from cetech_commerce_bridge.store_kinds import CONNECTION, MEDUSA, kind_of
 
 REQUEST = "Bridge Customer Request"
@@ -483,7 +491,8 @@ def _join_material_request(doc):
 	waiting = waiting_pieces(doc.item, doc.company, apart_from=doc.name)
 	held = draft_pieces(doc.item, doc.company) - before
 	coming = coming_pieces(doc.item, doc.company)
-	# What is asked for or on order beyond what earlier requests wait for counts for this one.
+	# What is asked for or on order beyond what earlier requests wait for counts for this one. What is
+	# brought for another customer stands on both sides.
 	spare = max(held + coming - waiting, 0)
 	add = max(mine - spare, 0)
 	if add <= TINY:
@@ -652,6 +661,11 @@ def _earliest_day(doc, request):
 	return max(min(days), getdate(request.transaction_date or nowdate()))
 
 
+# A move that the store app asked for, for one request alone (rule 14).
+FOR_ONE_CUSTOMER = (
+	"mr.material_request_type = 'Material Transfer' and exists "
+	f"(select 1 from `tab{REQUEST}` asked where asked.material_request = mr.name)"
+)
 OURS = f"exists (select 1 from `tab{REQUEST}` asked where asked.material_request = mr.name)"
 
 
@@ -765,15 +779,15 @@ def _what_covers(item, company):
 
 	Only its number is kept, as text: a buyer's own record is never linked from here, so that it can
 	be changed and deleted as before. A Material Request whose pieces no longer count as coming
-	(rule 9) is passed over."""
+	(rule 9) is passed over, and so is a move that is made for one customer (rule 14)."""
 	found = frappe.db.sql(
-		"""select mr.name, line.warehouse, sum(line.stock_qty - line.ordered_qty)
+		f"""select mr.name, line.warehouse, sum(line.stock_qty - line.ordered_qty)
 		from `tabMaterial Request Item` line
 		join `tabMaterial Request` mr on mr.name = line.parent
 		join `tabWarehouse` warehouse on warehouse.name = line.warehouse
 		where line.item_code = %s and warehouse.company = %s and mr.docstatus = 1
 		and mr.status != 'Stopped' and mr.material_request_type != 'Material Issue'
-		and line.stock_qty > line.ordered_qty
+		and line.stock_qty > line.ordered_qty and not ({FOR_ONE_CUSTOMER})
 		group by mr.name, line.warehouse
 		order by mr.creation asc, mr.name asc""",
 		(item, company),
@@ -807,6 +821,8 @@ def _take_off(doc, said=None):
 	state = frappe.db.get_value(MATERIAL_REQUEST, doc.material_request, "docstatus")
 	if state is None:
 		return None
+	if bring.is_move(doc.material_request):
+		return bring.let_go(doc)
 	if state != 0:
 		return _(
 			"The Material Request {0} is no longer a draft, so nothing was changed on it. Tell the buyer if these goods are not wanted any more."
@@ -862,7 +878,8 @@ def forget_material_request(doc, method=None):
 
 def free_pieces(item, warehouse):
 	"""What a warehouse holds of an Item that is promised to nobody: on hand, less what Sales Orders
-	hold (Bin), less what stands ready for customers who asked and have not been told yet."""
+	hold (Bin), less what stands ready for customers who asked and have not been told yet, less what is
+	to be brought to another shop for a customer (rule 14)."""
 	held = frappe.db.get_value(
 		"Bin", {"item_code": item, "warehouse": warehouse}, ["actual_qty", "reserved_qty"], as_dict=True
 	)
@@ -872,10 +889,10 @@ def free_pieces(item, warehouse):
 
 def _ready_pieces(item, warehouses):
 	"""``{warehouse: pieces}`` that stand ready for customers who have not been told yet, by staff or
-	by their shop."""
+	by their shop, or that are to be brought to a customer elsewhere."""
 	if not warehouses:
 		return {}
-	return dict(
+	ready = dict(
 		frappe.db.sql(
 			f"""select warehouse, sum(stock_qty) from `tab{REQUEST}`
 			where item = %(item)s and warehouse in %(warehouses)s and status in %(ready)s
@@ -883,21 +900,26 @@ def _ready_pieces(item, warehouses):
 			{"item": item, "warehouses": tuple(warehouses), "ready": READY},
 		)
 	)
+	for warehouse, pieces in bring.promised(item, warehouses).items():
+		ready[warehouse] = flt(ready.get(warehouse)) + pieces
+	return ready
 
 
 @frappe.whitelist()
 def where_is_it(item, company):
 	"""How many free pieces of an Item each shop and store of one company holds:
-	``[{"warehouse", "title", "pieces"}]``, counted as rule 1 counts them.
+	``[{"warehouse", "title", "pieces", "wait"}]``, counted as rule 1 counts them.
 
-	Warehouse groups and warehouses for goods that were turned down are left out. No other company's
-	stock is shown, and none of a company this person may not see."""
+	``wait`` is "check" where goods stand that nobody has counted and checked yet, and "road" for goods on
+	the road: they are the company's, and free to sell nowhere. Warehouse groups and warehouses for goods
+	that were turned down are left out. No other company's stock is shown, and none of a company this
+	person may not see."""
 	_check_reader(company)
 	if not item or not frappe.db.exists("Item", item):
 		return []
 	rows = frappe.db.sql(
 		"""select warehouse.name, warehouse.warehouse_name,
-			coalesce(bin.actual_qty, 0) - coalesce(bin.reserved_qty, 0)
+			coalesce(bin.actual_qty, 0) - coalesce(bin.reserved_qty, 0), warehouse.warehouse_type
 		from `tabWarehouse` warehouse
 		left join `tabBin` bin on bin.warehouse = warehouse.name and bin.item_code = %s
 		where warehouse.company = %s and warehouse.is_group = 0 and warehouse.disabled = 0
@@ -907,8 +929,13 @@ def where_is_it(item, company):
 	)
 	ready = _ready_pieces(item, [row[0] for row in rows])
 	return [
-		{"warehouse": name, "title": title or name, "pieces": max(flt(on_hand) - flt(ready.get(name)), 0)}
-		for name, title, on_hand in rows
+		{
+			"warehouse": name,
+			"title": title or name,
+			"pieces": max(flt(on_hand) - flt(ready.get(name)), 0),
+			"wait": {RECEIVING: "check", TRANSIT: "road"}.get(kind),
+		}
+		for name, title, on_hand, kind in rows
 	]
 
 
@@ -998,8 +1025,9 @@ def mark_arrived(item, warehouse, apart_from=None):
 	"""Rule 4 for one Item at one warehouse. Returns the requests marked.
 
 	A request is marked only when all its pieces are there. One that asks for more than is free is
-	passed over, and a later, smaller one may be marked. ``apart_from`` is the request that is being
-	placed just now, which has its own turn afterwards."""
+	passed over, and a later, smaller one may be marked. Goods that were brought for one customer are that
+	customer's: such a request comes first, and one whose goods are still to be brought comes last (rule
+	14). ``apart_from`` is the request that is being placed just now, which has its own turn afterwards."""
 	waiting = frappe.get_all(
 		REQUEST,
 		filters={
@@ -1008,11 +1036,13 @@ def mark_arrived(item, warehouse, apart_from=None):
 			"status": ON_REQUEST,
 			"name": ("!=", apart_from or ""),
 		},
-		fields=["name", "stock_qty", "owner", "customer_name", "customers"],
+		fields=["name", "stock_qty", "owner", "customer_name", "customers", "material_request"],
 		order_by="creation asc, name asc",
 	)
 	if not waiting:
 		return []
+	moves = bring.still_open(row.material_request for row in waiting)
+	waiting.sort(key=lambda row: _turn_by_its_move(moves.get(row.material_request)))
 	free = free_pieces(item, warehouse)
 	marked = []
 	for row in waiting:
@@ -1033,10 +1063,20 @@ def mark_arrived(item, warehouse, apart_from=None):
 				_("The goods are at {0}. Tell the customer, then press Customer Told.").format(warehouse),
 			)
 			_tell_who_wrote_it(row, warehouse)
+		if said := bring.let_go(request):
+			_note(request, said)
 		if request.material_request:
 			_say_it_came_without(request, before)
 		marked.append(row.name)
 	return marked
+
+
+def _turn_by_its_move(left):
+	"""Rule 14: 0 for a request whose goods were brought for it, 2 while they are still to be brought, 1
+	for every other, whose goods are bought."""
+	if left is None:
+		return 1
+	return 2 if left > TINY else 0
 
 
 def _say_it_came_without(request, before):
@@ -1457,6 +1497,8 @@ def _finish_with_a_part(doc):
 			"The shop said that it has told its customers, although not all {0} pieces of this line had come: {1} are free at {2} now. The line is finished. What still comes for it is sold as stock."
 		).format(_number(doc.stock_qty), _number(free), doc.warehouse),
 	)
+	if said := bring.let_go(doc):
+		_note(doc, said)
 	_say_the_shop_finished_it(doc, before)
 	return {"status": FOR_THE_SHOP[TOLD]}
 
@@ -1516,7 +1558,10 @@ def _asked_for_by(material_request, item, warehouse):
 	"""The day the goods are expected: the one its Purchase Order says once an order holds them, and the
 	supplier's new day where a buyer wrote one (guided/late.py). Before that the day a Material Request
 	asks an Item for (Required By): on its row for that warehouse, else on any row of the Item, else on
-	the Material Request itself. None when it names no day."""
+	the Material Request itself. None when it names no day, and for goods that are brought from another
+	store: nobody named a day for that (rule 14)."""
+	if bring.is_move(material_request):
+		return None
 	ordered = frappe.db.sql(
 		"""select min(line.schedule_date) from `tabPurchase Order Item` line
 		join `tabPurchase Order` po on po.name = line.parent

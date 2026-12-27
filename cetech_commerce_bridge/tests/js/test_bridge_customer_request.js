@@ -27,6 +27,21 @@ test("the form says where the item is free, naming the chosen shop also when it 
 	assert.equal(form.whereWords([], ""), "None of it is free to sell at any shop or store of this company.");
 });
 
+test("goods that wait to be checked or are on the road are not called free to sell", () => {
+	const waiting = [
+		{ warehouse: "Arrivals - C", title: "Goods Received, To Check", pieces: 2, wait: "check" },
+		{ warehouse: "Road - C", title: "In Transit", pieces: 5, wait: "road" },
+	];
+	assert.equal(
+		form.whereWords([...PLACES, ...waiting], ""),
+		"Free to sell: 3 at Stores. Came and still to be checked: 2 at Goods Received, To Check. On the road: 5 at In Transit."
+	);
+	assert.equal(
+		form.whereWords([PLACES[1], waiting[0]], "Front Shop - C"),
+		"None of it is free to sell at any shop or store of this company. Came and still to be checked: 2 at Goods Received, To Check."
+	);
+});
+
 test("what customers already wait for is said with numbers that agree with their words", () => {
 	assert.deepEqual(form.askedWords({ customers: 1, waiting: 2, on_draft: 2, coming: 0 }), ["1 customer already waits for 2.", "On a draft Material Request: 2."]);
 	assert.deepEqual(form.askedWords({ customers: 3, waiting: 7.5, on_draft: 0, coming: 4 }), ["3 customers already wait for 7.5.", "Asked for or on order in ERPNext: 4."]);

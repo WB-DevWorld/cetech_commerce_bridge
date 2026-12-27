@@ -34,8 +34,9 @@ stock, or something we have never sold.
 7. Save. The request's own page opens (below) and says what happens next.
 
 Once an Item and a company are chosen, the form says where the Item is free to sell ("Free to sell: 3 at
-Stores, 0 at Front Shop") and what customers already wait for. If it is at another of your shops, you
-can say so to the customer at once, or choose that shop.
+Stores, 0 at Front Shop") and what customers already wait for. Goods that came and still have to be
+checked, or are on the road, are named apart: nobody can sell them yet. If it is at another of your shops,
+offer the customer that shop, or save and press **Have them brought from ...** on the request's page.
 
 ### What happens when you save
 
@@ -110,11 +111,12 @@ oldest first:
 | Requests to look at again | Sales and buying staff, and whoever wrote it down | One request: opens its page |
 | Material Requests to check for customers | Buying staff | One draft Material Request: opens it |
 | Goods to order for customers | Buying staff | One Material Request with goods not yet ordered: opens a new Purchase Order with them filled in. A draft Purchase Order: opens it |
-| Goods to receive for customers | Stock staff | One Purchase Order with goods to come: opens a new Purchase Receipt with them filled in. A draft Purchase Receipt: opens it. A Material Request that asks for goods to be moved from another store: opens it |
+| Goods to receive for customers | Stock staff | One Purchase Order with goods to come: opens a new Purchase Receipt with them filled in. A draft Purchase Receipt: opens it |
+| Goods to bring from another shop or store for customers | Stock staff | One Material Request that asks for goods to be moved: opens a new Stock Entry with them filled in, or the draft somebody began |
 | Goods for customers that came damaged or wrong | Buying staff | One Purchase Receipt whose last pieces came damaged or wrong, with nothing else on order for them: opens it, and it says how to settle them |
 | Goods to put on the shelf for customers | Stock staff | One Purchase Receipt whose goods came and wait to be checked: opens a new Stock Entry with them filled in, or the draft somebody began |
 
-On the first page the last five stand inside each person's own buying work (`guided/buying.py`): **Material Requests to check**, **Material Requests to order**, **Purchase Orders to finish**, **Goods to receive**, **Goods that are late**, **Goods that came damaged or wrong** and **Goods to check and put on the shelf** hold every such record the person may read, with the rows customers wait for marked **A customer waits for this** and first. The lists above remain as pages of their own, reached from a form's **Return to**.
+On the first page the last six stand inside each person's own buying work (`guided/buying.py`): **Material Requests to check**, **Material Requests to order**, **Purchase Orders to finish**, **Goods to receive**, **Goods to bring from another shop or store**, **Goods that are late**, **Goods that came damaged or wrong** and **Goods to check and put on the shelf** hold every such record the person may read, with the rows customers wait for marked **A customer waits for this** and first. The lists above remain as pages of their own, reached from a form's **Return to**.
 
 A row for an ERPNext record says for how many customers it is. **Requests that wait for someone else**
 is one line with its count, and its list says for each request who has it now. A day the customer
@@ -219,9 +221,28 @@ an empty list of batches, and its own window for new batches keeps no expiry dat
   pieces go than numbers stand on a row, the person ticks which, and the quantity follows.
 - *Rights*: whoever may write the Purchase Receipt and create a Serial and Batch Bundle. Others read who does it.
 
-**What it does not do.** Nothing here submits, orders, receives or moves stock by itself, and no
-existing rule changed. Free stock at another shop or store of the company is said in words on the
-request's page; moving it is ERPNext's own Material Transfer, as before. A market purchase with a cash
+**Goods that stand free in another store are brought, not bought** (`guided/bring.py`; 27 Dec 2026). Where
+one other shop or store of the company holds all that a waiting request asks for, its page says where, and
+has **Have them brought from ...**. With several such places a window asks which. For somebody who only
+waits for a buyer this is the main button; a buyer has it beside **Check the Material Request**, and reads on
+the Material Request which customers' goods need not be bought.
+
+- *What the press does.* The pieces come off the draft that asks for buying, and the store app submits a
+  Material Request of ERPNext's own kind Material Transfer for this one customer. Nothing is moved by it.
+  From then on the pieces are promised: the form and the rules no longer offer them to another request.
+- *The storekeeper* finds it under **Goods to bring from another shop or store**, opens the Stock Entry with
+  the goods filled in, takes them from the shelf, saves, and presses **They are there: book the move** once
+  they are in the customer's shop. Pieces with serial numbers are ticked. Fewer on the shelf? A smaller Qty
+  leaves the rest asked for. The request is marked as arrived within a few minutes.
+- *They cannot be brought: buy them instead* stands beside it, on the request and on the Stock Entry. The move
+  is stopped and the goods are asked for afresh. From then on bringing them stays possible and is no longer
+  the main button.
+- *Another person asked for the move*, or ERPNext's own reorder: it stands in the same list, and is led the
+  same way.
+- *Nothing is on its way for a request any more*, because its Material Request or Purchase Order was stopped,
+  closed or cancelled: **Ask for the goods again** checks the stock and asks afresh.
+
+**What it does not do.** Nothing here submits an order, receives or moves stock by itself. A market purchase with a cash
 bill is ERPNext's own Purchase Order, Purchase Receipt and paid Purchase Invoice, each made by whoever does
 that part (`guided/market.py`, `guided/bills.py`; 27 Dec 2026).
 The pages show the whole way and the named steps through the PIM's `pimJourney`; where that is not
@@ -333,6 +354,18 @@ yours to tell, like a request written down at the counter.
    Material Request still asks for. With none of its goods here the shop cannot finish it: before
    the order it takes the line back with quantity 0, and after the order staff close it.
 
+8. **Brought instead of bought.** Goods at another shop or store count only when a person asks for them to be
+   brought, and only where one place holds all that the request waits for, free and checked.
+   - *For one customer.* The Material Request for the move is made for this request alone. Its goods cover
+     nobody else's request, and when they come this request is marked before the others. Until the move is
+     booked no other request is given the pieces where they stand. ERPNext does not reserve them: a till or a
+     shop can still sell them, and the request and the Stock Entry then say how many are left.
+   - *Not brought after all.* Where the request is marked from other goods, told, closed or deleted
+     first, its move is stopped, and ERPNext refuses a Stock Entry that still names it.
+   - *A submitted Material Request for buying* that held the pieces is not changed. It gets one comment that says
+     they are not needed for that customer any more.
+   - *For the shop* the line goes on standing as `on_order`, without a day.
+
 ### For whoever buys
 
 - The draft is in ERPNext under **Material Request**, as a draft of type Purchase. Its activity names
@@ -343,7 +376,11 @@ yours to tell, like a request written down at the counter.
   an online shop added up counts for as many customers as the shop said. **The Shop Tells** counts such
   lines whose goods are here: the shop tells its own customers.
 - If you take goods off the draft, or cancel a submitted Material Request or its order, the requests that
-  leaned on it are not asked for again by themselves. Close them, or tell whoever wrote them down.
+  leaned on it are not asked for again by themselves. Each says that nothing is on its way, with **Ask for the
+  goods again**, or close them.
+- The Material Request says which customers' goods stand free in another store and need not be bought, and of
+  which some stand in the customer's own shop already. The whole request is asked for all the same (rule 2):
+  nothing keeps those pieces until the rest comes. Lower the quantity where that is safe.
 - If goods of a submitted Material Request come in without it (a Purchase Invoice with Update Stock, a Stock
   Entry), the Material Request stays Pending. **Bought at the market with cash** on it avoids that.
   Its activity then says which customer request's goods came in without it. When nothing more is to be
@@ -537,7 +574,8 @@ login. Answer:
 `material_request` and `expected_by` are there while the request waits on a Material Request: its
 number, and the day the goods are expected. That is the day its row asks for (Required By) until a
 Purchase Order holds the goods, then the day that order says, which a buyer moves when the supplier
-names another. So the day can change: read it again before you tell a customer. Otherwise both are absent, as in
+names another. So the day can change: read it again before you tell a customer. Goods that are brought from
+another shop or store of the company have the number and no day. Otherwise both are absent, as in
 `{"message": {"status": "arrived"}}`. No names and no stock figures are given.
 
 | `status` | |

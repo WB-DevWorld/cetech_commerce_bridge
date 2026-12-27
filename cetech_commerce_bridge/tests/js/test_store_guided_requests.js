@@ -439,7 +439,7 @@ test("the pages ask the server's own functions, and make new records by ERPNext'
 	assert.ok(source.includes('"' + MAKE_ORDER + '"') && source.includes('"' + MAKE_RECEIPT + '"'));
 	assert.deepEqual(form.FORMS, FORMS);
 	// What the presses of the market and of accounts make: each is there, and may be called from a page.
-	for (const [file, name] of [["market", "order_from"], ["market", "receipt_from"], ["bills", "bill_for"], ["bills", "payment_for"]]) {
+	for (const [file, name] of [["market", "order_from"], ["market", "receipt_from"], ["bills", "bill_for"], ["bills", "payment_for"], ["bring", "to_bring"]]) {
 		const text = fs.readFileSync(path.join(APP, "guided", file + ".py"), "utf8");
 		const method = "cetech_commerce_bridge.guided." + file + "." + name;
 		assert.match(text, new RegExp("@frappe\\.whitelist\\(\\)\\ndef " + name + "\\("), name);
@@ -622,4 +622,61 @@ test("a way out that fills in the page it opens keeps what stands after its ques
 	form.act({}, scope, { kind: "link", href: href });
 	form.act({}, scope, { kind: "link", href: "/desk/payment-reconciliation" });
 	assert.deepEqual(went, [[href], ["payment-reconciliation"]]);
+});
+
+// Goods brought from another shop or store (guided/bring.py).
+const BRING = "cetech_commerce_bridge.guided.bring.bring";
+const PLACES = [
+	{ value: "Stores - X", label: "9 at Stores" },
+	{ value: "Back Room - X", label: "3 at Back <Room>" },
+];
+
+// The request's page with one press on it: what the page asked the server, and what it asked the person.
+async function pressBring(places) {
+	const asked = [];
+	const prompts = [];
+	let press = null;
+	const el = { addEventListener: (_event, handler) => (press = handler), contains: () => true, querySelectorAll: () => [], scrollIntoView() {} };
+	const ctx = {
+		draw() {},
+		frappe: { prompt: (fields, done, title, label) => prompts.push({ fields: fields, done: done, title: title, label: label }) },
+		call: (method, args) => {
+			asked.push([method, args]);
+			return Promise.resolve(request());
+		},
+	};
+	guided.pageHtml(["store-home", "request", "ASK-1"], request());
+	guided.listen(el, ctx);
+	const way = { kind: "bring", method: BRING, places: places, label: "Have them brought" };
+	// The browser reads the button's data as the page wrote it.
+	const html = guided.nextHtml(next({ mine: false, action: null, who: "A buyer.", also: [way] }), null);
+	const written = html.match(/data-places="([^"]*)"/)[1].replaceAll("&quot;", '"').replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&");
+	const button = { dataset: { rq: "bring", method: BRING, places: written } };
+	const event = { target: { closest: () => button }, stopPropagation() {}, preventDefault() {} };
+	press(event);
+	return { asked: asked, prompts: prompts };
+}
+
+test("one store holds the goods: one press has them brought from it", async () => {
+	const { asked, prompts } = await pressBring(PLACES.slice(0, 1));
+	assert.equal(prompts.length, 0);
+	assert.deepEqual(asked, [[BRING, { name: "ASK-1", place: "Stores - X" }]]);
+});
+
+test("several stores hold them: the person says from which, the fullest is filled in", async () => {
+	const { asked, prompts } = await pressBring(PLACES);
+	assert.equal(asked.length, 0);
+	const [field] = prompts[0].fields;
+	assert.deepEqual([field.fieldtype, field.default, field.options], ["Select", "Stores - X", PLACES]);
+	prompts[0].done({ place: "Back Room - X" });
+	assert.deepEqual(asked, [[BRING, { name: "ASK-1", place: "Back Room - X" }]]);
+});
+
+test("a press on a form about the customer's request leads to that request's page", () => {
+	const calls = [];
+	const scope = { frappe: { call: (options) => calls.push(options), set_route: (...parts) => calls.push(parts) } };
+	form.act({ doc: { name: "MAT-STE-1" } }, scope, { kind: "press", method: "cetech_commerce_bridge.guided.bring.buy_instead", request: "ASK-1" });
+	assert.deepEqual([calls[0].method, calls[0].args], ["cetech_commerce_bridge.guided.bring.buy_instead", { name: "ASK-1" }]);
+	calls[0].callback();
+	assert.deepEqual(calls[1], ["store-home", "request", "ASK-1"]);
 });

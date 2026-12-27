@@ -256,7 +256,9 @@
 		if (frm.doctype === "Delivery Note" && frm.doc.is_return) return [t("Which pieces came back?"), t("Tick the ones that came back"), t("These came back")];
 		if (frm.doctype === "Purchase Receipt") return [t("Which pieces go back to the supplier?"), t("Tick the ones that go"), t("These go back")];
 		if (frm.doctype === "Delivery Note") return [t("Which pieces are in the parcel?"), t("Tick the ones you packed"), t("These are in it")];
-		return [t("Which pieces go to the shelf?"), t("Tick the ones that go"), t("These go")];
+		// Where they go: the shelf after the check, or another shop or store of the company.
+		const to = [...new Set((frm.doc.items || []).map((row) => row.t_warehouse).filter(Boolean))];
+		return [to.length === 1 ? t("Which pieces go to {0}?", [to[0]]) : t("Which pieces go to the shelf?"), t("Tick the ones that go"), t("These go")];
 	}
 
 	// Which ones: the quantity follows the ticks, and ERPNext gets as many numbers as pieces.
