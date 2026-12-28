@@ -1,0 +1,20 @@
+/* CETECH Product Details: only what a theme does not already do for WooCommerce's own table. */
+.cetech-pd > * + *,
+.cetech-pd-group + .cetech-pd-group { margin-top: 24px; }
+.cetech-pd .cetech-pd-heading { margin: 0 0 10px; font-size: 1.05em; line-height: 1.4; }
+.cetech-pd .cetech-pd-text .cetech-pd-heading { margin-bottom: 6px; }
+.cetech-pd table.shop_attributes { width: 100%; margin: 0; }
+.cetech-pd .shop_attributes th { width: 40%; text-align: start; vertical-align: top; }
+.cetech-pd .shop_attributes td { overflow-wrap: anywhere; }
+.cetech-pd .shop_attributes td p { margin: 0; padding: 0; }
+.cetech-pd .cetech-pd-list { margin: 0; padding-inline-start: 1.2em; list-style: disc; }
+.cetech-pd .cetech-pd-list li { margin: 0 0 6px; overflow-wrap: anywhere; }
+.cetech-pd .cetech-pd-files a { text-decoration: underline; display: inline-block; padding: 6px 0; }
+.cetech-pd .cetech-pd-note { opacity: .75; }
+.cetech-pd-text p { margin: 0; }
+.cetech-pd-media { display: grid; gap: 20px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); }
+.cetech-pd-video { aspect-ratio: 16 / 9; }
+.cetech-pd-video iframe,
+.cetech-pd-video video { width: 100%; height: 100%; border: 0; display: block; }
+.cetech-pd-diagram { margin: 0; }
+.cetech-pd-diagram img { max-width: 100%; height: auto; display: block; }

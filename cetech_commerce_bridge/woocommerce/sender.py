@@ -28,6 +28,8 @@ What it does with a change:
 - **A product's words for places, and for this shop alone** go only while the connection's Send Words
   for Places and for This Shop is ticked, in one field of the product's own data
   (`woocommerce/local_words.py`). The tick is read at the moment of sending.
+- **A product's details** go only while Send Product Details is ticked, for the shop's own fields
+  (`woocommerce/product_details.py`). This tick too is read at the moment of sending.
 - **A category the store does not have** (`catalogue.category.create`). It looks for one of the
   same name under the same parent first; if there is one, it creates nothing and a person maps
   it on The Map. Otherwise it creates it. A category the store has is never changed.
@@ -88,7 +90,7 @@ from cetech_commerce_bridge.sending import (
 )
 from cetech_commerce_bridge.sending.senders import SendResult
 from cetech_commerce_bridge.sending.store_ids import reference_of
-from cetech_commerce_bridge.woocommerce import local_words
+from cetech_commerce_bridge.woocommerce import local_words, product_details
 from cetech_commerce_bridge.woocommerce.client import (
 	CONNECTION,
 	READ_AND_WRITE,
@@ -254,6 +256,9 @@ class Sender:
 			document, connection.send_local_words if operation == PRODUCT else False
 		)
 		note += more
+		document = product_details.for_store(
+			document, connection.send_product_details if operation == PRODUCT else False
+		)
 		known = store.get("known_reference")
 		try:
 			if known:
@@ -1012,7 +1017,10 @@ def _sent(writer, base, data, document, created, pictures=(), note="", shown=())
 	return SendResult(
 		OUTCOME_SENT,
 		external_reference=str(number),
-		message=_read_back(done, number, back, document) + fetched + note,
+		message=_read_back(done, number, back, document)
+		+ product_details.read_back(document, back)
+		+ fetched
+		+ note,
 		more_references=numbers,
 		files_shown=shown,
 	)
@@ -1176,7 +1184,7 @@ def _connection_of(external_instance):
 	return frappe.db.get_value(
 		CONNECTION,
 		{"external_instance": external_instance},
-		["name", "key_access", "sending_allowed", "seo_fields", "send_local_words"],
+		["name", "key_access", "sending_allowed", "seo_fields", "send_local_words", "send_product_details"],
 		as_dict=True,
 	)
 

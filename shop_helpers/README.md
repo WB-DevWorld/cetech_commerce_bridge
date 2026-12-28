@@ -16,6 +16,10 @@ The helpers below in one ordinary plugin, for any WooCommerce shop connected to 
 
 Run on 23 December 2026 on WordPress 7.2 with WooCommerce 11.3.1 in a throwaway shop: installed from the zip, switched on, with and without the single file beside it, switched off. On no shop of ours yet.
 
+## CETECH Product Details
+
+A plugin of its own (`cetech-product-details/`), not part of the connector, because it also serves a shop that no store app sends to. Fields for everything a customer wants to know about a product, asked by the kind of product and shown in sections on its page. **On no shop yet.** `docs/PRODUCT_DETAILS.md` says what it does and how it comes to a shop. Build it with `python3 shop_helpers/build_product_details.py <folder>`; check it on a practice shop with `wp eval-file practice/check_product_details.php`.
+
 ## cetech-quantity-discounts-read.php
 
 A must-use plugin of one file. It lets the store app read WoodMart's quantity discounts ("Dynamic discounts") with the shop's own WooCommerce key. Without it nothing outside the shop can read them, not even with a key (`docs/QUANTITY_PRICES.md` says why).

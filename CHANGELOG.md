@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Full product details on a WooCommerce shop** (28 Dec 2026; the owner's request). A plugin for the shop, on no shop yet, and one new box, **Send Product Details**, off; needs `bench migrate`.
+  - **Before**, all a customer read beside the description was one flat list of attributes, often with a filler such as "1 × 1 × 1 cm".
+  - **Now** a shop with the plugin CETECH Product Details has the PIM's own 314 details as fields, asked by 157 kinds of product, and shows what is filled in under Specifications, Compatibility, What's in the box, Use and care, Safety, Warranty, Downloads and more. With the box ticked the PIM fills them; staff, WooCommerce's import and its API can as well.
+  - Code: `shop_helpers/cetech-product-details/`, `woocommerce/product_details.py` (new), `woocommerce/publishing.py`, `woocommerce/sender.py`. Tests: `test_product_details` (new), `shop_helpers/practice/check_product_details.php`; a journey in CETECH-ERPNext. Docs: `docs/PRODUCT_DETAILS.md` (new), `docs/SENDING_PRODUCTS.md`, `shop_helpers/README.md`.
 - **A payment reference that also stands on an order of another shop names that shop** (27 Dec 2026; two shops may take Mobile Money into one wallet, and each shop's own plugin knows its own orders only). Words only: the second order waited for a person before this too, whatever shop and company it is from.
   - **Before**, the order said "is also on store order 3335", and with two shops nobody knew whose 3335 that is. **Now** it says "3335 of the shop ..." where it is not the same shop.
   - Code: `wording.order_and_shop`, used by both shop kinds. Tests: `test_orders` (one new, two shops and one reference). Docs: `docs/ORDERS.md`.
