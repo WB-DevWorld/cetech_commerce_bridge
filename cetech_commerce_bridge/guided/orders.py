@@ -55,6 +55,7 @@ from cetech_commerce_bridge.guided import (
 	abroad,
 	addresses,
 	after_sale,
+	between,
 	came_back,
 	cash,
 	for_orders,
@@ -285,6 +286,11 @@ def for_document(
 	``return_against``: for a return of goods or a credit note that is not saved yet, what it is against."""
 	if doctype not in FORMS:
 		return None
+	fresh = not (name and frappe.db.exists(doctype, name))
+	if doctype in (SALES_ORDER, SALES_INVOICE) and (
+		found := _that_passes_goods_on(doctype, name, sales_order if fresh else None)
+	):
+		return found
 	if doctype == DELIVERY_NOTE and return_against and not (name and frappe.db.exists(doctype, name)):
 		return _for_new_return(return_against)
 	if doctype == DELIVERY_NOTE and sales_order and not (name and frappe.db.exists(doctype, name)):
@@ -449,6 +455,29 @@ def _for_new_invoice(delivery_note, sales_order):
 		sent_on = delivery_note and frappe.db.get_value(DELIVERY_NOTE, delivery_note, "posting_date")
 		card = invoices.new_invoice(delivery_note, sent_on)
 	return _not_saved_yet(order, SALES_INVOICE, card, source)
+
+
+def _that_passes_goods_on(doctype, name, made_from):
+	"""The Sales Order or invoice of another company of ours that passes goods on for an order of a shop
+	(guided/between.py): the line of that order, with this document's own next press."""
+	asked = (SALES_ORDER, made_from) if made_from else (doctype, name)
+	if (
+		not asked[1]
+		or not frappe.db.exists(*asked)
+		or not frappe.has_permission(*asked[:1], "read", doc=asked[1])
+	):
+		return None
+	chain, card = between.on_form(doctype, name, made_from)
+	order = order_of(SALES_ORDER, chain.sales_order) if chain else None
+	if not order:
+		return None
+	found = _not_saved_yet(order, doctype, card, (SALES_ORDER, chain.sales_order))
+	# This form is a Sales Order or an invoice as well, though not the customer's: the goods are on their way to
+	# be packed, and the way back names the order they are for.
+	for step in found["steps"]:
+		step["shown"] = step["key"] in (PACKED, READY)
+	found["back"]["label"] = _("Back to order {0}").format(frappe.db.get_value(ORDER, order, "order_number"))
+	return found
 
 
 def _for_new_credit(sales_invoice, delivery_note):
@@ -2383,6 +2412,7 @@ def queue_title(key):
 		"collect": _("Waiting to be collected"),
 		"book": _("Payments to book"),
 		"invoices": _("Customers' invoices"),
+		"between": _("Goods that pass between our companies"),
 		"pack": _("Orders to pack"),
 		"hand": _("Delivery Notes to hand over or send out"),
 		"courier": _("Parcels with a courier"),
@@ -2471,6 +2501,7 @@ def _group_makers(reads_orders):
 	makers = {
 		"book": _book_group,
 		"invoices": _invoice_group,
+		"between": between.home_group,
 		"rider_cash": cash.home_group,
 		"runs": board.home_group,
 		"courier": _courier_group,
@@ -2874,7 +2905,7 @@ def _pack_group(waiting):
 	rows = []
 	waiting = [order for order in waiting if not order.drafts]
 	missing = shelf.short([order.sales_order for order in waiting])
-	asked = for_orders.for_rows(missing)
+	asked = {**for_orders.for_rows(missing), **between.for_rows(missing)}
 	# What is left here of goods that came back is after a delivery that failed.
 	back = came_back.pieces([order.sales_order for order in waiting])
 	# What can be packed comes first; an order whose goods are not there says so before it is opened.

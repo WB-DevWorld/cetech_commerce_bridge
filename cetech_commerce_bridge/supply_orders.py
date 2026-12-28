@@ -26,7 +26,7 @@ business already ordered from for that Sales Order is not ordered from again.
 
 import frappe
 from frappe import _
-from frappe.utils import getdate, nowdate
+from frappe.utils import flt, formatdate, getdate, nowdate
 
 from cetech_commerce_bridge.order_tags import ONLINE, ORDER_NUMBER, PLATFORM, has_field
 
@@ -118,8 +118,9 @@ def on_sales_order_submit(doc, method=None):
 	return made
 
 
-def order_from(sales_order, business, rows):
-	"""((Purchase Order, the business's Sales Order), None), or (None, why not, in plain words)."""
+def order_from(sales_order, business, rows, placed_on=None):
+	"""((Purchase Order, the business's Sales Order), None), or (None, why not, in plain words).
+	``placed_on``: the day of the Purchase Order, for one that is made later than the order of the customer."""
 	from erpnext.buying.doctype.purchase_order.purchase_order import make_inter_company_sales_order
 
 	shop = sales_order.company
@@ -132,13 +133,13 @@ def order_from(sales_order, business, rows):
 		return None, None
 	if not frappe.db.exists("Price List", {"name": TRANSFER_LIST, "buying": 1, "selling": 1}):
 		return None, _('the price list "{0}" (buying and selling) is missing.').format(TRANSFER_LIST)
-	day = getdate(sales_order.delivery_date or nowdate())
+	day = max(getdate(sales_order.delivery_date or nowdate()), getdate(placed_on or "1900-01-01"))
 	order = frappe.get_doc(
 		{
 			"doctype": "Purchase Order",
 			"company": shop,
 			"supplier": supplier,
-			"transaction_date": getdate(sales_order.transaction_date or nowdate()),
+			"transaction_date": getdate(placed_on or sales_order.transaction_date or nowdate()),
 			"schedule_date": day,
 			"currency": sales_order.currency,
 			"buying_price_list": TRANSFER_LIST,
@@ -167,8 +168,12 @@ def order_from(sales_order, business, rows):
 	copy_tags(sales_order, order)
 	order.flags.ignore_permissions = True
 	order.insert()
+	_refuse_without_a_price(order)
 	order.submit()
-	theirs = make_inter_company_sales_order(order.name)
+	# Whoever orders may have no right to Sales Orders: the store app writes this one, as a draft for the business.
+	theirs = frappe.new_doc("Sales Order")
+	theirs.flags.ignore_permissions = True
+	theirs = make_inter_company_sales_order(order.name, theirs)
 	theirs.delivery_date = day
 	for row in theirs.get("items") or []:
 		row.delivery_date = day
@@ -176,6 +181,18 @@ def order_from(sales_order, business, rows):
 	theirs.flags.ignore_permissions = True
 	theirs.insert()
 	return (order.name, theirs.name), None
+
+
+def _refuse_without_a_price(order):
+	"""ERPNext orders a line it finds no price for at 0.00: goods would change hands for nothing. A price that
+	was added after the order's day is one it does not find."""
+	bare = [row.item_name or row.item_code for row in order.items if flt(row.rate) <= 0]
+	if bare:
+		frappe.throw(
+			_("the list {0} has no price for {1} on {2}. Ask whoever looks after prices.").format(
+				TRANSFER_LIST, ", ".join(bare), formatdate(order.transaction_date)
+			)
+		)
 
 
 def _purchase_template(supplier, company, day):
