@@ -15,10 +15,17 @@ import frappe
 from frappe import _
 from frappe.utils import cint, cstr, flt, get_datetime
 
-from cetech_commerce_bridge import collection, customer_requests, delivery_setup, off_sale, waiting_money
+from cetech_commerce_bridge import (
+	collection,
+	customer_requests,
+	delivery_setup,
+	ghana_regions,
+	off_sale,
+	waiting_money,
+)
 from cetech_commerce_bridge.amounts import amount_said
 from cetech_commerce_bridge.dispatch import board as dispatch_board
-from cetech_commerce_bridge.guided import abroad, came_back, cash, product_shops
+from cetech_commerce_bridge.guided import abroad, came_back, cash, product_shops, where_to
 from cetech_commerce_bridge.guided import buying as guided_buying
 from cetech_commerce_bridge.guided import market as guided_market
 from cetech_commerce_bridge.guided import orders as guided_orders
@@ -108,6 +115,8 @@ ROW_FIELDS = (
 	"payment_method",
 	"de_cash_on_delivery",
 	"refunded_total",
+	"delivery_method",
+	"de_delivery_option",
 )
 
 
@@ -542,6 +551,8 @@ def _order_rows(filters, limit, or_filters=None, start=0, oldest_first=False):
 			"total": _money(row.total, row.currency),
 			"placed": _day(row.date_created),
 			"why": row.problem if row.intake_state == NEEDS_A_PERSON else None,
+			# What was promised to the customer decides which order is looked at first.
+			"way": where_to.for_a_row(row),
 			"collect": cash.for_a_row(row),
 			"state": _short_state(row),
 			"todo": todo[row.name],
@@ -1007,7 +1018,8 @@ def _money_lines(doc):
 
 def _delivery(doc, record):
 	address = abroad.address_of(record)
-	parts = [address.get(key) for key in ("address_1", "address_2", "city", "province", "state")]
+	parts = [address.get(key) for key in ("address_1", "address_2", "city")]
+	parts.append(ghana_regions.name_of(address))
 	company = doc.sales_order and frappe.db.get_value("Sales Order", doc.sales_order, "company")
 	company = company or frappe.db.get_value(
 		"Bridge Store Connection", doc.external_instance, "order_company"

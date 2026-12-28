@@ -85,7 +85,7 @@ from frappe.utils import (
 	strip_html,
 )
 
-from cetech_commerce_bridge import round_notes
+from cetech_commerce_bridge import ghana_regions, round_notes
 from cetech_commerce_bridge.channels import line_cost_centres
 from cetech_commerce_bridge.channels import tag_draft as tag_channel
 from cetech_commerce_bridge.company_skus import owner_of as company_sku_owner
@@ -1098,7 +1098,7 @@ def _address(customer, block, kind, order):
 			"address_line1": line1,
 			"address_line2": (block.get("address_2") or "").strip()[:240] or None,
 			"city": city,
-			"state": (block.get("state") or "").strip()[:140] or None,
+			"state": ghana_regions.name_of(block)[:140] or None,
 			"pincode": postcode or None,
 			"country": country,
 			"email_id": order.customer_email if kind == "Billing" else None,

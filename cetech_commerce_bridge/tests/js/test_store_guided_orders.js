@@ -86,6 +86,18 @@ test("what a customer or a shop typed is never read as markup", () => {
 	assert.ok(html.includes("&lt;b&gt;Ama") && html.includes("Shop &lt;One&gt;"));
 });
 
+test("where the goods go stands above the press, with a number to ring, and nothing is read as markup", () => {
+	const to = { way: "To a bus station", when: null, place: "Example Town", phone: "+233 20 000 0000", note: "Old Market <b>station</b>" };
+	const html = guided.bannerHtml(Object.assign(order(), { where_to: to }));
+	assert.match(html, /Where it goes: <strong>To a bus station<\/strong> · Example Town · <a href="tel:\+233200000000">\+233 20 000 0000<\/a>/);
+	assert.match(html, /The customer wrote: Old Market &lt;b&gt;station&lt;\/b&gt;/);
+	assert.ok(html.indexOf("sg-where") < html.indexOf("sg-btn primary"));
+	const none = guided.bannerHtml(order());
+	assert.ok(!none.includes("sg-where") && !none.includes("Where it goes"));
+	const noteOnly = guided.bannerHtml(Object.assign(order(), { where_to: { note: "Ring twice" } }));
+	assert.ok(!noteOnly.includes("Where it goes") && noteOnly.includes("Ring twice"));
+});
+
 test("without the PIM's picture the steps are a plain list and the whole way is left out", () => {
 	const html = guided.topHtml(order());
 	assert.match(html, /<ol class="sg-steps"/);

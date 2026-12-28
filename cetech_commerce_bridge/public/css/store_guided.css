@@ -61,6 +61,9 @@
 .sg { border: 1px solid var(--border-color); border-radius: 14px; background: var(--card-bg, var(--bg-color)); padding: 14px 16px; font-size: 15px; line-height: 1.5; color: var(--text-color); }
 .sg p, .cb-simple .sg-what { margin: 0 0 8px; overflow-wrap: anywhere; }
 .sg-what { color: var(--text-muted); }
+.sg-where { margin: 4px 0 12px; }
+.sg-where p { margin: 0 0 2px; }
+.sg-where strong { font-weight: 600; }
 .sg-what strong { color: var(--text-color); font-weight: 600; margin-right: 6px; }
 .sg .pim-way { margin-bottom: 6px; }
 .sg .pim-path, .sg-steps { margin: 0 0 10px; }
