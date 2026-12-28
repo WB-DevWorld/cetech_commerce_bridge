@@ -64,6 +64,7 @@ from cetech_commerce_bridge.guided import (
 	lowered,
 	shelf,
 	shop_settings,
+	where_to,
 	withdrawn,
 )
 from cetech_commerce_bridge.one_page import once_a_page, one_page
@@ -82,6 +83,8 @@ RUN = "Bridge Dispatch Run"
 # What is asked after the goods left: the order then stands at Support on the whole way.
 SUPPORT = (*after_sale.CASES, came_back.CASE, withdrawn.CASE)
 FORMS = (SALES_ORDER, DELIVERY_NOTE, PAYMENT_ENTRY, SALES_INVOICE, SHIPMENT, after_sale.CLAIM)
+# Those on which goods are packed and sent: they say where the goods go (guided/where_to.py).
+GOODS_FORMS = (SALES_ORDER, DELIVERY_NOTE, SHIPMENT)
 
 WAITING = "Waiting"
 MADE = "Made"
@@ -130,7 +133,8 @@ def path(order, lines=(), here=None):
 	who may read it: whoever packs an order presses Ready to Collect by it, ``collection.packs``),
 	``number``, ``shop``, ``company``, ``kind`` (``collect`` or ``deliver``) with ``kind_words``,
 	``phase`` (the part of the whole way it stands at: ``fulfilment``, or ``support``),
-	``customer`` and ``total`` (only for a person who may read the store order), ``steps`` (each
+	``customer`` and ``total`` (only for a person who may read the store order), ``where_to`` (over a
+	form about the goods: the delivery the customer chose, the place, the phone and their note), ``steps`` (each
 	``key``, ``label``, ``number``, ``state``, ``note``, ``shown``, and ``record`` when the person may
 	open one), ``did`` (sentences), ``next`` (the card ``simple.next_step`` gives, its first button
 	named by its outcome, and ``work``: ``accounts``, ``stock`` or ``orders``), ``also`` (what else is open for this person), ``others`` (what waits for
@@ -156,6 +160,8 @@ def path(order, lines=(), here=None):
 		"phase": "support" if card.get("case") in SUPPORT or facts.get("withdrawn") else "fulfilment",
 		"customer": (order.customer_name or None) if reads_order else None,
 		"total": _money_of(order) if reads_order else None,
+		# For whoever packs and sends: the store order's own page shows it too.
+		"where_to": where_to.on_form(order) if here and here[0] in GOODS_FORMS else None,
 		"steps": steps,
 		"did": _did(order, facts),
 		"next": card,
@@ -198,6 +204,7 @@ def _decide(order, lines=(), here=None):
 		or came_back.say_so(card, order, facts)
 	):
 		shelf.say_so(card, facts)
+	where_to.say_so(card, order, facts)
 	checks = order.intake_state == NEEDS_A_PERSON and cint(order.payment_problem) and not facts.withdrawn
 	known = checks and (
 		invoices.refund_is_in_the_books(order, facts) or came_back.after_a_refund(order, facts)
@@ -2858,6 +2865,8 @@ def _open_sales_orders():
 			"ready_to_collect_on",
 			"collect_by",
 			"store_record",
+			"delivery_method",
+			"de_delivery_option",
 			*cash.FIELDS,
 		],
 		order_by="date_created asc",
@@ -2952,7 +2961,10 @@ def _pack_group(waiting):
 def _how_it_goes(order):
 	if order.collects:
 		return _("the customer collects it")
-	return _("sent abroad, to {0}").format(order.abroad) if order.abroad else _("it is delivered")
+	chosen = where_to.for_a_row(order)
+	if not order.abroad:
+		return chosen or _("it is delivered")
+	return " · ".join(part for part in (_("sent abroad, to {0}").format(order.abroad), chosen) if part)
 
 
 def _hand_group(waiting):
@@ -2971,7 +2983,9 @@ def _hand_group(waiting):
 						_("ready to collect")
 						if order.ready_to_collect_on
 						else (_("not marked ready to collect yet") if order.collects else None),
-						order.abroad and _how_it_goes(order),
+						not order.collects
+						and (order.abroad or where_to.for_a_row(order))
+						and _how_it_goes(order),
 						cash.for_a_row(order),
 						draft,
 					),

@@ -170,9 +170,24 @@
 		return html + "</nav>";
 	}
 
+	// Where the goods go, over the forms on which they are packed and sent: what the customer chose, the
+	// place, the phone number to ring and what they wrote, such as the bus station.
+	function whereHtml(path) {
+		const to = path.where_to;
+		if (!to) return "";
+		const parts = [];
+		if (to.way) parts.push("<strong>" + esc(to.way) + "</strong>");
+		if (to.when) parts.push(esc(to.when));
+		if (to.place) parts.push(esc(to.place));
+		if (to.phone) parts.push('<a href="tel:' + esc(String(to.phone).replace(/[^+\d]/g, "")) + '">' + esc(to.phone) + "</a>");
+		let html = parts.length ? "<p>" + esc(t("Where it goes:")) + " " + parts.join(" · ") + "</p>" : "";
+		if (to.note) html += "<p>" + esc(t("The customer wrote:")) + " " + esc(to.note) + "</p>";
+		return '<div class="sg-where">' + html + "</div>";
+	}
+
 	// All of it, for an ERPNext form.
 	function bannerHtml(path) {
-		return '<section class="sg" aria-label="' + esc(t("This order of the shop")) + '">' + topHtml(path) + cardHtml(path.next) + bottomHtml(path) + "</section>";
+		return '<section class="sg" aria-label="' + esc(t("This order of the shop")) + '">' + topHtml(path) + whereHtml(path) + cardHtml(path.next) + bottomHtml(path) + "</section>";
 	}
 
 	// A group of Orders and Shops whose rows are ERPNext documents: each opens its document in one press.

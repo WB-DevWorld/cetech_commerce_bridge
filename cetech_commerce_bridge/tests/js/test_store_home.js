@@ -123,6 +123,8 @@ test("a row says what is to be collected for an order that is not paid", () => {
 	const row = Object.assign({}, ROW, { collect: "not paid yet: collect GHS 5.00" });
 	assert.ok(page.ordersHtml({ group: "", rows: [row] }).includes("Shop · 1 Dec · not paid yet: collect GHS 5.00"));
 	assert.ok(!page.ordersHtml({ group: "", rows: [ROW] }).includes("collect"));
+	const today = Object.assign({}, row, { way: "Same day <b>" });
+	assert.ok(page.ordersHtml({ group: "", rows: [today] }).includes("Shop · 1 Dec · Same day &lt;b&gt; · not paid yet"));
 });
 
 test("a press that makes an ERPNext document works from the order's own page as it does over the forms", async () => {

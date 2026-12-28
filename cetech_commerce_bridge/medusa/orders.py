@@ -78,7 +78,7 @@ from frappe.utils import (
 	now_datetime,
 )
 
-from cetech_commerce_bridge import round_notes
+from cetech_commerce_bridge import ghana_regions, round_notes
 from cetech_commerce_bridge.channels import item_cost_centres, medusa_channel, tag_draft
 from cetech_commerce_bridge.collection import SHOP_SAYS_PICK_UP
 from cetech_commerce_bridge.company_settings import country_called
@@ -1306,7 +1306,7 @@ def _address(customer, block, kind, order):
 			"address_line1": line1,
 			"address_line2": str(block.get("address_2") or "").strip()[:240] or None,
 			"city": city,
-			"state": str(block.get("province") or "").strip()[:140] or None,
+			"state": ghana_regions.name_of(block)[:140] or None,
 			"pincode": postcode or None,
 			"country": country,
 			"email_id": order.customer_email if kind == "Billing" else None,
