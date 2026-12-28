@@ -172,6 +172,14 @@
 
 	// Where the goods go, over the forms on which they are packed and sent: what the customer chose, the
 	// place, the phone number to ring and what they wrote, such as the bus station.
+	// What a customer typed as their phone number, each number to press on a phone: two in one box
+	// ("0244123456/0200123456") are two people to ring, and one link of both rings nobody.
+	function phoneHtml(typed) {
+		const link = (text) => '<a href="tel:' + esc(text.replace(/[^+\d]/g, "")) + '">' + esc(text) + "</a>";
+		const numbers = String(typed || "").split(/[/,;|&\n]+/).map((part) => part.trim()).filter((part) => part.replace(/\D/g, "").length > 4);
+		return numbers.length > 1 ? numbers.map(link).join(" / ") : link(String(typed || "").trim());
+	}
+
 	function whereHtml(path) {
 		const to = path.where_to;
 		if (!to) return "";
@@ -182,7 +190,7 @@
 		if (to.place) parts.push(esc(to.place));
 		if (to.phone) {
 			parts.push(
-				'<a href="tel:' + esc(String(to.phone).replace(/[^+\d]/g, "")) + '">' + esc(to.phone) + "</a>" +
+				phoneHtml(to.phone) +
 				(to.phone_of ? " " + esc(t("(the number of {0}, who ordered)", [to.phone_of])) : "")
 			);
 		}
@@ -786,6 +794,7 @@
 		clicked: clicked,
 		doesHtml: doesHtml,
 		onForm: onForm,
+		phoneHtml: phoneHtml,
 		queueOf: queueOf,
 		remember: remember,
 		tasksHtml: tasksHtml,

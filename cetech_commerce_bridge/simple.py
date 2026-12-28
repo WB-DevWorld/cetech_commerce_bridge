@@ -17,11 +17,13 @@ from frappe.utils import cint, cstr, flt, get_datetime
 
 from cetech_commerce_bridge import (
 	collection,
+	customer_details,
 	customer_requests,
 	delivery_setup,
 	ghana_regions,
 	off_sale,
 	order_addresses,
+	refused_drafts,
 	waiting_money,
 )
 from cetech_commerce_bridge.amounts import amount_said
@@ -71,6 +73,8 @@ from cetech_commerce_bridge.wording import in_words
 INSTANCE = "PIM External Instance"
 # The card of an order the shop cancelled or refunded after its Sales Order was made.
 WITHDRAWN_AFTER = "withdrawn"
+# An order that ERPNext could not keep when it was read (refused_drafts.py).
+SET_ASIDE = "set_aside"
 MODEL = "PIM Product Model"
 LISTING = "PIM Listing"
 SKU = "PIM SKU"
@@ -549,7 +553,7 @@ def _order_rows(filters, limit, or_filters=None, start=0, oldest_first=False):
 			"number": row.order_number,
 			"customer": row.customer_name or _("No name given"),
 			"shop": row.store_name or row.external_instance,
-			"total": _money(row.total, row.currency),
+			"total": _money(row.total, row.currency) if row.currency else None,
 			"placed": _day(row.date_created),
 			"why": row.problem if row.intake_state == NEEDS_A_PERSON else None,
 			# What was promised to the customer decides which order is looked at first.
@@ -604,13 +608,15 @@ def order(name):
 		"next": next_step(doc, lines),
 		"lines": lines,
 		"money": _money_lines(doc),
-		"total": _money(doc.total, doc.currency),
+		"total": _money(doc.total, doc.currency) if doc.currency else None,
 		"paid_by": doc.payment_method_title or doc.payment_method,
 		"payment_reference": doc.transaction_id,
 		"customer": {
 			"name": doc.customer_name,
 			"phone": doc.customer_phone,
 			"email": doc.customer_email,
+			# As the customer typed it, where ERPNext takes it for no email address.
+			"email_mistyped": customer_details.email_as_typed(customer_details.typed_email(record)),
 			"note": doc.customer_note,
 		},
 		"delivery": _delivery(doc, record),
@@ -695,6 +701,22 @@ def next_step(doc, lines=()):
 				step["buttons"].append(_open("Sales Order", doc.sales_order, _("Open the Sales Order")))
 			if state == NEEDS_A_PERSON:
 				step["buttons"].append(_dealt_button())
+	elif refused_drafts.was_set_aside(doc):
+		# There is nothing yet to make a draft from. What stops it stands in the shop.
+		step.update(
+			tone="orange",
+			title=_("The shop's order could not be taken over"),
+			why=doc.problem,
+			case=SET_ASIDE,
+		)
+		if decides:
+			step["buttons"] += admin_pages.order_button(doc)
+			if kind_of(doc.external_instance) != MEDUSA:
+				# Every order of a Medusa store is read again in each round by itself.
+				again = _button("make", _("Read the order from the shop again"))
+				again["does"] = _("If it is right by then, the draft Sales Order is made.")
+				step["buttons"].append(again)
+			step["buttons"].append(_dealt_button())
 	elif state == NEEDS_A_PERSON:
 		step.update(tone="orange", title=_("This order needs help"), why=doc.problem)
 		unknown = [line["name"] for line in lines if not line["known"]]

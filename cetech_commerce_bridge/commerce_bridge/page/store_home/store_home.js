@@ -322,6 +322,11 @@
 		html += nextHtml(path ? path.next : order.next);
 		if (path) html += guided().bottomHtml(path, { noQueue: true });
 
+		if (!order.total) {
+			// An order that ERPNext could not take over: nobody read its goods yet, and 0.00 would be wrong.
+			html += '<section class="cb-card"><h2>' + esc(t("What was bought")) + '</h2><p class="cb-muted">' + esc(t("ERPNext has the order's number only. Its goods, its customer and its total stand in the shop.")) + "</p></section>";
+			return html;
+		}
 		html += '<section class="cb-card"><h2>' + esc(t("What was bought")) + "</h2>";
 		order.lines.forEach(function (line) {
 			html +=
@@ -348,8 +353,10 @@
 		const delivery = order.delivery;
 		html += '<section class="cb-card"><h2>' + esc(t("Customer and delivery")) + '</h2><dl class="cb-facts">';
 		html += fact(t("Name"), esc(customer.name));
-		html += fact(t("Phone"), customer.phone && '<a href="tel:' + esc(String(customer.phone).replace(/[^+\d]/g, "")) + '">' + esc(customer.phone) + "</a>");
+		html += fact(t("Phone"), customer.phone && (guided() ? guided().phoneHtml(customer.phone) : '<a href="tel:' + esc(String(customer.phone).replace(/[^+\d]/g, "")) + '">' + esc(customer.phone) + "</a>"));
 		html += fact(t("Email"), customer.email && '<a href="mailto:' + esc(customer.email) + '">' + esc(customer.email) + "</a>");
+		// ERPNext refuses such an address, so nothing is sent to it: somebody asks the customer.
+		html += fact(t("Email as typed"), customer.email_mistyped && esc(customer.email_mistyped) + " " + muted(t("This is no email address that works. Ask the customer for the right one.")));
 		html += fact(t("Delivery"), esc(delivery.how));
 		html += fact(t("When"), esc(delivery.when));
 		// Somebody else than whoever ordered gets the goods: their name, and their own number where the shop has one.

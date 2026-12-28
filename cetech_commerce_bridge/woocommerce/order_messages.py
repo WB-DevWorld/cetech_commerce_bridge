@@ -24,6 +24,7 @@ from frappe.utils import get_datetime
 from cetech_commerce_bridge.erasing import erased_payload, is_erased
 from cetech_commerce_bridge.receiving import MESSAGE, OUTCOME_HANDLED
 from cetech_commerce_bridge.receiving.handlers import HandleResult
+from cetech_commerce_bridge.refused_drafts import ASIDE, not_kept_words
 from cetech_commerce_bridge.woocommerce.client import CONNECTION
 from cetech_commerce_bridge.woocommerce.orders import (
 	ORDER,
@@ -31,7 +32,7 @@ from cetech_commerce_bridge.woocommerce.orders import (
 	WAITING,
 	_when,
 	in_gmt,
-	keep_order,
+	keep_or_say_why,
 	make_sales_order,
 	till_mark,
 )
@@ -55,7 +56,7 @@ def order_changed(message):
 			OUTCOME_HANDLED,
 			message=_("Not kept: the order was placed before the day in Only Orders Placed From."),
 		)
-	result = keep_order(store, record)
+	result = keep_or_say_why(store, record)
 	if result == "till":
 		if message.get("name"):
 			# Nothing of a till sale is kept: the message keeps its number, its state and how it was made.
@@ -70,6 +71,8 @@ def order_changed(message):
 		# The customer's details were erased: the message does not keep them either.
 		frappe.db.set_value(MESSAGE, message["name"], "payload", erased_payload(record))
 	name = f"{store}-o-{record.get('id')}"
+	if result == ASIDE:
+		return HandleResult(OUTCOME_HANDLED, message=not_kept_words(1))
 	text = _("Order kept ({0}).").format(result)
 	if (
 		connection.read_orders_hourly

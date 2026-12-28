@@ -65,6 +65,12 @@ test("the groups of the page are the groups the server makes, under the same nam
 test("a phone number becomes one a phone can call", () => {
 	const order = { number: "1", next: { tone: "gray", title: "x", buttons: [] }, lines: [], money: [], papers: [], total: "GHS 1", customer: { phone: "024 000-0000" }, delivery: {} };
 	assert.match(page.orderHtml(order), /href="tel:0240000000"/);
+	const mistyped = { ...order, customer: { ...order.customer, email: null, email_mistyped: "ama.@example.com" } };
+	assert.match(page.orderHtml(mistyped), /ama\.@example\.com.*This is no email address that works\. Ask the customer/);
+	assert.doesNotMatch(page.orderHtml(mistyped), /mailto:/);
+	const aside = page.orderHtml({ ...order, total: null, lines: [], money: [] });
+	assert.match(aside, /ERPNext has the order&#39;s number only|ERPNext has the order's number only/);
+	assert.doesNotMatch(aside, /0\.00|Customer and delivery/);
 });
 
 test("a parcel for somebody else than the buyer names them, and their own number where the shop has one", () => {

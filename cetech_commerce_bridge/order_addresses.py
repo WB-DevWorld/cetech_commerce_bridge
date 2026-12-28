@@ -18,7 +18,10 @@ the two there is nothing to send to, and no address is made.
 import frappe
 from frappe import _
 
-from cetech_commerce_bridge import ghana_regions
+from cetech_commerce_bridge import customer_details, ghana_regions
+
+# ERPNext names an Address after its title and its kind, in 140 characters.
+TITLE = 120
 
 
 def keep(customer, block, kind, order):
@@ -32,14 +35,15 @@ def keep(customer, block, kind, order):
 		return None
 	values = {
 		"address_type": kind,
-		"address_title": person(block) or _plain(order.customer_name) or customer,
+		"address_title": customer_details.name(person(block) or order.customer_name, TITLE)
+		or customer[:TITLE],
 		"address_line1": street or _("No street given"),
 		"address_line2": _plain(block.get("address_2"), 240),
 		"city": town or _("No town given"),
 		"pincode": _plain(block.get("postcode") or block.get("postal_code")),
 		# A checkout asks for one phone number, the buyer's. It is the only one there is for a parcel to
-		# somebody else, too.
-		"phone": _plain(block.get("phone") or order.customer_phone),
+		# somebody else, too. Of two numbers in one box ERPNext's address holds the first; the Contact has both.
+		"phone": customer_details.phone(block.get("phone")) or customer_details.phone(order.customer_phone),
 	}
 	return _the_same(customer, values) or _new(customer, order, values, country, ghana_regions.name_of(block))
 

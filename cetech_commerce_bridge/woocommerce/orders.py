@@ -85,7 +85,7 @@ from frappe.utils import (
 	strip_html,
 )
 
-from cetech_commerce_bridge import order_addresses, round_notes
+from cetech_commerce_bridge import customer_details, order_addresses, round_notes
 from cetech_commerce_bridge.channels import line_cost_centres
 from cetech_commerce_bridge.channels import tag_draft as tag_channel
 from cetech_commerce_bridge.company_skus import owner_of as company_sku_owner
@@ -94,7 +94,13 @@ from cetech_commerce_bridge.markets import MARKET, market_tax, order_problem, st
 from cetech_commerce_bridge.order_tags import platform_for_kind, tag_order
 from cetech_commerce_bridge.paystack.check import stands_against
 from cetech_commerce_bridge.receiving.inbox import without_secrets
-from cetech_commerce_bridge.refused_drafts import make_or_hand_over
+from cetech_commerce_bridge.refused_drafts import (
+	ASIDE,
+	keep_or_set_aside,
+	make_or_hand_over,
+	not_kept_words,
+	was_set_aside,
+)
 from cetech_commerce_bridge.regions import tag_draft
 from cetech_commerce_bridge.store_kinds import MEDUSA, kind_of, stores
 from cetech_commerce_bridge.woocommerce import delivery
@@ -247,7 +253,7 @@ def read_and_make(store, client=None, commit=True):
 				+ _("{0}; {1} (Store Orders, State Needs a Person).").format(
 					in_words(made[MADE], _("1 draft Sales Order made"), _("{0} draft Sales Orders made")),
 					in_words(
-						made[NEEDS_A_PERSON],
+						made[NEEDS_A_PERSON] + counts[ASIDE],
 						_("1 order waits for a person"),
 						_("{0} orders wait for a person"),
 					),
@@ -271,7 +277,7 @@ def read_orders(store, client=None, commit=True):
 	them changed since the last reading, so that an older order is never read, even when the store
 	changes it later. Without that day nothing is asked of the store, and the connection's note says
 	why. Returns counts of what was found."""
-	counts = {"read": 0, "new": 0, "changed": 0, "till": 0}
+	counts = {"read": 0, "new": 0, "changed": 0, "till": 0, ASIDE: 0}
 	connection = frappe.db.get_value(CONNECTION, store, ["orders_read_until", "drafts_from"], as_dict=True)
 	if not connection or not connection.drafts_from:
 		# Never every order the store ever had, with its customers' details (5 Dec 2026).
@@ -298,7 +304,7 @@ def read_orders(store, client=None, commit=True):
 			answer = client.get("orders", {**params, "page": page})
 			for record in answer.data or []:
 				counts["read"] += 1
-				counts[keep_order(store, record)] += 1
+				counts[keep_or_say_why(store, record)] += 1
 			if commit:
 				frappe.db.commit()
 			if page >= (answer.pages or 1):
@@ -324,6 +330,8 @@ def read_orders(store, client=None, commit=True):
 		counts["new"],
 		counts["changed"],
 	)
+	if counts[ASIDE]:
+		found += " " + not_kept_words(counts[ASIDE])
 	if counts["till"]:
 		found += " " + _(
 			"{0}: no Sales Order is made for a till sale (Orders, Make Draft Sales Orders for Till Sales Too)."
@@ -368,6 +376,20 @@ def till_mark(record):
 	return None
 
 
+def keep_or_say_why(store, record):
+	"""Keep one order for a round or a message: one that ERPNext refuses waits for a person with the reason,
+	and never stops the orders after it. Returns what `keep_order` does, or aside."""
+	number = str(record.get("id") or "")
+	return keep_or_set_aside(
+		lambda: keep_order(store, record),
+		store,
+		f"{store}-o-{number}",
+		number,
+		record.get("number") or number,
+		str(record.get("status") or "")[:140],
+	)
+
+
 def keep_order(store, record):
 	"""Keep one order as the store has it. Returns new, changed or read; or till for a sale at the
 	shop's own till that is left out, of which nothing is kept."""
@@ -398,15 +420,16 @@ def keep_order(store, record):
 		"date_created": _when(record.get("date_created_gmt") or record.get("date_created")),
 		"date_paid": _when(record.get("date_paid_gmt") or record.get("date_paid")),
 		"customer_name": _person(billing),
-		"customer_email": (billing.get("email") or "").strip().lower() or None,
-		"customer_phone": billing.get("phone") or None,
+		"customer_email": customer_details.email(billing.get("email")),
+		"customer_phone": str(billing.get("phone") or "").strip()[:140] or None,
 		"store_customer_id": _customer_number(record.get("customer_id")),
 		"currency": record.get("currency"),
 		"total": flt(record.get("total")),
 		"shipping_total": flt(record.get("shipping_total")),
 		"total_tax": flt(record.get("total_tax")),
 		"discount_total": flt(record.get("discount_total")),
-		"payment_method_title": record.get("payment_method_title"),
+		# A plugin may put its whole instruction in the name of its payment method.
+		"payment_method_title": str(record.get("payment_method_title") or "").strip()[:140] or None,
 		"transaction_id": (str(record.get("transaction_id") or "").strip() or None),
 		"payment_method": record.get("payment_method") or None,
 		"refunded_total": _refunded(record),
@@ -432,9 +455,12 @@ def keep_order(store, record):
 			"refunded_total",
 			"total",
 			"store_record",
+			"currency",
 		],
 		as_dict=True,
 	)
+	if existing and was_set_aside(existing):
+		existing.update(intake_state=WAITING, store_status=None)
 	if not existing:
 		doc = frappe.get_doc(
 			{
@@ -666,7 +692,7 @@ def read_again(name):
 		return False
 	if not isinstance(record, dict) or str(record.get("id")) != str(order.store_order_id):
 		return False
-	keep_order(order.external_instance, record)
+	keep_or_say_why(order.external_instance, record)
 	return True
 
 
@@ -702,6 +728,9 @@ def _make_sales_order(name):
 	order = frappe.get_doc(ORDER, name)
 	if order.sales_order or order.intake_state not in (WAITING, NEEDS_A_PERSON):
 		return "skipped"
+	if was_set_aside(order):
+		# It could not be kept whole, so there is nothing to make a draft from. The reason stays.
+		return NEEDS_A_PERSON
 	if order.store_status == FAILED and order.date_paid and not order.payment_checked_on:
 		order.payment_problem = 1
 		return _set(order, NEEDS_A_PERSON, failed_after_it_was_paid(order.transaction_id))
@@ -913,6 +942,8 @@ def _tell_sales_order(sales_order, order, record):
 		parts.append(_('the customer\'s note "{0}"').format(note))
 	if payment := _payment_words(order):
 		parts.append(payment)
+	if mistyped := customer_details.mistyped_words(record):
+		parts.append(escape_html(mistyped))
 	if parts:
 		sales_order.add_comment("Comment", _("From the store: {0}.").format("; ".join(parts)))
 	delivery.tell_sales_order(sales_order, order, record)
@@ -1231,7 +1262,11 @@ def _new_customer(order, record):
 	customer = frappe.get_doc(
 		{
 			"doctype": "Customer",
-			"customer_name": (company or order.customer_name or email or _("Store customer"))[:140],
+			"customer_name": customer_details.name(
+				company or order.customer_name, customer_details.CUSTOMER_NAME
+			)
+			or email
+			or _("Store customer"),
 			"customer_type": "Company" if company else "Individual",
 			"customer_group": _default("customer_group", "Customer Group"),
 			"territory": _default("territory", "Territory"),
@@ -1239,18 +1274,9 @@ def _new_customer(order, record):
 	)
 	customer.flags.ignore_permissions = True
 	customer.insert()
-	contact = {
-		"doctype": "Contact",
-		"first_name": (billing.get("first_name") or order.customer_name or email or _("Store customer"))[
-			:140
-		],
-		"last_name": billing.get("last_name") or None,
-		"links": [{"link_doctype": "Customer", "link_name": customer.name}],
-	}
-	if email:
-		contact["email_ids"] = [{"email_id": email, "is_primary": 1}]
-	if order.customer_phone:
-		contact["phone_nos"] = [{"phone": order.customer_phone, "is_primary_phone": 1}]
+	named = (billing.get("first_name"), billing.get("last_name"))
+	person = named if any(named) else order.customer_name
+	contact = customer_details.contact(customer.name, person, email, order.customer_phone)
 	frappe.get_doc(contact).insert(ignore_permissions=True)
 	return customer.name
 
