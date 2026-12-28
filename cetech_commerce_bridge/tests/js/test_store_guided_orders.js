@@ -92,6 +92,11 @@ test("where the goods go stands above the press, with a number to ring, and noth
 	assert.match(html, /Where it goes: <strong>To a bus station<\/strong> · Example Town · <a href="tel:\+233200000000">\+233 20 000 0000<\/a>/);
 	assert.match(html, /The customer wrote: Old Market &lt;b&gt;station&lt;\/b&gt;/);
 	assert.ok(html.indexOf("sg-where") < html.indexOf("sg-btn primary"));
+	const gift = guided.bannerHtml(Object.assign(order(), { where_to: { way: "Same day", who: "Esi <i>", place: "Adum 7", phone: "020", phone_of: "Kojo & Co" } }));
+	assert.match(gift, /<strong>Same day<\/strong> · for Esi &lt;i&gt; · Adum 7 · <a href="tel:020">020<\/a> \(the number of Kojo &amp; Co, who ordered\)/);
+	assert.ok(!gift.includes("Print the paper"));
+	const paper = guided.bannerHtml(Object.assign(order(), { where_to: { way: "Same day", paper: "/printview?name=DN-1&format=Parcel+paper" } }));
+	assert.match(paper, /<a href="\/printview\?name=DN-1&amp;format=Parcel\+paper" target="_blank" rel="noopener">Print the paper for the parcel<\/a>/);
 	const none = guided.bannerHtml(order());
 	assert.ok(!none.includes("sg-where") && !none.includes("Where it goes"));
 	const noteOnly = guided.bannerHtml(Object.assign(order(), { where_to: { note: "Ring twice" } }));

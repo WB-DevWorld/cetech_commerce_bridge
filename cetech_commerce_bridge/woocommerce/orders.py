@@ -85,7 +85,7 @@ from frappe.utils import (
 	strip_html,
 )
 
-from cetech_commerce_bridge import ghana_regions, round_notes
+from cetech_commerce_bridge import order_addresses, round_notes
 from cetech_commerce_bridge.channels import line_cost_centres
 from cetech_commerce_bridge.channels import tag_draft as tag_channel
 from cetech_commerce_bridge.company_skus import owner_of as company_sku_owner
@@ -774,8 +774,8 @@ def _make_sales_order(name):
 		return _set(order, NEEDS_A_PERSON, " ".join(problems) or _("The order has no lines."))
 
 	customer = _customer(order, record)
-	billing = _address(customer, record.get("billing") or {}, "Billing", order)
-	shipping = _address(customer, record.get("shipping") or {}, "Shipping", order) or billing
+	billing = order_addresses.keep(customer, record.get("billing") or {}, "Billing", order)
+	shipping = order_addresses.keep(customer, record.get("shipping") or {}, "Shipping", order) or billing
 	day = getdate(order.date_created or now_datetime())
 	price_list = connection.order_price_list or frappe.db.get_single_value(
 		"Selling Settings", "selling_price_list"
@@ -1062,53 +1062,8 @@ def _refunded(record):
 	return round(sum(abs(flt(refund.get("total"))) for refund in record.get("refunds") or []), 2)
 
 
-# Addresses
+# Lines and customers
 # ---------
-
-
-def _address(customer, block, kind, order):
-	"""An ERPNext Address of the customer for one of the order's addresses, or None when it has none.
-
-	An address the customer already has, with the same first line, town and postcode, is used again.
-	"""
-	line1 = (block.get("address_1") or "").strip()[:240]
-	city = (block.get("city") or "").strip()[:140]
-	code = (block.get("country") or "").strip().lower()
-	country = frappe.db.get_value("Country", {"code": code}, "name") if code else None
-	if not line1 or not city or not country:
-		return None
-	postcode = (block.get("postcode") or "").strip()[:140]
-	found = frappe.db.sql(
-		"""select address.name from `tabAddress` address
-		join `tabDynamic Link` link on link.parent = address.name and link.parenttype = 'Address'
-		where link.link_doctype = 'Customer' and link.link_name = %s
-			and address.address_type = %s and address.address_line1 = %s and address.city = %s
-			and ifnull(address.pincode, '') = %s and address.disabled = 0
-		limit 1""",
-		(customer, kind, line1, city, postcode),
-	)
-	if found:
-		return found[0][0]
-	phone = block.get("phone") or (order.customer_phone if kind == "Billing" else None)
-	address = frappe.get_doc(
-		{
-			"doctype": "Address",
-			"address_title": (_person(block) or order.customer_name or customer)[:140],
-			"address_type": kind,
-			"address_line1": line1,
-			"address_line2": (block.get("address_2") or "").strip()[:240] or None,
-			"city": city,
-			"state": ghana_regions.name_of(block)[:140] or None,
-			"pincode": postcode or None,
-			"country": country,
-			"email_id": order.customer_email if kind == "Billing" else None,
-			"phone": (phone or "")[:140] or None,
-			"links": [{"link_doctype": "Customer", "link_name": customer}],
-		}
-	)
-	address.flags.ignore_permissions = True
-	address.insert()
-	return address.name
 
 
 def _line_item(store, line):

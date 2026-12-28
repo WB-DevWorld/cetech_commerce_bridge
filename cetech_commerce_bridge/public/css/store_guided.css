@@ -64,6 +64,7 @@
 .sg-where { margin: 4px 0 12px; }
 .sg-where p { margin: 0 0 2px; }
 .sg-where strong { font-weight: 600; }
+.sg-where a { text-decoration: underline; text-underline-offset: 3px; }
 .sg-what strong { color: var(--text-color); font-weight: 600; margin-right: 6px; }
 .sg .pim-way { margin-bottom: 6px; }
 .sg .pim-path, .sg-steps { margin: 0 0 10px; }

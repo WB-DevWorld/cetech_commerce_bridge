@@ -13,33 +13,64 @@ The row of a list names the delivery the customer chose, so that what leaves tod
 that the shop calls completed while ERPNext has sent nothing says so: its goods may have left before ERPNext
 knew the order, and nobody packs them a second time.
 
+A parcel may go to somebody else than whoever ordered it. ERPNext's form is headed with the customer's name, so
+the line names the person who gets the goods, and says whose phone number it gives when the shop asked for one
+number only.
+
 Reading only. Whoever has the form open may read the document, and ERPNext shows the customer's address and
-phone number on it; they are repeated here because an address without a street or a town is not kept in ERPNext
-at all, and its phone number is lost with it.
+phone number on it.
 """
 
+from urllib.parse import urlencode
+
+import frappe
 from frappe import _
 from frappe.utils import cint, flt
 
 COMPLETED = "completed"
+DELIVERY_NOTE = "Delivery Note"
+PAPER = "Parcel paper"
 # A row of a list has room for a choice's name, not for a paragraph.
 SHORT = 60
 
 
 def on_form(order):
-	"""``{"way", "when", "place", "phone", "note"}`` for the line over a form: what the customer chose, the day
-	or the hours the shop named, where it goes, whom to phone and what they wrote. None where nothing is known."""
+	"""``{"way", "when", "who", "place", "phone", "phone_of", "note"}`` for the line over a form: what the
+	customer chose, the day or the hours the shop named, who gets it and where, the number to ring and whose it is
+	when it is not theirs, and what the customer wrote. None where nothing is known."""
 	from cetech_commerce_bridge import simple
 
 	there = simple._delivery(order, simple._record(order))
 	found = {
 		"way": _plain(there["how"]),
 		"when": _plain(there["when"]),
+		"who": _plain(there["who"] or order.customer_name),
 		"place": _plain(there["where"]),
-		"phone": _plain(order.customer_phone),
+		"phone": _plain(there["phone"]),
+		"phone_of": _plain(there["phone_of"]),
 		"note": _plain(order.customer_note),
 	}
-	return found if any(found.values()) else None
+	return found if any(found[key] for key in ("way", "when", "place", "phone", "note")) else None
+
+
+def paper(here, notes):
+	"""The address that prints the paper for the parcel, or None.
+
+	The paper is a print design that the suite puts on a site ("Parcel paper": who gets the goods, where, the
+	delivery, the customer's note, and no prices), because ERPNext's own print the address of whoever paid. For
+	the Delivery Note on screen; on another form for the only draft, else the only note. ``notes``: the order's
+	Delivery Notes, without returns."""
+	if here[0] == DELIVERY_NOTE:
+		chosen = [note for note in notes if note.name == here[1]]
+	else:
+		chosen = [note for note in notes if note.docstatus == 0] or notes
+	if len(chosen) != 1 or not frappe.db.exists("Print Format", {"name": PAPER, "disabled": 0}):
+		return None
+	name = chosen[0].name
+	if not frappe.has_permission(DELIVERY_NOTE, "print", doc=name):
+		return None
+	asked = {"doctype": DELIVERY_NOTE, "name": name, "format": PAPER, "no_letterhead": 1, "trigger_print": 1}
+	return "/printview?" + urlencode(asked)
 
 
 def for_a_row(order):

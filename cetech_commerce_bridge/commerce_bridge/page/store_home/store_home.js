@@ -352,6 +352,8 @@
 		html += fact(t("Email"), customer.email && '<a href="mailto:' + esc(customer.email) + '">' + esc(customer.email) + "</a>");
 		html += fact(t("Delivery"), esc(delivery.how));
 		html += fact(t("When"), esc(delivery.when));
+		// Somebody else than whoever ordered gets the goods: their name, and their own number where the shop has one.
+		html += fact(t("Goes to"), delivery.who && esc([delivery.who, delivery.phone_of ? null : delivery.phone].filter(Boolean).join(" · ")));
 		html += fact(t("Where"), esc(delivery.where));
 		html += fact(t("Collect in cash"), esc(delivery.collect));
 		html += fact(t("Their note"), esc(customer.note));

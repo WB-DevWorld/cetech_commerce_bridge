@@ -45,7 +45,7 @@ class TestWhereAnOrderGoes(GuidedCase):
 			self.assertEqual({key: found["where_to"][key] for key in wanted}, wanted)
 
 		self.assertFalse(as_user(self.keeper, lambda: frappe.has_permission("Bridge Store Order", "read")))
-		# This order's address has no street, so ERPNext keeps none, and no phone number with it.
+		# This order's address names no place, so ERPNext keeps none, and no phone number with it.
 		self.assertFalse(draft.shipping_address_name or draft.customer_address)
 		says(self.on_form(self.keeper, "Sales Order", draft.name))
 		says(self.on_form(self.keeper, "Delivery Note", None, sales_order=draft.name))
@@ -77,6 +77,66 @@ class TestWhereAnOrderGoes(GuidedCase):
 			({}, ""),
 		):
 			self.assertEqual(ghana_regions.name_of(address), name)
+
+	def test_a_parcel_for_somebody_else_names_them_and_whose_number_it_gives(self):
+		"""The form is headed with the name of whoever ordered; the parcel goes to another person."""
+		esi = {
+			"first_name": "Esi",
+			"last_name": "Owusu",
+			"address_1": "Adum 7",
+			"city": "Kumasi",
+			"country": "GH",
+		}
+		draft = self.bus_order(9708, shipping=esi)
+		draft.submit()
+		buyer = self.kept(9708).customer_name
+		found = self.on_form(self.keeper, "Sales Order", draft.name)["where_to"]
+		self.assertEqual(
+			(found["who"], found["phone"], found["phone_of"]), ("Esi Owusu", "0200000000", buyer)
+		)
+		page = as_user(self.sales, simple.order, self.name(9708))["delivery"]
+		self.assertEqual((page["who"], page["phone_of"]), ("Esi Owusu", buyer))
+		# With a number of her own that one is given, and nobody else is named.
+		other = self.bus_order(9709, shipping={**esi, "phone": "0200000077"})
+		other.submit()
+		found = self.on_form(self.keeper, "Sales Order", other.name)["where_to"]
+		self.assertEqual((found["phone"], found["phone_of"]), ("0200000077", None))
+		# Whoever orders for themselves is named once, as the one who gets it.
+		own = self.bus_order(9710)
+		own.submit()
+		found = self.on_form(self.keeper, "Sales Order", own.name)["where_to"]
+		self.assertEqual((found["who"], found["phone_of"]), (self.kept(9710).customer_name, None))
+		self.assertIsNone(as_user(self.sales, simple.order, self.name(9710))["delivery"]["who"])
+
+	def test_the_parcels_paper_is_printed_in_one_press_where_the_site_has_it(self):
+		draft = self.bus_order(9711)
+		draft.submit()
+
+		def paper(doctype, name):
+			return self.on_form(self.keeper, doctype, name)["where_to"]["paper"]
+
+		note = self.draft_note(draft)
+		self.assertIsNone(paper("Delivery Note", note.name), "a site without the design offers nothing")
+		design = frappe.get_doc(
+			{
+				"doctype": "Print Format",
+				"name": where_to.PAPER,
+				"doc_type": "Delivery Note",
+				"module": "Stock",
+				"standard": "No",
+				"custom_format": 1,
+				"print_format_type": "Jinja",
+				"html": "<p>{{ doc.name }}</p>",
+			}
+		).insert(ignore_permissions=True)
+		address = paper("Delivery Note", note.name)
+		self.assertIn(f"name={note.name}&format=Parcel+paper", address)
+		self.assertEqual(paper("Sales Order", draft.name), address, "the only parcel of this order")
+		# It is still to be had after the goods left; switched off, nobody is led to it.
+		as_user(self.keeper, submit, "Delivery Note", note.name)
+		self.assertEqual(paper("Delivery Note", note.name), address)
+		design.db_set("disabled", 1)
+		self.assertIsNone(paper("Delivery Note", note.name))
 
 	def test_a_form_about_money_says_nothing_of_it(self):
 		self.payments_on()

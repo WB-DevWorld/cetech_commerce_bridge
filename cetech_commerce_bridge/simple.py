@@ -21,6 +21,7 @@ from cetech_commerce_bridge import (
 	delivery_setup,
 	ghana_regions,
 	off_sale,
+	order_addresses,
 	waiting_money,
 )
 from cetech_commerce_bridge.amounts import amount_said
@@ -1026,9 +1027,17 @@ def _delivery(doc, record):
 	)
 	if there := abroad.country(doc, company):
 		parts += [address.get("postcode") or address.get("postal_code"), there]
+	phone = str(address.get("phone") or "").strip()
+	who = order_addresses.person(address)
+	other = bool(who and who.lower() != (doc.customer_name or "").strip().lower())
 	return {
 		"how": doc.de_delivery_option or doc.delivery_method,
 		"when": doc.de_estimate,
+		# Who gets the goods, where that is not whoever ordered them, and the number to ring: a checkout
+		# asks for one phone number, the buyer's.
+		"who": who if other else None,
+		"phone": phone or doc.customer_phone,
+		"phone_of": doc.customer_name if other and not phone else None,
 		"where": doc.de_pickup_location or ", ".join(str(part) for part in parts if part),
 		"collect": cash.to_collect(doc),
 	}
