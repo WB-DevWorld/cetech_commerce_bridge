@@ -12,10 +12,11 @@ import frappe
 
 from cetech_commerce_bridge import simple
 from cetech_commerce_bridge.guided import orders as guided
-from cetech_commerce_bridge.guided import shelf
+from cetech_commerce_bridge.guided import part, shelf
 from cetech_commerce_bridge.tests import erp
-from cetech_commerce_bridge.tests.test_collection import as_user
+from cetech_commerce_bridge.tests.test_collection import FLAT_RATE, as_user
 from cetech_commerce_bridge.tests.test_guided_orders import GuidedCase
+from cetech_commerce_bridge.tests.test_medusa_trade_prices import item
 
 GONE = "The goods are not on the shelf"
 
@@ -232,3 +233,108 @@ class TestWhoseTurnItIs(GuidedCase):
 			[row["number"] for row in rows if row["todo"]["words"].startswith("Other orders")],
 			["7912", "7913", "7914", "7915"],
 		)
+
+
+class TestThePartThatIsThere(GuidedCase):
+	"""What the shelf holds for an order goes now, and the rest follows (guided/part.py)."""
+
+	def setUp(self):
+		super().setUp()
+		self.order = self.kept_order(7921)
+		self.place, self.rope = self.order.items[0].warehouse, self.order.items[0].item_code
+		frappe.db.set_value("Item", self.rope, "is_stock_item", 1)
+
+	def shelf_has(self, held, item=None):
+		erp.stock(item or self.rope, self.place, held, 4)
+
+	def with_a_second_product(self):
+		hook = item("PART-HOOK")
+		self.order.append(
+			"items",
+			{
+				"item_code": hook,
+				"qty": 2,
+				"rate": 5,
+				"warehouse": self.place,
+				"delivery_date": self.order.delivery_date,
+			},
+		)
+		self.order.save()
+		return hook
+
+	def card(self):
+		return self.on_form(self.keeper, "Sales Order", self.order.name)["next"]
+
+	def press(self):
+		return next(button for button in self.card()["buttons"] if button.get("make_note"))
+
+	def pack(self):
+		return as_user(self.keeper, part.pack, self.order.name)
+
+	def goods(self, note):
+		return [(row.item_code, row.qty, row.stock_qty) for row in note.items]
+
+	def test_some_of_the_pieces_go_and_the_draft_names_what_follows(self):
+		self.order.submit()
+		self.shelf_has(3)
+		press = self.press()
+		self.assertEqual((press["label"], press["part"]), ("Hand over what is there", part.PACK))
+		self.assertIn("a new Delivery Note with 3 of Progress Rope, and nothing else", press["does"])
+		self.assertIn("What is there can go now, if the customer wants to come twice", self.card()["why"])
+		note = self.pack()
+		self.assertTrue(note.is_new(), "nothing is saved before the storekeeper says so")
+		self.assertEqual(self.goods(note), [(self.rope, 3, 3)])
+		self.assertEqual(note.total, 30)
+		as_user(self.keeper, note.insert)
+		card = self.on_form(self.keeper, "Delivery Note", note.name)["next"]
+		self.assertNotEqual(card["title"], GONE)
+		self.assertIn("The rest of the order follows later: 1 of Progress Rope.", card["why"])
+		self.assertEqual(self.pack().name, note.name, "a draft that is begun is opened, never a second one")
+
+	def test_the_product_that_is_missing_stays_off_the_note(self):
+		hook = self.with_a_second_product()
+		self.order.submit()
+		self.shelf_has(0)
+		self.shelf_has(2, hook)
+		self.assertIn("with 2 of", self.press()["does"])
+		note = self.pack()
+		self.assertEqual(self.goods(note), [(hook, 2, 2)])
+		self.assertEqual([row.idx for row in note.items], [1])
+
+	def test_an_order_that_is_delivered_is_sent_in_two_deliveries(self):
+		order = self.kept_order(7922, shipping_lines=FLAT_RATE)
+		order.submit()
+		self.shelf_has(1)
+		card = self.on_form(self.keeper, "Sales Order", order.name)["next"]
+		self.assertIn("if the customer wants it in two deliveries", card["why"])
+		self.assertIn("Send what is there", [button["label"] for button in card["buttons"]])
+
+	def test_where_nothing_is_there_the_press_is_the_old_one(self):
+		self.order.submit()
+		self.shelf_has(0)
+		press = self.press()
+		self.assertEqual((press["label"], press.get("part")), ("Make its Delivery Note", None))
+		with self.assertRaisesRegex(frappe.ValidationError, "Nothing of .* is on the shelf any more"):
+			self.pack()
+
+	def test_once_everything_came_all_of_it_goes(self):
+		self.order.submit()
+		self.shelf_has(4)
+		self.assertEqual(self.goods(self.pack()), [(self.rope, 4, 4)])
+
+	def test_a_draft_with_more_than_is_there_still_says_so(self):
+		self.order.submit()
+		self.shelf_has(3)
+		note = self.draft_note(self.order)
+		card = self.on_form(self.keeper, "Delivery Note", note.name)["next"]
+		self.assertEqual(card["title"], GONE)
+		self.assertIn("lower the quantities on the draft", card["why"])
+
+	def test_of_a_pack_only_whole_ones_go(self):
+		self.order.submit()
+		frappe.db.set_value(
+			"Sales Order Item", self.order.items[0].name, {"conversion_factor": 3, "stock_qty": 12}
+		)
+		self.shelf_has(7)
+		lines = shelf.short([self.order.name])[self.order.name]
+		self.assertEqual([row.now for row in part._to_send(self.order.name, lines)], [2])

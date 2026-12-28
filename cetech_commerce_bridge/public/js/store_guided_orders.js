@@ -607,6 +607,8 @@
 			// On the Sales Order itself this is the form's own Create, Delivery Note, which asks for the day
 			// where the lines have several. From any other place it is the same function by name.
 			const here = frm && frm.doctype === "Sales Order" && frm.doc.name === button.name;
+			// Only what stands on the shelf now, and the rest later.
+			if (button.part) return frappe.model.open_mapped_doc({ method: button.part, source_name: button.name });
 			if (here && frm.cscript && frm.cscript.make_delivery_note_based_on_delivery_date) {
 				return frm.cscript.make_delivery_note_based_on_delivery_date(true);
 			}
