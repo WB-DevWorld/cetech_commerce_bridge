@@ -169,7 +169,7 @@ def say_so(card, facts):
 	lines = short([sales_order.name]).get(sales_order.name)
 	if not lines:
 		return
-	from cetech_commerce_bridge.guided import counting, for_orders, part
+	from cetech_commerce_bridge.guided import between, counting, for_orders, part
 
 	in_part = None
 	packed = next((note.name for note in facts.notes if note.docstatus == 0), None)
@@ -181,12 +181,19 @@ def say_so(card, facts):
 		if not others_come_first(lines):
 			in_part = part.offer(card, sales_order, lines, facts.kind == "collect")
 	counts, asks, brings, coming = counting.may_count(), None, None, []
+	passes = passing = None
 	turn = sales_order.docstatus == 1 and others_come_first(lines)
+	# What stands in the books of another company of ours is passed on, not counted a second time.
+	others = {} if turn else between.holders(lines, sales_order.company)
+	all_theirs = bool(others) and all(row.item in others for row in lines)
 	count = counting.button(sales_order.name, turn) if counts else None
 	if sales_order.docstatus == 1:
 		rows = for_orders.look(sales_order, lines)
+		if between.say_so(card, sales_order, (for_orders.button(sales_order.name, rows, turn),)):
+			return
 		if for_orders.say_so(card, sales_order, rows, count):
 			return
+		passes, passing = between.button(sales_order, rows, others)
 		asks, brings = (
 			for_orders.button(sales_order.name, rows, turn),
 			for_orders.bring_button(sales_order, rows),
@@ -202,19 +209,26 @@ def say_so(card, facts):
 		said.append(_("{0} more of its products are short too.").format(len(lines) - MOST_NAMED))
 	said += coming[:MOST_NAMED]
 	said += list(filter(None, (_known(row, sales_order.company) for row in lines[:MOST_NAMED])))
-	if counts and not turn:
+	said += between.words(lines[:MOST_NAMED], others)
+	if counts and others:
+		said.append(_("Count only what belongs to {0}.").format(sales_order.company))
+	elif counts and not turn:
 		said.append(_("Look on the shelf first, because the books can be wrong. Are they there? Count them."))
+	if passing:
+		said.append(passing)
 	if turn:
 		said.append(_what_to_do_meanwhile(asks, brings))
 		if counts:
 			said.append(_("Are there more on the shelf than the books say? Count them."))
+	elif sales_order.docstatus == 0 and all_theirs:
+		said.append(_("Check and submit the Sales Order: what comes next is on its page then."))
 	elif sales_order.docstatus == 0:
 		said.append(
 			_(
 				"Can they come? Then check and submit the Sales Order: the order's page asks the buyer for them next. If they cannot, agree with the customer, then cancel or refund the order at the shop."
 			)
 		)
-	else:
+	elif not (all_theirs and passing):
 		if not counts:
 			said.append(
 				_("Look on the shelf first: the count can be wrong, and then the stock is to be counted.")
@@ -256,10 +270,14 @@ def say_so(card, facts):
 	# goods are there and are for other orders, it comes last. To bring goods from another store comes before
 	# buying them.
 	first = []
-	for answer in filter(None, (brings, asks, count) if turn else (count, brings, asks)):
-		first.append(dict(answer, minor=1) if first else answer)
-	others = card.get("buttons") or []
-	card["buttons"] = others + first if sales_order.docstatus == 0 else first + others
+	# Where another company of ours has them, to count them is last, and nothing leads where somebody else has
+	# to have them passed on.
+	order = (brings, asks, count) if turn or others else (count, brings, asks)
+	waits = bool(all_theirs and passing and not passes)
+	for answer in filter(None, (passes, *order)):
+		first.append(dict(answer, minor=1) if first or waits else answer)
+	before = card.get("buttons") or []
+	card["buttons"] = before + first if sales_order.docstatus == 0 else first + before
 	card["why"] = " ".join(said)
 	for button in card.get("buttons") or []:
 		if sales_order.docstatus == 0 and button.get("doctype") == SALES_ORDER:

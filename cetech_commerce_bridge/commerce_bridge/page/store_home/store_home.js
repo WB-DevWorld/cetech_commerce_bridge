@@ -58,7 +58,7 @@
 	const BILLS = ["bills", "pay"];
 	// ... and their part of a shop's order: the payment, the customer's invoice (guided/orders.py) and the
 	// cash our riders bring back (dispatch/cash.py).
-	const MONEY = ["book", "invoices", "rider_cash"];
+	const MONEY = ["book", "invoices", "between", "rider_cash"];
 
 	// The way before the product (public/js/store_guided_requests.js). Absent in a test that loads this file alone.
 	function guidedRequests() {

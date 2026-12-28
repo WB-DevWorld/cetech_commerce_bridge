@@ -11,7 +11,7 @@ const meta = JSON.parse(fs.readFileSync(path.join(DOCTYPE_DIR, "bridge_market.js
 
 test("warehouses, accounts and the tax template are offered only from the market's company", () => {
 	const doc = { order_company: "CETECH Ghana", currency: "GHS" };
-	for (const name of ["order_warehouse", "stock_warehouses", "delivery_account", "tax_account", "sales_tax_template"]) {
+	for (const name of ["order_warehouse", "stock_warehouses", "delivery_account", "fee_account", "tax_account", "sales_tax_template"]) {
 		assert.equal(page.filters(name, doc).company, "CETECH Ghana", name);
 	}
 	assert.equal(page.filters("order_warehouse", {}).company, "");
@@ -69,6 +69,7 @@ test("every box with a filter is on the form, and each is set on the form", () =
 	}
 	assert.deepEqual(set.sort(), [
 		"delivery_account",
+		"fee_account",
 		"order_warehouse",
 		"sale_price_list",
 		"sales_tax_template",

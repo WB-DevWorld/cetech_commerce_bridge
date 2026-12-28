@@ -291,6 +291,15 @@ If the line says "ERPNext does not let your login read this customer's address" 
 
 **Another store of the company has them?** Then they need not be bought. The order has **Have them brought from ...** first, and asking a buyer stands beside it. A storekeeper finds the move under **Goods to bring from another shop or store**, marked "An order waits for this", takes the goods from the shelf there, presses **Save the move**, and once they are here **They are there: book the move**. The box then leads on to the order. None there after all? Press **They cannot be brought**: the order asks for its goods in another way. If the shop cancels the order meanwhile, the same place reads **Nobody waits for these goods any more**, with **Stop the move**. A store that has only a part of what the order needs? Have that part brought first. The card then asks for what is still missing, and names afterwards what comes from where.
 
+**Another of our companies has them?** The order says so, for example "Company A has 26 of Hammer 500 g in Stores - A. They are in that company's books: do not count them here." Seeing them on a shelf is not enough: counted for this order, the same hammers would stand in the books of both companies. They are passed on instead, and each step says who does it:
+
+1. Whoever buys presses **Have them passed on from ...** on the order. That orders them from the other company for this order.
+2. Whoever checks the other company's Sales Orders presses **Submit ...'s Sales Order**, where the first press could not do that by itself.
+3. Accounts find it under **Goods that pass between our companies** on their first page: **Make ...'s invoice**, save it, book it. The goods leave the other company's stock.
+4. Accounts press **Take the goods in for ...**, save the bill and book it. The goods are on the shelf of the order, and **Go on with order ...** leads back to it.
+
+Is there a sentence and no button? Then the two companies are not set up to trade with each other, or the product has no price on "Shop transfer (before VAT)": it says whom to ask.
+
 For a buyer, a list that holds goods of an order says so ("An order waits for this") and names the order, with a way there and back. When the last of an order's goods are received, the line over the Purchase Receipt says that the order can be packed and leads to it.
 
 When a shop takes such an order back, its goods leave the buyer's list while that is a draft. Has buying taken it over already, close the Sales Order instead of cancelling it: ERPNext does not cancel an order that goods were ordered for. A list on which nobody waits any more says so and asks the buyer: **Stop it: nothing is bought**, or order the goods all the same because the shop can sell them.
@@ -730,7 +739,7 @@ Sending needs a key made for **Read/Write** at the store, **What the Key May Do*
 
 Under **Orders** on the connection:
 
-1. Fill in **Company for Orders**, **Warehouse for Order Lines**, **Selling Price List** (it only fills the form; each line keeps the store's price), **Account for Delivery Charges** and **Account for Tax**. Without an account, an order with that charge waits for a person.
+1. Fill in **Company for Orders**, **Warehouse for Order Lines**, **Selling Price List** (it only fills the form; each line keeps the store's price), **Account for Delivery Charges**, **Account for Other Charges** (for a fee that a plugin of the shop adds, such as a handling charge) and **Account for Tax**. A shop with a market has these on its market instead. Without an account, an order with that charge waits for a person: the order's page says which box is empty, and **Choose it in the shop's settings** opens it.
 2. **Only Orders Placed From**: the first day whose orders are read and become drafts. Choose it before the first Bring in orders: every reading asks the store only for the orders placed from that day, so that the store's older orders and their customers' details are not brought in, not even when the store changes such an order later, and years of old orders never all become drafts at once. Until it is chosen, no orders are read and Make draft Sales Orders makes none; each says so.
 3. Save.
 4. **Orders > Bring in orders (read only)**. It asks first: "It reads only, but it brings in the customers' names, emails, phones and addresses." Yes: "Reading orders in the background." **What the Last Reading Found**, on the connection, then says how many orders were read, or why the reading stopped. For a real store, only on Frank's word.

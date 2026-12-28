@@ -492,13 +492,38 @@ class TestDraftSalesOrders(OrdersCase):
 		self.assertEqual(sorted(row.tax_amount for row in sales_order.taxes), [10, 20])
 		self.assertEqual(sales_order.grand_total, 280)
 
+	def test_what_a_plugin_of_the_shop_adds_is_booked_under_its_own_name(self):
+		fees = [
+			{"name": "Handling <b>charge</b>", "total": "5.00"},
+			{"name": "Trade discount", "total": "-12.50"},
+			{"name": "Nothing", "total": "0.00"},
+		]
+		self.read(order(2061, total="242.50", fee_lines=fees))
+		self.assertEqual(make_sales_order(f"{self.store}-o-2061"), NEEDS_A_PERSON)
+		problem = self.state(2061).problem
+		self.assertIn(f"Handling charge of 5.00 {erp.currency()} has no account yet", problem)
+		self.assertIn("under Account for Other Charges on the Store Connection", problem)
+		self.assertNotIn("Nothing", problem)
+		account = erp.account("Bridge Other Charges", "Chargeable")
+		frappe.db.set_value(CONNECTION, self.connection, "fee_account", account)
+		self.assertEqual(make_sales_order(f"{self.store}-o-2061"), MADE)
+		sales_order = frappe.get_doc("Sales Order", self.state(2061).sales_order)
+		self.assertEqual(
+			[(row.description, row.tax_amount, row.account_head) for row in sales_order.taxes],
+			[("Handling charge", 5, account), ("Trade discount", -12.5, account)],
+		)
+		self.assertEqual(sales_order.grand_total, 242.5)
+
 	def test_delivery_with_no_account_chosen_waits_for_a_person(self):
 		self.read(order(2004, total="270.00", shipping_total="20.00"))
 		self.assertEqual(make_sales_order(f"{self.store}-o-2004"), NEEDS_A_PERSON)
 		self.assertIn("Delivery", self.state(2004).problem)
 		# Money as money, and who chooses the account (check of 30 Nov 2026, wording 7 and 11).
-		self.assertIn(f"of 20.00 {erp.currency()} has no account chosen", self.state(2004).problem)
-		self.assertIn("A System Manager chooses one there: ask one.", self.state(2004).problem)
+		self.assertIn(f"of 20.00 {erp.currency()} has no account yet", self.state(2004).problem)
+		self.assertIn(
+			"A System Manager chooses one under Account for Delivery Charges on the Store Connection: ask one.",
+			self.state(2004).problem,
+		)
 		self.assertIsNone(self.state(2004).sales_order)
 
 	def test_a_line_with_no_erpnext_item_waits_for_a_person(self):

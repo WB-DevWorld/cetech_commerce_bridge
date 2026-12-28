@@ -127,7 +127,7 @@ def _asked_for(row, doc, currency):
 		uom=item.stock_uom,
 		needs=row.needs,
 		books=books,
-		after=shelf.after_the_others(row),
+		after=" ".join(filter(None, (shelf.after_the_others(row), _of_another_company(row, doc.company)))),
 		opening=opening,
 		# ERPNext keeps the cost it has: nobody is asked for another one.
 		keeps_cost=bool(not opening and cost and not estimate),
@@ -136,6 +136,13 @@ def _asked_for(row, doc, currency):
 		estimate=estimate,
 		numbered=bool(cint(item.has_serial_no) or cint(item.has_batch_no)),
 	)
+
+
+def _of_another_company(row, company):
+	"""Whoever counts sees all that lies there, also what stands in the books of another company of ours."""
+	from cetech_commerce_bridge.guided import between
+
+	return between.known(row.item, row.title, company)
 
 
 def _cost(row, doc, item, opening, currency):

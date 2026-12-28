@@ -26,7 +26,7 @@ from frappe import _
 from frappe.utils import cint, flt, getdate, nowdate
 
 from cetech_commerce_bridge.amounts import amount_said
-from cetech_commerce_bridge.guided import market, once
+from cetech_commerce_bridge.guided import between, market, once
 from cetech_commerce_bridge.guided import requests as guided
 from cetech_commerce_bridge.guided.requests import BILL, PAYMENT, RECEIPT
 
@@ -365,7 +365,8 @@ def on_bill(form):
 	if form.docstatus == 2 or not any(row.receipt or row.purchase_order for row in form.rows):
 		return None
 	if form.internal:
-		return None
+		# But for the one that takes goods in for an order of a shop.
+		return None if form.is_return else between.on_bill(form)
 	if form.is_return:
 		return _on_debit_note(form)
 	if form.new:
