@@ -211,7 +211,10 @@ page_renderer = [
 # Staff sign in with AccessLobby (signin/__init__.py, docs/SIGN_IN.md): the button on Frappe's own
 # sign-in page, and the watch over sessions opened that way. All off until AccessLobby Settings is on.
 update_website_context = ["cetech_commerce_bridge.signin.pages.login_button"]
-before_request = ["cetech_commerce_bridge.signin.sessions.check"]
+before_request = [
+	"cetech_commerce_bridge.signin.sessions.check",
+	"cetech_commerce_bridge.signin.pages.keep_the_whole_address",
+]
 on_logout = ["cetech_commerce_bridge.signin.sessions.on_logout"]
 default_log_clearing_doctypes = {"AccessLobby Session": 30}
 

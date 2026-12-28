@@ -12,9 +12,9 @@ from cetech_commerce_bridge.signin import SignInError, address, client
 
 class AccessLobbySettings(Document):
 	def validate(self):
-		for field in ("issuer", "api_url", "client_id"):
+		for field in ("issuer", "api_url", "client_id", "ask_url"):
 			self.set(field, (self.get(field) or "").strip().rstrip("/"))
-		for field in ("issuer", "api_url"):
+		for field in ("issuer", "api_url", "ask_url"):
 			if self.get(field):
 				_check_address(self.meta.get_label(field), self.get(field))
 		if not self.enabled:

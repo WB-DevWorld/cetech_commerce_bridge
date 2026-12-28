@@ -14,12 +14,14 @@ import hmac
 import re
 import secrets
 import time
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import quote, urlencode, urlsplit
 
 import frappe
 from frappe.sessions import hash_sid
+from werkzeug.urls import iri_to_uri
 
 from cetech_commerce_bridge.signin import (
+	BASE,
 	LINK,
 	PASSWORD_ONLY,
 	SignInError,
@@ -31,7 +33,11 @@ from cetech_commerce_bridge.signin import (
 )
 
 COOKIE = "accesslobby_way_in"
-MINUTES = 10
+# As long as the link in AccessLobby's own email works: somebody may have to confirm theirs first.
+MINUTES = 30
+# For how long a sign-in that came to nothing still knows the page the person wanted: a working day.
+WANTED_HOURS = 8
+LONGEST_PATH = 1000
 
 
 def _random():
@@ -44,6 +50,10 @@ def _digest(value):
 
 def _flow_key(state):
 	return f"accesslobby_flow:{_digest(state)}"
+
+
+def _wanted_key(state):
+	return f"accesslobby_wanted:{_digest(state)}"
 
 
 def begin(purpose, redirect_to=None):
@@ -62,6 +72,8 @@ def begin(purpose, redirect_to=None):
 		"began": int(time.time()),
 		"redirect_to": safe_path(redirect_to),
 	}
+	if purpose == "connect":
+		flow["redirect_to"] = home_path(flow["redirect_to"])
 	ask = {
 		"client_id": conf.client_id,
 		"redirect_uri": address("callback"),
@@ -78,7 +90,13 @@ def begin(purpose, redirect_to=None):
 		flow.update(user=may_connect(frappe.session.user), session=hash_sid(frappe.session.sid))
 		ask.update(prompt="login", max_age="0")
 	frappe.cache.set_value(_flow_key(state), flow, expires_in_sec=MINUTES * 60)
-	frappe.local.cookie_manager.set_cookie(COOKIE, browser, httponly=True, max_age=MINUTES * 60)
+	# Apart from the flow, which is gone once it has been used or is too old.
+	frappe.cache.set_value(
+		_wanted_key(state),
+		{name: flow[name] for name in ("browser", "began", "redirect_to")},
+		expires_in_sec=WANTED_HOURS * 3600,
+	)
+	frappe.local.cookie_manager.set_cookie(COOKIE, browser, httponly=True, max_age=WANTED_HOURS * 3600)
 	return f"{endpoint}?{urlencode(ask)}"
 
 
@@ -110,19 +128,40 @@ def finish(answer, reference):
 
 def _take_flow(state):
 	"""What we kept when this browser left. It can be used once, and only by the same browser."""
-	browser = frappe.request.cookies.get(COOKIE) or ""
-	if not isinstance(state, str) or not 0 < len(state) <= 100:
-		raise SignInError("invalid", "state_unknown")
-	key = _flow_key(state)
-	flow = frappe.cache.get_value(key, expires=True)
-	if not flow or not hmac.compare_digest(flow["browser"], _digest(browser)):
+	key = _flow_key(state) if _may_be_a_state(state) else None
+	flow = _of_this_browser(key)
+	if not flow:
+		left = _of_this_browser(_wanted_key(state)) if key else None
+		if left and _too_old(left):
+			raise SignInError("ended", "too_slow")
 		raise SignInError("invalid", "state_unknown")
 	# Of two requests with the same answer, only the one that removes it goes on.
 	if not frappe.cache.delete(frappe.cache.make_key(key)):
 		raise SignInError("invalid", "state_used")
-	if flow["began"] < time.time() - MINUTES * 60:
+	if _too_old(flow):
 		raise SignInError("ended", "too_slow")
 	return flow
+
+
+def wanted_page(state):
+	"""The page this browser was on its way to when it left with this state, or None. It lets nobody
+	in: it is only where "Try again" leads after a sign-in that was late, refused or failed."""
+	left = _of_this_browser(_wanted_key(state)) if _may_be_a_state(state) else None
+	return left["redirect_to"] if left else None
+
+
+def _may_be_a_state(state):
+	return isinstance(state, str) and 0 < len(state) <= 100
+
+
+def _of_this_browser(key):
+	kept = frappe.cache.get_value(key, expires=True) if key else None
+	browser = frappe.request.cookies.get(COOKIE) or ""
+	return kept if kept and hmac.compare_digest(kept["browser"], _digest(browser)) else None
+
+
+def _too_old(kept):
+	return kept["began"] < time.time() - MINUTES * 60
 
 
 def may_connect(user):
@@ -185,9 +224,9 @@ def disconnect():
 
 def safe_path(value):
 	"""A path on this site, or None. Never another site's address."""
-	if not isinstance(value, str) or not value or len(value) > 1000:
+	if not isinstance(value, str) or not value or len(value) > LONGEST_PATH:
 		return None
-	if re.search(r"[\x00-\x20\x7f\\]", value):
+	if re.search(r"[\x00-\x1f\x7f\\]", value) or value != value.strip():
 		return None
 	parts = urlsplit(value)
 	if parts.scheme or parts.netloc:
@@ -196,4 +235,17 @@ def safe_path(value):
 		value = parts._replace(scheme="", netloc="").geturl()
 	if not value.startswith("/") or value.startswith("//") or value.startswith("/login"):
 		return None
-	return value
+	# Frappe hands on the name of a record as it reads, with its spaces and accents.
+	return iri_to_uri(value)
+
+
+def with_wanted(path, wanted):
+	"""``path`` with the wanted page as its ``redirect-to``: the whole address as one value, or the
+	part of its own query behind the first & is lost."""
+	return f"{path}?redirect-to={quote(wanted, safe='')}" if wanted else path
+
+
+def home_path(wanted=None):
+	"""The page where a person connects their account, which remembers where they were going."""
+	path = with_wanted(f"/{BASE}", wanted)
+	return path if len(path) <= LONGEST_PATH else f"/{BASE}"
