@@ -15,7 +15,7 @@ their stock. Among submitted ones that the shelf cannot serve together, who came
 (``turns.py``), so that two orders are not both sent to pack the last piece.
 
 Goods that are truly not there are asked for from here, and the order then waits for them and says how far
-they are (``for_orders.py``).
+they are (``for_orders.py``). What is there can go before the rest (``part.py``).
 """
 
 import frappe
@@ -169,8 +169,17 @@ def say_so(card, facts):
 	lines = short([sales_order.name]).get(sales_order.name)
 	if not lines:
 		return
-	from cetech_commerce_bridge.guided import counting, for_orders
+	from cetech_commerce_bridge.guided import counting, for_orders, part
 
+	in_part = None
+	packed = next((note.name for note in facts.notes if note.docstatus == 0), None)
+	if sales_order.docstatus == 1:
+		if packed and (rest := part.of_the_draft(packed, sales_order.name, lines)):
+			# What is on the draft is there: it goes, and what is missing is the next thing.
+			card["why"] = " ".join(filter(None, (card.get("why"), rest)))
+			return
+		if not others_come_first(lines):
+			in_part = part.offer(card, sales_order, lines, facts.kind == "collect")
 	counts, asks, brings, coming = counting.may_count(), None, None, []
 	turn = sales_order.docstatus == 1 and others_come_first(lines)
 	count = counting.button(sales_order.name, turn) if counts else None
@@ -231,6 +240,10 @@ def say_so(card, facts):
 				"If they are not there, tell whoever looks after the shop's orders. The customer waits for new goods, or gets the money back at the shop."
 			)
 		)
+	if in_part:
+		said.append(in_part)
+	if packed and any(row.holds > ENOUGH for row in lines):
+		said.append(_("To send only what is there now, lower the quantities on the draft Delivery Note."))
 	if sales_order.docstatus == 1:
 		for button in card.get("buttons") or []:
 			button["minor"] = 1
