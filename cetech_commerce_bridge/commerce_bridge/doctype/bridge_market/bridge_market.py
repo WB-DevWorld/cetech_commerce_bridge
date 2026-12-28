@@ -10,6 +10,7 @@ from cetech_commerce_bridge.markets import CONNECTION, cost_center_problem, curr
 OF_THE_COMPANY = (
 	("order_warehouse", "Warehouse", "Warehouse for Order Lines"),
 	("delivery_account", "Account", "Account for Delivery Charges"),
+	("fee_account", "Account", "Account for Other Charges"),
 	("tax_account", "Account", "Account for Tax"),
 	("sales_tax_template", "Sales Taxes and Charges Template", "Sales Tax Template"),
 )

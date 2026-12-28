@@ -33,6 +33,7 @@
 		order_warehouse: { is_group: 0 },
 		stock_warehouses: { is_group: 0 },
 		delivery_account: { is_group: 0 },
+		fee_account: { is_group: 0 },
 		tax_account: { is_group: 0 },
 		sales_tax_template: { disabled: 0 },
 	};

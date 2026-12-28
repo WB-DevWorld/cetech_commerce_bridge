@@ -20,6 +20,7 @@
   "sales_tax_template",
   "column_break_orders",
   "delivery_account",
+  "fee_account",
   "tax_account",
   "stock_section",
   "stock_warehouses",
@@ -123,6 +124,13 @@
    "description": "An account of that company. Where a store order's delivery charge goes. Without one, an order with a delivery charge waits for a person."
   },
   {
+   "fieldname": "fee_account",
+   "fieldtype": "Link",
+   "label": "Account for Other Charges",
+   "options": "Account",
+   "description": "An account of that company. Where a fee goes that a WooCommerce shop adds to an order, such as a handling charge, or the discount some payment plugins write as a fee with a minus. Without one, an order with a fee waits for a person."
+  },
+  {
    "fieldname": "tax_account",
    "fieldtype": "Link",
    "label": "Account for Tax",
@@ -173,7 +181,7 @@
    "group": "Stores"
   }
  ],
- "modified": "2026-12-17 03:00:00.000000",
+ "modified": "2026-12-28 01:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Market",

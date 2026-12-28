@@ -74,14 +74,23 @@ from zoneinfo import ZoneInfo
 
 import frappe
 from frappe import _
-from frappe.utils import cint, escape_html, flt, get_datetime, get_system_timezone, getdate, now_datetime
+from frappe.utils import (
+	cint,
+	escape_html,
+	flt,
+	get_datetime,
+	get_system_timezone,
+	getdate,
+	now_datetime,
+	strip_html,
+)
 
 from cetech_commerce_bridge import round_notes
 from cetech_commerce_bridge.channels import line_cost_centres
 from cetech_commerce_bridge.channels import tag_draft as tag_channel
 from cetech_commerce_bridge.company_skus import owner_of as company_sku_owner
 from cetech_commerce_bridge.erasing import erased_record, erased_words, is_erased
-from cetech_commerce_bridge.markets import market_tax, order_problem, store_values
+from cetech_commerce_bridge.markets import MARKET, market_tax, order_problem, store_values
 from cetech_commerce_bridge.order_tags import platform_for_kind, tag_order
 from cetech_commerce_bridge.paystack.check import stands_against
 from cetech_commerce_bridge.receiving.inbox import without_secrets
@@ -736,12 +745,6 @@ def _make_sales_order(name):
 		return _set(order, NEEDS_A_PERSON, problem)
 	record = json.loads(order.store_record or "{}")
 	problems = []
-	if record.get("fee_lines"):
-		problems.append(
-			_(
-				"The order has fees ({0}); a Sales Order line or charge for them has to be chosen by a person."
-			).format(len(record["fee_lines"]))
-		)
 	lines = []
 	for line in record.get("line_items") or []:
 		item, pack = _line_item(order.external_instance, line)
@@ -755,25 +758,16 @@ def _make_sales_order(name):
 			{"item_code": item, "qty": units, "rate": rate, "price_list_rate": rate, "discount_percentage": 0}
 		)
 	taxes = []
-	for amount, account, label in (
-		(order.shipping_total, connection.delivery_account, _("Delivery, as charged by the store")),
-		(order.total_tax, connection.tax_account, _("Tax, as charged by the store")),
-	):
-		if flt(amount) == 0:
-			continue
-		if not account:
-			problems.append(
-				_(
-					"{0} of {1} has no account chosen on the Store Connection. A System Manager chooses one there: ask one."
-				).format(label, money(amount, order.currency))
-			)
+	for charge in charges_of(order, record, connection):
+		if not charge.account:
+			problems.append(no_account_words(charge, connection, order.currency))
 			continue
 		taxes.append(
 			{
 				"charge_type": "Actual",
-				"account_head": account,
-				"description": label,
-				"tax_amount": flt(amount),
+				"account_head": charge.account,
+				"description": charge.label,
+				"tax_amount": charge.amount,
 			}
 		)
 	if problems or not lines:
@@ -843,6 +837,41 @@ def _make_sales_order(name):
 			).format(money(sales_order.grand_total, order.currency), money(order.total, order.currency)),
 		)
 	return _set(order, MADE, None)
+
+
+def charges_of(order, record, settings):
+	"""What the shop charged beside the goods: the delivery, each fee a plugin of the shop added, and the
+	tax. Each has ``amount``, ``label``, ``box`` (the setting that names its account) and ``account``."""
+	found = [(order.shipping_total, "delivery_account", _("Delivery, as charged by the store"))]
+	for fee in record.get("fee_lines") or []:
+		name = " ".join(strip_html(str(fee.get("name") or "")).split())[:140]
+		found.append((fee.get("total"), "fee_account", name or _("A fee the shop added")))
+	found.append((order.total_tax, "tax_account", _("Tax, as charged by the store")))
+	return [
+		frappe._dict(amount=flt(amount), box=box, label=label, account=settings.get(box))
+		for amount, box, label in found
+		if flt(amount) != 0
+	]
+
+
+def place_of(settings):
+	"""``(doctype, name)`` of the record that holds the accounts for a shop's orders."""
+	return (MARKET, settings.market) if settings.get("market") else (CONNECTION, settings.name)
+
+
+def no_account_words(charge, settings, currency, may_choose=False):
+	doctype, name = place_of(settings)
+	words = (
+		_("{0} of {1} has no account yet. Choose one under {2} on {3}, and save.")
+		if may_choose
+		else _("{0} of {1} has no account yet. A System Manager chooses one under {2} on {3}: ask one.")
+	)
+	return words.format(
+		charge.label,
+		money(charge.amount, currency),
+		_(frappe.get_meta(doctype).get_label(charge.box)),
+		_("the market {0}").format(name) if doctype == MARKET else _("the Store Connection"),
+	)
 
 
 def _cost_center(sales_order, cost_center):

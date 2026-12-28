@@ -63,6 +63,7 @@ from cetech_commerce_bridge.guided import (
 	line_items,
 	lowered,
 	shelf,
+	shop_settings,
 	withdrawn,
 )
 from cetech_commerce_bridge.one_page import once_a_page, one_page
@@ -191,7 +192,11 @@ def _decide(order, lines=(), here=None):
 	_name_by_outcome(card, facts)
 	withdrawn.say_so(card, order, facts)
 	_not_into_a_refusal(card, facts)
-	if not line_items.say_so(card, order, lines) and not came_back.say_so(card, order, facts):
+	if not (
+		line_items.say_so(card, order, lines)
+		or shop_settings.say_so(card, order)
+		or came_back.say_so(card, order, facts)
+	):
 		shelf.say_so(card, facts)
 	checks = order.intake_state == NEEDS_A_PERSON and cint(order.payment_problem) and not facts.withdrawn
 	known = checks and (
@@ -2455,7 +2460,8 @@ def todo(order):
 	buttons = card.get("buttons") or []
 	if card.get("case") in after_sale.CASES:
 		return {"words": card["title"], "mine": not card.get("who")}
-	if buttons and card.get("case") in (shelf.NOT_THERE, came_back.CASE, line_items.CASE, waiting_money.CASE):
+	named = (shelf.NOT_THERE, came_back.CASE, line_items.CASE, shop_settings.CASE, waiting_money.CASE)
+	if buttons and card.get("case") in named:
 		# Not "Pack it" or "Submit it" in the list, for what the order's own page calls missing, and not
 		# one of two answers where the page asks a question.
 		return {"words": card["title"], "mine": card["case"] == shelf.NOT_THERE or not card.get("who")}

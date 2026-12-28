@@ -48,6 +48,7 @@
   "shop_numbers",
   "column_break_orders",
   "delivery_account",
+  "fee_account",
   "delivery_cost_center",
   "tax_account",
   "orders_read_until",
@@ -470,6 +471,13 @@
    "label": "Account for Delivery Charges",
    "options": "Account",
    "description": "Where a store order's delivery charge goes in the Sales Order. Without one, an order with a delivery charge waits for a person."
+  },
+  {
+   "fieldname": "fee_account",
+   "fieldtype": "Link",
+   "label": "Account for Other Charges",
+   "options": "Account",
+   "description": "WooCommerce stores only. Where a fee goes that the shop adds to an order, such as a handling charge, or the discount some payment plugins write as a fee with a minus. Without one, an order with a fee waits for a person."
   },
   {
    "fieldname": "delivery_cost_center",
@@ -1428,7 +1436,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-27 22:30:00.000000",
+ "modified": "2026-12-28 01:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Connection",

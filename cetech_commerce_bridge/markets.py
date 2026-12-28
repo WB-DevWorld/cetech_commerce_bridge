@@ -39,6 +39,7 @@ FROM_THE_MARKET = (
 	"order_warehouse",
 	"order_cost_center",
 	"delivery_account",
+	"fee_account",
 	"tax_account",
 	"store_price_list",
 	"sale_price_list",
