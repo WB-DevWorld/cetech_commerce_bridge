@@ -880,10 +880,40 @@ class TestAddresses(MedusaPaymentCase):
 		self.assertEqual(one.customer_address, one.shipping_address_name)
 		self.assertEqual(one.shipping_address_name, two.shipping_address_name)
 
-	def test_an_address_without_a_town_is_left_off(self):
+	def test_an_address_without_a_town_is_kept_and_says_so(self):
+		"""Without it the Sales Order had no street and no phone number either."""
 		self.paid(
-			shipping_address={"first_name": "Ama", "address_1": "12 Oxford Street", "country_code": "gh"}
+			shipping_address={
+				"first_name": "Ama",
+				"address_1": "12 Oxford Street",
+				"country_code": "gh",
+				"phone": "0200000001",
+			}
 		)
 		[part], states = self.made()
 		self.assertEqual(states, [medusa_orders.MADE])
+		address = frappe.get_doc("Address", self.sales_order(part).shipping_address_name)
+		self.assertEqual(
+			(address.address_line1, address.city, address.phone),
+			("12 Oxford Street", "No town given", "0200000001"),
+		)
+
+	def test_an_address_that_names_no_place_is_left_off(self):
+		self.paid(shipping_address={"first_name": "Ama", "country_code": "gh"})
+		[part], states = self.made()
+		self.assertEqual(states, [medusa_orders.MADE])
 		self.assertFalse(self.sales_order(part).customer_address)
+
+	def test_a_second_person_in_the_same_street_gets_their_own_address(self):
+		self.paid("order_ONE", shipping_address=ACCRA)
+		[first], _states = self.made("order_ONE")
+		self.paid(
+			"order_TWO",
+			payments=[paystack(930, reference="T-REF-2")],
+			shipping_address={**ACCRA, "first_name": "Esi", "phone": "0200000009"},
+		)
+		[second], _states = self.made("order_TWO")
+		one, two = self.sales_order(first), self.sales_order(second)
+		self.assertEqual(one.customer, two.customer)
+		self.assertNotEqual(one.shipping_address_name, two.shipping_address_name)
+		self.assertIn("0200000009", two.shipping_address)

@@ -178,10 +178,17 @@
 		const parts = [];
 		if (to.way) parts.push("<strong>" + esc(to.way) + "</strong>");
 		if (to.when) parts.push(esc(to.when));
+		if (to.who) parts.push(esc(t("for {0}", [to.who])));
 		if (to.place) parts.push(esc(to.place));
-		if (to.phone) parts.push('<a href="tel:' + esc(String(to.phone).replace(/[^+\d]/g, "")) + '">' + esc(to.phone) + "</a>");
+		if (to.phone) {
+			parts.push(
+				'<a href="tel:' + esc(String(to.phone).replace(/[^+\d]/g, "")) + '">' + esc(to.phone) + "</a>" +
+				(to.phone_of ? " " + esc(t("(the number of {0}, who ordered)", [to.phone_of])) : "")
+			);
+		}
 		let html = parts.length ? "<p>" + esc(t("Where it goes:")) + " " + parts.join(" · ") + "</p>" : "";
 		if (to.note) html += "<p>" + esc(t("The customer wrote:")) + " " + esc(to.note) + "</p>";
+		if (to.paper) html += '<p><a href="' + esc(to.paper) + '" target="_blank" rel="noopener">' + esc(t("Print the paper for the parcel")) + "</a></p>";
 		return '<div class="sg-where">' + html + "</div>";
 	}
 

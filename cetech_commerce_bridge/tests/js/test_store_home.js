@@ -67,6 +67,15 @@ test("a phone number becomes one a phone can call", () => {
 	assert.match(page.orderHtml(order), /href="tel:0240000000"/);
 });
 
+test("a parcel for somebody else than the buyer names them, and their own number where the shop has one", () => {
+	const order = { number: "1", next: { tone: "gray", title: "x", buttons: [] }, lines: [], money: [], papers: [], total: "GHS 1", customer: { name: "Kojo" }, delivery: { who: "Esi", phone: "020", phone_of: null } };
+	assert.match(page.orderHtml(order), /Goes to<\/dt><dd>Esi · 020</);
+	order.delivery.phone_of = "Kojo";
+	assert.match(page.orderHtml(order), /Goes to<\/dt><dd>Esi</);
+	order.delivery = {};
+	assert.doesNotMatch(page.orderHtml(order), /Goes to/);
+});
+
 test("an order at a shop whose admin is known opens there from its records", () => {
 	const order = { number: "1", next: { tone: "gray", title: "x", buttons: [] }, lines: [], money: [], papers: [], total: "GHS 1", customer: {}, delivery: {}, at_the_shop: "https://shop.example.com/wp-admin/post.php?post=1&action=edit" };
 	assert.doesNotMatch(page.orderHtml(order), /This order in the shop/);

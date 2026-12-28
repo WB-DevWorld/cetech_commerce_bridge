@@ -880,6 +880,48 @@ class TestAddresses(OrdersCase):
 			frappe.db.get_value("Address", sales_order.shipping_address_name, "address_type"), "Shipping"
 		)
 
+	def test_one_customer_orders_for_several_people_in_the_same_street(self):
+		"""The second parcel took over the first one's house and phone number: goods for the wrong person."""
+		self.read(order(4005, billing=dict(ACCRA), shipping=dict(ACCRA, address_2="Flat 1")))
+		esi = dict(ACCRA, first_name="Esi", address_2="Flat 9", phone="0200000009")
+		self.read(
+			order(4006, billing=dict(ACCRA), shipping=esi), order(4007, billing=dict(ACCRA), shipping=esi)
+		)
+		orders = []
+		for number in (4005, 4006, 4007):
+			self.assertEqual(make_sales_order(f"{self.store}-o-{number}"), MADE)
+			orders.append(frappe.get_doc("Sales Order", self.state(number).sales_order))
+		first, second, third = orders
+		self.assertEqual(first.customer, second.customer)
+		self.assertNotEqual(first.shipping_address_name, second.shipping_address_name)
+		for words in ("Flat 9", "0200000009"):
+			self.assertIn(words, second.shipping_address)
+		self.assertTrue(second.shipping_address_name.startswith("Esi Mensah"))
+		# The same address in everything is used again: no copy for each order.
+		self.assertEqual(second.shipping_address_name, third.shipping_address_name)
+		self.assertEqual({first.customer_address}, {row.customer_address for row in orders})
+
+	def test_a_parcel_for_somebody_else_never_gets_the_payers_address(self):
+		"""A delivery address without a street was left out, and the address of whoever paid stood in its place."""
+		self.read(
+			order(
+				4008,
+				billing=dict(ACCRA),
+				shipping={"first_name": "Esi", "city": "Kumasi", "state": "AH", "country": "GH"},
+			)
+		)
+		make_sales_order(f"{self.store}-o-4008")
+		address = frappe.get_doc(
+			"Address",
+			frappe.db.get_value("Sales Order", self.state(4008).sales_order, "shipping_address_name"),
+		)
+		self.assertEqual(
+			(address.address_title, address.address_line1, address.city, address.state),
+			("Esi", "No street given", "Kumasi", "Ashanti"),
+		)
+		# The checkout asked for one phone number: there is no other to ring.
+		self.assertEqual(address.phone, "0200000000")
+
 	def test_an_address_with_no_country_is_left_out_and_the_order_goes_on(self):
 		self.read(order(4004, billing=dict(ACCRA, country="")))
 		self.assertEqual(make_sales_order(f"{self.store}-o-4004"), MADE)

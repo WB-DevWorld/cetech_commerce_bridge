@@ -134,7 +134,8 @@ def path(order, lines=(), here=None):
 	``number``, ``shop``, ``company``, ``kind`` (``collect`` or ``deliver``) with ``kind_words``,
 	``phase`` (the part of the whole way it stands at: ``fulfilment``, or ``support``),
 	``customer`` and ``total`` (only for a person who may read the store order), ``where_to`` (over a
-	form about the goods: the delivery the customer chose, the place, the phone and their note), ``steps`` (each
+	form about the goods: the delivery the customer chose, who gets it, the place, the phone, their note and
+	the paper for the parcel), ``steps`` (each
 	``key``, ``label``, ``number``, ``state``, ``note``, ``shown``, and ``record`` when the person may
 	open one), ``did`` (sentences), ``next`` (the card ``simple.next_step`` gives, its first button
 	named by its outcome, and ``work``: ``accounts``, ``stock`` or ``orders``), ``also`` (what else is open for this person), ``others`` (what waits for
@@ -148,6 +149,9 @@ def path(order, lines=(), here=None):
 		and frappe.db.exists(SALES_ORDER, order.sales_order)
 		and frappe.has_permission(SALES_ORDER, "read", doc=order.sales_order)
 	)
+	there = where_to.on_form(order) if here and here[0] in GOODS_FORMS else None
+	if there:
+		there["paper"] = where_to.paper(here, facts.notes)
 	return {
 		"name": order.name if reads_order else None,
 		"sales_order": order.sales_order if reads_sales_order else None,
@@ -161,7 +165,7 @@ def path(order, lines=(), here=None):
 		"customer": (order.customer_name or None) if reads_order else None,
 		"total": _money_of(order) if reads_order else None,
 		# For whoever packs and sends: the store order's own page shows it too.
-		"where_to": where_to.on_form(order) if here and here[0] in GOODS_FORMS else None,
+		"where_to": there,
 		"steps": steps,
 		"did": _did(order, facts),
 		"next": card,

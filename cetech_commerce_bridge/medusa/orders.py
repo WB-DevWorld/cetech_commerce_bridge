@@ -78,7 +78,7 @@ from frappe.utils import (
 	now_datetime,
 )
 
-from cetech_commerce_bridge import ghana_regions, round_notes
+from cetech_commerce_bridge import order_addresses, round_notes
 from cetech_commerce_bridge.channels import item_cost_centres, medusa_channel, tag_draft
 from cetech_commerce_bridge.collection import SHOP_SAYS_PICK_UP
 from cetech_commerce_bridge.company_settings import country_called
@@ -1015,8 +1015,8 @@ def _make_sales_order(name):
 		return _set(order, NEEDS_A_PERSON, " ".join(problems) or _("This part of the order has no lines."))
 
 	customer = _customer(order)
-	shipping = _address(customer, record.get("shipping_address"), "Shipping", order)
-	billing = _address(customer, record.get("billing_address"), "Billing", order) or shipping
+	shipping = order_addresses.keep(customer, record.get("shipping_address"), "Shipping", order)
+	billing = order_addresses.keep(customer, record.get("billing_address"), "Billing", order) or shipping
 	day = getdate(order.date_created or now_datetime())
 	# Where the customer placed the order: the Medusa sales channel's Sales Channel (channels.py).
 	channel = medusa_channel(
@@ -1271,52 +1271,6 @@ def _customer(order):
 		contact["phone_nos"] = [{"phone": order.customer_phone, "is_primary_phone": 1}]
 	frappe.get_doc(contact).insert(ignore_permissions=True)
 	return customer.name
-
-
-def _address(customer, block, kind, order):
-	"""An ERPNext Address of the customer for one of the order's Medusa addresses, or None without one.
-
-	An address the customer already has, of the same kind, first line, town and postcode, is used again.
-	"""
-	block = block or {}
-	line1 = str(block.get("address_1") or "").strip()[:240]
-	city = str(block.get("city") or "").strip()[:140]
-	code = str(block.get("country_code") or "").strip().lower()
-	country = frappe.db.get_value("Country", {"code": code}, "name") if code else None
-	if not line1 or not city or not country:
-		return None
-	postcode = str(block.get("postal_code") or "").strip()[:140]
-	found = frappe.db.sql(
-		"""select address.name from `tabAddress` address
-		join `tabDynamic Link` link on link.parent = address.name and link.parenttype = 'Address'
-		where link.link_doctype = 'Customer' and link.link_name = %s
-			and address.address_type = %s and address.address_line1 = %s and address.city = %s
-			and ifnull(address.pincode, '') = %s and address.disabled = 0
-		limit 1""",
-		(customer, kind, line1, city, postcode),
-	)
-	if found:
-		return found[0][0]
-	phone = str(block.get("phone") or "").strip() or order.customer_phone
-	address = frappe.get_doc(
-		{
-			"doctype": "Address",
-			"address_title": (_person({}, block) or order.customer_name or customer)[:140],
-			"address_type": kind,
-			"address_line1": line1,
-			"address_line2": str(block.get("address_2") or "").strip()[:240] or None,
-			"city": city,
-			"state": ghana_regions.name_of(block)[:140] or None,
-			"pincode": postcode or None,
-			"country": country,
-			"email_id": order.customer_email if kind == "Billing" else None,
-			"phone": (phone or "")[:140] or None,
-			"links": [{"link_doctype": "Customer", "link_name": customer}],
-		}
-	)
-	address.flags.ignore_permissions = True
-	address.insert()
-	return address.name
 
 
 def _default(field, doctype):
