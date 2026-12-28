@@ -68,6 +68,12 @@ The PIM can hold approved words of a product for a country, a region or a city, 
 
 `woocommerce/local_words.py`, `shop_words.py`; tests: `tests/test_local_words.py`.
 
+## Product details for the shop's own fields
+
+Off by default: **Send Product Details**, under **Product Details** on the Store Connection. With the tick on, each product sent (never a choice of it) also carries its specifications by code, its key features and its model as `cetech_details`, for a shop that has the plugin CETECH Product Details. The visible attributes go as before. What the plugin does with them, and how it comes to a shop: `docs/PRODUCT_DETAILS.md`.
+
+`woocommerce/product_details.py`; tests: `tests/test_product_details.py`.
+
 ## Search title and description
 
 Not released (branch `cb/seo-fields`, 6 December 2026; step 1 of section 2 of Frank's answers of 5 December). Off until a System Manager chooses otherwise.

@@ -43,6 +43,7 @@
 		seo_fields: "Choose the plugin that this shop uses.",
 		send_package_sizes: "The shop may work out delivery charges from them. Check a few products with whoever looks after the shop first.",
 		send_local_words: "Needs a helper file at the shop, or customers do not see them.",
+		send_product_details: "Needs the plugin CETECH Product Details at the shop. Try it on a practice shop with one product first.",
 		send_group_prices: "Read the B2BKing groups and pair each with a price list first.",
 		send_quantity_prices: "Somebody must first look in the shop that B2BKing takes prices there and not percentages. Try it on a practice shop with one product first.",
 		send_packs: "A basket with a pack and its single unit could sell more than there is in stock, until the people who look after the Medusa server have changed that.",
@@ -67,7 +68,7 @@
 		send_delivery_settings: "The people who look after the Medusa server must first say that their side takes them. Until then the store keeps its own days and times.",
 	};
 
-	const LATER_WOOCOMMERCE = ["tell_store_completed", "tell_engine_progress", "check_paystack", "seo_fields", "send_package_sizes", "send_local_words", "send_group_prices", "send_quantity_prices", "submit_paid_orders", "only_country_words", "till_sales_too"];
+	const LATER_WOOCOMMERCE = ["tell_store_completed", "tell_engine_progress", "check_paystack", "seo_fields", "send_package_sizes", "send_local_words", "send_product_details", "send_group_prices", "send_quantity_prices", "submit_paid_orders", "only_country_words", "till_sales_too"];
 	const LATER_MEDUSA = [
 		"tell_store_shipped", "check_paystack", "send_package_sizes", "send_packs", "send_categories", "send_product_facts", "send_key_features",
 		"send_page_details", "several_sellers", "send_exchange_rate", "send_sale_prices", "send_trade_prices",
@@ -138,6 +139,7 @@
 		send_exchange_rate: { goes: 1, kind: MEDUSA, says: "The day's exchange rate." },
 		send_package_sizes: { goes: 1, says: "Packed sizes and weights, with each product sent." },
 		send_local_words: { goes: 1, kind: WOOCOMMERCE, says: "Words for places and for this shop, with each product sent." },
+		send_product_details: { goes: 1, kind: WOOCOMMERCE, says: "Product details, key features and the model for the shop's own fields, with each product sent." },
 		// Each shop's own words, each company's SKU and where wholesale begins (shop_words.py).
 		send_shop_words: { goes: 1, kind: MEDUSA, needs: "send_products", says: "Each shop's own words and search phrases, for every shop whose line names its sales surface." },
 		only_country_words: { goes: 1, says: "Of the words for places, only those for the country this shop sells in." },

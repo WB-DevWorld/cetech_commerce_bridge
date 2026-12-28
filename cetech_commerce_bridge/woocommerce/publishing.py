@@ -25,7 +25,8 @@ connection's choice again at the moment of sending; this only makes a new choice
 product again, so that a product already at the store gets them too (`woocommerce/search_fields.py`).
 
 When the connection sends words for places, a product's change carries its approved ones
-(`woocommerce/local_words.py`).
+(`woocommerce/local_words.py`). When it sends product details, the change carries them too
+(`woocommerce/product_details.py`).
 
 Where the store's connection holds new products until its delivery is set up, a product the store
 does not have yet waits on the list, and the answer to the press says so (`delivery_setup.py`).
@@ -45,7 +46,7 @@ from cetech_commerce_bridge.picture_store.shop_choice import keeps_documents
 from cetech_commerce_bridge.picture_store.words import picture_words
 from cetech_commerce_bridge.sending import CHANGE, WITHDRAWN_STATUSES, store_ids
 from cetech_commerce_bridge.sending.outbox import enqueue_change
-from cetech_commerce_bridge.woocommerce import local_words
+from cetech_commerce_bridge.woocommerce import local_words, product_details
 from cetech_commerce_bridge.woocommerce.client import CONNECTION
 from cetech_commerce_bridge.woocommerce.picture_links import linkable_picture
 from cetech_commerce_bridge.woocommerce.plan import preflight_woocommerce_plan
@@ -77,6 +78,8 @@ def send_to_store(profile_name):
 		_with_package_sizes(plan)
 	if local_words.is_on(instance):
 		_with_local_words(plan, profile.product_model)
+	if product_details.is_on(instance):
+		_with_product_details(plan)
 	common = {"profile": profile.name, "plan_hash": plan.get("provider_document_hash")}
 	# Only on a product's change, and only when a plugin is chosen: a store that sends none lists
 	# exactly what it listed before.
@@ -238,6 +241,21 @@ def _with_local_words(plan, product_model):
 	part["document"] = {
 		**part["document"],
 		local_words.PLAN_KEY: local_words.words_of(product_model, listing),
+	}
+
+
+def _with_product_details(plan):
+	"""Name the product's details for the shop's own fields (``pim_product_details``, never sent as such)."""
+	simple, parent = plan.get("simple_product"), plan.get("variable_parent")
+	listing = simple["listing"] if simple else plan["variations"][0]["listing"]
+	payload = frappe.parse_json(latest_snapshot(listing).canonical_payload)
+	part = simple or parent
+	chosen = {row["name"] for row in part["document"].get("attributes") or [] if row.get("variation")}
+	if parent:
+		payload = {**payload, "variant": None}  # one choice's own values are not the product's
+	part["document"] = {
+		**part["document"],
+		product_details.PLAN_KEY: product_details.details_of(payload, chosen),
 	}
 
 
