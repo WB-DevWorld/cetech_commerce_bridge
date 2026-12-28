@@ -295,6 +295,17 @@ class TestBookingEachTax(OrderCase):
 		self.assertEqual(sales_order.net_total, 179.17)
 		self.assertEqual(sales_order.grand_total, 215)
 
+	def test_a_bulk_order_with_vat_in_its_price_keeps_the_total_the_customer_paid(self):
+		# Thirty at 10.00 with 15% inside: 8.70 each comes to 261.00, the shop's net is 260.87.
+		record = self.taxed("order_BULK", 300, {"VAT": 300 - 300 / 1.15})
+		record["items"][0]["quantity"] = 30
+		state, sales_order = self.made("order_BULK")
+		self.assertEqual(state, medusa_orders.MADE)
+		rows = {row.account_head: row.tax_amount for row in sales_order.taxes}
+		self.assertEqual(rows[f"Output VAT Payable - {erp.ABBR}"], 39.13)
+		self.assertEqual(rows[frappe.db.get_value("Company", erp.COMPANY, "round_off_account")], -0.13)
+		self.assertEqual(sales_order.grand_total, 300)
+
 	def test_each_tax_is_rounded_once_over_the_whole_order_half_up_delivery_included(self):
 		# Two halves of a pesewa, on the line and on the delivery: once over the order, they make one.
 		self.taxed(

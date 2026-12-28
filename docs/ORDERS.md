@@ -102,7 +102,7 @@ For each draft Sales Order:
 - **The Delivery Engine's details**, when the connection keeps them (4 below), go on the draft as a second comment.
 - **Nothing is submitted.** A person opens the draft, checks it, and submits it.
 
-**The store's total is never changed.** When the Sales Order's total is not the store's (a price that does not divide into whole pennies, a charge left out), the draft is kept and the order waits for a person, saying both totals.
+**The store's total is never changed.** When the Sales Order's total is not the store's (a charge left out, say), the draft is kept and the order waits for a person, saying both totals. One difference is known and is no reason to wait (from 28 Dec 2026, `order_rounding.py`): ERPNext keeps the price of one piece to two decimals, so three pieces sold for 10.00 together come to 9.99. What each line loses that way goes on the company's Round Off account, as a charge of its own named "Rounding, to the total the customer paid". A company without a Round Off account keeps the difference, and the order waits.
 
 ## Payments
 

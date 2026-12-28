@@ -78,7 +78,7 @@ from frappe.utils import (
 	now_datetime,
 )
 
-from cetech_commerce_bridge import customer_details, order_addresses, round_notes
+from cetech_commerce_bridge import customer_details, order_addresses, order_rounding, round_notes
 from cetech_commerce_bridge.channels import item_cost_centres, medusa_channel, tag_draft
 from cetech_commerce_bridge.collection import SHOP_SAYS_PICK_UP
 from cetech_commerce_bridge.company_settings import country_called
@@ -1113,7 +1113,7 @@ def _make_sales_order(name):
 		row.discount_percentage = 0
 		row.cost_center = line["cost_center"] or row.cost_center
 	sales_order.save()
-	_round_to_the_total(sales_order, order)
+	order_rounding.to_the_shops_total(sales_order, order, lines)
 	if mistyped := customer_details.mistyped_words(record):
 		sales_order.add_comment(
 			"Comment", _("From the store: {0}.").format(frappe.utils.escape_html(mistyped))
@@ -1222,36 +1222,6 @@ def taxes_by_code(record):
 				return None
 			found[code] = found.get(code, Decimal(0)) + Decimal(str(line.get("total") or 0))
 	return {code: float(amount.quantize(PESEWA, rounding=ROUND_HALF_UP)) for code, amount in found.items()}
-
-
-def _round_to_the_total(sales_order, order):
-	"""The pesewa between ERPNext's rounded nets and the taxes as Medusa rounds them, on Round Off.
-
-	ERPNext rounds each line's net on its own; Medusa rounds each tax once over the order and
-	takes the net as total minus tax. The two can differ by a pesewa or so. That goes on the
-	company's Round Off account, as ERPNext does with its own tax-inclusive prices, so the Sales
-	Order's total is what the customer paid and each tax is what Medusa showed. Never more than
-	five pesewas: anything more waits for a person, as before.
-	"""
-	gap = flt(flt(order.total) - flt(sales_order.grand_total), 2)
-	if not gap or abs(gap) > 0.05:
-		return
-	account, cost_center = frappe.get_cached_value(
-		"Company", sales_order.company, ["round_off_account", "round_off_cost_center"]
-	)
-	if not account:
-		return
-	sales_order.append(
-		"taxes",
-		{
-			"charge_type": "Actual",
-			"account_head": account,
-			"description": _("Rounding, to the total the customer paid"),
-			"tax_amount": gap,
-			"cost_center": cost_center or order.order_cost_center,
-		},
-	)
-	sales_order.save()
 
 
 def _company_cost_center(cost_center, company):

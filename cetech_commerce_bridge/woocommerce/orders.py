@@ -28,11 +28,12 @@ submits; the store's total is kept as the store accepted it.
      customer who changes their email at the store keeps one Customer. A guest is found by email
      only;
    - each line keeps the price the store accepted; delivery and tax go as charges to the accounts
-     chosen on the connection; rounding is off;
+     chosen on the connection; rounding to whole cedis is off, and what the price of
+     one piece loses by its two decimals goes on Round Off (`order_rounding.py`);
    - for a store whose market names a Sales Region, the order, each line and each delivery and
      tax row carry it, once the Sales Region tag is set up in ERPNext (regions.py);
-   - the store's total is never changed: when the Sales Order's total differs, the order says so
-     and waits for a person.
+   - the store's total is never changed: when the Sales Order's total differs by more than rounding,
+     the order says so and waits for a person.
 3. An order cancelled or refunded at the store after its Sales Order was made waits for a person.
    So does an order the store's staff changed after that (another total, other lines, another
    delivery charge): the Sales Order is not changed by the store app, and a Sales Manager who has
@@ -85,7 +86,7 @@ from frappe.utils import (
 	strip_html,
 )
 
-from cetech_commerce_bridge import customer_details, order_addresses, round_notes
+from cetech_commerce_bridge import customer_details, order_addresses, order_rounding, round_notes
 from cetech_commerce_bridge.channels import line_cost_centres
 from cetech_commerce_bridge.channels import tag_draft as tag_channel
 from cetech_commerce_bridge.company_skus import owner_of as company_sku_owner
@@ -852,6 +853,7 @@ def _make_sales_order(name):
 		row.discount_percentage = 0
 	_cost_center(sales_order, connection.order_cost_center)
 	sales_order.save()
+	order_rounding.to_the_shops_total(sales_order, order, lines)
 	_tell_sales_order(sales_order, order, record)
 	differs = abs(flt(sales_order.grand_total) - flt(order.total)) > 0.005
 	order.sales_order = sales_order.name

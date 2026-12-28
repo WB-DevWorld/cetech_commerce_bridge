@@ -686,7 +686,8 @@ def _facts(order):
 	# What the customer takes at the counter waits for no rider: the board leaves it out too.
 	facts.on_board = facts.on_board and facts.kind == DELIVER
 	after_sale.read(order, facts)
-	facts.makes_payments = bool(
+	# An order that a coupon made free has no money to book, and no draft payment to miss.
+	facts.makes_payments = flt(order.total) > 0 and bool(
 		cint(frappe.db.get_value(CONNECTION, order.external_instance, "make_payment_entries"))
 	)
 	return facts
