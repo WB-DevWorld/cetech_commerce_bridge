@@ -9,6 +9,7 @@ The shops, the customers and the goods are made up. No store is reached and noth
 
 import json
 from pathlib import Path
+from unittest.mock import patch
 
 import frappe
 import frappe.app
@@ -78,7 +79,14 @@ class LinesCase(RequestsCase):
 		return frappe.get_doc(REQUEST, self.line(**extra)["reference"])
 
 	def standing(self, number="line_1"):
-		return as_user(self.sender, requests.status, number)
+		"""How a line stands, without the numbers on it (`numbers`)."""
+		answer = as_user(self.sender, requests.status, number)
+		return {key: answer[key] for key in answer if key not in ("quantity", "customers")}
+
+	def numbers(self, number="line_1"):
+		"""(pieces, customers) as the shop reads them back."""
+		answer = as_user(self.sender, requests.status, number)
+		return answer.get("quantity"), answer.get("customers")
 
 	def day_on_the_row(self, name):
 		return frappe.get_all("Material Request Item", filters={"parent": name}, pluck="schedule_date")[0]
@@ -387,8 +395,9 @@ class TestMoreCustomersJoined(LinesCase):
 		frappe.get_doc(MR, doc.material_request).submit()
 		before = frappe.db.get_value(MR, doc.material_request, "modified")
 		answer = self.line(quantity=5, customers=4, buying_as="bulk")
+		stand = {"quantity": 2, "customers": 2}
 		self.assertEqual(
-			answer, {"received": True, "reference": doc.name, "changed": False, "why": "ordered"}
+			answer, {"received": True, "reference": doc.name, "changed": False, "why": "ordered", **stand}
 		)
 		doc = self.again(doc)
 		self.assertEqual((doc.quantity, doc.customers, doc.buying_as), (2, 2, "For themselves"))
@@ -406,7 +415,14 @@ class TestMoreCustomersJoined(LinesCase):
 		as_user(self.sender, requests.told, "line_1")
 		self.assertEqual(
 			self.line(quantity=9, customers=9),
-			{"received": True, "reference": doc.name, "changed": False, "why": "finished"},
+			{
+				"received": True,
+				"reference": doc.name,
+				"changed": False,
+				"why": "finished",
+				"quantity": 3,
+				"customers": 3,
+			},
 		)
 		closed = self.made(request_id="line_2", quantity=4)
 		as_user(self.seller, requests.close_without_goods, closed.name, "The shop stopped selling it")
@@ -458,6 +474,82 @@ class TestMoreCustomersJoined(LinesCase):
 		self.assertEqual(self.day_on_the_row(doc.material_request), getdate(nowdate()))
 
 
+class TestTheShopReadsWhatStands(LinesCase):
+	"""An answer can be lost on the way. The shop reads back which of its numbers were taken (asked by the
+	Matlao team, CETECH-ERPNext issue 202, 28 Dec 2026)."""
+
+	def test_the_numbers_that_stand_are_the_last_ones_that_were_taken(self):
+		doc = self.made(quantity=3, customers=2)
+		self.assertEqual(self.numbers(), (3, 2))
+		# The answer to this one is lost, and a buyer orders the goods meanwhile.
+		self.line(quantity=5, customers=4)
+		frappe.get_doc(MR, self.again(doc).material_request).submit()
+		self.assertEqual(self.numbers(), (5, 4))
+		# The same message once more is no change; another one is refused with what stands.
+		self.assertEqual(self.line(quantity=5, customers=4), {"received": True, "reference": doc.name})
+		answer = self.line(quantity=9, customers=8)
+		self.assertEqual((answer["changed"], answer["quantity"], answer["customers"]), (False, 5, 4))
+		self.assertEqual(self.numbers(), (5, 4))
+
+	def test_a_pack_is_read_back_as_the_shop_counts_it(self):
+		frappe.db.set_value(CONNECTION, self.connection.name, "store_kind", "medusa")
+		with patch("cetech_commerce_bridge.medusa.packs.sold_item", return_value=(self.item, 6)):
+			doc = self.made(quantity=2, customers=1)
+			self.assertEqual((doc.quantity, self.numbers()), (12, (2, 1)))
+			self.assertTrue(self.line(quantity=3, customers=1)["changed"])
+		self.assertEqual((self.again(doc).quantity, self.numbers()), (18, (3, 1)))
+		self.assertEqual(
+			self.line(quantity=2.5, customers=1, request_id="line_9", sku="", asked_for="Sand")["received"],
+			True,
+		)
+		self.assertEqual(self.numbers("line_9"), (2.5, 1))
+
+	def test_a_pack_that_is_no_longer_sold_is_still_counted_as_it_was(self):
+		frappe.db.set_value(CONNECTION, self.connection.name, "store_kind", "medusa")
+		with patch("cetech_commerce_bridge.medusa.packs.sold_item", return_value=(self.item, 6)):
+			doc = self.made(quantity=2, customers=1)
+		with patch("cetech_commerce_bridge.medusa.packs.sold_item", return_value=(None, 1)):
+			self.assertEqual(self.line(quantity=2, customers=1), {"received": True, "reference": doc.name})
+			self.assertEqual(self.again(doc).quantity, 12)
+			self.assertTrue(self.line(quantity=3, customers=2)["changed"])
+		self.assertEqual((self.again(doc).quantity, self.numbers()), (18, (3, 2)))
+
+	def test_a_line_from_before_the_number_was_kept_has_it_once_it_is_sent_again(self):
+		doc = self.made(quantity=3, customers=2)
+		frappe.db.set_value(REQUEST, doc.name, "shop_quantity", 0, update_modified=False)
+		self.assertEqual(self.numbers(), (None, 2))
+		before = frappe.db.get_value(REQUEST, doc.name, "modified")
+		self.assertEqual(self.line(quantity=3, customers=2), {"received": True, "reference": doc.name})
+		self.assertEqual(self.numbers(), (3, 2))
+		self.assertEqual(frappe.db.get_value(REQUEST, doc.name, "modified"), before)
+
+	def test_one_named_customer_s_request_says_no_numbers(self):
+		self.line(customers=None, customer_name="Ama Mensah", phone="0200000000")
+		self.assertEqual(self.numbers(), (None, None))
+
+	def test_the_same_numbers_are_never_refused_when_the_product_is_switched_off_later(self):
+		doc = self.made()
+		frappe.db.set_value("Item", self.item, "disabled", 1)
+		self.assertEqual(self.line(), {"received": True, "reference": doc.name})
+		self.assertEqual(self.standing()["status"], "on_order")
+
+	def test_what_a_shop_sent_is_closed_before_it_is_deleted(self):
+		doc = self.made()
+		with self.assertRaises(frappe.ValidationError) as refused:
+			frappe.delete_doc(REQUEST, doc.name)
+		self.assertIn("Close Without Goods", str(refused.exception))
+		self.assertEqual(self.standing()["status"], "on_order")
+		as_user(self.seller, requests.close_without_goods, doc.name, "Written twice")
+		frappe.delete_doc(REQUEST, doc.name)
+		# Of a deleted one the shop is told nothing, and its number is free for a new line.
+		self.assertEqual(as_user(self.sender, requests.statuses, ["line_1"]), {})
+		self.assertNotEqual(self.line()["reference"], doc.name)
+		# A request that no shop sent is deleted as before.
+		named = self.ask(quantity=1)
+		frappe.delete_doc(REQUEST, named.name)
+		self.assertFalse(frappe.db.exists(REQUEST, named.name))
+
+
 class TestAShopTakesALineBack(LinesCase):
 	"""Nobody of the shop's customers wants it any more: the same ``request_id`` with ``quantity`` 0
 	(agreed with the Matlao team, CETECH-ERPNext issue 202)."""
@@ -483,8 +575,10 @@ class TestAShopTakesALineBack(LinesCase):
 		self.assertIn(doc.name, self.words(frappe.get_doc(MR, draft)))
 		self.assertEqual(self.standing(), {"status": "closed"})
 		# Said again, it is finished, and nothing more happens.
+		stand = {"quantity": 5, "customers": 4}
 		self.assertEqual(
-			self.take_back(), {"received": True, "reference": doc.name, "changed": False, "why": "finished"}
+			self.take_back(),
+			{"received": True, "reference": doc.name, "changed": False, "why": "finished", **stand},
 		)
 		self.assertEqual(self.rows(draft), [(self.item, self.shop, 3)])
 
@@ -521,8 +615,9 @@ class TestAShopTakesALineBack(LinesCase):
 		request.submit()
 		before = frappe.db.get_value(MR, request.name, "modified")
 		answer = self.take_back()
+		stand = {"quantity": 2, "customers": 2}
 		self.assertEqual(
-			answer, {"received": True, "reference": doc.name, "changed": False, "why": "ordered"}
+			answer, {"received": True, "reference": doc.name, "changed": False, "why": "ordered", **stand}
 		)
 		after = self.again(doc)
 		self.assertEqual(
@@ -796,10 +891,12 @@ class TestWhereALineStands(LinesCase):
 		answer = {
 			"line_1": {
 				"status": "on_order",
+				"quantity": 3,
+				"customers": 3,
 				"material_request": doc.material_request,
 				"expected_by": str(getdate(day)),
 			},
-			"line_2": {"status": "waiting"},
+			"line_2": {"status": "waiting", "quantity": 3, "customers": 3},
 		}
 		self.assertEqual(as_user(self.sender, requests.statuses, wanted), answer)
 		# As the address of a GET carries it: a JSON list in text.
@@ -876,8 +973,10 @@ class TestTheCallsAsAShopMakesThem(LinesCase):
 		)
 		self.assertEqual(self.rows(draft), [(self.item, self.shop, 5)])
 
+		stand = {"quantity": 5, "customers": 5}
 		standing = {
 			"status": "on_order",
+			**stand,
 			"material_request": draft,
 			"expected_by": str(getdate(add_days(nowdate(), 20))),
 		}
@@ -891,13 +990,15 @@ class TestTheCallsAsAShopMakesThem(LinesCase):
 		frappe.get_doc(MR, draft).submit()
 		self.assertEqual(
 			self.call("POST", "receive", {**line, "quantity": 9, "customers": 8}),
-			{"received": True, "reference": name, "changed": False, "why": "ordered"},
+			{"received": True, "reference": name, "changed": False, "why": "ordered", **stand},
 		)
 
 		# The goods come in. The shop reads it, tells its customers and says so.
 		erp.stock(self.item, self.shop, 5)
 		requests.mark_arrived(self.item, self.shop)
-		self.assertEqual(self.call("GET", "status", query={"request_id": "line_0042"}), {"status": "arrived"})
+		self.assertEqual(
+			self.call("GET", "status", query={"request_id": "line_0042"}), {"status": "arrived", **stand}
+		)
 		self.assertEqual(self.call("POST", "told", {"request_id": "line_0042"}), {"status": "told"})
 		self.assertEqual(self.again(doc).status, TOLD)
 
@@ -909,7 +1010,10 @@ class TestTheCallsAsAShopMakesThem(LinesCase):
 			self.call("POST", "receive", {"request_id": "line_0050", "quantity": 0}),
 			{"received": True, "reference": name, "changed": True},
 		)
-		self.assertEqual(self.call("GET", "status", query={"request_id": "line_0050"}), {"status": "closed"})
+		self.assertEqual(
+			self.call("GET", "status", query={"request_id": "line_0050"}),
+			{"status": "closed", "quantity": 3, "customers": 3},
+		)
 		self.assertFalse(frappe.db.exists(MR, draft))
 
 	def test_each_call_takes_only_its_own_method(self):

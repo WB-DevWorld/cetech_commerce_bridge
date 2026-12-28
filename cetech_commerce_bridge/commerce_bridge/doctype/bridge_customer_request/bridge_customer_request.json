@@ -37,6 +37,7 @@
   "external_instance",
   "shop_channel",
   "request_id",
+  "shop_quantity",
   "state_section",
   "status",
   "material_request",
@@ -270,7 +271,18 @@
    "unique": 1,
    "read_only": 1,
    "no_copy": 1,
-   "depends_on": "eval:doc.request_id"
+   "depends_on": "eval:doc.request_id",
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "shop_quantity",
+   "fieldtype": "Float",
+   "label": "How Many the Shop Sent",
+   "read_only": 1,
+   "no_copy": 1,
+   "non_negative": 1,
+   "depends_on": "eval:doc.shop_quantity",
+   "description": "As the shop counts it: two packs of 6 are 2 here and 12 in How Many. The shop reads this number back."
   },
   {
    "fieldname": "state_section",
@@ -357,7 +369,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-27 07:10:00.000000",
+ "modified": "2026-12-28 10:05:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Customer Request",
