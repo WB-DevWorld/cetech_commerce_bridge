@@ -686,7 +686,8 @@ def _facts(order):
 	# What the customer takes at the counter waits for no rider: the board leaves it out too.
 	facts.on_board = facts.on_board and facts.kind == DELIVER
 	after_sale.read(order, facts)
-	facts.makes_payments = bool(
+	# An order that a coupon made free has no money to book, and no draft payment to miss.
+	facts.makes_payments = flt(order.total) > 0 and bool(
 		cint(frappe.db.get_value(CONNECTION, order.external_instance, "make_payment_entries"))
 	)
 	return facts
@@ -2041,10 +2042,11 @@ def _which_pieces(card, button, note):
 
 def _did(order, facts):
 	"""What has happened to the order so far, oldest first, in sentences."""
+	shop = order.store_name or order.external_instance
 	did = [
-		_("Ordered at {0} on {1}.").format(
-			order.store_name or order.external_instance, _day(order.date_created)
-		)
+		_("Ordered at {0} on {1}.").format(shop, _day(order.date_created))
+		if order.date_created
+		else _("Ordered at {0}.").format(shop)
 	]
 	if order.date_paid:
 		how = order.payment_method_title or order.payment_method
@@ -2055,7 +2057,7 @@ def _did(order, facts):
 		)
 	elif waiting_money.waits(order):
 		did.append(_("Its money was not confirmed at the shop yet."))
-	elif order.intake_state != NOT_FOR_ERPNEXT:
+	elif order.intake_state != NOT_FOR_ERPNEXT and order.currency:
 		did.append(
 			_("Cash on delivery: the customer pays when the goods are handed over.")
 			if cash.is_cash_on_delivery(order)
@@ -2444,7 +2446,8 @@ def _is_paid(order):
 def _money_of(order):
 	from cetech_commerce_bridge.simple import _money
 
-	return _money(order.total, order.currency)
+	# An order that could not be taken over has no currency yet, and no total that anybody read.
+	return _money(order.total, order.currency) if order.currency else None
 
 
 def _date(value):
@@ -2466,12 +2469,21 @@ def _day(value):
 def todo(order):
 	"""What needs doing on one order, in a few words, for its row in a list: the name of the next
 	action when this person has one, else where the order stands and who acts."""
+	from cetech_commerce_bridge import simple
+
 	decided = _decide(order)
 	card, also = decided[1], decided[4]
 	buttons = card.get("buttons") or []
 	if card.get("case") in after_sale.CASES:
 		return {"words": card["title"], "mine": not card.get("who")}
-	named = (shelf.NOT_THERE, came_back.CASE, line_items.CASE, shop_settings.CASE, waiting_money.CASE)
+	named = (
+		shelf.NOT_THERE,
+		came_back.CASE,
+		line_items.CASE,
+		shop_settings.CASE,
+		waiting_money.CASE,
+		simple.SET_ASIDE,
+	)
 	if buttons and card.get("case") in named:
 		# Not "Pack it" or "Submit it" in the list, for what the order's own page calls missing, and not
 		# one of two answers where the page asks a question.

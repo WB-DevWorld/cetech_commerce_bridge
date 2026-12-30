@@ -199,6 +199,20 @@ class TestErasing(ErasingCase, OrdersCase):
 		self.assertEqual((log.erased_by, log.store_orders, log.incoming_messages), (self.system, 2, 1))
 		self.assertIn("Sales Orders: 2", log.left_in_erpnext)
 
+	def test_a_mistyped_email_address_and_a_second_phone_number_go_too(self):
+		record = person_order(9050, status="completed")
+		record["billing"].update(email="kwaku.@example.com", phone="0244123456/0200111222")
+		self.read(record)
+		doc = frappe.get_doc(ORDER, self.name(9050))
+		self.assertFalse(doc.customer_email)
+		doc.add_comment("Comment", "Typed as kwaku.@example.com. Rang 0200 111 222, then 0244 123 456.")
+		doc.db_set("intake_state", DEALT_WITH)
+		with self.acting(self.system):
+			self.erase(ORDER, doc.name)
+		kept = self.everything_kept()
+		for trace in ("kwaku", "0244123456", "244 123 456", "0200111222", "200 111 222"):
+			self.assertNotIn(trace, kept)
+
 	def test_reading_the_order_again_does_not_bring_them_back(self):
 		name = self.made(5111)
 		self.erase(ORDER, name)

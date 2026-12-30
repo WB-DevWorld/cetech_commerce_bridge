@@ -9,6 +9,11 @@ from unittest.mock import patch
 import frappe
 from erpnext.selling.doctype.sales_order.sales_order import SalesOrder
 
+from cetech_commerce_bridge import simple
+from cetech_commerce_bridge.commerce_bridge.doctype.bridge_store_order.bridge_store_order import (
+	BridgeStoreOrder,
+)
+from cetech_commerce_bridge.guided import orders as guided_orders
 from cetech_commerce_bridge.medusa import orders as medusa_orders
 from cetech_commerce_bridge.medusa.order_messages import order_changed
 from cetech_commerce_bridge.receiving import OUTCOME_HANDLED
@@ -20,6 +25,7 @@ from cetech_commerce_bridge.woocommerce.order_messages import order_changed as w
 
 REASON = "Row 1: the rate is below the lowest price for <b>Drill</b>."
 ERROR_LOG = "Store app: draft Sales Order not made"
+ORDER = "Bridge Store Order"
 
 
 def refusing(number, when="insert", error=None):
@@ -209,3 +215,127 @@ class TestWooCommerceRefused(OrdersCase):
 		self.assertIn("Row 1: the rate is below the lowest price for Drill.", state.problem)
 		self.assertFalse(frappe.db.exists("Contact Email", {"email_id": "new@example.com"}))
 		self.assertEqual(self.state(7702).intake_state, woo_orders.MADE)
+
+
+class TestAnOrderThatCannotBeKept(OrdersCase):
+	"""ERPNext refuses to keep one order when it is read (28 Dec 2026): that order says so by itself, and the
+	orders after it are read."""
+
+	def refusing_to_keep(self, *numbers):
+		insert, save = BridgeStoreOrder.insert, BridgeStoreOrder.save
+
+		def check(doc):
+			# The bare record of an order set aside has no currency, and is kept.
+			if doc.currency and doc.store_order_id in [str(number) for number in numbers]:
+				frappe.throw("The field Payment Method is too long.")
+
+		def refuse_insert(doc, *args, **kwargs):
+			check(doc)
+			return insert(doc, *args, **kwargs)
+
+		def refuse_save(doc, *args, **kwargs):
+			check(doc)
+			return save(doc, *args, **kwargs)
+
+		return patch.multiple(BridgeStoreOrder, insert=refuse_insert, save=refuse_save)
+
+	def test_the_orders_after_it_are_read_and_it_waits_with_the_reason(self):
+		with self.refusing_to_keep(7801):
+			counts = self.read(order(7801), order(7802))
+		self.assertEqual((counts["read"], counts["new"], counts["aside"]), (2, 1, 1))
+		aside = frappe.get_doc(ORDER, f"{self.store}-o-7801")
+		self.assertEqual((aside.intake_state, aside.order_number), (woo_orders.NEEDS_A_PERSON, "7801"))
+		self.assertIn("The field Payment Method is too long.", aside.problem)
+		# Nothing about the customer stands on it: it only says that the order is there.
+		self.assertFalse(aside.customer_name or aside.customer_email or aside.store_record)
+		self.assertEqual(self.state(7802).intake_state, woo_orders.WAITING)
+		note = frappe.db.get_value(CONNECTION, self.connection, "last_orders_note")
+		self.assertIn(
+			"ERPNext could not take over 1 of them as the shop has it (Store Orders, State Needs a Person).",
+			note,
+		)
+		self.assertTrue(frappe.db.get_value(CONNECTION, self.connection, "orders_read_until"))
+		# Pressing for its draft before it is corrected makes nothing of the bare record.
+		self.assertEqual(woo_orders.make_sales_order(aside.name), woo_orders.NEEDS_A_PERSON)
+		self.assertFalse(self.state(7801).sales_order)
+
+	def test_its_page_leads_to_the_order_in_the_shop(self):
+		with self.refusing_to_keep(7808):
+			self.read(order(7808))
+		aside = frappe.get_doc(ORDER, f"{self.store}-o-7808")
+		card = simple.next_step(aside, [])
+		self.assertEqual(card["title"], "The shop's order could not be taken over")
+		self.assertIn("The field Payment Method is too long.", card["why"])
+		self.assertEqual(
+			[button["label"] for button in card["buttons"]],
+			["Open this order in the shop", "Read the order from the shop again", "Dealt With by Hand"],
+		)
+		self.assertEqual(guided_orders.todo(aside)["words"], card["title"])
+		# The page opens although nothing of the order is known yet.
+		page = simple.order(aside.name)
+		self.assertEqual((page["lines"], page["total"], page["path"]["total"]), ([], None, None))
+		self.assertNotIn("None", str(page["path"]["did"]))
+
+	def test_once_corrected_it_gets_its_draft_like_any_other(self):
+		with self.refusing_to_keep(7803):
+			self.read(order(7803))
+			self.read(order(7803))
+		self.assertEqual(frappe.db.count(ORDER, {"store_order_id": "7803"}), 1)
+		self.read(order(7803))
+		state = self.state(7803)
+		self.assertEqual((state.intake_state, state.problem), (woo_orders.WAITING, None))
+		self.assertEqual(woo_orders.make_sales_order(f"{self.store}-o-7803"), woo_orders.MADE)
+
+	def test_dealt_with_by_hand_stays_so(self):
+		with self.refusing_to_keep(7804):
+			self.read(order(7804))
+		frappe.db.set_value(ORDER, f"{self.store}-o-7804", "intake_state", woo_orders.DEALT_WITH)
+		self.read(order(7804))
+		self.assertEqual(self.state(7804).intake_state, woo_orders.DEALT_WITH)
+
+	def test_a_change_that_cannot_be_kept_leaves_what_was_kept(self):
+		self.read(order(7805))
+		with self.refusing_to_keep(7805):
+			self.read(order(7805, status="completed"))
+		kept = frappe.get_doc(ORDER, f"{self.store}-o-7805")
+		self.assertEqual((kept.store_status, kept.total), ("processing", 250))
+		self.assertEqual(kept.intake_state, woo_orders.NEEDS_A_PERSON)
+
+	def test_a_message_about_it_is_taken_too(self):
+		with self.refusing_to_keep(7806):
+			result = woo_order_changed(
+				{"store": self.store, "topic": "order.created", "payload": order(7806)}
+			)
+		self.assertEqual(result.outcome, OUTCOME_HANDLED)
+		self.assertIn("could not take over", result.message)
+		self.assertEqual(self.state(7806).intake_state, woo_orders.NEEDS_A_PERSON)
+
+	def test_another_at_the_same_moment_is_no_refusal(self):
+		busy = frappe.QueryDeadlockError(1020, "Record has changed since last read")
+		with patch.object(woo_orders, "keep_order", side_effect=busy):
+			with self.assertRaises(frappe.QueryDeadlockError):
+				self.read(order(7807))
+
+
+class TestAMedusaOrderThatCannotBeKept(OrderCase):
+	def test_the_orders_after_it_are_read_and_it_gets_its_draft_once_it_can_be_kept(self):
+		self.order("order_BAD", paint=False)
+		self.order("order_GOOD", paint=False)
+		insert = BridgeStoreOrder.insert
+
+		def refuse(doc, *args, **kwargs):
+			if doc.currency and doc.store_order_id == "order_BAD":
+				frappe.throw("The field Payment Method is too long.")
+			return insert(doc, *args, **kwargs)
+
+		with patch.object(BridgeStoreOrder, "insert", refuse):
+			counts = medusa_orders.read_orders(self.store.name, commit=False)
+		self.assertEqual((counts["new"], counts["aside"]), (1, 1))
+		[aside] = self.parts("order_BAD")
+		self.assertEqual(aside.intake_state, medusa_orders.NEEDS_A_PERSON)
+		self.assertIn("The field Payment Method is too long.", aside.problem)
+		self.assertEqual(medusa_orders.make_sales_order(aside.name), medusa_orders.NEEDS_A_PERSON)
+		medusa_orders.read_orders(self.store.name, commit=False)
+		[kept] = self.parts("order_BAD")
+		self.assertEqual((kept.intake_state, kept.problem), (medusa_orders.WAITING, None))
+		self.assertEqual(medusa_orders.make_sales_order(kept.name), medusa_orders.MADE)

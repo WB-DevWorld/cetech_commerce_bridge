@@ -542,13 +542,19 @@ The same `request_id` sent again never makes a second request. What it does depe
 |---|---|
 | The same numbers | `{"received": true, "reference": "ASK-00012"}`, as before. Nothing changes |
 | A line with another `quantity`, `customers`, `needed_by` or `buying_as` | `{"received": true, "reference": "ASK-00012", "changed": true}`. The line has the new numbers, and its row on the draft Material Request follows |
-| The same, once the numbers can no longer change | `{"received": true, "reference": "ASK-00012", "changed": false, "why": "ordered"}`, or `"why": "finished"`. Nothing changes |
+| The same, once the numbers can no longer change | `{"received": true, "reference": "ASK-00012", "changed": false, "why": "ordered", "quantity": 3, "customers": 3}`, or `"why": "finished"`. Nothing changes, and `quantity` and `customers` are the ones that stand |
 | A line with `"quantity": 0`: none of its customers wants it any more | `{"received": true, "reference": "ASK-00012", "changed": true}`. The line is closed without goods, and its pieces come off the draft Material Request |
-| `"quantity": 0` once the goods are ordered or here, or the line is finished | `{"received": true, "reference": "ASK-00012", "changed": false, "why": "ordered"}`, or `"why": "finished"`. Nothing changes, and nothing more is needed from the shop: the goods come and are sold as stock |
+| `"quantity": 0` once the goods are ordered or here, or the line is finished | `{"received": true, "reference": "ASK-00012", "changed": false, "why": "ordered", "quantity": 3, "customers": 3}`, or `"why": "finished"`. Nothing changes, and nothing more is needed from the shop: the goods come and are sold as stock |
 
 - **`ordered`**: a buyer has submitted the Material Request the line's goods are on, or the goods are
   already here. Send the customers who joined since as a new line with its own `request_id`.
 - **`finished`**: the line is told or closed.
+- **The same numbers are never refused.** They answer as in the first row whatever has happened to the
+  line since: its goods ordered or here, the line told or closed, its product switched off in ERPNext.
+  Only when the `sku` has come to stand for another product meanwhile does the message answer 417.
+- **A request is closed, not deleted.** Staff cannot delete a request of yours that is still open: they
+  close it with a reason, and you read `closed`. One that was finished and deleted afterwards is left
+  out of `statuses`, answers 404 to `status`, and the same `request_id` would make a new one.
 - Only `quantity`, `customers`, `needed_by` and `buying_as` are taken. `needed_by` and `buying_as` are
   taken when the message has them and stay as they are when it leaves them out; `needed_by` sent empty
   takes the day away.
@@ -568,15 +574,20 @@ The same `request_id` sent again never makes a second request. What it does depe
 login. Answer:
 
 ```json
-{"message": {"status": "on_order", "material_request": "MAT-MR-2027-00012", "expected_by": "2027-01-31"}}
+{"message": {"status": "on_order", "quantity": 3, "customers": 3, "material_request": "MAT-MR-2027-00012", "expected_by": "2027-01-31"}}
 ```
+
+`quantity` and `customers` are there for a line the shop added up: the last numbers of yours that were
+taken, counted as you sent them (two packs of 6 are 2). So when an answer was lost on its way, read
+here which of your messages stands. A line that came in before this was kept says its `quantity` only
+once you send it again with the same numbers.
 
 `material_request` and `expected_by` are there while the request waits on a Material Request: its
 number, and the day the goods are expected. That is the day its row asks for (Required By) until a
 Purchase Order holds the goods, then the day that order says, which a buyer moves when the supplier
 names another. So the day can change: read it again before you tell a customer. Goods that are brought from
 another shop or store of the company have the number and no day. Otherwise both are absent, as in
-`{"message": {"status": "arrived"}}`. No names and no stock figures are given.
+`{"message": {"status": "arrived", "quantity": 3, "customers": 3}}`. No names and no stock figures are given.
 
 | `status` | |
 |---|---|
@@ -589,6 +600,11 @@ another shop or store of the company have the number and no day. Otherwise both 
 
 A number this shop did not send answers 404, whether or not another shop sent it.
 
+**The way from your own staff page to the request here:**
+`<our address>/desk/bridge-customer-request?request_id=line_0042` opens the list with that one request,
+for whoever may read customers' requests in ERPNext. The box **Request Number at the Shop** above the
+list finds it by hand.
+
 ### Ask about many at once
 
 `GET /api/method/cetech_commerce_bridge.customer_requests.statuses?request_ids=["line_0042","line_0043"]`,
@@ -596,7 +612,7 @@ with `request_ids` a JSON list of at most 100 of the shop's own numbers. Answer:
 number this shop sent, each as `status` answers. A number it did not send is left out.
 
 ```json
-{"message": {"line_0042": {"status": "on_order", "material_request": "MAT-MR-2027-00012", "expected_by": "2027-01-31"}}}
+{"message": {"line_0042": {"status": "on_order", "quantity": 3, "customers": 3, "material_request": "MAT-MR-2027-00012", "expected_by": "2027-01-31"}}}
 ```
 
 More than 100 numbers, or something that is no JSON list, answers 417.

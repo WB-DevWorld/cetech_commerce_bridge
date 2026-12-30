@@ -94,6 +94,10 @@ test("where the goods go stands above the press, with a number to ring, and noth
 	assert.ok(html.indexOf("sg-where") < html.indexOf("sg-btn primary"));
 	const gift = guided.bannerHtml(Object.assign(order(), { where_to: { way: "Same day", who: "Esi <i>", place: "Adum 7", phone: "020", phone_of: "Kojo & Co" } }));
 	assert.match(gift, /<strong>Same day<\/strong> · for Esi &lt;i&gt; · Adum 7 · <a href="tel:020">020<\/a> \(the number of Kojo &amp; Co, who ordered\)/);
+	const two = guided.phoneHtml("0244 123 456/0200123456");
+	assert.equal(two, '<a href="tel:0244123456">0244 123 456</a> / <a href="tel:0200123456">0200123456</a>');
+	assert.equal(guided.phoneHtml("024,412,3456"), '<a href="tel:0244123456">024,412,3456</a>');
+	assert.doesNotMatch(guided.phoneHtml("0244123456/<b>0200123456"), /<b>/);
 	assert.ok(!gift.includes("Print the paper"));
 	const paper = guided.bannerHtml(Object.assign(order(), { where_to: { way: "Same day", paper: "/printview?name=DN-1&format=Parcel+paper" } }));
 	assert.match(paper, /<a href="\/printview\?name=DN-1&amp;format=Parcel\+paper" target="_blank" rel="noopener">Print the paper for the parcel<\/a>/);

@@ -802,6 +802,14 @@ class TestOnceTheGoodsHaveLeft(GuidedCase):
 		self.assertIn("No draft Payment Entry was made for its payment", found["next"]["why"])
 		self.assertEqual(self.steps(found)["payment"]["state"], "open")
 
+	def test_an_order_that_a_coupon_made_free_has_no_payment_to_miss(self):
+		self.payments_on()
+		sales_order = self.pick_up(7255, price=0, shipping_lines=FLAT_RATE)
+		self.deliver(sales_order)
+		found = self.path(7255)
+		self.assertNotIn("payment", self.steps(found))
+		self.assertNotIn("Payment", found["next"]["why"])
+
 	def test_sentences_with_a_time_are_told_as_they_happened(self):
 		told = guided._as_they_happened(
 			[

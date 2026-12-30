@@ -549,6 +549,45 @@ class TestDraftSalesOrders(OrdersCase):
 		self.assertIn("999", state.problem)
 		self.assertEqual(frappe.db.get_value(ORDER, f"{self.store}-o-2006", "total"), 999)
 
+	def test_a_discount_shared_over_several_pieces_keeps_the_total_the_customer_paid(self):
+		def of(number, *sold):
+			lines = [
+				{"name": "Drill", "product_id": 901, "quantity": q, "total": t, "sku": "ORD-DRILL"}
+				for q, t in sold
+			]
+			total = sum(float(t) for _q, t in sold)
+			self.read(order(number, lines=lines, total=f"{total:.2f}"))
+			return make_sales_order(f"{self.store}-o-{number}"), self.state(number)
+
+		round_off = frappe.db.get_value("Company", erp.COMPANY, "round_off_account")
+		# Three for 10.00: 3.33 each is 9.99. A gross for 1,000.00: 6.94 each is 999.36.
+		for number, sold, gap in ((2031, [(3, "10.00")], 0.01), (2032, [(144, "1000.00")], 0.64)):
+			state, kept = of(number, *sold)
+			self.assertEqual(state, MADE, kept.problem)
+			sales_order = frappe.get_doc("Sales Order", kept.sales_order)
+			self.assertEqual(sales_order.grand_total, float(sold[0][1]))
+			self.assertEqual(
+				[(row.account_head, row.tax_amount) for row in sales_order.taxes], [(round_off, gap)]
+			)
+		# What rounding does not explain stays for a person, however small it is beside the order.
+		self.read(
+			order(
+				2033,
+				lines=[
+					{
+						"name": "Drill",
+						"product_id": 901,
+						"quantity": 144,
+						"total": "1000.00",
+						"sku": "ORD-DRILL",
+					}
+				],
+				total="1001.00",
+			)
+		)
+		self.assertEqual(make_sales_order(f"{self.store}-o-2033"), NEEDS_A_PERSON)
+		self.assertFalse(frappe.get_doc("Sales Order", self.state(2033).sales_order).taxes)
+
 	def test_an_order_not_paid_yet_waits(self):
 		self.read(order(2007, status="pending"))
 		self.assertEqual(make_sales_orders(store=self.store)[WAITING], 1)

@@ -39,7 +39,7 @@ from cetech_commerce_bridge.medusa.orders import (
 	WAITING,
 	_when,
 	day_start_utc,
-	keep_part,
+	keep_or_say_why,
 	make_sales_order,
 	order_parts,
 )
@@ -88,7 +88,7 @@ def order_changed(message, client=None):
 		if exc.status == 404:
 			return HandleResult(OUTCOME_HANDLED, message=_("Not kept: the store has no such order."))
 		return HandleResult(OUTCOME_FAILED, message=_("The store refused the reading ({0}).").format(exc))
-	kept = [keep_part(store, record, part) for part in parts]
+	kept = [keep_or_say_why(store, record, part) for part in parts]
 	text = _("Order kept, in {0} ({1}).").format(
 		in_words(len(kept), _("1 Store Order"), _("{0} Store Orders")), ", ".join(kept)
 	)

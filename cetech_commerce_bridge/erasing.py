@@ -37,6 +37,7 @@ import frappe
 from frappe import _
 from frappe.utils import format_date, now_datetime
 
+from cetech_commerce_bridge import customer_details
 from cetech_commerce_bridge.receiving import HANDLED, HANDLING, MESSAGE, SET_ASIDE
 from cetech_commerce_bridge.sending import ATTEMPT, CHANGE
 from cetech_commerce_bridge.wording import in_words
@@ -359,8 +360,8 @@ def _messages(held):
 
 def _phones(held):
 	"""The phone numbers of the records that are surely this customer's, each as its last digits."""
-	phones = {_last_digits(row.customer_phone) for row in held.orders}
-	phones.update(_last_digits(row.phone) for row in held.asks)
+	phones = {_last_digits(number) for row in held.orders for number in _numbers(row.customer_phone)}
+	phones.update(_last_digits(number) for row in held.asks for number in _numbers(row.phone))
 	return phones - {""}
 
 
@@ -704,6 +705,8 @@ def _taker_out(held):
 			record.get(key) or {}
 			for key in ("billing", "shipping", "billing_address", "shipping_address", "customer")
 		]
+		# As it was typed, also where ERPNext takes it for no email address (customer_details.py).
+		blocks.append({"email": record.get("email")})
 	for request in held.requests:
 		values = frappe.db.get_value(
 			REQUEST, request, ["contact_name", "business_name", "phone", "email"], as_dict=True
@@ -718,7 +721,7 @@ def _taker_out(held):
 			if len(str(block.get(key) or "").strip()) > 2:
 				names.add(str(block[key]).strip())
 		emails.add(str(block.get("email") or "").strip().lower())
-		phones.add(_last_digits(block.get("phone")))
+		phones.update(_last_digits(number) for number in _numbers(block.get("phone")))
 	patterns = [rf"(?<![\w.+-]){re.escape(email)}(?![\w-])" for email in sorted(emails - {""})]
 	patterns += [
 		r"(?<!\d)\+?(?:\d[\s().-]*){0,4}" + r"[\s().-]*".join(phone) + r"(?!\d)"
@@ -730,6 +733,11 @@ def _taker_out(held):
 		return lambda text: text
 	pattern = re.compile("|".join(patterns), re.IGNORECASE)
 	return lambda text: pattern.sub(ERASED, text)
+
+
+def _numbers(typed):
+	"""Each phone number in what somebody typed: a customer may give two in one box."""
+	return customer_details.phones(typed) or [typed]
 
 
 def _last_digits(phone):

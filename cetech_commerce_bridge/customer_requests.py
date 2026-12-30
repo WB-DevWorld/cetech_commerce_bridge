@@ -68,7 +68,10 @@ its customers stand behind it, with no name and no contact: it tells its own cus
    writes a new one, and a request for one named customer stays as it was first sent. A line that can
    no longer change answers why in one word: ``ordered`` or ``finished``.
 8. ``status`` also names the request's Material Request and the day its row asks the goods for, while
-   it waits on one. ``statuses`` answers for up to a hundred of the shop's own requests at once.
+   it waits on one. ``statuses`` answers for up to a hundred of the shop's own requests at once. For a
+   line both also say how many pieces, as the shop counts them, for how many customers stand on it
+   (asked by the Matlao team, CETECH-ERPNext issue 202): a shop whose last answer was lost reads there
+   which of its messages was taken.
 9. **Goods that came without their Material Request.** Goods a submitted Material Request asks for may
    be bought with a cash bill (a Purchase Invoice with Update Stock), which cannot name it: they come
    in, the request is marked, and ERPNext goes on counting them as asked for, because the Material
@@ -177,13 +180,21 @@ SET_BY_THE_RULES = (
 	"details_erased_on",
 	"new_product",
 )
-FROM_THE_DOOR = ("external_instance", "shop_channel", "request_id", "customers", "missing", "buying_kinds")
+FROM_THE_DOOR = (
+	"external_instance",
+	"shop_channel",
+	"request_id",
+	"shop_quantity",
+	"customers",
+	"missing",
+	"buying_kinds",
+)
 # A store that holds several shops: the lines of its connection, and what says whose a request is.
 CHANNEL_ROW = "Bridge Medusa Channel"
 CHANNELS = "medusa_channels"
 ITS_SHOP = ("external_instance", "shop_channel")
 # What the door writes again when a shop sends new numbers for a line it answers for itself.
-AGAIN_FROM_THE_DOOR = ("customers", "buying_kinds")
+AGAIN_FROM_THE_DOOR = ("shop_quantity", "customers", "buying_kinds")
 # What cannot change once the request is placed: the Material Request holds it.
 PLACED = ("item", "quantity", "uom", "company", "warehouse")
 
@@ -471,7 +482,17 @@ def _whose_turn(doc):
 
 
 def forget(doc):
-	"""On trash: what the request added goes off its draft Material Request, as when it is closed."""
+	"""On trash: what the request added goes off its draft Material Request, as when it is closed.
+
+	A request an online shop sent is closed before it is deleted. The shop asks for it by its number, and
+	of a deleted one it is told nothing: it would never learn that nobody works on it any more."""
+	if doc.request_id and doc.status not in FINISHED:
+		frappe.throw(
+			_(
+				"An online shop sent this request and asks how it stands. Press Close Without Goods and write why: then the shop reads that it is closed."
+			),
+			frappe.ValidationError,
+		)
 	_take_off(doc)
 
 
@@ -1263,6 +1284,7 @@ def receive(**body):
 			**values,
 			"item": item,
 			"quantity": values["quantity"] * (units if item else 1),
+			"shop_quantity": values["quantity"],
 			"company": company,
 			"warehouse": warehouse,
 			"asked_through": AT_THE_ONLINE_SHOP,
@@ -1281,8 +1303,9 @@ def _new_numbers(name, store, values, body):
 
 	Nothing, when the request is one named customer's or nothing differs: as it always was. Else
 	``{"changed": True}`` once the line has its new numbers and is placed afresh, or
-	``{"changed": False, "why": <one word>}`` when its numbers can no longer change. ``needed_by`` and
-	``buying_as`` are taken when the message has them, and stay as they are when it leaves them out."""
+	``{"changed": False, "why": <one word>}`` and the numbers that stand when they can no longer change.
+	``needed_by`` and ``buying_as`` are taken when the message has them, and stay as they are when it
+	leaves them out."""
 	if not values["customers"]:
 		return {}
 	doc = frappe.get_doc(REQUEST, name)
@@ -1292,7 +1315,10 @@ def _new_numbers(name, store, values, body):
 	pieces = _pieces(doc, store, values)
 	if abs(flt(doc.stock_qty) - pieces) > TINY:
 		# Counted in single pieces, as the line first came in.
-		new.update(quantity=pieces, uom=None)
+		new.update(quantity=pieces, uom=None, shop_quantity=values["quantity"])
+	elif flt(doc.shop_quantity) != values["quantity"]:
+		# The same pieces: a line from before this number was kept, or a code that is a pack only now.
+		doc.db_set("shop_quantity", values["quantity"], update_modified=False)
 	if cint(doc.customers) != values["customers"]:
 		new["customers"] = values["customers"]
 	if "needed_by" in body:
@@ -1308,7 +1334,7 @@ def _new_numbers(name, store, values, body):
 	if not new:
 		return {}
 	if why := _why_not(doc):
-		return {"changed": False, "why": why}
+		return {"changed": False, "why": why, **_numbers_that_stand(doc)}
 	_note(
 		doc,
 		_("The shop sent new numbers for this line: {0} for {1}. It had {2} for {3}.").format(
@@ -1322,6 +1348,19 @@ def _new_numbers(name, store, values, body):
 	doc.flags.new_numbers_from_the_door = True
 	doc.save(ignore_permissions=True)
 	return {"changed": True}
+
+
+def _numbers_that_stand(line):
+	"""What the shop reads back of a line it answers for itself: how many pieces, as the shop counts them,
+	for how many customers. A shop whose last answer was lost learns from it which of its messages was
+	taken. Nothing for one named customer's request."""
+	if not shop_tells(line):
+		return {}
+	stand = {"customers": cint(line.customers)}
+	# A line that came in before the number was kept has none until the shop sends it once more.
+	if sent := flt(line.shop_quantity):
+		stand["quantity"] = int(sent) if sent == int(sent) else sent
+	return stand
 
 
 def _is_nought(value):
@@ -1374,7 +1413,7 @@ def _taken_back(shop, body):
 					"The shop said that none of its customers wants this any more. The goods are ordered or here already, so the line stays as it is and nothing was changed: the goods are sold as stock. Press Close Without Goods, or The Shop Has Told Them once they are here, so that they are free for the next customer."
 				),
 			)
-		return {**answer, "changed": False, "why": why}
+		return {**answer, "changed": False, "why": why, **_numbers_that_stand(doc)}
 	why = _("The shop took this line back: none of its customers wants it any more.")
 	said = _close(doc, why)
 	_note(doc, " ".join(filter(None, (why, said))))
@@ -1416,6 +1455,10 @@ def _pieces(doc, store, values):
 			),
 			frappe.ValidationError,
 		)
+	if doc.item and not item and flt(doc.shop_quantity):
+		# The code stands for nothing any more, such as a pack that is no longer sold: one of it is still
+		# as many pieces as when the line came in.
+		return flt(values["quantity"] * flt(doc.stock_qty) / flt(doc.shop_quantity), 6)
 	return values["quantity"] * (units if item and item == doc.item else 1)
 
 
@@ -1513,8 +1556,9 @@ def _finish_with_a_part(doc):
 
 @frappe.whitelist(methods=["GET"])
 def status(request_id=None):
-	"""Where one of the shop's own requests stands: ``{"status": <one word>}``, and while it waits on
-	a Material Request also ``"material_request"`` and ``"expected_by"`` (rule 8). No names, no stock."""
+	"""Where one of the shop's own requests stands: ``{"status": <one word>}``, for a line it added up the
+	``"quantity"`` and ``"customers"`` that stand, and while it waits on a Material Request also
+	``"material_request"`` and ``"expected_by"`` (rule 8). No names, no stock."""
 	shop = _shop_of_the_login()
 	number = str(request_id or "").strip()
 	found = _standing(shop, [number]).get(number) if number else None
@@ -1551,9 +1595,17 @@ def _standing(shop, numbers):
 	for row in frappe.get_all(
 		REQUEST,
 		filters={**_of(shop), "request_id": ("in", numbers)},
-		fields=["request_id", "status", "material_request", "item", "warehouse"],
+		fields=[
+			"request_id",
+			"status",
+			"material_request",
+			"item",
+			"warehouse",
+			"customers",
+			"shop_quantity",
+		],
 	):
-		answer = {"status": FOR_THE_SHOP[row.status]}
+		answer = {"status": FOR_THE_SHOP[row.status], **_numbers_that_stand(row)}
 		if row.status == ON_REQUEST and row.material_request:
 			answer["material_request"] = row.material_request
 			if day := _asked_for_by(row.material_request, row.item, row.warehouse):
