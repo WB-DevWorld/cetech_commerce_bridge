@@ -38,6 +38,8 @@
 		sales_tax_template: { disabled: 0 },
 	};
 	const PRICE_LISTS = ["store_price_list", "sale_price_list"];
+	// What an Item for a Charge on Its Own must be.
+	const A_SERVICE = { is_stock_item: 0, is_sales_item: 1, disabled: 0, has_variants: 0 };
 
 	// The filters for one box of the market's form, from what the form holds now.
 	function filters(fieldname, doc) {
@@ -49,6 +51,7 @@
 			if (doc.currency) lists.currency = doc.currency;
 			return lists;
 		}
+		if (fieldname === "fee_item") return { ...A_SERVICE };
 		return null;
 	}
 
@@ -57,7 +60,7 @@
 	// from drawing (Frappe 16.52, met by the check of 30 Nov 2026).
 	function mount(frm) {
 		Object.keys(OF_THE_COMPANY)
-			.concat(PRICE_LISTS)
+			.concat(PRICE_LISTS, "fee_item")
 			.forEach(function (fieldname) {
 				frm.set_query(fieldname, function (doc) {
 					return { filters: filters(fieldname, doc) };
