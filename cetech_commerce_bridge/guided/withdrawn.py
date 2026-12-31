@@ -30,6 +30,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, nowdate
 
+from cetech_commerce_bridge import sold_by
 from cetech_commerce_bridge.amounts import amount_said
 from cetech_commerce_bridge.guided import after_sale, for_orders, lowered, once
 from cetech_commerce_bridge.woocommerce import admin_pages
@@ -954,9 +955,9 @@ def _notes(sales_order):
 
 def _lines(note):
 	return [
-		{"pieces": row.qty, "title": row.item_name or row.item_code}
+		{"pieces": row.qty, "title": sold_by.title(row)}
 		for row in frappe.get_all(
-			NOTE + " Item", filters={"parent": note}, fields=["qty", "item_name", "item_code"], order_by="idx"
+			NOTE + " Item", filters={"parent": note}, fields=["qty", *sold_by.FIELDS], order_by="idx"
 		)
 	]
 

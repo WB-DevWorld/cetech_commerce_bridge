@@ -4,13 +4,23 @@
 """Items brought in under the shop's product number: an order line finds them by it, once a person
 wrote on the connection up to which number the Item Codes are the shop's. No store is reached."""
 
+import json
 from unittest.mock import patch
 
 import frappe
 from cetech_pim.tests.factories import make_item
 
+from cetech_commerce_bridge import paid_orders, simple
+from cetech_commerce_bridge.dispatch import board
+from cetech_commerce_bridge.guided import changed
 from cetech_commerce_bridge.tests.test_orders import CONNECTION, OrdersCase, order
-from cetech_commerce_bridge.woocommerce.orders import NEEDS_A_PERSON, _line_item, make_sales_order
+from cetech_commerce_bridge.woocommerce.orders import (
+	NEEDS_A_PERSON,
+	ORDER,
+	_line_item,
+	make_sales_order,
+	make_sales_orders,
+)
 
 UP_TO = "shop_numbers_up_to"
 
@@ -164,3 +174,109 @@ class TestItemsWithTheShopsNumbers(OrdersCase):
 			make_sales_order(f"{self.store}-o-7705")
 		made = self.state(7705)
 		self.assertTrue(made.sales_order, made.problem)
+
+
+BOX = "Shop Numbers Box"
+NAILS = "770005"
+
+
+class TestSoldByTheBox(OrdersCase):
+	"""The shop sells a box of 400 nails, ERPNext counts nails: the order takes the box, at its price."""
+
+	def setUp(self):
+		super().setUp()
+		if not frappe.db.exists("UOM", BOX):
+			frappe.get_doc({"doctype": "UOM", "uom_name": BOX, "must_be_whole_number": 1}).insert()
+		make_item(NAILS)
+		self.pieces_in(400)
+		self.row(BOX)
+
+	def pieces_in(self, count):
+		item = frappe.get_doc("Item", NAILS)
+		item.set("uoms", [row for row in item.uoms if row.uom != BOX])
+		if count:
+			item.append("uoms", {"uom": BOX, "conversion_factor": count})
+		item.save()
+
+	def row(self, unit, item=NAILS):
+		connection = frappe.get_doc(CONNECTION, self.connection)
+		connection.set("shop_numbers", [{"shop_number": 770005, "item": item, "unit": unit}])
+		connection.save()
+
+	def boxes(self, number, quantity=2, total="50.00"):
+		sold = {**line("nails", 770005), "quantity": quantity, "total": total, "subtotal": total}
+		self.read(order(number, total=total, lines=[sold]))
+		make_sales_order(f"{self.store}-o-{number}")
+		return self.state(number)
+
+	def test_an_order_takes_the_box_from_the_stock_at_the_price_of_the_box(self):
+		state = self.boxes(7710)
+		sales_order = frappe.get_doc("Sales Order", state.sales_order)
+		[row] = sales_order.items
+		self.assertEqual((row.item_code, row.qty, row.uom, row.conversion_factor), (NAILS, 2, BOX, 400))
+		# 25 for 400 nails is no price of one nail that two decimals can hold.
+		self.assertEqual((row.rate, row.amount, row.stock_qty), (25, 50, 800))
+		self.assertEqual(_line_item(self.store, line("nails", 770005)), (NAILS, 400))
+		self.assertEqual((state.intake_state, sales_order.grand_total), ("Made", 50))
+		self.assertFalse(sales_order.taxes, "nothing was lost by rounding")
+		# Whoever compares the shop's order with the draft counts both in pieces.
+		doc = frappe.get_doc(ORDER, f"{self.store}-o-7710")
+		self.assertEqual(changed._at_the_shop(doc), ({NAILS: 800}, []))
+		self.assertEqual(
+			paid_orders._woocommerce_lines(doc, frappe.parse_json(doc.store_record))[0], {NAILS: 800}
+		)
+
+	def test_an_empty_unit_and_the_item_s_own_change_nothing(self):
+		for unit in (None, frappe.db.get_value("Item", NAILS, "stock_uom")):
+			self.row(unit)
+			self.assertEqual(_line_item(self.store, line("nails", 770005)), (NAILS, 1))
+		sales_order = frappe.get_doc("Sales Order", self.boxes(7711).sales_order)
+		self.assertEqual((sales_order.items[0].qty, sales_order.items[0].stock_qty), (2, 2))
+
+	def test_a_unit_the_item_does_not_have_is_refused_and_its_units_are_named(self):
+		self.pieces_in(None)
+		with self.assertRaisesRegex(frappe.ValidationError, "row 1: 770005 has no unit Shop Numbers Box"):
+			self.row(BOX)
+
+	def test_a_unit_that_is_gone_stops_the_order_and_says_so(self):
+		self.pieces_in(None)
+		state = self.boxes(7712)
+		self.assertEqual(state.intake_state, NEEDS_A_PERSON)
+		self.assertIn(f"has no unit {BOX} any more", state.problem)
+		doc = frappe.get_doc(ORDER, f"{self.store}-o-7712")
+		card = simple.order(doc.name)["path"]["next"]
+		self.assertEqual(card["title"], f"ERPNext does not know how many are in one {BOX}")
+		self.assertEqual(
+			(card["buttons"][0]["action"], card["buttons"][0]["doctype"], card["buttons"][0]["name"]),
+			("open", "Item", NAILS),
+		)
+		self.pieces_in(400)
+		make_sales_orders(names=json.dumps([doc.name]))
+		self.assertEqual(self.state(7712).intake_state, "Made")
+
+	def test_a_box_goes_out_and_is_billed_as_a_box(self):
+		from erpnext.selling.doctype.sales_order.sales_order import make_delivery_note
+		from erpnext.stock.doctype.delivery_note.delivery_note import make_sales_invoice
+
+		sales_order = frappe.get_doc("Sales Order", self.boxes(7713).sales_order)
+		warehouse = sales_order.items[0].warehouse
+		came = {"item_code": NAILS, "qty": 1200, "t_warehouse": warehouse, "basic_rate": 0.02}
+		frappe.get_doc(
+			{
+				"doctype": "Stock Entry",
+				"stock_entry_type": "Material Receipt",
+				"purpose": "Material Receipt",
+				"company": sales_order.company,
+				"items": [came],
+			}
+		).submit()
+		sales_order.submit()
+		note = make_delivery_note(sales_order.name)
+		self.assertEqual((note.items[0].qty, note.items[0].stock_qty), (2, 800))
+		note.insert().submit()
+		left = frappe.db.get_value("Bin", {"item_code": NAILS, "warehouse": warehouse}, "actual_qty")
+		self.assertEqual(left, 400)
+		self.assertEqual(board._goods([note.name])[note.name], f"2 x {note.items[0].item_name} ({BOX})")
+		bill = make_sales_invoice(note.name)
+		self.assertEqual((bill.items[0].qty, bill.items[0].uom, bill.items[0].rate), (2, BOX, 25))
+		self.assertEqual(bill.net_total, 50)

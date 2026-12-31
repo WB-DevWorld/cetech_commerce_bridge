@@ -39,7 +39,7 @@ from frappe import _
 from frappe.contacts.doctype.address.address import get_address_display
 from frappe.utils import add_to_date, cint, flt, get_url, getdate, now_datetime, nowdate, strip_html
 
-from cetech_commerce_bridge import address_changes
+from cetech_commerce_bridge import address_changes, sold_by
 from cetech_commerce_bridge.dispatch import RUN, money, settings
 
 ROLES = ("System Manager", "Stock Manager", "Stock User")
@@ -390,10 +390,10 @@ def _goods(names):
 	for row in frappe.get_all(
 		f"{NOTE} Item",
 		filters={"parent": ("in", names), "parenttype": NOTE},
-		fields=["parent", "item_name", "item_code", "qty"],
+		fields=["parent", *sold_by.FIELDS, "qty"],
 		order_by="parent, idx",
 	):
-		found.setdefault(row.parent, []).append(f"{flt(row.qty):g} x {row.item_name or row.item_code}")
+		found.setdefault(row.parent, []).append(f"{flt(row.qty):g} x {sold_by.title(row)}")
 	return {
 		note: ", ".join(lines[:3]) + (", " + _("{0} more").format(len(lines) - 3) if len(lines) > 3 else "")
 		for note, lines in found.items()
@@ -1180,7 +1180,7 @@ def _courier_shipment(config, name, courier, said=None):
 				name, note.customer_name or note.customer
 			)
 		)
-	lines = ", ".join(f"{flt(row.qty):g} x {row.item_name or row.item_code}" for row in note.items)
+	lines = ", ".join(f"{flt(row.qty):g} x {sold_by.title(row)}" for row in note.items)
 	shipment = make_shipment(name)
 	shipment.update(
 		{

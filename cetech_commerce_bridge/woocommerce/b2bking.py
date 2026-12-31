@@ -402,7 +402,9 @@ def queue_group_prices(store, commit=True):
 			counts["no_item"] += 1
 			continue
 		for number, row in groups:
-			price = with_vat(store_price(record["item"], row.price_list, record["pack"]), vat)
+			price = with_vat(
+				store_price(record["item"], row.price_list, record["pack"], record.get("unit")), vat
+			)
 			key = record["key"].replace("stock:", f"group-price:{number}:", 1)
 			if price is None:
 				counts["no_price"] += 1

@@ -48,7 +48,7 @@ ERPNext is the one place where a price is made, and what it sends is what the cu
 
 ### Products that are not in the PIM
 
-**Send Prices Also to Products That Are Not in the PIM** (off) is for a shop whose products came into ERPNext before the PIM had them. Each gets the price of the Item that its web orders are booked on, found in the same way: Shop Products under Another Item Code, the shop's number (Item Codes Are This Shop's Product Numbers, up to), the SKU (`woocommerce/price_records.py`). The products are those of the last **Bring in products**: press it again after new ones came to the shop. No price goes, and the report says why, to:
+**Send Prices Also to Products That Are Not in the PIM** (off) is for a shop whose products came into ERPNext before the PIM had them. Each gets the price of the Item that its web orders are booked on, found in the same way: Shop Products under Another Item Code, the shop's number (Item Codes Are This Shop's Product Numbers, up to), the SKU (`woocommerce/price_records.py`). Where such a row says that the shop sells the product by the box (Sold At The Shop By), only an Item Price with that unit counts: the price of one piece times 400 is no price of a box, so without one nothing goes, and the report says what to enter. Quantity steps do not go to such a product. The products are those of the last **Bring in products**: press it again after new ones came to the shop. No price goes, and the report says why, to:
 
 - a product without an Item, or whose Item is switched off or a template;
 - a choice that only shows its main product's SKU, unless its own number finds an Item;

@@ -99,16 +99,19 @@ test("every line about entering the key says it one way, the way the page shows 
 
 test("the price list boxes offer selling lists only, and the group table no headings of the tree (W.8, W.9)", () => {
 	const queries = {};
+	const doc = { shop_numbers: [{ name: "row-1", item: "NAIL" }, { name: "row-2", item: "CLOTH" }] };
 	page.set_queries({
 		set_query(fieldname, table, get) {
 			const key = typeof table === "string" ? `${table}.${fieldname}` : fieldname;
-			queries[key] = (typeof table === "function" ? table : get)().filters;
+			queries[key] = (typeof table === "function" ? table : get)(doc, "Bridge Shop Number", "row-2").filters;
 		},
 	});
 	for (const name of ["store_price_list", "sale_price_list", "order_price_list", "b2bking_groups.price_list"]) {
 		assert.deepEqual(queries[name], { selling: 1, enabled: 1 }, name);
 	}
 	assert.deepEqual(queries["b2bking_groups.customer_group"], { is_group: 0 });
+	// The units offered are those of the row's own Item.
+	assert.deepEqual(queries["shop_numbers.unit"], { item_code: "CLOTH" });
 });
 
 test("a reader who may not change the connection is told who chooses the market (M.10)", () => {
