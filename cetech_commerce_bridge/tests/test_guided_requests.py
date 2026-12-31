@@ -415,7 +415,9 @@ class TestTheFirstPage(PathCase):
 		queues = self.queues(self.keeper)
 		self.assertEqual(list(queues), ["receive"])
 		[row] = queues["receive"]["rows"]
-		self.assertEqual(row["title"], f"Receive the goods of Purchase Order {order}")
+		supplier = frappe.db.get_value("Purchase Order", order, "supplier_name")
+		self.assertEqual(row["title"], f"Receive the goods from {supplier}")
+		self.assertTrue(row["line"].startswith(f"Purchase Order {order} · "), row["line"])
 		self.assertEqual((row["action"]["kind"], row["action"]["method"]), ("make", guided.MAKE_RECEIPT))
 		self.assertEqual(self.queues(self.buyer), {})
 

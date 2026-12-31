@@ -351,6 +351,29 @@ def _being_added(doc, may_choose):
 			},
 			ways_out=ways_out,
 		)
+	if stands["state"] == "choose" and stands["only"]:
+		return _task(
+			"choose_version",
+			"checked",
+			"blocked" if may_choose else WAITING,
+			_("Is {0} what the customer wants?").format(stands["versions"][0]["name"]),
+			_(
+				"{0} has this one version. Compare it with what the customer asked for before it is bought. Do they want another one? Then somebody who adds products adds that version first, and you choose it here."
+			).format(named),
+			queue="again",
+			mine=may_choose,
+			who=_("Sales or buying staff, or whoever wrote the request down, say it here."),
+			then=_("The request then goes on by itself."),
+			action={
+				"kind": "press",
+				"method": "cetech_commerce_bridge.guided.requests.take_item",
+				"label": _("Yes, it is the one they want"),
+				"does": _(
+					"Puts it on this request. It is then checked against stock and goes to buying by itself."
+				),
+			},
+			ways_out=ways_out,
+		)
 	if stands["state"] == "choose":
 		return _task(
 			"choose_version",
@@ -543,7 +566,8 @@ def bought(doc, memo):
 			stage,
 			"came",
 			_turn(mine),
-			_("Receive the goods of Purchase Order {0}").format(order),
+			# Whoever stands at the door sees whose van it is, not the number of our order.
+			_("Receive the goods from {0}").format(_supplier_of(order)),
 			" ".join(
 				filter(
 					None,
@@ -746,8 +770,9 @@ def _new_order(form):
 		also=[] if priced else _prices_first(form),
 	)
 	task["help"] = [] if priced else _more_than_asked(form)
-	if any(_is_past(row.day) for row in form.rows if row.day):
-		# ERPNext refuses to save a day that has passed, and its words name a row and not the box above.
+	if any(_is_past(row.day) if row.day else row.material_request for row in form.rows):
+		# ERPNext refuses to save a day that has passed, and its words name a row and not the box above. In an
+		# order made straight from a Material Request it leaves such a day out, and then asks for one.
 		task["help"].insert(
 			0,
 			_(
@@ -1269,6 +1294,10 @@ def _bought_for(doc):
 	return flt(doc.stock_qty)
 
 
+def _supplier_of(order):
+	return frappe.get_cached_value(ORDER, order, "supplier_name") or order
+
+
 def _record_row(row, memo):
 	"""One row for a record of ERPNext: what to do with it, the goods and how many customers wait. Where
 	less is at stake than the customers asked for (a part came already), the row names that."""
@@ -1293,7 +1322,16 @@ def _record_row(row, memo):
 	return {
 		"title": task["title"],
 		"line": " · ".join(
-			(", ".join(goods), in_words(customers, _("for 1 customer"), _("for {0} customers")))
+			filter(
+				None,
+				(
+					_("Purchase Order {0}").format(task["record"]["name"])
+					if task["key"] == "to_receive"
+					else None,
+					", ".join(goods),
+					in_words(customers, _("for 1 customer"), _("for {0} customers")),
+				),
+			)
 		),
 		**when,
 		"action": task["action"],
@@ -3198,11 +3236,15 @@ def choose_item(name, item):
 
 @frappe.whitelist(methods=["POST"])
 def take_item(name):
-	"""Put the stock item of the product that was added for a request on it now, in place of waiting for
-	the round. ERPNext's own words come up where it is refused. Returns the request's page afresh."""
+	"""Put the stock item of the product that was added for a request on it now: in place of waiting for
+	the round, or because a person said that its one version is what the customer wants. ERPNext's own words
+	come up where it is refused. Returns the request's page afresh."""
 	doc = frappe.get_doc(REQUEST, name)
 	doc.check_permission("write")
 	stands = new_products.how_it_stands(doc.new_product) if doc.new_product else None
+	if stands and stands["only"]:
+		# A second version that was added meanwhile takes this away: then there is something to choose.
+		stands = {**stands, "state": "goes_on", "item": stands["versions"][0]["item"]}
 	if doc.status == WAITS_FOR_PRODUCT and (not stands or stands["state"] != "goes_on"):
 		frappe.throw(
 			_("The product has no stock item this request can take by itself. Open the request again."),

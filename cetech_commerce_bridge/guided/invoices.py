@@ -30,6 +30,7 @@ from frappe.utils import cint, flt, format_date, getdate, nowdate
 
 from cetech_commerce_bridge.amounts import amount_said
 from cetech_commerce_bridge.guided import once
+from cetech_commerce_bridge.order_parts import share_fixed_amounts
 
 SALES_ORDER, NOTE, INVOICE, PAYMENT = "Sales Order", "Delivery Note", "Sales Invoice", "Payment Entry"
 ORDER = "Bridge Store Order"
@@ -544,7 +545,10 @@ def _draft_with(field, name):
 
 def _payment_taken_off(invoice):
 	"""ERPNext's own two boxes: what was paid for this very order is taken off the invoice when it is saved.
-	A payment for another order of the same customer is not."""
+	A payment for another order of the same customer is not. The invoice first gets the taxes and charges it
+	is saved with (order_parts.py): ERPNext refuses one that is smaller than the payment taken off it."""
+	share_fixed_amounts(invoice)
+	invoice.run_method("calculate_taxes_and_totals")
 	invoice.update({"allocate_advances_automatically": 1, "only_include_allocated_payments": 1})
 	invoice.set_advances()
 	invoice.run_method("calculate_taxes_and_totals")

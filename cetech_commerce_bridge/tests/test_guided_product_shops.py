@@ -743,6 +743,69 @@ class TestHowFarAProductHasCome(ShopsCase):
 		self.set(last, status=SENT, sent_on=add_to_date(later, minutes=9))
 		self.assertEqual(self.line()["stage"], "accepted")
 
+	def test_after_a_stop_what_was_found_before_it_is_over_until_a_person_publishes_it_again(self):
+		self.listed()
+		sent = add_to_date(now_datetime(), hours=-6)
+		self.set(self.product_change(self.product), status=SENT, sent_on=sent)
+		make_mapping(self.store.name, MODEL, self.product, "7001", entity_type="product")
+		arrival = frappe.get_doc(
+			{
+				"doctype": arrivals.RECORD,
+				"title": "Guided Hammer",
+				"external_instance": self.store.name,
+				"product_model": self.product,
+				"store_entity_type": "product",
+				"external_id": "7001",
+				"state": arrivals.ON_SALE,
+				"looked_on": add_to_date(sent, minutes=5),
+			}
+		)
+		arrival.flags.from_store_app = True
+		arrival.insert(ignore_permissions=True)
+		self.assertEqual(self.line()["stage"], "visible")
+		off = add_to_date(sent, hours=1)
+		stop = enqueue_change(
+			external_instance=self.store.name,
+			operation="catalogue.product.stop",
+			business_key="stop:product:7001",
+			payload={"path": "products/7001", "product": self.product},
+			subject_doctype=MODEL,
+			subject_name=self.product,
+		)["name"]
+		# The PIM allowed it again before the stop went: the shop was told nothing, so nothing is over.
+		self.set(stop, status=SENT, sent_on=off, nothing_told="Nothing was changed at the store.")
+		line = self.line()
+		self.assertEqual(line["stage"], "visible")
+		self.assertNotIn("taken off sale", line["note"] or "")
+		# It went, and the product is sold again since then, with a newer version the shop took.
+		frappe.db.set_value(CHANGE, stop, "nothing_told", None)
+		later = add_to_date(off, hours=1)
+		self.set(self.product_change(self.product, {"name": "Second"}), status=SENT, sent_on=later)
+		line = self.line()
+		self.assertEqual((line["stage"], self.states(line)["visible"]), ("seen", "open"))
+		self.assertTrue(line["stages"][-1]["note"].startswith("Taken off sale on "), line["stages"])
+		self.assertIn("publish it at the shop", line["note"])
+		# A reading found it published by a person: that also counts after a version that went later still.
+		row = frappe.get_doc(
+			{
+				"doctype": "Bridge Store Product",
+				"title": "Guided Hammer",
+				"external_instance": self.store.name,
+				"store_id": "7001",
+				"kind": "Simple",
+				"store_status": "publish",
+				"last_seen_on": add_to_date(later, minutes=5),
+			}
+		)
+		row.flags.from_import = True
+		row.insert(ignore_permissions=True)
+		line = self.line()
+		self.assertEqual(line["stage"], "visible")
+		self.assertNotIn("publish it at the shop", line["note"] or "")
+		last = self.product_change(self.product, {"name": "Third"})
+		self.set(last, status=SENT, sent_on=add_to_date(later, minutes=9))
+		self.assertNotIn("publish it at the shop", self.line()["note"] or "")
+
 	def test_at_a_medusa_store_the_daily_comparison_says_what_customers_see(self):
 		self.listed()
 		change = self.product_change(self.product)

@@ -286,6 +286,21 @@ class TestWhatWentBack(InvoicesCase):
 		self.back(every, 4)
 		self.assertNotIn(every.name, [name for _title, name, _make in self.rows()])
 
+	def test_the_fee_stays_when_a_part_comes_back_before_the_invoice(self):
+		"""ERPNext refused to save this invoice: it was smaller than the payment that was taken off it."""
+		account = erp.account("Bridge Delivery", "Chargeable")
+		frappe.db.set_value("Bridge Store Connection", self.connection, "delivery_account", account)
+		note = self.sent(8231, paid=True, fee=15)
+		self.back(note, 1)
+		invoice = self.written(note.name)
+		self.assertEqual(flt(invoice.grand_total), 45, "three pieces and the whole delivery fee")
+		self.assertEqual((flt(invoice.total_advance), self.open(invoice.name)), (45, 0))
+		# The shop gives back what the piece cost: that is all that is left of the customer's money.
+		self.shop_gave_back(8231, 10)
+		card = self.task(8231)
+		self.assertIn("10.00", card["title"] + card["why"])
+		self.assertIn("refund_for", str(card["buttons"]))
+
 	def test_money_without_goods_is_credited_with_exactly_that_amount(self):
 		note = self.sent(8215, paid=True)
 		invoice = self.written(note.name)

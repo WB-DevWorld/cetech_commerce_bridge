@@ -221,6 +221,31 @@ class DispatchCase(PIMTestCase):
 			)
 		return name, address
 
+	def shop_address(self):
+		name = frappe.db.get_value(
+			"Dynamic Link",
+			{"parenttype": "Address", "link_doctype": "Company", "link_name": erp.COMPANY},
+			"parent",
+		)
+		if name:
+			return name
+		return (
+			frappe.get_doc(
+				{
+					"doctype": "Address",
+					"address_title": "Dispatch shop",
+					"address_type": "Office",
+					"address_line1": "1 Shop Road",
+					"city": "Accra",
+					"country": frappe.db.get_value("Company", erp.COMPANY, "country") or "Ghana",
+					"is_your_company_address": 1,
+					"links": [{"link_doctype": "Company", "link_name": erp.COMPANY}],
+				}
+			)
+			.insert(ignore_permissions=True)
+			.name
+		)
+
 	def packed(self, submit_order=True):
 		from erpnext.selling.doctype.sales_order.sales_order import make_delivery_note
 
@@ -718,31 +743,6 @@ class TestTheCash(DispatchCase):
 
 
 class TestTheCourier(DispatchCase):
-	def shop_address(self):
-		name = frappe.db.get_value(
-			"Dynamic Link",
-			{"parenttype": "Address", "link_doctype": "Company", "link_name": erp.COMPANY},
-			"parent",
-		)
-		if name:
-			return name
-		return (
-			frappe.get_doc(
-				{
-					"doctype": "Address",
-					"address_title": "Dispatch shop",
-					"address_type": "Office",
-					"address_line1": "1 Shop Road",
-					"city": "Accra",
-					"country": frappe.db.get_value("Company", erp.COMPANY, "country") or "Ghana",
-					"is_your_company_address": 1,
-					"links": [{"link_doctype": "Company", "link_name": erp.COMPANY}],
-				}
-			)
-			.insert(ignore_permissions=True)
-			.name
-		)
-
 	def test_send_by_courier_makes_one_draft_shipment_and_the_order_leaves_the_board(self):
 		self.configure(pickup_address=self.shop_address(), couriers="Yango\nBolt")
 		_order, note = self.packed()

@@ -22,6 +22,7 @@ from frappe.utils import cint, flt, format_date, strip_html
 
 from cetech_commerce_bridge.collection import DELIVERABLE
 from cetech_commerce_bridge.guided import addresses, after_sale, lowered
+from cetech_commerce_bridge.woocommerce import admin_pages
 
 SALES_ORDER = "Sales Order"
 NOTE = "Delivery Note"
@@ -218,7 +219,8 @@ def _ask(card, order, facts, rows):
 		)
 	if asked and asked.wants == after_sale.SAME:
 		_the_same_again(card, asked, rows, last)
-	elif asked and order.get("date_paid"):
+	elif asked and (order.get("date_paid") or (facts.payment and facts.payment.docstatus == 1)):
+		# Cash that was collected at the door is in the books before the shop knows that it is paid.
 		_the_money_back(card, order, facts, asked, rows)
 
 
@@ -253,6 +255,8 @@ def _the_money_back(card, order, facts, asked, rows):
 	if not given:
 		for button in card["buttons"]:
 			button["minor"] = 1
+		if decides:
+			card["buttons"] = [*admin_pages.order_button(order), *card["buttons"]]
 		card.update(
 			title=_("Give the money back at {0}").format(shop),
 			why=f"{came} {asked.words}",

@@ -26,6 +26,8 @@ SKU = "PIM SKU"
 SURFACE = "PIM Sales Surface"
 SNAPSHOT = "PIM Publication Snapshot"
 NOT_SOLD_ON = "PIM Product Not Sold On"
+MAPPING = "PIM External Entity Mapping"
+STORE_PRODUCT = "Bridge Store Product"
 # How far back the sent changes of one product are read, to find since when it is off sale.
 LOOK_BACK = 20
 
@@ -235,16 +237,62 @@ def sold_again_row(product, store, standing, day):
 	)
 
 
-def put_back_note(product, store, day):
-	"""At a WooCommerce shop nobody but a person puts a product back on sale: say so."""
+def hidden_since(product, store):
+	"""When a stop last hid this product at a WooCommerce shop, as long as no later reading of the shop's
+	products found it published again. None where no stop hid it: also where the PIM had allowed the product
+	again before the stop went, because then nothing was changed at the shop."""
 	if kind_of(store) != WOOCOMMERCE:
 		return None
-	stop = last_stop(product, store)
-	if not stop or stop.status != SENT:
+	off = frappe.db.get_value(
+		CHANGE,
+		{
+			"external_instance": store,
+			"operation": STOP,
+			"subject_doctype": MODEL,
+			"subject_name": product,
+			"status": SENT,
+			"nothing_told": ("is", "not set"),
+		},
+		"sent_on",
+		order_by="creation desc",
+	)
+	return None if not off or _published_since(product, store, off) else off
+
+
+def put_back_note(product, store, day):
+	"""At a WooCommerce shop nobody but a person puts a product back on sale: say so."""
+	off = hidden_since(product, store)
+	if not off:
 		return None
 	return _(
 		"It was taken off sale there on {0}. If the shop does not show it, publish it at the shop."
-	).format(day(stop.sent_on))
+	).format(day(off))
+
+
+def _published_since(product, store, off):
+	number = frappe.db.get_value(
+		MAPPING,
+		{
+			"external_instance": store,
+			"internal_doctype": MODEL,
+			"internal_name": product,
+			"external_entity_type": "product",
+		},
+		"external_id",
+	)
+	return bool(
+		number
+		and frappe.db.exists(
+			STORE_PRODUCT,
+			{
+				"external_instance": store,
+				"store_id": number,
+				"store_status": "publish",
+				"gone_from_store": 0,
+				"last_seen_on": (">", off),
+			},
+		)
+	)
 
 
 def _goes_by_itself(store):

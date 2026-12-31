@@ -316,6 +316,12 @@ class TestComparingAndOrdering(PricesCase):
 		line = {"item_code": self.item, "warehouse": self.shop, "schedule_date": add_days(nowdate(), -1)}
 		task = as_user(self.buyer, guided.banner, PO, None, erp.COMPANY, [line])["task"]
 		self.assertIn("Required By", task["help"][0])
+		# Made straight from a Material Request: ERPNext leaves a day that has passed out.
+		request = self.plain_request()
+		line.update({"schedule_date": None, "material_request": request})
+		task = as_user(self.buyer, guided.banner, PO, None, erp.COMPANY, [line])["task"]
+		self.assertIn("Required By", task["help"][0])
+		line["material_request"] = None
 		line["schedule_date"] = nowdate()
 		task = as_user(self.buyer, guided.banner, PO, None, erp.COMPANY, [line])["task"]
 		self.assertFalse(task.get("help"))

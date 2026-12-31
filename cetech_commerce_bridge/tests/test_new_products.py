@@ -270,6 +270,24 @@ class TestItGoesOnByItself(NewProductCase):
 		as_user(self.seller, guided.choose_item, doc.name, "ASK-KETTLE-BLUE")
 		self.assertEqual((self.again(doc).item, self.again(doc).status), ("ASK-KETTLE-BLUE", ON_REQUEST))
 
+	def test_with_one_version_a_person_says_that_it_is_the_one(self):
+		first, second = self.new(), self.new(customer_name="Kofi Boateng")
+		product = self.product()
+		self.added(product, first)
+		self.version(product, "ASK-KETTLE-RED", "Red")
+		self.assertEqual(new_products.go_on(product.name, commit=False), [], "they may want another colour")
+		task = self.task(first, self.seller)
+		self.assertEqual((task["key"], task["mine"]), ("choose_version", True))
+		self.assertEqual(task["title"], "Is Red what the customer wants?")
+		self.assertNotIn("versions", task["action"], "one press, and nothing to choose from a list")
+		as_user(self.seller, guided.take_item, first.name)
+		self.assertEqual((self.again(first).item, self.again(first).status), ("ASK-KETTLE-RED", ON_REQUEST))
+		# Another version came while the page stood open: that press is refused, and the page has both now.
+		self.version(product, "ASK-KETTLE-BLUE", "Blue")
+		with self.assertRaises(frappe.ValidationError):
+			as_user(self.seller, guided.take_item, second.name)
+		self.assertEqual(len(self.task(second, self.seller)["action"]["versions"]), 2)
+
 	def test_what_erpnext_refuses_is_said_once_and_the_others_go_on(self):
 		refused = self.new(
 			uom="Box" if frappe.db.exists("UOM", "Box") else frappe.get_all("UOM", limit=1)[0].name
@@ -337,6 +355,10 @@ class TestWhatThePimIsTold(NewProductCase):
 		doc = self.new()
 		self.added(product, doc)
 		self.version(product, "ASK-KETTLE-RED", "Red")
+		told = as_user(self.seller, new_products.of_product, product.name)
+		self.assertEqual((told["state"], told["label"]), ("choose", "Say it on the request"))
+		self.assertIn("It has one version, Red.", told["why"])
+		self.version(product, "ASK-KETTLE-BLUE", "Blue")
 		told = as_user(self.seller, new_products.of_product, product.name)
 		self.assertEqual((told["state"], told["label"]), ("choose", "Choose the version on the request"))
 		told = as_user(self.editor, new_products.of_product, product.name)
