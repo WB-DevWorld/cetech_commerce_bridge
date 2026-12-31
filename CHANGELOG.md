@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Each company's own SKU at a Medusa store, the first step written down and held by a test** (31 Dec 2026; the owner: "it should be switched on"). Test and pages only; nothing changes by upgrading. Several Companies May Sell the Same Product and Send Each Company's SKU can go on where one company still sells everything: with a line for each shop and each surface, every product keeps its shops, price, stock and SKU, and gains who sells it and that company's SKU. Test: `test_company_skus` (one more). Page: `docs/MEDUSA.md`.
 - **A WooCommerce order line is read by the PIM's codes, and another company's SKU stops it** (31 Dec 2026; the owner: the PIM SKU also tells apart what different companies sell). No `bench migrate`; no new field, box, right or switch.
   - **Another company's SKU.** A line that carries the SKU which the PIM gave another company for the item became a Sales Order in the books of the shop's own company, without a word. The order now waits for a person and names both companies, as at a Medusa store; also where the shop's product number found the Item.
   - **A PIM code or a pack's code as SKU finds its Item** at a WooCommerce shop too, as at a Medusa store. Before, only the PIM's link, the shop's number or an Item Code did, so a line with a PIM code could wait for a person. The link and the number still go first.
