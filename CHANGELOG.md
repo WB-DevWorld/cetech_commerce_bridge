@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **One order with goods to deliver and goods to collect** (31 Dec 2026; at a shop with the Delivery Engine the customer chooses for each product, and may buy both kinds at once). No record type, field, right or switch is new.
+  - **Before**, such an order was booked right and ERPNext did not say which product is collected. Its draft Delivery Note held everything, the page named the pick-up place as the address of the parcel, and **Ready to Collect** answered "Deliver it as usual".
+  - **Now** each line of the Sales Order says how its goods go, and each part has its own card, its own Delivery Note in one press, and its own steps, in either order. Ready to Collect, its last day and its list work for the collected part. Goods missing for one part do not hold up the other. Where a person changed the Sales Order so far that a line cannot be told, nothing is guessed and the page says so.
+  - **The delivery fee stays with what is delivered.** It was shared by value: 44 of a fee of 50 stood on the invoice of the goods that the customer collected themselves, and would have been given back with them.
+  - A pick-up is named as one wherever the delivery is ("Pickup at …"): the place's name alone read as a second delivery.
+  - Two faults of 0.38.0, found on the way (0.37.3 has neither): the draft Sales Order of an order the customer collects showed a record in place of a sentence, and an order that is collected and paid in cash had no page. A Delivery Note led "back" to another Delivery Note of the same order.
+  - Code: `both_ways.py` (new), `order_parts.py`, `collection.py`, `simple.py`, `guided/` (`orders.py`, `part.py`, `shelf.py`, `where_to.py`, `cash.py`), `woocommerce/` (`delivery.py`, `orders.py`, `engine_progress.py`), `dispatch/board.py`, `store_guided_orders.js`, `store_home.js`. Tests: `test_both_ways` (25, new), `test_guided_cash` (two new), `test_bridge_store_order.js`. Docs: `docs/ORDERS.md` part 6, `docs/STAFF_GUIDE.md`, `docs/DELIVERY_ENGINE_FIELDS.md`.
+
 ## 0.38.0 — 2026-12-31
 
 **Upgrade:** `bench migrate`, new boxes (all off) and one patch, which closes the lines of drafts that somebody discarded earlier. Goes into one image with PIM 0.44.0. Nothing new is sent or booked until a box is ticked. Staff see at once: Orders and Shops leads through goods an order lacks, market purchases, supplier prices and bills, customer invoices, returns and after-sales, and a list names its next row.

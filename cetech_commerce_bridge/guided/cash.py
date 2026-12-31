@@ -102,7 +102,7 @@ def say_so(card, order, facts, invoicing=None):
 		return
 	words = _("Not paid yet: collect {0} from the customer when the goods are handed over.").format(amount)
 	# The form of the draft Sales Order writes its own words later, after these (`_act_here`).
-	facts.collect = words
+	facts.cash_words = words
 	card["why"] = " ".join(part for part in (words, card.get("why")) if part)
 
 

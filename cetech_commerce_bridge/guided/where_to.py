@@ -34,11 +34,13 @@ PAPER = "Parcel paper"
 SHORT = 60
 
 
-def on_form(order):
+def on_form(order, part=None):
 	"""``{"way", "when", "who", "place", "phone", "phone_of", "note"}`` for the line over a form: what the
 	customer chose, the day or the hours the shop named, who gets it and where, the number to ring and whose it is
-	when it is not theirs, and what the customer wrote. None where nothing is known."""
-	from cetech_commerce_bridge import simple
+	when it is not theirs, and what the customer wrote. ``collected``: of an order that goes both ways, what the
+	customer collects and where. ``part``: ``collect`` or ``deliver`` where the form is about one part of such an
+	order (``both_ways.py``). None where nothing is known."""
+	from cetech_commerce_bridge import both_ways, simple
 
 	there = simple._delivery(order, simple._record(order))
 	found = {
@@ -49,7 +51,14 @@ def on_form(order):
 		"phone": _plain(there["phone"]),
 		"phone_of": _plain(there["phone_of"]),
 		"note": _plain(order.customer_note),
+		"collected": _plain(there["collected"]) if part is None else None,
 	}
+	both = both_ways.of_order(order)
+	if part == both_ways.COLLECT:
+		# Nobody brings these goods anywhere: the place is where the customer comes for them.
+		found.update(way=_("The customer collects these goods"), when=None, place=both.place)
+	elif both:
+		found["way"] = both.option or found["way"]
 	return found if any(found[key] for key in ("way", "when", "place", "phone", "note")) else None
 
 

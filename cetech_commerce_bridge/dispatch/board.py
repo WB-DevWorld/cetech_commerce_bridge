@@ -138,7 +138,8 @@ def packed(config):
 
 def _nobody_took(config, start):
 	"""Delivery Notes that are on no run, with no courier, delivered by no rider, not marked as handed over,
-	and not of an order that was made ready to be collected."""
+	and not of an order that was made ready to be collected. One that goes both ways is read all the same, and
+	``_to_bring`` looks which part a note holds."""
 	return frappe.db.sql(
 		"""select note.name, note.customer, note.customer_name, note.shipping_address_name,
 			note.customer_address, note.shipping_address, note.address_display, note.currency,
@@ -161,7 +162,8 @@ def _nobody_took(config, start):
 				and said.subject = %(has_it)s)
 			and not exists (select 1 from `tabDelivery Note Item` line
 				join `tabBridge Store Order` bo on bo.sales_order = line.against_sales_order
-				where line.parent = note.name and bo.ready_to_collect_on is not null)
+				where line.parent = note.name and bo.ready_to_collect_on is not null
+				and not ifnull(bo.store_record, '') regexp 'fulfilment_choice[^a-z]+delivery')
 		order by note.posting_date asc, note.creation asc, note.name asc
 		limit %(most)s offset %(start)s""",
 		{
@@ -265,7 +267,7 @@ def delivered_by_riders(names):
 def orders_of(names):
 	"""``{Delivery Note: {"title", "order", "collects"}}``: the shop's order it was packed for, or its Sales
 	Order."""
-	from cetech_commerce_bridge import collection
+	from cetech_commerce_bridge import both_ways, collection
 
 	if not names:
 		return {}
@@ -301,7 +303,10 @@ def orders_of(names):
 			{
 				"title": _("Order {0}").format(order.order_number),
 				"order": order.name,
-				"collects": bool(order.ready_to_collect_on) or collection.is_pick_up(order),
+				# Of an order that goes both ways, only the note of the goods that are collected.
+				"collects": both_ways.way_of_note(order, note) == both_ways.COLLECT
+				if both_ways.of_order(order)
+				else bool(order.ready_to_collect_on) or collection.is_pick_up(order),
 			}
 			if order
 			else {"title": sales_order, "order": None, "collects": False}

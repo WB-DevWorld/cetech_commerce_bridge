@@ -325,6 +325,19 @@ For an order the customer collects from the shop. The store app knows it from th
 - The store app sends the customer no message. Where a System Manager has switched it on, the shop is told that the order is ready and, at the Delivery Note, that it was collected, and the shop tells the customer.
 - If the order's page says "The shop was not told that this order is ready: its Delivery Engine has no shipment for it", the shop does not record pick-ups and sends the customer no message. **Tell the customer yourself that the order is ready.** Hand it over with its Delivery Note as usual.
 
+### An order with goods to deliver and goods to collect
+
+At a shop with the Delivery Engine the customer chooses for each product: delivered, or collected at the shop. An order can hold both. Its page then says **A part is delivered, and the customer collects the rest**, and beside each product which it is.
+
+1. Submit its Sales Order as usual. Each line says how its goods go.
+2. The page has a card for each part, with its goods by name. Do them in any order: the parcel first, or the counter first when the customer is already there.
+   - **The parcel:** pack those goods only, press **Make its Delivery Note**, save it, and press **Send it out** when it leaves. The goods that the customer collects are not on it.
+   - **What is collected:** set those goods aside and press **Ready to Collect**. When the customer comes, press **Make the Delivery Note for what they collect**, save it, and press **Hand it over**.
+3. Goods missing for one part do not hold up the other: ask for them on their own card.
+4. Accounts write an invoice for each Delivery Note. The delivery charge stands on the parcel's.
+
+If the page says that it is not known which goods are collected, somebody changed the Sales Order so far that its lines no longer match the shop's. Look at the order in the shop, then make the two Delivery Notes by hand with **Create, Delivery Note**, each with its own goods.
+
 ### A paid order that submits itself
 
 Only where a System Manager has ticked **Submit a Paid Order by Itself** on the shop's connection. Then a paid order's draft Sales Order is submitted by the store app, within about five minutes, when the shop says it is paid in full through a payment service, every line found its Item, the draft's total is what the customer paid to the cent, and the store app wrote no warning on the order.
