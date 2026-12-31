@@ -67,6 +67,7 @@ from cetech_commerce_bridge.woocommerce.orders import (
 	WAITING,
 	_line_item,
 	_numbered_item,
+	only_a_charge,
 	waits_for_its_money,
 )
 from cetech_commerce_bridge.wording import in_words
@@ -1030,6 +1031,19 @@ def _lines(doc, record):
 				"either": [] if item else list(_numbered_item(doc.external_instance, line)[1] or []),
 			}
 		)
+	# An order that holds a charge and no goods, such as a delivery fee agreed later.
+	rows += [
+		{
+			"name": charge.label,
+			"code": None,
+			"quantity": 1,
+			"total": _money(charge.amount, doc.currency),
+			"item": None,
+			"known": True,
+			"charge": True,
+		}
+		for charge in only_a_charge(record)
+	]
 	return rows
 
 

@@ -73,6 +73,7 @@ from cetech_commerce_bridge.guided import (
 )
 from cetech_commerce_bridge.one_page import once_a_page, one_page
 from cetech_commerce_bridge.store_kinds import CONNECTION
+from cetech_commerce_bridge.woocommerce.orders import only_a_charge
 
 ORDER = "Bridge Store Order"
 SALES_ORDER, DELIVERY_NOTE, PAYMENT_ENTRY, SALES_INVOICE = (
@@ -157,7 +158,8 @@ def path(order, lines=(), here=None, way=None):
 		and frappe.db.exists(SALES_ORDER, order.sales_order)
 		and frappe.has_permission(SALES_ORDER, "read", doc=order.sales_order)
 	)
-	there = where_to.on_form(order, _goods_on(here, facts)) if here and here[0] in GOODS_FORMS else None
+	goes = here and here[0] in GOODS_FORMS and not _nothing_to_deliver(order, facts.sales_order)
+	there = where_to.on_form(order, _goods_on(here, facts)) if goes else None
 	if there:
 		there["paper"] = where_to.paper(here, facts.notes)
 		said = " ".join(f"{one.get('why')} {one.get('tip')}" for one in (card, *also))
@@ -1083,7 +1085,7 @@ def _steps(order, facts, card, booking, invoicing, here):
 		steps.append(_payment_step(facts, booking))
 	after = bool(sales_order and sales_order.docstatus == 1)
 	delivered = over or (after and flt(sales_order.per_delivered) >= 100)
-	nothing_to_deliver = bool(after and cint(sales_order.skip_delivery_note))
+	nothing_to_deliver = _nothing_to_deliver(order, sales_order)
 	aside = ()
 	if facts.both:
 		steps += _steps_of_both(order, facts, after, over)
@@ -1112,6 +1114,14 @@ def _steps(order, facts, card, booking, invoicing, here):
 			words = state_words(step["state"])
 			step["note"] = f"{words}: {step['note']}" if step["note"] else words
 	return steps
+
+
+def _nothing_to_deliver(order, sales_order):
+	"""Whether nobody packs anything for this order: its Sales Order says so, also while it is a draft, or
+	the shop's order holds a charge and no goods and has none yet."""
+	if sales_order:
+		return sales_order.docstatus < 2 and bool(cint(sales_order.skip_delivery_note))
+	return bool(only_a_charge(frappe.parse_json(order.store_record or "{}")))
 
 
 def _say_it_came_back(steps, facts):
@@ -1588,8 +1598,12 @@ def _name_by_outcome(card, facts):
 			button["does"] = _hand_over_does(facts)
 		elif button.get("doctype") == SALES_ORDER and sales_order and sales_order.docstatus == 0:
 			button["label"] = _("Check and submit the Sales Order")
-			button["does"] = _(
-				"It opens the draft. Submitting it holds the goods for this customer; it books no money."
+			button["does"] = (
+				_("It opens the draft. Submitting it books no money.")
+				if cint(sales_order.skip_delivery_note)
+				else _(
+					"It opens the draft. Submitting it holds the goods for this customer; it books no money."
+				)
 			)
 		elif button.get("doctype") == SALES_ORDER and sales_order and sales_order.docstatus == 1:
 			if (
@@ -2255,8 +2269,12 @@ def _act_here(card, here, facts):
 			button["label"] = _("Submit the Sales Order")
 			words = _("It is a draft made from the shop's order. Check it, then submit it.")
 			card["why"] = f"{facts.cash_words} {words}" if facts.get("cash_words") else words
-			button["does"] = _(
-				"Check it against the shop's order first. Submitting holds the goods for this customer; it books no money."
+			button["does"] = (
+				_("Check it against the shop's order first. Submitting books no money.")
+				if facts.sales_order and cint(facts.sales_order.skip_delivery_note)
+				else _(
+					"Check it against the shop's order first. Submitting holds the goods for this customer; it books no money."
+				)
 			)
 		elif doctype == PAYMENT_ENTRY:
 			if frappe.db.get_value(doctype, name, "payment_type") == "Pay":

@@ -798,8 +798,22 @@ def _make_sales_order(name):
 	if problem := order_problem(order):
 		return _set(order, NEEDS_A_PERSON, problem)
 	record = json.loads(order.store_record or "{}")
+	alone = only_a_charge(record)
+	if alone and (reason := _why_not_booked_alone(order, alone, connection)):
+		return _set(order, NEEDS_A_PERSON, reason)
 	problems = []
-	lines = []
+	lines = [
+		{
+			"item_code": connection.fee_item,
+			"item_name": charge.label,
+			"description": charge.label,
+			"qty": 1,
+			"rate": charge.amount,
+			"price_list_rate": charge.amount,
+			"discount_percentage": 0,
+		}
+		for charge in alone
+	]
 	for line in record.get("line_items") or []:
 		item, pack = _line_item(order.external_instance, line)
 		quantity = flt(line.get("quantity"))
@@ -845,6 +859,8 @@ def _make_sales_order(name):
 			"selling_price_list": price_list,
 			"ignore_pricing_rule": 1,
 			"disable_rounded_total": 1,
+			# A charge on its own: nothing leaves a shelf for it.
+			"skip_delivery_note": 1 if alone else 0,
 			"set_warehouse": connection.order_warehouse,
 			"customer_address": billing,
 			"shipping_address_name": shipping,
@@ -903,15 +919,67 @@ def charges_of(order, record, settings):
 	"""What the shop charged beside the goods: the delivery, each fee a plugin of the shop added, and the
 	tax. Each has ``amount``, ``label``, ``box`` (the setting that names its account) and ``account``."""
 	found = [(order.shipping_total, "delivery_account", delivery_fee_label())]
-	for fee in record.get("fee_lines") or []:
-		name = " ".join(strip_html(str(fee.get("name") or "")).split())[:140]
-		found.append((fee.get("total"), "fee_account", name or _("A fee the shop added")))
+	if not only_a_charge(record):
+		found += [(charge.amount, "fee_account", charge.label) for charge in _fees(record)]
 	found.append((order.total_tax, "tax_account", _("Tax, as charged by the store")))
 	return [
 		frappe._dict(amount=flt(amount), box=box, label=label, account=settings.get(box))
 		for amount, box, label in found
 		if flt(amount) != 0
 	]
+
+
+def _fees(record):
+	"""Each fee a plugin of the shop added to the order, with its ``label`` and ``amount``; none of 0."""
+	named = [
+		(" ".join(strip_html(str(fee.get("name") or "")).split())[:140], flt(fee.get("total")))
+		for fee in record.get("fee_lines") or []
+	]
+	return [
+		frappe._dict(label=name or _("A fee the shop added"), amount=amount)
+		for name, amount in named
+		if amount
+	]
+
+
+def only_a_charge(record):
+	"""The charges of an order that holds no goods, or an empty list for every other order.
+
+	A delivery fee that is agreed after the goods were ordered comes as an order of its own: a fee, and no
+	product. It is booked like a service: a Sales Order for the Item chosen under Item for a Charge on Its
+	Own, with nothing to deliver, its payment and its invoice (docs/ORDERS.md)."""
+	return [] if record.get("line_items") else _fees(record)
+
+
+def charge_words(charges, currency):
+	return _("This order holds no goods, only a charge: {0}.").format(
+		", ".join(f"{charge.label} ({money(charge.amount, currency)})" for charge in charges)
+	)
+
+
+def _why_not_booked_alone(order, charges, settings):
+	"""Why an order that holds only a charge can't become a draft Sales Order, or None."""
+	said = charge_words(charges, order.currency)
+	if any(charge.amount < 0 for charge in charges):
+		return " ".join(
+			(said, _("One of them is a discount. Book it by hand, then press Dealt With by Hand."))
+		)
+	if not settings.fee_item:
+		return " ".join((said, no_fee_item_words(settings)))
+	return None
+
+
+def no_fee_item_words(settings, may_choose=False):
+	doctype, name = place_of(settings)
+	words = (
+		_("Choose the Item it is booked under in {0} on {1}, and save.")
+		if may_choose
+		else _("A System Manager chooses the Item it is booked under in {0} on {1}: ask one.")
+	)
+	return words.format(
+		_(frappe.get_meta(doctype).get_label("fee_item")),
+		_("the market {0}").format(name) if doctype == MARKET else _("the Store Connection"),
+	)
 
 
 def place_of(settings):
