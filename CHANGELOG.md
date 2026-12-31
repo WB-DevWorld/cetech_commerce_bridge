@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **A WooCommerce order line is read by the PIM's codes, and another company's SKU stops it** (31 Dec 2026; the owner: the PIM SKU also tells apart what different companies sell). No `bench migrate`; no new field, box, right or switch.
+  - **Another company's SKU.** A line that carries the SKU which the PIM gave another company for the item became a Sales Order in the books of the shop's own company, without a word. The order now waits for a person and names both companies, as at a Medusa store; also where the shop's product number found the Item.
+  - **A PIM code or a pack's code as SKU finds its Item** at a WooCommerce shop too, as at a Medusa store. Before, only the PIM's link, the shop's number or an Item Code did, so a line with a PIM code could wait for a person. The link and the number still go first.
+  - One WooCommerce shop still sells for one company: its orders are never divided between companies.
+  - Code: `woocommerce/orders.py` (`_sku_of`, `_another_seller`). Tests: `test_shop_numbers`, `test_company_skus`.
 - **Five things a walk of 0.39.0 on a practice shop with every switch on found** (31 Dec 2026). No `bench migrate`; no new field, box, right or switch.
   - **A parcel whose order the shop took back stays here.** With the Dispatch Board on, a packed parcel waited there for a rider although the shop had cancelled or refunded its order, and the order's page offered to send it. It is off the board now, no Shipment is made for it, the storekeeper has it under **Parcels that stay here**, and the page says **Keep the parcel here** and leads to booking the goods back. Whoever says that the customer gets the goods all the same puts it back on the board. A parcel that left already says who has it, and to get it back.
   - **"Visible to buy" is done once a product went on sale by itself.** The product's page in the PIM went on saying that the shop had not been read since, for a product that customers could buy. It names the day it was put on sale, or says that it is not on sale yet. A later reading of the shop's products still goes first, because somebody may have hidden it there.
