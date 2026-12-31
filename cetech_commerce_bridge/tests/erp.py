@@ -10,6 +10,8 @@ their own and never lean on what a laptop site happens to have.
 import frappe
 from frappe.utils import add_days, getdate, nowdate
 
+from cetech_commerce_bridge.markets import inside_price_templates
+
 COMPANY = "_Bridge Test Company"
 ABBR = "BTC"
 
@@ -38,6 +40,23 @@ def test_company():
 		).insert(ignore_permissions=True)
 	_fiscal_year()
 	return COMPANY
+
+
+def no_tax_inside_the_price():
+	"""Switches off the tests' company's templates with the tax inside the price."""
+	for template in inside_price_templates(COMPANY)[0]:
+		frappe.db.set_value("Sales Taxes and Charges Template", template, "disabled", 1)
+
+
+def leave_no_tax_behind(test_class):
+	"""For a class that keeps such a template: one left on goes on the orders of every shop without a
+	market (`markets.tax_template_of`), in every test after it."""
+
+	def switch_off():
+		no_tax_inside_the_price()
+		frappe.db.commit()
+
+	test_class.addClassCleanup(switch_off)
 
 
 def warehouse(name):

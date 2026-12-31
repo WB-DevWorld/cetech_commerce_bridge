@@ -225,6 +225,12 @@ class TestGoodsThatWentBack(BillsCase):
 		self.assertEqual(row["title"], f"Write the debit note for what went back to {WHO}")
 		self.assertIn(f"2 {X} Claw Hammer", row["line"])
 		self.assertIn("that much less is paid", self.new_note(back, bill.name)["why"])
+		# The bill itself does not ask for the whole amount meanwhile.
+		task = self.on(bill.name)
+		self.assertEqual(
+			(task["title"], task["action"]["label"]),
+			("Take off what went back before you pay", "Write the debit note"),
+		)
 
 		note = self.bill(back, submit=False)
 		self.assertEqual((note.is_return, note.return_against), (1, bill.name))
@@ -234,7 +240,9 @@ class TestGoodsThatWentBack(BillsCase):
 		task = self.on(note.name)
 		self.assertEqual(task["action"]["label"], "Book the debit note")
 		self.assertIn("less.", task["action"]["does"])
+		self.assertEqual(self.on(bill.name)["action"]["label"], "Finish the debit note")
 		as_user(self.accounts, note.submit)
+		self.assertTrue(self.on(bill.name)["title"].startswith("Pay "))
 		self.assertEqual((self.owed(bill.name), self.owed(note.name)), (30, 0))
 		self.assertEqual(self.on(note.name)["title"], "The debit note is booked")
 		self.assertEqual(self.in_group("bills"), [])

@@ -280,9 +280,18 @@ def write_answer(source_name, target_doc=None, for_supplier=None):
 		(for_supplier, source_name),
 		pluck=True,
 	)
-	return once.draft(ANSWER, begun[0] if begun else None) or make_supplier_quotation_from_rfq(
-		source_name, target_doc, for_supplier
+	return once.draft(ANSWER, begun[0] if begun else None) or _without_a_price(
+		make_supplier_quotation_from_rfq(source_name, target_doc, for_supplier)
 	)
+
+
+def _without_a_price(answer):
+	"""ERPNext fills in the price of its price list. That is an older one, or the one that another supplier
+	named a minute ago, and saved unread it stood as this supplier's own word."""
+	for row in answer.items:
+		row.price_list_rate = row.rate = row.discount_percentage = row.discount_amount = 0
+	answer.run_method("calculate_taxes_and_totals")
+	return answer
 
 
 @frappe.whitelist()

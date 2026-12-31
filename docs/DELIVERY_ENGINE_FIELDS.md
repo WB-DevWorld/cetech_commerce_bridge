@@ -56,6 +56,18 @@ No order placed on staging since 15:31 UTC has been read, so it is not yet seen 
 | `groups` | One per delivery or pickup group: `group_id`, `shipping_method_id`, `shipping_method_label`, `package_total_delivery_amount`, `fulfilment_choice` (`delivery` or `store_pickup`), `is_pickup`, `display_index` |
 | `delivery_quote` | m3.0 only: the price quote (its number, times, and for each group the customer's label and the price before and after tax) |
 
+### The promised days (`_cetech_de_promise_snapshot`)
+
+Text in JSON on the order, as WooCommerce's order answer gives it (from the engine's change of 31 Dec 2026):
+
+```json
+{"format": 1, "groups": [{"fulfilment_choice": "delivery", "from": "2027-02-02", "to": "2027-02-03", "timezone": "Africa/Accra"}]}
+```
+
+- One entry for each delivery that promises days: `from` is the first day and `to` the last; the same day twice is one day. They are days in the shop's own time zone, so nothing is worked out again.
+- The field is optional. A pick-up without a fixed day has no entry, and an order placed before the engine wrote the field, or whose delivery promises nothing, has no field or an empty list. Such an order is as it always was here.
+- The shop may write other days afterwards, for example where the customer paid late. So the days are taken from the newest reading, never kept beside it (`woocommerce/promise.py`).
+
 ## Field on each order line (`_cetech_de_delivery_snapshot`)
 
 With `_cetech_de_delivery_snapshot_version` beside it (and in m3.0 `_cetech_de_delivery_quote_format` and `_cetech_de_quote_line_key`). A JSON text with:
@@ -100,6 +112,7 @@ Built on branch `cb/orders-and-delivery` (28 Nov 2026, not released), and only w
 | Delivery or Pickup | `fulfilment_choice` of the groups, else of the lines |
 | Delivery Option | `delivery_offer_public_label` of the lines, else the groups' `shipping_method_label` |
 | Delivery Estimate | `estimate_text` of the lines |
+| Delivery Date of the draft Sales Order, and When on the order's page | `to`, and `from` with it, of `_cetech_de_promise_snapshot` |
 | Delivery Area | `matching_location`: town and region (a customer's detail, `docs/PERSONAL_DATA.md`) |
 | Delivery Engine Zone | `destination_zone_id` |
 | Delivery Charge Quoted | `package_total_delivery_amount` |

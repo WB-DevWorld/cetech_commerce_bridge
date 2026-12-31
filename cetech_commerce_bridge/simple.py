@@ -55,7 +55,7 @@ from cetech_commerce_bridge.sending import (
 )
 from cetech_commerce_bridge.sending.outbox import store_held_reason
 from cetech_commerce_bridge.store_kinds import CONNECTION, MEDUSA, kind_of
-from cetech_commerce_bridge.woocommerce import admin_pages, arrivals, auto_send, delivery
+from cetech_commerce_bridge.woocommerce import admin_pages, arrivals, auto_send, delivery, promise
 from cetech_commerce_bridge.woocommerce.orders import (
 	DEALT_WITH,
 	MADE,
@@ -1110,7 +1110,7 @@ def _delivery(doc, record):
 	both = both_ways.of_order(doc)
 	return {
 		"how": (both and both.option) or doc.de_delivery_option or doc.delivery_method,
-		"when": doc.de_estimate,
+		"when": promise.when(doc, record) or doc.de_estimate,
 		# Who gets the goods, where that is not whoever ordered them, and the number to ring: a checkout
 		# asks for one phone number, the buyer's.
 		"who": who if other else None,

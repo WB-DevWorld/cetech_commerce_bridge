@@ -2,13 +2,14 @@
 
 The PIM never imports the store app. Where its page of a product has to show something only the store app knows, it asks through a hook: it calls every function a store app registered under the hook's name, and shows what comes back to a person who may read the product. A store app that fails is logged and left out, and the page still opens (`cetech_pim/services/in_shops.py` is the pattern).
 
-Two hooks about a product at the shops, and three about products that customers asked for and we do not have (part 4), all registered in `cetech_commerce_bridge/hooks.py`. They read this site's own records only: no shop is asked, and nothing of a shop's key or of the inner settings of its connection is ever in an answer. Only `pim_product_added_for` writes, on customers' requests. Code: `cetech_commerce_bridge/guided/product_shops.py` and `cetech_commerce_bridge/new_products.py`. Tests: `tests/test_guided_product_shops.py`, `tests/test_new_products.py`.
+Two hooks about a product at the shops, and four about products that customers asked for and we do not have (part 4), all registered in `cetech_commerce_bridge/hooks.py`. They read this site's own records only: no shop is asked, and nothing of a shop's key or of the inner settings of its connection is ever in an answer. Only `pim_product_added_for` writes, on customers' requests. Code: `cetech_commerce_bridge/guided/product_shops.py` and `cetech_commerce_bridge/new_products.py`. Tests: `tests/test_guided_product_shops.py`, `tests/test_new_products.py`.
 
 | Hook | Function | For |
 | --- | --- | --- |
 | `pim_product_delivery` | `cetech_commerce_bridge.guided.product_shops.delivery(product, surface, country=None)` | Step 3 of preparing a product, "Prepare a shop and market": delivery for this product at this shop, and for one country where the PIM names the market's |
 | `pim_product_in_shops` | `cetech_commerce_bridge.simple.product_in_shops(product)` | "Review and publish": how far the product has come at each shop |
 | `pim_products_asked_for` | `cetech_commerce_bridge.new_products.waiting()` | My Work: what customers asked for that nobody has added yet |
+| `pim_products_goods_here` | `cetech_commerce_bridge.new_products.goods_here(products)` | My Work and All Products: which of these products have goods here, so that their row leads to the photos |
 | `pim_product_asked_for` | `cetech_commerce_bridge.new_products.of_product(product)` | Every step of a product: that customers wait for it, and what happens next with their requests |
 | `pim_product_added_for` | `cetech_commerce_bridge.new_products.added(product, key)` | Which product a request became |
 
@@ -158,6 +159,6 @@ The PIM's side is its decision D81, point 17 (`cetech_pim/services/asked_for.py`
 - `needs_item`: no version has a stock item that can be bought;
 - `choose`: it has versions, and a person says on the request which one is wanted;
 - `goes_on`: there is nothing to choose, or the requests have their Item and wait for the goods;
-- `goods_here`: the goods customers waited for have come. The PIM then opens the product at Step 1 while it has no photo.
+- `goods_here`: goods that customers wait for have come, all of them or the first pieces. The PIM then opens the product at Step 1 while it has no photo.
 
 **`added(product, key)`** puts the product on the request `key` and on every other waiting request in the same words. It refuses with a `ValidationError` in staff words where the request is gone, waits no more, or was given another product a moment ago; the PIM then makes no product. The same product again changes nothing. It commits nothing; the requests take the stock item in a job after the PIM has saved, and the round of every minute looks again.

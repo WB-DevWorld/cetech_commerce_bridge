@@ -163,6 +163,7 @@ pim_products_not_taken = ["cetech_commerce_bridge.guided.product_shops.stopped"]
 # what waits for whoever adds products, that a product is waited for, and which product it became.
 pim_products_asked_for = ["cetech_commerce_bridge.new_products.waiting"]
 pim_product_asked_for = ["cetech_commerce_bridge.new_products.of_product"]
+pim_products_goods_here = ["cetech_commerce_bridge.new_products.goods_here"]
 pim_product_added_for = ["cetech_commerce_bridge.new_products.added"]
 
 # The send list hands a change for a store of that kind to its sender. Nothing goes to a store

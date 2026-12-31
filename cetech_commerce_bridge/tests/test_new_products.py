@@ -343,10 +343,20 @@ class TestWhatThePimIsTold(NewProductCase):
 		told = as_user(self.seller, new_products.of_product, product.name)
 		self.assertEqual((told["state"], told["go"]), ("goes_on", "/desk/store-home/request/" + doc.name))
 		self.assertIn("It is with buying now", told["why"])
+		self.assertEqual(as_user(self.editor, new_products.goods_here, [product.name]), [])
+		# One came of the two that the customer wants: nobody is rung, and the photos can be taken.
+		erp.stock("ASK-KETTLE", self.shop, 1)
+		told = as_user(self.editor, new_products.of_product, product.name)
+		self.assertEqual(told["state"], "goods_here")
+		self.assertEqual(told["why"], f"There are goods at {self.shop} now.")
+		self.assertEqual(
+			as_user(self.editor, new_products.goods_here, [product.name, "PIM-NONE"]), [product.name]
+		)
 		erp.stock("ASK-KETTLE", self.shop, 5)
 		requests.mark_arrived("ASK-KETTLE", self.shop)
 		told = as_user(self.editor, new_products.of_product, product.name)
 		self.assertEqual((told["state"], told["why"]), ("goods_here", f"The goods are at {self.shop}."))
+		self.assertEqual(as_user(self.editor, new_products.goods_here, [product.name]), [product.name])
 		as_user(self.seller, requests.close_without_goods, doc.name, "Bought it elsewhere")
 		self.assertIsNone(new_products.of_product(product.name))
 

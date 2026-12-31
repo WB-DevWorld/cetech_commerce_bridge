@@ -111,7 +111,7 @@
    "fieldtype": "Link",
    "label": "Sales Tax Template",
    "options": "Sales Taxes and Charges Template",
-   "description": "A template of that company. Put on a draft Sales Order when the store charged no tax itself, and ERPNext works out the tax from it. Tax the store charged goes to the Account for Tax, as the store charged it. The store's total is never changed: when the tax would change it, the order waits for a person."
+   "description": "A template of that company. Put on a draft Sales Order when the store charged no tax itself, and ERPNext works out the tax from it. Tax the store charged goes to the Account for Tax, as the store charged it. The store's total is never changed: when the tax would change it, the order waits for a person. For a shop whose prices hold the tax, choose the template with the tax inside the price; left empty, its orders get no tax."
   },
   {
    "fieldname": "column_break_orders",
@@ -189,7 +189,7 @@
    "group": "Stores"
   }
  ],
- "modified": "2026-12-28 01:00:00.000000",
+ "modified": "2026-12-31 19:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Market",

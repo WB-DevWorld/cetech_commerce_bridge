@@ -139,6 +139,30 @@ class TestTwoBuyers(PricesCase):
 			as_user(self.keeper, prices.write_answer, asking, for_supplier=SECOND)
 
 
+class TestWhatAnotherSupplierAsks(PricesCase):
+	def test_no_price_stands_in_a_new_answer_until_somebody_typed_it(self):
+		"""ERPNext filled in the price of its price list, where the first supplier's had just landed."""
+		asking = self.asking(self.plain_request())
+		code = frappe.db.get_value(prices.RFQ + " Item", {"parent": asking}, "item_code")
+		frappe.db.delete("Item Price", {"item_code": code, "price_list": buying_prices()})
+		frappe.get_doc(
+			{
+				"doctype": "Item Price",
+				"item_code": code,
+				"price_list": buying_prices(),
+				"price_list_rate": 45,
+			}
+		).insert(ignore_permissions=True)
+		self.assertEqual(make_supplier_quotation_from_rfq(asking, for_supplier=SECOND).items[0].rate, 45)
+		answer = as_user(self.buyer, prices.write_answer, asking, for_supplier=SECOND)
+		self.assertEqual([row.rate for row in answer.items], [0])
+		as_user(self.buyer, answer.insert)
+		self.assertEqual((answer.items[0].rate, answer.grand_total), (0, 0))
+		answer.items[0].rate = 38
+		as_user(self.buyer, answer.save)
+		self.assertEqual(answer.items[0].rate, 38)
+
+
 class TestAskingSuppliers(PricesCase):
 	def test_the_buyer_writes_it_and_the_head_of_buying_sends_it(self):
 		request = self.plain_request()

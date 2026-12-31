@@ -10,6 +10,7 @@ from cetech_commerce_bridge.markets import (
 	cost_center_problem,
 	currency_problem,
 	fee_item_problem,
+	inside_price_templates,
 	store_name,
 )
 
@@ -35,6 +36,25 @@ class BridgeMarket(Document):
 			frappe.throw(problem, frappe.ValidationError)
 		self._check_price_lists()
 		self._check_the_stores()
+		self._say_when_orders_get_no_tax()
+
+	def _say_when_orders_get_no_tax(self):
+		"""An empty Sales Tax Template books every order without tax, and no order says so afterwards."""
+		if self.sales_tax_template or not (
+			self.is_new()
+			or self.has_value_changed("order_company")
+			or self.has_value_changed("sales_tax_template")
+		):
+			return
+		enabled, _switched_off = inside_price_templates(self.order_company)
+		if enabled:
+			frappe.msgprint(
+				_(
+					"Sales Tax Template is empty, so orders of this market are booked without sales tax. When the prices at its shops hold the tax already, choose {0}."
+				).format(frappe.bold(", ".join(enabled))),
+				title=_("No sales tax on these orders"),
+				indicator="orange",
+			)
 
 	def _check_the_company(self):
 		if problem := cost_center_problem(self.order_cost_center, self.order_company):

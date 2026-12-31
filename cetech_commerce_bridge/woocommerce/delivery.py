@@ -180,11 +180,26 @@ def summary(order):
 		parts.append(
 			_("delivery charge quoted {0} {1}").format(_money(order.de_charge), order.currency or "")
 		)
-	if order.get("de_estimate"):
+	if promised := _promised(order):
+		parts.append(promised)
+	elif order.get("de_estimate"):
 		parts.append(_("estimate {0}").format(order.de_estimate))
 	if order.get("de_pickup_location"):
 		parts.append(_("pickup at {0}").format(order.de_pickup_location))
 	return "; ".join(" ".join(part.split()) for part in parts) or None
+
+
+def _promised(order):
+	"""The days the shop promised, for a sentence, or None (``promise.py``)."""
+	from cetech_commerce_bridge.woocommerce import promise
+
+	record = _json(order.get("store_record"))
+	said = promise.words(record) or promise.words(record, PICKUP)
+	if not said:
+		return None
+	said = said[:1].lower() + said[1:]
+	# Of an order that goes both ways, the day is that of the goods which are delivered.
+	return _("the delivery {0}").format(said) if len(fulfilment_choices(record)) > 1 else said
 
 
 def cash_line(order):

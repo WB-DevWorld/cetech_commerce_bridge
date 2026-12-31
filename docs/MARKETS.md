@@ -59,6 +59,16 @@ How an order paid in the second currency arrives, read in the switcher's code on
 
 When the store charged tax itself, it goes to the market's Account for Tax as the store charged it, as before. When the store charged none and the market names a **Sales Tax Template**, the draft Sales Order names the template and takes its rows, and ERPNext works out the tax from them. The store's total is never changed: with a template whose tax is included in the price, the total stays the store's; with one that adds tax on top, the draft is kept and the order waits for a person, saying both totals. Which template a market uses, and whether its tax is included in the price, is for the owner and the ERPNext set-up to decide.
 
+Three more cases (31 December 2026):
+
+| The shop | What its orders get |
+| --- | --- |
+| A connection without a market | The one template of its company that has the tax inside the price, the same that the company's tills use. None, or more than one: no tax |
+| A market whose Sales Tax Template is empty | No tax. Saving the market says so, and names the company's template with the tax inside the price |
+| The template is switched off | No tax, and the order gets its draft as usual. This is how a company's sales tax is switched off (CETECH-ERPNext `erpnext/tax/README.md`) |
+
+The **Tax** box on the store's order holds only a tax that the shop charged on top of its prices. It says 0.00 when the prices hold the tax already: look under Taxes on the Sales Order. The delivery charge and other charges stand on the draft as the shop charged them, and no tax is taken out of them.
+
 ## The Ghana market at go-live
 
 Frank answered on 5 December 2026 (question 16 of the store app's questions, input lines B12 and B13): the company the ERPNext set-up made, in GHS; Standard Selling; the shop's dispatch warehouse for order lines and its selling warehouses for stock; the Ghana tax template with tax included in the price; a new Delivery Income account. `dev/go_live/ghana_setup.py` makes the market Ghana from these on the new site, with the account when it is missing, of ERPNext's Account Type Chargeable so that staff are offered it for a delivery charge added by hand to a Sales Order (question 43). It also makes the Sales Region Ghana, names it on the market, and makes the Sales Region tag in ERPNext's accounts (question 19, Sales Region above). Of what exists it changes only that account's Account Type, a wholesale group's Default Price List and the market's Sales Region, each only when it is empty; it is run on the server, dry run first. Which warehouses is not decided: they wait for Frank's answers to questions 37 to 42, and `--apply` refuses until both are named on the command line. Its README lists the names, the ones still to confirm (the warehouses, the Account for Tax, the sale price list), and the steps for the day of the swap.
