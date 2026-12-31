@@ -2,9 +2,9 @@
 
 ## Unreleased
 
-- **CETECH Product Details 1.0.3: a customer reads "6 months", never "6_months"** (31 Dec 2026; found on the staging shop). Only the plugin for the shop; the store app is unchanged.
-  - **Before**, a detail that the PIM's list gives choices for, but that a site has kept as plain text since before the list, reached the page as the code somebody or a program had written there. **Now** the page shows the list's words for such a code. Any other text is shown as the PIM sent it.
-  - Code: `shop_helpers/cetech-product-details/inc/values.php`. Tests: `shop_helpers/practice/check_product_details.php` (one new).
+- **CETECH Product Details 1.0.4: a customer reads "6 months", never "6_months", and no line "Warranty: None"** (31 Dec 2026; found on the staging shop). Only the plugin for the shop; the store app is unchanged.
+  - **Before**, a detail that the PIM's list gives choices for, but that a site has kept as plain text since before the list, reached the page as the code somebody or a program had written there. **Now** the page shows the list's words for such a code. Any other text is shown as the PIM sent it. A product without a warranty has no such line for customers; staff still see the answer in the form.
+  - Code: `shop_helpers/cetech-product-details/inc/values.php`. Tests: `shop_helpers/practice/check_product_details.php` (two new).
 - **Each company's own SKU at a Medusa store, the first step written down and held by a test** (31 Dec 2026; the owner: "it should be switched on"). Test and pages only; nothing changes by upgrading. Several Companies May Sell the Same Product and Send Each Company's SKU can go on where one company still sells everything: with a line for each shop and each surface, every product keeps its shops, price, stock and SKU, and gains who sells it and that company's SKU. Test: `test_company_skus` (one more). Page: `docs/MEDUSA.md`.
 - **A WooCommerce order line is read by the PIM's codes, and another company's SKU stops it** (31 Dec 2026; the owner: the PIM SKU also tells apart what different companies sell). No `bench migrate`; no new field, box, right or switch.
   - **Another company's SKU.** A line that carries the SKU which the PIM gave another company for the item became a Sales Order in the books of the shop's own company, without a word. The order now waits for a person and names both companies, as at a Medusa store; also where the shop's product number found the Item.

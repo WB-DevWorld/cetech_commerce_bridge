@@ -27,7 +27,7 @@ Only the form in the admin needs it. What customers see is read straight from th
 Sections on the product's page, each only when it has something in it: Key features, Specifications (in groups, with brand, model, part number, weight, size and the shop's visible attributes), Compatibility, What's in the box, Use and care, Safety, Warranty (and support), Downloads and manuals, Videos and diagrams. They are WooCommerce's own tabs, so each theme shows them its own way. All of it is in the page as it is served, for search engines, and there is no script.
 
 - An attribute that says the same thing as a detail is shown once, with the detail's value. What the customer chooses (size, colour) stays the attribute's list.
-- A warranty is shown only when somebody also said who gives it: the rule of all our shops.
+- A warranty is shown only when somebody also said who gives it: the rule of all our shops. "None" is not shown to customers either; staff see it in the form.
 - **A weight of 0, and a size of 1 × 1 × 1 cm, are no longer shown.** They are fillers. The product's data is not changed.
 - "Dangers: None" and the like are for staff and are not shown.
 
@@ -71,6 +71,6 @@ Only on the owner's word for each shop, staging first, after a backup.
 
 ## Checked, and not
 
-`shop_helpers/practice/check_product_details.php` (`wp eval-file`) makes products on a practice shop, checks 71 things and takes them away. Run on 28 December 2026 with WordPress 7.2, WooCommerce 11.4.1, SCF 6.9.14, the theme Storefront, with and without Rank Math 1.0.285. The form was used in a browser: change of kind and category, a refused value, saving, the list and the bulk action.
+`shop_helpers/practice/check_product_details.php` (`wp eval-file`) makes products on a practice shop, checks 73 things and takes them away. Run on 28 December 2026 with WordPress 7.2, WooCommerce 11.4.1, SCF 6.9.14, the theme Storefront, with and without Rank Math 1.0.285. The form was used in a browser: change of kind and category, a refused value, saving, the list and the bulk action.
 
 **Not tried:** WoodMart and its layout builder, WPML (a `wpml-config.xml` says what is translated), WP Rocket, ACF Pro in place of SCF, Yoast. The staging shop is for that.

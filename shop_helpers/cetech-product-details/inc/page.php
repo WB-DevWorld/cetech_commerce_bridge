@@ -43,8 +43,8 @@ function cetech_pd_sections( $product ) {
 			unset( $details[ $code ] ); // Good for staff to know; "Dangers: None" helps no customer.
 		}
 	}
-	if ( isset( $details['warranty'] ) && 'none' !== $details['warranty']['value'] && ! isset( $details['warranty_by'] ) ) {
-		unset( $details['warranty'], $details['warranty_covers'] ); // The rule for all our shops: no promise without somebody who gives it.
+	if ( isset( $details['warranty'] ) && ( 'none' === $details['warranty']['value'] || ! isset( $details['warranty_by'] ) ) ) {
+		unset( $details['warranty'], $details['warranty_by'], $details['warranty_covers'] ); // "Warranty: None" is for staff. And the rule for all our shops: no promise without somebody who gives it.
 	}
 	$places = array();
 	foreach ( cetech_pd_places() as $place => $codes ) {
