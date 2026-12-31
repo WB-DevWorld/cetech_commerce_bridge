@@ -2,8 +2,12 @@
 
 ## Unreleased
 
-**Upgrade:** `bench migrate` (one new box, empty: nothing changes until it is filled in).
+**Upgrade:** `bench migrate` (new boxes and two new lists; every box starts empty or off, and New Products Arrive As starts as Draft: nothing changes until a person ticks or fills in one).
 
+- **An approved product goes to a WooCommerce shop by itself, and may go on sale by itself** (31 Dec 2026; the owner's request). Two new boxes, both off, and one new choice, which starts as it always was; needs `bench migrate`. An upgrade changes nothing at any shop.
+  - **Before**, after its approval a person made each product's store plan and pressed Send to the store, and a person published each new product at the shop. **Now**, with **Send Approved Products by Themselves** ticked, the store app does the first within minutes; **Approved Products** says what cannot go yet and why. With **Put New Products on Sale by Themselves** ticked, a product it made there goes on sale once the shop shows a price, stock, a picture and a category and the shop's delivery set-up is checked; **New Arrivals** says what is missing. Nothing that was at the shop before is touched, and nothing a person hides comes back.
+  - **New Products Arrive As** offers Pending Review beside Draft, with a mark by which the shop lists them (new helper file, in the CETECH Store Connector 1.3.0, on no shop yet).
+  - Code: `woocommerce/auto_send.py`, `woocommerce/arrivals.py`, records Bridge Approved Product and Bridge New Arrival (new), `woocommerce/sender.py` (`_publish`, `_create`), `woocommerce/publishing.py`, `shop_helpers/cetech-new-arrivals.php` (new). Tests: `test_auto_send`, `test_arrivals` (new); the journey `an_approved_product_goes_on_sale_by_itself` in CETECH-ERPNext. Docs: `docs/SENDING_PRODUCTS.md`, `docs/STAFF_GUIDE.md`, `docs/STORE_CONNECTION.md`, `shop_helpers/README.md`.
 - **A charge on its own** (31 Dec 2026; tried on a practice shop, from the draft to the paid invoice). An order of a WooCommerce shop that holds a charge and no goods, such as a delivery fee agreed after the goods were ordered, becomes a draft Sales Order for the Item chosen under the new **Item for a Charge on Its Own** (on the market or the connection), with nothing to deliver, its draft payment and its invoice. The shop may write the charge as a fee or as a delivery line.
   - **Before**, it asked for the Account for Other Charges, and with that filled in it said "The order has no lines." for ever.
   - Without the Item it waits for a person, says what it is, and leads to the empty box. A discount on its own waits for a person too.

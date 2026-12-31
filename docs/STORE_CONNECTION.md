@@ -27,6 +27,10 @@ The connection has over 100 boxes. **What Is On**, at the top of its page, says 
 
 A set-up never ticks Sending to This Store Is Allowed, never types or changes a key or what it may do, never makes a store Live, and never switches a box off. What needs somebody else first, such as Send Packs of Several Units, is left out with the reason. Where sending is open already, the window says that what is switched on starts to go soon after the save. The lists are in `public/js/store_connection_set_ups.js`; a new switch gets its words there too (`tests/js/test_store_connection_set_ups.js` asks for them).
 
+## New and approved products
+
+For a WooCommerce shop, on the Products tab: **Send Approved Products by Themselves**, **Follow Approvals From**, **New Products Arrive As** and **Put New Products on Sale by Themselves**. Off, or as before, until a System Manager changes them; an upgrade changes nothing. Try them on a staging shop first. What each does: `docs/SENDING_PRODUCTS.md`, "By themselves".
+
 ## Delivery
 
 At the end of the connection's page, two ticks, both off until a System Manager ticks them (from 28 Nov 2026, not released; `docs/ORDERS.md`, parts 4 and 5):

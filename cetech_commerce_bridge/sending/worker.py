@@ -536,6 +536,11 @@ def _record(change, attempt_number, started_on, duration_ms, result):
 	if result.outcome == OUTCOME_SENT:
 		store_ids.keep_reference(change.name)
 		store_ids.keep_more_references(change.name, result.more_references)
+		if result.created:
+			# A shop that puts new products on sale by itself keeps an eye on it from here.
+			from cetech_commerce_bridge.woocommerce import arrivals
+
+			arrivals.note_arrival(change, reference)
 		release_next(change)
 
 

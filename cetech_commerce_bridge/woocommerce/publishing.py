@@ -31,6 +31,9 @@ When the connection sends words for places, a product's change carries its appro
 Where the store's connection holds new products until its delivery is set up, a product the store
 does not have yet waits on the list, and the answer to the press says so (`delivery_setup.py`).
 
+With Send Approved Products by Themselves ticked on the store's connection, nobody presses: the store app
+makes the plan and puts the product on the list after its approval (`woocommerce/auto_send.py`).
+
 Putting a change on the list sends nothing. The send list's worker sends it, when the store
 allows it (see `woocommerce/sender.py`).
 """
@@ -66,8 +69,14 @@ SENDERS = frozenset({"PIM Manager", "System Manager"})
 def send_to_store(profile_name):
 	"""Put this profile's product on the send list. Returns what was listed."""
 	_require_sender()
+	return put_on_list(profile_name)
+
+
+def put_on_list(profile_name):
+	"""`send_to_store` without the question who asks: for the press, and for a shop that is sent approved
+	products by themselves (`woocommerce/auto_send.py`)."""
 	plan = preflight_woocommerce_plan(profile_name)
-	if not plan.get("transportable") and not _only_private_pictures_missing(plan):
+	if not may_go(plan):
 		frappe.throw(_why_not(plan), frappe.ValidationError, title=_("Not ready to send"))
 	profile = frappe.get_doc(PROFILE, profile_name)
 	plan = _with_private_pictures(plan, picture_words(profile.product_model))
@@ -384,7 +393,8 @@ def _variation_subject(instance, listing):
 	return (SKU, sku) if sku else (LISTING, listing)
 
 
-def _why_not(plan):
+def reasons_against(plan):
+	"""Why a plan cannot go, a sentence each."""
 	reasons = [
 		row.get("message") or row.get("code")
 		for row in (plan.get("blocking_dependencies") or []) + (plan.get("unresolved_dependencies") or [])
@@ -394,8 +404,17 @@ def _why_not(plan):
 		reasons = [_("The plan cannot go as it is.")]
 	if any(row.get("dependency_type") == "category" for row in plan.get("unresolved_dependencies") or []):
 		reasons.append(_("For a category the store does not have, use Send missing categories first."))
+	return list(dict.fromkeys(str(reason) for reason in reasons))
+
+
+def may_go(plan):
+	"""True when the plan can go as it is, or lacks only pictures that this site gives the store itself."""
+	return bool(plan.get("transportable")) or _only_private_pictures_missing(plan)
+
+
+def _why_not(plan):
 	return (
 		_("This product cannot be sent yet:")
 		+ "<br>"
-		+ "<br>".join(frappe.utils.escape_html(r) for r in reasons)
+		+ "<br>".join(frappe.utils.escape_html(r) for r in reasons_against(plan))
 	)
