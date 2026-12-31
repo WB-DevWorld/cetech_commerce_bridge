@@ -51,7 +51,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, format_date, get_datetime
 
-from cetech_commerce_bridge import delivery_setup
+from cetech_commerce_bridge import delivery_setup, off_sale
 from cetech_commerce_bridge.markets import store_name
 from cetech_commerce_bridge.medusa import sellers
 from cetech_commerce_bridge.sending import (
@@ -801,7 +801,7 @@ def _last(accepted_on, looked):
 		elif looked.visible:
 			result = looked.last or _("A reading of the shop found it published")
 		else:
-			result = _("A reading of the shop found it, not published")
+			result = looked.last or _("A reading of the shop found it, not published")
 		return {"result": result, "when": _day(looked.when), "on": str(looked.when)}
 	if accepted_on:
 		return {"result": _("The shop took it"), "when": _day(accepted_on), "on": str(accepted_on)}
@@ -1007,7 +1007,25 @@ def _looked(product, store, records, accepted_on):
 	since, or when nothing here can tell."""
 	if kind_of(store) == MEDUSA:
 		return _looked_at_medusa(product, store, accepted_on)
-	return _newest(accepted_on, _looked_at_woocommerce(store, records), _arrived(product, store))
+	return _since_the_stop(
+		product, store, _newest(accepted_on, _looked_at_woocommerce(store, records), _arrived(product, store))
+	)
+
+
+def _since_the_stop(product, store, found):
+	"""What was found before a stop hid the product there is over, also when it is sold again since: the
+	store app never publishes it again by itself (`woocommerce/stops.py`)."""
+	off = off_sale.hidden_since(product, store)
+	if not off or (found and get_datetime(found.when) > get_datetime(off)):
+		return found
+	return frappe._dict(
+		seen=True,
+		gone=False,
+		visible=False,
+		when=off,
+		why=_("Taken off sale on {0}. A person publishes it at the shop").format(_day(off)),
+		last=_("It was taken off sale there"),
+	)
 
 
 def _newest(accepted_on, reading, arrival):

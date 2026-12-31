@@ -883,6 +883,7 @@ def facts(name):
 			"is_paid",
 			"cash_bank_account",
 			"bill_no",
+			"is_return",
 			"return_against",
 			"update_outstanding_for_self",
 		],

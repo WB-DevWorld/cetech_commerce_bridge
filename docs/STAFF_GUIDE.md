@@ -402,7 +402,7 @@ Nothing here sends the customer a message, takes a payment or holds goods back. 
 
 ### Write it down
 
-1. On **Orders and Shops**, press **A customer asks for something we do not have**. Or choose **Customer Requests** in the menu on the left and add one.
+1. On **Orders and Shops**, press **A customer asks for something we do not have**. Or choose **Customer Requests** in the menu on the left and add one. Were you called away before you saved? The first page says **Not saved yet: what ... asked for** under that button, and one press leads back to it, as long as you did not close the window or load the page again.
 2. Fill in **Customer's Name** and a **Phone** or an **Email**. Without the name the page answers "Enter the customer's name.", and without one of the two "Enter the customer's phone number or email, so that somebody can tell them when the goods are here."
 3. Choose the **Item** when we sell the product already. For a product that is new to us, leave Item empty and write **What the Customer Asked For** in their own words.
 4. **How Many**, and the **Shop or Store** the customer wants it at. The one of your last request is filled in already; the **Company** that would sell it follows from the shop. **Needed By** when the customer named a day.
@@ -446,7 +446,7 @@ On a Material Request, a Request for Quotation, a Supplier Quotation, a Purchase
 | A buyer | **Check Material Request ... and pass it to buying**, under Material Requests to check | **Pass it to buying** submits the draft Material Request |
 | A buyer | **Order the goods of Material Request ...**, under Material Requests to order: opens a new Purchase Order with the goods filled in | Choose the supplier, then **Save the Purchase Order**, then **Place the order**. **Ask suppliers for prices first**, on the new order and on the Material Request, asks several suppliers before you choose (see below) |
 | A buyer | **Write down the price of ...**, or **Compare the prices, then order from one supplier**, under Suppliers' prices to ask for and compare: opens the Request for Quotation | Write down each price as it comes, then **Order from ...** |
-| A storekeeper | **Receive the goods of Purchase Order ...**, under Goods to receive: opens a new Purchase Receipt with the goods filled in | Count, then **Save the count**, then **Put the goods into stock** |
+| A storekeeper | **Receive the goods from ...** (the supplier), under Goods to receive: opens a new Purchase Receipt with the goods filled in | Count, then **Save the count**, then **Put the goods into stock** |
 | A storekeeper | **Check the count on Purchase Receipt ...** for a receipt that is saved and not yet submitted | **Put the goods into stock** |
 | A storekeeper | **Bring ... from ... to ...**, under Goods to bring from another shop or store: opens a new Stock Entry with the goods filled in | Take them from the shelf, then **Save the move**, then **They are there: book the move** |
 | A storekeeper | **Check the goods, then put them on the shelf**, under Goods to check and put on the shelf: opens a new Stock Entry with the goods filled in | Look at the goods, then **Save what you checked**, then **Put them on the shelf** |

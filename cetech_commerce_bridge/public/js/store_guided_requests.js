@@ -112,8 +112,33 @@
 			esc(t("A customer asks for something we do not have")) +
 			"</strong>" +
 			muted(t("Write it down. Stock is checked at once, and buying starts if it is needed.")) +
-			"</button>"
+			"</button>" +
+			halfWrittenHtml()
 		);
+	}
+
+	// Requests this person began to write and left before saving. Frappe keeps them until the browser's page is
+	// loaded again and shows them nowhere, and the press above starts an empty one.
+	function halfWritten() {
+		const kept = (root.locals && root.locals[REQUEST]) || {};
+		return Object.keys(kept)
+			.map((name) => kept[name])
+			.filter((doc) => doc.__islocal && (doc.customer_name || doc.phone || doc.email || doc.item || doc.asked_for));
+	}
+
+	function halfWrittenHtml() {
+		return halfWritten()
+			.map(function (doc) {
+				const who = doc.customer_name || doc.phone || doc.email;
+				const row = {
+					title: who ? t("Not saved yet: what {0} asked for", [who]) : t("Not saved yet: a customer's request"),
+					line: t("You began to write it. Go on with it, and save."),
+					needed: doc.asked_for || doc.item,
+					action: { kind: "open", doctype: REQUEST, name: doc.name },
+				};
+				return '<div class="cb-half-written">' + rowHtml(row) + '<button type="button" class="cb-btn link" ' + actionAttrs({ kind: "throw", name: doc.name }) + ">" + esc(t("Throw it away")) + "</button></div>";
+			})
+			.join("");
 	}
 
 	// For whoever orders: goods they brought from the market that no Material Request had asked for.
@@ -501,6 +526,13 @@
 				const data = at.dataset;
 				const kind = data.rq || "step";
 				if (kind === "new") return frappe.new_doc(REQUEST);
+				if (kind === "throw") {
+					return frappe.confirm(t("Throw away what you wrote? It was never saved."), function () {
+						frappe.model.clear_doc(REQUEST, data.name);
+						const row = at.closest(".cb-half-written");
+						if (row) row.remove();
+					});
+				}
 				if (kind === "fresh") return openFresh(frappe, { method: data.method });
 				if (kind === "list") return frappe.set_route("List", data.doctype, JSON.parse(data.filters || "{}"));
 				if (kind === "all") return frappe.set_route("List", REQUEST, "List");

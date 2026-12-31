@@ -159,7 +159,12 @@ def path(order, lines=(), here=None, way=None):
 		and frappe.db.exists(SALES_ORDER, order.sales_order)
 		and frappe.has_permission(SALES_ORDER, "read", doc=order.sales_order)
 	)
-	goes = here and here[0] in GOODS_FORMS and not _nothing_to_deliver(order, facts.sales_order)
+	goes = (
+		here
+		and here[0] in GOODS_FORMS
+		and not _is_return(here, facts)
+		and not _nothing_to_deliver(order, facts.sales_order)
+	)
 	there = where_to.on_form(order, _goods_on(here, facts)) if goes else None
 	if there:
 		there["paper"] = where_to.paper(here, facts.notes)
@@ -202,6 +207,12 @@ def _kind_words(facts):
 	if facts.abroad:
 		return _("It is sent abroad, to {0}").format(facts.abroad)
 	return _("It is delivered to the customer")
+
+
+def _is_return(here, facts):
+	"""Whether the Delivery Note on screen brings goods back: they go nowhere from here."""
+	rows = [*(facts.get("returns") or []), *(facts.get("return_drafts") or [])]
+	return here[0] == DELIVERY_NOTE and any(row.name == here[1] for row in rows)
 
 
 def _goods_on(here, facts):
@@ -614,6 +625,8 @@ def _for_new_return(delivery_note):
 	}
 	if apart := after_sale.broken(found["company"]):
 		found["next"]["buttons"].append(apart)
+	# The goods come here: where they went, and the paper for the parcel, belong to the Delivery Note.
+	found["where_to"] = None
 	found["back"] = {
 		"label": _("Back to the Delivery Note"),
 		"doctype": DELIVERY_NOTE,

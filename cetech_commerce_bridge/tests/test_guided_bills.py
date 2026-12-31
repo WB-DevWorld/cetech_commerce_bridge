@@ -229,6 +229,8 @@ class TestGoodsThatWentBack(BillsCase):
 		note = self.bill(back, submit=False)
 		self.assertEqual((note.is_return, note.return_against), (1, bill.name))
 		self.assertEqual(note.items[0].purchase_invoice_item, bill.items[0].name)
+		[row] = self.in_group("bills")
+		self.assertEqual(row["title"], f"Check what {WHO} takes off, then book the debit note")
 		task = self.on(note.name)
 		self.assertEqual(task["action"]["label"], "Book the debit note")
 		self.assertIn("less.", task["action"]["does"])

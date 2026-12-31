@@ -332,6 +332,8 @@ class TestWhatACustomerComesBackAbout(GuidedCase):
 		).insert(ignore_permissions=True)
 		self.wants(sales_order, "money", 2)
 		new = self.on_form(self.keeper, "Delivery Note", None, return_against=note.name)
+		self.assertTrue(self.on_form(self.keeper, "Delivery Note", note.name)["where_to"])
+		self.assertIsNone(new["where_to"], "goods that come back go nowhere from here")
 		self.assertEqual(
 			[(button["action"], button.get("place")) for button in new["next"]["buttons"]],
 			[("save_here", None), ("broken_here", place.name)],
@@ -339,6 +341,7 @@ class TestWhatACustomerComesBackAbout(GuidedCase):
 		back = as_user(self.keeper, once.goods_back, note.name)
 		draft = as_user(self.keeper, back.insert)
 		form = self.on_form(self.keeper, "Delivery Note", draft.name)
+		self.assertIsNone(form["where_to"])
 		self.assertIn("where they can be sold again", form["next"]["tip"])
 		self.assertEqual(self.labels(form)[1], ("Some are broken", True))
 
@@ -353,6 +356,7 @@ class TestWhatACustomerComesBackAbout(GuidedCase):
 		form = self.on_form(self.keeper, "Delivery Note", draft.name)
 		self.assertIn(f"Broken, for {place.name}: 1 x", form["next"]["tip"])
 		as_user(self.keeper, submit, "Delivery Note", draft.name)
+		self.assertIsNone(self.on_form(self.keeper, "Delivery Note", draft.name)["where_to"])
 		self.assertEqual(
 			frappe.get_all(
 				"Delivery Note Item",

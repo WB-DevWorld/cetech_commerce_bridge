@@ -1073,7 +1073,7 @@ def payment_problem(order):
 	if flt(order.refunded_total) > 0:
 		return _(
 			"The store refunded {0} of this order. Check what is still to be sent, then press The payment is right."
-		).format(order.refunded_total)
+		).format(money(order.refunded_total, order.currency))
 	if not order.transaction_id:
 		if _through_a_payment_service(order):
 			return _(

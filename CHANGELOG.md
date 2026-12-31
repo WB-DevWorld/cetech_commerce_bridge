@@ -9,6 +9,15 @@
   - **Save is on the screen again on a shop's settings.** On a laptop the row of buttons pushed it past the edge. **Use a ready-made set-up** and **Add a delivery set-up** stand together under **Set up** now.
   - **A buyer reads once how many pieces stand free already.** Where two customers waited for 10 and 8 and 7 stood free, the Material Request said "7 of them stand free, lower the quantity" beside each, and whoever did so on both lines ordered 4 for 18. It says 7 in all now, for both.
   - Code: `guided/bring.py` (`free_elsewhere`), `dispatch/board.py`, `guided/withdrawn.py`, `guided/orders.py`, `guided/product_shops.py`, `woocommerce/arrivals.py` (`found_there`), `woocommerce/auto_send.py` (`_with_new_words`), `store_connection_set_ups.js`, `store_connection_delivery.js`. Tests: `test_guided_withdrawn` (three more), `test_guided_product_shops`, `test_auto_send`, `test_guided_bring`.
+- **What doing the staff's test sheets first, as each kind of staff, found** (31 Dec 2026; on a practice shop with every switch on). No `bench migrate`; no new field, box, right or switch.
+  - **After "Sell it again" a product's page no longer says that customers can buy it.** At a WooCommerce shop a stop hides the product, and a person publishes it there again; the steps on the product's page still named the day it had gone on sale before the stop. They say the day it was taken off sale and who publishes it, until a reading of the shop's products finds it published. A stop that changed nothing at the shop is not called a day off sale.
+  - **What somebody began to write for a customer is not lost.** Whoever left the form of a customer's request before saving found an empty one behind the same button. The first page names it now ("Not saved yet: what Ama asked for") and leads back to it, or throws it away. Closing the browser's window still asks first, as before, and then it is gone.
+  - **A delivery that a customer waits for names its supplier** on the storekeeper's first page, as every other delivery did: "Receive the goods from ...", with the Purchase Order beside it.
+  - **An order from a supplier's old day.** ERPNext leaves a day that has passed out of a Purchase Order made from a Material Request; the form says so and asks for the supplier's day also there.
+  - **A draft debit note** stands on accounts' list as "Check what ... takes off, then book the debit note", and not as a bill to pay.
+  - **Goods that a customer sends back** show no address to deliver to and no paper for a parcel on their return.
+  - An amount given back reads "12.00 GHS" and not "12.0" where an order waits for a person.
+  - Code: `off_sale.py` (`hidden_since`), `guided/product_shops.py` (`_since_the_stop`), `store_guided_requests.js` (`halfWritten`), `guided/requests.py`, `guided/buying.py`, `guided/bills.py`, `guided/orders.py`, `woocommerce/orders.py`. Tests beside each. Docs: `docs/STAFF_GUIDE.md`.
 
 ## 0.39.0 — 2026-12-31
 
