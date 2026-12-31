@@ -27,6 +27,15 @@ test("price lists are offered only for selling, in the market's currency", () =>
 	assert.equal(page.filters("country", {}), null);
 });
 
+test("a charge on its own is booked under an Item that is sold and not kept in stock", () => {
+	assert.deepEqual(page.filters("fee_item", { order_company: "CETECH Ghana" }), {
+		is_stock_item: 0,
+		is_sales_item: 1,
+		disabled: 0,
+		has_variants: 0,
+	});
+});
+
 // A form built as Frappe 16 builds it: `set_query(field, parent, query)` reaches the parent's grid,
 // which only a Table box has; a Table MultiSelect box has none (frappe/form/form.js, set_query).
 function frappeForm(fields) {
@@ -70,6 +79,7 @@ test("every box with a filter is on the form, and each is set on the form", () =
 	assert.deepEqual(set.sort(), [
 		"delivery_account",
 		"fee_account",
+		"fee_item",
 		"order_warehouse",
 		"sale_price_list",
 		"sales_tax_template",

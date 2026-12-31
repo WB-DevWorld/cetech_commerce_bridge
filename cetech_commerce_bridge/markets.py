@@ -40,6 +40,7 @@ FROM_THE_MARKET = (
 	"order_cost_center",
 	"delivery_account",
 	"fee_account",
+	"fee_item",
 	"tax_account",
 	"store_price_list",
 	"sale_price_list",
@@ -68,6 +69,26 @@ def store_values(store, fields=None, as_dict=False):
 		return None if as_dict else tuple(None for _field in fields)
 	picked = frappe._dict({field: values.get(field) for field in fields})
 	return picked if as_dict else tuple(picked.values())
+
+
+def fee_item_problem(item):
+	"""Why this Item cannot stand for a charge that is an order of its own, in plain words; None when it can."""
+	if not item:
+		return None
+	found = frappe.db.get_value(
+		"Item", item, ["is_stock_item", "is_sales_item", "disabled", "has_variants"], as_dict=True
+	)
+	refused = found and (
+		cint(found.is_stock_item)
+		or cint(found.disabled)
+		or cint(found.has_variants)
+		or not cint(found.is_sales_item)
+	)
+	if not refused:
+		return None
+	return _(
+		"{0} cannot be the Item for a Charge on Its Own. Choose one that is sold, is not kept in stock, is not disabled and has no versions."
+	).format(item)
 
 
 def cost_center_problem(cost_center, company):

@@ -61,6 +61,9 @@ def stopped_lines(lines):
 	}
 	stopped = []
 	for line in lines:
+		if line.get("charge"):
+			# No product: it is booked under the shop's Item for a Charge on Its Own.
+			continue
 		item = items.get(line["item"])
 		if not item:
 			case = TWO if line.get("either") else UNKNOWN
