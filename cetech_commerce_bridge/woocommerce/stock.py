@@ -34,6 +34,7 @@ figure.
 """
 
 import math
+import unicodedata
 from collections import defaultdict
 
 import frappe
@@ -550,13 +551,22 @@ def rows_of(doctype, names, fields, key="name", filters=None):
 			order_by="creation asc",
 		):
 			found[row.asked] = row
-	if any(asked not in names for asked in found):
-		# The database reads two spellings of a name as one (capitals, accents): so does this.
-		for name in names - found.keys():
+	# The database reads two spellings of a name as one (capitals, accents): so does this.
+	# Only a name that may be one of those found is asked for by itself: a shop has thousands that are none.
+	spelled = {_plain(asked) for asked in found}
+	every = bool(spelled - {_plain(name) for name in names})
+	for name in names - found.keys():
+		if every or _plain(name) in spelled:
 			row = frappe.db.get_value(doctype, {**(filters or {}), key: name}, fields, as_dict=True)
 			if row:
 				found[name] = row
 	return found
+
+
+def _plain(name):
+	"""A name without its capitals and accents."""
+	letters = unicodedata.normalize("NFKD", str(name)).casefold()
+	return "".join(letter for letter in letters if not unicodedata.combining(letter)).strip()
 
 
 def item_of(doctype, name):

@@ -28,7 +28,13 @@ from cetech_pim.tests.factories import (
 	make_system,
 )
 
-from cetech_commerce_bridge.markets import market_problem, order_problem, store_values
+from cetech_commerce_bridge.markets import (
+	market_problem,
+	market_tax,
+	order_problem,
+	store_values,
+	tax_template_of,
+)
 from cetech_commerce_bridge.sending import CHANGE
 from cetech_commerce_bridge.tests import erp
 from cetech_commerce_bridge.tests.test_store_connection import GET, KEY, SECRET, Answer, shop
@@ -200,6 +206,7 @@ class MarketCase(PIMTestCase):
 		erp.selling_setup()
 		second_company()
 		frappe.db.commit()
+		erp.leave_no_tax_behind(cls)
 
 	def setUp(self):
 		super().setUp()
@@ -405,6 +412,46 @@ class TestOrdersOfTwoMarkets(MarketCase):
 		)
 		self.assertAlmostEqual(sales_order.taxes[0].tax_amount, 30, places=2)
 		self.assertEqual(sales_order.grand_total, 230)
+
+	def test_a_store_without_a_market_takes_its_companys_tax_inside_the_price(self):
+		"""Until 31 Dec 2026 such an order was booked without its tax, and nothing said so."""
+		erp.no_tax_inside_the_price()
+		self.assertIsNone(tax_template_of(frappe._dict(order_company=erp.COMPANY)))
+		inside = tax_template("_Bridge Market VAT of the company", 20, inclusive=True)
+		tax_template("_Bridge Market VAT of the desk", 20, inclusive=False)
+		settings = frappe._dict(order_company=erp.COMPANY, sales_tax_template=None, market=None)
+		self.assertEqual(tax_template_of(settings), inside)
+		# A market with an empty box was left empty by somebody: sales abroad, for instance.
+		self.assertIsNone(tax_template_of(frappe._dict(settings, market=self.ghana)))
+		self.assertEqual(market_tax(settings, frappe._dict(total_tax=15), []), {})
+		put_on = market_tax(settings, frappe._dict(total_tax=0), [{"tax_amount": 15}])
+		self.assertEqual(put_on["taxes_and_charges"], inside)
+		self.assertEqual([row.get("rate") for row in put_on["taxes"]], [None, 20])
+		# Two of them: nobody can say which, so none is guessed.
+		tax_template("_Bridge Market VAT of the company, second", 5, inclusive=True)
+		self.assertIsNone(tax_template_of(settings))
+
+	def test_a_company_whose_tax_is_switched_off_still_gets_its_orders(self):
+		template = tax_template("_Bridge Market VAT switched off", 15, inclusive=True)
+		frappe.db.set_value(MARKET, self.ghana, "sales_tax_template", template)
+		frappe.db.set_value("Sales Taxes and Charges Template", template, "disabled", 1)
+		name = self.order(self.ghana_store, 5012, self.home, 701, "ghana.off@example.com", line="230.00")
+		self.assertEqual(make_sales_order(name), MADE, self.state(name).problem)
+		sales_order = frappe.get_doc("Sales Order", self.state(name).sales_order)
+		self.assertEqual((sales_order.grand_total, sales_order.net_total, sales_order.taxes), (230, 230, []))
+
+	def test_a_market_without_a_tax_template_says_that_its_orders_get_no_tax(self):
+		template = tax_template("_Bridge Market VAT to choose", 15, inclusive=True)
+		market = frappe.get_doc(MARKET, self.ghana)
+		frappe.clear_messages()
+		market.sales_tax_template = template
+		market.save()
+		self.assertFalse(frappe.get_message_log())
+		market.sales_tax_template = None
+		market.save()
+		said = " ".join(str(row.get("message")) for row in frappe.get_message_log())
+		self.assertIn("booked without sales tax", said)
+		self.assertIn(template, said)
 
 	def test_a_tax_that_would_change_the_stores_total_makes_the_order_wait(self):
 		template = tax_template("_Bridge Market VAT on top", 15, inclusive=False)
@@ -796,8 +843,12 @@ class TestTheStoresMainCurrency(PIMTestCase):
 			CONNECTION, self.connection, ["store_currency", "store_main_currency"], as_dict=True
 		)
 		self.assertEqual((row.store_currency, row.store_main_currency), ("GHS", "USD"))
-		self.assertTrue(get.calls[-1]["url"].endswith("/wp-json/wc/v3/settings/general/woocommerce_currency"))
-		self.assertEqual(get.calls[-1]["auth"], (KEY, SECRET))
+		asked = [
+			call
+			for call in get.calls
+			if call["url"].endswith("/wp-json/wc/v3/settings/general/woocommerce_currency")
+		]
+		self.assertEqual([call["auth"] for call in asked], [(KEY, SECRET)])
 
 	def test_a_store_that_will_not_say_leaves_it_unknown(self):
 		with patch(GET, shop(self.answers(None))):

@@ -47,6 +47,11 @@ class BridgeStoreConnection(Document):
 		from cetech_commerce_bridge import delivery_setup
 
 		self.set_onload("delivery", delivery_setup.shop_words(self.external_instance))
+		if self.store_kind != MEDUSA:
+			# Whose SKUs the shop is given, and how many are missing (woocommerce/shop_skus.py).
+			from cetech_commerce_bridge.woocommerce import shop_skus
+
+			self.set_onload("company_skus", shop_skus.for_the_connection(self.name))
 
 	def validate(self):
 		if not self.store_kind and self.external_instance:
@@ -93,6 +98,7 @@ class BridgeStoreConnection(Document):
 
 		if self.send_prices and not self.market:
 			self._check_price_list()
+		self._check_prices_beyond_the_pim()
 		if self.sale_price_list:
 			self._check_sale_price_list()
 		self._check_hourly_orders()
@@ -103,9 +109,11 @@ class BridgeStoreConnection(Document):
 
 		check_groups(self)
 		# Quantity prices only where a person said that the shop takes them as prices.
-		from cetech_commerce_bridge.woocommerce import quantity_tiers
+		from cetech_commerce_bridge.woocommerce import quantity_tiers, shop_skus
 
 		quantity_tiers.check_connection(self)
+		# Whose SKUs a WooCommerce shop is given (woocommerce/shop_skus.py).
+		shop_skus.check_connection(self)
 		self._check_market()
 		self._check_medusa_surfaces()
 		# Who sells the same product in which shop (medusa/sellers.py).
@@ -222,6 +230,22 @@ class BridgeStoreConnection(Document):
 		if problem := fee_item_problem(self.fee_item):
 			frappe.throw(problem, frappe.ValidationError)
 		check_payment_accounts(self)
+
+	def _check_prices_beyond_the_pim(self):
+		"""Its products are found in the list brought in from the shop: without one nothing would go."""
+		if self.store_kind == MEDUSA or not self.send_prices:
+			self.prices_beyond_the_pim = 0
+		if not self.prices_beyond_the_pim or not self.has_value_changed("prices_beyond_the_pim"):
+			return
+		if not frappe.db.exists(
+			"Bridge Store Product", {"external_instance": self.external_instance, "gone_from_store": 0}
+		):
+			frappe.throw(
+				_(
+					"Press Bring in products first, and look at the report Shop Prices Beside ERPNext Prices. Then tick Send Prices Also to Products That Are Not in the PIM."
+				),
+				frappe.ValidationError,
+			)
 
 	def _check_shop_numbers(self):
 		"""Shop Products under Another Item Code: each number once, and an Item that can be sold."""

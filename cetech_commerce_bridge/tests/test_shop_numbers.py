@@ -148,15 +148,19 @@ class TestItemsWithTheShopsNumbers(OrdersCase):
 			order(7704, lines=[line("CODE-OF-A-COMPANY", 770001)]),
 			order(7705, lines=[line("CODE-OF-A-COMPANY", 770001)], email="esi@example.com"),
 		)
-		owner = "cetech_commerce_bridge.medusa.packs.owner_of"
-		with patch(owner, return_value=("770001", "Another Company")):
+		owner = "cetech_commerce_bridge.medusa.packs.whose"
+
+		def whose_code(company):
+			return {"item_code": "770001", "company": company, "pack": None, "quantity": 1}
+
+		with patch(owner, return_value=whose_code("Another Company")):
 			make_sales_order(f"{self.store}-o-7704")
 		stopped = self.state(7704)
 		self.assertEqual(stopped.intake_state, NEEDS_A_PERSON)
 		self.assertFalse(stopped.sales_order)
 		self.assertIn("which is the SKU of Another Company for this item", stopped.problem)
 		self.assertIn(f"in the books of {ours}", stopped.problem)
-		with patch(owner, return_value=("770001", ours)):
+		with patch(owner, return_value=whose_code(ours)):
 			make_sales_order(f"{self.store}-o-7705")
 		made = self.state(7705)
 		self.assertTrue(made.sales_order, made.problem)

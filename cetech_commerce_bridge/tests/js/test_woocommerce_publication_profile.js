@@ -143,6 +143,8 @@ test("the words after sending say so when the product waits for the shop's deliv
 	);
 	assert.match(profile.sentWords({ listed: 0, already: 1, waits: waits }), /Nothing new was added\. This shop has no checked delivery set-up/);
 	assert.doesNotMatch(profile.sentWords({ listed: 1, already: 0, waits: null }), /delivery/);
+	const skus = "1 of them has no SKU of A Ltd yet and goes with the PIM's code.";
+	assert.match(profile.sentWords({ listed: 1, already: 0, waits: waits, skus: skus }), /sells in\. 1 of them has no SKU of A Ltd yet/);
 });
 
 test("the missing-categories button is for a Manager, asks first, and says what it listed", function () {

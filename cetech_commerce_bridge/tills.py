@@ -20,15 +20,28 @@ Customer Group has a list of its own, and still takes the tax that is added on t
 on the shelf became 14.40. At Checkout the server then took the group's list without its prices. The
 answer the screen gets now names the list the server will use, with the tax that belongs to it.
 
+**A customer who has an address** (31 Dec 2026, a cashier on staging). A cashier may not read addresses, and
+ERPNext answered nothing at all about such a customer: "Not permitted", and out of the till. Where the screen
+was got past, it refused to save the sale for the same reason. The answer now comes without the words of the
+address, and the sale gets them when it is saved (``TillSale``). No right is given to anybody: a cashier still
+opens no address, and only the sale in hand holds the words of its own customer's.
+
 **A cashier's own till** is the one POS Profile that names them, for ``public/js/store_till.js``.
 """
 
 import frappe
-from erpnext.accounts.party import get_default_price_list, get_party_details
+from erpnext.accounts.party import (
+	_get_party_details,
+	get_default_price_list,
+	get_party_details,
+	validate_party_company,
+)
 from frappe import _
 from frappe.utils import cint
 
 CASHIER_ROLE = "CETECH POS Cashier"
+# What ERPNext answers about a customer in the words of their addresses.
+ADDRESS_WORDS = ("address_display", "shipping_address", "dispatch_address_display")
 
 # Holding any of these, a person may also make desk invoices.
 DESK_ROLES = frozenset(
@@ -129,11 +142,14 @@ def party_details(**asked):
 	- **The tax** of a sale at the till's own prices is the till's own, unless what ERPNext found adds
 	  nothing on top either (a customer who pays no tax stays so). A list of the customer's keeps the tax
 	  that ERPNext found for them.
+	- **The customer's address** is named and its words are left out, for a cashier who may not read
+	  addresses. ERPNext refused the whole answer over them, and the till was left with "Not permitted" as
+	  soon as a customer with an address was chosen.
 	"""
-	details = frappe.call(get_party_details, **asked)
 	till, customer = asked.get("pos_profile"), asked.get("party")
 	if not till or not customer or asked.get("party_type", "Customer") != "Customer":
-		return details
+		return frappe.call(get_party_details, **asked)
+	details = _without_the_words_of_an_address(customer, asked)
 	profile = frappe.db.get_value(
 		"POS Profile", till, ["selling_price_list", "taxes_and_charges"], as_dict=True
 	)
@@ -148,6 +164,49 @@ def party_details(**asked):
 		if not found or (_adds_on_top(found) and not _adds_on_top(profile.taxes_and_charges)):
 			details["taxes_and_charges"] = profile.taxes_and_charges
 	return details
+
+
+def _without_the_words_of_an_address(customer, asked):
+	"""ERPNext's answer about a customer at a till, also for a login that may not read their address."""
+	said = len(frappe.local.message_log)
+	try:
+		return frappe.call(get_party_details, **asked)
+	except frappe.PermissionError:
+		_only_the_address_was_refused(customer, asked.get("company"), said)
+	# frappe.call takes this one word out, so that no browser can send it.
+	known = frappe.get_newargs(_get_party_details, asked)
+	details = _get_party_details(**known, ignore_permissions=True)
+	for words in ADDRESS_WORDS:
+		details.pop(words, None)
+	return details
+
+
+def _only_the_address_was_refused(customer, company, said):
+	"""The customer is asked for as ERPNext does: whoever may not read them, or not in this company, stays
+	refused. ``said``: how many messages stood before ERPNext's own refusal, which goes."""
+	frappe.has_permission("Customer", "read", doc=customer, throw=True)
+	validate_party_company("Customer", customer, company)
+	del frappe.local.message_log[said:]
+
+
+class TillSale:
+	"""A till's sale to a customer who has an address (hook ``extend_doctype_class``), saved by a cashier
+	who may not read it: ERPNext takes the words of the address onto the sale and asked for that right."""
+
+	def set_missing_lead_customer_details(self, for_validate=False):
+		said = len(frappe.local.message_log)
+		try:
+			return super().set_missing_lead_customer_details(for_validate)
+		except frappe.PermissionError:
+			if not cint(self.get("is_pos")) or self.flags.ignore_permissions:
+				raise
+			_only_the_address_was_refused(self.customer, self.company, said)
+		asks = self.flags.ignore_permissions
+		self.flags.ignore_permissions = True
+		try:
+			return super().set_missing_lead_customer_details(for_validate)
+		finally:
+			self.flags.ignore_permissions = asks
 
 
 @frappe.whitelist()

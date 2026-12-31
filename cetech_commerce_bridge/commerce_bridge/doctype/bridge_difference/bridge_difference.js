@@ -29,6 +29,28 @@ frappe.ui.form.on("Bridge Difference", {
 					}),
 				state === "Seen" ? __("Mark seen") : __("Mark resolved")
 			);
+		// A price at a WooCommerce shop (woocommerce/numbers_compared.py). A Medusa shop's names a product
+		// of the PIM, and goes again with the product.
+		// Once it was sent again, only when a later comparison still finds the other price.
+		const found_since = !frm.doc.decided_on || frm.doc.last_found_on > frm.doc.decided_on;
+		if (frm.doc.kind === "Price Differs at the Store" && frm.doc.pim_doctype === "Item" && found_since) {
+			frm.add_custom_button(__("Send ERPNext's price again"), () =>
+				frappe.call({
+					method: "cetech_commerce_bridge.woocommerce.numbers_compared.send_price_again",
+					args: { difference: frm.doc.name },
+					freeze: true,
+					callback(r) {
+						if (r.message) {
+							frm.reload_doc();
+							frappe.show_alert({
+								message: __("ERPNext's price is on the send list. It goes to the shop within a minute or two."),
+								indicator: "green",
+							});
+						}
+					},
+				})
+			).addClass("btn-primary");
+		}
 		if (frm.doc.state === "Open") {
 			frm.add_custom_button(__("Mark seen"), () => mark("Seen"));
 		}

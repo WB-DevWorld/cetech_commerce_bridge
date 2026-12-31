@@ -134,6 +134,8 @@ override_whitelisted_methods = {
 # The list of serial numbers or batches that ERPNext writes for a till sale belongs to that sale.
 extend_doctype_class = {
 	"Serial and Batch Bundle": ["cetech_commerce_bridge.till_numbers.TillSaleBundle"],
+	"Sales Invoice": ["cetech_commerce_bridge.tills.TillSale"],
+	"POS Invoice": ["cetech_commerce_bridge.tills.TillSale"],
 }
 
 # Kinds of store
@@ -161,6 +163,7 @@ pim_products_not_taken = ["cetech_commerce_bridge.guided.product_shops.stopped"]
 # what waits for whoever adds products, that a product is waited for, and which product it became.
 pim_products_asked_for = ["cetech_commerce_bridge.new_products.waiting"]
 pim_product_asked_for = ["cetech_commerce_bridge.new_products.of_product"]
+pim_products_goods_here = ["cetech_commerce_bridge.new_products.goods_here"]
 pim_product_added_for = ["cetech_commerce_bridge.new_products.added"]
 
 # The send list hands a change for a store of that kind to its sender. Nothing goes to a store
@@ -511,6 +514,8 @@ scheduler_events = {
 		# Old records of stock figures and prices sent, for a store whose connection asks for it.
 		"cetech_commerce_bridge.old_send_records.queue_due_stores",
 		"cetech_commerce_bridge.woocommerce.comparison.compare_due_stores",
+		# And the stock and prices each WooCommerce shop shows, with those it was told.
+		"cetech_commerce_bridge.woocommerce.numbers_compared.compare_due_stores",
 		"cetech_commerce_bridge.medusa.comparison.compare_due_stores",
 	],
 }

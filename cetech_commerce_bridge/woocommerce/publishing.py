@@ -49,7 +49,7 @@ from cetech_commerce_bridge.picture_store.shop_choice import keeps_documents
 from cetech_commerce_bridge.picture_store.words import picture_words
 from cetech_commerce_bridge.sending import CHANGE, WITHDRAWN_STATUSES, store_ids
 from cetech_commerce_bridge.sending.outbox import enqueue_change
-from cetech_commerce_bridge.woocommerce import local_words, product_details
+from cetech_commerce_bridge.woocommerce import local_words, product_details, shop_skus
 from cetech_commerce_bridge.woocommerce.client import CONNECTION
 from cetech_commerce_bridge.woocommerce.picture_links import linkable_picture
 from cetech_commerce_bridge.woocommerce.plan import preflight_woocommerce_plan
@@ -89,6 +89,8 @@ def put_on_list(profile_name):
 		_with_local_words(plan, profile.product_model)
 	if product_details.is_on(instance):
 		_with_product_details(plan)
+	company = shop_skus.company_of(instance)
+	without = shop_skus.put_on(plan, company, _payload_of) if company else 0
 	common = {"profile": profile.name, "plan_hash": plan.get("provider_document_hash")}
 	# Only on a product's change, and only when a plugin is chosen: a store that sends none lists
 	# exactly what it listed before.
@@ -139,6 +141,8 @@ def put_on_list(profile_name):
 		"changes": [row["name"] for row in listed],
 		# Said at once when the product waits for the shop's delivery set-up (delivery_setup.py).
 		"waits": delivery_setup.why_it_waits([row["name"] for row in listed]),
+		# How many go without a SKU of the company that sells there (shop_skus.py).
+		"skus": shop_skus.said_of(without, company),
 	}
 
 
@@ -198,6 +202,10 @@ def send_missing_categories(profile_name):
 		"already": len([row for row in listed if not row["created"]]),
 		"changes": [row["name"] for row in listed],
 	}
+
+
+def _payload_of(listing):
+	return frappe.parse_json(latest_snapshot(listing).canonical_payload)
 
 
 def _only_private_pictures_missing(plan):

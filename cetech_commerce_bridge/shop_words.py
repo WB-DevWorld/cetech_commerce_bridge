@@ -56,7 +56,6 @@ CHANNELS = "channels"
 # The boxes of the connection that only a Medusa store uses, each with its name on the form.
 MEDUSA_ONLY = (
 	(SWITCH, "Send Each Shop's Own Words"),
-	("send_company_skus", "Send Each Company's SKU"),
 	("say_wholesale_from", "Say Where Wholesale Begins"),
 )
 

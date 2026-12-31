@@ -110,7 +110,7 @@ from cetech_commerce_bridge.refused_drafts import (
 )
 from cetech_commerce_bridge.regions import tag_draft
 from cetech_commerce_bridge.store_kinds import MEDUSA, kind_of, stores
-from cetech_commerce_bridge.woocommerce import delivery
+from cetech_commerce_bridge.woocommerce import delivery, promise
 from cetech_commerce_bridge.woocommerce.b2bking import apply_store_group
 from cetech_commerce_bridge.woocommerce.client import (
 	CONNECTION,
@@ -547,6 +547,7 @@ def keep_order(store, record):
 	doc.save(ignore_permissions=True)
 	if not erased and status not in WITHDRAWN:
 		address_changes.follow(doc, was)
+		promise.follow(doc, was)
 	return "changed" if existing.store_status != status else "read"
 
 
@@ -812,6 +813,8 @@ def _make_sales_order(name):
 		}
 		for charge in alone
 	]
+	# How the goods of each line go, for its Delivery Date.
+	ways = [None] * len(lines)
 	for line in record.get("line_items") or []:
 		item, pack = _line_item(order.external_instance, line)
 		quantity = flt(line.get("quantity"))
@@ -826,6 +829,7 @@ def _make_sales_order(name):
 		lines.append(
 			{"item_code": item, "qty": units, "rate": rate, "price_list_rate": rate, "discount_percentage": 0}
 		)
+		ways.append(delivery.line_record(line).get("fulfilment_choice"))
 	taxes = []
 	for charge in charges_of(order, record, connection):
 		if not charge.account:
@@ -846,6 +850,8 @@ def _make_sales_order(name):
 	billing = order_addresses.keep(customer, record.get("billing") or {}, "Billing", order)
 	shipping = order_addresses.keep(customer, record.get("shipping") or {}, "Shipping", order) or billing
 	day = getdate(order.date_created or now_datetime())
+	# The last day that the shop promised the customer, for each line by how it goes.
+	days = promise.days_for(order.external_instance, record, ways, day)
 	price_list = connection.order_price_list or frappe.db.get_single_value(
 		"Selling Settings", "selling_price_list"
 	)
@@ -855,7 +861,7 @@ def _make_sales_order(name):
 			"company": connection.order_company,
 			"customer": customer,
 			"transaction_date": day,
-			"delivery_date": day,
+			"delivery_date": max(days, default=day),
 			"currency": order.currency,
 			"selling_price_list": price_list,
 			"ignore_pricing_rule": 1,
@@ -868,7 +874,8 @@ def _make_sales_order(name):
 			"po_no": _("Store order {0}").format(order.order_number)[:140],
 			"po_date": day,
 			"items": [
-				{**line, "warehouse": connection.order_warehouse, "delivery_date": day} for line in lines
+				{**line, "warehouse": connection.order_warehouse, "delivery_date": due}
+				for line, due in zip(lines, days, strict=True)
 			],
 			"taxes": taxes,
 			**market_tax(connection, order, taxes),
@@ -1220,10 +1227,16 @@ def _line_item(store, line):
 			item, pack, _model = item_of(mapping.internal_doctype, mapping.internal_name)
 			if item:
 				return item, pack
+	return _item_beyond_the_pim(store, line)[:2]
+
+
+def _item_beyond_the_pim(store, line):
+	"""``(Item, pack size, Company)`` where the PIM keeps no number: the store's number, or the SKU. The company
+	as in ``_sku_of``."""
 	item, other = _numbered_item(store, line)
 	if item or other:
-		return item, 1
-	return _sku_of(line)[:2]
+		return item, 1, None
+	return _sku_of(line)
 
 
 def _sku_of(line):

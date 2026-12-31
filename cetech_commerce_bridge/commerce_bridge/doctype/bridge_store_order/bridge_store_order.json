@@ -306,6 +306,7 @@
    "fieldname": "total_tax",
    "fieldtype": "Currency",
    "label": "Tax",
+   "description": "Only a tax that the shop charged on top of its prices. When its prices hold the tax already, this says 0.00, and the tax stands under Taxes on the Sales Order.",
    "read_only": 1,
    "options": "currency"
   },
@@ -710,7 +711,7 @@
    "description": "The order exactly as the store gave it, in the store's own form, kept for checking. Everything above is read from it; nothing here needs reading in the usual run of things."
   }
  ],
- "modified": "2026-12-27 16:00:00.000000",
+ "modified": "2026-12-31 19:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Order",

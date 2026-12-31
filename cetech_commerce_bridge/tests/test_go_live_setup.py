@@ -119,6 +119,7 @@ def prepare():
 	for title, inclusive in ((INCLUSIVE, True), (EXCLUSIVE, False)):
 		if not frappe.db.exists("Sales Taxes and Charges Template", f"{title} - {erp.ABBR}"):
 			tax_template(title, 15, inclusive)
+		frappe.db.set_value("Sales Taxes and Charges Template", f"{title} - {erp.ABBR}", "disabled", 0)
 	sales_region_tag()
 	region(REGION)
 	frappe.db.commit()
@@ -181,6 +182,7 @@ class GoLiveCase(PIMTestCase):
 		super().setUpClass()
 		if not SCRIPT.exists():
 			raise __import__("unittest").SkipTest("dev/go_live/ghana_setup.py is not in this copy of the app")
+		erp.leave_no_tax_behind(cls)
 		prepare()
 
 	def set_up(self, apply, **changes):
@@ -1245,6 +1247,7 @@ class TestThePairing(base.SenderCase):
 		super().setUpClass()
 		if not SCRIPT.exists():
 			raise __import__("unittest").SkipTest("dev/go_live/ghana_setup.py is not in this copy of the app")
+		erp.leave_no_tax_behind(cls)
 		prepare()
 
 	def setUp(self):

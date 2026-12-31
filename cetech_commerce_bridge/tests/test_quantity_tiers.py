@@ -186,7 +186,7 @@ class TestWhatIsLeftOut(QuantityTiersCase):
 		self.assertEqual((counts["no_price"], counts["listed"]), (1, 0))
 		self.price(item, 350, erp.PRICE_LIST)
 		pack = {"key": "stock:product:2106", "path": "products/2106", "item": item, "pack": 12}
-		with patch.object(quantity_tiers, "store_records", return_value=[pack]):
+		with patch.object(quantity_tiers, "price_records", return_value=[pack]):
 			counts = self.round()
 		self.assertEqual((counts["packs"], counts["listed"]), (1, 0))
 		self.assertEqual(self.round()["listed"], 1)

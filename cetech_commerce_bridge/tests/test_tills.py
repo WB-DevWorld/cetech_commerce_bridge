@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 import frappe
 from cetech_pim.tests.base import PIMTestCase
+from cetech_pim.tests.factories import make_user
 
 from cetech_commerce_bridge import hooks
 from cetech_commerce_bridge.tests import erp
@@ -230,6 +231,87 @@ class TestThePriceAndTheTaxOfATillSale(PIMTestCase):
 		self.assertEqual(
 			self._told(self.on_top, pos_profile="_Bridge No Such Till"), (self.shelf, self.on_top)
 		)
+
+
+class TestACustomerWhoHasAnAddress(PIMTestCase):
+	"""A cashier may not read addresses, and ERPNext asked for that right twice: when the customer was
+	chosen, and when the sale was saved. A stock login that also reads accounts stands for the cashier here."""
+
+	def setUp(self):
+		super().setUp()
+		erp.test_company()
+		self.customer = frappe.get_doc(
+			{
+				"doctype": "Customer",
+				"customer_name": "_Bridge Neighbour",
+				"customer_type": "Individual",
+				"customer_group": frappe.db.get_value("Customer Group", {"is_group": 0}),
+				"territory": "All Territories",
+			}
+		).insert()
+		self.address = frappe.get_doc(
+			{
+				"doctype": "Address",
+				"address_title": "_Bridge Neighbour",
+				"address_type": "Billing",
+				"address_line1": "7 Example Lane",
+				"city": "Accra",
+				"country": "Ghana",
+				"links": [{"link_doctype": "Customer", "link_name": self.customer.name}],
+			}
+		).insert()
+		frappe.get_doc(
+			{"doctype": "POS Profile", "name": "_Bridge Corner Till", "company": erp.COMPANY}
+		).db_insert()
+		cashier = make_user("tills.cashier@example.test", "Stock User")
+		cashier.add_roles("Auditor")
+		self.cashier = cashier.name
+
+	def asked(self, **more):
+		return {
+			"party": self.customer.name,
+			"party_type": "Customer",
+			"company": erp.COMPANY,
+			"doctype": "Sales Invoice",
+			"pos_profile": "_Bridge Corner Till",
+			**more,
+		}
+
+	def test_the_till_is_answered_without_the_words_of_the_address(self):
+		frappe.set_user(self.cashier)
+		self.assertFalse(frappe.has_permission("Address", "read", doc=self.address.name))
+		frappe.clear_messages()
+		details = party_details(**self.asked())
+		self.assertEqual(details.customer_address, self.address.name)
+		self.assertEqual(details.customer_name, "_Bridge Neighbour")
+		self.assertNotIn("7 Example Lane", str(dict(details)))
+		self.assertEqual(frappe.local.message_log, [], "ERPNext's own refusal is not shown")
+		# The word that a browser may not send changes nothing, and away from a till ERPNext refuses.
+		for more in ({"pos_profile": None}, {"pos_profile": None, "ignore_permissions": 1}):
+			self.assertRaises(frappe.PermissionError, party_details, **self.asked(**more))
+
+	def test_who_may_not_read_the_customer_stays_refused(self):
+		frappe.set_user(make_user("tills.stranger@example.test", "Website Manager").name)
+		self.assertRaises(frappe.PermissionError, party_details, **self.asked())
+
+	def test_a_till_sale_takes_the_address_and_a_desk_sale_asks_for_the_right(self):
+		self.assertEqual(
+			frappe.get_hooks("extend_doctype_class")["Sales Invoice"],
+			["cetech_commerce_bridge.tills.TillSale"],
+		)
+		self.assertEqual(
+			frappe.get_hooks("extend_doctype_class")["POS Invoice"], ["cetech_commerce_bridge.tills.TillSale"]
+		)
+		frappe.set_user(self.cashier)
+		for doctype in ("Sales Invoice", "POS Invoice"):
+			sale = frappe.new_doc(doctype)
+			sale.update({"company": erp.COMPANY, "customer": self.customer.name, "is_pos": 1})
+			sale.set_missing_lead_customer_details()
+			self.assertIn("7 Example Lane", sale.address_display)
+			self.assertFalse(sale.flags.ignore_permissions, "nothing else of the sale goes without a right")
+		desk = frappe.new_doc("Sales Invoice")
+		desk.update({"company": erp.COMPANY, "customer": self.customer.name, "is_pos": 0})
+		self.assertRaises(frappe.PermissionError, desk.set_missing_lead_customer_details)
 
 
 class TestMyTills(PIMTestCase):

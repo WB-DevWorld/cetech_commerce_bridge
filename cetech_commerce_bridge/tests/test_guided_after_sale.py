@@ -301,7 +301,8 @@ class TestWhatACustomerComesBackAbout(GuidedCase):
 		)
 		self.assertEqual(form["also"], [])
 		self.assertIn(claim.name, [row["name"] for row in self.groups(repairs)["claims"]])
-		also = [card["buttons"][0]["name"] for card in self.path(9106, repairs)["also"]]
+		# Beside the claim stands the press that leads to the shop, which names no record of ERPNext.
+		also = [card["buttons"][0].get("name") for card in self.path(9106, repairs)["also"]]
 		self.assertIn(claim.name, also)
 		self.assertTrue(any(claim.name in line for line in self.path(9106)["others"]))
 

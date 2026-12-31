@@ -33,6 +33,8 @@ from frappe.utils import cint, flt
 CONNECTION = "Bridge Store Connection"
 MARKET = "Bridge Market"
 WAREHOUSE_ROW = "Bridge Stock Warehouse"
+TAX_TEMPLATE = "Sales Taxes and Charges Template"
+TAX_ROW = "Sales Taxes and Charges"
 # A store with a market takes these from the market; a store with none from its connection.
 FROM_THE_MARKET = (
 	"order_company",
@@ -227,21 +229,60 @@ def order_problem(order):
 def market_tax(settings, order, taxes):
 	"""What a store's market adds to a draft Sales Order's taxes, as a dict to spread into it.
 
-	Nothing, unless the market names a Sales Tax Template and the store charged no tax itself. Then
-	the template, and its rows after the store's own charges, so that ERPNext works out the tax from
-	them (ERPNext adds a template's rows by itself only in the browser). The store's total is still
-	never changed: when the tax changes it, the order waits for a person, as for any other cause.
+	Nothing when the store charged a tax itself, or when no template holds (`tax_template_of`).
+	Otherwise the template, and its rows after the store's own charges, so that ERPNext works out the
+	tax from them (ERPNext adds a template's rows by itself only in the browser). The store's total is
+	still never changed: when the tax changes it, the order waits for a person, as for any other cause.
 	"""
-	template = settings.get("sales_tax_template")
-	if not template or flt(order.total_tax) != 0:
+	if flt(order.total_tax) != 0:
+		return {}
+	template = tax_template_of(settings)
+	if not template:
 		return {}
 	rows = []
-	for row in frappe.get_doc("Sales Taxes and Charges Template", template).taxes:
+	for row in frappe.get_doc(TAX_TEMPLATE, template).taxes:
 		row = row.as_dict()
 		for field in (*default_fields, *child_table_fields):
 			row.pop(field, None)
 		rows.append(row)
 	return {"taxes_and_charges": template, "taxes": [*taxes, *rows]}
+
+
+def tax_template_of(settings):
+	"""The Sales Taxes and Charges Template for a store's orders, or None.
+
+	The market's own. A store with no market takes the one template of its company with the tax inside
+	the price: what a customer pays at a shop holds the tax already, as at the company's tills. (A
+	market with an empty box gets none: somebody chose that, for sales abroad for instance.)
+
+	A template that is switched off counts as none. That is how a company's tax is switched off
+	(CETECH-ERPNext `erpnext/tax/company_tax.py`), and ERPNext refuses an order that names one.
+	"""
+	template = settings.get("sales_tax_template")
+	if template:
+		return None if cint(frappe.db.get_value(TAX_TEMPLATE, template, "disabled")) else template
+	if settings.get("market") or not settings.get("order_company"):
+		return None
+	enabled, _switched_off = inside_price_templates(settings.get("order_company"))
+	return enabled[0] if len(enabled) == 1 else None
+
+
+def inside_price_templates(company):
+	"""The company's sales templates with every tax inside the price: ``(enabled, switched off)``, names."""
+	enabled, switched_off = [], []
+	for template in frappe.get_all(
+		TAX_TEMPLATE, filters={"company": company}, fields=["name", "disabled"], order_by="name"
+	):
+		rows = frappe.get_all(
+			TAX_ROW,
+			filters={"parent": template.name, "parenttype": TAX_TEMPLATE},
+			fields=["charge_type", "included_in_print_rate"],
+		)
+		if rows and all(
+			cint(row.included_in_print_rate) and row.charge_type == "On Net Total" for row in rows
+		):
+			(switched_off if cint(template.disabled) else enabled).append(template.name)
+	return enabled, switched_off
 
 
 def store_name(store):

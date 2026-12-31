@@ -408,9 +408,16 @@ def ask_again(name: str):
 	from cetech_commerce_bridge.guided import requests as guided
 
 	doc = _asked_by_name(name)
-	if doc.status != ON_REQUEST or guided.next_task(doc)["key"] != "nothing_coming":
+	key = guided.next_task(doc)["key"]
+	if key == "gone":
+		return _afresh(
+			doc, _("The goods that had come were sold or promised since, so it is asked for afresh.")
+		)
+	if doc.status != ON_REQUEST or key != "nothing_coming":
 		frappe.throw(
-			_("The goods of this request are on their way. Open the request again to see where they stand."),
+			_(
+				"The goods of this request are there or on their way. Open the request again to see where they stand."
+			),
 			frappe.ValidationError,
 		)
 	return _afresh(doc, _("Nothing was on its way for it any more, so it is asked for afresh."))

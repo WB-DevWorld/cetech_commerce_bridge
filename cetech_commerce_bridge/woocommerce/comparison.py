@@ -71,10 +71,15 @@ def compare_due_stores():
 
 @frappe.whitelist(methods=["POST"])
 def compare_now(store):
-	"""Start the comparison of one store now. Returns the run's name."""
+	"""Start the comparison of one store now. Returns the run's name, or None when only its numbers are
+	compared: its products were not brought in yet, or are being read."""
 	_check_manager()
+	# The stock and prices it was told are compared beside it (numbers_compared.py).
+	from cetech_commerce_bridge.woocommerce import numbers_compared
+
+	numbers = numbers_compared.start(store)
 	run = start_comparison(store)
-	if not run:
+	if not run and not numbers:
 		frappe.throw(
 			_(
 				"This store has no finished reading yet to compare with, or one is under way. Bring its products in first, or wait for the reading to finish."

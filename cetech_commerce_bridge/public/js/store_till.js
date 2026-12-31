@@ -5,7 +5,11 @@
 //
 // Starting a shift   ERPNext asks for a company, a till and the opening amounts, and offers the site's
 //                    default company. Whoever is named on one till finds that till filled in, and only
-//                    counts the cash.
+//                    counts the cash. The amounts are read once for a till, not again under the cashier's
+//                    hands. (The Tab key after an amount: store_every_page.js.)
+// An address         ERPNext asks for the words of the company's address on every sale, and of the customer's,
+//                    which a cashier may not read, and left the till over it. They are not asked for: the
+//                    sale has them once it is saved.
 // A shift left open  ERPNext says that the entry is outdated and leaves the way to a menu. The same box
 //                    now has the button.
 // Taking the money   ERPNext puts the whole amount on Cash. Another way of paying that is pressed after it
@@ -39,6 +43,21 @@
 	function starts(dialog) {
 		const fields = (dialog && dialog.fields_dict) || {};
 		return Boolean(fields.company && fields.pos_profile && fields.balance_details && !fields.pos_profile.get_value());
+	}
+
+	// ERPNext reads a till's ways of paying again each time its name is left, also unchanged, and puts every
+	// amount back to 0: whoever chose the till and went on to the cash typed into a row that was drawn again.
+	function readOnce(dialog) {
+		const till = dialog.fields_dict.pos_profile;
+		const read = till.df && till.df.onchange;
+		if (!read) return;
+		let had = "";
+		till.df.onchange = function (...args) {
+			const now = till.get_value() || "";
+			if (now === had) return undefined;
+			had = now;
+			return read.apply(this, args);
+		};
 	}
 
 	async function fillStart(root, dialog) {
@@ -86,8 +105,10 @@
 		const { frappe } = root;
 		if ((frappe.get_route() || [])[0] !== TILL) return;
 		const dialog = root.cur_dialog;
-		if (starts(dialog)) fillStart(root, dialog);
-		else if (leftOpen(root, dialog)) sayLeftOpen(root, dialog);
+		if (starts(dialog)) {
+			readOnce(dialog);
+			fillStart(root, dialog);
+		} else if (leftOpen(root, dialog)) sayLeftOpen(root, dialog);
 	}
 
 	// The row that holds the whole amount although another way of paying was pressed, or null.
@@ -259,6 +280,26 @@
 		};
 	}
 
+	// The words of an address go on the sale and its receipt when the sale is saved. On the screen of the till
+	// ERPNext asks for them too, the company's on every sale and the customer's where there is one, with a
+	// question that a cashier's login may not ask: "Not permitted", and out of the till. Nothing at the till
+	// shows them, so they are not asked for there. A right to read addresses would open every customer's.
+	function askNoAddress(root, Controller) {
+		const make = Controller.prototype.get_new_frm;
+		Controller.prototype.get_new_frm = function (...args) {
+			const frm = make.apply(this, args);
+			if (frm && frm.cscript) frm.cscript.company_address = () => {};
+			return frm;
+		};
+		const { utils } = root.erpnext;
+		const ask = utils && utils.get_address_display;
+		if (!ask || ask.askedAtNoTill) return;
+		utils.get_address_display = function (frm, ...more) {
+			return atTill(root, frm) ? undefined : ask.call(this, frm, ...more);
+		};
+		utils.get_address_display.askedAtNoTill = true;
+	}
+
 	// New Invoice stands dark in the corner all day, beside Checkout, Complete Order and New Order, and in
 	// the middle of a sale it is the one button that leaves the sale. It stays there, light: the dark
 	// button is the next thing of the sale in hand.
@@ -296,6 +337,7 @@
 		root.storeTillWired = true;
 		whenTillLoads(root, (Controller) => {
 			startWithItsCompany(root, Controller);
+			askNoAddress(root, Controller);
 			oneDarkButton(Controller);
 		});
 		$(root.document).on("frappe.ui.Dialog:shown", () => shown(root));
@@ -318,5 +360,5 @@
 		});
 	}
 
-	return { LEFT_OPEN, closing, fillStart, keepUnit, leftOpen, listOf, nextShift, oneDarkButton, onTheOtherWay, outcome, sayLeftOpen, shown, startWithItsCompany, starts, unitPressed, wayPressed, whenTillLoads, wire };
+	return { LEFT_OPEN, askNoAddress, closing, fillStart, keepUnit, leftOpen, listOf, nextShift, oneDarkButton, onTheOtherWay, outcome, readOnce, sayLeftOpen, shown, startWithItsCompany, starts, unitPressed, wayPressed, whenTillLoads, wire };
 });

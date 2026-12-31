@@ -97,7 +97,8 @@
 		const listed = (answer && answer.listed) || 0;
 		const already = (answer && answer.already) || 0;
 		// The server's own words when the product waits for the shop's delivery set-up (delivery_setup.py).
-		const waits = answer && answer.waits ? " " + answer.waits : "";
+		// And for how many the company that sells there has no SKU of its own yet (woocommerce/shop_skus.py).
+		const waits = ["waits", "skus"].map((key) => (answer && answer[key] ? " " + answer[key] : "")).join("");
 		if (!listed && already) {
 			return __("This product is already on the send list as it is now. Nothing new was added.") + waits;
 		}

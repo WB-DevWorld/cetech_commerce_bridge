@@ -4,8 +4,8 @@
 """Test a store's connection: read two small things from the store, and write down what came back.
 
 Reads the store's status (its WooCommerce version and currency) and the number of its products.
-Changes nothing at the store. Keeps none of what the store sent but those three facts, and the
-store's main currency. A test that could not read one of them leaves what was known before: with no
+Changes nothing at the store. Keeps none of what the store sent but those three facts, the store's
+main currency, and whether it adds tax on top of its prices. A test that could not read one of them leaves what was known before: with no
 key, or a store that cannot be reached or says no, nothing that was known is emptied.
 """
 
@@ -59,6 +59,8 @@ def test_connection(name):
 		)
 		if main := main_currency(client):
 			values["store_main_currency"] = main
+		if (on_top := adds_tax_on_top(client)) is not None:
+			values["adds_tax_on_top"] = int(on_top)
 		result, note = WORKS, _("The store answered and accepted the key.")
 	except StoreUnreachable as exc:
 		result, note = (
@@ -106,3 +108,18 @@ def main_currency(client):
 		return None
 	data = answer.data if isinstance(answer.data, dict) else {}
 	return str(data.get("value") or "")[:10] or None
+
+
+def adds_tax_on_top(client):
+	"""Whether the store adds tax to the prices it holds: taxes are switched on there, and its prices are
+	entered without them. None when the store refuses this reading.
+
+	What ERPNext sends is the price the customer pays, tax inside (``prices.no_prices_now``)."""
+	try:
+		taxes = (client.get("settings/general/woocommerce_calc_taxes").data or {}).get("value")
+		inside = (client.get("settings/tax/woocommerce_prices_include_tax").data or {}).get("value")
+	except (StoreRefused, AttributeError):
+		return None
+	if taxes not in ("yes", "no"):
+		return None
+	return taxes == "yes" and inside == "no"

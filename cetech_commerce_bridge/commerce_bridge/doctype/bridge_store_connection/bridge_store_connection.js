@@ -328,13 +328,27 @@
 					callback(r) {
 						if (r.message) {
 							frappe.set_route("Form", "Bridge Import Run", r.message);
+							return;
 						}
+						frappe.show_alert({
+							message: translate(
+								"Comparing its stock and prices in the background. Load this page again in a few minutes: What the Comparison Found says how it went, and the list Differences has a line for each."
+							),
+							indicator: "blue",
+						});
 					},
 				});
 			},
 			translate("Bringing in")
 		);
 		add_orders_and_stock(frm, store);
+		frm.add_custom_button(
+			translate("Shop prices beside ERPNext's"),
+			function () {
+				frappe.set_route("query-report", "Shop Prices Beside ERPNext Prices", { store: store });
+			},
+			translate("Bringing in")
+		);
 		if (frm.doc.send_prices) {
 			frm.add_custom_button(
 				translate("Send prices now"),

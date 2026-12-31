@@ -563,6 +563,9 @@ def _booked_bill(form):
 			None,
 		)
 	begun = being_paid([form.name]).get(form.name)
+	first = None if begun else _debit_note_first(form)
+	if first:
+		return first
 	late = doc.due_date and getdate(doc.due_date) < getdate(nowdate())
 	task = _task(
 		(_("Pay {0}") if late else _("Pay {0} when it is due")).format(doc.supplier_name),
@@ -591,6 +594,39 @@ def _booked_bill(form):
 		if task["mine"]:
 			task["also"] = [_reconcile(form.company, doc.supplier)]
 	return task
+
+
+def _debit_note_first(form):
+	"""The task before this bill is paid, where it counts goods that went back and nobody took them off
+	yet. It used to say "Pay ..." with the whole amount."""
+	draft = frappe.db.get_value(BILL, {"return_against": form.name, "is_return": 1, "docstatus": 0})
+	back = None
+	if not draft:
+		receipts = {row.receipt for row in form.rows if row.receipt}
+		returns = (
+			frappe.get_all(
+				RECEIPT,
+				filters={"return_against": ("in", sorted(receipts)), "is_return": 1, "docstatus": 1},
+				order_by="creation asc",
+				pluck="name",
+			)
+			if receipts
+			else []
+		)
+		back = next(iter(to_credit(returns)), None)
+		if not back:
+			return None
+	return _task(
+		_("Take off what went back before you pay"),
+		_(
+			"This bill counts goods that went back to the supplier. Their debit note lowers it, so that nobody pays for them."
+		),
+		guided._my_turn("bill"),
+		_("Accounts write the debit note."),
+		guided._open(BILL, draft, _("Finish the debit note"), _("Opens the draft {0}.").format(draft))
+		if draft
+		else write_note(back),
+	)
 
 
 def _open_notes(company, supplier):

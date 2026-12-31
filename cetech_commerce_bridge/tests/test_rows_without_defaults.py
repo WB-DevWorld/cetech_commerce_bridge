@@ -188,6 +188,7 @@ class TestThePairingAfterAReading(base.SenderCase):
 		super().setUpClass()
 		if go_live is None or not go_live.SCRIPT.exists():
 			raise unittest.SkipTest("dev/go_live/ghana_setup.py is not in this copy of the app")
+		erp.leave_no_tax_behind(cls)
 		go_live.prepare()
 
 	def setUp(self):

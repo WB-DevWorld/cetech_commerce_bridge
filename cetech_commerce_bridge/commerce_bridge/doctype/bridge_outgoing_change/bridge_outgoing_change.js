@@ -80,6 +80,11 @@
 	const NOTHING_TOLD =
 		"Nothing was sent to the store, because there was nothing to tell it. Nothing Was Sent, below, says why. Nothing is needed from you.";
 
+	// A stock figure kept back because the shop has fewer than its orders explain, or an order holds the
+	// product that ERPNext does not count for it (woocommerce/stock_first_look.py).
+	const FEWER_AT_STORE =
+		"This stock figure was kept back, so that nothing sold comes back on sale: the shop has fewer pieces than ERPNext knows of. Last Error says how many. Is an order named there? Put that order right first. Otherwise somebody sold at the shop's own till, or typed a number at the shop: count the goods. Are pieces gone? Put the stock right in ERPNext, and the right figure goes by itself. Is ERPNext right? Press Try again now.";
+
 	// Kind of Change in words. The sending code (order.status.save) only identifies; staff read the
 	// words (the re-run of 4 Dec 2026, D.29). A code not known here is shown as it is.
 	const KIND = {
@@ -149,6 +154,9 @@
 		}
 		if (status === "Cancelled" && doc && !doc.decided_by) {
 			text = TAKEN_BACK;
+		}
+		if (status === "Needs Attention" && doc && doc.last_error_code === "fewer_at_store") {
+			text = FEWER_AT_STORE;
 		}
 		let colour = COLOUR[status] || "gray";
 		let buttons = (BUTTONS[status] || []).slice();

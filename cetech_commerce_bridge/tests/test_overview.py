@@ -108,6 +108,7 @@ class TestTheOverviewAsShipped(SendListCase):
 				"All Counts",
 				"Differences",
 				"Alerts",
+				"Shop Prices Beside ERPNext Prices",
 				"Store Price Lines",
 				"Store Profiles",
 				"Captured Plans",

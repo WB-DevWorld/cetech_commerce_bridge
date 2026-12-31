@@ -50,7 +50,7 @@ Frank answered question 1 below on 5 December 2026: the recommendation stands. `
 
 Every hour, and at once with **Send group prices now**, for each group that has a price list, is still at the store and whose list is in the store's currency:
 
-- for each product or choice the store has (the PIM keeps its store number), the item's price in the group's list: for everyone, valid today, in the item's own unit, times the pack's quantity for a pack offer, as for the normal price (`docs/PRICES.md`);
+- for each product or choice the store has (the PIM keeps its store number, or the box for products that are not in the PIM is ticked, `docs/PRICES.md`), the item's price in the group's list: for everyone, valid today, in the item's own unit, times the pack's quantity for a pack offer, as for the normal price (`docs/PRICES.md`);
 - a price that differs from the last one put on the send list for that product and group goes on it (`price.group.save`); no price, or nought, gives nothing: the store's group price is never emptied or set to nought;
 - the store is told `meta_data: [{key: "b2bking_regular_product_price_group_<group>", value: "<price>"}]` for that product, and nothing else. The answer is read back and the change says what the store shows. A product the store no longer has stops for a person.
 

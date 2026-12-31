@@ -20,9 +20,9 @@ waiting request with the Item selected".
 - **With versions to choose from** (a colour, a size) a person chooses on the request: only whoever
   spoke with the customer knows which one is wanted.
 
-The PIM asks through three hooks and never imports the store app: ``pim_products_asked_for``
-(``waiting``), ``pim_product_asked_for`` (``of_product``) and ``pim_product_added_for`` (``added``). The
-contract is docs/FOR_THE_PIM.md. Nothing here submits anything, and nobody is told anything by message.
+The PIM asks through four hooks and never imports the store app: ``pim_products_asked_for``
+(``waiting``), ``pim_product_asked_for`` (``of_product``), ``pim_products_goods_here`` (``goods_here``) and
+``pim_product_added_for`` (``added``). The contract is docs/FOR_THE_PIM.md. Nothing here submits anything, and nobody is told anything by message.
 """
 
 import frappe
@@ -102,6 +102,11 @@ def of_product(product):
 	if here and not without:
 		return {**answer, "state": "goods_here", "why": _("The goods are at {0}.").format(here.warehouse)}
 	if not without:
+		if some := _some_are_here(rows):
+			# Fewer than anybody waits for, or a minute before the requests are looked at: no customer is
+			# rung yet, and the photos can be taken all the same.
+			why = _("There are goods at {0} now.").format(some)
+			return {**answer, "state": "goods_here", "why": why}
 		return {**answer, "state": "goes_on", "why": _gone_on(first)}
 	stands = how_it_stands(product)
 	if stands["state"] == "needs_item":
@@ -126,6 +131,23 @@ def of_product(product):
 			"It has its stock item, {0}. The request takes it within a few minutes and goes to buying by itself."
 		).format(stands["item"])
 	return {**answer, "state": stands["state"], "why": why}
+
+
+def goods_here(products):
+	"""Hook ``pim_products_goods_here``: those of these products whose goods have come, all of them or the
+	first pieces, by the same rule as ``of_product`` and in one question for a whole list."""
+	if not products:
+		return []
+	waits = {}
+	for row in _requests({"new_product": ("in", list(products)), "status": ("not in", FINISHED)}):
+		waits.setdefault(row.new_product, []).append(row)
+	waits = {product: rows for product, rows in waits.items() if all(row.item for row in rows)}
+	shelves = _on_the_shelf([row for rows in waits.values() for row in rows])
+	return [
+		product
+		for product, rows in waits.items()
+		if any(row.status in READY or (row.item, row.warehouse) in shelves for row in rows)
+	]
 
 
 def added(product, key):
@@ -437,6 +459,28 @@ def _who_wants(rows):
 	if behind + len(people) == 1:
 		return _("1 customer wants {0}").format(wanted)
 	return _("{0} customers want {1} in all").format(behind + len(people), wanted)
+
+
+def _some_are_here(rows):
+	"""The shop or store of one of these requests where pieces of its goods stand, or None."""
+	return min((shelf for _item, shelf in _on_the_shelf(rows)), default=None)
+
+
+def _on_the_shelf(rows):
+	"""``{(item, warehouse)}`` of these requests where at least one piece stands."""
+	at = {(row.item, row.warehouse) for row in rows if row.item and row.warehouse}
+	if not at:
+		return set()
+	bins = frappe.get_all(
+		"Bin",
+		filters={
+			"item_code": ("in", sorted({item for item, _shelf in at})),
+			"warehouse": ("in", sorted({shelf for _item, shelf in at})),
+			"actual_qty": (">", 0),
+		},
+		fields=["item_code", "warehouse"],
+	)
+	return at & {(row.item_code, row.warehouse) for row in bins}
 
 
 def _gone_on(row):

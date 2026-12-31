@@ -36,7 +36,7 @@ from cetech_commerce_bridge.customer_requests import (
 	TOLD,
 	WAITS_FOR_PRODUCT,
 )
-from cetech_commerce_bridge.guided import addresses
+from cetech_commerce_bridge.guided import addresses, bring
 from cetech_commerce_bridge.guided import requests as guided
 from cetech_commerce_bridge.tests import erp
 from cetech_commerce_bridge.tests.many import copies
@@ -296,6 +296,33 @@ class TestWhoseTurnItIs(PathCase):
 		self.assertEqual((task["key"], task["state"], task["queue"]), ("nothing_coming", "open", "again"))
 		self.assertEqual(task["action"]["label"], "Ask for the goods again")
 		self.assertIn("stopped, closed or cancelled", task["why"])
+
+	def test_goods_that_were_sold_before_anybody_rang_are_asked_for_again(self):
+		erp.stock(self.item, self.shop, 5)
+		first = self.ask(quantity=3)
+		second = self.ask(quantity=2, customer_name="Kofi Boateng", phone="0200000001")
+		self.assertEqual([self.task(doc, self.seller)["key"] for doc in (first, second)], ["tell", "tell"])
+		# A till sells two of the five: whoever asked first still finds all of theirs.
+		erp.stock(self.item, self.shop, 3)
+		self.assertEqual(self.task(first, self.seller)["key"], "tell")
+		task = self.task(second, self.seller)
+		self.assertEqual(
+			(task["key"], task["step"], task["state"], task["queue"]), ("gone", "told", "blocked", "tell")
+		)
+		self.assertEqual(task["title"], "Look before you ring Kofi Boateng")
+		self.assertIn("0 of 2 stand free", task["why"])
+		self.assertEqual(
+			[press["label"] for press in (task["action"], *task["also"])],
+			["Ask for the goods again", "Customer Told"],
+		)
+		# The buyer reads it and has no press, and the one press asks for what is missing.
+		self.assertIsNone(self.task(second, self.buyer)["action"])
+		as_user(self.seller, bring.ask_again, second.name)
+		second.reload()
+		self.assertEqual((second.status, second.stock_qty), (ON_REQUEST, 2))
+		self.assertTrue(second.material_request)
+		with self.assertRaisesRegex(frappe.ValidationError, "are there or on their way"):
+			as_user(self.seller, bring.ask_again, first.name)
 
 	def test_a_line_an_online_shop_answers_for_waits_for_the_shop(self):
 		erp.stock(self.item, self.shop, 5)

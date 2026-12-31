@@ -251,7 +251,10 @@ class TestAnOrderTheCustomerCollects(GuidedCase):
 		for user in (self.sales, self.lead):
 			found = self.path(7101, user)
 			self.assertEqual({state for _key, state in self.states(found)}, {"done"}, user.name)
-			self.assertEqual(found["next"]["buttons"], [], user.name)
+			# This shop is not told by itself (test_completed_at_the_shop.py): that is all there is to press.
+			self.assertEqual(self.first(found)["label"], "Open this order in the shop", user.name)
+		frappe.db.set_value(ORDER, self.name(7101), "store_status", "completed")
+		self.assertEqual(self.path(7101, self.sales)["next"]["buttons"], [])
 		self.assertEqual(self.on_form(self.keeper, "Delivery Note", note.name)["next"]["buttons"], [])
 		self.assertTrue(any("handed it over on" in line for line in found["did"]))
 		# Every step says where it stands in words.

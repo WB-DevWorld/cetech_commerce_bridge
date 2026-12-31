@@ -24,7 +24,7 @@ In the store app's menu, **Channels > Product Feeds > Add** (a PIM Manager or a 
 
 | Google's attribute | From |
 | --- | --- |
-| `id` | The offer's Store SKU (the PIM's plain code) |
+| `id` | The offer's Store SKU (the PIM's plain code). Where the shop is given the SKUs of the company that sells there (**Send Each Company's SKU** on its connection), that company's SKU, for a pack too; the PIM's code where the company has none, or where several companies sell on this surface in the feed's currency. Google knows a product by its `id`: tick that box before the first file goes to Google, because with another `id` it counts as a new product there |
 | `title` | The product's title; for an item that differs from the product's others, its label after a comma ("Vinyl Matt Paint, 4 L / Cream"); for a pack, the offer's name |
 | `description` | The long description as plain text (paragraphs and list lines kept, the cells of a table with a comma between), else the short one |
 | `structured_title`, `structured_description` | In place of the two above when the text was written with AI and accepted in the PIM (`cetech_pim.api.written_with_ai`), marked `trained_algorithmic_media`. Google asks for this; its pages do not say that a person's check changes it, so checked text is marked too. A text a person wrote afresh later is a plain one again. |

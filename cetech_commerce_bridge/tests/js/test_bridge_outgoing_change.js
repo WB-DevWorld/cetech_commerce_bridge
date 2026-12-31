@@ -100,6 +100,15 @@ test("a change closed without a word to the store never says that it reached the
 	assert.deepEqual(view.buttons, []);
 });
 
+test("a stock figure kept back says to count, and leaves both ways open", () => {
+	const doc = { status: "Needs Attention", last_error_code: "fewer_at_store" };
+	const view = page.describe(doc, true);
+	assert.match(view.text, /count the goods/);
+	assert.match(view.text, /the right figure goes by itself/);
+	assert.deepEqual(view.buttons, ["try_again", "cancel"]);
+	assert.doesNotMatch(page.describe({ status: "Needs Attention" }, true).text, /count the goods/);
+});
+
 test("each stage offers only the steps that apply to it", () => {
 	const expected = {
 		Waiting: ["cancel"],

@@ -337,7 +337,7 @@ class TestGroupPricesOnTheList(WholesaleCase):
 		queue_group_prices(self.store.name, commit=False)
 		self.assertEqual([row.status for row in self.group_changes()], [WAITING, WAITING])
 		problem = "This store's main currency is GHS, but its market Test is in USD."
-		with patch("cetech_commerce_bridge.woocommerce.b2bking.market_problem", return_value=problem):
+		with patch("cetech_commerce_bridge.woocommerce.b2bking.no_prices_now", return_value=problem):
 			counts = queue_group_prices(self.store.name, commit=False)
 		self.assertEqual((counts["listed"], counts["taken_back"]), (0, 2))
 		for row in self.group_changes():

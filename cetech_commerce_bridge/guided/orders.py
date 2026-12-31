@@ -63,6 +63,7 @@ from cetech_commerce_bridge.guided import (
 	came_back,
 	cash,
 	changed,
+	completed,
 	for_orders,
 	invoices,
 	line_items,
@@ -169,7 +170,10 @@ def path(order, lines=(), here=None, way=None):
 	there = where_to.on_form(order, _goods_on(here, facts)) if goes else None
 	if there:
 		if _goods_on(here, facts) != COLLECT and facts.kind != COLLECT:
-			there["changed"] = address_changes.words(moved, _day, here)
+			way_there = _on_the_way(facts)
+			left = facts.sales_order and flt(facts.sales_order.per_delivered) >= 100
+			arrived = left and way_there and way_there[0] == DONE
+			there["changed"] = address_changes.words(moved, _day, here, left=left, arrived=arrived)
 		there["paper"] = where_to.paper(here, facts.notes)
 		said = " ".join(f"{one.get('why')} {one.get('tip')}" for one in (card, *also))
 		if there["collected"] and there["collected"] in said:
@@ -337,6 +341,9 @@ def _decide(order, lines=(), here=None, way=None):
 		_act_here(card, here, facts, order)
 	papers = [task["card"] for task in (booking, refund, invoicing) if task]
 	card["work"] = _whose_work(card, card is goods, papers, form, facts)
+	# A claim comes long after the goods; what its form says is about the claim.
+	if form != after_sale.CLAIM:
+		completed.say_so(card, also, order, facts, goods_on_the_way(facts))
 	return facts, card, booking, invoicing, also, others, goods
 
 

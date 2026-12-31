@@ -64,13 +64,16 @@
 		// Each shop's own words, each company's SKU and where wholesale begins (shop_words.py).
 		send_shop_words: "Agree it first with everyone whose shop reads from this store: each product with words for one shop is sent once more.",
 		only_country_words: "Needs a Market with a country on this connection. Check first that no shop still shows another country's words on purpose.",
-		send_company_skus: "The people who look after the Medusa server must first say that their side reads each company's SKU.",
+		send_company_skus: (doc) =>
+			is_medusa(doc)
+				? "The people who look after the Medusa server must first say that their side reads each company's SKU."
+				: "A product at the shop gets another SKU with its next sending. Whoever uses the SKUs there, for labels, lists or advertising, has to know it first.",
 		say_wholesale_from: "Agree it first with everyone whose shop reads from this store: above the last quantity price, customers then pay that price and not the price of one.",
 		// A company's delivery days and times, sent to a Medusa store (medusa/delivery_settings.py).
 		send_delivery_settings: "The people who look after the Medusa server must first say that their side takes them. Until then the store keeps its own days and times.",
 	};
 
-	const LATER_WOOCOMMERCE = ["tell_store_completed", "tell_engine_progress", "check_paystack", "seo_fields", "send_package_sizes", "send_local_words", "send_product_details", "send_group_prices", "send_quantity_prices", "submit_paid_orders", "only_country_words", "till_sales_too", "send_approved", "publish_arrivals"];
+	const LATER_WOOCOMMERCE = ["tell_store_completed", "tell_engine_progress", "check_paystack", "seo_fields", "send_package_sizes", "send_local_words", "send_product_details", "send_group_prices", "send_quantity_prices", "submit_paid_orders", "only_country_words", "send_company_skus", "till_sales_too", "send_approved", "publish_arrivals"];
 	const LATER_MEDUSA = [
 		"tell_store_shipped", "check_paystack", "send_package_sizes", "send_packs", "send_categories", "send_product_facts", "send_key_features",
 		"send_page_details", "several_sellers", "send_exchange_rate", "send_sale_prices", "send_trade_prices",
@@ -129,7 +132,15 @@
 		send_page_details: { goes: 1, kind: MEDUSA, needs: "send_products", says: "Short description, model number, uses and barcodes." },
 		several_sellers: { goes: 1, kind: MEDUSA, needs: "send_products", says: "Several companies may sell the same product." },
 		send_stock: { goes: 1, says: "How many of each product can be sold, soon after it changes." },
-		send_prices: { goes: 1, kind: WOOCOMMERCE, says: "Prices, every hour." },
+		send_prices: {
+			goes: 1,
+			kind: WOOCOMMERCE,
+			says: (doc) =>
+				Number(doc.adds_tax_on_top)
+					? "No price: the shop adds tax on top of its prices, and ERPNext's have it inside. Its tax settings are changed first."
+					: "Prices, every hour.",
+		},
+		prices_beyond_the_pim: { goes: 1, kind: WOOCOMMERCE, needs: "send_prices", says: "Prices also to its products that are not in the PIM." },
 		send_group_prices: { goes: 1, kind: WOOCOMMERCE, says: "Wholesale prices for each B2BKing group, every hour." },
 		send_quantity_prices: { goes: 1, kind: WOOCOMMERCE, says: "Quantity prices from ERPNext's Pricing Rules, every hour, for a shop with B2BKing." },
 		quantity_prices_are_prices: { goes: 1, kind: WOOCOMMERCE, needs: "send_quantity_prices", says: "Somebody looked in the shop: it takes quantity prices as prices, not as percentages." },
@@ -145,7 +156,8 @@
 		// Each shop's own words, each company's SKU and where wholesale begins (shop_words.py).
 		send_shop_words: { goes: 1, kind: MEDUSA, needs: "send_products", says: "Each shop's own words and search phrases, for every shop whose line names its sales surface." },
 		only_country_words: { goes: 1, says: "Of the words for places, only those for the country this shop sells in." },
-		send_company_skus: { goes: 1, kind: MEDUSA, needs: "several_sellers", says: "Each company's own SKU, beside each seller of an item." },
+		// At a Medusa store beside each seller, so only with several; at a WooCommerce shop as the product's SKU.
+		send_company_skus: { goes: 1, needs: (doc) => !is_medusa(doc) || Number(doc.several_sellers), says: company_skus },
 		say_wholesale_from: { goes: 1, kind: MEDUSA, needs: "send_products", says: "Above the last quantity price that price still holds, and the shop is told where wholesale begins." },
 		send_approved: { goes: 1, kind: WOOCOMMERCE, says: "Each product after its approval, by itself." },
 		publish_arrivals: { goes: 1, kind: WOOCOMMERCE, says: "New products go on sale by themselves once they are complete at the shop." },
@@ -189,6 +201,16 @@
 		return doc.store_kind === MEDUSA;
 	}
 
+	// Whose SKUs go, and how many of the shop's products have none yet (the server counts them on load).
+	function company_skus(doc) {
+		if (is_medusa(doc)) return "Each company's own SKU, beside each seller of an item.";
+		const is = doc.__onload && doc.__onload.company_skus;
+		if (!is) return "Each product with the SKU of the company that sells in this shop.";
+		const words = translate("Each product with the SKU of {0}, the company that sells in this shop.", [is.company]);
+		if (!is.without) return words;
+		return words + " " + (is.without === 1 ? translate("1 of them has none yet and keeps the PIM's code.") : translate("{0} of them have none yet and keep the PIM's code.", [is.without]));
+	}
+
 	function kind_of(doc) {
 		return is_medusa(doc) ? MEDUSA : WOOCOMMERCE;
 	}
@@ -216,7 +238,7 @@
 	}
 
 	function left_out(doc, set_up) {
-		return (set_up.later[kind_of(doc)] || []).map((field) => ({ field: field, why: LEFT_OUT[field], on: Boolean(Number(doc[field]) || (field === "seo_fields" && doc[field] && doc[field] !== "None")) }));
+		return (set_up.later[kind_of(doc)] || []).map((field) => ({ field: field, why: typeof LEFT_OUT[field] === "function" ? LEFT_OUT[field](doc) : LEFT_OUT[field], on: Boolean(Number(doc[field]) || (field === "seo_fields" && doc[field] && doc[field] !== "None")) }));
 	}
 
 	// {held, goes: [...], other: [...]}: why nothing is sent now (or ""), what goes to the store, and the rest.
@@ -229,7 +251,7 @@
 		said.held = closed.map((reason) => translate(HELD[reason] || reason)).join(" ");
 		Object.keys(SWITCHES).forEach(function (field) {
 			const one = SWITCHES[field];
-			if (!one.says || !Number(doc[field]) || (one.kind && one.kind !== kind_of(doc)) || (one.needs && !Number(doc[one.needs]))) {
+			if (!one.says || !Number(doc[field]) || (one.kind && one.kind !== kind_of(doc)) || (one.needs && !Number(typeof one.needs === "function" ? one.needs(doc) : doc[one.needs]))) {
 				return;
 			}
 			said[one.goes ? "goes" : "other"].push(typeof one.says === "function" ? one.says(doc) : one.says);

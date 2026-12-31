@@ -386,6 +386,47 @@ test("a sale starts with the company of its till, and the login's own default co
 	assert.deepEqual(new Controller().get_new_frm()[0], "The Site's", "a till without a company is ERPNext's own");
 });
 
+test("the ways of paying of a till are read once, not again when its name is left", () => {
+	const read = [];
+	const box = startBox();
+	box.fields_dict.pos_profile.df = { onchange: () => read.push(box.values.pos_profile) };
+	till.readOnce(box);
+	const left = () => box.fields_dict.pos_profile.df.onchange();
+	left();
+	assert.deepEqual(read, [], "nothing is chosen yet");
+	box.values.pos_profile = "Shop Till";
+	left();
+	left();
+	assert.deepEqual(read, ["Shop Till"], "the cash that was typed meanwhile stays");
+	box.values.pos_profile = "Second Till";
+	left();
+	assert.deepEqual(read, ["Shop Till", "Second Till"]);
+	// A box of ERPNext that reads them in another way is left as it is.
+	till.readOnce(startBox());
+});
+
+test("the till asks for the words of no address, and every other form still does", () => {
+	const asked = [];
+	const utils = { get_address_display: (frm, field) => asked.push([frm.name, field]) };
+	const { root } = desk();
+	root.erpnext = { utils };
+	class Controller {
+		get_new_frm() {
+			return { name: "sale", cscript: { company_address: () => asked.push("company"), customer: "stays" } };
+		}
+	}
+	till.askNoAddress(root, Controller);
+	till.askNoAddress(root, class extends Controller {});
+	const frm = new Controller().get_new_frm();
+	root.cur_pos = { frm };
+	frm.cscript.company_address();
+	assert.equal(frm.cscript.customer, "stays");
+	utils.get_address_display(frm, "customer_address");
+	assert.deepEqual(asked, []);
+	utils.get_address_display({ name: "a desk sale" }, "customer_address");
+	assert.deepEqual(asked, [["a desk sale", "customer_address"]]);
+});
+
 test("New Invoice stays in the corner of the till and is not dark beside the sale's own next button", () => {
 	// Frappe's buttons in the head of a page are dark by data-variant="solid", not by a class.
 	const looks = { "data-variant": "solid", "data-label": "New Invoice" };

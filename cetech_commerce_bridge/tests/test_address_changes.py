@@ -78,6 +78,8 @@ class TestAtTheForms(GuidedCase):
 		submit("Delivery Note", note.name)
 		self.again(9801, NEW, customer_note="Ring twice.")
 		self.assertEqual(len(self.told(sales_order.name)), 1)
+		# They have gone to the new address: nobody is asked to print the paper for the parcel again.
+		self.assertIsNone(self.on_form(self.keeper, "Delivery Note", note.name)["where_to"]["changed"])
 
 	def test_a_new_number_or_another_region_is_a_change_and_another_way_of_writing_is_not(self):
 		sales_order = self.ordered(9802)

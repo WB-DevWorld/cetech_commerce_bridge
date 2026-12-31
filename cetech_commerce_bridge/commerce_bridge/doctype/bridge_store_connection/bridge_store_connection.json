@@ -59,6 +59,7 @@
   "market",
   "column_break_market",
   "store_main_currency",
+  "adds_tax_on_top",
   "customer_requests_section",
   "receive_customer_requests",
   "customer_requests_from",
@@ -166,6 +167,7 @@
   "last_stock_note",
   "prices_section",
   "send_prices",
+  "prices_beyond_the_pim",
   "store_price_list",
   "sale_price_list",
   "column_break_prices",
@@ -556,6 +558,15 @@
    "label": "The Store's Main Currency",
    "read_only": 1,
    "description": "Read when the connection is tested, from the store's own settings: the currency its prices are kept in. A currency switcher at the store can show prices, and take payment, in other currencies as well."
+  },
+  {
+   "fieldname": "adds_tax_on_top",
+   "fieldtype": "Check",
+   "label": "The Store Adds Tax on Top of Its Prices",
+   "default": "0",
+   "read_only": 1,
+   "depends_on": "eval:doc.adds_tax_on_top",
+   "description": "Read when the connection is tested, and once a day while prices are sent. ERPNext's prices have the tax inside, so no price goes to this store until its tax settings are changed: WooCommerce, Settings, Tax, Prices Entered With Tax."
   },
   {
    "fieldname": "customer_requests_section",
@@ -1035,11 +1046,10 @@
   },
   {
    "default": "0",
-   "depends_on": "eval:doc.store_kind=='medusa'",
    "fieldname": "send_company_skus",
    "fieldtype": "Check",
    "label": "Send Each Company's SKU",
-   "description": "Off until ticked, and used only while Several Companies May Sell the Same Product is ticked. Then the shop is told, beside each seller of an item, the SKU the PIM gave that company for it. A company without one is named as before. The item's own SKU at the store does not change. Tick it only when the people who look after the Medusa server say their side is ready."
+   "description": "Off until ticked. A WooCommerce shop: each product, choice and pack is sent with the SKU the PIM gave the company in Company for Orders for it, in place of the item's PIM code; one that is at the shop already gets it with its next sending, and orders with the old SKU still find their Item. A Medusa store, only while Several Companies May Sell the Same Product is ticked: the shop is told each seller's SKU beside the seller, and the item's own SKU there stays; tick it only when the people who look after the Medusa server say their side is ready. Where a company has no SKU for an item, the PIM's code goes as before."
   },
   {
    "default": "0",
@@ -1165,7 +1175,7 @@
    "fieldtype": "Check",
    "label": "Compare Every Day",
    "default": "0",
-   "description": "Once a day, read what the store changed since the last reading, and list for a person what differs. For a Medusa store: read its products and list each price, sales channel or text that is not what was sent, and each product customers cannot see. It only reads; the connection has to work."
+   "description": "Once a day, read what the store changed since the last reading, and list for a person what differs. The stock and prices this app sends to a WooCommerce shop are compared every day in any case. For a Medusa store: read its products and list each price, sales channel or text that is not what was sent, and each product customers cannot see. It only reads; the connection has to work."
   },
   {
    "fieldname": "column_break_compare",
@@ -1181,8 +1191,7 @@
    "fieldname": "last_compared_note",
    "fieldtype": "Small Text",
    "label": "What the Comparison Found",
-   "read_only": 1,
-   "depends_on": "eval:doc.store_kind=='medusa'"
+   "read_only": 1
   },
   {
    "fieldname": "stock_tab",
@@ -1249,6 +1258,14 @@
    "label": "Send Prices to This Store",
    "default": "0",
    "description": "Every hour, give each product the store has its normal price from the price list below (a pack costs its quantity times the item's price), and its sale price from the sale price list when one is chosen. A product with no price there keeps the store's price. Wholesale prices stay at the store. Only while sending to this store is allowed. Nothing is changed in ERPNext."
+  },
+  {
+   "fieldname": "prices_beyond_the_pim",
+   "fieldtype": "Check",
+   "label": "Send Prices Also to Products That Are Not in the PIM",
+   "default": "0",
+   "depends_on": "eval:doc.store_kind!='medusa' && doc.send_prices",
+   "description": "WooCommerce shops only. For a shop with products that ERPNext has and the PIM does not: each gets the price of the Item its web orders are booked on, found by the connection's own list, the shop's number or the SKU. First press Bring in products, then open the report Shop Prices Beside ERPNext Prices: it says for every product what would change, and which get no price from here. A product added at the shop later is known after the next reading (Compare Every Day)."
   },
   {
    "fieldname": "store_price_list",
@@ -1537,7 +1554,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-31 13:00:00.000000",
+ "modified": "2026-12-31 19:40:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Connection",

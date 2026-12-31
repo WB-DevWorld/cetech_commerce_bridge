@@ -39,13 +39,35 @@ Every five minutes the figures are worked out; one that differs from the last on
 
 The figures go only while sending to the store is allowed, like a product: the store Live, a key made for Read and Write, and Sending to This Store Is Allowed (`docs/SENDING_PRODUCTS.md`). Until then they wait on the send list, and only the newest for each product will go.
 
+## Before a figure goes: what the shop sold since
+
+A WooCommerce shop takes a sold piece off its own count at once. ERPNext hears of the order with the next reading of the orders, some minutes later. A figure worked out in between still held that piece, and put it back on sale. So the store app looks first, for every figure above nought (from the release after 0.39.0; `woocommerce/stock_first_look.py`):
+
+1. It asks the shop how many it shows. **The number the shop was last told?** Nothing happened there, and the figure goes.
+2. **Another number?** The shop's orders are read at once, and the figure is worked out again. When it is another one now, the first is Replaced and the newer one goes.
+3. **The figure is what the shop shows already**, as after an ordinary sale: nothing is sent, and the change says so.
+4. **The shop has fewer, and its orders do not explain why**: somebody sold at the shop's own till (those sales are left out of ERPNext, unless Make Draft Sales Orders for Till Sales Too is ticked), typed a number there, or an order holds the product that ERPNext does not count for this Item, such as a line without an Item. A higher figure then stops for a person (Needs Attention, `fewer_at_store`). **Count the goods.** Are pieces gone? Put the stock right in ERPNext, and the right figure goes by itself. Is ERPNext right? **Try again now** sends it. Where the change names an order, put that order right first.
+
+A lower figure and a sold-out one never wait. The first figure a product ever gets has no earlier one to be held against: the orders are read before it. Where the orders cannot be read, the figure is tried again. What is left is the second between looking and writing: a sale in it is put right with the next reading of the orders. A shop whose orders are not read (Read Orders unticked) has nothing that explains its sales, so each higher figure after a sale waits for a person: read its orders before sending it stock.
+
+A Medusa store counts its reserved pieces beside its stock, so its figures need no such look.
+
+## Once a day: does the shop still show it?
+
+Every day, and with **Bringing in > Compare with the store now**, each product and choice whose figure or price arrived is held against what the shop shows (`woocommerce/numbers_compared.py`), for every WooCommerce shop that is sent stock or prices, whether Compare Every Day is ticked or not.
+
+- **Another stock number**: ERPNext's goes on the send list again, and passes the look above. Where the shop showed more than it was told, or no longer counts the product, **Differences** has a line **Stock Differs at the Store** too: it is put right by itself; if it comes back, find out who changes the number there. An ordinary sale is no difference.
+- **Another price**: see `docs/PRICES.md`.
+
+**What the Comparison Found**, on the connection, gives the counts. A shop with many products with choices takes one short request for each: after 45 minutes the reading stops, and the next day goes on with the product after.
+
 ## What the store is told
 
 `manage_stock: true` and `stock_quantity`, for that product or choice, and nothing else. The answer is read: the change says what the store shows. A product the store no longer has stops for a person.
 
 ## For whoever builds on it
 
-`woocommerce/stock.py`: `queue_due_stores` (every five minutes), `refresh_due_stores` (hourly), `queue_changed_items` (every minute) with `note_changed_items` and the hooks `on_stock_ledger_entry`, `on_selling_document`, `on_store_order`; `send_stock_now`, `queue_stock`, `may_be_sold`, `not_yet_booked`, `open_web_orders`, `open_till_sales`, `store_records`, `items_of`, `on_shelf`, `expired_units`, `last_changes`. A round reads its records in groups of a thousand, so a round in which nothing changed takes about 50 queries and under a second for 6,500 products (measured on a test bench, not on production); a Medusa store's round reads the same way (`medusa/stock.py`). The payload of a figure also says how many units were left out as not yet booked (`not_yet_booked`); only `stock_quantity` is sent. Tests: `tests/test_stock.py`, and `tests/test_stock_in_groups.py`, which holds the figures to those of one product at a time; the tests make their own company (`tests/erp.py`).
+`woocommerce/stock.py`: `queue_due_stores` (every five minutes), `refresh_due_stores` (hourly), `queue_changed_items` (every minute) with `note_changed_items` and the hooks `on_stock_ledger_entry`, `on_selling_document`, `on_store_order`; `send_stock_now`, `queue_stock`, `may_be_sold`, `not_yet_booked`, `open_web_orders`, `open_till_sales`, `store_records`, `items_of`, `on_shelf`, `expired_units`, `last_changes`. A round reads its records in groups of a thousand, so a round in which nothing changed takes about 50 queries and under a second for 6,500 products (measured on a test bench, not on production); a Medusa store's round reads the same way (`medusa/stock.py`). The payload of a figure also says how many units were left out as not yet booked (`not_yet_booked`); only `stock_quantity` is sent. The worker asks a sender's `look_first` before it takes a change (`sending/worker.py`). Tests: `tests/test_stock_first_look.py`, `tests/test_numbers_compared.py`, `tests/test_stock.py`, and `tests/test_stock_in_groups.py`, which holds the figures to those of one product at a time; the tests make their own company (`tests/erp.py`).
 
 ## Units kept back by family (from 17 Dec 2026)
 

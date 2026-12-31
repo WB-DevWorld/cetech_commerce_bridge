@@ -28,6 +28,7 @@ from frappe import _
 from frappe.utils import cint, flt, now_datetime
 
 from cetech_commerce_bridge import delivery_setup, round_notes
+from cetech_commerce_bridge.markets import store_values
 from cetech_commerce_bridge.sending import (
 	CANCELLED,
 	CHANGE,
@@ -42,7 +43,7 @@ from cetech_commerce_bridge.store_kinds import MEDUSA, kind_of, stores
 from cetech_commerce_bridge.woocommerce import prices, stops
 from cetech_commerce_bridge.woocommerce.client import CONNECTION, ReadOnlyClient
 from cetech_commerce_bridge.woocommerce.sender import PRODUCT, PUBLISH, VARIATION
-from cetech_commerce_bridge.woocommerce.stock import LISTING, MODEL, item_of
+from cetech_commerce_bridge.woocommerce.stock import LISTING, MAPPING, MODEL, item_of
 from cetech_commerce_bridge.wording import in_words
 
 SWITCH = "publish_arrivals"
@@ -112,7 +113,7 @@ def lacks(store, product, now, choices, is_choice):
 			missing.append(_("None of its choices is on sale yet."))
 	else:
 		if flt(now.get("price")) <= 0:
-			missing.append(_("The shop has no price above nought for it."))
+			missing.append(_no_price(store, now.get("id"), is_choice))
 		if not now.get("manage_stock"):
 			# WooCommerce calls a product that nobody counts "in stock", also one that has just arrived.
 			missing.append(_("The shop has no stock figure for it yet."))
@@ -132,6 +133,36 @@ def lacks(store, product, now, choices, is_choice):
 	if product and stops.is_stopped(store, now.get("id"), product):
 		missing.append(_("The PIM says it is not to be sold at this shop."))
 	return missing
+
+
+def _no_price(store, number, is_choice):
+	"""Why the shop has no price for it. The PIM's page of a product writes one price list, and the shop
+	may take its prices from another: whoever set the price reads here which one is empty."""
+	words = _("The shop has no price above nought for it.")
+	if not cint(frappe.db.get_value(CONNECTION, store, "send_prices")):
+		return words + " " + _("Prices are not sent to this shop from here: type it at the shop.")
+	price_list = store_values(store, "store_price_list")
+	record = frappe.db.get_value(
+		MAPPING,
+		{
+			"external_instance": store,
+			"external_entity_type": "variation" if is_choice else "product",
+			"external_id": str(number),
+		},
+		["internal_doctype", "internal_name"],
+	)
+	item = item_of(*record)[0] if record else None
+	if not price_list or not item:
+		return words
+	if prices.store_price(item, price_list):
+		return words + " " + _("Its price in ERPNext goes there by itself within the hour.")
+	return (
+		words
+		+ " "
+		+ _(
+			"{0} has none on the price list {1}, where this shop's prices come from. Whoever sets prices adds an Item Price for that list in ERPNext."
+		).format(item, price_list)
+	)
 
 
 def read_one(client, path):
@@ -376,7 +407,23 @@ def words_for(store, product):
 	)
 	if not row or row.state not in (WAITS, LEFT):
 		return None
-	return " ".join((_("Customers do not see it there yet."), row.missing or ""))
+	words = [_("Customers do not see it there yet."), row.missing or ""]
+	# A product with choices waits for them: what they wait for, each thing once.
+	of_choices = frappe.get_all(
+		RECORD,
+		filters={
+			"external_instance": store,
+			"product_model": product,
+			"store_entity_type": "variation",
+			"state": WAITS,
+			"missing": ("is", "set"),
+		},
+		pluck="missing",
+		order_by="creation asc",
+		limit=AT_ONCE,
+	)
+	words += list(dict.fromkeys(of_choices))[:2]
+	return " ".join(word for word in words if word)
 
 
 def found_there(store, product):

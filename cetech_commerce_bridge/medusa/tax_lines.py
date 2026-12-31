@@ -39,6 +39,7 @@ from frappe import _
 from frappe.utils import cint, flt, now_datetime
 
 from cetech_commerce_bridge import round_notes
+from cetech_commerce_bridge.markets import inside_price_templates
 from cetech_commerce_bridge.medusa.client import (
 	CONNECTION,
 	MedusaClient,
@@ -56,7 +57,6 @@ from cetech_commerce_bridge.store_kinds import MEDUSA, stores
 TAX_LINES = "tax.lines.save"
 TEMPLATE = "Sales Taxes and Charges Template"
 TEMPLATE_ROW = "Sales Taxes and Charges"
-ON_NET_TOTAL = "On Net Total"
 
 
 def queue_due_stores():
@@ -189,13 +189,7 @@ def body_for(word, company):
 
 def company_template(company):
 	"""The company's tax-inside-the-price sales template: (name, enabled, problem)."""
-	enabled, switched_off = [], []
-	for template in frappe.get_all(
-		TEMPLATE, filters={"company": company}, fields=["name", "disabled"], order_by="name"
-	):
-		rows = _rows(template.name)
-		if rows and all(cint(row.included_in_print_rate) and row.charge_type == ON_NET_TOTAL for row in rows):
-			(switched_off if cint(template.disabled) else enabled).append(template.name)
+	enabled, switched_off = inside_price_templates(company)
 	if len(enabled) == 1:
 		return enabled[0], True, None
 	if len(enabled) > 1:

@@ -13,6 +13,7 @@ from cetech_commerce_bridge import delivery_setup
 from cetech_commerce_bridge.sending import CANCELLED, CHANGE, SENT
 from cetech_commerce_bridge.sending.outbox import cancel_change
 from cetech_commerce_bridge.sending.worker import process_change
+from cetech_commerce_bridge.tests import erp
 from cetech_commerce_bridge.tests.test_sender import CONNECTION, MODEL, SenderCase
 from cetech_commerce_bridge.woocommerce import arrivals
 from cetech_commerce_bridge.woocommerce.sender import ARRIVAL_META, PRODUCT, PUBLISH, VARIATION
@@ -164,6 +165,28 @@ class TestArrivals(SenderCase):
 			"1 is not complete", frappe.db.get_value(CONNECTION, self.connection, "last_arrivals_note")
 		)
 
+	def test_a_missing_price_names_the_price_list_the_shop_takes(self):
+		"""The PIM's page writes one price list; the shop may take its prices from another."""
+		erp.selling_setup()
+		model, number = self.arrive("Priced Hammer", **{**COMPLETE, "price": ""})
+		item = make_item("ARRIVAL-PRICED", item_name="Priced Hammer").name
+		make_sku(model, item)
+
+		def says():
+			self.look()
+			return arrivals.words_for(self.store.name, model)
+
+		self.assertIn("type it at the shop", says())
+		self.tick(publish_arrivals=1, send_prices=1, store_price_list=erp.PRICE_LIST)
+		self.assertIn(f"{item} has none on the price list {erp.PRICE_LIST}", says())
+		frappe.get_doc(
+			{"doctype": "Item Price", "item_code": item, "price_list": erp.PRICE_LIST, "price_list_rate": 85}
+		).insert(ignore_permissions=True)
+		self.assertIn("goes there by itself within the hour", says())
+		self.assertNotIn("has none on", says())
+		self.shop.products[number]["price"] = "85.00"
+		self.assertNotIn("price", str(says()))
+
 	def test_the_sender_looks_once_more(self):
 		_model, number = self.arrive(**COMPLETE)
 		self.look()
@@ -239,6 +262,7 @@ class TestArrivals(SenderCase):
 		self.look()
 		self.assertIn("None of its choices", self.row(main).missing)
 		self.assertIn("no price", self.row(choice).missing)
+		self.assertIn("no price", arrivals.words_for(self.store.name, model), "what its choices wait for")
 		self.shop.products[choice].update(price="12.00", manage_stock=True, stock_status="instock")
 		self.assertEqual(self.look().listed, 1)
 		self.send()

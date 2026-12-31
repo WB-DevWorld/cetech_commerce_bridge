@@ -4,7 +4,7 @@ On Frank's choice of 20 November 2026, "one price list": the store shows each pr
 
 ## The price
 
-For each product the store has (the PIM keeps the store's number for it), the item's price in the price list chosen on the store's connection:
+For each product the store has (the PIM keeps the store's number for it; for the others see Products That Are Not in the PIM, below), the item's price in the price list chosen on the store's connection:
 
 - the price for everyone: not a customer's or a supplier's own price, and not a batch's;
 - valid today;
@@ -32,6 +32,37 @@ Every hour the prices are worked out; one that differs from the last one listed 
 A price list in another currency than the store's gives no price at all, and the connection says so.
 
 The prices go only while sending to the store is allowed, like a product: the store Live, a key made for Read and Write, and Sending to This Store Is Allowed (`docs/SENDING_PRODUCTS.md`). Until then they wait on the send list, and only the newest for each product will go; one that ERPNext no longer gives is taken back (see Taken back, below).
+
+### Before the first price goes (31 December 2026)
+
+ERPNext is the one place where a price is made, and what it sends is what the customer pays, tax inside. A shop that sold before it was connected has prices of its own, so nothing there changes unseen:
+
+1. Press **Bring in products** on the connection. It reads only, and works with a Read key. A shop that answers slowly needs its time: a reading for each hundred products and one for each product with choices.
+2. Open the report **Shop Prices Beside ERPNext Prices** (the button **Shop prices beside ERPNext's** in the same menu). It lists every product and choice on sale at the shop with its price there, ERPNext's Item and price, the difference, and what sending would do: Same price; Would change; ERPNext's price is 1.00 (often typed where no price was known); No price at the shop; No price in ERPNext; No ERPNext Item for it; A sale price made at the shop. It can be exported. Another price list can be chosen in it, so it can be read before one is set on the connection.
+3. Look at Outgoing Changes for this shop: when sending is allowed, everything that waits there goes, not only prices.
+4. Tick **Send Prices to This Store**, and nothing else if only prices are to go.
+
+**The first price waits where it differs.** Before a price goes, the store app reads what the shop shows (`woocommerce/price_first_look.py`). The same already: nothing is written, and the shop keeps the stored copies of its pages. For the very first price of a product, a Bring in products of the last 24 hours answers that without asking the shop again, so a shop of thousands of sizes is done in minutes and not in hours; bring them in on the day. Another one, and ERPNext never sent this product a price: the change stops under Needs Attention and names both. A person presses **Try again now**, for one or for many ticked at once. **So does the first price of a product that shows none, or 0.00**: nobody can buy it there, and a price could put a size on sale that is kept off it. The change says so; whoever leaves it there sends nothing. Only a product or choice whose own page was sent from here gets its first price at once. After that first one, a price changed in ERPNext goes by itself.
+
+**The way back** needs no program: keep the shop's prices of the day before in a price list of their own. Choosing that list on the connection (or its market) sends them again.
+
+### Products that are not in the PIM
+
+**Send Prices Also to Products That Are Not in the PIM** (off) is for a shop whose products came into ERPNext before the PIM had them. Each gets the price of the Item that its web orders are booked on, found in the same way: Shop Products under Another Item Code, the shop's number (Item Codes Are This Shop's Product Numbers, up to), the SKU (`woocommerce/price_records.py`). The products are those of the last **Bring in products**: press it again after new ones came to the shop. No price goes, and the report says why, to:
+
+- a product without an Item, or whose Item is switched off or a template;
+- a choice that only shows its main product's SKU, unless its own number finds an Item;
+- a product whose SKU is another company's;
+- several products of the shop that lead to one Item and show different prices.
+
+Group prices and quantity prices (`docs/WHOLESALE.md`) go to the same products. Stock figures do not: they go only to products whose number the PIM keeps.
+
+### A shop that works out a price of its own (gap G-20)
+
+- **Tax on top.** Where the shop's taxes are on and its prices are entered without them, it adds tax to what ERPNext sent. **Test the connection** and the daily comparison read the two settings, and no price of any kind is worked out while it is so; what waits is taken back. The connection says what to change at the shop.
+- **A sale price typed at the shop** hides ERPNext's normal price. It is left as it is and gets a line under Differences once a day, until it is taken out there or stands in the Price List for Sale Prices.
+- **A normal price typed at the shop** after ERPNext sent one: Differences too, with **Send ERPNext's price again** (`woocommerce/numbers_compared.py`).
+- **WoodMart's quantity discounts** can only be read (`docs/QUANTITY_PRICES.md`).
 
 ## Sale prices
 
@@ -90,6 +121,10 @@ A change that has gone to the store, is going, or may have arrived (Sending, Sen
 `regular_price`, for that product or choice, and nothing else; for a sale, `sale_price` and its two dates, and nothing else; for the end of a sale, the three emptied, after reading the product's sale first (above). The answer is read: the change says what the store shows. A product the store no longer has stops for a person. A product or choice sent from a store plan is still sent without a price; the price goes only as a change of its own.
 
 **A choice whose stock is counted on its main product.** Found by the run against the staging shop on 30 November 2026: when a product's stock is counted on its main product (the main product manages stock; its choices answer "parent") and that count is 0 or empty, WooCommerce marks **every** choice out of stock as soon as one choice is saved, even choices that showed in stock before. On staging that day, 66 published products with choices were like that, with 234 choices showing in stock. So, before a price, a sale price or a group price goes to a choice, the store app reads the main product (one request: whether it manages stock, and its count). When it does, with a count of 0 or less or none, it reads the choice too; if the choice counts its stock on the main product and still shows in stock, **nothing is sent** and the change stops for a person: "Not sent: the store counts this product's stock on its main product (number ...), at 0. Sending would make the store show its choices out of stock. Check the stock at the store, then press Try again now." It goes as usual when the main product has stock, does not count stock, the choice counts its own stock, or the choice already shows out of stock. This check is always on; it only holds back. A product without choices is sent without the extra reading.
+
+## A price changed at the shop by hand
+
+Once a day each price that arrived is held against what the shop shows (`docs/STOCK.md`, "Once a day"). Where the shop shows another normal price, or another sale price than one the store app sent, **Differences** has a line **Price Differs at the Store**, and nothing is changed by itself: whoever changed it there may have had a reason. On the line, a PIM Manager presses **Send ERPNext's price again**, or whoever keeps the prices changes the price in ERPNext's list, which then goes to the shop. A sale the shop made itself, and a wholesale or quantity price, is not looked at.
 
 ## Wholesale and quantity prices
 

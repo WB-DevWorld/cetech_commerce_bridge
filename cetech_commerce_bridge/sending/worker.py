@@ -16,6 +16,8 @@ round starts again from what matters most. In a round:
 For each change:
 
 1. See whether it may go at all (`outbox.held_reason`). If not, write down why and leave it.
+   A sender may look first (``look_first``): a stock figure is held against what the shop sold since the
+   last one (`woocommerce/stock_first_look.py`), and may be replaced by a newer one here.
 2. Take it, so that no second worker can: one statement moves it from Waiting to Sending, and
    that is saved before anything is sent.
 3. Hand it to the sender for that kind of store.
@@ -334,6 +336,7 @@ def process_change(name, commit=True):
 			"subject_name",
 			"store_entity_type",
 			"locale",
+			"last_error_code",
 		],
 		as_dict=True,
 	)
@@ -352,15 +355,16 @@ def process_change(name, commit=True):
 	if sender is None:
 		return "held"
 
+	started_on = now_datetime()
+	clock = time.monotonic()
+	settled = _look_first(sender, change, commit)
 	if not _take(name, commit):
 		return "skipped"
 
 	attempt_number = cint(change.attempts) + 1
-	started_on = now_datetime()
-	clock = time.monotonic()
 	frappe.db.savepoint(SAVEPOINT)
 	try:
-		result = sender.send(_for_sender(change, attempt_number))
+		result = settled or sender.send(_for_sender(change, attempt_number))
 		if not isinstance(result, SendResult):
 			raise TypeError("a sender has to return a SendResult")
 	except Exception as exc:
@@ -410,6 +414,23 @@ def retry_wait_minutes(attempts_made):
 
 # Inside
 # ------
+
+
+def _look_first(sender, change, commit):
+	"""What the sender finds before the change is taken: None when it may go, or the result to write down
+	in its place. Nothing has been sent by then, so whatever goes wrong here is tried again."""
+	look = getattr(sender, "look_first", None)
+	if not look:
+		return None
+	try:
+		return look(change, commit)
+	except frappe.QueryDeadlockError:
+		raise
+	except Exception as exc:
+		if not commit:
+			raise
+		frappe.db.rollback()
+		return SendResult(OUTCOME_FAILED, error_code="look_stopped", message=f"{type(exc).__name__}: {exc}")
 
 
 def _take(name, commit):

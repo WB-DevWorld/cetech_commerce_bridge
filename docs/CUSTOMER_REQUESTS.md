@@ -76,6 +76,12 @@ press **It is another product**: the request waits again and is back on the page
 each of those you may see. Press a row for the request's page. Whoever wrote the request down also gets
 a note under the bell when its goods arrive.
 
+**Sold before anybody rang.** Once a request's goods have come, nothing keeps them for that customer: a
+till may sell them. Where fewer are free in the shop or store than the customer asked for, the row and
+the page say **Look before you ring**, how many are left, and offer **Ask for the goods again** beside
+**Customer Told** (`customer_requests.ready_and_gone`, `guided/requests._sold_since`). ERPNext's count is
+read each time the page is opened; no status is written, and goods that come back free end it.
+
 **Close Without Goods** (the customer no longer wants it, or the goods will not come) asks why. What the
 request added is taken off the draft Material Request. A Material Request that is already submitted is
 never changed: the message says so, and you tell the buyer. Its pieces no longer count as on the way

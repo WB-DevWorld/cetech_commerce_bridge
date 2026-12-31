@@ -157,6 +157,18 @@ class StandInStore:
 		return Answer(404, {"code": "rest_no_route"})
 
 
+def page_sent(store, number):
+	"""A product's own page went to the shop from here, so its first price goes without a person."""
+	name = enqueue_change(
+		external_instance=store,
+		operation=PRODUCT,
+		business_key=f"product:{number}",
+		payload={"document": {"name": str(number)}},
+		title=f"Product {number}",
+	)["name"]
+	frappe.db.set_value(CHANGE, name, {"status": "Sent", "external_reference": str(number)})
+
+
 class SenderCase(PIMTestCase):
 	def setUp(self):
 		super().setUp()

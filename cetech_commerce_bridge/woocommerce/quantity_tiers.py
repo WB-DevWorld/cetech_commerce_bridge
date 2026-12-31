@@ -36,7 +36,7 @@ from frappe import _
 from frappe.utils import flt, now_datetime
 
 from cetech_commerce_bridge import round_notes
-from cetech_commerce_bridge.markets import market_problem, store_values
+from cetech_commerce_bridge.markets import store_values
 from cetech_commerce_bridge.medusa.quantity_prices import dearer_for_more, quantity_steps
 from cetech_commerce_bridge.sending import (
 	CHANGE,
@@ -63,7 +63,13 @@ from cetech_commerce_bridge.woocommerce.client import (
 	StoreRefused,
 	StoreUnreachable,
 )
-from cetech_commerce_bridge.woocommerce.prices import _check_manager, rates_of, take_back
+from cetech_commerce_bridge.woocommerce.price_records import price_records
+from cetech_commerce_bridge.woocommerce.prices import (
+	_check_manager,
+	no_prices_now,
+	rates_of,
+	take_back,
+)
 from cetech_commerce_bridge.woocommerce.sender import (
 	QUANTITY_PRICE,
 	_lost,
@@ -72,7 +78,7 @@ from cetech_commerce_bridge.woocommerce.sender import (
 	_unreachable,
 	choices_would_go_out_of_stock,
 )
-from cetech_commerce_bridge.woocommerce.stock import NEVER, last_changes, store_records
+from cetech_commerce_bridge.woocommerce.stock import NEVER, last_changes
 
 SWITCH = "send_quantity_prices"
 CONFIRMED = "quantity_prices_are_prices"
@@ -129,7 +135,7 @@ def queue_quantity_prices(store, commit=True):
 
 	company = price_lines.store_company(store)
 	currency = price_lines.store_currency(store)
-	records = [record for record in store_records(store) if record["item"]]
+	records = [record for record in price_records(store) if record["item"]]
 	with_rules = _items_with_rules({record["item"] for record in records})
 	valid = set()
 	for who, customer_group, price_list, vat in _buyers(store, currency):
@@ -194,7 +200,7 @@ def queue_quantity_prices(store, commit=True):
 
 def _problem(store):
 	"""Why no quantity price can be worked out for this store now, or None."""
-	if problem := market_problem(store):
+	if problem := no_prices_now(store):
 		return problem
 	price_list = store_values(store, "store_price_list")
 	if not price_list:

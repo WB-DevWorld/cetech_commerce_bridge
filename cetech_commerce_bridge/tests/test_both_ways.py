@@ -631,6 +631,8 @@ class TestAccounts(BothWaysCase):
 		second = self.pack(sales_order, both_ways.pack_collected)
 		second.submit()
 		self.invoice_of(second)
+		# Both parts are gone; the shop is not told by itself (test_completed_at_the_shop.py).
+		frappe.db.set_value("Bridge Store Order", {"order_number": "9801"}, "store_status", "completed")
 		found = self.path(9801)
 		self.assertEqual(
 			{step["key"]: step["state"] for step in found["steps"]},
