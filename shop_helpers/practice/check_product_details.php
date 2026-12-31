@@ -32,6 +32,17 @@ $page = static function ( $id ) {
 };
 cetech_pd_make_kinds();
 
+// A kind that several pages made at once: one is left, and its products stay of that kind.
+$first  = get_term_by( 'slug', 'general', CETECH_PD_KIND );
+$second = wp_insert_term( $first->name . ' again', CETECH_PD_KIND, array( 'slug' => 'general-2' ) );
+$twice  = wp_insert_post( array( 'post_type' => 'product', 'post_title' => 'Kind stored twice', 'post_status' => 'draft' ) );
+$made[] = $twice;
+wp_set_object_terms( $twice, array( (int) $second['term_id'] ), CETECH_PD_KIND );
+delete_option( 'cetech_pd_kinds_made' );
+cetech_pd_make_kinds();
+$check( 'a kind stored twice is one again', (int) wp_count_terms( array( 'taxonomy' => CETECH_PD_KIND, 'hide_empty' => false ) ), count( cetech_pd_ready_kinds() ) );
+$check( 'its product went to the first', cetech_pd_chosen_kind( $twice ), 'general' );
+
 // How values are kept.
 $check( 'a size with its unit', cetech_pd_clean( 'length', '1,200.50 mm' ), array( '1200.5', 'Millimeter' ) );
 $check( 'a size without a unit is refused', is_wp_error( cetech_pd_clean( 'length', '12' ) ) );
@@ -170,6 +181,20 @@ foreach ( array( $own_name, $ladders, $tools, $hardware ) as $one ) {
 		wp_delete_term( $one[0], 'product_cat' );
 	}
 }
+
+// The store app sends every detail as an attribute too: what another section says is not said again here.
+$twice = new WC_Product_Simple();
+$rows  = array();
+foreach ( array( 'Works on' => 'Wood', 'Touch dry after, in minutes' => '60', 'Our own line' => 'Stays' ) as $name => $value ) {
+	$row = new WC_Product_Attribute();
+	$row->set_name( $name );
+	$row->set_options( array( $value ) );
+	$row->set_visible( true );
+	$rows[] = $row;
+}
+$twice->set_attributes( $rows );
+$html = cetech_pd_html_specifications( $twice, array(), array( 'works on', cetech_pd_same( 'Touch dry after' ) ) );
+$check( 'an attribute that another section says already is not repeated', array( strpos( $html, 'Works on' ), strpos( $html, 'Touch dry' ), false !== strpos( $html, 'Our own line' ) ), array( false, false, true ) );
 
 // What search engines read, from pages asked for as a visitor.
 foreach ( $made as $one ) {
