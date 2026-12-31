@@ -134,6 +134,16 @@
   "column_break_shop_words",
   "send_company_skus",
   "say_wholesale_from",
+  "arrivals_section",
+  "send_approved",
+  "send_approved_from",
+  "new_products_arrive_as",
+  "publish_arrivals",
+  "column_break_arrivals",
+  "last_approved_on",
+  "last_approved_note",
+  "last_arrivals_on",
+  "last_arrivals_note",
   "stops_section",
   "take_off_stopped",
   "column_break_stops",
@@ -1040,6 +1050,74 @@
    "description": "Off until ticked, and used only where quantity prices are sent. When an item's last quantity price ends at a quantity in ERPNext, such as 21 to 30, that price is then sent without an end, so 31 pieces keep it, and the shop is told that wholesale begins at 31. Without the tick the shop charges 31 pieces the price of one."
   },
   {
+   "fieldname": "arrivals_section",
+   "fieldtype": "Section Break",
+   "label": "New and Approved Products",
+   "depends_on": "eval:doc.store_kind!='medusa'"
+  },
+  {
+   "default": "0",
+   "fieldname": "send_approved",
+   "fieldtype": "Check",
+   "label": "Send Approved Products by Themselves",
+   "description": "Off: after a product is approved, a PIM Manager makes its store plan and presses Send to the store. On: the store app does both within a few minutes of the approval, for a new product and for a change to one the shop has. What cannot go yet stands under Approved Products with the reason. Unticking stops new ones; what is on the send list already still goes."
+  },
+  {
+   "depends_on": "eval:doc.send_approved",
+   "fieldname": "send_approved_from",
+   "fieldtype": "Datetime",
+   "label": "Follow Approvals From",
+   "no_copy": 1,
+   "description": "Set when the box is ticked, so that the whole catalogue does not go at once. Set it earlier to include products approved before."
+  },
+  {
+   "default": "Draft",
+   "fieldname": "new_products_arrive_as",
+   "fieldtype": "Select",
+   "options": "Draft\nPending Review",
+   "label": "New Products Arrive As",
+   "description": "How a product the shop does not have yet arrives. Customers see neither. Draft: hidden; a person sets its visibility at the shop and publishes it. Pending Review: marked as new and ready, so that one press on Publish puts it on sale; the shop lists them under New from ERPNext when it has the helper file cetech-new-arrivals.php (shop_helpers/README.md)."
+  },
+  {
+   "default": "0",
+   "fieldname": "publish_arrivals",
+   "fieldtype": "Check",
+   "label": "Put New Products on Sale by Themselves",
+   "description": "Off: a person publishes each new product at the shop. On: a product that the store app makes there from now on goes on sale by itself once the shop shows a price above nought, stock, a picture and a category for it, and the shop has a checked delivery set-up. What is missing stands under New Arrivals. Products that are at the shop already are never touched, and a product a person hides again stays hidden."
+  },
+  {
+   "fieldname": "column_break_arrivals",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "last_approved_on",
+   "fieldtype": "Datetime",
+   "label": "Approvals Last Followed",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "last_approved_note",
+   "fieldtype": "Small Text",
+   "label": "What Was Found",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "last_arrivals_on",
+   "fieldtype": "Datetime",
+   "label": "New Arrivals Last Looked At",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "last_arrivals_note",
+   "fieldtype": "Small Text",
+   "label": "What Was Found There",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
    "fieldname": "stops_section",
    "fieldtype": "Section Break",
    "label": "Products the PIM Keeps Back",
@@ -1459,7 +1537,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-28 11:00:00.000000",
+ "modified": "2026-12-31 13:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Connection",

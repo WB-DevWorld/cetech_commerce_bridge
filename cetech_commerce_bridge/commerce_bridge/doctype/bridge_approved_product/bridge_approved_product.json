@@ -1,0 +1,122 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "hash",
+ "creation": "2026-12-31 12:00:00",
+ "description": "What became of a product's newest approval at a shop that is sent approved products by themselves: on the send list, or what it waits for.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "title",
+  "state",
+  "external_instance",
+  "column_break_product",
+  "product_model",
+  "approved_on",
+  "looked_on",
+  "why_section",
+  "why"
+ ],
+ "fields": [
+  {
+   "fieldname": "title",
+   "fieldtype": "Data",
+   "label": "Product",
+   "read_only": 1,
+   "in_list_view": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "state",
+   "fieldtype": "Select",
+   "label": "Where It Stands",
+   "read_only": 1,
+   "options": "On the Send List\nWaits\nLeft to a Person",
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "external_instance",
+   "fieldtype": "Link",
+   "label": "Store",
+   "read_only": 1,
+   "options": "PIM External Instance",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "column_break_product",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "product_model",
+   "fieldtype": "Link",
+   "label": "PIM Product",
+   "read_only": 1,
+   "options": "PIM Product Model",
+   "reqd": 1
+  },
+  {
+   "fieldname": "approved_on",
+   "fieldtype": "Datetime",
+   "label": "Approved On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "looked_on",
+   "fieldtype": "Datetime",
+   "label": "Last Looked At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "why_section",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "why",
+   "fieldtype": "Small Text",
+   "label": "What It Waits For",
+   "read_only": 1,
+   "in_list_view": 1,
+   "columns": 4
+  }
+ ],
+ "in_create": 1,
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-31 14:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Commerce Bridge",
+ "name": "Bridge Approved Product",
+ "naming_rule": "Random",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "email": 0,
+   "export": 1,
+   "permlevel": 0,
+   "print": 0,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "write": 0
+  },
+  {
+   "email": 0,
+   "export": 1,
+   "permlevel": 0,
+   "print": 0,
+   "read": 1,
+   "report": 1,
+   "role": "PIM Manager",
+   "write": 0
+  }
+ ],
+ "search_fields": "title,state",
+ "show_title_field_in_link": 1,
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "title",
+ "track_changes": 0
+}

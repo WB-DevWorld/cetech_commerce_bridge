@@ -17,9 +17,29 @@
    "hidden": 0,
    "is_query_report": 0,
    "label": "Sending",
-   "link_count": 3,
+   "link_count": 5,
    "onboard": 0,
    "type": "Card Break"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Approved Products",
+   "link_count": 0,
+   "link_to": "Bridge Approved Product",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "New Arrivals",
+   "link_count": 0,
+   "link_to": "Bridge New Arrival",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
   },
   {
    "hidden": 0,
@@ -268,7 +288,7 @@
    "type": "Link"
   }
  ],
- "modified": "2026-12-24 22:30:00.000000",
+ "modified": "2026-12-31 13:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Store App Overview",

@@ -74,6 +74,7 @@ class StandInStore:
 	def __init__(self):
 		self.products = {}
 		self.categories = {}
+		self.parents = {}  # a choice's main product
 		self.next_id = 500
 		self.writes = []
 		self.reads = []
@@ -98,6 +99,12 @@ class StandInStore:
 			found = self.products.get(int(one.group(1)))
 			return (
 				Answer(200, found) if found else Answer(404, {"code": "woocommerce_rest_product_invalid_id"})
+			)
+		choices = re.fullmatch(r"products/(\d+)/variations", path)
+		if choices:
+			main = int(choices.group(1))
+			return Answer(
+				200, [row for number, row in self.products.items() if self.parents.get(number) == main]
 			)
 		if path == "products/categories":
 			rows = [
@@ -134,6 +141,8 @@ class StandInStore:
 		if method == "POST" and re.fullmatch(r"products(/\d+/variations)?", path):
 			body = dict(json, id=self._number())
 			self.products[body["id"]] = body
+			if main := re.fullmatch(r"products/(\d+)/variations", path):
+				self.parents[body["id"]] = int(main.group(1))
 			return Answer(201, body)
 		one = re.fullmatch(r"products(?:/\d+/variations)?/(\d+)", path)
 		if method == "PUT" and one:

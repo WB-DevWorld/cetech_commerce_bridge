@@ -52,6 +52,9 @@ class SendResult:
 	# it. The change counts as Sent, so that what waits behind it goes on; its page and the send list
 	# say that nothing was sent, with ``message`` as the reason.
 	nothing_told: bool = False
+	# True when the store did not have the record and has just made it, not yet on sale
+	# (woocommerce/arrivals.py).
+	created: bool = False
 
 	def __post_init__(self):
 		if self.outcome not in OUTCOMES:
