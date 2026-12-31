@@ -2,12 +2,13 @@
 
 ## Unreleased
 
-- **Four things a walk of 0.39.0 on a practice shop with every switch on found** (31 Dec 2026). No `bench migrate`; no new field, box, right or switch.
+- **Five things a walk of 0.39.0 on a practice shop with every switch on found** (31 Dec 2026). No `bench migrate`; no new field, box, right or switch.
   - **A parcel whose order the shop took back stays here.** With the Dispatch Board on, a packed parcel waited there for a rider although the shop had cancelled or refunded its order, and the order's page offered to send it. It is off the board now, no Shipment is made for it, the storekeeper has it under **Parcels that stay here**, and the page says **Keep the parcel here** and leads to booking the goods back. Whoever says that the customer gets the goods all the same puts it back on the board. A parcel that left already says who has it, and to get it back.
   - **"Visible to buy" is done once a product went on sale by itself.** The product's page in the PIM went on saying that the shop had not been read since, for a product that customers could buy. It names the day it was put on sale, or says that it is not on sale yet. A later reading of the shop's products still goes first, because somebody may have hidden it there.
   - **Words and search phrases approved for a shop follow by themselves**, where **Send Approved Products by Themselves** and the box for words are both ticked. They have a check of their own, mostly after the product's, and waited until the product was next changed.
   - **Save is on the screen again on a shop's settings.** On a laptop the row of buttons pushed it past the edge. **Use a ready-made set-up** and **Add a delivery set-up** stand together under **Set up** now.
-  - Code: `dispatch/board.py`, `guided/withdrawn.py`, `guided/orders.py`, `guided/product_shops.py`, `woocommerce/arrivals.py` (`found_there`), `woocommerce/auto_send.py` (`_with_new_words`), `store_connection_set_ups.js`, `store_connection_delivery.js`. Tests: `test_guided_withdrawn` (three more), `test_guided_product_shops`, `test_auto_send`.
+  - **A buyer reads once how many pieces stand free already.** Where two customers waited for 10 and 8 and 7 stood free, the Material Request said "7 of them stand free, lower the quantity" beside each, and whoever did so on both lines ordered 4 for 18. It says 7 in all now, for both.
+  - Code: `guided/bring.py` (`free_elsewhere`), `dispatch/board.py`, `guided/withdrawn.py`, `guided/orders.py`, `guided/product_shops.py`, `woocommerce/arrivals.py` (`found_there`), `woocommerce/auto_send.py` (`_with_new_words`), `store_connection_set_ups.js`, `store_connection_delivery.js`. Tests: `test_guided_withdrawn` (three more), `test_guided_product_shops`, `test_auto_send`, `test_guided_bring`.
 
 ## 0.39.0 — 2026-12-31
 
