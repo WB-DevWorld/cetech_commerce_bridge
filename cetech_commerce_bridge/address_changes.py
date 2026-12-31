@@ -116,14 +116,10 @@ def _goes_to(order):
 
 
 def _reads(customer, goes_to, order):
-	"""All that tells one address from another, also the region, which decides the way there."""
+	"""All that tells one address from another."""
 	block, _kind = goes_to
 	# A copy of the customer's own address and the address itself are the same door.
-	return {
-		**(order_addresses.read(customer, block, SHIPPING, order) or {}),
-		"region": ghana_regions.name_of(block),
-		"country": abroad.country_of(block),
-	}
+	return order_addresses.read(customer, block, SHIPPING, order)
 
 
 def _parcels(sales_order, old):
@@ -339,9 +335,7 @@ def _another_region(change):
 
 def _region(address):
 	state, country = frappe.db.get_value("Address", address, ["state", "country"]) or (None, None)
-	# An address from before 28 Dec 2026 has the shop's code of the region ("AH") and not its name.
-	code = "GH" if country == "Ghana" else None
-	return ghana_regions.name_of({"state": state, "country": code}), country
+	return ghana_regions.on_address(state, country), country
 
 
 def for_riders(delivery_notes):
