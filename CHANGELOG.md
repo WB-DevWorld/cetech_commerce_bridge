@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **CETECH Product Details 1.0.4: a customer reads "6 months", never "6_months", and no line "Warranty: None"** (31 Dec 2026; found on the staging shop). Only the plugin for the shop; the store app is unchanged.
+  - **Before**, a detail that the PIM's list gives choices for, but that a site has kept as plain text since before the list, reached the page as the code somebody or a program had written there. **Now** the page shows the list's words for such a code. Any other text is shown as the PIM sent it. A product without a warranty has no such line for customers; staff still see the answer in the form.
+  - Code: `shop_helpers/cetech-product-details/inc/values.php`. Tests: `shop_helpers/practice/check_product_details.php` (two new).
 - **The area of a town in the Delivery Area** (31 Dec 2026). The Delivery Engine asks a customer for region, town and area from its version dev.54.8; a store order and the comment on its draft Sales Order name the area before the town. No `bench migrate`; no new field, box, right or switch. Made against the shape its team described; no real order with it has been read yet. Code: `woocommerce/delivery.py` (`_area`). Test: `test_delivery`.
 - **The tests hold over the turn of the year** (31 Dec 2026). The tests' site had a Fiscal Year for the running year only, so from the first of January on ERPNext refused every made-up order of 2026: 580 tests failed on GitHub from 18:30 UTC on 31 December, because its site is in a time zone where the new year had begun. Tests only. Code: `tests/erp.py` (`_fiscal_year`).
 - **A product that the shop sells by the box, roll or bundle, and ERPNext counts in pieces** (31 Dec 2026). Needs `bench migrate` (one column in a table of the Store Connection). Nothing changes until a person writes a unit.

@@ -280,9 +280,13 @@ function cetech_pd_details_of( $product_id ) {
 		$unit           = isset( $meta[ "cetech_{$code}_unit" ][0] ) ? (string) $meta[ "cetech_{$code}_unit" ][0] : '';
 		$row            = isset( $pim['rows'][ $code ] ) ? $pim['rows'][ $code ] : null;
 		$as_sent        = $row && isset( $row['kept'] ) && $row['kept'] === $value;
+		$text           = $as_sent && isset( $row['text'] ) ? (string) $row['text'] : '';
+		if ( '' === $text || ( $detail['options'] && str_replace( ' ', '', $text ) === $value ) ) {
+			$text = cetech_pd_text( $code, $value, $unit ); // Where the PIM keeps a list's code as plain text, it sends "6_months".
+		}
 		$said           = cetech_pd_said(
 			$as_sent && ! empty( $row['name'] ) ? (string) $row['name'] : $detail['name'],
-			$as_sent && isset( $row['text'] ) && '' !== $row['text'] ? (string) $row['text'] : cetech_pd_text( $code, $value, $unit ),
+			$text,
 			$detail['type']
 		);
 		$found[ $code ] = array(
