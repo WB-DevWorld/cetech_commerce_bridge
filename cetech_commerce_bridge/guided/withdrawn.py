@@ -57,6 +57,14 @@ def is_over(order, sales_order):
 	)
 
 
+def waits_taken_back(order):
+	"""Whether the shop took all of this order back and a person here still has to say what happens: until then
+	nothing of it leaves."""
+	from cetech_commerce_bridge.simple import withdrawn_at_the_shop
+
+	return order.intake_state == NEEDS_A_PERSON and withdrawn_at_the_shop(order)
+
+
 # Sales staff: the Sales Order
 # ----------------------------
 
@@ -132,7 +140,12 @@ def say_so(card, order, facts):
 
 
 def _goods_are_out(card, facts, lines, dealt):
-	"""Cancelled or refunded, and the customer has the goods: they come back first, or stay there."""
+	"""Cancelled or refunded, and the goods left the books: they come back first, or stay with the customer.
+	Where the Dispatch Board, a run or a Shipment says that the customer does not have them yet, that is said:
+	until 31 Dec 2026 the page offered to send such a parcel, and nothing said that the shop took it back."""
+	from cetech_commerce_bridge.guided.orders import goods_on_the_way
+
+	way = goods_on_the_way(facts)
 	begun = facts.return_drafts[0].name if facts.return_drafts else None
 	may = after_sale.may_take(facts.sales_order)
 	buttons = []
@@ -159,11 +172,39 @@ def _goods_are_out(card, facts, lines, dealt):
 			)
 		)
 	for button in dealt:
-		button["label"] = _("The customer keeps the goods")
+		button["label"] = (
+			_("The customer gets the goods all the same") if way else _("The customer keeps the goods")
+		)
 		button["does"] = _("It records what you agreed and takes the order off the lists. No stock moves.")
+	title, why = (
+		_("Ask the customer for the goods"),
+		_("The shop cancelled or refunded this order, and the customer has {0}."),
+	)
+	if way and way.here:
+		title, why = (
+			_("Keep the parcel here"),
+			_(
+				"The shop cancelled or refunded this order, and its goods did not go out: {0}. They are out of the books already, so they are booked back."
+			),
+		)
+	elif way:
+		title, why = (
+			_("Get the goods back"),
+			_(
+				"The shop cancelled or refunded this order, and the customer does not have its goods yet: {0}."
+			),
+		)
 	card.update(
-		title=_("Ask the customer for the goods"),
-		why=_("The shop cancelled or refunded this order, and the customer has {0}.").format(_pieces(lines)),
+		title=title,
+		why=" ".join(
+			filter(
+				None,
+				(
+					why.format(_pieces(lines)),
+					way and not way.here and _("They are {0}. Ring whoever has them.").format(way.words),
+				),
+			)
+		),
 		tip=None,
 		who=None if buttons else _("Someone with the Stock User role takes the goods back."),
 		buttons=[*buttons, *dealt],
@@ -332,7 +373,8 @@ def on_the_shelf(delivery_note):
 
 
 def parcels():
-	"""Rows for whoever packs: ``(store order, draft Delivery Note, whether the shop has taken it back)``."""
+	"""Rows for whoever packs: ``(store order, its Delivery Note, whether the shop has taken it back)``: packed
+	and not submitted yet, or submitted and still here, because no rider and no courier took it."""
 	if not frappe.has_permission(NOTE, "submit"):
 		return []
 	from cetech_commerce_bridge.simple import withdrawn_at_the_shop
@@ -353,7 +395,43 @@ def parcels():
 		back = withdrawn_at_the_shop(order)
 		if (back or order.name in asked) and frappe.has_permission(NOTE, "read", doc=row.note):
 			found.append((order, row.note, back))
-	return found
+	return found + _on_the_board()
+
+
+def _on_the_board():
+	"""The same of parcels that wait on the Dispatch Board. Orders that wait for a person are few, and they are
+	read first: a shop's Delivery Notes are not."""
+	from cetech_commerce_bridge.dispatch import board
+
+	if not board.is_on():
+		return []
+	waiting = [
+		order
+		for order in frappe.get_all(
+			ORDER,
+			filters={"intake_state": NEEDS_A_PERSON, "sales_order": ("is", "set")},
+			fields=["name", "sales_order", "store_status", "intake_state"],
+			order_by="date_created asc",
+		)
+		if waits_taken_back(order)
+	]
+	if not waiting:
+		return []
+	notes = frappe.db.sql(
+		"""select distinct note.name, line.against_sales_order as sales_order
+		from `tabDelivery Note Item` line join `tabDelivery Note` note on note.name = line.parent
+		where line.against_sales_order in %s and note.docstatus = 1 and note.is_return = 0
+			and line.qty - line.returned_qty > 0 order by note.creation asc""",
+		(tuple(order.sales_order for order in waiting),),
+		as_dict=True,
+	)
+	here = board.still_here([note.name for note in notes])
+	order_of = {order.sales_order: order.name for order in waiting}
+	return [
+		(frappe.get_doc(ORDER, order_of[note.sales_order]), note.name, True)
+		for note in notes
+		if note.name in here and frappe.has_permission(NOTE, "read", doc=note.name)
+	]
 
 
 # Accounts: the money
