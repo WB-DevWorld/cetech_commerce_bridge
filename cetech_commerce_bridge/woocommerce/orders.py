@@ -799,6 +799,8 @@ def _make_sales_order(name):
 	alone = only_a_charge(record)
 	if alone and (reason := _why_not_booked_alone(order, alone, connection)):
 		return _set(order, NEEDS_A_PERSON, reason)
+	day = getdate(order.date_created or now_datetime())
+	promised = delivery.promised_days(record)
 	problems = []
 	lines = [
 		{
@@ -809,6 +811,7 @@ def _make_sales_order(name):
 			"rate": charge.amount,
 			"price_list_rate": charge.amount,
 			"discount_percentage": 0,
+			"delivery_date": day,
 		}
 		for charge in alone
 	]
@@ -824,7 +827,14 @@ def _make_sales_order(name):
 		units = quantity * (flt(pack) or 1)
 		rate = flt(line.get("total")) / units
 		lines.append(
-			{"item_code": item, "qty": units, "rate": rate, "price_list_rate": rate, "discount_percentage": 0}
+			{
+				"item_code": item,
+				"qty": units,
+				"rate": rate,
+				"price_list_rate": rate,
+				"discount_percentage": 0,
+				"delivery_date": delivery.due_on(line, promised, day),
+			}
 		)
 	taxes = []
 	for charge in charges_of(order, record, connection):
@@ -845,7 +855,6 @@ def _make_sales_order(name):
 	customer = _customer(order, record)
 	billing = order_addresses.keep(customer, record.get("billing") or {}, "Billing", order)
 	shipping = order_addresses.keep(customer, record.get("shipping") or {}, "Shipping", order) or billing
-	day = getdate(order.date_created or now_datetime())
 	price_list = connection.order_price_list or frappe.db.get_single_value(
 		"Selling Settings", "selling_price_list"
 	)
@@ -855,7 +864,7 @@ def _make_sales_order(name):
 			"company": connection.order_company,
 			"customer": customer,
 			"transaction_date": day,
-			"delivery_date": day,
+			"delivery_date": max(line["delivery_date"] for line in lines),
 			"currency": order.currency,
 			"selling_price_list": price_list,
 			"ignore_pricing_rule": 1,
@@ -867,9 +876,7 @@ def _make_sales_order(name):
 			"shipping_address_name": shipping,
 			"po_no": _("Store order {0}").format(order.order_number)[:140],
 			"po_date": day,
-			"items": [
-				{**line, "warehouse": connection.order_warehouse, "delivery_date": day} for line in lines
-			],
+			"items": [{**line, "warehouse": connection.order_warehouse} for line in lines],
 			"taxes": taxes,
 			**market_tax(connection, order, taxes),
 		}

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **An order of a WooCommerce shop is due on the day the customer was promised** (31 Dec 2026). No `bench migrate`; no new field, box, right or switch.
+  - **The day.** A draft Sales Order had the day of the order as its Delivery Date, so ERPNext called it overdue the next morning, whatever the shop had promised. It takes the last day that the Delivery Engine promised, which the plugin writes on the order from its version dev.54.8. In an order of which a part is delivered and a part collected each line has its own day. An order without a promise keeps the day of the order, as before.
+  - **The area of a town** that the customer chose stands in the Delivery Area, before the town.
+  - Made against the shape the Delivery Engine's team described; no real order with it has been read yet.
+  - Code: `woocommerce/delivery.py` (`promised_days`, `due_on`, `_area`), `woocommerce/orders.py`. Tests: `test_promised_day` (ten, new). Docs: `docs/DELIVERY_ENGINE_FIELDS.md`, `docs/ORDERS.md`, `docs/STAFF_GUIDE.md`.
 - **Each company's own SKU at a Medusa store, the first step written down and held by a test** (31 Dec 2026; the owner: "it should be switched on"). Test and pages only; nothing changes by upgrading. Several Companies May Sell the Same Product and Send Each Company's SKU can go on where one company still sells everything: with a line for each shop and each surface, every product keeps its shops, price, stock and SKU, and gains who sells it and that company's SKU. Test: `test_company_skus` (one more). Page: `docs/MEDUSA.md`.
 - **A WooCommerce order line is read by the PIM's codes, and another company's SKU stops it** (31 Dec 2026; the owner: the PIM SKU also tells apart what different companies sell). No `bench migrate`; no new field, box, right or switch.
   - **Another company's SKU.** A line that carries the SKU which the PIM gave another company for the item became a Sales Order in the books of the shop's own company, without a word. The order now waits for a person and names both companies, as at a Medusa store; also where the shop's product number found the Item.

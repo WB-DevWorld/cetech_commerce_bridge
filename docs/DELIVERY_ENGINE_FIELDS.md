@@ -40,6 +40,20 @@ No order placed on staging since 15:31 UTC has been read, so it is not yet seen 
 | `_cetech_de_cod_awaiting_shipment` | `awaiting`: a cash-on-delivery order not paid yet, whose shipment staff have to make by hand in the plugin. Removed once that is done | staging 0, training 6 |
 | `_cetech_de_delivery_quote_format` | m3.0 only: `1`, `2` or `3`, the shape of the price quote inside the record | none yet |
 | `_cetech_de_quote_native_draft`, `_cetech_de_quote_reference`, `_cetech_de_quote_native_tax_source` | m3.0 only: the plugin's own evidence for its price quote | none yet |
+| `_cetech_de_promise_snapshot` | The days the customer was promised, as text in JSON (below). From its version dev.54.8 (31 Dec 2026) | none read yet |
+
+### The days it promised (`_cetech_de_promise_snapshot`)
+
+As its team described it on 31 Dec 2026; no real order with it has been read yet. The tests hold made-up orders of this shape.
+
+`{"format": 1, "groups": [{"fulfilment_choice": "delivery", "from": "2027-01-04", "to": "2027-01-05", "timezone": "Africa/Accra"}]}`
+
+| Key | What it is |
+| --- | --- |
+| `format` | `1`. The store app leaves any other number alone until it knows that shape |
+| `groups` | One per delivery or pickup group: `fulfilment_choice` (`delivery`, `store_pickup`, or empty), `from` and `to` (days, the first and the last; either may be missing), `timezone` |
+
+A payment that comes late can move the days only until the order becomes Processing. The store app makes the draft Sales Order after that, so the day on it is the one that holds.
 
 ### The order's delivery record (`_cetech_de_delivery_quote_snapshot`)
 
@@ -70,7 +84,7 @@ With `_cetech_de_delivery_snapshot_version` beside it (and in m3.0 `_cetech_de_d
 | `quantity`, `currency_code`, `quoted_amount`, `quote_status` | What it quoted for that line (`quoted`, `selection_only` or `skipped`) |
 | `rate_card_id`, `rate_card_code` | The plugin's price card. The plugin's own design calls the card's number private to staff; the store app does not show it |
 | `pickup_location_label`, `pickup_address`, `pickup_instructions`, `pickup_location_id` | For a pickup: the shop it is collected from |
-| `matching_location` (version 2 and up) | The country, region, town and postcode the delivery was priced for |
+| `matching_location` (version 2 and up) | The country, region, town and postcode the delivery was priced for; from dev.54.8 also `area`, the part of the town the customer chose. The same words stand in the second line of the order's delivery address |
 | `delivery_address` (version 2 and up) | The address with the recipient's name, company and phone. **Personal data**: the store app copies none of it into its own fields |
 | `delivery_group_id`, `snapshotted_at`, `contract_version`, `customer_context_version`, `matching_identity`, `delivery_location_identity` | The plugin's own bookkeeping |
 
@@ -100,12 +114,14 @@ Built on branch `cb/orders-and-delivery` (28 Nov 2026, not released), and only w
 | Delivery or Pickup | `fulfilment_choice` of the groups, else of the lines |
 | Delivery Option | `delivery_offer_public_label` of the lines, else the groups' `shipping_method_label` |
 | Delivery Estimate | `estimate_text` of the lines |
-| Delivery Area | `matching_location`: town and region (a customer's detail, `docs/PERSONAL_DATA.md`) |
+| Delivery Area | `matching_location`: area, town and region (a customer's detail, `docs/PERSONAL_DATA.md`). An area with the town's own name is not said twice |
 | Delivery Engine Zone | `destination_zone_id` |
 | Delivery Charge Quoted | `package_total_delivery_amount` |
 | Cash on Delivery | The order's payment method is WooCommerce's cash on delivery (`cod`) |
 | Pickup Location | `pickup_location_label` and `pickup_address` |
 | Shipment in the Delivery Engine | `_cetech_de_shipment_creation_state`, its error code, and `_cetech_de_cod_awaiting_shipment` |
+
+**The promised day is taken whether or not that box is ticked**, like the way each line goes (`both_ways.py`): each line of the draft Sales Order is due on the last day promised for its way, and the order on the latest of them (`docs/ORDERS.md`, part 2; `woocommerce/delivery.py`, `promised_days` and `due_on`).
 
 The whole record also stays in The Store's Record, as before. Nothing clears either by a clock (`docs/PERSONAL_DATA.md`).
 

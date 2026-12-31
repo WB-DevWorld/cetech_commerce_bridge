@@ -21,6 +21,7 @@ of the store app; they stay only in the store's record (docs/PERSONAL_DATA.md).
 """
 
 import json
+from datetime import date
 
 import frappe
 from frappe import _
@@ -41,6 +42,9 @@ LINE_SNAPSHOT = "_cetech_de_delivery_snapshot"
 SHIPMENT_STATE = "_cetech_de_shipment_creation_state"
 SHIPMENT_ERROR = "_cetech_de_shipment_creation_error_code"
 COD_AWAITING = "_cetech_de_cod_awaiting_shipment"
+# The days it promised the customer, and the only shape of that record known here.
+PROMISE = "_cetech_de_promise_snapshot"
+PROMISE_FORMAT = 1
 METHOD_ID = "delivery_engine_selected_offer"
 # WooCommerce's own payment method for cash on delivery.
 CASH_ON_DELIVERY = "cod"
@@ -130,6 +134,36 @@ def line_record(line):
 	"""What the Delivery Engine recorded on one line of a WooCommerce order, or {} when it recorded nothing.
 	``fulfilment_choice`` says how that product goes (``both_ways.py``)."""
 	return _json(_meta(line.get("meta_data")).get(LINE_SNAPSHOT))
+
+
+def promised_days(record):
+	"""The last day the customer was promised, for each way the goods go: ``delivery``, ``store_pickup``, or
+	None where the Delivery Engine named no way. Empty for an order without its promise, or with one in a
+	shape that is not known here: nothing is guessed from it."""
+	promise = _json(_meta((record or {}).get("meta_data")).get(PROMISE))
+	if cint(promise.get("format")) != PROMISE_FORMAT:
+		return {}
+	days = {}
+	for group in promise.get("groups") or []:
+		if not isinstance(group, dict):
+			continue
+		day = _day(group.get("to")) or _day(group.get("from"))
+		if day:
+			way = group.get("fulfilment_choice")
+			way = way if way in (DELIVERY, PICKUP) else None
+			days[way] = max(day, days.get(way) or day)
+	return days
+
+
+def due_on(line, days, placed_on):
+	"""The day one line of a WooCommerce order is due: the last day promised for the way it goes, and the day
+	the order was placed where nothing was promised. Never before that day, which ERPNext would refuse."""
+	way = line_record(line).get("fulfilment_choice")
+	if way in (DELIVERY, PICKUP):
+		promised = days.get(way) or days.get(None)
+	else:
+		promised = max(days.values(), default=None)
+	return max(promised or placed_on, placed_on)
 
 
 def pickup_place(said):
@@ -431,6 +465,14 @@ def _json(value):
 	return found if isinstance(found, dict) else {}
 
 
+def _day(value):
+	"""A day written as 2027-01-04, or None for anything else."""
+	try:
+		return date.fromisoformat(str(value or "").strip()[:10])
+	except ValueError:
+		return None
+
+
 def _rows(record, field):
 	return [row for row in record.get(field) or [] if isinstance(row, dict)]
 
@@ -464,11 +506,7 @@ def _chosen(line):
 def _area(location):
 	if not isinstance(location, dict):
 		return None
-	return ", ".join(
-		" ".join(str(location.get(part) or "").split())
-		for part in ("city", "state")
-		if str(location.get(part) or "").strip()
-	)
+	return ", ".join(_unique(location.get(part) for part in ("area", "city", "state")))
 
 
 def _place(label, address):
