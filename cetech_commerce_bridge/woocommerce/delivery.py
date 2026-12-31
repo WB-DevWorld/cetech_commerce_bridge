@@ -189,7 +189,10 @@ def summary(order):
 
 def cash_line(order):
 	"""What to collect when the order is paid in cash on delivery, or None."""
-	if not cint(order.get("de_cash_on_delivery")):
+	from cetech_commerce_bridge.guided.cash import is_cash_on_delivery
+
+	# Also for a shop whose delivery details are not kept here: then only the way of paying says it.
+	if not is_cash_on_delivery(order):
 		return None
 	return " ".join(
 		_("cash on delivery: collect {0} {1}").format(_money(order.total), order.currency or "").split()
