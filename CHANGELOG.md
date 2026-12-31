@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.40.0 — 2026-12-31
+
+**Upgrade:** `bench migrate` (new boxes and one new column in Shop Products under Another Item Code, all empty or off: nothing changes until a person ticks or fills in one). Goes with PIM 0.45.0.
+
 - **CETECH Product Details 1.0.4: a customer reads "6 months", never "6_months", and no line "Warranty: None"** (31 Dec 2026; found on the staging shop). Only the plugin for the shop; the store app is unchanged.
   - **Before**, a detail that the PIM's list gives choices for, but that a site has kept as plain text since before the list, reached the page as the code somebody or a program had written there. **Now** the page shows the list's words for such a code. Any other text is shown as the PIM sent it. A product without a warranty has no such line for customers; staff still see the answer in the form.
   - Code: `shop_helpers/cetech-product-details/inc/values.php`. Tests: `shop_helpers/practice/check_product_details.php` (two new).
