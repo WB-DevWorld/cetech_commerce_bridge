@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **After another price list is chosen for a WooCommerce shop, every price that differs waits for a person again** (31 Dec 2026; found by playing the first evening of prices on a practice shop, with its way back). No `bench migrate`; no new field, box, right or switch.
+  - **Before**, the first price of a product waited, and every later one went by itself, from whichever list it came. After a way back to the shop's old prices and forward again, prices that nobody had looked at went to the shop, a stand-in of 1.00 among them. A wrong list chosen on the market would have changed the whole shop within the hour.
+  - Now a price goes by itself only where one of the same list went for that product before, or was the shop's already. Many are released with one press: tick them under Outgoing Changes and press **Try again now**. The line names the list.
+  - Code: `woocommerce/price_first_look.py` (`_was_sent_one`). Tests: `test_prices_beyond_the_pim` (one more). `docs/PRICES.md`.
+
 ## 0.40.0 — 2026-12-31
 
 **Upgrade:** `bench migrate` (new boxes and one new column in Shop Products under Another Item Code, all empty or off: nothing changes until a person ticks or fills in one). Goes with PIM 0.45.0.

@@ -44,7 +44,7 @@ ERPNext is the one place where a price is made, and what it sends is what the cu
 
 **The first price waits where it differs.** Before a price goes, the store app reads what the shop shows (`woocommerce/price_first_look.py`). The same already: nothing is written, and the shop keeps the stored copies of its pages. For the very first price of a product, a Bring in products of the last 24 hours answers that without asking the shop again, so a shop of thousands of sizes is done in minutes and not in hours; bring them in on the day. Another one, and ERPNext never sent this product a price: the change stops under Needs Attention and names both. A person presses **Try again now**, for one or for many ticked at once. **So does the first price of a product that shows none, or 0.00**: nobody can buy it there, and a price could put a size on sale that is kept off it. The change says so; whoever leaves it there sends nothing. Only a product or choice whose own page was sent from here gets its first price at once. After that first one, a price changed in ERPNext goes by itself.
 
-**The way back** needs no program: keep the shop's prices of the day before in a price list of their own. Choosing that list on the connection (or its market) sends them again.
+**The way back** needs no program: keep the shop's prices of the day before in a price list of their own. Choose that list on the connection (or its market): every price that differs then waits in Outgoing Changes as a first price does, because it comes from another list. Tick them all and press **Try again now**. The same happens on the way forward again, and after a wrong list was chosen.
 
 ### Products that are not in the PIM
 

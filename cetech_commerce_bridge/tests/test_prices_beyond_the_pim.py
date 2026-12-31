@@ -301,6 +301,47 @@ class TestThePriceAtTheShopIsReadFirst(BeyondCase):
 		self.assertEqual(process_change(self.price_changes()[-1].name, commit=False), "sent")
 		self.assertEqual(self.shop.products[770162]["regular_price"], "22.00")
 
+	def test_after_another_price_list_every_price_that_differs_waits_again(self):
+		"""The way back to the old prices, and forward again: a stand-in nobody released stays here."""
+		before = self.another_list("Prices Of The Day Before")
+		self.tick()
+		for number, shown, ours in ((770171, "45.00", 1), (770172, "50.00", 60)):
+			self.at_the_shop(number, "Goods", shown)
+			self.item_of(str(number), ours)
+			self.price(str(number), float(shown), price_list=before)
+		self.assertEqual(self.all_go(), {"770171": "refused", "770172": "refused"})
+		try_again(self.price_changes()[-1].name)
+		self.assertEqual(process_change(self.price_changes()[-1].name, commit=False), "sent")
+		# Back: the released one waits as well, and the shop shows the other one's price already.
+		self.choose(before)
+		self.assertEqual(self.all_go(), {"770171": "sent", "770172": "refused"})
+		self.assertEqual(self.shop.products[770172]["regular_price"], "60.00")
+		try_again(self.price_changes()[-1].name)
+		process_change(self.price_changes()[-1].name, commit=False)
+		self.assertEqual(self.shop.products[770172]["regular_price"], "50.00")
+		# Forward: the stand-in waits. The price that went from this list before goes by itself.
+		self.choose(erp.PRICE_LIST)
+		self.assertEqual(self.all_go(), {"770171": "refused", "770172": "sent"})
+		self.assertEqual(self.shop.products[770171]["regular_price"], "45.00")
+		self.assertEqual(self.shop.products[770172]["regular_price"], "60.00")
+
+	def another_list(self, name):
+		currency = frappe.db.get_value("Price List", erp.PRICE_LIST, "currency")
+		values = {"doctype": "Price List", "price_list_name": name, "currency": currency, "selling": 1}
+		return frappe.get_doc(values).insert(ignore_permissions=True).name
+
+	def choose(self, price_list):
+		frappe.db.set_value(CONNECTION, self.connection, "store_price_list", price_list)
+
+	def all_go(self):
+		"""What becomes of the newest price of each product."""
+		queue_prices(self.store.name, commit=False)
+		newest = {}
+		for change in self.price_changes():
+			if change.status == WAITING:
+				newest[frappe.parse_json(change.payload)["item"]] = change.name
+		return {item: process_change(name, commit=False) for item, name in newest.items()}
+
 	def test_a_product_without_a_price_gets_its_first_alone_only_when_its_page_was_sent_from_here(self):
 		for number, shown, ours, outcome in (
 			(770163, "", False, "refused"),

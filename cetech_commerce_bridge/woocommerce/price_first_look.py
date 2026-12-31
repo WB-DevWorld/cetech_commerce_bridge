@@ -9,7 +9,9 @@
 2. **Another price, and ERPNext never sent this product one**: it waits for a person. Until now the shop's
    price was somebody's own; ERPNext's may be a stand-in that was typed where no price was known, or belong to
    another size. The person looks at the two and presses Try again now, for one or for many ticked at once.
-   What the shop showed stays readable in Send Attempts.
+   What the shop showed stays readable in Send Attempts. The same after another price list was chosen for
+   the shop: every price of the shop may change at once then, and nobody has looked at one from that list
+   yet, such as its stand-ins (31 Dec 2026, a way back to the old prices and forward again).
 3. Otherwise it goes: ERPNext is the one place where a price is made, and a price it sent before may be
    followed by the next one without anybody looking.
 
@@ -53,7 +55,8 @@ def look_first(change):
 	shown = str((there.get("regular_price") if isinstance(there, dict) else "") or "")
 	if _same_price(shown, price):
 		return _already(path, _("The shop shows the price {0} already.").format(price))
-	if change.last_error_code == FIRST or _was_sent_one(change):
+	price_list = payload.get("price_list")
+	if change.last_error_code == FIRST or _was_sent_one(change, price_list):
 		return None
 	if not shown and _page_was_sent(change.external_instance, path.rsplit("/", 1)[-1]):
 		return None
@@ -69,8 +72,8 @@ def look_first(change):
 		OUTCOME_REFUSED,
 		error_code=FIRST,
 		message=_(
-			"The shop shows {0}, and ERPNext would send {1}, its first price for this product. Is ERPNext's right, press Try again now. Is the shop's right, change the price in {2}: it is then worked out again within the hour."
-		).format(shown, price, payload.get("price_list") or _("the price list")),
+			"The shop shows {0}, and ERPNext would send {1}, the first price for this product from {2}. Is ERPNext's right, press Try again now. Is the shop's right, enter it there: it is worked out again within the hour."
+		).format(shown, price, price_list or _("the price list")),
 	)
 
 
@@ -123,15 +126,16 @@ def _page_was_sent(store, number):
 	)
 
 
-def _was_sent_one(change):
-	return bool(
-		frappe.db.exists(
-			CHANGE,
-			{
-				"external_instance": change.external_instance,
-				"operation": PRICE,
-				"business_key": change.business_key,
-				"status": SENT,
-			},
-		)
+def _was_sent_one(change, price_list):
+	"""Whether a price of the same price list went for this product before, or was the shop's already."""
+	went = frappe.get_all(
+		CHANGE,
+		filters={
+			"external_instance": change.external_instance,
+			"operation": PRICE,
+			"business_key": change.business_key,
+			"status": SENT,
+		},
+		pluck="payload",
 	)
+	return any((frappe.parse_json(payload or "{}") or {}).get("price_list") == price_list for payload in went)
