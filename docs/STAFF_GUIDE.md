@@ -1,6 +1,6 @@
 # CETECH store app: guide for staff
 
-For Sales Managers and Sales Users, the PIM Manager and the System Manager; stock and buying staff have one part, "A customer asks for something we do not have". Version 0.14.0. Written for 0.12.0 after a walk of every screen on 30 November 2026; the take-in's pages added for 0.13.0; the messages changed by the re-run of 4 December brought up to date for 0.13.1, those changed by the checks of 0.13.1 for 0.13.2, those changed by the take-in of the staging shop's catalogue and the checks of 5 December for 0.13.3, and the new boxes of 0.14.0 (the search title and description, a market's Sales Region; the boxes for clearing customers' details gone).
+For Sales Managers and Sales Users, the PIM Manager and the System Manager; stock and buying staff have one part, "A customer asks for something we do not have". Written on 30 November 2026 after a walk of every screen (version 0.12.0), and added to with nearly every version since, by whoever changed a screen. It was not walked again from top to bottom, so where a screen says something else than this page, go by the screen and tell a PIM Manager.
 
 ## What this is
 
@@ -551,7 +551,7 @@ Once a request is on a Material Request, its Item, How Many, Unit, Company and S
 | Store Reference Problems | Changes that reached the store, whose number there does not agree with the PIM's |
 | Changes Waiting to Go | Changes waiting, or waiting to be tried again |
 | Changes Sent Today | Changes the store has had today |
-| Messages Needing Attention, Messages Waiting | Messages from a store. None come in yet |
+| Messages Needing Attention, Messages Waiting | Messages from a store about its orders. They come in only where the shop's signing secret is on its Store Connection, under Messages from the Store; without one the store app reads the orders by itself on its rounds |
 | Store Orders Needing a Person, Payments to Check | Store orders, for a Sales Manager |
 | Store Products to Match | Store products with no match in the PIM, or more than one |
 | Open Differences | What the regular comparison found |
