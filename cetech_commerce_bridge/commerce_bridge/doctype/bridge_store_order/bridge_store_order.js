@@ -29,8 +29,6 @@
 	const DELIVERY_NOTE = "cetech_commerce_bridge.woocommerce.delivery.make_delivery_note";
 	const READY_TO_COLLECT = "cetech_commerce_bridge.collection.ready_to_collect";
 	const NOT_READY_AFTER_ALL = "cetech_commerce_bridge.collection.not_ready_after_all";
-	const READY_QUESTION =
-		"Is this order packed and set aside for the customer? Where the shop is told, it may tell the customer that the order is ready.";
 	const NOT_READY_QUESTION =
 		"Is this order not ready to collect after all? It then waits to be made ready again. A shop that was already told cannot be untold: you are then told what to do.";
 
@@ -304,14 +302,19 @@
 	}
 
 	// An order the customer collects (collection.py, D79). The server sends where it stands, in words,
-	// whether this login may press Ready to Collect now, and whether it may take that back (Not Ready
-	// After All). For every other order it sends nothing, and the page is as it was.
+	// whether this login may press Ready to Collect now, what is asked before that press counts, and
+	// whether it may take that back (Not Ready After All). For every other order it sends nothing, and the page is as it was.
 	function collection(doc) {
 		const found = (doc.__onload && doc.__onload.collection) || null;
 		if (!found) {
-			return { text: "", offer: false, takeBack: false };
+			return { text: "", offer: false, takeBack: false, question: "" };
 		}
-		return { text: found.words || "", offer: Boolean(found.offer), takeBack: Boolean(found.take_back) };
+		return {
+			text: found.words || "",
+			offer: Boolean(found.offer),
+			takeBack: Boolean(found.take_back),
+			question: found.question || "",
+		};
 	}
 
 	function mount(frm) {
@@ -321,7 +324,7 @@
 		frm.set_intro([translate(view.text), collect.text].filter(Boolean).join(" "), view.colour);
 		if (collect.offer) {
 			frm.add_custom_button(translate("Ready to Collect"), function () {
-				frappe.confirm(translate(READY_QUESTION), function () {
+				frappe.confirm(collect.question, function () {
 					frappe.call({
 						method: READY_TO_COLLECT,
 						args: { name: frm.doc.name },

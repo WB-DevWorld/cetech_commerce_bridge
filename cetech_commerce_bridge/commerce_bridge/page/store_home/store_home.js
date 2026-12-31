@@ -334,6 +334,7 @@
 				esc(line.quantity + " × " + (line.name || t("No name given"))) +
 				"</span>" +
 				muted(line.code) +
+				(line.way ? muted(line.way) : "") +
 				(line.known ? "" : '<span class="cb-why">' + esc(t("Not known in ERPNext yet")) + "</span>") +
 				"</span><strong>" +
 				esc(line.total) +
@@ -362,6 +363,8 @@
 		// Somebody else than whoever ordered gets the goods: their name, and their own number where the shop has one.
 		html += fact(t("Goes to"), delivery.who && esc([delivery.who, delivery.phone_of ? null : delivery.phone].filter(Boolean).join(" · ")));
 		html += fact(t("Where"), esc(delivery.where));
+		// Of an order that goes both ways: these goods wait for the customer, and the rest goes to the address.
+		html += fact(t("To collect"), esc(delivery.collected));
 		html += fact(t("Collect in cash"), esc(delivery.collect));
 		html += fact(t("Their note"), esc(customer.note));
 		html += "</dl></section>";

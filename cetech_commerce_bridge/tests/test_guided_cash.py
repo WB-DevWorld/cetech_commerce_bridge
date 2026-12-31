@@ -8,15 +8,15 @@ from frappe.utils import flt
 
 from cetech_commerce_bridge import simple
 from cetech_commerce_bridge.guided import cash
-from cetech_commerce_bridge.tests.test_collection import as_user
+from cetech_commerce_bridge.tests.test_collection import LOCAL_PICKUP, as_user
 from cetech_commerce_bridge.tests.test_guided_orders import FLAT_RATE, GuidedCase, submit
 
 
 class TestCashOnDelivery(GuidedCase):
-	def cash_order(self, number, **more):
+	def cash_order(self, number, shipping_lines=FLAT_RATE, **more):
 		return self.kept_order(
 			number,
-			shipping_lines=FLAT_RATE,
+			shipping_lines=shipping_lines,
 			payment_method="cod",
 			payment_method_title="Cash on delivery",
 			transaction_id="",
@@ -76,6 +76,23 @@ class TestCashOnDelivery(GuidedCase):
 		self.assertEqual((card["title"], card["tone"]), ("Sent out", "orange"))
 		self.assertIn(f"{amount} was to be collected from the customer", card["why"])
 		self.assertNotIn("Nothing more needs doing", card["why"])
+
+	def test_a_customer_who_collects_and_pays_then_is_told_of_in_words(self):
+		# Where a pick-up stands is a record, the amount to collect is a sentence: one stood in for the other.
+		draft = self.cash_order(8903, shipping_lines=LOCAL_PICKUP)
+		amount = simple._money(40, self.kept(8903).currency)
+		form = self.on_form(self.sales, "Sales Order", draft.name)
+		self.assertTrue(form["next"]["why"].startswith(f"Not paid yet: collect {amount}"), form["next"])
+		draft.submit()
+		steps = {step["key"]: step["note"] for step in self.path(8903)["steps"]}
+		self.assertIn("to pack and set aside", steps["ready"])
+
+	def test_the_draft_of_a_paid_pick_up_says_what_to_do_and_nothing_else(self):
+		draft = self.kept_order(8904, shipping_lines=LOCAL_PICKUP)
+		form = self.on_form(self.sales, "Sales Order", draft.name)
+		self.assertEqual(
+			form["next"]["why"], "It is a draft made from the shop's order. Check it, then submit it."
+		)
 
 	def test_nothing_is_said_once_the_money_is_there(self):
 		draft = self.cash_order(8902)

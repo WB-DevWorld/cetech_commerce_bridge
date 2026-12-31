@@ -16,6 +16,7 @@ from frappe import _
 from frappe.utils import cint, cstr, flt, get_datetime
 
 from cetech_commerce_bridge import (
+	both_ways,
 	collection,
 	customer_details,
 	customer_requests,
@@ -668,9 +669,10 @@ def _instead(name):
 	return {"number": found.order_number, "sales_order": found.sales_order}
 
 
-def next_step(doc, lines=()):
+def next_step(doc, lines=(), way=None):
 	"""Where the order stands, in one line, why, and the buttons for it. The first button is the usual
-	one. The buttons carry the names the full page and the staff guide use."""
+	one. The buttons carry the names the full page and the staff guide use. ``way``: ``collect`` or ``deliver``
+	for that part of an order that goes both ways (``both_ways.py``); left out, the part that comes first."""
 	state = doc.intake_state
 	decides = _decides()
 	step = {"tone": "blue", "title": "", "why": None, "tip": None, "buttons": [], "who": None}
@@ -752,7 +754,12 @@ def next_step(doc, lines=()):
 		step.update(tone="gray", title=_("Cancelled at the shop"), why=_("Nothing needs doing."))
 		return step
 	else:
-		return _collecting(doc, _after_sales_order(doc, standing, step))
+		both = both_ways.of_order(doc)
+		if not both or not both.told:
+			return _collecting(doc, _after_sales_order(doc, standing, step))
+		way = way or both_ways.first(both)
+		step = _after_sales_order(doc, standing, step, both_ways.share(both, way))
+		return _collecting(doc, step) if way == both_ways.COLLECT else step
 
 	if not decides:
 		step["who"] = _("A Sales Manager does this.")
@@ -773,8 +780,10 @@ def withdrawn_at_the_shop(doc):
 	return status in WITHDRAWN
 
 
-def _after_sales_order(doc, standing, step):
-	"""The same for an order whose Sales Order is made, or that a person dealt with by hand."""
+def _after_sales_order(doc, standing, step, of_part=None):
+	"""The same for an order whose Sales Order is made, or that a person dealt with by hand. ``of_part``: how
+	much of one part of an order that goes both ways is delivered, of 100. Its Delivery Note is made on the
+	Sales Order's own press, which knows the parts (guided/orders.py)."""
 	dealt = doc.intake_state == DEALT_WITH
 	undone = standing and standing.status == "Closed" and dealt and withdrawn_at_the_shop(doc)
 	if not standing or standing.docstatus == 2 or undone:
@@ -819,14 +828,20 @@ def _after_sales_order(doc, standing, step):
 			step["buttons"].append(_open("Sales Order", doc.sales_order, _("Open the Sales Order")))
 		return step
 	step.update(
-		title=_("Deliver the rest") if flt(standing.per_delivered) else _("Deliver it"),
+		title=_("Deliver the rest")
+		if flt(standing.per_delivered if of_part is None else of_part)
+		else _("Deliver it"),
 		why=_("Make its Delivery Note, check it, and submit it when the goods leave."),
 	)
-	if doc.delivery_note and frappe.db.get_value("Delivery Note", doc.delivery_note, "docstatus") == 0:
+	if (
+		of_part is None
+		and doc.delivery_note
+		and frappe.db.get_value("Delivery Note", doc.delivery_note, "docstatus") == 0
+	):
 		step["why"] = _("Its Delivery Note is made as a draft. Submit it when the goods leave.")
 		if frappe.has_permission("Delivery Note", "submit"):
 			step["buttons"].append(_open("Delivery Note", doc.delivery_note, _("Open the Delivery Note")))
-	elif _decides() and doc.de_record and delivery.may_make_delivery_note():
+	elif of_part is None and _decides() and doc.de_record and delivery.may_make_delivery_note():
 		step["buttons"].append(_button("delivery_note", _("Make its draft Delivery Note")))
 	elif frappe.has_permission("Delivery Note", "create"):
 		step["why"] = _("On the Sales Order, choose Create, then Delivery Note.")
@@ -940,9 +955,7 @@ def _collecting(doc, step):
 		step.update(title=_("Get it ready to collect"), why=found["words"])
 		if found["offer"]:
 			button = _button("ready_to_collect", _("Ready to Collect"))
-			button["confirm"] = _(
-				"Is this order packed and set aside for the customer? Where the shop is told, it may tell the customer that the order is ready."
-			)
+			button["confirm"] = found["question"]
 			step["buttons"].insert(0, button)
 			step["who"] = None
 	return step
@@ -997,6 +1010,7 @@ def _lines(doc, record):
 				}
 			)
 		return rows
+	both = both_ways.of_order(doc)
 	for line in record.get("line_items") or []:
 		item, _pack = _line_item(doc.external_instance, line)
 		rows.append(
@@ -1007,6 +1021,8 @@ def _lines(doc, record):
 				"total": _money(flt(line.get("total")) + flt(line.get("total_tax")), doc.currency),
 				"item": item,
 				"known": bool(item),
+				# How it goes, of an order that goes both ways.
+				"way": _way_words(line) if both else None,
 				# What the shop itself calls it: the version's number, then the product's.
 				"numbers": [str(line[key]) for key in ("variation_id", "product_id") if line.get(key)],
 				"shop_product": line.get("product_id"),
@@ -1015,6 +1031,13 @@ def _lines(doc, record):
 			}
 		)
 	return rows
+
+
+def _way_words(line):
+	return {
+		delivery.PICKUP: _("The customer collects it"),
+		delivery.DELIVERY: _("It is delivered"),
+	}.get(delivery.line_record(line).get("fulfilment_choice"))
 
 
 def _other_words(line):
@@ -1052,15 +1075,19 @@ def _delivery(doc, record):
 	phone = str(address.get("phone") or "").strip()
 	who = order_addresses.person(address)
 	other = bool(who and who.lower() != (doc.customer_name or "").strip().lower())
+	where = ", ".join(str(part) for part in parts if part)
+	both = both_ways.of_order(doc)
 	return {
-		"how": doc.de_delivery_option or doc.delivery_method,
+		"how": (both and both.option) or doc.de_delivery_option or doc.delivery_method,
 		"when": doc.de_estimate,
 		# Who gets the goods, where that is not whoever ordered them, and the number to ring: a checkout
 		# asks for one phone number, the buyer's.
 		"who": who if other else None,
 		"phone": phone or doc.customer_phone,
 		"phone_of": doc.customer_name if other and not phone else None,
-		"where": doc.de_pickup_location or ", ".join(str(part) for part in parts if part),
+		"where": where if both else doc.de_pickup_location or where,
+		# Of an order that goes both ways: what the customer collects, and where. The rest goes to the address.
+		"collected": both_ways.collected_words(both) if both else None,
 		"collect": cash.to_collect(doc),
 	}
 

@@ -455,11 +455,11 @@ test("a waiting order's line holds for cash on delivery too", () => {
 
 test("Ready to Collect is offered only when the server says so, and its words join the line at the top", () => {
 	// An order that is delivered: the server sends nothing, and the page is as it was.
-	assert.deepEqual(page.collection({ intake_state: "Made" }), { text: "", offer: false, takeBack: false });
-	assert.deepEqual(page.collection({ __onload: { collection: null } }), { text: "", offer: false, takeBack: false });
+	assert.deepEqual(page.collection({ intake_state: "Made" }), { text: "", offer: false, takeBack: false, question: "" });
+	assert.deepEqual(page.collection({ __onload: { collection: null } }), { text: "", offer: false, takeBack: false, question: "" });
 	const words = "The customer collects this order. Once it is packed and set aside, press Ready to Collect.";
-	const pickUp = { intake_state: "Made", sales_order: "SO-1", __onload: { sales_order_docstatus: 1, collection: { offer: true, words: words } } };
-	assert.deepEqual(page.collection(pickUp), { text: words, offer: true, takeBack: false });
+	const pickUp = { intake_state: "Made", sales_order: "SO-1", __onload: { sales_order_docstatus: 1, collection: { offer: true, question: "Is it packed?", words: words } } };
+	assert.deepEqual(page.collection(pickUp), { text: words, offer: true, takeBack: false, question: "Is it packed?" });
 	const intros = [];
 	const buttons = [];
 	global.__ = (text) => text;
@@ -488,7 +488,7 @@ test("Ready to Collect is offered only when the server says so, and its words jo
 test("Not Ready After All is offered only while the server says this login may take the press back", () => {
 	const waiting = "Ready to collect since 26-12-2026. When the customer comes, submit its Delivery Note: that is the hand-over.";
 	const made = { intake_state: "Made", sales_order: "SO-1", __onload: { sales_order_docstatus: 1, collection: { offer: false, take_back: true, words: waiting } } };
-	assert.deepEqual(page.collection(made), { text: waiting, offer: false, takeBack: true });
+	assert.deepEqual(page.collection(made), { text: waiting, offer: false, takeBack: true, question: "" });
 	const buttons = [];
 	global.__ = (text) => text;
 	global.frappe = {

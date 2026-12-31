@@ -73,7 +73,7 @@ def details(record):
 	record = record or {}
 	meta = _meta(record.get("meta_data"))
 	package = _json(meta.get(ORDER_SNAPSHOT))
-	lines = [_json(_meta(line.get("meta_data")).get(LINE_SNAPSHOT)) for line in _rows(record, "line_items")]
+	lines = [line_record(line) for line in _rows(record, "line_items")]
 	lines = [line for line in lines if line]
 	ours = [line for line in _rows(record, "shipping_lines") if line.get("method_id") == METHOD_ID]
 	groups = [group for group in package.get("groups") or [] if isinstance(group, dict)]
@@ -91,7 +91,7 @@ def details(record):
 	values["de_fulfilment"] = _fulfilment(_choices(groups, lines, ours))
 	values["de_delivery_option"] = _text(
 		", ".join(
-			_unique(line.get("delivery_offer_public_label") for line in lines)
+			_unique(_chosen(line) for line in lines)
 			or _unique(group.get("shipping_method_label") for group in groups)
 			or _unique(line.get("method_title") for line in ours)
 		)
@@ -105,13 +105,9 @@ def details(record):
 	amount = package.get("package_total_delivery_amount")
 	values["de_charge"] = flt(amount) if amount not in (None, "") else None
 	values["de_pickup_location"] = (
-		"; ".join(
-			_unique(
-				_place(line.get("pickup_location_label"), line.get("pickup_address"))
-				for line in lines
-				if line.get("fulfilment_choice") == PICKUP
-			)
-		)[:1000]
+		"; ".join(_unique(pickup_place(line) for line in lines if line.get("fulfilment_choice") == PICKUP))[
+			:1000
+		]
 		or None
 	)
 	values["de_shipment"] = _shipment(meta)
@@ -124,10 +120,21 @@ def fulfilment_choices(record):
 	store's own record of the order, whether or not the connection keeps the engine's details."""
 	record = record or {}
 	package = _json(_meta(record.get("meta_data")).get(ORDER_SNAPSHOT))
-	lines = [_json(_meta(line.get("meta_data")).get(LINE_SNAPSHOT)) for line in _rows(record, "line_items")]
+	lines = [line_record(line) for line in _rows(record, "line_items")]
 	ours = [line for line in _rows(record, "shipping_lines") if line.get("method_id") == METHOD_ID]
 	groups = [group for group in package.get("groups") or [] if isinstance(group, dict)]
 	return _choices(groups, [line for line in lines if line], ours)
+
+
+def line_record(line):
+	"""What the Delivery Engine recorded on one line of a WooCommerce order, or {} when it recorded nothing.
+	``fulfilment_choice`` says how that product goes (``both_ways.py``)."""
+	return _json(_meta(line.get("meta_data")).get(LINE_SNAPSHOT))
+
+
+def pickup_place(said):
+	"""Where the customer collects, from the record of one line that is collected, or None."""
+	return _place(said.get("pickup_location_label"), said.get("pickup_address")) or None
 
 
 def _choices(groups, lines, ours):
@@ -213,7 +220,8 @@ def make_delivery_note(name):
 	"""The draft Delivery Note of one store order's submitted Sales Order. Returns its name.
 
 	Made by ERPNext's own mapping from the Sales Order, with the delivery details in its
-	Instructions box. Never submitted: a person checks it and submits it.
+	Instructions box. Never submitted: a person checks it and submits it. An order that goes both ways
+	(``both_ways.py``) gets that of what is delivered first, and at the next press that of what is collected.
 	"""
 	_check(READERS)
 	order = frappe.get_doc(ORDER, name)
@@ -264,19 +272,26 @@ def make_delivery_note(name):
 		)
 	if sales_order.status in ("On Hold", "Closed"):
 		frappe.throw(on_hold_or_closed(order.sales_order, sales_order.status), frappe.ValidationError)
-	draft = _draft_delivery_note(order.sales_order)
+	from erpnext.selling.doctype.sales_order.sales_order import make_delivery_note as erpnext_mapping
+
+	from cetech_commerce_bridge import both_ways
+
+	# Of an order that goes both ways, the part that comes first gets its Delivery Note.
+	both = both_ways.of_order(order)
+	way = both_ways.first(both) if both and both.told else None
+	draft = (
+		both_ways.begun_note(both, order.sales_order, way) if way else _draft_delivery_note(order.sales_order)
+	)
 	if draft:
 		return {"name": draft, "made": False}
 
-	from erpnext.selling.doctype.sales_order.sales_order import make_delivery_note as erpnext_mapping
-
 	# ERPNext's own permissions hold: the store app makes no Delivery Note for a login that may not.
 	try:
-		note = erpnext_mapping(order.sales_order)
+		note = both_ways.map_part(order.sales_order, both, way) if way else erpnext_mapping(order.sales_order)
 		if fill_missing(order):
 			order.flags.from_orders = True
 			order.save(ignore_permissions=True)
-		note.instructions = instructions(order)
+		note.instructions = both_ways.instructions(order, both, way) if way else instructions(order)
 		note.insert()
 	except frappe.PermissionError:
 		# ERPNext's own refusal is left out: shown as well, it ran into this one and sent the
@@ -432,6 +447,15 @@ def _fulfilment(choices):
 	if len(known) == 2:
 		return _("Delivery and pickup")
 	return known[0] if known else None
+
+
+def _chosen(line):
+	"""How the customer chose to get one product: the delivery's own name, or where they collect it. The name
+	of a pick-up is often the place alone, which beside a delivery's name reads as a second delivery."""
+	place = " ".join(str(line.get("pickup_location_label") or "").split())
+	if line.get("fulfilment_choice") == PICKUP and place:
+		return _("Pickup at {0}").format(place)
+	return line.get("delivery_offer_public_label")
 
 
 def _area(location):

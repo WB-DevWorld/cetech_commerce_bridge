@@ -12,8 +12,11 @@ are packed and set aside. It is offered only when both of these hold:
   only its shipping options. What each of them is, the shop itself says: it keeps an option in a
   set for pick-up or in one for delivery, and that is read with the order (``medusa/orders.py``).
   Where a delivery set-up of that shop that a person has checked (``delivery_setup.py``) names the
-  option, the set-up's word stands before the shop's. An order that does not say, or that goes in
-  part each way, is never guessed at: the press is not offered;
+  option, the set-up's word stands before the shop's. An order that does not say is never guessed at:
+  the press is not offered. **An order that goes both ways**, a part collected and the rest delivered,
+  can be made ready for the part that is collected, where it is known which goods those are
+  (``both_ways.py``). Ready, waiting and handed over are then said of that part, whatever became of the
+  other one;
 - its Sales Order is submitted, not closed or on hold, and not delivered in full. A draft holds no
   goods for the customer, so nothing is promised from it (``medusa/collection.py`` says why this
   matters for the stock figure).
@@ -69,6 +72,7 @@ import frappe
 from frappe import _
 from frappe.utils import add_days, cint, flt, format_date, getdate, now_datetime
 
+from cetech_commerce_bridge import both_ways
 from cetech_commerce_bridge.one_page import once_a_page
 from cetech_commerce_bridge.store_kinds import CONNECTION, MEDUSA, kind_of
 
@@ -100,6 +104,7 @@ ROW_FIELDS = (
 	"intake_state",
 	"ready_to_collect_on",
 	"collect_by",
+	"store_record",
 )
 
 
@@ -115,6 +120,20 @@ def is_pick_up(order):
 	if kind_of(order.external_instance) == MEDUSA:
 		return _medusa_pick_up(order.external_instance, record)
 	return _woocommerce_pick_up(record)
+
+
+def collected_part(order):
+	"""What ``both_ways.of_order`` says of an order that goes both ways and whose collected goods are known;
+	None for every other order."""
+	both = both_ways.of_order(order)
+	return both if both and both.told and both_ways.part(both, both_ways.COLLECT) else None
+
+
+def _is_handed_over(sales_order, both):
+	"""Whether the customer has what they collect: all of the order, or their part of it."""
+	if both:
+		return not both_ways.is_open(both, both_ways.COLLECT)
+	return flt(sales_order.per_delivered) >= 100
 
 
 def shop_names_the_day(order):
@@ -189,16 +208,19 @@ def _kinds_of_choices(store):
 
 
 def standing(order):
-	"""Where a pick-up order stands, for its pages. None for an order that is not one.
+	"""Where a pick-up order stands, for its pages, or the collected part of an order that goes both ways.
+	None for an order that is neither.
 
 	``ready_on``, ``collect_by``, ``late`` (its last day has passed), ``waits`` (made ready and not
 	handed over yet), ``take_back`` (and this login may say it is not ready after all), ``open`` (it
-	can be made ready now), ``offer`` (and this login may press Ready to Collect) and ``words``.
+	can be made ready now), ``offer`` (and this login may press Ready to Collect), ``question`` (what is asked
+	before that press counts) and ``words``.
 	"""
 	from cetech_commerce_bridge.woocommerce.orders import NOT_FOR_ERPNEXT
 
 	ready_on = order.get("ready_to_collect_on")
-	if not ready_on and not is_pick_up(order):
+	both = collected_part(order)
+	if not ready_on and not both and not is_pick_up(order):
 		return None
 	found = {
 		"ready_on": ready_on,
@@ -208,6 +230,7 @@ def standing(order):
 		"take_back": False,
 		"open": False,
 		"offer": False,
+		"question": None,
 		"words": None,
 	}
 	sales_order = _sales_order(order)
@@ -217,34 +240,46 @@ def standing(order):
 			found["words"] = _(
 				"This order was marked ready to collect on {0}. Its Sales Order has since been cancelled or closed, so there is nothing to hand over. If the customer will not collect it, put the goods back and cancel the order at the shop by hand."
 			).format(since)
-		elif flt(sales_order.per_delivered) >= 100:
+		elif _is_handed_over(sales_order, both):
 			found["words"] = _("It was ready to collect from {0} and has been handed over.").format(since)
 		else:
 			found["waits"] = True
 			found["take_back"] = may_press(order)
 			found["late"] = is_late(order.get("collect_by"))
-			found["words"] = _waiting_words(order, since, order.get("collect_by"), found["late"])
+			words = _waiting_words(order, since, order.get("collect_by"), found["late"])
+			found["words"] = f"{both_ways.collected_words(both)} {words}" if both else words
 		return found
 	if order.get("intake_state") == NOT_FOR_ERPNEXT:
 		# Cancelled at the shop before anything was made: nobody gets it ready, so nothing is said.
 		return found
-	why = _why_not_now(order, sales_order)
+	why = _why_not_now(order, sales_order, both)
+	what = both_ways.collected_words(both) if both else _("The customer collects this order.")
+	then = None
 	if not why:
 		found["open"] = True
 		if may_press(order):
 			found["offer"] = True
-			found["words"] = _(
-				"The customer collects this order. Once it is packed and set aside, press Ready to Collect."
-			)
+			found["question"] = _ready_question(both)
+			then = _("Once it is packed and set aside, press Ready to Collect.")
 		else:
-			found["words"] = _(
-				"The customer collects this order. Once it is packed and set aside, someone with the Sales User or the Stock User role presses Ready to Collect."
+			then = _(
+				"Once it is packed and set aside, someone with the Sales User or the Stock User role presses Ready to Collect."
 			)
 	elif not sales_order or sales_order.docstatus == 0:
-		found["words"] = _(
-			"The customer collects this order. It can be marked ready to collect once its Sales Order is submitted."
-		)
+		then = _("It can be marked ready to collect once its Sales Order is submitted.")
+	if then:
+		found["words"] = f"{what} {then}"
 	return found
+
+
+def _ready_question(both):
+	if both:
+		return _(
+			"Is the part that the customer collects packed and set aside: {0}? Where the shop is told, it may tell the customer that it is ready."
+		).format(both_ways.goods(both, both_ways.COLLECT, left=True))
+	return _(
+		"Is this order packed and set aside for the customer? Where the shop is told, it may tell the customer that the order is ready."
+	)
 
 
 def is_late(collect_by):
@@ -314,14 +349,19 @@ def _order_of_a_press(name, sales_order):
 
 def why_not(order, sales_order=None):
 	"""Why this order cannot be marked ready to collect now, in words for the person, or None."""
-	if not is_pick_up(order):
+	both = both_ways.of_order(order)
+	if both and not both.told and order.get("sales_order"):
+		return both_ways.not_told_words(both)
+	if both and not both_ways.part(both, both_ways.COLLECT) and order.get("sales_order"):
+		return _("The goods that the customer would collect are no longer on the Sales Order.")
+	if not both and not is_pick_up(order):
 		return _(
 			"The shop's record of this order does not say that the customer collects all of it, so it cannot be marked ready to collect here. Deliver it as usual."
 		)
-	return _why_not_now(order, sales_order or _sales_order(order))
+	return _why_not_now(order, sales_order or _sales_order(order), both)
 
 
-def _why_not_now(order, sales_order):
+def _why_not_now(order, sales_order, both=None):
 	if order.intake_state not in DELIVERABLE or not sales_order:
 		return _("This order has no Sales Order yet. Make its Sales Order, check it and submit it first.")
 	if sales_order.docstatus == 0:
@@ -334,6 +374,8 @@ def _why_not_now(order, sales_order):
 		return _(
 			"Its Sales Order is on hold or closed. Open the Sales Order and, under Status, choose Resume or Re-open first."
 		)
+	if both and _is_handed_over(sales_order, both):
+		return _("The customer already has what they collect of this order.")
 	if flt(sales_order.per_delivered) >= 100:
 		return _("All of this order has already been handed over.")
 	return None
@@ -389,8 +431,18 @@ def ready_to_collect(name=None, sales_order=None):
 	)
 	order.ready_to_collect_on, order.collect_by = ready_on, collect_by
 	order.ready_to_collect_by = frappe.session.user
-	words = " ".join([_("Ready to collect."), _last_day_words(order, collect_by)])
-	order.add_comment("Comment", words)
+	both = collected_part(order)
+	words = " ".join(
+		filter(
+			None,
+			(
+				_("Ready to collect."),
+				both and both_ways.collected_words(both),
+				_last_day_words(order, collect_by),
+			),
+		)
+	)
+	order.add_comment("Comment", frappe.utils.escape_html(words) if both else words)
 	_safely(_tell_ready, order)
 	return {
 		"ready_on": str(ready_on),
@@ -436,9 +488,11 @@ def not_ready_after_all(name=None, sales_order=None):
 			),
 			frappe.PermissionError,
 		)
-	if _delivered_in_full(order.sales_order):
+	if _handed_over(order):
 		frappe.throw(
-			_("All of this order has already been handed over, so Ready to Collect cannot be taken back."),
+			_("All of this order has already been handed over, so Ready to Collect cannot be taken back.")
+			if not collected_part(order)
+			else _("The customer already has what they collect, so Ready to Collect cannot be taken back."),
 			frappe.ValidationError,
 		)
 	# One at a time, also when two people press at the same moment.
@@ -616,7 +670,14 @@ def waiting():
 		frappe.qb.from_(order)
 		.join(sales_order)
 		.on(sales_order.name == order.sales_order)
-		.select(order.name, order.sales_order, order.ready_to_collect_on, order.collect_by)
+		.select(
+			order.name,
+			order.sales_order,
+			order.ready_to_collect_on,
+			order.collect_by,
+			order.external_instance,
+			order.store_record,
+		)
 		.where(order.ready_to_collect_on.isnotnull())
 		.where(order.intake_state.isin(DELIVERABLE))
 		.where(sales_order.docstatus == 1)
@@ -628,6 +689,8 @@ def waiting():
 	# One that was collected and brought back waits for sales staff, not for the customer.
 	back = came_back.undecided([row.sales_order for row in rows])
 	rows = [row for row in rows if row.sales_order not in back]
+	# Of an order that goes both ways the customer may have their part, while the rest still waits to be sent.
+	rows = [row for row in rows if not (both := collected_part(row)) or not _is_handed_over(row, both)]
 	found = [
 		frappe._dict(
 			name=row.name,
@@ -651,13 +714,25 @@ def waiting():
 def on_delivery_note_submit(doc, method=None):
 	"""Delivery Note, on submit: an order made ready that is now handed over in full is told as collected."""
 	for order in _ready_orders(_sales_orders(doc)):
-		_safely(_tell_collected, order, doc.name)
+		if _holds_what_is_collected(order, doc):
+			_safely(_tell_collected, order, doc.name)
 
 
 def on_delivery_note_cancel(doc, method=None):
 	"""Delivery Note, on cancel: what it told is taken back if it has not gone, else a person is told."""
 	for order in _ready_orders(_sales_orders(doc)):
-		_safely(_untell_collected, order, doc.name)
+		if _holds_what_is_collected(order, doc):
+			_safely(_untell_collected, order, doc.name)
+
+
+def _holds_what_is_collected(order, note):
+	"""Whether goods that the customer collects are on this Delivery Note: false only for the parcel of an
+	order that goes both ways."""
+	both = both_ways.of_order(order)
+	if not both or not both.told:
+		return True
+	rows = [row.get("so_detail") for row in note.get("items") or []]
+	return both_ways.way_of_rows(both, rows) != both_ways.DELIVER
 
 
 def on_sales_order_cancel(doc, method=None):
@@ -668,7 +743,7 @@ def on_sales_order_cancel(doc, method=None):
 
 
 def _tell_collected(order, delivery_note):
-	if not _delivered_in_full(order.sales_order):
+	if not _handed_over(order):
 		return None
 	if kind_of(order.external_instance) == MEDUSA:
 		from cetech_commerce_bridge.medusa import collection as medusa_collection
@@ -864,9 +939,10 @@ def _ready_orders(sales_orders):
 	)
 
 
-def _delivered_in_full(sales_order):
-	row = frappe.db.get_value("Sales Order", sales_order, ["docstatus", "per_delivered"], as_dict=True)
-	return bool(row and row.docstatus == 1 and flt(row.per_delivered) >= 100)
+def _handed_over(order):
+	"""Whether the customer has all they collect of this order."""
+	row = _sales_order(order)
+	return bool(row and row.docstatus == 1 and _is_handed_over(row, collected_part(order)))
 
 
 def _safely(function, order, *args):

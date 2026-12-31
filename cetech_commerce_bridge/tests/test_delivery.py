@@ -225,7 +225,7 @@ class TestTheRecordRead(DeliveryCase):
 		found = delivery.details(pickup)
 		self.assertEqual(found["de_fulfilment"], "Pickup")
 		self.assertEqual(found["de_pickup_location"], "Ring Road Shop (Ring Road Central, Accra)")
-		self.assertEqual(found["de_delivery_option"], "Shop pickup")
+		self.assertEqual(found["de_delivery_option"], "Pickup at Ring Road Shop")
 		self.assertEqual(found["de_charge"], 0)
 
 	def test_an_order_without_the_engine_says_so_and_still_knows_cash_on_delivery(self):

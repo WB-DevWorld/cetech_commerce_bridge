@@ -22,7 +22,9 @@ or in_transit, delivered), so each change reads the shipment first and walks it 
 each step with ``expected_status`` and an Idempotency-Key of its own; a step it already passed is
 left alone and nothing ever goes back. A shipment the engine
 shows as delayed, failed, returned or cancelled stops for a person, as does an order with several
-deliveries when ERPNext has delivered only part of it (which shipment went cannot be told).
+deliveries when ERPNext has delivered only part of it (which shipment went cannot be told). Of an order
+that goes both ways (``both_ways.py``) the Delivery Note of the goods that are collected moves no delivery,
+and that of the goods that are delivered moves no pick-up.
 
 **An order the customer collects** (D79, CETECH-ERPNext issue 205) is left alone until a person
 presses Ready to Collect on its store order (``collection.py``). The press moves its pick-up
@@ -59,6 +61,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, get_datetime, get_system_timezone
 
+from cetech_commerce_bridge import both_ways
 from cetech_commerce_bridge.sending import (
 	CHANGE,
 	NEEDS_ATTENTION,
@@ -247,6 +250,10 @@ def tell(delivery_note, target, extra):
 	for order, sales_order in _woocommerce_orders(delivery_note):
 		if not cint(frappe.db.get_value(CONNECTION, order.external_instance, SWITCH)):
 			continue
+		if both_ways.way_of_note(order, delivery_note) == both_ways.COLLECT:
+			# The part that the customer collects, of an order whose other part is delivered: nothing of the
+			# delivery has moved. The hand-over is told by collection.py.
+			continue
 		number = str(order.store_order_id or "").strip()
 		if not number.isdigit():
 			continue
@@ -255,7 +262,7 @@ def tell(delivery_note, target, extra):
 			"target": target,
 			"delivery_note": delivery_note,
 			"store_order": order.name,
-			"whole_order": _delivered_in_full(sales_order),
+			"whole_order": _all_is_sent(order, sales_order),
 		}
 		for field in ("tracking", "occurred_at", "shipment", "delivery_trip"):
 			if extra.get(field):
@@ -600,12 +607,20 @@ def _woocommerce_orders(delivery_note):
 		order = frappe.db.get_value(
 			ORDER,
 			{"sales_order": sales_order},
-			["name", "external_instance", "store_order_id", "order_number"],
+			["name", "external_instance", "store_order_id", "order_number", "sales_order", "store_record"],
 			as_dict=True,
 		)
 		if order and kind_of(order.external_instance) == WOOCOMMERCE:
 			found.append((order, sales_order))
 	return found
+
+
+def _all_is_sent(order, sales_order):
+	"""Whether everything that is delivered has left: of an order that goes both ways, its delivered part."""
+	both = both_ways.of_order(order)
+	if both and both.told:
+		return not both_ways.is_open(both, both_ways.DELIVER)
+	return _delivered_in_full(sales_order)
 
 
 def _delivered_in_full(sales_order):

@@ -29,6 +29,9 @@ module reads their answers and the records, and puts them in order:
    that note submitted when the goods leave; and **Arrived**, only for an order whose Delivery Note
    an ERPNext Shipment or Delivery Trip names, from the Shipment's Tracking Status or the trip's stop.
    A Shipment that says Returned or Lost is a failed delivery: a person decides what happens next.
+   An order that goes both ways (``both_ways.py``) has the steps of both, each part a Delivery Note of
+   its own, and either part may be first. The part that comes next leads; the other one is said beside
+   it for as long as it is open.
 5. **Invoiced**: accounts book the customer's Sales Invoice for the goods that left, or for an order
    with nothing to deliver, and a credit note for goods that came back after it (guided/invoices.py).
 
@@ -50,7 +53,8 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, format_date, get_datetime, getdate
 
-from cetech_commerce_bridge import collection, paid_orders, waiting_money
+from cetech_commerce_bridge import both_ways, collection, paid_orders, waiting_money
+from cetech_commerce_bridge.both_ways import COLLECT, DELIVER
 from cetech_commerce_bridge.guided import (
 	abroad,
 	addresses,
@@ -92,7 +96,6 @@ NEEDS_A_PERSON = "Needs a Person"
 NOT_FOR_ERPNEXT = "Not for ERPNext"
 DEALT_WITH = "Dealt With by Hand"
 
-COLLECT, DELIVER = "collect", "deliver"
 # The keys of the steps. `ORDER_STEP` is the store order itself.
 ORDER_STEP, CHECKED, PAID, READY, HANDED, PACKED, SENT, ARRIVED, INVOICED = (
 	"order",
@@ -105,6 +108,8 @@ ORDER_STEP, CHECKED, PAID, READY, HANDED, PACKED, SENT, ARRIVED, INVOICED = (
 	"arrived",
 	"invoiced",
 )
+# The steps of the goods, for an order that is delivered and for one that is collected.
+STEPS_OF = {DELIVER: (PACKED, SENT, ARRIVED), COLLECT: (READY, HANDED)}
 DONE, HERE, TODO, OPEN, WAITS, BLOCKED = "done", "here", "todo", "open", "waiting", "blocked"
 # ERPNext's own words for a Shipment that did not reach the customer.
 RETURNED, LOST = "Returned", "Lost"
@@ -120,7 +125,7 @@ MOST_LOOKED_AT = 500
 # ----------------
 
 
-def path(order, lines=(), here=None):
+def path(order, lines=(), here=None, way=None):
 	"""Where one order stands, for whoever looks: its steps, who did what, the next action and the way
 	back.
 
@@ -128,10 +133,13 @@ def path(order, lines=(), here=None):
 	it, through the store order or through the ERPNext document they have open.
 	``lines``: what was bought, as ``simple._lines`` gives it, for the page that shows them.
 	``here``: ``(doctype, name)`` of the ERPNext document on screen, for its form's line.
+	``way``: ``collect`` or ``deliver``, for a Delivery Note that is not saved yet and holds that part of an
+	order that goes both ways.
 
 	Returns ``name`` (only for a person who may read the store order), ``sales_order`` (only for one
 	who may read it: whoever packs an order presses Ready to Collect by it, ``collection.packs``),
-	``number``, ``shop``, ``company``, ``kind`` (``collect`` or ``deliver``) with ``kind_words``,
+	``number``, ``shop``, ``company``, ``kind`` (``collect`` or ``deliver``; of an order that goes both ways,
+	the part that comes next) with ``kind_words``,
 	``phase`` (the part of the whole way it stands at: ``fulfilment``, or ``support``),
 	``customer`` and ``total`` (only for a person who may read the store order), ``where_to`` (over a
 	form about the goods: the delivery the customer chose, who gets it, the place, the phone, their note and
@@ -142,16 +150,20 @@ def path(order, lines=(), here=None):
 	somebody else), ``back`` and ``queue``.
 	"""
 	reads_order = bool(frappe.has_permission(ORDER, "read", doc=order.name))
-	facts, card, booking, invoicing, also, others, goods = _decide(order, lines, here)
+	facts, card, booking, invoicing, also, others, goods = _decide(order, lines, here, way)
 	steps = _steps(order, facts, goods, booking, invoicing, here)
 	reads_sales_order = bool(
 		order.sales_order
 		and frappe.db.exists(SALES_ORDER, order.sales_order)
 		and frappe.has_permission(SALES_ORDER, "read", doc=order.sales_order)
 	)
-	there = where_to.on_form(order) if here and here[0] in GOODS_FORMS else None
+	there = where_to.on_form(order, _goods_on(here, facts)) if here and here[0] in GOODS_FORMS else None
 	if there:
 		there["paper"] = where_to.paper(here, facts.notes)
+		said = " ".join(f"{one.get('why')} {one.get('tip')}" for one in (card, *also))
+		if there["collected"] and there["collected"] in said:
+			# Said once: a card names it, as long as it is still to be handed over.
+			there["collected"] = None
 	return {
 		"name": order.name if reads_order else None,
 		"sales_order": order.sales_order if reads_sales_order else None,
@@ -180,6 +192,8 @@ def path(order, lines=(), here=None):
 def _kind_words(facts):
 	if facts.sales_order and cint(facts.sales_order.skip_delivery_note):
 		return _("There is nothing to deliver")
+	if facts.both or facts.unclear:
+		return _("A part is delivered, and the customer collects the rest")
 	if facts.kind == COLLECT:
 		return _("The customer collects it")
 	if facts.abroad:
@@ -187,7 +201,20 @@ def _kind_words(facts):
 	return _("It is delivered to the customer")
 
 
-def _decide(order, lines=(), here=None):
+def _goods_on(here, facts):
+	"""Which part of an order that goes both ways the form on screen is about: that of its Delivery Note, what
+	is delivered on a courier's Shipment, and on the Sales Order what is still to go, or None for both parts."""
+	if not facts.both:
+		return None
+	if here[0] == SALES_ORDER:
+		still = [way for way in both_ways.WAYS if both_ways.is_open(facts.both, way)]
+		return still[0] if len(still) == 1 else None
+	if here[0] == SHIPMENT:
+		return DELIVER
+	return next((note.way for note in facts.notes if note.name == here[1]), None) or facts.kind
+
+
+def _decide(order, lines=(), here=None, way=None):
 	"""The next action of an order for the person who looks, and what else is open: the part of
 	``path`` that the row of a list needs too. Returns the facts, the card, the booking of the payment,
 	the customer's invoice as a task, what else this person may do, sentences on what waits for
@@ -195,11 +222,13 @@ def _decide(order, lines=(), here=None):
 	wait for."""
 	from cetech_commerce_bridge import simple
 
-	facts = _facts(order)
-	card = simple.next_step(order, lines)
+	facts = _facts(order, here, way)
+	card = simple.next_step(order, lines, facts.kind if facts.both else None)
 	over = withdrawn.is_over(order, facts.sales_order)
 	facts.withdrawn = over or card.get("case") == simple.WITHDRAWN_AFTER
-	_name_by_outcome(card, facts)
+	# Of an order that goes both ways, the card is about the part that comes next.
+	of_card = _of_part(facts, facts.kind) if facts.both else facts
+	_name_by_outcome(card, of_card)
 	withdrawn.say_so(card, order, facts)
 	_not_into_a_refusal(card, facts)
 	if not (
@@ -207,7 +236,9 @@ def _decide(order, lines=(), here=None):
 		or shop_settings.say_so(card, order)
 		or came_back.say_so(card, order, facts)
 	):
-		shelf.say_so(card, facts)
+		shelf.say_so(card, of_card)
+	second = None if _on_one_part(here, facts) else _other_part(order, facts, lines)
+	_say_which_part(card, facts, facts.kind, beside=second)
 	where_to.say_so(card, order, facts)
 	checks = order.intake_state == NEEDS_A_PERSON and cint(order.payment_problem) and not facts.withdrawn
 	known = checks and (
@@ -231,8 +262,14 @@ def _decide(order, lines=(), here=None):
 	invoicing = invoices.task(order, facts)
 	_say_what_left(card, order, facts, invoicing)
 	cash.say_so(card, order, facts, invoicing)
-	card = _failed_delivery(facts) or _still_on_the_way(card, facts)
+	failed = _failed_delivery(facts)
+	if failed and facts.both and facts.kind == COLLECT:
+		# The parcel came back while the customer's own part still waits here: both are said.
+		second = card
+	card = failed or _still_on_the_way(card, facts)
 	also, others = after_sale.claims(facts)
+	if second:
+		(also if second["buttons"] else others).append(second if second["buttons"] else _then(second))
 	if asked := after_sale.card(order, facts):
 		if order.intake_state == NEEDS_A_PERSON and card.get("buttons"):
 			# What the shop asks comes first; what the customer said stands beside it.
@@ -286,16 +323,135 @@ def _whose_work(card, is_goods, papers, form, facts):
 	return "stock" if submitted else "orders"
 
 
+def _of_part(facts, way):
+	"""The facts as they stand for one part of an order that goes both ways: its own Delivery Notes, its own
+	lines of the Sales Order (``rows``), and how much of it is delivered."""
+	part = frappe._dict(facts)
+	part.update(
+		kind=way,
+		collect=facts.standing if way == COLLECT else None,
+		rows=both_ways.names(facts.both, way),
+		# A Delivery Note that holds goods of both parts is a note of either.
+		notes=[note for note in facts.notes if note.way in (None, way)],
+	)
+	if facts.sales_order:
+		part.sales_order = frappe._dict(facts.sales_order, per_delivered=both_ways.share(facts.both, way))
+	return part
+
+
+def _on_one_part(here, facts):
+	"""Whether a Delivery Note that is not submitted yet is on screen, new or saved: whoever has it open does that
+	one thing, and what is said of the other part needs no buttons beside it."""
+	if not facts.both or not here or here[0] != DELIVERY_NOTE:
+		return False
+	return not here[1] or any(note.name == here[1] and note.docstatus == 0 for note in facts.notes)
+
+
+def _say_which_part(card, facts, way, beside=None):
+	"""What the card of an order that goes both ways is about, and what the other part is: whoever packs reads
+	here which goods stay out of the parcel. ``beside``: the other part's own card, where it stands on the same
+	page and names its goods."""
+	sales_order = facts.sales_order
+	if not sales_order or sales_order.docstatus > 1 or facts.withdrawn or card.get("tone") == "gray":
+		return
+	if facts.unclear:
+		_add_tip(card, both_ways.not_told_words(facts.unclear))
+		return
+	both = facts.both
+	if not both or flt(sales_order.per_delivered) >= 100:
+		return
+	if sales_order.docstatus == 0:
+		_add_tip(card, _("This order goes both ways."), both_ways.words(both))
+		return
+	if card.get("tone") not in ("blue", None) and not card.get("case"):
+		return
+	usual = not card.get("case")
+	draft = _draft_note(_of_part(facts, way))
+	other = COLLECT if way == DELIVER else DELIVER
+	if usual and way == DELIVER:
+		card["title"] = (
+			_("Send out the part that is delivered") if draft else _("Pack the part that is delivered")
+		)
+		card["why"] = " ".join(
+			filter(
+				None,
+				(_("To be delivered: {0}.").format(both_ways.goods(both, DELIVER, left=True)), card["why"]),
+			)
+		)
+	elif usual and facts.standing and facts.standing.get("open"):
+		card["title"] = _("Get the part that the customer collects ready")
+	if draft and not draft.way and both_ways.is_open(both, other):
+		_add_tip(
+			card,
+			_("Delivery Note {0} holds goods of both parts.").format(draft.name),
+			both_ways.collected_words(both),
+			_("Take them out of it, unless all of the order goes at once."),
+		)
+	elif both_ways.is_open(both, other):
+		if beside and other == COLLECT:
+			what = _("Leave out what the customer collects.")
+		elif other == COLLECT:
+			what = both_ways.collected_words(both)
+		else:
+			what = (
+				None
+				if beside
+				else _("To be delivered: {0}.").format(both_ways.goods(both, DELIVER, left=True))
+			)
+		_add_tip(
+			card, what, _("The other part has a Delivery Note of its own, and either part may be first.")
+		)
+
+
+def _add_tip(card, *words):
+	card["tip"] = " ".join(filter(None, (card.get("tip"), *words)))
+
+
+def _other_part(order, facts, lines=()):
+	"""The card of the part that does not come next, for as long as it is open: whoever packs may do it first,
+	and the customer may come before the parcel leaves. None for every other order."""
+	from cetech_commerce_bridge import simple
+
+	sales_order = facts.sales_order
+	if not facts.both or not sales_order or sales_order.docstatus != 1:
+		return None
+	way = COLLECT if facts.kind == DELIVER else DELIVER
+	if (
+		facts.withdrawn
+		or facts.get("back")
+		or order.intake_state not in (MADE, DEALT_WITH)
+		or sales_order.status in ("On Hold", "Closed")
+		or not both_ways.is_open(facts.both, way)
+	):
+		return None
+	card, part = simple.next_step(order, lines, way), _of_part(facts, way)
+	_name_by_outcome(card, part)
+	_not_into_a_refusal(card, part)
+	shelf.say_so(card, part)
+	_say_which_part(card, facts, way)
+	# What is said of the other part stands on the card that leads.
+	card["tip"] = None
+	card["every_button"] = 1
+	return card
+
+
 @frappe.whitelist()
 @one_page()
 def for_document(
-	doctype, name=None, sales_order=None, delivery_note=None, return_against=None, sales_invoice=None
+	doctype,
+	name=None,
+	sales_order=None,
+	delivery_note=None,
+	return_against=None,
+	sales_invoice=None,
+	rows=None,
 ):
 	"""The same for the ERPNext form a person has open: a Sales Order, Delivery Note, Payment Entry,
 	Sales Invoice or courier's Shipment that belongs to an order of a shop. None for any other
 	document, and for a person who may not read that document. It reads only.
 
-	``sales_order``: for a Delivery Note that is not saved yet, the Sales Order it was made from.
+	``sales_order``: for a Delivery Note that is not saved yet, the Sales Order it was made from, and ``rows``
+	which lines of it.
 	``delivery_note``: for a Shipment or an invoice that is not saved yet, the Delivery Note it was made
 	from. ``sales_order``: the same for the invoice of an order with nothing to deliver.
 	``sales_invoice``: for a Payment Entry that is not saved yet, the invoice it is for.
@@ -310,7 +466,7 @@ def for_document(
 	if doctype == DELIVERY_NOTE and return_against and not (name and frappe.db.exists(doctype, name)):
 		return _for_new_return(return_against)
 	if doctype == DELIVERY_NOTE and sales_order and not (name and frappe.db.exists(doctype, name)):
-		return _for_new_delivery_note(sales_order)
+		return _for_new_delivery_note(sales_order, frappe.parse_json(rows) if rows else ())
 	if doctype == SHIPMENT and delivery_note and not (name and frappe.db.exists(doctype, name)):
 		return _for_new_shipment(delivery_note)
 	if doctype == SALES_INVOICE and return_against and not (name and frappe.db.exists(doctype, name)):
@@ -333,7 +489,7 @@ def for_document(
 	return path(frappe.get_doc(ORDER, order), here=(doctype, name))
 
 
-def _for_new_delivery_note(sales_order):
+def _for_new_delivery_note(sales_order, rows=()):
 	"""A Delivery Note just made from the Sales Order and not saved yet: the one thing to do is save it."""
 	if not frappe.db.exists(SALES_ORDER, sales_order):
 		return None
@@ -342,10 +498,15 @@ def _for_new_delivery_note(sales_order):
 	order = order_of(SALES_ORDER, sales_order)
 	if not order or not frappe.has_permission(DELIVERY_NOTE, "create"):
 		return None
-	found = path(frappe.get_doc(ORDER, order), here=(DELIVERY_NOTE, None))
-	collects = found["kind"] == COLLECT
-	amount = cash.to_collect(frappe.get_doc(ORDER, order))
-	found["others"] = [_then(found["next"]), *found["others"]]
+	doc = frappe.get_doc(ORDER, order)
+	both = both_ways.of_order(doc)
+	both = both if both and both.told else None
+	way = both_ways.way_of_rows(both, rows) if both else None
+	found = path(doc, here=(DELIVERY_NOTE, None), way=way)
+	collects = found["kind"] == COLLECT and (way or not both)
+	amount = cash.to_collect(doc)
+	if not both:
+		found["others"] = [_then(found["next"]), *found["others"]]
 	found["next"] = {
 		"tone": "blue",
 		"title": _("Save this draft Delivery Note"),
@@ -371,8 +532,31 @@ def _for_new_delivery_note(sales_order):
 			}
 		],
 	}
+	if both:
+		_say_what_is_on_it(found["next"], both, way)
 	found["back"] = {"label": _("Back to the Sales Order"), "doctype": SALES_ORDER, "name": sales_order}
 	return found
+
+
+def _say_what_is_on_it(card, both, way):
+	"""Which part of an order that goes both ways a new Delivery Note holds."""
+	if way == COLLECT:
+		card["why"] = _(
+			"It holds what the customer collects: {0}. It is not saved yet. Check the quantities against the goods you set aside."
+		).format(both_ways.goods(both, COLLECT, left=True))
+	elif way == DELIVER:
+		card["why"] = _(
+			"It holds what is delivered: {0}. It is not saved yet. Check the quantities against the goods you packed."
+		).format(both_ways.goods(both, DELIVER, left=True))
+		if both_ways.is_open(both, COLLECT):
+			_add_tip(card, both_ways.collected_words(both), _("They are not on it."))
+	else:
+		_add_tip(
+			card,
+			_("It holds goods of both parts."),
+			both_ways.collected_words(both),
+			_("Take them out of it before you save, unless all of the order goes at once."),
+		)
 
 
 def _for_new_return(delivery_note):
@@ -611,9 +795,10 @@ def _against(doctype, names, field):
 # --------------------
 
 
-def _facts(order):
+def _facts(order, here=None, way=None):
 	"""Everything the steps are read from, gathered once. Read without asking who looks: the steps of
-	an order are the same for everybody, and what a person may open or press is asked separately."""
+	an order are the same for everybody, and what a person may open or press is asked separately.
+	``here`` and ``way``: which part of an order that goes both ways is on screen (``path``)."""
 	facts = frappe._dict(
 		sales_order=None,
 		notes=[],
@@ -629,7 +814,12 @@ def _facts(order):
 		failed={},
 		collect=None,
 		invoices=None,
+		# An order that goes both ways (both_ways.py), and one of which it is no longer known what goes how.
+		both=None,
+		unclear=None,
 	)
+	if both := both_ways.of_order(order):
+		facts["both" if both.told else "unclear"] = both
 	if order.sales_order:
 		facts.sales_order = frappe.db.get_value(
 			SALES_ORDER,
@@ -670,6 +860,8 @@ def _facts(order):
 		facts.notes = [row for row in rows if not cint(row.is_return)]
 		facts.returns = [row for row in rows if cint(row.is_return) and row.docstatus == 1]
 		facts.return_drafts = [row for row in rows if cint(row.is_return) and row.docstatus == 0]
+		for row in facts.notes if facts.both else ():
+			row.way = both_ways.way_of_rows(facts.both, both_ways.rows_of_note(row.name))
 		sent = [row.name for row in facts.notes if row.docstatus == 1]
 		facts.invoices = invoices.of_order(facts.sales_order, sent, [row.name for row in facts.returns])
 		facts.payment = _payment(order, facts.invoices)
@@ -680,17 +872,48 @@ def _facts(order):
 			facts.on_board = _on_the_board(facts.sales_order.company)
 			_read_the_riders(facts, sent)
 	facts.invoices = facts.invoices or invoices.of_order(None)
-	facts.collect = collection.standing(order)
-	facts.kind = COLLECT if facts.collect else DELIVER
-	facts.abroad = None if facts.collect else abroad.country(order, facts.company)
+	facts.standing = collection.standing(order)
+	if facts.both:
+		facts.kind = way or _part_that_leads(facts, here)
+		facts.collect = facts.standing if facts.kind == COLLECT else None
+	else:
+		facts.collect = facts.standing
+		facts.kind = COLLECT if facts.collect else DELIVER
+	facts.abroad = abroad.country(order, facts.company) if facts.both or not facts.collect else None
 	# What the customer takes at the counter waits for no rider: the board leaves it out too.
-	facts.on_board = facts.on_board and facts.kind == DELIVER
+	facts.on_board = facts.on_board and (bool(facts.both) or facts.kind == DELIVER)
 	after_sale.read(order, facts)
 	# An order that a coupon made free has no money to book, and no draft payment to miss.
 	facts.makes_payments = flt(order.total) > 0 and bool(
 		cint(frappe.db.get_value(CONNECTION, order.external_instance, "make_payment_entries"))
 	)
 	return facts
+
+
+def _part_that_leads(facts, here):
+	"""Which part of an order that goes both ways comes next: that of the Delivery Note on screen, until all of
+	it has gone; the one that is still open; the one somebody has begun; and what is delivered before what is
+	collected, unless only the goods to collect are on the shelf."""
+	both, sales_order = facts.both, facts.sales_order
+	note = (
+		here and here[0] == DELIVERY_NOTE and next((row for row in facts.notes if row.name == here[1]), None)
+	)
+	still = [way for way in both_ways.WAYS if both_ways.is_open(both, way)]
+	if note and note.way and (note.docstatus == 0 or note.way in still):
+		return note.way
+	if len(still) != 2 or not sales_order or sales_order.docstatus != 1:
+		return both_ways.first(both)
+	begun = {row.way for row in facts.notes if row.docstatus == 0}
+	if len(begun) == 1 and (way := begun.pop()):
+		return way
+	set_aside = facts.standing and facts.standing.get("ready_on")
+	if not begun and not set_aside and _is_short(sales_order, both, DELIVER):
+		return DELIVER if _is_short(sales_order, both, COLLECT) else COLLECT
+	return DELIVER
+
+
+def _is_short(sales_order, both, way):
+	return bool(shelf.short([sales_order.name], both_ways.names(both, way)))
 
 
 def _notes_of(sales_order):
@@ -861,7 +1084,12 @@ def _steps(order, facts, card, booking, invoicing, here):
 	after = bool(sales_order and sales_order.docstatus == 1)
 	delivered = over or (after and flt(sales_order.per_delivered) >= 100)
 	nothing_to_deliver = bool(after and cint(sales_order.skip_delivery_note))
-	if facts.kind == COLLECT:
+	aside = ()
+	if facts.both:
+		steps += _steps_of_both(order, facts, after, over)
+		if len(both_ways.ways_of(facts.both)) == 2:
+			aside = STEPS_OF[COLLECT if facts.kind == DELIVER else DELIVER]
+	elif facts.kind == COLLECT:
 		steps += _collect_steps(order, facts, after, delivered)
 	elif not nothing_to_deliver:
 		steps += _deliver_steps(facts, after, delivered)
@@ -871,9 +1099,9 @@ def _steps(order, facts, card, booking, invoicing, here):
 		_say_it_came_back(steps, facts)
 	_stopped(steps, order, sales_order, facts.get("withdrawn"))
 	for_whom = addresses.step_words() if facts.get("address_closed") else card.get("waits_for")
-	_mark_current(steps, card, for_whom)
+	_mark_current(steps, card, for_whom, aside)
 	shown = _one_present(
-		steps, _step_of(here, facts) if here else _current(steps), booking, invoicing, bool(here), card
+		steps, _step_of(here, facts) if here else _current(steps, aside), booking, invoicing, bool(here), card
 	)
 	for number, step in enumerate(steps, start=1):
 		step["number"] = number
@@ -889,9 +1117,15 @@ def _steps(order, facts, card, booking, invoicing, here):
 def _say_it_came_back(steps, facts):
 	"""The goods had left and came back: the steps of the goods say that, and not that they are to be
 	packed."""
-	last = next(step for step in reversed(steps) if step["key"] in (SENT, HANDED))
+	keys = (SENT, HANDED)
+	if facts.both:
+		# Of an order that goes both ways, the part that came back.
+		notes = {row.name: row.way for row in facts.notes}
+		way = notes.get(facts.returns[-1].return_against) or facts.kind
+		keys = STEPS_OF[way][:2]
+	last = next(step for step in reversed(steps) if step["key"] in keys)
 	for step in steps:
-		if step["key"] in (PACKED, READY):
+		if step["key"] in (PACKED, READY) and (not facts.both or step["key"] in keys):
 			step.update(state=DONE, note=None)
 	back = _("it came back on {0}").format(_date(facts.returns[-1].posting_date))
 	if facts.back == came_back.OVER:
@@ -943,11 +1177,11 @@ def _one_present(steps, shown, booking, invoicing, on_form, card):
 	return shown
 
 
-def _current(steps):
+def _current(steps, aside=()):
 	"""The step an order stands at, for its own page: the first of the goods that is not done, or the
-	last one when all are."""
+	last one when all are. ``aside``: the steps of the part that does not come next."""
 	for step in steps:
-		if step["state"] != DONE and step["key"] != PAID:
+		if step["state"] != DONE and step["key"] != PAID and step["key"] not in aside:
 			return step["key"]
 	return steps[-1]["key"]
 
@@ -1074,8 +1308,25 @@ def _invoice_step(facts, invoicing, gone):
 	return step
 
 
+def _steps_of_both(order, facts, after, over):
+	"""The steps of an order that goes both ways: first those of what is delivered, then those of what the
+	customer collects, always in this order. A part that a person took off the Sales Order has none."""
+	steps = []
+	for way in both_ways.ways_of(facts.both):
+		part = _of_part(facts, way)
+		done = over or (after and not both_ways.is_open(facts.both, way))
+		if way == DELIVER:
+			steps += _deliver_steps(part, after, done)
+		else:
+			steps += _collect_steps(order, part, after, done)
+	names = {PACKED: _("Packed, to deliver"), READY: _("Set aside, to collect")}
+	for step in steps:
+		step["label"] = names.get(step["key"], step["label"])
+	return steps
+
+
 def _collect_steps(order, facts, after, delivered):
-	found = facts.collect
+	found = facts.collect or {}
 	ready = _step(READY, _("Packed and set aside"), opens=(ORDER, order.name))
 	handed = _step(HANDED, _("Handed over"))
 	note = _draft_note(facts) or _last_note(facts)
@@ -1202,7 +1453,12 @@ def _back_after_failing(facts):
 def _still_out(facts):
 	"""The submitted Delivery Notes whose goods did not come back after a failed delivery."""
 	back = _back_after_failing(facts)
-	return [row.name for row in facts.notes if row.docstatus == 1 and row.name not in back]
+	return [
+		row.name
+		for row in facts.notes
+		# Of an order that goes both ways, what the customer took at the counter was never on its way.
+		if row.docstatus == 1 and row.name not in back and row.get("way") != COLLECT
+	]
 
 
 def _shipments_out(facts):
@@ -1243,16 +1499,16 @@ def _stopped(steps, order, sales_order, withdrawn=False):
 			step.update(state=TODO, note=_("Not done: the order was cancelled"), gone=True)
 
 
-def _mark_current(steps, card, for_whom=None):
+def _mark_current(steps, card, for_whom=None, aside=()):
 	"""The first step of the goods that is not done is where the order stands: "you are here" when this
 	person has the next action, "waiting" when somebody else has. A step that is blocked keeps its
 	word. The payment and the invoice have their own words: they are the part of accounts.
 
 	A press that only takes something back is not the next action: with nothing else to press, the
 	step waits for somebody else. ``for_whom``: who that is in a few words, where the card says it at
-	length."""
+	length. ``aside``: the steps of the part of an order that goes both ways that does not come next."""
 	for step in steps:
-		if step["state"] == DONE or step["key"] in (PAID, INVOICED) or step.get("gone"):
+		if step["state"] == DONE or step["key"] in (PAID, INVOICED, *aside) or step.get("gone"):
 			continue
 		if step["state"] == TODO:
 			mine = any(not button.get("minor") for button in card.get("buttons") or [])
@@ -1354,7 +1610,21 @@ def _name_by_outcome(card, facts):
 			)
 			if card.get("why") == _("On the Sales Order, choose Create, then Delivery Note."):
 				card["why"] = _("Pack the goods. Then make its Delivery Note.")
-			if _back_after_failing(facts):
+			if facts.get("rows") is not None:
+				button["part"] = both_ways.press(facts.kind)
+				if facts.kind == COLLECT:
+					# Both parts may be open on one page, so the two buttons do not share a name.
+					button["label"] = _("Make the Delivery Note for what they collect")
+				button["does"] = (
+					_(
+						"It opens a new Delivery Note with the goods that the customer collects, and nothing else. It is a draft: nothing leaves stock yet."
+					)
+					if facts.kind == COLLECT
+					else _(
+						"It opens a new Delivery Note with the goods that are delivered, and nothing else. It is a draft: nothing leaves stock yet."
+					)
+				)
+			if facts.kind == DELIVER and _back_after_failing(facts):
 				# What to agree with the customer comes before a second try.
 				card["title"] = _("Send it again")
 				card["why"] = _(
@@ -1522,6 +1792,9 @@ def _say_what_left(card, order, facts, invoicing):
 	way = _on_the_way(facts)
 	if nothing_to_deliver:
 		pass
+	elif facts.both and len(both_ways.ways_of(facts.both)) == 2:
+		if not way or way[0] != DONE:
+			card["title"] = _("Sent out and handed over")
 	elif facts.kind == COLLECT:
 		card["title"] = _("Handed over")
 	elif not way or way[0] != DONE:
@@ -1981,7 +2254,7 @@ def _act_here(card, here, facts):
 		if doctype == SALES_ORDER:
 			button["label"] = _("Submit the Sales Order")
 			words = _("It is a draft made from the shop's order. Check it, then submit it.")
-			card["why"] = f"{facts.collect} {words}" if facts.get("collect") else words
+			card["why"] = f"{facts.cash_words} {words}" if facts.get("cash_words") else words
 			button["does"] = _(
 				"Check it against the shop's order first. Submitting holds the goods for this customer; it books no money."
 			)
@@ -2110,12 +2383,14 @@ def _did(order, facts):
 		later.append(
 			(
 				order.ready_to_collect_on,
-				_("{0} marked it ready to collect on {1}.").format(
-					_person(order.ready_to_collect_by), _day(order.ready_to_collect_on)
-				),
+				(
+					_("{0} marked what the customer collects ready on {1}.")
+					if facts.both
+					else _("{0} marked it ready to collect on {1}.")
+				).format(_person(order.ready_to_collect_by), _day(order.ready_to_collect_on)),
 			)
 		)
-	if facts.kind == COLLECT:
+	if facts.kind == COLLECT or facts.both:
 		for when, who in collection.taken_back(order.name):
 			later.append(
 				(
@@ -2131,8 +2406,7 @@ def _did(order, facts):
 		when, words = _submitted(
 			DELIVERY_NOTE,
 			note.name,
-			_("{0} handed it over on {1}.") if facts.kind == COLLECT else _("{0} sent it out on {1}."),
-			_("It was handed over.") if facts.kind == COLLECT else _("It was sent out."),
+			*_how_a_note_left(facts, note),
 		)
 		# Where no record of its changes tells when it was submitted, the note's own time places it.
 		later.append((when or note.creation, words))
@@ -2250,6 +2524,19 @@ def _did(order, facts):
 	return [line for line in did if line]
 
 
+def _how_a_note_left(facts, note):
+	"""Handed over or sent out, by a person's name and plainly: of an order that goes both ways, which part."""
+	if facts.both and note.way == COLLECT:
+		return _("{0} handed over what the customer collects on {1}."), _(
+			"What the customer collects was handed over."
+		)
+	if facts.both and note.way == DELIVER:
+		return _("{0} sent out what is delivered on {1}."), _("What is delivered was sent out.")
+	if not facts.both and facts.kind == COLLECT:
+		return _("{0} handed it over on {1}."), _("It was handed over.")
+	return _("{0} sent it out on {1}."), _("It was sent out.")
+
+
 def _riders_said(facts):
 	"""How each delivery with our own riders went, for "Everything so far"."""
 	said = []
@@ -2363,6 +2650,9 @@ def _back(steps, here, order, reads_order):
 	for step in reversed(steps[:shown]):
 		record = step.get("record")
 		if not record or (here and (record["doctype"], record["name"]) == tuple(here)):
+			continue
+		if here and here[0] == DELIVERY_NOTE == record["doctype"]:
+			# Goods that go in two parts have two: the way back is the order's, not from one to the other.
 			continue
 		if record["doctype"] == ORDER:
 			if not here:
@@ -2915,7 +3205,9 @@ def _open_sales_orders():
 			# Sales staff say first whether it is sent again (guided/came_back.py).
 			continue
 		order.drafts = drafts.get(order.sales_order, [])
-		order.collects = bool(order.ready_to_collect_on) or collection.is_pick_up(order)
+		both = both_ways.of_order(order)
+		order.both = both if both and both.told and len(both_ways.ways_of(both)) == 2 else None
+		order.collects = not order.both and (bool(order.ready_to_collect_on) or collection.is_pick_up(order))
 		order.abroad = None if order.collects else abroad.country(order, company_of[order.sales_order])
 		order.shop = order.store_name or order.external_instance
 		found.append(order)
@@ -2939,8 +3231,8 @@ def _packed_drafts(sales_orders):
 
 
 def _pack_group(waiting):
-	rows = []
-	waiting = [order for order in waiting if not order.drafts]
+	rows = _pack_in_parts([order for order in waiting if order.both])
+	waiting = [order for order in waiting if not order.drafts and not order.both]
 	missing = shelf.short([order.sales_order for order in waiting])
 	asked = {**for_orders.for_rows(missing), **between.for_rows(missing)}
 	# What is left here of goods that came back is after a delivery that failed.
@@ -2980,6 +3272,73 @@ def _pack_group(waiting):
 	)
 
 
+def _pack_in_parts(waiting):
+	"""The rows of orders that go both ways: one for each order, which names what is still to do for either
+	part and which goods those are."""
+	rows = []
+	for order in waiting:
+		both = order.both
+		begun = {both_ways.way_of_note(order, note) for note in order.drafts}
+		if None in begun:
+			# One draft holds goods of both parts: it stands under Delivery Notes to hand over or send out.
+			continue
+		to_do = [way for way in both_ways.WAYS if both_ways.is_open(both, way) and way not in begun]
+		missing = {
+			way: shelf.short([order.sales_order], both_ways.names(both, way)).get(order.sales_order)
+			for way in to_do
+		}
+		there = [way for way in to_do if not missing[way]]
+		if not to_do:
+			continue
+		asked = {}
+		for way in to_do:
+			short = {order.sales_order: missing[way]} if missing[way] else {}
+			asked[way] = {**for_orders.for_rows(short), **between.for_rows(short)}.get(order.sales_order)
+		if not there:
+			what = (
+				_("Order {0}: waits for its goods")
+				if all(asked.values())
+				else _("Order {0}: other orders come first for its goods")
+				if all(shelf.others_come_first(missing[way]) for way in to_do)
+				else _("Order {0}: its goods are not on the shelf")
+			)
+		elif there == list(both_ways.WAYS) and not order.ready_to_collect_on:
+			what = _("Order {0}: pack it in two parts")
+		elif DELIVER in there:
+			what = _("Order {0}: pack the part that is delivered")
+		elif order.ready_to_collect_on:
+			what = _("Order {0}: make the Delivery Note for the hand-over")
+		else:
+			what = _("Order {0}: set aside what the customer collects")
+		rows.append(
+			_row(
+				what.format(order.order_number),
+				(
+					order.shop,
+					*(_how_a_part_goes(order, way) for way in to_do),
+					order.ready_to_collect_on and COLLECT in to_do and _("ready to collect"),
+					order.collect_by
+					and COLLECT in to_do
+					and _("last day to collect {0}").format(_date(order.collect_by)),
+					cash.for_a_row(order),
+					*(asked[way] or shelf.named(missing[way]) for way in to_do),
+				),
+				SALES_ORDER,
+				order.sales_order,
+			)
+		)
+	return rows
+
+
+def _how_a_part_goes(order, way):
+	"""For the row of a list: which goods of an order that goes both ways go this way."""
+	goods = both_ways.goods(order.both, way, left=True)
+	if way == COLLECT:
+		return _("the customer collects {0}").format(goods)
+	chosen = order.both.option or where_to.for_a_row(order)
+	return _("to deliver: {0} ({1})").format(goods, chosen) if chosen else _("to deliver: {0}").format(goods)
+
+
 def _how_it_goes(order):
 	if order.collects:
 		return _("the customer collects it")
@@ -2995,17 +3354,23 @@ def _hand_group(waiting):
 	rows = []
 	for order in waiting:
 		for draft in order.drafts:
+			way = both_ways.way_of_note(order, draft) if order.both else None
+			collects = order.collects or way == COLLECT
 			rows.append(
 				_row(
-					(_("Order {0}: hand it over") if order.collects else _("Order {0}: send it out")).format(
+					(_("Order {0}: hand it over") if collects else _("Order {0}: send it out")).format(
 						order.order_number
 					),
 					(
 						order.shop,
 						_("ready to collect")
-						if order.ready_to_collect_on
-						else (_("not marked ready to collect yet") if order.collects else None),
-						not order.collects
+						if order.ready_to_collect_on and (collects or not order.both)
+						else (_("not marked ready to collect yet") if collects else None),
+						_("goods of both parts are on it: look before it goes")
+						if order.both and not way
+						else way and _how_a_part_goes(order, way),
+						not collects
+						and not way
 						and (order.abroad or where_to.for_a_row(order))
 						and _how_it_goes(order),
 						cash.for_a_row(order),

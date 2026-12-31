@@ -86,7 +86,13 @@ from frappe.utils import (
 	strip_html,
 )
 
-from cetech_commerce_bridge import customer_details, order_addresses, order_rounding, round_notes
+from cetech_commerce_bridge import (
+	both_ways,
+	customer_details,
+	order_addresses,
+	order_rounding,
+	round_notes,
+)
 from cetech_commerce_bridge.channels import line_cost_centres
 from cetech_commerce_bridge.channels import tag_draft as tag_channel
 from cetech_commerce_bridge.company_skus import owner_of as company_sku_owner
@@ -888,10 +894,15 @@ def _make_sales_order(name):
 	return _set(order, MADE, None)
 
 
+def delivery_fee_label():
+	"""What the delivery fee is called on a Sales Order: its parts find it by this name (``order_parts.py``)."""
+	return _("Delivery, as charged by the store")
+
+
 def charges_of(order, record, settings):
 	"""What the shop charged beside the goods: the delivery, each fee a plugin of the shop added, and the
 	tax. Each has ``amount``, ``label``, ``box`` (the setting that names its account) and ``account``."""
-	found = [(order.shipping_total, "delivery_account", _("Delivery, as charged by the store"))]
+	found = [(order.shipping_total, "delivery_account", delivery_fee_label())]
 	for fee in record.get("fee_lines") or []:
 		name = " ".join(strip_html(str(fee.get("name") or "")).split())[:140]
 		found.append((fee.get("total"), "fee_account", name or _("A fee the shop added")))
@@ -967,6 +978,8 @@ def _tell_sales_order(sales_order, order, record):
 	if parts:
 		sales_order.add_comment("Comment", _("From the store: {0}.").format("; ".join(parts)))
 	delivery.tell_sales_order(sales_order, order, record)
+	# Which product the customer collects, where the rest of the order is delivered.
+	both_ways.write_on_sales_order(sales_order, order)
 
 
 def _payment_words(order):
