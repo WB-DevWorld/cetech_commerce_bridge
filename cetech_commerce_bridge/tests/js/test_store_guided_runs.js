@@ -134,3 +134,16 @@ test("the rider's page gives the same reasons as the shop's", () => {
 	const html = fs.readFileSync(path.join(ROOT, "www", "rider.html"), "utf8");
 	assert.deepEqual(JSON.parse(html.match(/var REASONS = (\[.*?\]);/)[1]), runs.REASONS);
 });
+
+test("a courier's parcel is weighed before its Shipment is made", () => {
+	const one = runs.parcelFields([order({ weight: 0 })]);
+	assert.deepEqual(one.map((field) => field.fieldname).filter(Boolean), ["weight_0", "count_0"]);
+	assert.equal(one[0].default, undefined);
+	const two = [order({ weight: 2.5 }), order({ delivery_note: "DN-2", title: "Order 13" })];
+	const fields = runs.parcelFields(two);
+	assert.deepEqual(fields.filter((field) => field.fieldtype === "Section Break").map((field) => field.label), ["Order 12 · Ama <Test>", "Order 13 · Ama <Test>"]);
+	assert.equal(fields.find((field) => field.fieldname === "weight_0").default, 2.5);
+	assert.equal(runs.parcels(two, { weight_0: 2.5, count_0: 1, weight_1: 0, count_1: 1 }), null);
+	assert.equal(runs.parcels(two, { weight_0: 2.5, count_0: 0, weight_1: 1, count_1: 1 }), null);
+	assert.deepEqual(runs.parcels(two, { weight_0: 2.5, count_0: 1, weight_1: "1.2", count_1: 2 }), { "DN-1": { weight: 2.5, count: 1 }, "DN-2": { weight: 1.2, count: 2 } });
+});

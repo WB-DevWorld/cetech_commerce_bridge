@@ -225,7 +225,7 @@ class TestTheRecordRead(DeliveryCase):
 		found = delivery.details(pickup)
 		self.assertEqual(found["de_fulfilment"], "Pickup")
 		self.assertEqual(found["de_pickup_location"], "Ring Road Shop (Ring Road Central, Accra)")
-		self.assertEqual(found["de_delivery_option"], "Shop pickup")
+		self.assertEqual(found["de_delivery_option"], "Pickup at Ring Road Shop")
 		self.assertEqual(found["de_charge"], 0)
 
 	def test_an_order_without_the_engine_says_so_and_still_knows_cash_on_delivery(self):
@@ -325,6 +325,20 @@ class TestKeptOnTheStoreOrder(DeliveryCase):
 			("Read, version 2", "Delivery", "Standard Delivery", "Accra, Greater Accra", "3"),
 		)
 		self.assertEqual((kept.de_charge, kept.de_cash_on_delivery, kept.de_shipment), (25, 1, "Made"))
+
+	def test_a_reading_that_brings_nothing_new_leaves_the_orders_time_alone(self):
+		"""Also where the engine names no charge: that is empty in the record and 0 in the database."""
+		self.keep_details()
+		record = engine_order(1103)
+		for meta in record["meta_data"]:
+			if meta["key"] == "_cetech_de_delivery_quote_snapshot":
+				meta["value"] = package(package_total_delivery_amount=None)
+		self.assertIsNone(delivery.details(record)["de_charge"])
+		self.read(record)
+		name = self.kept(1103).name
+		frappe.db.set_value(ORDER, name, "modified", "2026-01-01 08:00:00", update_modified=False)
+		self.read(record)
+		self.assertEqual(str(frappe.db.get_value(ORDER, name, "modified")), "2026-01-01 08:00:00")
 
 
 class TestTheDraftSalesOrder(DeliveryCase):

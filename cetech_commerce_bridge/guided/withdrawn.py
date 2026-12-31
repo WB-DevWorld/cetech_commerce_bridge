@@ -18,6 +18,9 @@ customer's for ever, to be taken off whatever they buy next. Now each has one pr
   Payment Entry of the kind Pay. Once it is booked the two payments are set against each other, as
   ERPNext's Payment Reconciliation does it, so that neither is taken for money of the customer's.
 
+- ``still_with_us``: an order that is only cancelled at the shop, where nobody pressed Refund, stays with
+  accounts until the customer has their money back.
+
 Whether the shop took the order back is read from what the shop sent, never from this page. ERPNext's own
 rights decide who may do what, and its own checks refuse what does not fit. The one thing that is kept is
 the name of the Payment Entry with which the money went back, on the store order.
@@ -29,6 +32,7 @@ from frappe.utils import cint, flt, nowdate
 
 from cetech_commerce_bridge.amounts import amount_said
 from cetech_commerce_bridge.guided import after_sale, for_orders, lowered, once
+from cetech_commerce_bridge.woocommerce import admin_pages
 
 SALES_ORDER, NOTE, PAYMENT = "Sales Order", "Delivery Note", "Payment Entry"
 ORDER = "Bridge Store Order"
@@ -481,7 +485,7 @@ def refund(order, facts):
 		)
 	amount = to_write_down(order, facts.payment, facts.invoices)
 	if not amount:
-		return None
+		return _to_give_back(order, facts)
 	if by_hand(order, facts.payment):
 		return {
 			"mine": False,
@@ -514,6 +518,57 @@ def refund(order, facts):
 		},
 		amount=_money(amount, order.currency),
 	)
+
+
+def _to_give_back(order, facts):
+	"""The money of an order that was only cancelled at the shop, for accounts. As a task, or None."""
+	amount = still_with_us(order, facts.payment, facts.invoices)
+	if not amount:
+		return None
+	said = _money(amount, order.currency)
+	return {
+		"mine": _writes(),
+		"card": {
+			"tone": "orange",
+			"case": "give_back",
+			"title": _("Give the customer their money back"),
+			"why": _(
+				"The shop cancelled this order, and cancelling gives no money back. {0} of the customer's is still with us (Payment Entry {1}). Refund it on the order's page at the shop."
+			).format(said, facts.payment.name),
+			"tip": _(
+				"Was it given back another way, such as Mobile Money? Enter it at the shop all the same, as a refund made by hand. Once the shop is read again, you write it down in the books here."
+			),
+			"who": None,
+			"buttons": admin_pages.order_button(order),
+		},
+		"sentence": _(
+			"Accounts give the customer {0} back: the order was cancelled, the money is still here."
+		).format(said),
+		"note": _("the customer's money is still to be given back"),
+	}
+
+
+def still_with_us(order, payment, found):
+	"""How much of the customer's money is here for an order that the shop cancelled, beyond what the shop says
+	it gave back, or 0. A shop that cancels an order gives no money back by itself: somebody presses Refund
+	there, or nobody does. Goods that are with the customer come first (guided/after_sale.py), and what an
+	invoice counts is answered with a credit note (guided/invoices.py)."""
+	if not payment or payment.docstatus != 1 or not _cancelled(order) or by_hand(order, payment):
+		return 0
+	if found.booked or found.drafts or found.to_credit:
+		return 0
+	if order.sales_order and after_sale.with_the_customer(order.sales_order):
+		return 0
+	on_the_way = max(flt(order.refunded_total) - _written(payment.name), 0)
+	left = held(payment.name) - on_the_way
+	if left <= A_PESEWA or _written_by_hand(payment.name, left):
+		return 0
+	return flt(left, 2)
+
+
+def _cancelled(order):
+	"""Whether the shop says cancelled itself. Medusa's "archived" is an order that is finished with."""
+	return str(order.store_status or "").split(" / ", 1)[0].strip() in ("cancelled", "canceled")
 
 
 def _task(card, amount=None):
@@ -754,13 +809,13 @@ def forget(doc, method=None):
 
 def refunds():
 	"""Rows for the list of accounts (guided/invoices.py): orders whose money went back and stands in the books
-	as the customer's still, and drafts of it to book."""
+	as the customer's still, drafts of it to book, and cancelled orders whose money nobody gave back."""
 	from cetech_commerce_bridge.guided import orders
 
 	rows = frappe.db.sql(
 		f"""select bo.name from `tabBridge Store Order` bo
 		join `tabPayment Entry` came on came.name = bo.payment_entry and came.docstatus = 1
-		where bo.refunded_total > {A_PESEWA}
+		where (bo.refunded_total > {A_PESEWA} or bo.store_status = 'cancelled' or bo.store_status like 'canceled%%')
 		and (select sum(kept.amount) from `tabPayment Ledger Entry` kept
 			where kept.against_voucher_type = 'Payment Entry' and kept.against_voucher_no = came.name
 			and kept.delinked = 0) < -{A_PESEWA}
@@ -774,17 +829,18 @@ def refunds():
 		facts = orders._facts(order)
 		draft = begun and begun.docstatus == 0
 		amount = None if draft else to_write_down(order, facts.payment, facts.invoices)
-		if not draft and (not amount or by_hand(order, facts.payment)):
+		here = 0 if draft or amount else still_with_us(order, facts.payment, facts.invoices)
+		if not draft and not here and (not amount or by_hand(order, facts.payment)):
 			continue
 		found.append(
 			frappe._dict(
-				kind="refund_draft" if draft else "refund",
+				kind="refund_draft" if draft else "give_back" if here else "refund",
 				name=begun.name if draft else facts.payment.name,
 				store_order=name,
 				order_number=order.order_number,
 				shop=order.store_name or order.external_instance,
 				day=order.modified,
-				amount=amount or flt(frappe.db.get_value(PAYMENT, begun.name, "received_amount")),
+				amount=amount or here or flt(frappe.db.get_value(PAYMENT, begun.name, "received_amount")),
 				currency=order.currency,
 			)
 		)

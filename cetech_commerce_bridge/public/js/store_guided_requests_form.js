@@ -431,6 +431,7 @@
 					const dark = Boolean(next) && !worked.ownFirst(frm, list, banner.task.action);
 					if (dark) box.find(".btn-primary").removeClass("btn-primary").addClass("btn-default");
 					box.find(".cb-guide-following").html(worked.nextHtml(answer, dark));
+					if (!next) box.find("[data-list]").text(worked.wayBack(list, true).label);
 					lead(frm, scope);
 				});
 			},

@@ -155,6 +155,41 @@ class TestAnOrderTheShopTookBack(InvoicesCase):
 		as_user(self.accounts, submit, PAYMENT, came)
 		self.assertEqual(self.task(9402)["title"], "Write down the money that went back")
 
+	def test_a_cancelled_order_stays_with_accounts_until_the_customer_has_the_money_back(self):
+		"""A shop that cancels a paid order gives nothing back by itself. Until 31 Dec 2026 the order read
+		Dealt with by hand as soon as its payment was booked, and the money was on nobody's list."""
+		sales_order = self.ordered(9414)
+		came = self.kept(9414).payment_entry
+		self.took_back(9414, "cancelled", 0)
+		as_user(self.sales, withdrawn.finish, sales_order)
+		card = self.task(9414)
+		self.assertEqual(card["title"], "Give the customer their money back")
+		self.assertEqual([button["action"] for button in card["buttons"]], ["shop"])
+		title = "Order 9414: give the customer their money back"
+		self.assertEqual([(row[0], row[1]) for row in self.rows() if "9414" in row[0]], [(title, came)])
+		self.assertIn(
+			"the order was cancelled, the money is still here", json.dumps(self.path(9414, user=self.sales))
+		)
+		# The shop is told, and its next reading brings what went back: now it is written down here.
+		self.took_back(9414, "refunded")
+		self.assertEqual(self.task(9414)["title"], "Write down the money that went back")
+		entry = as_user(self.accounts, withdrawn.refund_for, came)
+		as_user(self.accounts, submit, PAYMENT, entry.name)
+		self.assertEqual([row for row in self.rows() if "9414" in row[0]], [])
+		self.took_back(9414, "cancelled")
+		self.assertEqual([row for row in self.rows() if "9414" in row[0]], [])
+
+	def test_the_money_of_a_cancelled_order_waits_while_its_goods_are_with_the_customer(self):
+		sales_order = self.ordered(9415)
+		note = self.draft_note(frappe.get_doc(SALES_ORDER, sales_order))
+		as_user(self.keeper, submit, NOTE, note.name)
+		self.took_back(9415, "cancelled", 0)
+		self.assertNotIn("money back", json.dumps([row for row in self.rows() if "9415" in row[0]]))
+		# An order that Medusa calls archived is finished with, and not cancelled.
+		self.ordered(9416)
+		self.took_back(9416, "archived / captured", 0)
+		self.assertEqual([row for row in self.rows() if "9416" in row[0]], [])
+
 	def test_a_sales_order_cancelled_in_erpnexts_menu_leaves_a_press_that_frees_the_payment(self):
 		# Where Accounts Settings leaves payments on a cancelled order, ERPNext books no draft that names it.
 		frappe.db.set_single_value("Accounts Settings", "unlink_advance_payment_on_cancelation_of_order", 0)

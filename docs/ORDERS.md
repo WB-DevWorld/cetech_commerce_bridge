@@ -208,7 +208,16 @@ Decision D79 (26 Dec 2026; CETECH-ERPNext issues 202, 204 and 205). The press ne
 - a WooCommerce order for which the Delivery Engine recorded `store_pickup` for every group; or, for an order the engine did not handle, one whose every shipping line is one of WooCommerce's own pick-up methods (`local_pickup`, `legacy_local_pickup`, `pickup_location`);
 - a Medusa order whose every delivery choice is one that customers collect. A Medusa order names only the choice; what kind it is, the shop itself says (it keeps each choice in a set for pick-up or in one for delivery), and the store app reads that together with the order. Where a delivery set-up of that shop that a person has checked names the choice (`docs/DELIVERY_SETUP.md`), what the person wrote there stands before what the shop says. A shop that refuses to say leaves the order a delivery.
 
-An order that does not say, or that goes in part each way, is never guessed at: Ready to Collect is not offered, and the order is delivered as usual.
+An order that does not say is never guessed at: Ready to Collect is not offered, and the order is delivered as usual.
+
+**An order that goes both ways** (`both_ways.py`, 31 Dec 2026). A WooCommerce shop with the Delivery Engine asks at each product whether it is delivered or collected, so one order can hold goods of both kinds. The engine's record on each line says which. Then:
+
+- **It is said wherever somebody packs.** Each row of the Sales Order carries it (ERPNext's Additional Notes: "The customer collects it at …", "It is delivered to the customer."), a comment names both parts, the order's page says it beside each product, the lists name the goods of each part, and the line over ERPNext's forms gives the address for the parcel and the place for the rest.
+- **Each part has a Delivery Note of its own**, made in one press from the part's own card, with its goods and nothing else, and its Instructions say which part it is. Either part may be first. The part that comes next leads the page; the other stands beside it with its own buttons for as long as it is open. The order's steps are Packed, to deliver · Sent out · Set aside, to collect · Handed over.
+- **Ready to Collect is for the collected part**, and so are its last day, the list Waiting to be collected and Not Ready After All. The question before the press names the goods. The engine is told of each group by its own Delivery Note.
+- **The delivery fee stays with what is delivered** (`order_parts.py`): the goods that are collected carry none of it, and none of it goes back when they are brought back.
+- **Never guessed.** A row of the Sales Order belongs to the shop's line it was made from: by its Item, one product bought both ways by the order of its rows, and a row a person put in place of another by its place. Where that leaves a doubt, nothing is offered for one part alone: the page says so, names what the shop recorded, and a person makes the Delivery Notes by hand. A Delivery Note made with ERPNext's own Create holds all goods, and the page names what to take out.
+- WooCommerce's own pick-up methods are chosen for the whole order and never for one product. A Medusa order is never read this way.
 
 **The press.** On the store order, and on Orders and Shops, once the goods are packed and set aside: **Ready to Collect**. It asks once more first, because a shop that is told may tell the customer. It is offered only while the order's Sales Order is submitted, not on hold or closed, and not handed over in full. A draft holds no goods for the customer, so nothing is promised from it. A second press is refused.
 
@@ -332,6 +341,7 @@ Nobody is notified by any of this, and the window says so where nobody's list ho
 
 - **Sales staff** have one press, `finish`: delete the draft Sales Order, cancel it, or close it where goods went out and came back. It uses ERPNext's rights, takes a draft payment off the order first, and marks the store order Dealt With by Hand with what was done. Goods still with the customer are asked for first.
 - **A storekeeper** has **Parcels that stay here**: the draft Delivery Note of an order that is not sent after all, or that a customer wants cancelled.
+- **Only cancelled at the shop, with no refund there:** once the payment is booked, accounts have **Give the customer their money back**, on the order and in Customers' invoices, until the shop shows what went back (`withdrawn.still_with_us`). A shop that cancels a paid order gives nothing back by itself.
 - **Accounts** book the draft payment and then **Write down the money that went back**: a Payment Entry that is kept on the store order (`refund_entry`, Payment Entry of the Money That Went Back). ERPNext lets no Pay entry name the Receive entry it undoes, so on its submit the store app runs ERPNext's own Payment Reconciliation for the two; if that is refused the booking stands and the two wait there for a person. Did no money come in, the draft is deleted. Payments that one payment shares between companies are named only (`medusa/shared_payments.py`).
 
 **The customer's invoice** (`guided/invoices.py`). The store app books no invoice: it lists what is missing, opens ERPNext's own document filled in, and says over its form what to do with it. Nothing is stored for this. In the list, each only while it is so:
@@ -392,7 +402,7 @@ Who did what is read from the store order (who checked a payment, who pressed Re
 
 ## An order sent, invoiced or taken back in parts
 
-A store order's taxes, delivery fee and rounding are fixed amounts in its Sales Order. Each Delivery Note, invoice and credit note takes its share of them, by the value of its goods before tax, and the last one takes what is left, so that the parts add up to what the customer paid (`order_parts.py`). The share does not look at each line's own tax. The delivery fee is shared too: a person who does not give the fee back on a return types 0 in that row, and it stays. A document that also holds other goods is left as ERPNext makes it.
+A store order's taxes, delivery fee and rounding are fixed amounts in its Sales Order. Each Delivery Note, invoice and credit note takes its share of them, by the value of its goods before tax, and the last one takes what is left, so that the parts add up to what the customer paid (`order_parts.py`). The share does not look at each line's own tax. The delivery fee is shared too, by what is delivered where an order goes both ways (part 6): a person who does not give the fee back on a return types 0 in that row, and it stays. A document that also holds other goods is left as ERPNext makes it.
 
 A Sales Order that staff make at a quantity price keeps that price when it is sent in parts (`agreed_prices.py`).
 

@@ -148,9 +148,10 @@
 	function bottomHtml(path, options) {
 		let html = "";
 		(path.also || []).forEach(function (card, index) {
-			const button = (card.buttons || [])[0];
+			// The other part of an order that goes both ways has all of its presses: it may be done first.
+			const buttons = (card.buttons || []).slice(0, card.every_button ? undefined : 1);
 			html += '<div class="sg-also"><p><strong>' + esc(t("Also open for you: {0}", [card.title])) + "</strong> " + esc(card.why || "") + "</p>";
-			if (button) html += '<div class="sg-buttons">' + buttonHtml(button, "also:" + index + ":0", false) + "</div>";
+			if (buttons.length) html += '<div class="sg-buttons">' + buttons.map((button, at) => buttonHtml(button, "also:" + index + ":" + at, false)).join("") + "</div>";
 			html += "</div>";
 		});
 		(path.others || []).forEach(function (line) {
@@ -195,6 +196,8 @@
 			);
 		}
 		let html = parts.length ? "<p>" + esc(t("Where it goes:")) + " " + parts.join(" · ") + "</p>" : "";
+		// Of an order that goes both ways: these goods stay out of the parcel.
+		if (to.collected) html += "<p><strong>" + esc(to.collected) + "</strong></p>";
 		if (to.note) html += "<p>" + esc(t("The customer wrote:")) + " " + esc(to.note) + "</p>";
 		if (to.paper) html += '<p><a href="' + esc(to.paper) + '" target="_blank" rel="noopener">' + esc(t("Print the paper for the parcel")) + "</a></p>";
 		return '<div class="sg-where">' + html + "</div>";
@@ -404,6 +407,19 @@
 		else frappe.set_route("Form", record.doctype, record.name);
 	}
 
+	// A button that leads to the form it stands on, such as Change the Sales Order: a press that only opened
+	// the same page again looked like nothing at all. It goes on to what is to be changed there.
+	function isOpen(frm, record) {
+		return Boolean(frm && record && frm.doc && frm.doctype === record.doctype && frm.doc.name === record.name);
+	}
+
+	// ERPNext's own window for a submitted order, where the form offers it; the lines themselves for a draft.
+	function toTheGoods(frm) {
+		const update = (frm.custom_buttons || {})[t("Update Items")];
+		if (update) return update.trigger("click");
+		return frm.scroll_to_field("items");
+	}
+
 	// The order or the product in the shop's own admin (woocommerce/admin_pages.py), in a tab of its own, so
 	// that this page is still there when the person comes back.
 	function openAtTheShop(address) {
@@ -598,7 +614,7 @@
 		const frappe = context.frappe;
 		const frm = context.frm;
 		if (!button) return;
-		if (button.action === "open") return open(frappe, button);
+		if (button.action === "open") return isOpen(frm, button) ? toTheGoods(frm) : open(frappe, button);
 		if (button.action === "route") return frappe.set_route(button.route);
 		if (button.action === "post") return post(button, context);
 		if (button.action === "shop") return openAtTheShop(button.url);
@@ -739,7 +755,11 @@
 			// A document not saved yet is answered for by what it was made from.
 			// A return of goods is a Delivery Note too, and is answered for by the one it is against.
 			if (frm.doctype === "Delivery Note" && frm.doc.is_return && frm.doc.return_against) args.return_against = frm.doc.return_against;
-			else if (frm.doctype === "Delivery Note" && madeFrom(frm)) args.sales_order = madeFrom(frm);
+			else if (frm.doctype === "Delivery Note" && madeFrom(frm)) {
+				args.sales_order = madeFrom(frm);
+				// Of an order that goes both ways: which part is on it.
+				args.rows = JSON.stringify((frm.doc.items || []).map((item) => item.so_detail).filter(Boolean));
+			}
 			else if (frm.doctype === "Shipment" && carries(frm)) args.delivery_note = carries(frm);
 			else if (frm.doctype === "Sales Invoice" && !frm.doc.is_pos && billedFrom(frm)) Object.assign(args, billedFrom(frm));
 			else if (frm.doctype === "Payment Entry" && paysFor(frm)) Object.assign(args, paysFor(frm));

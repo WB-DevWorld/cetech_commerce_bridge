@@ -31,10 +31,11 @@ ENOUGH = 1e-9
 MOST_NAMED = 2
 
 
-def short(sales_orders):
+def short(sales_orders, only=None):
 	"""``{sales order: [line]}`` for those that need more than the shelf holds for them. A line has ``item``,
 	``title``, ``warehouse``, ``needs``, ``holds``, ``ordered`` (what suppliers still bring there), ``there``
-	(what the books have) and ``first`` (the other orders that some of it is for)."""
+	(what the books have) and ``first`` (the other orders that some of it is for). ``only``: the names of the
+	Sales Orders' lines that are asked about, for one part of an order that goes both ways (``both_ways.py``)."""
 	names = sorted({name for name in sales_orders if name})
 	if not names:
 		return {}
@@ -43,7 +44,7 @@ def short(sales_orders):
 			SALES_ORDER, filters={"name": ("in", names)}, fields=["name", "docstatus"], as_list=True
 		)
 	)
-	needed = _needed(names, state)
+	needed = _needed(names, state, only)
 	bins = _bins(needed)
 	contested = {
 		(item, warehouse)
@@ -73,12 +74,13 @@ def short(sales_orders):
 	return found
 
 
-def _needed(names, state):
+def _needed(names, state, only=None):
 	"""What is still to go of each stock Item of these orders, from each warehouse."""
 	rows = frappe.get_all(
 		"Sales Order Item",
 		filters={"parent": ("in", names), "parenttype": SALES_ORDER, "delivered_by_supplier": 0},
 		fields=[
+			"name",
 			"parent",
 			"item_code",
 			"item_name",
@@ -89,6 +91,8 @@ def _needed(names, state):
 		],
 		order_by="parent asc, idx asc",
 	)
+	if only is not None:
+		rows = [row for row in rows if row.name in only]
 	stocked = set(
 		frappe.get_all(
 			"Item",
@@ -166,7 +170,8 @@ def say_so(card, facts):
 		return
 	if cint(sales_order.skip_delivery_note):
 		return
-	lines = short([sales_order.name]).get(sales_order.name)
+	only = facts.get("rows")
+	lines = short([sales_order.name], only).get(sales_order.name)
 	if not lines:
 		return
 	from cetech_commerce_bridge.guided import between, counting, for_orders, part
@@ -174,12 +179,12 @@ def say_so(card, facts):
 	in_part = None
 	packed = next((note.name for note in facts.notes if note.docstatus == 0), None)
 	if sales_order.docstatus == 1:
-		if packed and (rest := part.of_the_draft(packed, sales_order.name, lines)):
+		if packed and (rest := part.of_the_draft(packed, sales_order.name, lines, only)):
 			# What is on the draft is there: it goes, and what is missing is the next thing.
 			card["why"] = " ".join(filter(None, (card.get("why"), rest)))
 			return
 		if not others_come_first(lines):
-			in_part = part.offer(card, sales_order, lines, facts.kind == "collect")
+			in_part = part.offer(card, sales_order, lines, facts.kind == "collect", only)
 	counts, asks, brings, coming = counting.may_count(), None, None, []
 	passes = passing = None
 	turn = sales_order.docstatus == 1 and others_come_first(lines)

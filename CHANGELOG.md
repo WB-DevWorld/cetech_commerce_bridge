@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **CETECH Product Details 1.0.2: the list of kinds is made once, also when several pages open together** (31 Dec 2026; found on the staging shop). Only the plugin for the shop.
+  - **Before**, pages that opened in the second after the plugin was switched on each made the list, and two kinds were there twice. **Now** the list is made while the plugin is being switched on, one page at a time; a kind that is there twice is made one again and its products stay of that kind. Every field has a name of its own in the form, as ACF Multilingual expects.
+  - Code: `inc/kinds.php`, `inc/fields.php`. Tests: `shop_helpers/practice/check_product_details.php` (two new), and six pages opened at once on the practice shop: the old version made 160 kinds of 158, this one 158.
+- **CETECH Product Details 1.0.1: nothing is said twice on a product's page** (31 Dec 2026; found with 94 full sample products on the practice shop). Only the plugin for the shop; the store app is unchanged.
+  - **Before**, a product with many details from the PIM had most lines of Use and care, Compatibility and Safety a second time under Specifications, because each detail also goes as an attribute. **Now** an attribute that another section says already is left out there. How long a tin of paint keeps no longer stands under "Food".
+  - Code: `shop_helpers/cetech-product-details/inc/page.php`. Tests: `shop_helpers/practice/check_product_details.php` (one new).
+
 ### Staff sign in only with AccessLobby
 
 - New box **Staff Sign In Only with AccessLobby** in AccessLobby Settings, off. Ticked, it refuses the password, the email link and a reset password for staff. The Administrator, customers and the logins under **Staff Who May Still Use a Password** keep theirs. It can be ticked only by a System Manager whose own account is connected, while AccessLobby answers.

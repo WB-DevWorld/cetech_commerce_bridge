@@ -286,6 +286,27 @@ class TestAnOrderThatStopsOnAProduct(StopsCase):
 		card = self.card(9307)
 		self.assertEqual((card["title"], card["why"]), ("This order needs help", "ROPE-OFF: another reason"))
 
+	def test_reading_the_order_again_does_not_forget_what_was_put_right(self):
+		"""The shops are read every five minutes, and each reading made the order look newer than the
+		product that somebody had just put right."""
+		self.new_item("ROPE-OFF", disabled=1)
+		self.refused(9310, line("ROPE-OFF"))
+		name = self.name(9310)
+		stood = {"modified": "2026-01-01 08:00:00", "last_read_on": "2026-01-01 08:00:00"}
+		frappe.db.set_value(ORDER, name, stood, update_modified=False)
+		doc = frappe.get_doc("Item", "ROPE-OFF")
+		doc.disabled = 0
+		doc.save(ignore_permissions=True)
+		the_same = order(9310, total="40.00", lines=[line("ROPE-OFF")], shipping_lines=FLAT_RATE)
+		self.read(the_same)
+		after = frappe.db.get_value(ORDER, name, ["modified", "last_read_on"], as_dict=True)
+		self.assertEqual(str(after.modified), stood["modified"])
+		self.assertGreater(str(after.last_read_on), stood["last_read_on"])
+		self.assertEqual(self.card(9310)["title"], "Its products are in order now")
+		# What the shop did change is kept, with its time.
+		self.read({**the_same, "customer_note": "Please ring twice"})
+		self.assertGreater(str(frappe.db.get_value(ORDER, name, "modified")), stood["modified"])
+
 	def test_the_row_of_the_list_and_the_page_name_the_same_press(self):
 		self.new_item("ROPE-OFF", disabled=1)
 		self.refused(9308, line("ROPE-OFF"))

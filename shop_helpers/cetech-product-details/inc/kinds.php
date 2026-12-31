@@ -49,23 +49,86 @@ function cetech_pd_register_kinds() {
 	);
 }
 
-/** One term for each kind, made again when a new version brings more. */
+/**
+ * One term for each kind, made again when a new version brings more.
+ *
+ * Several pages can open in the same second after the plugin is switched on or replaced. Only one of them
+ * makes the list, or every kind of that second would be there twice; the others go on without waiting.
+ */
 function cetech_pd_make_kinds() {
+	global $wpdb;
 	// Asked on every page, so it only looks at the files' age and opens none of them.
 	$stamp = CETECH_PD_VERSION . ' ' . filemtime( CETECH_PD_DIR . '/data/kinds.php' );
 	if ( get_option( 'cetech_pd_kinds_made' ) === $stamp ) {
 		return;
 	}
-	foreach ( cetech_pd_ready_kinds() as $code => $kind ) {
-		$term = get_term_by( 'slug', $code, CETECH_PD_KIND );
-		if ( ! $term ) {
-			wp_insert_term( $kind['name'], CETECH_PD_KIND, array( 'slug' => $code ) );
-		} elseif ( $term->name !== $kind['name'] ) {
-			wp_update_term( $term->term_id, CETECH_PD_KIND, array( 'name' => $kind['name'] ) );
+	// The database's own lock: it opens by itself when a page breaks off. Its name holds for the whole server.
+	$lock = 'cetech_pd_' . md5( DB_NAME . $wpdb->prefix );
+	if ( '1' !== (string) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 0)', $lock ) ) ) {
+		return;
+	}
+	// Read from the database itself: this page may have read its options before another one finished.
+	if ( $wpdb->get_var( "SELECT option_value FROM $wpdb->options WHERE option_name = 'cetech_pd_kinds_made'" ) !== $stamp ) {
+		$there = cetech_pd_one_of_each_kind();
+		foreach ( cetech_pd_ready_kinds() as $code => $kind ) {
+			if ( ! isset( $there[ $code ] ) ) {
+				wp_insert_term( $kind['name'], CETECH_PD_KIND, array( 'slug' => $code ) );
+			} elseif ( $there[ $code ]->name !== $kind['name'] ) {
+				wp_update_term( $there[ $code ]->term_id, CETECH_PD_KIND, array( 'name' => $kind['name'] ) );
+			}
+		}
+		cetech_pd_forget_categories();
+		update_option( 'cetech_pd_kinds_made', $stamp, true );
+	}
+	$wpdb->query( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock ) );
+}
+
+/**
+ * The kinds that are there, by code. One that stands there twice is made one again: its products go to the
+ * first, and the second is taken away.
+ *
+ * @return WP_Term[]
+ */
+function cetech_pd_one_of_each_kind() {
+	$there = array();
+	$twice = array();
+	$ready = cetech_pd_ready_kinds();
+	$terms = get_terms(
+		array(
+			'taxonomy'   => CETECH_PD_KIND,
+			'hide_empty' => false,
+			'orderby'    => 'term_id',
+		)
+	);
+	foreach ( is_array( $terms ) ? $terms : array() as $term ) {
+		// WordPress gives a second one the same code or puts a number behind it.
+		$code = isset( $ready[ $term->slug ] ) ? $term->slug : preg_replace( '/-\d+$/', '', $term->slug );
+		if ( ! isset( $ready[ $code ] ) ) {
+			continue;
+		}
+		if ( $term->slug === $code && ! isset( $there[ $code ] ) ) {
+			$there[ $code ] = $term;
+		} else {
+			$twice[] = array( $code, $term );
 		}
 	}
-	cetech_pd_forget_categories();
-	update_option( 'cetech_pd_kinds_made', $stamp, true );
+	foreach ( $twice as list( $code, $term ) ) {
+		if ( ! isset( $there[ $code ] ) ) {
+			continue;
+		}
+		$products = get_objects_in_term( $term->term_id, CETECH_PD_KIND );
+		foreach ( is_array( $products ) ? $products : array() as $id ) {
+			wp_set_object_terms( (int) $id, array( $there[ $code ]->term_id ), CETECH_PD_KIND );
+		}
+		wp_delete_term( $term->term_id, CETECH_PD_KIND );
+	}
+	return $there;
+}
+
+/** When the plugin is switched on: the list is made before any other page knows the plugin. */
+function cetech_pd_switched_on() {
+	cetech_pd_register_kinds();
+	cetech_pd_make_kinds();
 }
 
 /** The PIM's kinds as they come with this plugin. */

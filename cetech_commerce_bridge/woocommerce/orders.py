@@ -86,7 +86,13 @@ from frappe.utils import (
 	strip_html,
 )
 
-from cetech_commerce_bridge import customer_details, order_addresses, order_rounding, round_notes
+from cetech_commerce_bridge import (
+	both_ways,
+	customer_details,
+	order_addresses,
+	order_rounding,
+	round_notes,
+)
 from cetech_commerce_bridge.channels import line_cost_centres
 from cetech_commerce_bridge.channels import tag_draft as tag_channel
 from cetech_commerce_bridge.company_skus import owner_of as company_sku_owner
@@ -534,8 +540,26 @@ def keep_order(store, record):
 	doc = frappe.get_doc(ORDER, name)
 	doc.update(values)
 	doc.flags.from_orders = True
+	if only_read_again(doc, values):
+		return "read"
 	doc.save(ignore_permissions=True)
 	return "changed" if existing.store_status != status else "read"
+
+
+def only_read_again(doc, values):
+	"""Whether this reading brought nothing new. Then only the time of the reading is written, and the
+	order keeps the time of its last change: every page that asks "since when?" goes by that, and it
+	moved forward every five minutes. An order whose product somebody has added to ERPNext meanwhile
+	went back to saying that ERPNext does not know it."""
+	doc.load_doc_before_save()
+	before = doc.get_doc_before_save()
+	for field in values:
+		# An amount that the shop does not give is empty here and 0 in the database.
+		both_empty = not before.get(field) and not doc.get(field)
+		if field != "last_read_on" and not both_empty and doc.has_value_changed(field):
+			return False
+	frappe.db.set_value(ORDER, doc.name, "last_read_on", values["last_read_on"], update_modified=False)
+	return True
 
 
 def waits_for_its_money(status, date_paid):
@@ -870,10 +894,15 @@ def _make_sales_order(name):
 	return _set(order, MADE, None)
 
 
+def delivery_fee_label():
+	"""What the delivery fee is called on a Sales Order: its parts find it by this name (``order_parts.py``)."""
+	return _("Delivery, as charged by the store")
+
+
 def charges_of(order, record, settings):
 	"""What the shop charged beside the goods: the delivery, each fee a plugin of the shop added, and the
 	tax. Each has ``amount``, ``label``, ``box`` (the setting that names its account) and ``account``."""
-	found = [(order.shipping_total, "delivery_account", _("Delivery, as charged by the store"))]
+	found = [(order.shipping_total, "delivery_account", delivery_fee_label())]
 	for fee in record.get("fee_lines") or []:
 		name = " ".join(strip_html(str(fee.get("name") or "")).split())[:140]
 		found.append((fee.get("total"), "fee_account", name or _("A fee the shop added")))
@@ -949,6 +978,8 @@ def _tell_sales_order(sales_order, order, record):
 	if parts:
 		sales_order.add_comment("Comment", _("From the store: {0}.").format("; ".join(parts)))
 	delivery.tell_sales_order(sales_order, order, record)
+	# Which product the customer collects, where the rest of the order is delivered.
+	both_ways.write_on_sales_order(sales_order, order)
 
 
 def _payment_words(order):

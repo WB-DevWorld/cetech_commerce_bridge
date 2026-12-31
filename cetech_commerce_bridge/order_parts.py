@@ -13,6 +13,9 @@ Here each document made from one store order takes the share that its goods have
 one that sends or invoices the last of the goods takes what is left, so that the parts add up to what
 was paid. The share goes by the goods' value before tax, not line by line. An amount that a person
 changed stays. A document with goods of another order, or with goods added by hand, is left alone.
+
+Of an order that goes both ways (``both_ways.py``) the delivery fee belongs to what is delivered: the goods
+that the customer collects carry none of it, and none of it goes back when they are brought back.
 """
 
 from collections import defaultdict
@@ -22,6 +25,7 @@ from frappe.utils import flt
 
 ORDER_FIELD = {"Delivery Note": "against_sales_order", "Sales Invoice": "sales_order"}
 ENOUGH = 0.000001
+GOODS, DELIVERED = "goods", "delivered"
 
 
 def share_fixed_amounts(doc, method=None):
@@ -31,8 +35,8 @@ def share_fixed_amounts(doc, method=None):
 	whole = _whole(doc)
 	if not whole:
 		return
-	here, before = _share(doc, whole), doc.get_doc_before_save()
-	earlier = _share(before, whole) if before else None
+	here, before = _shares(doc, whole), doc.get_doc_before_save()
+	earlier = _shares(before, whole) if before else None
 	if here is None:
 		return
 	sign = -1 if doc.get("is_return") else 1
@@ -40,16 +44,22 @@ def share_fixed_amounts(doc, method=None):
 		full = whole.amounts.get(_key(row)) if row.charge_type == "Actual" else None
 		if full is None:
 			continue
-		untouched = [sign * full, *([sign * _part(doc, whole, row, earlier)] if earlier is not None else [])]
+		untouched = [sign * full, *([sign * _part(whole, row, earlier)] if earlier is not None else [])]
 		if any(abs(flt(row.tax_amount) - amount) < 0.005 for amount in untouched):
-			row.tax_amount = sign * _part(doc, whole, row, here)
+			row.tax_amount = sign * _part(whole, row, here)
 
 
-def _part(doc, whole, row, share):
-	full = whole.amounts[_key(row)]
-	if share + whole.share_before >= 1 - ENOUGH:
+def _part(whole, row, shares):
+	of = _shared_by(whole, row)
+	full, share = whole.amounts[_key(row)], shares[of]
+	if share + whole.shares_before[of] >= 1 - ENOUGH:
 		return flt(full - whole.amounts_before.get(_key(row), 0), 2)
 	return flt(full * share, 2)
+
+
+def _shared_by(whole, row):
+	"""Which goods an amount is shared by: all of them, or only those that are delivered."""
+	return DELIVERED if DELIVERED in whole.units and row.description == whole.delivery_fee else GOODS
 
 
 def _whole(doc):
@@ -68,29 +78,53 @@ def _whole(doc):
 			return None
 		source, link = frappe.get_doc("Sales Order", order), "so_detail"
 		earlier = {"is_return": 0}
-	total = sum(flt(row.net_amount) for row in source.items)
-	if total <= 0:
+	units = {GOODS: _units(source.items)}
+	if not units[GOODS]:
 		return None
 	whole = frappe._dict(
 		link=link,
-		# What one unit of stock of each line is of the whole.
-		units={
-			row.name: flt(row.net_amount) / total / abs(flt(row.stock_qty))
-			for row in source.items
-			if flt(row.stock_qty)
-		},
+		units=units,
 		amounts=_amounts(source),
-		share_before=0,
+		shares_before=dict.fromkeys((GOODS, DELIVERED), 0),
 		amounts_before=defaultdict(float),
 	)
+	_keep_the_fee_with_the_delivery(whole, source, order)
 	for name in _others(doc, order, earlier):
 		other = frappe.get_doc(doc.doctype, name)
-		whole.share_before += _share(other, whole) or 0
+		for of, share in (_shares(other, whole) or {}).items():
+			whole.shares_before[of] += share
 		for key, amount in _amounts(other).items():
 			whole.amounts_before[key] += abs(amount) if doc.get("is_return") else amount
 	if doc.get("is_return"):
 		whole.amounts = {key: abs(amount) for key, amount in whole.amounts.items()}
 	return whole
+
+
+def _units(rows, only=None):
+	"""What one unit of stock of each line is of the value of these lines together. ``only``: names of Sales
+	Order lines; every other line is nothing of it."""
+	rows = [row for row in rows if flt(row.stock_qty)]
+	counted = [row for row in rows if only is None or (row.get("so_detail") or row.name) in only]
+	total = sum(flt(row.net_amount) for row in counted)
+	if total <= 0:
+		return None
+	units = {row.name: 0 for row in rows}
+	units.update({row.name: flt(row.net_amount) / total / abs(flt(row.stock_qty)) for row in counted})
+	return units
+
+
+def _keep_the_fee_with_the_delivery(whole, source, order):
+	from cetech_commerce_bridge import both_ways
+	from cetech_commerce_bridge.woocommerce.orders import delivery_fee_label
+
+	store_order = both_ways.order_of(order)
+	both = both_ways.of_order(store_order) if store_order else None
+	if not both or not both.told:
+		return
+	units = _units(source.items, only=both_ways.names(both, both_ways.DELIVER))
+	if units:
+		whole.units[DELIVERED] = units
+		whole.delivery_fee = delivery_fee_label()
 
 
 def _others(doc, order, filters):
@@ -109,15 +143,17 @@ def _others(doc, order, filters):
 	)
 
 
-def _share(doc, whole):
-	"""The part of the whole that this document's goods are, from 0 to 1. None when it holds other goods."""
-	share = 0
+def _shares(doc, whole):
+	"""The part of the whole that this document's goods are, from 0 to 1, and of the goods that are delivered.
+	None when it holds other goods."""
+	shares = dict.fromkeys(whole.units, 0)
 	for row in doc.get("items") or []:
-		unit = whole.units.get(row.get(whole.link))
-		if unit is None:
+		line = row.get(whole.link)
+		if line not in whole.units[GOODS]:
 			return None
-		share += unit * abs(flt(row.qty) * (flt(row.conversion_factor) or 1))
-	return share
+		for of, units in whole.units.items():
+			shares[of] += units[line] * abs(flt(row.qty) * (flt(row.conversion_factor) or 1))
+	return shares
 
 
 def _amounts(doc):

@@ -199,6 +199,7 @@ The store app never sends money back and never makes a credit note. A refund has
 
 | How far it went | What to do in ERPNext |
 | --- | --- |
+| It was cancelled, and the shop shows no money given back | Accounts book the payment, then **Give the customer their money back**: open the order in the shop and refund it there. Given back by Mobile Money already? Enter it there as a refund made by hand. After the next reading, **Write down the money that went back** |
 | All of it was cancelled or refunded | One press on the order's page: delete the draft, cancel the Sales Order or close it (An order the shop cancelled, below) |
 | Part of the money went back, and not everything has left | The order asks **Does the customer still get all the goods?** Yes (a discount, a late delivery): press **The payment is right**, and accounts credit the money once the order is invoiced. No: press **Change the Sales Order** first and take out there what the customer does not get (**Update Items**, or the rows of a draft). Then the page says **The shop gave money back, and the Sales Order is smaller already**: press **The payment is right**. If the payment was not booked before that, accounts read **The payment is larger than its Sales Order now** and press **Fit the payment to the Sales Order**, then book it, then **Write down the money that went back** |
 | Goods came back, or the customer keeps them for less | Nothing on the Sales Order. The line says what came back, what the customer wanted and how much the shop gave back: is that right? Then press **The payment is right** |
@@ -324,6 +325,19 @@ For an order the customer collects from the shop. The store app knows it from th
 - If the Sales Order is cancelled after the press, a comment on the store order says what to do at the shop. Nothing is cancelled there for you. Once the order is cancelled at the shop too, the store order needs a person one last time and says that its Sales Order is already cancelled: if a Payment Entry was made for the order, delete its draft or book the refund, then press **Dealt With by Hand** and say what was done.
 - The store app sends the customer no message. Where a System Manager has switched it on, the shop is told that the order is ready and, at the Delivery Note, that it was collected, and the shop tells the customer.
 - If the order's page says "The shop was not told that this order is ready: its Delivery Engine has no shipment for it", the shop does not record pick-ups and sends the customer no message. **Tell the customer yourself that the order is ready.** Hand it over with its Delivery Note as usual.
+
+### An order with goods to deliver and goods to collect
+
+At a shop with the Delivery Engine the customer chooses for each product: delivered, or collected at the shop. An order can hold both. Its page then says **A part is delivered, and the customer collects the rest**, and beside each product which it is.
+
+1. Submit its Sales Order as usual. Each line says how its goods go.
+2. The page has a card for each part, with its goods by name. Do them in any order: the parcel first, or the counter first when the customer is already there.
+   - **The parcel:** pack those goods only, press **Make its Delivery Note**, save it, and press **Send it out** when it leaves. The goods that the customer collects are not on it.
+   - **What is collected:** set those goods aside and press **Ready to Collect**. When the customer comes, press **Make the Delivery Note for what they collect**, save it, and press **Hand it over**.
+3. Goods missing for one part do not hold up the other: ask for them on their own card.
+4. Accounts write an invoice for each Delivery Note. The delivery charge stands on the parcel's.
+
+If the page says that it is not known which goods are collected, somebody changed the Sales Order so far that its lines no longer match the shop's. Look at the order in the shop, then make the two Delivery Notes by hand with **Create, Delivery Note**, each with its own goods.
 
 ### A paid order that submits itself
 

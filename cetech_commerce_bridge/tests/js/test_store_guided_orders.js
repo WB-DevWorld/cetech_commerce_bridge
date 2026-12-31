@@ -578,3 +578,16 @@ test("a press after which there is still no draft Sales Order does not say Done"
 	guided.act(press, order(), { frappe });
 	assert.deepEqual(done.at(-1), ["alert", "Done"]);
 });
+
+test("a button that leads to the form it stands on goes on to the goods there", () => {
+	const { frappe } = desk();
+	const seen = [];
+	frappe.set_route = (...to) => seen.push(["route", ...to]);
+	const change = { action: "open", label: "Change the Sales Order", doctype: "Sales Order", name: "SO-1" };
+	const frm = { doctype: "Sales Order", doc: { name: "SO-1", docstatus: 1 }, custom_buttons: { "Update Items": { trigger: (what) => seen.push(["update", what]) } }, scroll_to_field: (field) => seen.push(["scroll", field]) };
+	guided.act(change, order(), { frappe, frm });
+	guided.act(change, order(), { frappe, frm: { ...frm, custom_buttons: {} } });
+	guided.act(change, order(), { frappe, frm: { ...frm, doc: { name: "SO-2" } } });
+	guided.act(change, order(), { frappe });
+	assert.deepEqual(seen, [["update", "click"], ["scroll", "items"], ["route", "Form", "Sales Order", "SO-1"], ["route", "Form", "Sales Order", "SO-1"]]);
+});
