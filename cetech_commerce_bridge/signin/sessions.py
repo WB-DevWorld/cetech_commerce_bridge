@@ -21,7 +21,7 @@ from frappe import _
 from frappe.utils.password import decrypt, encrypt
 from werkzeug.exceptions import ServiceUnavailable
 
-from cetech_commerce_bridge.signin import BASE, SESSION, SignInError, client, is_on
+from cetech_commerce_bridge.signin import BASE, SESSION, SignInError, client, is_on, only
 
 # In Frappe's session data.
 KEY = "accesslobby_session"
@@ -61,6 +61,7 @@ def open_session(user, identity, receipt, access_ends):
 			"status": "Open",
 		}
 	).insert(ignore_permissions=True)
+	frappe.flags.opened_with_accesslobby = user  # only.on_login lets this one through.
 	frappe.local.login_manager.login_as(user, session_end=datetime.fromtimestamp(ends, UTC).isoformat())
 	try:
 		frappe.session.data[KEY] = row.name
@@ -96,8 +97,12 @@ def check():
 	if path in ALWAYS_OPEN or path == f"/{BASE}" or path.startswith((f"/{BASE}/", "/assets/")):
 		return
 	title = _("Your Sign-In Cannot Be Confirmed")
-	text = _(
-		"AccessLobby does not answer at the moment. Wait a minute and try again, or sign out and sign in with your password."
+	text = (
+		_("AccessLobby does not answer at the moment. Wait a minute and try again. Your work is kept.")
+		if only.is_only()
+		else _(
+			"AccessLobby does not answer at the moment. Wait a minute and try again, or sign out and sign in with your password."
+		)
 	)
 	if path.startswith("/api/"):
 		frappe.throw(text, SignInNotConfirmed, title=title)

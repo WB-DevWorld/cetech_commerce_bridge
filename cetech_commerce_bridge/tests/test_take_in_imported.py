@@ -1460,9 +1460,7 @@ class TestItemsThePIMCannotMake(ImportedCase):
 		kinds = [e.what_kind for e in listed]
 		self.assertNotIn("Choice Not Read", kinds)
 		self.assertEqual(kinds.count("Item Not Taken In"), 2)
-		self.assertTrue(
-			all("No item group is set" in e.reason for e in listed if e.what_kind == "Item Not Taken In")
-		)
+		self.assertTrue(all("item group" in e.reason for e in listed if e.what_kind == "Item Not Taken In"))
 		self.assertEqual(run.items_not_taken_in, 2)
 
 

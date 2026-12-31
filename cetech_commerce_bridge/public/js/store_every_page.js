@@ -192,7 +192,7 @@
 			none: "No plan found",
 		},
 		"Bridge Picture Store": { first: ["Test the store"], keep: ["enabled", "clean_up", "secret_access_key"] },
-		"AccessLobby Settings": { first: ["Test the connection"], keep: ["enabled", "client_secret"] },
+		"AccessLobby Settings": { first: ["Test the connection"], keep: ["enabled", "client_secret", "only_accesslobby", "password_users"] },
 		"AccessLobby Link": {
 			title: "AccessLobby Links",
 			about: "Which AccessLobby account opens which user here. Each person connects their own; deleting a line disconnects them.",
