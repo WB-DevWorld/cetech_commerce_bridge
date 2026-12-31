@@ -6,6 +6,7 @@
   - **The fault, in 0.38.0 and 0.38.1 (0.37.3 does not have it).** A piece more was added at the shop, and the order's page asked **Does the customer still get all the goods?** and said that the shop gave 0.00 back, wherever the order's total ended in 0.00: "0.00" stands in "60.00" too. The main button was **The payment is right**, with which the customer would have been sent what was first ordered. Over the draft Sales Order the line even read "Check it, then submit it".
   - **Now** the page, the lists and the line over ERPNext's form say what differs ("Hammer 500 g: 3 at the shop, 1 on the Sales Order") and both amounts. A draft is made anew with **Make the Sales Order again**: the person writes what they checked of the payment, and prices, tax and delivery come from the shop's order. A submitted Sales Order is changed in ERPNext first; once both say the same, **The payment is right** is the main button.
   - While an order's payment is in question, the line over its draft Sales Order offers no submit and keeps its reason.
+  - On a small or enlarged screen the row of steps over ERPNext's form broke words in two ("checke d", "Invoice d"). The number stands over the name there. Looks only (`store_guided.css`).
   - Code: `guided/changed.py` (new), `guided/came_back.py`, `guided/orders.py`, `wording.py`, `store_guided_orders.js`, `store_home.js`. Tests: `test_guided_changed` (seven, new). Docs: `docs/STAFF_GUIDE.md`.
 
 ## 0.38.1 — 2026-12-31
