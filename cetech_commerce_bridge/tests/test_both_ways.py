@@ -571,7 +571,7 @@ class TestTheDeliveryFee(BothWaysCase):
 		)
 		self.assertIn(
 			f"not paid yet: {whole} for the whole order",
-			[row["line"] for row in self.home_rows("pack") if row["name"] == sales_order.name][0],
+			next(row["line"] for row in self.home_rows("pack") if row["name"] == sales_order.name),
 		)
 		for press, amount in ((both_ways.pack_delivered, parcel), (both_ways.pack_collected, collected)):
 			note = self.pack(sales_order, press)
