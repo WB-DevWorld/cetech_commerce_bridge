@@ -281,7 +281,7 @@ def _last_change(store, row):
 	return frappe.db.get_value(
 		CHANGE,
 		{"external_instance": store, "operation": PUBLISH, "business_key": _key(row)},
-		["name", "status", "revision", "nothing_told"],
+		["name", "status", "revision", "nothing_told", "sent_on"],
 		as_dict=True,
 		order_by="revision desc",
 	)
@@ -377,6 +377,38 @@ def words_for(store, product):
 	if not row or row.state not in (WAITS, LEFT):
 		return None
 	return " ".join((_("Customers do not see it there yet."), row.missing or ""))
+
+
+def found_there(store, product):
+	"""What the looks at a new product found of it at the shop, for the steps on the product's page
+	(`guided/product_shops.py`): ``visible``, ``when``, and ``words`` and ``last`` where it went on sale.
+	None where nobody knows: it was left to a person, it is gone, or it never arrived this way.
+
+	Going on sale is said as what happened on a day. Whoever hides it at the shop afterwards is read by
+	the next reading of the shop's products, which counts before this where it is newer."""
+	row = frappe.db.get_value(
+		RECORD,
+		{"external_instance": store, "product_model": product, "store_entity_type": "product"},
+		["state", "looked_on", "store_entity_type", "external_id"],
+		as_dict=True,
+	)
+	if not row:
+		return None
+	last = _last_change(store, row) if row.state in (GOING, ON_SALE) else None
+	if _was_put_on_sale(last):
+		return frappe._dict(
+			visible=True, when=last.sent_on, words=_("Put on sale on {0}"), last=_("It went on sale there")
+		)
+	if row.state == ON_SALE and row.looked_on:
+		return frappe._dict(
+			visible=True,
+			when=row.looked_on,
+			words=_("Found on sale on {0}"),
+			last=_("A person put it on sale there"),
+		)
+	if row.state in OPEN and row.looked_on:
+		return frappe._dict(visible=False, when=row.looked_on)
+	return None
 
 
 def forget(doc, method=None):

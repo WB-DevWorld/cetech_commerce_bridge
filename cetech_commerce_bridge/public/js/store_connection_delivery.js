@@ -22,6 +22,8 @@
 
 	const SETUP = "Bridge Delivery Set-up";
 	const BUTTON = "Add a delivery set-up";
+	// The group it stands in: with every button on its own, Save stood past the edge of a laptop's screen.
+	const GROUP = "Set up";
 
 	function translate(text, args) {
 		const words = typeof globalThis.__ === "function" ? globalThis.__(text) : text;
@@ -95,7 +97,7 @@
 				values.country = said.countries[0];
 			}
 			frappe.new_doc(SETUP, values);
-		});
+		}, translate(GROUP));
 	}
 
 	return { BUTTON: BUTTON, html: html, may_add: may_add, mount: mount };

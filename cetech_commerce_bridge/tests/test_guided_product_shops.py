@@ -33,9 +33,11 @@ from cetech_commerce_bridge.sending import (
 	WAITING,
 	WILL_RETRY,
 )
+from cetech_commerce_bridge.sending.outbox import enqueue_change
 from cetech_commerce_bridge.tests.many import copies
 from cetech_commerce_bridge.tests.test_delivery_setup import GHANA, TOGO, DeliveryCase
 from cetech_commerce_bridge.tests.test_sender import CONNECTION, MODEL
+from cetech_commerce_bridge.woocommerce import arrivals
 
 DELIVERY_KEYS = {"state", "title", "lines", "holds", "who", "fix", "shop", "wish", "change_wish"}
 SIX = {"shop", "title", "key", "label", "tone", "note"}
@@ -677,6 +679,69 @@ class TestHowFarAProductHasCome(ShopsCase):
 		self.assertEqual(line["stage"], "accepted")
 		self.assertEqual(self.states(line)["seen"], "blocked")
 		self.assertEqual(line["last"]["result"], "A reading of the shop did not find it there")
+
+	def test_a_product_that_went_on_sale_by_itself_is_visible_without_a_reading(self):
+		self.listed()
+		sent = add_to_date(now_datetime(), hours=-3)
+		self.set(self.product_change(self.product), status=SENT, sent_on=sent)
+		arrival = frappe.get_doc(
+			{
+				"doctype": arrivals.RECORD,
+				"title": "Guided Hammer",
+				"external_instance": self.store.name,
+				"product_model": self.product,
+				"store_entity_type": "product",
+				"external_id": "7001",
+				"state": arrivals.WAITS,
+				"looked_on": add_to_date(sent, minutes=5),
+			}
+		)
+		arrival.flags.from_store_app = True
+		arrival.insert(ignore_permissions=True)
+		line = self.line()
+		self.assertEqual(line["stage"], "seen")
+		self.assertIn("Not on sale there yet", [step["note"] for step in line["stages"]])
+		went = add_to_date(sent, hours=1)
+		change = enqueue_change(
+			external_instance=self.store.name,
+			operation=arrivals.PUBLISH,
+			business_key="publish:product:7001",
+			payload={"path": "products/7001", "product": self.product},
+			subject_doctype=MODEL,
+			subject_name=self.product,
+		)
+		self.set(change["name"], status=SENT, sent_on=went)
+		frappe.db.set_value(arrivals.RECORD, arrival.name, "state", arrivals.ON_SALE)
+		line = self.line()
+		self.assertEqual(line["stage"], "visible")
+		self.assertEqual(set(self.states(line).values()), {"done"})
+		self.assertTrue(line["stages"][-1]["note"].startswith("Put on sale on "), line["stages"])
+		self.assertEqual(line["last"]["result"], "It went on sale there")
+		# A price that goes later changes nothing of it, and is then the last thing the shop took.
+		later = add_to_date(went, hours=1)
+		self.set(self.product_change(self.product, {"name": "Second"}), status=SENT, sent_on=later)
+		line = self.line()
+		self.assertEqual((line["stage"], line["last"]["on"]), ("visible", str(later)))
+		# Whoever hides it at the shop afterwards is known from the next reading, which counts before it.
+		make_mapping(self.store.name, MODEL, self.product, "7001", entity_type="product")
+		row = frappe.get_doc(
+			{
+				"doctype": "Bridge Store Product",
+				"title": "Guided Hammer",
+				"external_instance": self.store.name,
+				"store_id": "7001",
+				"kind": "Simple",
+				"store_status": "draft",
+				"last_seen_on": add_to_date(later, minutes=5),
+			}
+		)
+		row.flags.from_import = True
+		row.insert(ignore_permissions=True)
+		self.assertEqual(self.line()["stage"], "seen")
+		# Something was sent after that reading: nobody knows, so the older day on sale is not said again.
+		last = self.product_change(self.product, {"name": "Third"})
+		self.set(last, status=SENT, sent_on=add_to_date(later, minutes=9))
+		self.assertEqual(self.line()["stage"], "accepted")
 
 	def test_at_a_medusa_store_the_daily_comparison_says_what_customers_see(self):
 		self.listed()

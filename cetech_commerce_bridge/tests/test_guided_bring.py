@@ -274,6 +274,15 @@ class TestTheyAreBrought(BringCase):
 		[line] = self.banner(self.buyer, MR, doc.material_request)["task"]["help"]
 		self.assertIn(f"2 of them stand free in {self.shop} already", line)
 
+	def test_pieces_that_stand_free_are_named_once_for_all_who_wait_for_them(self):
+		self.put(self.shop, 2)
+		first = self.ask(quantity=3, customer_name="Kofi Boateng")
+		second = self.ask(quantity=4)
+		self.assertEqual(self.again(first).material_request, self.again(second).material_request)
+		[line] = self.banner(self.buyer, MR, self.again(first).material_request)["task"]["help"]
+		self.assertIn(f"2 of them stand free in {self.shop} already", line)
+		self.assertIn("by 2 in all, not on each line", line)
+
 	def test_a_storekeeper_who_may_not_read_material_requests_can_book_the_move(self):
 		self.put(self.stores, 5)
 		doc = self.ask(quantity=2)

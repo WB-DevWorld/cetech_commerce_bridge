@@ -16,6 +16,9 @@ the product on the send list, exactly as the press does. Off until ticked.
 - **What cannot go says why.** Each product keeps one record, Bridge Approved Product, with what it waits
   for in words. What waits is tried again every hour, because a missing category or picture is put right
   without a new approval.
+- **Words approved for the shop follow by themselves too**, where it is sent words for places and for itself
+  (`woocommerce/local_words.py`). A shop's own words and search phrases have a check of their own, mostly
+  after the product's, so a product that has gone this way is looked at again after each.
 - **A person's word stands.** A change that somebody cancelled is not listed again until the product is
   approved again. A plan that a person made is used as it is.
 - **What needs a choice waits for a person**: several places or languages with no plan yet, and versions
@@ -32,6 +35,7 @@ from frappe.utils import add_to_date, cint, get_datetime, now_datetime
 from cetech_commerce_bridge import round_notes
 from cetech_commerce_bridge.sending import CANCELLED, CHANGE
 from cetech_commerce_bridge.store_kinds import MEDUSA, kind_of, stores
+from cetech_commerce_bridge.woocommerce import local_words
 from cetech_commerce_bridge.woocommerce.client import CONNECTION
 from cetech_commerce_bridge.woocommerce.publishing import LISTING, MODEL, PROFILE, put_on_list
 from cetech_commerce_bridge.woocommerce.sender import PRODUCT
@@ -41,6 +45,7 @@ from cetech_commerce_bridge.wording import in_words
 SWITCH = "send_approved"
 SINCE = "send_approved_from"
 RECORD = "Bridge Approved Product"
+WORDS = "PIM Local Text"
 LISTED = "On the Send List"
 WAITS = "Waits"
 LEFT = "Left to a Person"
@@ -88,7 +93,7 @@ def due(store, limit=AT_ONCE):
 	since = frappe.db.get_value(CONNECTION, store, SINCE)
 	if not since or not is_on(store):
 		return []
-	return frappe.db.sql(
+	found = frappe.db.sql(
 		f"""select s.product_model, max(s.generated_on) as approved
 		from `tabPIM Publication Snapshot` s
 		join `tabPIM Sales Surface` f on f.name = s.sales_surface and f.enabled = 1
@@ -106,6 +111,28 @@ def due(store, limit=AT_ONCE):
 			"again": add_to_date(now_datetime(), minutes=-AGAIN_AFTER_MINUTES),
 			"limit": cint(limit),
 		},
+	)
+	if len(found) < limit and local_words.is_on(store):
+		known = {row[0] for row in found}
+		found += tuple(row for row in _with_new_words(store, limit) if row[0] not in known)
+	return found[:limit]
+
+
+def _with_new_words(store, limit):
+	"""The same for products that went this way already, and for which words were approved since: for this
+	shop, or for a place at every shop. A product that is open for changes takes them with its next approval."""
+	return frappe.db.sql(
+		f"""select w.product_model, max(w.approved_on) as approved
+		from `tab{RECORD}` r
+		join `tab{WORDS}` w on w.product_model = r.product_model and w.enabled = 1 and w.approved_on > r.approved_on
+		join `tab{MODEL}` m on m.name = r.product_model and m.editorial_state = 'Approved'
+		left join `tabPIM Sales Surface` f on f.name = w.sales_surface
+		where r.external_instance = %(store)s and r.state = %(listed)s
+			and (ifnull(w.sales_surface, '') = '' or f.external_instance = %(store)s)
+		group by w.product_model
+		order by approved, w.product_model
+		limit %(limit)s""",
+		{"store": store, "listed": LISTED, "limit": cint(limit)},
 	)
 
 
@@ -349,7 +376,7 @@ def words_for(store, product):
 	)
 	if row and row.state != LISTED:
 		return row.why
-	return _("It goes by itself once it is approved, usually within a few minutes.")
+	return _("It goes by itself, usually within a few minutes of its approval.")
 
 
 def forget(doc, method=None):

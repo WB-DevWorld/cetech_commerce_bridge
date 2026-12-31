@@ -37,7 +37,7 @@ import secrets
 import frappe
 from frappe import _
 from frappe.contacts.doctype.address.address import get_address_display
-from frappe.utils import add_to_date, cint, flt, get_url, now_datetime, nowdate, strip_html
+from frappe.utils import add_to_date, cint, flt, get_url, getdate, now_datetime, nowdate, strip_html
 
 from cetech_commerce_bridge.dispatch import RUN, money, settings
 
@@ -64,6 +64,13 @@ def is_on(company=None):
 	"""Whether the board is used, and for this company where one is named."""
 	config = settings()
 	return bool(cint(config.enabled) and config.company and company in (None, config.company))
+
+
+def follows(company, days):
+	"""Whether goods of this company that left stock on one of these days wait on the board until somebody
+	takes them. What left before the board was used never stood there."""
+	since = settings().packed_from
+	return is_on(company) and any(not since or getdate(day) >= getdate(since) for day in days)
 
 
 def may_use():
@@ -136,18 +143,19 @@ def packed(config):
 	return found[:MOST_LOOKED_AT]
 
 
-def _nobody_took(config, start):
+def _nobody_took(config, start, names=None):
 	"""Delivery Notes that are on no run, with no courier, delivered by no rider, not marked as handed over,
 	and not of an order that was made ready to be collected. One that goes both ways is read all the same, and
-	``_to_bring`` looks which part a note holds."""
+	``_to_bring`` looks which part a note holds. ``names``: only these."""
 	return frappe.db.sql(
-		"""select note.name, note.customer, note.customer_name, note.shipping_address_name,
+		f"""select note.name, note.customer, note.customer_name, note.shipping_address_name,
 			note.customer_address, note.shipping_address, note.address_display, note.currency,
 			note.posting_date, note.total_net_weight
 		from `tabDelivery Note` note
 		where note.company = %(company)s and note.docstatus = 1 and note.is_return = 0
 			and note.status != 'Closed' and note.per_returned < 100
 			and note.posting_date >= %(since)s
+			{"and note.name in %(names)s" if names else ""}
 			and not exists (select 1 from `tabDelivery Trip` trip
 				where trip.name = note.delivery_trip and trip.docstatus < 2)
 			and note.name not in (select carried.delivery_note from `tabShipment Delivery Note` carried
@@ -173,6 +181,7 @@ def _nobody_took(config, start):
 			"has_it": HAS_IT,
 			"most": MOST_LOOKED_AT,
 			"start": start,
+			"names": tuple(names or ()),
 		},
 		as_dict=True,
 	)
@@ -180,15 +189,27 @@ def _nobody_took(config, start):
 
 def _to_bring(notes):
 	"""The board's rows for these. An order the customer collects leaves stock when it is handed over, also
-	where nobody pressed Ready to Collect: nobody brings it."""
+	where nobody pressed Ready to Collect: nobody brings it. One that the shop took back stays here."""
 	orders = orders_of([note.name for note in notes])
-	notes = [note for note in notes if not orders.get(note.name, {}).get("collects")]
+	notes = [
+		note
+		for note in notes
+		if not orders.get(note.name, {}).get("collects") and not orders.get(note.name, {}).get("stays")
+	]
 	names = [note.name for note in notes]
 	if not names:
 		return []
 	_the_customers_own_address(notes)
 	left, goods, failed, phones = money.left_of(names), _goods(names), failures(names), phones_of(names)
 	return [_row(note, orders.get(note.name) or {}, left, goods, failed, phones) for note in notes]
+
+
+def still_here(names):
+	"""The ones of these Delivery Notes whose goods no rider and no courier took yet, though they left stock."""
+	config = settings()
+	if not names or not cint(config.enabled):
+		return set()
+	return {note.name for note in _nobody_took(config, 0, names)}
 
 
 def _the_customers_own_address(notes):
@@ -267,9 +288,11 @@ def delivered_by_riders(names):
 
 
 def orders_of(names):
-	"""``{Delivery Note: {"title", "order", "collects"}}``: the shop's order it was packed for, or its Sales
-	Order."""
+	"""``{Delivery Note: {"title", "order", "collects", "stays"}}``: the shop's order it was packed for, or its
+	Sales Order. ``stays``: the shop took the order back, and nobody said that the customer gets the goods all
+	the same."""
 	from cetech_commerce_bridge import both_ways, collection
+	from cetech_commerce_bridge.guided.withdrawn import waits_taken_back
 
 	if not names:
 		return {}
@@ -294,6 +317,8 @@ def orders_of(names):
 				"external_instance",
 				"store_record",
 				"ready_to_collect_on",
+				"store_status",
+				"intake_state",
 			],
 			order_by="creation desc",
 		)
@@ -309,9 +334,10 @@ def orders_of(names):
 				"collects": both_ways.way_of_note(order, note) == both_ways.COLLECT
 				if both_ways.of_order(order)
 				else bool(order.ready_to_collect_on) or collection.is_pick_up(order),
+				"stays": waits_taken_back(order),
 			}
 			if order
-			else {"title": sales_order, "order": None, "collects": False}
+			else {"title": sales_order, "order": None, "collects": False, "stays": False}
 		)
 	return found
 
@@ -1113,6 +1139,12 @@ def _courier_shipment(config, name, courier, said=None):
 	)
 	if existing:
 		return existing[0][0]
+	if orders_of([name]).get(name, {}).get("stays"):
+		frappe.throw(
+			_(
+				"The shop cancelled or refunded the order of {0}. Keep the parcel here. Nothing was made."
+			).format(name)
+		)
 	address = note.shipping_address_name or note.customer_address or address_of_the_customer(note.customer)
 	if not address:
 		frappe.throw(

@@ -266,11 +266,23 @@ def _decide(order, lines=(), here=None, way=None):
 	_say_what_left(card, order, facts, invoicing)
 	cash.say_so(card, order, facts, invoicing, here)
 	failed = _failed_delivery(facts)
-	if failed and facts.both and facts.kind == COLLECT:
+	lost = bool(facts.withdrawn and failed and _lost(facts))
+	asks = bool((checks or facts.withdrawn) and card.get("buttons") and not lost)
+	if failed and facts.both and facts.kind == COLLECT and not asks:
 		# The parcel came back while the customer's own part still waits here: both are said.
 		second = card
-	card = failed or _still_on_the_way(card, facts)
+	moving = failed or _still_on_the_way(card, facts)
 	also, others = after_sale.claims(facts)
+	out = facts.withdrawn and goods_on_the_way(facts)
+	if out and out.here and not lost:
+		# The shop took the order back: nobody is offered to send its parcel.
+		pass
+	elif asks and moving is not card:
+		# The shop asks something of whoever decides it, while the goods are on their way: that stays first, or
+		# the order stands on a list of theirs without a press for it.
+		(also if moving["buttons"] else others).append(moving if moving["buttons"] else _then(moving))
+	else:
+		card = moving
 	if second:
 		(also if second["buttons"] else others).append(second if second["buttons"] else _then(second))
 	if asked := after_sale.card(order, facts):
@@ -887,7 +899,9 @@ def _facts(order, here=None, way=None):
 			facts.shipments = _shipments(sent)
 			facts.shipment_drafts = _shipments(sent, drafts=True)
 			facts.stops = _stops(sent)
-			facts.on_board = _on_the_board(facts.sales_order.company)
+			facts.on_board = _on_the_board(
+				facts.sales_order.company, [row.posting_date for row in facts.notes if row.docstatus == 1]
+			)
 			_read_the_riders(facts, sent)
 	facts.invoices = facts.invoices or invoices.of_order(None)
 	facts.standing = collection.standing(order)
@@ -998,12 +1012,12 @@ def _stops(notes):
 	)
 
 
-def _on_the_board(company):
-	"""True where the Dispatch Board is on for this company (dispatch/, ADR-0013): a submitted Delivery
-	Note then waits there for a rider's run or a courier."""
+def _on_the_board(company, days):
+	"""True where the Dispatch Board is on for this company (dispatch/, ADR-0013) and was when the goods left:
+	a submitted Delivery Note then waits there for a rider's run or a courier."""
 	from cetech_commerce_bridge.dispatch import board
 
-	return bool(company) and board.is_on(company)
+	return bool(company) and board.follows(company, days)
 
 
 def _read_the_riders(facts, sent):
@@ -1444,6 +1458,16 @@ def _on_the_way(facts):
 	if drafts:
 		return WAITS, _("not with the courier yet: their Shipment is a draft")
 	return WAITS, _("on the Dispatch Board, for a rider's run or a courier")
+
+
+def goods_on_the_way(facts):
+	"""Where goods are that left the books and that the customer does not have: ``words``, and ``here`` where no
+	rider and no courier has them. None once the customer has them, and where nothing says."""
+	way = _on_the_way(facts)
+	if not way or way[0] == DONE:
+		return None
+	taken = facts.stops or facts.shipments or facts.get("shipment_drafts")
+	return frappe._dict(words=way[1], here=way[0] == BLOCKED or not taken)
 
 
 def _run_of(facts):
@@ -2011,6 +2035,11 @@ def _failed_delivery(facts):
 	if reads:
 		card["buttons"].append(opens)
 	return card
+
+
+def _lost(facts):
+	shipments = _shipments_out(facts)
+	return bool(shipments and shipments[-1].tracking_status == LOST)
 
 
 def _failed_by_the_rider(facts, gave_up):
@@ -3461,9 +3490,7 @@ def _stay_group():
 	the table until somebody asks about it."""
 	return _group(
 		"stay",
-		_(
-			"They are packed and not sent after all. Each opens its draft Delivery Note, which says what to do."
-		),
+		_("They are packed and not sent after all. Each opens its Delivery Note, which says what to do."),
 		[
 			_row(
 				(
