@@ -248,7 +248,10 @@ class BridgeStoreConnection(Document):
 			)
 
 	def _check_shop_numbers(self):
-		"""Shop Products under Another Item Code: each number once, and an Item that can be sold."""
+		"""Shop Products under Another Item Code: each number once, an Item that can be sold, and a unit that
+		the Item has."""
+		from cetech_commerce_bridge.woocommerce.orders import pieces_in, units_of
+
 		seen = set()
 		for row in self.get("shop_numbers") or []:
 			number = cint(row.shop_number)
@@ -265,6 +268,13 @@ class BridgeStoreConnection(Document):
 					_(
 						"Shop Products under Another Item Code, row {0}: {1} is a template. Choose the Item of the choice that is sold."
 					).format(row.idx, row.item),
+					frappe.ValidationError,
+				)
+			if row.unit and not pieces_in(row.item, row.unit):
+				frappe.throw(
+					_(
+						"Shop Products under Another Item Code, row {0}: {1} has no unit {2}, so nobody knows how many are in one. Its units: {3}. Choose one of these, or add {2} on the Item first, under Units of Measure."
+					).format(row.idx, row.item, row.unit, ", ".join(units_of(row.item))),
 					frappe.ValidationError,
 				)
 

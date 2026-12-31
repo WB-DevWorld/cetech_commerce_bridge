@@ -15,7 +15,14 @@ from frappe.utils import flt, format_datetime
 from cetech_commerce_bridge.markets import store_values
 from cetech_commerce_bridge.sending import CHANGE, SENT
 from cetech_commerce_bridge.woocommerce.price_records import ON_SALE, PRODUCT, others
-from cetech_commerce_bridge.woocommerce.prices import PRICE, _key, _price_of, rates_of
+from cetech_commerce_bridge.woocommerce.prices import (
+	PRICE,
+	_key,
+	no_price_for_the_unit,
+	price_of_record,
+	rates_in_units,
+	rates_of,
+)
 from cetech_commerce_bridge.woocommerce.stock import last_changes, store_records
 
 CHANGES = "Would change"
@@ -50,6 +57,7 @@ def rows(store, price_list):
 	"""One row for each product and choice on sale at the shop, with what sending this list would change."""
 	records = _in_the_pim(store) + others(store)
 	rates = rates_of({record["item"] for record in records if record["item"]}, price_list)
+	in_units = rates_in_units(records, price_list)
 	sent = last_changes(store, {_key(record, "price") for record in records}, PRICE)
 	_sent_since_the_reading(store, records, sent)
 	names = dict(
@@ -62,7 +70,7 @@ def rows(store, price_list):
 	)
 	found = []
 	for record in records:
-		price = _price_of(rates.get(record["item"]), record["pack"]) if record["item"] else None
+		price = price_of_record(record, rates, in_units) if record["item"] else None
 		code, words = _what_happens(record, price, price_list, sent.get(_key(record, "price")))
 		at_the_shop = flt(record["regular_price"]) if record["regular_price"] else None
 		found.append(
@@ -72,6 +80,7 @@ def rows(store, price_list):
 				"sku": record["sku"],
 				"item": record["item"],
 				"item_name": names.get(record["item"]),
+				"unit": record.get("unit"),
 				"shop_price": at_the_shop,
 				"shop_sale_price": flt(record["sale_price"]) if record["sale_price"] else None,
 				"price": flt(price) if price else None,
@@ -141,6 +150,8 @@ def _what_happens(record, price, price_list, last):
 	"""``(the kind of row, what it means)``. ``last``: the last price put on the send list for it, if any."""
 	if not record["item"]:
 		return NO_ITEM, record["why"]
+	if not price and record.get("unit"):
+		return NO_PRICE, _("The shop keeps its own price.") + " " + no_price_for_the_unit(record, price_list)
 	if not price:
 		return NO_PRICE, _("The shop keeps its own price. Enter one in {0}.").format(price_list)
 	now = record["regular_price"]
@@ -220,6 +231,7 @@ def columns():
 			"width": 130,
 		},
 		{"fieldname": "item_name", "label": _("Item Name"), "fieldtype": "Data", "width": 240},
+		{"fieldname": "unit", "label": _("Sold By"), "fieldtype": "Data", "width": 90},
 		{"fieldname": "in_the_pim", "label": _("In the PIM"), "fieldtype": "Check", "width": 80},
 		{"fieldname": "read_on", "label": _("Read at the Shop"), "fieldtype": "Datetime", "width": 150},
 	]

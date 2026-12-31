@@ -816,7 +816,7 @@ def _make_sales_order(name):
 	# How the goods of each line go, for its Delivery Date.
 	ways = [None] * len(lines)
 	for line in record.get("line_items") or []:
-		item, pack = _line_item(order.external_instance, line)
+		item, pack, unit = _line_as_sold(order.external_instance, line)
 		quantity = flt(line.get("quantity"))
 		if not item or quantity <= 0:
 			problems.append(_why_no_item(order.external_instance, line))
@@ -824,10 +824,18 @@ def _make_sales_order(name):
 		if another := _another_seller(line, connection.order_company):
 			problems.append(another)
 			continue
-		units = quantity * (flt(pack) or 1)
+		# In the unit a person wrote for it (one box, at the price of the box), else in pieces.
+		units = quantity if unit else quantity * (flt(pack) or 1)
 		rate = flt(line.get("total")) / units
 		lines.append(
-			{"item_code": item, "qty": units, "rate": rate, "price_list_rate": rate, "discount_percentage": 0}
+			{
+				"item_code": item,
+				"qty": units,
+				**({"uom": unit, "conversion_factor": pack} if unit else {}),
+				"rate": rate,
+				"price_list_rate": rate,
+				"discount_percentage": 0,
+			}
 		)
 		ways.append(delivery.line_record(line).get("fulfilment_choice"))
 	taxes = []
@@ -1212,8 +1220,14 @@ def _refunded(record):
 
 
 def _line_item(store, line):
-	"""(ERPNext Item, pack size) for one order line, through the store number the PIM keeps, the
-	store's number on the connection or in an Item Code (`_numbered_item`), or its SKU."""
+	"""(ERPNext Item, pack size) for one order line: how many of the Item's own unit one of it is."""
+	return _line_as_sold(store, line)[:2]
+
+
+def _line_as_sold(store, line):
+	"""(ERPNext Item, pack size, UOM or None) for one order line, through the store number the PIM keeps,
+	the store's number on the connection or in an Item Code (`_numbered_item`), or its SKU. The UOM is the
+	one a person wrote beside the number on the connection (`sold_in`)."""
 	for number, entity in ((line.get("variation_id"), "variation"), (line.get("product_id"), "product")):
 		if not number:
 			continue
@@ -1226,17 +1240,83 @@ def _line_item(store, line):
 		if mapping:
 			item, pack, _model = item_of(mapping.internal_doctype, mapping.internal_name)
 			if item:
-				return item, pack
-	return _item_beyond_the_pim(store, line)[:2]
+				return item, pack, None
+	item, pack, _company, unit = _item_beyond_the_pim(store, line)
+	return item, pack, unit
 
 
 def _item_beyond_the_pim(store, line):
-	"""``(Item, pack size, Company)`` where the PIM keeps no number: the store's number, or the SKU. The company
-	as in ``_sku_of``."""
+	"""``(Item, pack size, Company, UOM)`` where the PIM keeps no number: the store's number, or the SKU. The
+	company as in ``_sku_of``, the UOM as in ``sold_in``."""
 	item, other = _numbered_item(store, line)
 	if item or other:
-		return item, 1, None
-	return _sku_of(line)
+		unit, pieces = sold_in(store, line)
+		if unit and not pieces:
+			# The Item lost the unit: how much one of it is, nobody knows any more (`_why_no_item`).
+			return None, 1, None, None
+		return item, pieces, None, unit
+	return *_sku_of(line), None
+
+
+def sold_in(store, line):
+	"""``(UOM, how many of the Item's own unit are in one)`` that a person wrote beside the shop's number on
+	the connection, ``(None, 1)`` where they wrote none, ``(UOM, None)`` where the Item has it no more.
+
+	A shop may sell a box of 400 nails while ERPNext counts nails: without this, an order for one box
+	took one nail from the stock (31 Dec 2026)."""
+	row = _row_of(store, _number_of(line))
+	if not row or not row.unit or row.unit == frappe.db.get_value("Item", row.item, "stock_uom"):
+		return None, 1
+	return row.unit, pieces_in(row.item, row.unit)
+
+
+def pieces_in(item, unit):
+	"""How many of the Item's own unit are in one ``unit``, by the units of the Item, or of its template as
+	ERPNext reads them; None where neither has it. Never ERPNext's general list of units: a Box there is
+	not this product's box."""
+	own, template = frappe.db.get_value("Item", item, ["stock_uom", "variant_of"]) or (None, None)
+	if unit == own:
+		return 1
+	for parent in (item, template):
+		if parent and (
+			pieces := flt(
+				frappe.db.get_value(
+					"UOM Conversion Detail",
+					{"parent": parent, "parenttype": "Item", "uom": unit},
+					"conversion_factor",
+				)
+			)
+		):
+			return pieces
+	return None
+
+
+def units_of(item):
+	"""The names of the units an Item has: its own first, then its others and those of its template."""
+	own, template = frappe.db.get_value("Item", item, ["stock_uom", "variant_of"])
+	others = frappe.get_all(
+		"UOM Conversion Detail",
+		filters={"parent": ("in", [item, template or item]), "parenttype": "Item", "uom": ("!=", own)},
+		pluck="uom",
+		order_by="conversion_factor asc",
+	)
+	return list(dict.fromkeys([own, *others]))
+
+
+def _number_of(line):
+	return cint(line.get("variation_id")) or cint(line.get("product_id"))
+
+
+def _row_of(store, number):
+	"""The row of Shop Products under Another Item Code with this number of the shop, or None."""
+	if number <= 0:
+		return None
+	return frappe.db.get_value(
+		"Bridge Shop Number",
+		{"parent": store, "parenttype": CONNECTION, "shop_number": number},
+		["item", "unit"],
+		as_dict=True,
+	)
 
 
 def _sku_of(line):
@@ -1277,13 +1357,11 @@ def _numbered_item(store, line):
 	that is another Item that can be sold, nothing is chosen here: the order waits for a person.
 	A choice is looked for by its own number alone, never by its parent's, whose Item is the template.
 	"""
-	number = cint(line.get("variation_id")) or cint(line.get("product_id"))
+	number = _number_of(line)
 	if number <= 0:
 		return None, None
-	if item := frappe.db.get_value(
-		"Bridge Shop Number", {"parent": store, "parenttype": CONNECTION, "shop_number": number}, "item"
-	):
-		return item, None
+	if row := _row_of(store, number):
+		return row.item, None
 	if number > cint(frappe.db.get_value(CONNECTION, store, "shop_numbers_up_to")):
 		return None, None
 	if frappe.db.exists("Item", f"{number}{WEB}"):
@@ -1308,6 +1386,11 @@ def _why_no_item(store, line):
 		return _(
 			"The line {0} may be Item {1} (its number at the shop) or Item {2} (its SKU). Look which one it is; a System Manager then writes it on the Store Connection, tab Orders, under Shop Products under Another Item Code."
 		).format(line.get("name"), *two)
+	unit, pieces = sold_in(store, line)
+	if _item and unit and not pieces:
+		return _(
+			"The line {0} is sold in {1}, and Item {2} has no unit {1} any more. Whoever may change Items adds it there, under Units of Measure, with how many are in one. Then press Make draft Sales Orders again."
+		).format(line.get("name"), unit, _item)
 	return _("No ERPNext Item for the line {0} (SKU {1}).").format(line.get("name"), line.get("sku") or "-")
 
 

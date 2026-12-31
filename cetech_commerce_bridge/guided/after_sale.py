@@ -36,6 +36,7 @@ import frappe
 from frappe import _
 from frappe.utils import add_days, cint, escape_html, flt, getdate, nowdate, strip_html
 
+from cetech_commerce_bridge import sold_by
 from cetech_commerce_bridge.guided import addresses
 from cetech_commerce_bridge.one_page import once_a_page
 from cetech_commerce_bridge.woocommerce import admin_pages
@@ -274,14 +275,14 @@ def with_the_customer(sales_order):
 		{
 			"key": row.name,
 			"item": row.item_code,
-			"title": row.item_name or row.item_code,
+			"title": sold_by.title(row),
 			"pieces": flt(row.qty - row.returned_qty),
 			"uom": row.uom,
 			"note": row.parent,
 		}
 		for row in frappe.db.sql(
-			"""select line.name, line.parent, line.item_code, line.item_name, line.uom, line.qty,
-				line.returned_qty
+			"""select line.name, line.parent, line.item_code, line.item_name, line.uom, line.stock_uom,
+				line.qty, line.returned_qty
 			from `tabDelivery Note Item` line join `tabDelivery Note` dn on dn.name = line.parent
 			where line.against_sales_order = %s and dn.docstatus = 1 and dn.is_return = 0
 				and line.qty - line.returned_qty > %s
@@ -945,7 +946,7 @@ def where_they_go(name, apart):
 	rows = frappe.get_all(
 		"Delivery Note Item",
 		filters={"parent": name, "parenttype": NOTE},
-		fields=["item_name", "item_code", "qty", "warehouse"],
+		fields=[*sold_by.FIELDS, "qty", "warehouse"],
 		order_by="idx asc",
 	)
 	broken_ones = [row for row in rows if apart and row.warehouse == apart["place"]]
@@ -956,7 +957,7 @@ def where_they_go(name, apart):
 	if broken_ones:
 		return _("Broken, for {0}: {1}. Nobody can sell them from there.").format(
 			apart["place"],
-			", ".join(f"{abs(flt(row.qty)):g} x {row.item_name or row.item_code}" for row in broken_ones),
+			", ".join(f"{abs(flt(row.qty)):g} x {sold_by.title(row)}" for row in broken_ones),
 		)
 	places = list(dict.fromkeys(row.warehouse for row in rows if row.warehouse))
 	if len(places) != 1:

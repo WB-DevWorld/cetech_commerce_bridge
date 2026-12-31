@@ -148,7 +148,7 @@ def queue_quantity_prices(store, commit=True):
 			before = last.get(key, NEVER)
 			tiers = ""
 			if item in with_rules:
-				if flt(record["pack"]) not in (0, 1):
+				if flt(record["pack"]) not in (0, 1) or record.get("unit"):
 					counts["packs"] += 1
 				else:
 					tiers = _tiers(

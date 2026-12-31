@@ -21,6 +21,8 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt
 
+from cetech_commerce_bridge import sold_by
+
 SALES_ORDER, NOTE = "Sales Order", "Delivery Note"
 PACK = "cetech_commerce_bridge.guided.part.pack"
 TINY = 1e-6
@@ -140,10 +142,8 @@ def _lines(sales_order, only=None):
 		filters={"parent": sales_order, "parenttype": SALES_ORDER, "delivered_by_supplier": 0},
 		fields=[
 			"name",
-			"item_code",
-			"item_name",
+			*sold_by.FIELDS,
 			"warehouse",
-			"uom",
 			"conversion_factor",
 			"qty",
 			"delivered_qty",
@@ -170,10 +170,7 @@ def _whole(quantity, unit, each):
 
 
 def _named(rows):
-	said = [
-		_("{0} of {1}").format(f"{flt(row.now):g}", row.item_name or row.item_code)
-		for row in rows[:MOST_NAMED]
-	]
+	said = [_("{0} of {1}").format(f"{flt(row.now):g}", sold_by.title(row)) for row in rows[:MOST_NAMED]]
 	if len(rows) > MOST_NAMED:
 		return _("{0} and {1} more").format(", ".join(said), len(rows) - MOST_NAMED)
 	return _("{0} and {1}").format(", ".join(said[:-1]), said[-1]) if len(said) > 1 else said[0]

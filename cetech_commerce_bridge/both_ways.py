@@ -29,6 +29,7 @@ import frappe
 from frappe import _
 from frappe.utils import flt
 
+from cetech_commerce_bridge import sold_by
 from cetech_commerce_bridge.one_page import once_a_page
 from cetech_commerce_bridge.store_kinds import MEDUSA, kind_of
 
@@ -113,11 +114,11 @@ def _rows(sales_order):
 	rows = frappe.get_all(
 		SALES_ORDER + " Item",
 		filters={"parent": sales_order, "parenttype": SALES_ORDER, "delivered_by_supplier": 0},
-		fields=["name", "item_code", "item_name", "qty", "delivered_qty"],
+		fields=["name", *sold_by.FIELDS, "qty", "delivered_qty"],
 		order_by="idx asc",
 	)
 	for row in rows:
-		row.title = row.item_name or row.item_code
+		row.title = sold_by.title(row)
 	return rows
 
 
