@@ -535,11 +535,9 @@ def _also(events, event, method):
 	events[event] = [*([now] if isinstance(now, str) else now), method]
 
 
-# - Delivery Note, before it is made: the Instructions of a cash on delivery order's note say what to
-#   collect from the customer (guided/cash.py).
-_also(
-	doc_events["Delivery Note"], "before_insert", "cetech_commerce_bridge.guided.cash.write_on_delivery_note"
-)
+# - Delivery Note, before it is kept for the first time: the Instructions of a cash on delivery order's note
+#   say what to collect from the customer with its goods (guided/cash.py).
+_also(doc_events["Delivery Note"], "before_save", "cetech_commerce_bridge.guided.cash.write_on_delivery_note")
 _also(doc_events["Delivery Note"], "on_submit", "cetech_commerce_bridge.collection.on_delivery_note_submit")
 _also(doc_events["Delivery Note"], "on_cancel", "cetech_commerce_bridge.collection.on_delivery_note_cancel")
 _also(doc_events["Sales Order"], "on_cancel", "cetech_commerce_bridge.collection.on_sales_order_cancel")

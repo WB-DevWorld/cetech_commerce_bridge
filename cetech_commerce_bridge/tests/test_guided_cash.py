@@ -77,6 +77,29 @@ class TestCashOnDelivery(GuidedCase):
 		self.assertIn(f"{amount} was to be collected from the customer", card["why"])
 		self.assertNotIn("Nothing more needs doing", card["why"])
 
+	def test_the_rest_of_an_order_is_paid_when_it_comes(self):
+		sales_order = self.cash_order(8905)
+		sales_order.submit()
+		currency = self.kept(8905).currency
+		note = self.draft_note(sales_order)
+		note.items[0].qty = flt(note.items[0].qty) / 4
+		note.save()
+		first = simple._money(note.grand_total, currency)
+		self.assertLess(note.grand_total, 40)
+		words = self.on_form(self.keeper, "Delivery Note", note.name)["next"]["why"]
+		self.assertIn(f"collect {first} from the customer with these goods", words)
+		note.submit()
+		self.assertIn(
+			f"Not paid yet: {simple._money(40, currency)} for the whole order.",
+			self.on_form(self.keeper, "Sales Order", sales_order.name)["next"]["why"],
+		)
+		new = self.on_form(self.keeper, "Delivery Note", None, sales_order=sales_order.name)
+		self.assertIn("the page says how much of it to collect with these goods", new["next"]["tip"])
+		rest = self.draft_note(sales_order)
+		self.assertEqual(rest.grand_total, 40 - note.grand_total)
+		amount = simple._money(rest.grand_total, currency)
+		self.assertIn(f"Collect {amount} from the customer with these goods.", rest.instructions)
+
 	def test_a_customer_who_collects_and_pays_then_is_told_of_in_words(self):
 		# Where a pick-up stands is a record, the amount to collect is a sentence: one stood in for the other.
 		draft = self.cash_order(8903, shipping_lines=LOCAL_PICKUP)

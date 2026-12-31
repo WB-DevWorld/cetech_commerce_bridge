@@ -346,7 +346,8 @@ class TestWhatACustomerComesBackAbout(GuidedCase):
 		draft.reload()
 		apart = frappe.copy_doc(draft.items[0])
 		draft.items[0].qty = -1
-		apart.update({"qty": -1, "warehouse": place.name})
+		# A copied row keeps its number, and two rows numbered 1 come back in any order.
+		apart.update({"qty": -1, "warehouse": place.name, "idx": 2})
 		draft.append("items", apart)
 		draft.save(ignore_permissions=True)
 		form = self.on_form(self.keeper, "Delivery Note", draft.name)
