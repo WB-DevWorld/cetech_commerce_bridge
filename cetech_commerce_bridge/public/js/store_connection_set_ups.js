@@ -41,6 +41,8 @@
 		tell_engine_progress: "Needs the Delivery Engine's own switch and a key with its two rights at the shop. The engine emails the customer.",
 		check_paystack: "Needs the Paystack key, which its owner types.",
 		seo_fields: "Choose the plugin that this shop uses.",
+		send_approved: "From then on nobody presses Send to the store: every approval goes. Send a few products by hand first, and look at them at the shop.",
+		publish_arrivals: "New products then go on sale without a person looking at them at the shop. Look at a few arrivals first.",
 		send_package_sizes: "The shop may work out delivery charges from them. Check a few products with whoever looks after the shop first.",
 		send_local_words: "Needs a helper file at the shop, or customers do not see them.",
 		send_product_details: "Needs the plugin CETECH Product Details at the shop. Try it on a practice shop with one product first.",
@@ -68,7 +70,7 @@
 		send_delivery_settings: "The people who look after the Medusa server must first say that their side takes them. Until then the store keeps its own days and times.",
 	};
 
-	const LATER_WOOCOMMERCE = ["tell_store_completed", "tell_engine_progress", "check_paystack", "seo_fields", "send_package_sizes", "send_local_words", "send_product_details", "send_group_prices", "send_quantity_prices", "submit_paid_orders", "only_country_words", "till_sales_too"];
+	const LATER_WOOCOMMERCE = ["tell_store_completed", "tell_engine_progress", "check_paystack", "seo_fields", "send_package_sizes", "send_local_words", "send_product_details", "send_group_prices", "send_quantity_prices", "submit_paid_orders", "only_country_words", "till_sales_too", "send_approved", "publish_arrivals"];
 	const LATER_MEDUSA = [
 		"tell_store_shipped", "check_paystack", "send_package_sizes", "send_packs", "send_categories", "send_product_facts", "send_key_features",
 		"send_page_details", "several_sellers", "send_exchange_rate", "send_sale_prices", "send_trade_prices",
@@ -145,6 +147,8 @@
 		only_country_words: { goes: 1, says: "Of the words for places, only those for the country this shop sells in." },
 		send_company_skus: { goes: 1, kind: MEDUSA, needs: "several_sellers", says: "Each company's own SKU, beside each seller of an item." },
 		say_wholesale_from: { goes: 1, kind: MEDUSA, needs: "send_products", says: "Above the last quantity price that price still holds, and the shop is told where wholesale begins." },
+		send_approved: { goes: 1, kind: WOOCOMMERCE, says: "Each product after its approval, by itself." },
+		publish_arrivals: { goes: 1, kind: WOOCOMMERCE, says: "New products go on sale by themselves once they are complete at the shop." },
 		take_off_stopped: { goes: 1, kind: WOOCOMMERCE, says: "Products stopped in the PIM come off sale." },
 		tell_store_completed: { goes: 1, says: "That an order was delivered." },
 		tell_store_shipped: { goes: 1, kind: MEDUSA, needs: "tell_store_completed", says: "That an order was shipped, and that it arrived." },

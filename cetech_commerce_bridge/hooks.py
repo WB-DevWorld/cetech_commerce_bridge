@@ -231,6 +231,8 @@ doc_events = {
 	"PIM Product Model": {
 		"on_trash": [
 			"cetech_commerce_bridge.woocommerce.intake.forget_suggestions_of",
+			"cetech_commerce_bridge.woocommerce.auto_send.forget",
+			"cetech_commerce_bridge.woocommerce.arrivals.forget",
 			# Its delivery wishes for a shop go with it too (delivery_setup.py).
 			"cetech_commerce_bridge.delivery_setup.forget_wishes_of",
 			# A customer's request that waits for it waits for a product again (new_products.py).
@@ -450,6 +452,8 @@ scheduler_events = {
 		"* * * * *": [
 			# Stock to the store (0.14.1): the items noted since the last minute, then every figure.
 			"cetech_commerce_bridge.woocommerce.stock.queue_changed_items",
+			# Approvals of the last minute, for a shop that is sent approved products by themselves.
+			"cetech_commerce_bridge.woocommerce.auto_send.queue_due_stores",
 			# The send list and the incoming list. Frappe starts no second round while one is running.
 			"cetech_commerce_bridge.sending.worker.process_due",
 			"cetech_commerce_bridge.receiving.worker.process_due",
@@ -460,6 +464,8 @@ scheduler_events = {
 		],
 		"*/5 * * * *": [
 			"cetech_commerce_bridge.woocommerce.stock.queue_due_stores",
+			# New products that a shop puts on sale by itself once they are complete there.
+			"cetech_commerce_bridge.woocommerce.arrivals.queue_due_stores",
 			# Orders every five minutes, for a store whose connection asks for it (plan of 11 Dec, 4.5).
 			"cetech_commerce_bridge.woocommerce.orders.read_frequent_stores",
 			"cetech_commerce_bridge.medusa.orders.read_frequent_stores",

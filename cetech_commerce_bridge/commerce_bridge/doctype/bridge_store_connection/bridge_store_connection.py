@@ -141,6 +141,10 @@ class BridgeStoreConnection(Document):
 		from cetech_commerce_bridge.shop_words import check_connection as check_shop_words
 
 		check_shop_words(self)
+		# The moment from which approvals are followed by themselves (woocommerce/auto_send.py).
+		from cetech_commerce_bridge.woocommerce import auto_send
+
+		auto_send.check_connection(self)
 
 	def on_update(self):
 		# Group prices still waiting to go are taken back when Send Group Prices is unticked,
@@ -150,6 +154,10 @@ class BridgeStoreConnection(Document):
 		b2bking.take_back_when_unticked(self)
 		quantity_tiers.take_back_when_unticked(self)
 		prices.take_back_when_unticked(self)
+		# And what was about to go on sale when Put New Products on Sale by Themselves is.
+		from cetech_commerce_bridge.woocommerce import arrivals
+
+		arrivals.take_back_when_unticked(self)
 		if self.store_kind == MEDUSA:
 			from cetech_commerce_bridge.medusa import products
 

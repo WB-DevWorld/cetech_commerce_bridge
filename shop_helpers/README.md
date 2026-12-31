@@ -115,3 +115,12 @@ A must-use plugin of one file, for a shop that takes cards through Paystack's ow
 **Taking it out:** delete the file. Nothing else is left behind.
 
 **After an update of Paystack's plugin**, look whether its two addresses are still `wc-api/WC_Gateway_Paystack` and `wc-api/Tbz_WC_Paystack_Webhook`, and its payments still begin with the order's number. If not, the file does nothing.
+
+## cetech-new-arrivals.php
+
+A must-use plugin of one file, for a shop whose Store Connection says **New Products Arrive As: Pending Review**. **On no shop yet.**
+
+- **What it does.** Adds **New from ERPNext**, with their number, above the shop's own list of products: the draft and pending products that the store app has just made (mark `_cetech_new_arrival`). The mark goes when a product is published. It publishes nothing, and customers see nothing of it.
+- **Tried** on a practice shop with WooCommerce 11.4 on WordPress 7.2, with new products from the store app: the link, its list, and the mark gone after publishing.
+
+**Putting it on a shop** (only on the owner's word, the staging shop first): copy the file into `wp-content/mu-plugins/`, or use the CETECH Store Connector from version 1.3.0. **Taking it out:** delete the file; the products stay as they are.

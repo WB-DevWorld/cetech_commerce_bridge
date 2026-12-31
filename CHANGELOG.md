@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **An approved product goes to a WooCommerce shop by itself, and may go on sale by itself** (31 Dec 2026; the owner's request). Two new boxes, both off, and one new choice, which starts as it always was; needs `bench migrate`. An upgrade changes nothing at any shop.
+  - **Before**, after its approval a person made each product's store plan and pressed Send to the store, and a person published each new product at the shop. **Now**, with **Send Approved Products by Themselves** ticked, the store app does the first within minutes; **Approved Products** says what cannot go yet and why. With **Put New Products on Sale by Themselves** ticked, a product it made there goes on sale once the shop shows a price, stock, a picture and a category and the shop's delivery set-up is checked; **New Arrivals** says what is missing. Nothing that was at the shop before is touched, and nothing a person hides comes back.
+  - **New Products Arrive As** offers Pending Review beside Draft, with a mark by which the shop lists them (new helper file, in the CETECH Store Connector 1.3.0, on no shop yet).
+  - Code: `woocommerce/auto_send.py`, `woocommerce/arrivals.py`, records Bridge Approved Product and Bridge New Arrival (new), `woocommerce/sender.py` (`_publish`, `_create`), `woocommerce/publishing.py`, `shop_helpers/cetech-new-arrivals.php` (new). Tests: `test_auto_send`, `test_arrivals` (new); the journey `an_approved_product_goes_on_sale_by_itself` in CETECH-ERPNext. Docs: `docs/SENDING_PRODUCTS.md`, `docs/STAFF_GUIDE.md`, `docs/STORE_CONNECTION.md`, `shop_helpers/README.md`.
+
 ## 0.38.1 — 2026-12-31
 
 **Upgrade:** repairs only; no `bench migrate`, no new field, box, right or switch. Goes into one image with PIM 0.44.0, in place of 0.38.0. Orders whose Sales Order was submitted earlier by somebody without an accounts role keep the comment "No draft Payment Entry was made": accounts make that payment with Create > Payment on the Sales Order.

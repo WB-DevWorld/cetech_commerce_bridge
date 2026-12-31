@@ -31,6 +31,8 @@ MENU_RECORD_TYPES = (
 	"Bridge Take-In Run",
 	"Bridge Intake Exception",
 	"Bridge Difference",
+	"Bridge Approved Product",
+	"Bridge New Arrival",
 	"Bridge Alerts",
 	"Bridge Store Price Line",
 	PROFILE,

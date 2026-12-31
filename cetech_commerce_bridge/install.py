@@ -24,6 +24,19 @@ BRIDGE_INDEXES = (
 		"pim_woo_profile_instance_topology",
 	),
 	("PIM WooCommerce Profile Listing", ("parent", "listing"), "pim_woo_profile_listing", True),
+	# One record for each product at a shop, and for each thing the store app made there.
+	(
+		"Bridge Approved Product",
+		("external_instance", "product_model"),
+		"bridge_approved_product_at_store",
+		True,
+	),
+	(
+		"Bridge New Arrival",
+		("external_instance", "store_entity_type", "external_id"),
+		"bridge_new_arrival_at_store",
+		True,
+	),
 	# The send list: what is due, and the changes to one thing at one store in order.
 	("Bridge Outgoing Change", ("status", "next_attempt_after"), "bridge_change_due"),
 	(
