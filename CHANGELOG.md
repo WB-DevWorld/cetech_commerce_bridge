@@ -5,6 +5,11 @@
 - **CETECH Product Details 1.0.1: nothing is said twice on a product's page** (31 Dec 2026; found with 94 full sample products on the practice shop). Only the plugin for the shop; the store app is unchanged.
   - **Before**, a product with many details from the PIM had most lines of Use and care, Compatibility and Safety a second time under Specifications, because each detail also goes as an attribute. **Now** an attribute that another section says already is left out there. How long a tin of paint keeps no longer stands under "Food".
   - Code: `shop_helpers/cetech-product-details/inc/page.php`. Tests: `shop_helpers/practice/check_product_details.php` (one new).
+
+## 0.38.0 — 2026-12-31
+
+**Upgrade:** `bench migrate`, new boxes (all off) and one patch, which closes the lines of drafts that somebody discarded earlier. Goes into one image with PIM 0.44.0. Nothing new is sent or booked until a box is ticked. Staff see at once: Orders and Shops leads through goods an order lacks, market purchases, supplier prices and bills, customer invoices, returns and after-sales, and a list names its next row.
+
 - **Full product details on a WooCommerce shop** (28 Dec 2026; the owner's request). A plugin for the shop, on no shop yet, and one new box, **Send Product Details**, off; needs `bench migrate`.
   - **Before**, all a customer read beside the description was one flat list of attributes, often with a filler such as "1 × 1 × 1 cm".
   - **Now** a shop with the plugin CETECH Product Details has the PIM's own 314 details as fields, asked by 157 kinds of product, and shows what is filled in under Specifications, Compatibility, What's in the box, Use and care, Safety, Warranty, Downloads and more. With the box ticked the PIM fills them; staff, WooCommerce's import and its API can as well.
