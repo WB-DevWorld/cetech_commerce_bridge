@@ -28,6 +28,8 @@ OWNED = (
 	"Bridge Intake Batch",
 	"Bridge Intake Batch Item",
 	"Bridge Difference",
+	"Bridge Approved Product",
+	"Bridge New Arrival",
 	"Bridge Alerts",
 	"Bridge Stock Warehouse",
 	"Bridge Store Order",

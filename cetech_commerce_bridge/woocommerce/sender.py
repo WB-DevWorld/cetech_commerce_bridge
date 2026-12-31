@@ -15,8 +15,8 @@ What it does with a change:
 - **A record the store does not have yet** (the PIM holds no store number for it). It first
   looks at the store for the same SKU, or the same web path (`slug`) when there is no SKU. If the store has
   one, it creates nothing and stops for a person: the existing product is matched first, so
-  the PIM keeps its number. Otherwise it creates the record as a hidden draft, and reads it
-  back.
+  the PIM keeps its number. Otherwise it creates the record as a hidden draft, or as Pending review
+  where the connection says so (`New Products Arrive As`), and reads it back.
 - **A record the store has** (the PIM holds its number). It changes the copy, never the
   status or the visibility: a product that is live at the store stays live, a draft stays a
   draft. An empty list of pictures, categories or attributes is left out, so that it never
@@ -58,6 +58,9 @@ What it does with a change:
 - **A stop** (`catalogue.product.stop`, from `woocommerce/stops.py`): a product the PIM keeps back becomes
   private at the store. It asks the PIM and reads the product first, and changes only one that is still
   kept back and still shown. The store app never puts it back on sale.
+- **A new product put on sale** (`catalogue.product.publish`, from `woocommerce/arrivals.py`): only one the
+  store app made there, only while Put New Products on Sale by Themselves is ticked, and only when the
+  store shows it complete at that moment and nobody has changed its status.
 - It never deletes anything. A product or variation is sent without a price; a price goes only
   as a change of its own.
 - **A price, sale price or group price for a choice** (``products/<main>/variations/<choice>``) is
@@ -114,6 +117,7 @@ GROUP_PRICE = "price.group.save"
 # A product's quantity prices, for B2BKing (woocommerce/quantity_tiers.py).
 QUANTITY_PRICE = "price.tiers.save"
 STOP = "catalogue.product.stop"
+PUBLISH = "catalogue.product.publish"
 ORDER_STATUS = "order.status.save"
 # A Delivery Engine shipment's tracking and status (woocommerce/engine_progress.py).
 ENGINE_SHIPMENT = "delivery_engine.shipment.advance"
@@ -128,10 +132,11 @@ OPERATIONS = (
 	GROUP_PRICE,
 	QUANTITY_PRICE,
 	STOP,
+	PUBLISH,
 	ENGINE_SHIPMENT,
 )
 # Changes whose payload is not a document of the store's.
-NO_DOCUMENT = (STOCK, PRICE, SALE, ORDER_STATUS, GROUP_PRICE, QUANTITY_PRICE, STOP, ENGINE_SHIPMENT)
+NO_DOCUMENT = (STOCK, PRICE, SALE, ORDER_STATUS, GROUP_PRICE, QUANTITY_PRICE, STOP, PUBLISH, ENGINE_SHIPMENT)
 # The only status the store app gives an order, and the only ones it changes an order from.
 ORDER_STATUSES_SET = ("completed",)
 ORDER_CHANGED_FROM = ("processing", "on-hold")
@@ -158,6 +163,10 @@ WAIT_FOR_MAIN_PRODUCT_SECONDS = 300
 # looks for a product's documents.
 SHARED_PICTURES = "cetech/shared-pictures"
 DOCUMENTS_META = "_cetech_documents"
+# New Products Arrive As, on the connection, and the mark by which the shop helper
+# `shop_helpers/cetech-new-arrivals.php` lists them.
+PENDING_REVIEW = "Pending Review"
+ARRIVAL_META = "_cetech_new_arrival"
 
 
 class Sender:
@@ -199,6 +208,8 @@ class Sender:
 			return _order_status(writer, change.get("payload") or {})
 		if operation == STOP:
 			return _stop(writer, change.get("payload") or {}, store.get("external_instance"))
+		if operation == PUBLISH:
+			return _publish(writer, change.get("payload") or {}, store.get("external_instance"))
 		if operation == ENGINE_SHIPMENT:
 			from cetech_commerce_bridge.woocommerce import engine_progress
 
@@ -263,7 +274,7 @@ class Sender:
 		try:
 			if known:
 				return _change(writer, base, _number(known), document, note)
-			return _create(writer, base, document, operation, note)
+			return _create(writer, base, document, operation, note, connection.new_products_arrive_as)
 		except ValueError as exc:
 			return SendResult(OUTCOME_REFUSED, error_code="bad_reference", message=str(exc))
 
@@ -376,6 +387,61 @@ def _stop(writer, payload, external_instance):
 		OUTCOME_SENT,
 		external_reference=number,
 		message=f"Off sale: the store shows the product as {shown}. To sell it again, publish it at the store.",
+	)
+
+
+def _publish(writer, payload, external_instance):
+	"""Put a new product, or a new choice of one, on sale: looked at once more, and only as it arrived."""
+	from cetech_commerce_bridge.woocommerce import arrivals
+
+	path = str(payload.get("path") or "")
+	choice = CHOICE_PATH.match(path)
+	if not choice and not PRODUCT_PATH.match(path):
+		return SendResult(OUTCOME_REFUSED, error_code="bad_publish", message="The change is not complete.")
+	number = path.rsplit("/", 1)[-1]
+
+	def left(why):
+		return SendResult(OUTCOME_SENT, external_reference=number, message=why, nothing_told=True)
+
+	if not arrivals.is_on(external_instance):
+		return left(
+			"Put New Products on Sale by Themselves is no longer ticked, so nothing was changed at the store."
+		)
+	try:
+		now, choices = arrivals.read_one(writer, path)
+		if now.get("status") not in arrivals.NOT_YET:
+			return left(
+				f"The store shows it as {now.get('status') or 'having no status'} already. Nothing was changed."
+			)
+		if lacks := arrivals.lacks(external_instance, payload.get("product"), now, choices, bool(choice)):
+			return left(f"Not put on sale: {' '.join(lacks)}")
+		body = {"status": "publish"}
+		if not choice:
+			body["catalog_visibility"] = "visible"
+			if any(row.get("key") == ARRIVAL_META for row in now.get("meta_data") or []):
+				body["meta_data"] = [{"key": ARRIVAL_META, "value": ""}]
+		answer = writer.change(path, body)
+	except StoreUnreachable as exc:
+		return SendResult(OUTCOME_FAILED, error_code="unreachable", message=_unreachable(exc))
+	except AnswerLost as exc:
+		return _again(_lost(exc))
+	except StoreRefused as exc:
+		if _not_at_store(exc):
+			return SendResult(
+				OUTCOME_REFUSED,
+				error_code="not_at_store",
+				message=f"The store has nothing at {path} any more, so there is nothing to put on sale. Cancel this change.",
+			)
+		return _again(_refused(exc, sent=True))
+	shown = (answer.data or {}).get("status") if isinstance(answer.data, dict) else None
+	if shown != "publish":
+		return SendResult(
+			OUTCOME_REFUSED,
+			error_code="not_published",
+			message=f"The store took the change and shows it as {shown or 'having no status'}. Publish it at the store by hand.",
+		)
+	return SendResult(
+		OUTCOME_SENT, external_reference=number, message="On sale: the store shows it as published."
 	)
 
 
@@ -718,8 +784,9 @@ def _category(writer, document, store):
 	)
 
 
-def _create(writer, base, document, operation, note=""):
-	"""Create the record as a hidden draft, unless the store already has it."""
+def _create(writer, base, document, operation, note="", arrive_as=None):
+	"""Create the record where no customer sees it, unless the store already has it: a hidden draft, or
+	Pending review (``arrive_as``), which one press on Publish puts on sale. A choice is always a draft."""
 	try:
 		already = _already_at_store(writer, document, operation)
 	except StoreUnreachable as exc:
@@ -733,6 +800,11 @@ def _create(writer, base, document, operation, note=""):
 	if operation == PRODUCT:
 		document["status"] = "draft"
 		document["catalog_visibility"] = "hidden"
+		if arrive_as == PENDING_REVIEW:
+			document["status"] = "pending"
+			# Nobody sees a pending product, so its visibility is the one it is to have when published.
+			document["catalog_visibility"] = "visible"
+			document["meta_data"] = [*(document.get("meta_data") or []), {"key": ARRIVAL_META, "value": "1"}]
 	document, pictures, shown, stop = _with_files(writer, document)
 	if stop:
 		return stop
@@ -744,7 +816,8 @@ def _create(writer, base, document, operation, note=""):
 		return dataclasses.replace(_lost(exc), files_shown=shown)
 	except StoreRefused as exc:
 		return _refused(exc, sent=True)
-	return _sent(writer, base, answer.data, document, True, pictures, note, shown)
+	sent = _sent(writer, base, answer.data, document, True, pictures, note, shown)
+	return dataclasses.replace(sent, created=sent.outcome == OUTCOME_SENT)
 
 
 def _change(writer, base, number, document, note=""):
@@ -1184,7 +1257,15 @@ def _connection_of(external_instance):
 	return frappe.db.get_value(
 		CONNECTION,
 		{"external_instance": external_instance},
-		["name", "key_access", "sending_allowed", "seo_fields", "send_local_words", "send_product_details"],
+		[
+			"name",
+			"key_access",
+			"sending_allowed",
+			"seo_fields",
+			"send_local_words",
+			"send_product_details",
+			"new_products_arrive_as",
+		],
 		as_dict=True,
 	)
 

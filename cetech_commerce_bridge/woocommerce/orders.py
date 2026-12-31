@@ -122,6 +122,7 @@ from cetech_commerce_bridge.woocommerce.client import (
 )
 from cetech_commerce_bridge.woocommerce.stock import item_of
 from cetech_commerce_bridge.wording import (
+	changed_after_its_sales_order,
 	in_words,
 	order_and_shop,
 	refunded_after_its_sales_order,
@@ -640,14 +641,8 @@ def _changed_at_the_store(existing, record, currency):
 	except ValueError:
 		before = {}
 	was, now = flt(existing.total), flt(record.get("total"))
-	if abs(now - was) > 0.005:
-		return _(
-			"The store changed this order after its Sales Order {0} was made: its total was {1} and is now {2}. Compare the lines, change the Sales Order, then press The payment is right."
-		).format(existing.sales_order, money(was, currency), money(now, currency))
-	if before and _what_was_ordered(before) != _what_was_ordered(record):
-		return _(
-			"The store changed the lines of this order after its Sales Order {0} was made; its total is still {1}. Compare the lines, change the Sales Order, then press The payment is right."
-		).format(existing.sales_order, money(now, currency))
+	if abs(now - was) > 0.005 or (before and _what_was_ordered(before) != _what_was_ordered(record)):
+		return changed_after_its_sales_order(existing.sales_order, money(was, currency), money(now, currency))
 	return None
 
 

@@ -36,11 +36,36 @@ Pressing again with nothing changed adds nothing. (Right after a product's first
 | Does not have the product yet (the PIM holds no store number for it) | First the store is asked for a product with the same SKU, or, with no SKU, the same web path. If it has one, nothing is created: the change stops for a person, who matches that product in **Store Products** and sends again. Otherwise the product is **created as a hidden draft**. It is then read back, and the attempt says whether the store shows what was sent |
 | Has the product (the PIM holds its number, from an earlier sending or from a match in Store Products) | Its words, pictures, categories and attributes are **changed**. Its status and its visibility are never sent: a product that is live stays live, a draft stays a draft. An empty list of pictures or categories is left out, so it never clears what the store has |
 
-**Putting it on sale is a person's step at the shop.** A new product arrives as a hidden draft, and each of its choices (variations) arrives as a draft of its own. In the shop's admin a person looks at it, sets it to Published and its catalogue visibility to Shop and search results. For a product with choices that is not enough: WooCommerce does not put a draft choice on sale when the main product is published, and the page then says "This product is currently out of stock and unavailable". Open the product's **Variations**, tick **Enabled** on each choice and press **Save changes**. Later sendings leave all of this as the person set it (tried on a real WooCommerce 11.4, 26 Dec 2026, `sites/woo_journeys` in CETECH-ERPNext).
+**Putting it on sale is a person's step at the shop**, unless the shop asks for it by itself (below). A new product arrives as a hidden draft, and each of its choices (variations) arrives as a draft of its own. In the shop's admin a person looks at it, sets it to Published and its catalogue visibility to Shop and search results. For a product with choices that is not enough: WooCommerce does not put a draft choice on sale when the main product is published, and the page then says "This product is currently out of stock and unavailable". Open the product's **Variations**, tick **Enabled** on each choice and press **Save changes**. Later sendings leave all of this as the person set it (tried on a real WooCommerce 11.4, 26 Dec 2026, `sites/woo_journeys` in CETECH-ERPNext).
 
 Never sent with a product: a price, a stock figure. The plan holds no price or stock; prices (`docs/PRICES.md`) and stock figures (`docs/STOCK.md`) go as changes of their own. Never sent at all: a deletion. The store app has no way to delete.
 
 The store's number is kept in the PIM against the record that already holds one, so both sides agree: a new simple product and a main product against the PIM product (as Store Products matches them), a new choice against its SKU (as Take in as new records it).
+
+## By themselves: sent after approval, and put on sale once complete
+
+Two boxes and a choice for a WooCommerce shop, under **New and Approved Products** on the Store Connection (the owner's request of 31 Dec 2026). All off, or as before, until a System Manager changes them; no ready-made set-up ticks them.
+
+**Send Approved Products by Themselves.** Nobody presses Send to the store any more.
+
+- **What happens.** Every minute the store app looks for approvals it has not followed yet, makes the product's store plan where there is none, and puts the product on the send list. The three locks above still hold. The same checks as at the press decide whether it can go.
+- **From when.** **Follow Approvals From** is the moment of the tick, so the catalogue does not go at once. Set it earlier to include what was approved before.
+- **The plan it makes.** One approved listing: Simple. Several, all approved: Variable. A version approved later joins a plan with choices. A plan a person made is used as it is.
+- **What waits** has one record in **Approved Products** (menu, under Sending) with the reason, which also stands on the product's page. It is tried again every hour, and at once after a new approval. A person decides where a product has several plans, places or languages, and presses **Send missing categories** for a category the shop lacks: categories are never made by themselves.
+- **A person's word stands.** After somebody cancels a product's change on the send list, it goes again only after its next approval.
+- **Unticking** stops new ones. What is on the send list still goes; cancel it there if it should not.
+
+**New Products Arrive As.** **Draft** (as always): a hidden draft. **Pending Review**: WooCommerce's own status for "ready, somebody look", with the visibility it is to have, so that one press on Publish puts a product without choices on sale. Customers see neither. Such a product carries the mark `_cetech_new_arrival`; with the helper `shop_helpers/cetech-new-arrivals.php` the shop's list of products has **New from ERPNext** beside All and Pending.
+
+**Put New Products on Sale by Themselves.**
+
+- **Which ones.** Only a product or choice that the store app makes at the shop while the box is ticked. Each has a record in **New Arrivals** (menu, under Sending). What the shop had before is never touched.
+- **When it is complete at the shop**, asked every five minutes: a price above nought, a stock figure above nought, a picture, a category other than Uncategorized, and a delivery set-up of the shop that a person has checked (`docs/DELIVERY_SETUP.md`), with a pick-up choice where the product is only collected. What is missing is written on the arrival, on the product's page and counted on the first page of a manager. A product nobody has given a stock figure is not complete, although WooCommerce calls it "in stock".
+- **Choices** go on sale one by one when each has its price and stock, and the main product after the first of them.
+- **How it goes.** As a change of its own on the send list (`catalogue.product.publish`). The shop is asked once more at the moment of sending.
+- **Once.** What a person published, hid, binned or took off sale again at the shop stays as they left it. **Leave it to a person** on the arrival keeps the store app away before that. Unticking takes back what has not gone and leaves it to a person.
+
+`woocommerce/auto_send.py`, `woocommerce/arrivals.py`, `woocommerce/sender.py` (`_publish`); tests: `tests/test_auto_send.py`, `tests/test_arrivals.py`; the journey `an_approved_product_goes_on_sale_by_itself` in CETECH-ERPNext.
 
 ## A product the PIM keeps back
 

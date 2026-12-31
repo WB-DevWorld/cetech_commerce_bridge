@@ -62,6 +62,7 @@ from cetech_commerce_bridge.guided import (
 	between,
 	came_back,
 	cash,
+	changed,
 	for_orders,
 	invoices,
 	line_items,
@@ -246,7 +247,7 @@ def _decide(order, lines=(), here=None, way=None):
 	known = checks and (
 		invoices.refund_is_in_the_books(order, facts) or came_back.after_a_refund(order, facts)
 	)
-	if checks and not known:
+	if checks and not known and not changed.say_so(card, order, facts):
 		came_back.before_all_is_sent(card, order, facts)
 	if known:
 		# The shop's sentence says to change the Sales Order: nothing of it is left to change.
@@ -307,7 +308,7 @@ def _decide(order, lines=(), here=None, way=None):
 		card = after_sale.on_its_claim(card, here)
 		if form == after_sale.CLAIM:
 			also = [task for task in also if task["buttons"][0].get("name") != here[1]]
-		_act_here(card, here, facts)
+		_act_here(card, here, facts, order)
 	papers = [task["card"] for task in (booking, refund, invoicing) if task]
 	card["work"] = _whose_work(card, card is goods, papers, form, facts)
 	return facts, card, booking, invoicing, also, others, goods
@@ -2268,22 +2269,31 @@ def _same_press(one, other):
 	]
 
 
-def _act_here(card, here, facts):
+def _act_here(card, here, facts, order):
 	"""On an ERPNext form, the button that would open this very document becomes the press on it:
-	the form's own Submit, named by its outcome. ERPNext asks and checks as it always does."""
+	the form's own Submit, named by its outcome. ERPNext asks and checks as it always does.
+
+	An order that waits for a person keeps its reason there, and while its payment is in question the line
+	over its draft Sales Order offers no submit: until 31 Dec 2026 it read "Check it, then submit it" there,
+	also when the shop had changed the order or given money back."""
 	doctype, name = here
-	for button in card.get("buttons") or []:
+	waits = order.intake_state == NEEDS_A_PERSON
+	for button in list(card.get("buttons") or []):
 		if button.get("action") != "open" or button.get("doctype") != doctype or button.get("name") != name:
 			continue
 		if frappe.db.get_value(doctype, name, "docstatus") != 0:
 			continue
 		if not frappe.has_permission(doctype, "submit", doc=name):
 			continue
+		if doctype == SALES_ORDER and waits and cint(order.payment_problem):
+			card["buttons"].remove(button)
+			continue
 		button["action"] = "submit_here"
 		if doctype == SALES_ORDER:
 			button["label"] = _("Submit the Sales Order")
 			words = _("It is a draft made from the shop's order. Check it, then submit it.")
-			card["why"] = f"{facts.cash_words} {words}" if facts.get("cash_words") else words
+			if not waits:
+				card["why"] = f"{facts.cash_words} {words}" if facts.get("cash_words") else words
 			button["does"] = (
 				_("Check it against the shop's order first. Submitting books no money.")
 				if facts.sales_order and cint(facts.sales_order.skip_delivery_note)
@@ -2882,8 +2892,10 @@ def _group(key, note, rows):
 	}
 
 
-def _row(title, parts, doctype, name, end=None, make=None):
-	"""``make``: the function that fills in a new document from this one, for a row whose press is that."""
+def _row(title, parts, doctype, name, end=None, make=None, waits=False):
+	"""``make``: the function that fills in a new document from this one, for a row whose press is that.
+	``waits``: nothing can be finished there today, because goods or money are still to come. It stands last
+	and is named as the next piece of work only when there is no other (``simple.next_in``)."""
 	return {
 		"title": title,
 		"line": " · ".join(str(part) for part in parts if part),
@@ -2891,6 +2903,7 @@ def _row(title, parts, doctype, name, end=None, make=None):
 		"doctype": doctype,
 		"name": name,
 		**({"make": make} if make else {}),
+		**({"waits": 1} if waits else {}),
 	}
 
 
@@ -3054,6 +3067,7 @@ def _invoice_group():
 				found.name,
 				end=_money(abs(flt(found.amount)), found.currency),
 				make=make,
+				waits=found.kind == "unpaid",
 			)
 		)
 	return _group(
@@ -3272,6 +3286,7 @@ def _pack_group(waiting):
 	back = came_back.pieces([order.sales_order for order in waiting])
 	# What can be packed comes first; an order whose goods are not there says so before it is opened.
 	for order in sorted(waiting, key=lambda order: order.sales_order in missing):
+		waits = order.sales_order in asked or shelf.others_come_first(missing.get(order.sales_order))
 		if order.sales_order in asked:
 			what = _("Order {0}: waits for its goods")
 		elif shelf.others_come_first(missing.get(order.sales_order)):
@@ -3298,8 +3313,10 @@ def _pack_group(waiting):
 				),
 				SALES_ORDER,
 				order.sales_order,
+				waits=waits,
 			)
 		)
+	rows.sort(key=lambda row: bool(row.get("waits")))
 	return _group(
 		"pack", _("Checked by sales staff. Each opens its Sales Order, which says what to do."), rows
 	)
@@ -3358,6 +3375,7 @@ def _pack_in_parts(waiting):
 				),
 				SALES_ORDER,
 				order.sales_order,
+				waits=not there and all(asked[way] or shelf.others_come_first(missing[way]) for way in to_do),
 			)
 		)
 	return rows

@@ -33,6 +33,7 @@
 	const IMPORT = "cetech_commerce_bridge.woocommerce.catalogue_import.start_import";
 	const CHECK_AGAIN = "cetech_commerce_bridge.woocommerce.catalogue_import.check_again";
 	const STOP_NOW = "cetech_commerce_bridge.woocommerce.stops.stop_now";
+	const LOOK_AT_ARRIVALS = "cetech_commerce_bridge.woocommerce.arrivals.look_now";
 	const TAKE_IN = "cetech_commerce_bridge.woocommerce.take_in_imported.start_take_in";
 
 	// A Medusa store (Kind of Store `medusa`) has a folder of its own on the server. Its page offers
@@ -430,6 +431,26 @@
 					});
 				},
 				translate("Orders")
+			);
+		}
+		// New products that go on sale by themselves (woocommerce/arrivals.py).
+		if (!is_medusa(frm.doc) && frm.doc.publish_arrivals) {
+			frm.add_custom_button(
+				translate("Look at new arrivals now"),
+				function () {
+					frappe.call({
+						method: LOOK_AT_ARRIVALS,
+						args: { store: store },
+						freeze: true,
+						callback(r) {
+							if (r.message) {
+								frappe.show_alert(translate("Looked. What was found stands under New and Approved Products."));
+								frm.reload_doc();
+							}
+						},
+					});
+				},
+				translate("Sending")
 			);
 		}
 		// Products the PIM keeps back (woocommerce/stops.py).

@@ -46,7 +46,7 @@
 			none: "No shop found",
 			add: "Connect a shop",
 			first: ["Test the connection"],
-			keep: ["key_access", "sending_allowed", "send_products", "several_sellers", "send_tax_lines", "send_exchange_rate", "send_package_sizes", "send_local_words", "send_product_details", "send_shop_words", "only_country_words", "send_company_skus", "say_wholesale_from", "take_off_stopped", "publish_new_products", "send_product_facts", "send_key_features", "send_page_details", "send_stock", "send_prices", "send_group_prices", "send_quantity_prices", "make_payment_entries", "check_paystack", "tell_store_completed", "tell_store_shipped", "tell_engine_progress", "send_packs", "send_categories", "send_trade_prices", "send_sale_prices", "set_trade_customer_groups", "receive_trade_requests", "receive_customer_requests", "give_company_settings", "send_delivery_settings", "webhook_secret", "tell_store_ready_to_collect", "submit_paid_orders", "till_sales_too", "shop_numbers_up_to", "shop_numbers"],
+			keep: ["key_access", "sending_allowed", "send_products", "several_sellers", "send_tax_lines", "send_exchange_rate", "send_package_sizes", "send_local_words", "send_product_details", "send_shop_words", "only_country_words", "send_company_skus", "say_wholesale_from", "take_off_stopped", "send_approved", "new_products_arrive_as", "publish_arrivals", "publish_new_products", "send_product_facts", "send_key_features", "send_page_details", "send_stock", "send_prices", "send_group_prices", "send_quantity_prices", "make_payment_entries", "check_paystack", "tell_store_completed", "tell_store_shipped", "tell_engine_progress", "send_packs", "send_categories", "send_trade_prices", "send_sale_prices", "set_trade_customer_groups", "receive_trade_requests", "receive_customer_requests", "give_company_settings", "send_delivery_settings", "webhook_secret", "tell_store_ready_to_collect", "submit_paid_orders", "till_sales_too", "shop_numbers_up_to", "shop_numbers"],
 		},
 		"Bridge Customer Request": {
 			title: "Customer Requests",
@@ -138,6 +138,18 @@
 			title: "Intake Exceptions",
 			about: "What could not be read when a shop's products were taken in. Each one says why.",
 			empty: "Nothing to look at",
+			none: "Nothing found",
+		},
+		"Bridge Approved Product": {
+			title: "Approved Products",
+			about: "For a shop that is sent approved products by themselves: which are on their way, and what the others wait for.",
+			empty: "No approval has been followed yet",
+			none: "Nothing found",
+		},
+		"Bridge New Arrival": {
+			title: "New Arrivals",
+			about: "Products the store app made at a shop, until customers see them there. Each says what is still missing.",
+			empty: "Nothing new at a shop",
 			none: "Nothing found",
 		},
 		"Bridge Difference": {

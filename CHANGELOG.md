@@ -2,20 +2,41 @@
 
 ## Unreleased
 
-**Upgrade:** `bench migrate` (one new box, empty: nothing changes until it is filled in).
-
-- **A charge on its own** (31 Dec 2026; tried on a practice shop, from the draft to the paid invoice). An order of a WooCommerce shop that holds a charge and no goods, such as a delivery fee agreed after the goods were ordered, becomes a draft Sales Order for the Item chosen under the new **Item for a Charge on Its Own** (on the market or the connection), with nothing to deliver, its draft payment and its invoice. The shop may write the charge as a fee or as a delivery line.
-  - **Before**, it asked for the Account for Other Charges, and with that filled in it said "The order has no lines." for ever.
-  - Without the Item it waits for a person, says what it is, and leads to the empty box. A discount on its own waits for a person too.
-  - An order with nothing to deliver shows no step for packing from its draft on.
-  - Code: `woocommerce/orders.py` (`only_a_charge`), `markets.py` (`fee_item_problem`), `guided/orders.py`, `guided/shop_settings.py`, `guided/line_items.py`, `simple.py`. Tests: `tests/test_charge_alone.py`.
-
 ### Staff sign in only with AccessLobby
 
 - New box **Staff Sign In Only with AccessLobby** in AccessLobby Settings, off. Ticked, it refuses the password, the email link and a reset password for staff. The Administrator, customers and the logins under **Staff Who May Still Use a Password** keep theirs. It can be ticked only by a System Manager whose own account is connected, while AccessLobby answers.
 - **Make a joining link**, for staff who are not connected yet: works once, for 24 hours, and ties one login to the AccessLobby account of the person who opens it, by person number.
 - The sign-in page and the pages after a refusal say which way in works. How to go back when AccessLobby does not answer: `docs/SIGN_IN.md`.
 - Upgrading: `bench migrate`. Nothing changes until the box is ticked.
+
+## 0.39.0 — 2026-12-31
+
+**Upgrade:** `bench migrate` (new boxes and two new lists; every box starts empty or off, and New Products Arrive As starts as Draft: nothing changes until a person ticks or fills in one).
+
+- **An approved product goes to a WooCommerce shop by itself, and may go on sale by itself** (31 Dec 2026; the owner's request). Two new boxes, both off, and one new choice, which starts as it always was; needs `bench migrate`. An upgrade changes nothing at any shop.
+  - **Before**, after its approval a person made each product's store plan and pressed Send to the store, and a person published each new product at the shop. **Now**, with **Send Approved Products by Themselves** ticked, the store app does the first within minutes; **Approved Products** says what cannot go yet and why. With **Put New Products on Sale by Themselves** ticked, a product it made there goes on sale once the shop shows a price, stock, a picture and a category and the shop's delivery set-up is checked; **New Arrivals** says what is missing. Nothing that was at the shop before is touched, and nothing a person hides comes back.
+  - **New Products Arrive As** offers Pending Review beside Draft, with a mark by which the shop lists them (new helper file, in the CETECH Store Connector 1.3.0, on no shop yet).
+  - Code: `woocommerce/auto_send.py`, `woocommerce/arrivals.py`, records Bridge Approved Product and Bridge New Arrival (new), `woocommerce/sender.py` (`_publish`, `_create`), `woocommerce/publishing.py`, `shop_helpers/cetech-new-arrivals.php` (new). Tests: `test_auto_send`, `test_arrivals` (new); the journey `an_approved_product_goes_on_sale_by_itself` in CETECH-ERPNext. Docs: `docs/SENDING_PRODUCTS.md`, `docs/STAFF_GUIDE.md`, `docs/STORE_CONNECTION.md`, `shop_helpers/README.md`.
+- **A charge on its own** (31 Dec 2026; tried on a practice shop, from the draft to the paid invoice). An order of a WooCommerce shop that holds a charge and no goods, such as a delivery fee agreed after the goods were ordered, becomes a draft Sales Order for the Item chosen under the new **Item for a Charge on Its Own** (on the market or the connection), with nothing to deliver, its draft payment and its invoice. The shop may write the charge as a fee or as a delivery line.
+  - **Before**, it asked for the Account for Other Charges, and with that filled in it said "The order has no lines." for ever.
+  - Without the Item it waits for a person, says what it is, and leads to the empty box. A discount on its own waits for a person too.
+  - An order with nothing to deliver shows no step for packing from its draft on.
+  - Code: `woocommerce/orders.py` (`only_a_charge`), `markets.py` (`fee_item_problem`), `guided/orders.py`, `guided/shop_settings.py`, `guided/line_items.py`, `simple.py`. Tests: `tests/test_charge_alone.py`.
+- **An order that the shop changed after its Sales Order was made says what differs, and is put right in one press** (31 Dec 2026; found while reading each screen again for the staff page). No field, box, right or switch is new.
+  - **The fault, in 0.38.0 and 0.38.1 (0.37.3 does not have it).** A piece more was added at the shop, and the order's page asked **Does the customer still get all the goods?** and said that the shop gave 0.00 back, wherever the order's total ended in 0.00: "0.00" stands in "60.00" too. The main button was **The payment is right**, with which the customer would have been sent what was first ordered. Over the draft Sales Order the line even read "Check it, then submit it".
+  - **Now** the page, the lists and the line over ERPNext's form say what differs ("Hammer 500 g: 3 at the shop, 1 on the Sales Order") and both amounts. A draft is made anew with **Make the Sales Order again**: the person writes what they checked of the payment, and prices, tax and delivery come from the shop's order. A submitted Sales Order is changed in ERPNext first; once both say the same, **The payment is right** is the main button.
+  - While an order's payment is in question, the line over its draft Sales Order offers no submit and keeps its reason.
+  - On a small or enlarged screen the row of steps over ERPNext's form broke words in two ("checke d", "Invoice d"). The number stands over the name there. Looks only (`store_guided.css`).
+  - Code: `guided/changed.py` (new), `guided/came_back.py`, `guided/orders.py`, `wording.py`, `store_guided_orders.js`, `store_home.js`. Tests: `test_guided_changed` (seven, new), `test_charge_alone` (an order that holds only a charge). Docs: `docs/STAFF_GUIDE.md`.
+- **After packing, "Next" names an order that can be packed** (31 Dec 2026; found on the practice shop). It named the row that stood below, which may be an order whose goods are for somebody else, while others above it could be packed. An order that waits for its goods, or for others, stands at the end of **Orders to pack** and is named only when nothing else is left; the same for an invoice that waits for its money. Code: `simple.next_in`, `guided/orders.py` (`waits` on a row). Test: `test_guided_shelf`.
+
+- **An order that the shop changed after its Sales Order was made says what differs, and is put right in one press** (31 Dec 2026; found while reading each screen again for the staff page). No field, box, right or switch is new.
+  - **The fault, in 0.38.0 and 0.38.1 (0.37.3 does not have it).** A piece more was added at the shop, and the order's page asked **Does the customer still get all the goods?** and said that the shop gave 0.00 back, wherever the order's total ended in 0.00: "0.00" stands in "60.00" too. The main button was **The payment is right**, with which the customer would have been sent what was first ordered. Over the draft Sales Order the line even read "Check it, then submit it".
+  - **Now** the page, the lists and the line over ERPNext's form say what differs ("Hammer 500 g: 3 at the shop, 1 on the Sales Order") and both amounts. A draft is made anew with **Make the Sales Order again**: the person writes what they checked of the payment, and prices, tax and delivery come from the shop's order. A submitted Sales Order is changed in ERPNext first; once both say the same, **The payment is right** is the main button.
+  - While an order's payment is in question, the line over its draft Sales Order offers no submit and keeps its reason.
+  - On a small or enlarged screen the row of steps over ERPNext's form broke words in two ("checke d", "Invoice d"). The number stands over the name there. Looks only (`store_guided.css`).
+  - Code: `guided/changed.py` (new), `guided/came_back.py`, `guided/orders.py`, `wording.py`, `store_guided_orders.js`, `store_home.js`. Tests: `test_guided_changed` (seven, new), `test_charge_alone` (an order that holds only a charge). Docs: `docs/STAFF_GUIDE.md`.
+- **After packing, "Next" names an order that can be packed** (31 Dec 2026; found on the practice shop). It named the row that stood below, which may be an order whose goods are for somebody else, while others above it could be packed. An order that waits for its goods, or for others, stands at the end of **Orders to pack** and is named only when nothing else is left; the same for an invoice that waits for its money. Code: `simple.next_in`, `guided/orders.py` (`waits` on a row). Test: `test_guided_shelf`.
 
 ## 0.38.1 — 2026-12-31
 

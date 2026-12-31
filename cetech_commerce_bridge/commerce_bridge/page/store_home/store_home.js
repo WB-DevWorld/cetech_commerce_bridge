@@ -32,6 +32,7 @@
 	const DELIVERY = "cetech_commerce_bridge.woocommerce.delivery.";
 	const COLLECTION = "cetech_commerce_bridge.collection.";
 	const CAME_BACK = "cetech_commerce_bridge.guided.came_back.";
+	const CHANGED = "cetech_commerce_bridge.guided.changed.";
 	const AFTER_SALE = "cetech_commerce_bridge.guided.after_sale.";
 	const PAGE = "store-home";
 	// What a customer asked for and could not get (customer_requests.py): its own form and list.
@@ -594,6 +595,7 @@
 				make: [ORDERS + "make_sales_orders", { names: JSON.stringify([order.name]) }],
 				accept_payment: [ORDERS + "accept_payment", { name: order.name, note: note }],
 				deal_with: [ORDERS + "deal_with", { name: order.name, note: note }],
+				make_again: [CHANGED + "make_again", { name: order.name, note: note }],
 				delivery_note: [DELIVERY + "make_delivery_note", { name: order.name }],
 				ready_to_collect: [COLLECTION + "ready_to_collect", { name: order.name }],
 				not_ready_after_all: [COLLECTION + "not_ready_after_all", { name: order.name }],

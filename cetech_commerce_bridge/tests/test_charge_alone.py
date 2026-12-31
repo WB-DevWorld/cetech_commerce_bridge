@@ -8,7 +8,7 @@ import frappe
 from cetech_pim.tests.factories import make_item, make_user
 
 from cetech_commerce_bridge import simple
-from cetech_commerce_bridge.guided import invoices
+from cetech_commerce_bridge.guided import changed, invoices
 from cetech_commerce_bridge.markets import fee_item_problem
 from cetech_commerce_bridge.tests import erp
 from cetech_commerce_bridge.tests.test_collection import as_user
@@ -156,3 +156,28 @@ class TestAChargeOnItsOwn(GuidedCase):
 		connection.fee_item = self.fee
 		with self.assertRaisesRegex(frappe.ValidationError, "cannot be the Item for a Charge on Its Own"):
 			connection.save(ignore_permissions=True)
+
+	def test_the_shop_changes_the_charge_and_the_draft_is_made_again(self):
+		self.choose()
+		self.assertEqual(self.read_fee(7989), MADE)
+		self.read(
+			order(
+				7989,
+				lines=[],
+				total="80.00",
+				fee_lines=[{**FEE[0], "total": "80.00"}],
+				payment_method="paystack",
+				status="completed",
+			)
+		)
+		lead = make_user("charge.lead@example.test", "Sales User")
+		lead.add_roles("Sales Manager")
+		card = self.path(7989, lead)["next"]
+		self.assertEqual(card["title"], "The shop changed this order")
+		# No product differs, because there is none: the amount says it all.
+		self.assertIn("80.00 now", card["why"])
+		for words in ("What differs", "The goods are the same"):
+			self.assertNotIn(words, card["why"])
+		self.assertEqual(card["buttons"][0]["label"], "Make the Sales Order again")
+		made = as_user(lead, changed.make_again, self.name(7989), "Paid the other 15.00 in cash")
+		self.assertEqual(frappe.db.get_value("Sales Order", made["sales_order"], "grand_total"), 80)

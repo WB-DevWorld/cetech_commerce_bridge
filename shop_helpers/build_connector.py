@@ -19,6 +19,7 @@ PARTS = (
 	"cetech-quantity-discounts-read.php",
 	"cetech-local-words.php",
 	"cetech-one-payment-at-a-time.php",
+	"cetech-new-arrivals.php",
 )
 
 

@@ -1,8 +1,8 @@
 <?php
 /**
  * Plugin Name: CETECH Store Connector
- * Description: Connects this shop to the CETECH store app: product pictures and manuals from the shared media store with no copy kept here, a product's words for the customer's place, WoodMart's quantity discounts readable by the store app, and each Paystack payment handled once.
- * Version: 1.2.0
+ * Description: Connects this shop to the CETECH store app: product pictures and manuals from the shared media store with no copy kept here, a product's words for the customer's place, WoodMart's quantity discounts readable by the store app, and each Paystack payment handled once, and new products from ERPNext listed for staff.
+ * Version: 1.3.0
  * Author: CETECH
  * Requires at least: 6.5
  * Requires PHP: 7.4
@@ -36,3 +36,4 @@ require_once __DIR__ . '/parts/cetech-shared-pictures.php';
 require_once __DIR__ . '/parts/cetech-quantity-discounts-read.php';
 require_once __DIR__ . '/parts/cetech-local-words.php';
 require_once __DIR__ . '/parts/cetech-one-payment-at-a-time.php';
+require_once __DIR__ . '/parts/cetech-new-arrivals.php';

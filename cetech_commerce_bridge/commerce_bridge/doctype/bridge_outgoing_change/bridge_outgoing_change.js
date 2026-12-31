@@ -85,6 +85,7 @@
 	const KIND = {
 		"catalogue.product.save": "Product",
 		"catalogue.product.stop": "Off sale",
+		"catalogue.product.publish": "On sale for the first time",
 		"catalogue.variation.save": "Choice of a product",
 		"catalogue.category.create": "New category",
 		"catalogue.category.save": "Category",

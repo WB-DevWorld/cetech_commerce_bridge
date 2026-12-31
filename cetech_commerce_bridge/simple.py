@@ -55,7 +55,7 @@ from cetech_commerce_bridge.sending import (
 )
 from cetech_commerce_bridge.sending.outbox import store_held_reason
 from cetech_commerce_bridge.store_kinds import CONNECTION, MEDUSA, kind_of
-from cetech_commerce_bridge.woocommerce import admin_pages, delivery
+from cetech_commerce_bridge.woocommerce import admin_pages, arrivals, auto_send, delivery
 from cetech_commerce_bridge.woocommerce.orders import (
 	DEALT_WITH,
 	MADE,
@@ -334,6 +334,20 @@ def _shop_groups():
 			{"state": "Open"},
 		),
 		(
+			"approved",
+			auto_send.RECORD,
+			_("Approved products that cannot go to a shop yet"),
+			_("Each one says what it waits for."),
+			{"state": auto_send.WAITS},
+		),
+		(
+			"arrivals",
+			arrivals.RECORD,
+			_("New products at a shop that are not complete yet"),
+			_("Each one says what is missing before it goes on sale by itself."),
+			{"state": arrivals.WAITS},
+		),
+		(
 			"match",
 			STORE_PRODUCT,
 			_("Shop products to match"),
@@ -470,7 +484,8 @@ def next_in(group, record, following=None):
 
 	``group``: the list's address, ``tasks/book`` or ``orders/submit``. ``following``: the records that
 	stood after it on the person's screen, so that they go on from where they were. When none of those
-	waits any more, the list's first one is next."""
+	waits any more, the list's first one is next. A row where nothing can be finished yet (its goods or its
+	money are still to come) is named only when the list holds no other."""
 	_require_user()
 	kind, _slash, key = cstr(group).partition("/")
 	if kind == "tasks":
@@ -484,8 +499,9 @@ def next_in(group, record, following=None):
 		return None
 	if record in waiting:
 		return None
-	rows = [row for row in frappe.parse_json(following) or [] if row in waiting] or list(waiting)
-	return {"left": len(waiting), "next": _next_row(waiting[rows[0]]) if rows else None}
+	rows = [row for row in frappe.parse_json(following) or [] if row in waiting] + list(waiting)
+	name = next((row for row in rows if not waiting[row].get("waits")), rows[0] if rows else None)
+	return {"left": len(waiting), "next": _next_row(waiting[name]) if name else None}
 
 
 def _next_row(row):
@@ -1226,9 +1242,12 @@ def _at_shop(product, store, records, changes):
 		if not there:
 			return _standing("waiting", _("On its way"), "blue", note)
 		newer = any(change.operation in (off_sale.PRODUCT, off_sale.VARIATION) for change in waiting)
-		what = (
-			_("A newer version waits to be sent.") if newer else _("A new price or stock waits to be sent.")
-		)
+		if newer:
+			what = _("A newer version waits to be sent.")
+		elif all(change.operation == arrivals.PUBLISH for change in waiting):
+			what = _("It is about to go on sale there.")
+		else:
+			what = _("A new price or stock waits to be sent.")
 		return _standing("waiting", _("The shop has it"), "blue", " ".join(filter(None, (what, note))))
 	if there:
 		if off := off_sale.sold_again_row(product, store, _standing, _day):
@@ -1242,6 +1261,7 @@ def _at_shop(product, store, records, changes):
 		newer = off_sale.newer_version(product, store, surfaces, max(whole, default=None)) if listed else None
 		notes = (
 			newer,
+			arrivals.words_for(store, product),
 			off_sale.put_back_note(product, store, _day),
 			_("Last update: {0}").format(_day(when)) if when else None,
 		)
@@ -1254,7 +1274,7 @@ def _at_shop(product, store, records, changes):
 		row["newer"] = bool(newer)
 		return row
 	if listed:
-		return _standing("not_sent", _("Not sent yet"), "gray")
+		return _standing("not_sent", _("Not sent yet"), "gray", auto_send.words_for(store, product))
 	return _standing("not_listed", _("Not for this shop"), "gray")
 
 
