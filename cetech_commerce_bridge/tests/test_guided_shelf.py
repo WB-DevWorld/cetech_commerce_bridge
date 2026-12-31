@@ -9,6 +9,7 @@ The case it was written for: the last piece goes at the till while a web order f
 from unittest.mock import patch
 
 import frappe
+from erpnext.selling.doctype.sales_order.sales_order import make_delivery_note
 
 from cetech_commerce_bridge import simple
 from cetech_commerce_bridge.guided import orders as guided
@@ -160,6 +161,19 @@ class TestWhoseTurnItIs(GuidedCase):
 		self.assertNotIn("come first", self.card(7912)["why"])
 		self.shelf_has(2, 2)
 		self.assertEqual(shelf.short([second.name]), {})
+
+	def test_the_next_one_named_after_packing_is_one_that_can_be_packed(self):
+		second = self.pick_up(7912, 2)
+		self.shelf_has(4, 5)
+		following = frappe.as_json([f"Sales Order/{second.name}"])
+		ask = (simple.next_in, "tasks/pack", "Sales Order/just packed", following)
+		found = as_user(self.keeper, *ask)
+		self.assertEqual((found["left"], found["next"]["name"]), (2, self.first.name))
+		# With the first one packed there is no other: then the one that waits is named, as it is.
+		make_delivery_note(self.first.name).insert()
+		found = as_user(self.keeper, *ask)
+		self.assertEqual((found["left"], found["next"]["name"]), (1, second.name))
+		self.assertEqual(found["next"]["title"], "Order 7912: other orders come first for its goods")
 
 	def test_whoever_may_count_can_say_that_there_are_more(self):
 		self.pick_up(7912, 2)
