@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **The right region on the next order, after a wrong one** (31 Dec 2026; found by reading the code, seen on a test site). No `bench migrate`; no new field, box, right or switch.
+  - **Before**, a customer's Address in ERPNext was used again when person, street, town, postcode and phone were the same, whatever the region said. Whoever had chosen the wrong region once ("Kumasi, Greater Accra") kept it on the Sales Order, the Delivery Note and the paper for the parcel of every later order, however right that one was. And a region that the shop's staff corrected on an order did not reach its Sales Order, if nothing else changed.
+  - **Now** region and country count too. A corrected region is a new Address of the customer; the one before stays for the orders that were sent there. An older Address with the shop's code of a region of Ghana ("AH") is used again as before.
+  - Both kinds of shop. Code: `order_addresses.py` (`read`, `_the_same`), `ghana_regions.py` (`on_address`), `address_changes.py`. Tests: `test_address_changes` (two more).
+
 ## 0.40.0 — 2026-12-31
 
 **Upgrade:** `bench migrate` (new boxes and one new column in Shop Products under Another Item Code, all empty or off: nothing changes until a person ticks or fills in one). Goes with PIM 0.45.0.

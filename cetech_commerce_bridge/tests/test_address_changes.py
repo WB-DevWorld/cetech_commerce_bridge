@@ -93,6 +93,33 @@ class TestAtTheForms(GuidedCase):
 		said = self.on_form(self.keeper, "Sales Order", sales_order.name)["where_to"]["changed"]
 		self.assertIn("It is in another region: Ashanti, not Greater Accra.", said)
 
+	def region(self, sales_order):
+		address = frappe.db.get_value("Sales Order", sales_order.name, "shipping_address_name")
+		return address, frappe.db.get_value("Address", address, "state")
+
+	def test_the_same_street_and_town_in_another_region_is_another_address(self):
+		"""The customer chose the wrong region the first time and the right one later: the papers must not go
+		on with the first."""
+		first = self.ordered(9806, shipping={**OLD, "city": "Kumasi"})
+		wrong, region = self.region(first)
+		self.assertEqual(region, "Greater Accra")
+		right = {**OLD, "city": "Kumasi", "state": "AH"}
+		# On the next order.
+		address, region = self.region(self.ordered(9807, shipping=right))
+		self.assertNotEqual(address, wrong)
+		self.assertEqual(region, "Ashanti")
+		# And on the first one, corrected at the shop: nothing but the region is new.
+		self.again(9806, right)
+		self.assertEqual(self.region(first), (address, "Ashanti"))
+		self.assertEqual(len(self.told(first.name)), 1)
+
+	def test_an_address_that_has_the_code_of_its_region_is_used_again(self):
+		"""Until 28 Dec 2026 the shop's code of the region stood on ERPNext's Address."""
+		address, _region = self.region(self.ordered(9808))
+		for written in ("AA", "GH-AA"):
+			frappe.db.set_value("Address", address, "state", written)
+			self.assertEqual(self.region(self.ordered(9809 if written == "AA" else 9810))[0], address)
+
 	def test_an_address_that_a_person_put_there_stays(self):
 		sales_order = self.ordered(9803)
 		by_hand = frappe.get_doc(
