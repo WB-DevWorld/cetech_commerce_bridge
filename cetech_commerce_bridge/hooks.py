@@ -216,6 +216,7 @@ before_request = [
 	"cetech_commerce_bridge.signin.pages.keep_the_whole_address",
 ]
 on_logout = ["cetech_commerce_bridge.signin.sessions.on_logout"]
+on_login = ["cetech_commerce_bridge.signin.only.on_login"]
 default_log_clearing_doctypes = {"AccessLobby Session": 30}
 
 # Installation

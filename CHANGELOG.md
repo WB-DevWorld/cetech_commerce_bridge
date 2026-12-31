@@ -3,6 +3,11 @@
 ## Unreleased
 
 - **Each company's own SKU at a Medusa store, the first step written down and held by a test** (31 Dec 2026; the owner: "it should be switched on"). Test and pages only; nothing changes by upgrading. Several Companies May Sell the Same Product and Send Each Company's SKU can go on where one company still sells everything: with a line for each shop and each surface, every product keeps its shops, price, stock and SKU, and gains who sells it and that company's SKU. Test: `test_company_skus` (one more). Page: `docs/MEDUSA.md`.
+- **A WooCommerce order line is read by the PIM's codes, and another company's SKU stops it** (31 Dec 2026; the owner: the PIM SKU also tells apart what different companies sell). No `bench migrate`; no new field, box, right or switch.
+  - **Another company's SKU.** A line that carries the SKU which the PIM gave another company for the item became a Sales Order in the books of the shop's own company, without a word. The order now waits for a person and names both companies, as at a Medusa store; also where the shop's product number found the Item.
+  - **A PIM code or a pack's code as SKU finds its Item** at a WooCommerce shop too, as at a Medusa store. Before, only the PIM's link, the shop's number or an Item Code did, so a line with a PIM code could wait for a person. The link and the number still go first.
+  - One WooCommerce shop still sells for one company: its orders are never divided between companies.
+  - Code: `woocommerce/orders.py` (`_sku_of`, `_another_seller`). Tests: `test_shop_numbers`, `test_company_skus`.
 - **Five things a walk of 0.39.0 on a practice shop with every switch on found** (31 Dec 2026). No `bench migrate`; no new field, box, right or switch.
   - **A parcel whose order the shop took back stays here.** With the Dispatch Board on, a packed parcel waited there for a rider although the shop had cancelled or refunded its order, and the order's page offered to send it. It is off the board now, no Shipment is made for it, the storekeeper has it under **Parcels that stay here**, and the page says **Keep the parcel here** and leads to booking the goods back. Whoever says that the customer gets the goods all the same puts it back on the board. A parcel that left already says who has it, and to get it back.
   - **"Visible to buy" is done once a product went on sale by itself.** The product's page in the PIM went on saying that the shop had not been read since, for a product that customers could buy. It names the day it was put on sale, or says that it is not on sale yet. A later reading of the shop's products still goes first, because somebody may have hidden it there.
@@ -10,6 +15,13 @@
   - **Save is on the screen again on a shop's settings.** On a laptop the row of buttons pushed it past the edge. **Use a ready-made set-up** and **Add a delivery set-up** stand together under **Set up** now.
   - **A buyer reads once how many pieces stand free already.** Where two customers waited for 10 and 8 and 7 stood free, the Material Request said "7 of them stand free, lower the quantity" beside each, and whoever did so on both lines ordered 4 for 18. It says 7 in all now, for both.
   - Code: `guided/bring.py` (`free_elsewhere`), `dispatch/board.py`, `guided/withdrawn.py`, `guided/orders.py`, `guided/product_shops.py`, `woocommerce/arrivals.py` (`found_there`), `woocommerce/auto_send.py` (`_with_new_words`), `store_connection_set_ups.js`, `store_connection_delivery.js`. Tests: `test_guided_withdrawn` (three more), `test_guided_product_shops`, `test_auto_send`, `test_guided_bring`.
+
+### Staff sign in only with AccessLobby
+
+- New box **Staff Sign In Only with AccessLobby** in AccessLobby Settings, off. Ticked, it refuses the password, the email link and a reset password for staff. The Administrator, customers and the logins under **Staff Who May Still Use a Password** keep theirs. It can be ticked only by a System Manager whose own account is connected, while AccessLobby answers.
+- **Make a joining link**, for staff who are not connected yet: works once, for 24 hours, and ties one login to the AccessLobby account of the person who opens it, by person number.
+- The sign-in page and the pages after a refusal say which way in works. How to go back when AccessLobby does not answer: `docs/SIGN_IN.md`.
+- Upgrading: `bench migrate`. Nothing changes until the box is ticked.
 
 ## 0.39.0 — 2026-12-31
 
