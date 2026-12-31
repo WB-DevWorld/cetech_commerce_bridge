@@ -189,6 +189,16 @@ class TestTheRecordRead(DeliveryCase):
 		self.assertEqual(found["de_shipment"], "Made")
 		self.assertIsNone(found["de_pickup_location"])
 
+	def test_the_area_of_a_town_stands_before_it_and_nothing_is_said_twice(self):
+		def area(**place):
+			said = {"country": "GH", "state": "Greater Accra", "city": "Accra", **place}
+			record = engine_order(4099, lines=line_record(matching_location=said))
+			return delivery.details(record)["de_area"]
+
+		self.assertEqual(area(area=" East  Legon "), "East Legon, Accra, Greater Accra")
+		self.assertEqual(area(area="Accra"), "Accra, Greater Accra")
+		self.assertEqual(area(area=None), "Accra, Greater Accra")
+
 	def test_the_recipients_name_phone_and_street_are_copied_nowhere(self):
 		found = delivery.details(engine_order(2))
 		text = json.dumps(found)

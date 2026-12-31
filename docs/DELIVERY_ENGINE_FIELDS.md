@@ -83,7 +83,7 @@ With `_cetech_de_delivery_snapshot_version` beside it (and in m3.0 `_cetech_de_d
 | `quantity`, `currency_code`, `quoted_amount`, `quote_status` | What it quoted for that line (`quoted`, `selection_only` or `skipped`) |
 | `rate_card_id`, `rate_card_code` | The plugin's price card. The plugin's own design calls the card's number private to staff; the store app does not show it |
 | `pickup_location_label`, `pickup_address`, `pickup_instructions`, `pickup_location_id` | For a pickup: the shop it is collected from |
-| `matching_location` (version 2 and up) | The country, region, town and postcode the delivery was priced for |
+| `matching_location` (version 2 and up) | The country, region, town and postcode the delivery was priced for; from the plugin's dev.54.8 (31 Dec 2026) also `area`, the part of the town the customer chose. The same words stand in the second line of the order's delivery address |
 | `delivery_address` (version 2 and up) | The address with the recipient's name, company and phone. **Personal data**: the store app copies none of it into its own fields |
 | `delivery_group_id`, `snapshotted_at`, `contract_version`, `customer_context_version`, `matching_identity`, `delivery_location_identity` | The plugin's own bookkeeping |
 
@@ -114,7 +114,7 @@ Built on branch `cb/orders-and-delivery` (28 Nov 2026, not released), and only w
 | Delivery Option | `delivery_offer_public_label` of the lines, else the groups' `shipping_method_label` |
 | Delivery Estimate | `estimate_text` of the lines |
 | Delivery Date of the draft Sales Order, and When on the order's page | `to`, and `from` with it, of `_cetech_de_promise_snapshot` |
-| Delivery Area | `matching_location`: town and region (a customer's detail, `docs/PERSONAL_DATA.md`) |
+| Delivery Area | `matching_location`: area, town and region (a customer's detail, `docs/PERSONAL_DATA.md`). An area with the town's own name is not said twice |
 | Delivery Engine Zone | `destination_zone_id` |
 | Delivery Charge Quoted | `package_total_delivery_amount` |
 | Cash on Delivery | The order's payment method is WooCommerce's cash on delivery (`cod`) |

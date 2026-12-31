@@ -479,11 +479,7 @@ def _chosen(line):
 def _area(location):
 	if not isinstance(location, dict):
 		return None
-	return ", ".join(
-		" ".join(str(location.get(part) or "").split())
-		for part in ("city", "state")
-		if str(location.get(part) or "").strip()
-	)
+	return ", ".join(_unique(location.get(part) for part in ("area", "city", "state")))
 
 
 def _place(label, address):
