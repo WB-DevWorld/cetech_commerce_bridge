@@ -918,8 +918,9 @@ def delivery_fee_label():
 def charges_of(order, record, settings):
 	"""What the shop charged beside the goods: the delivery, each fee a plugin of the shop added, and the
 	tax. Each has ``amount``, ``label``, ``box`` (the setting that names its account) and ``account``."""
-	found = [(order.shipping_total, "delivery_account", delivery_fee_label())]
+	found = []
 	if not only_a_charge(record):
+		found.append((order.shipping_total, "delivery_account", delivery_fee_label()))
 		found += [(charge.amount, "fee_account", charge.label) for charge in _fees(record)]
 	found.append((order.total_tax, "tax_account", _("Tax, as charged by the store")))
 	return [
@@ -931,24 +932,26 @@ def charges_of(order, record, settings):
 
 def _fees(record):
 	"""Each fee a plugin of the shop added to the order, with its ``label`` and ``amount``; none of 0."""
+	return _charges_in(record.get("fee_lines"), "name", _("A fee the shop added"))
+
+
+def _charges_in(lines, title, otherwise):
 	named = [
-		(" ".join(strip_html(str(fee.get("name") or "")).split())[:140], flt(fee.get("total")))
-		for fee in record.get("fee_lines") or []
+		(" ".join(strip_html(str(line.get(title) or "")).split())[:140], flt(line.get("total")))
+		for line in lines or []
 	]
-	return [
-		frappe._dict(label=name or _("A fee the shop added"), amount=amount)
-		for name, amount in named
-		if amount
-	]
+	return [frappe._dict(label=name or otherwise, amount=amount) for name, amount in named if amount]
 
 
 def only_a_charge(record):
 	"""The charges of an order that holds no goods, or an empty list for every other order.
 
-	A delivery fee that is agreed after the goods were ordered comes as an order of its own: a fee, and no
-	product. It is booked like a service: a Sales Order for the Item chosen under Item for a Charge on Its
-	Own, with nothing to deliver, its payment and its invoice (docs/ORDERS.md)."""
-	return [] if record.get("line_items") else _fees(record)
+	A delivery fee that is agreed after the goods were ordered comes as an order of its own: a fee or a
+	delivery line, and no product. It is booked like a service: a Sales Order for the Item chosen under
+	Item for a Charge on Its Own, with nothing to deliver, its payment and its invoice (docs/ORDERS.md)."""
+	if record.get("line_items"):
+		return []
+	return _charges_in(record.get("shipping_lines"), "method_title", _("Delivery")) + _fees(record)
 
 
 def charge_words(charges, currency):
@@ -1010,6 +1013,8 @@ def _cost_center(sales_order, cost_center):
 
 def _delivery_method(record):
 	"""How the order is to reach the customer: the store's names of its delivery lines, or None."""
+	if only_a_charge(record):
+		return None
 	titles = []
 	for line in record.get("shipping_lines") or []:
 		title = " ".join(str(line.get("method_title") or line.get("method_id") or "").split())

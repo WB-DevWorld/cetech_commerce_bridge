@@ -609,7 +609,7 @@ def order(name):
 		"placed": _day(doc.date_created),
 		"next": next_step(doc, lines),
 		"lines": lines,
-		"money": _money_lines(doc),
+		"money": _money_lines(doc, record),
 		"total": _money(doc.total, doc.currency) if doc.currency else None,
 		"paid_by": doc.payment_method_title or doc.payment_method,
 		"payment_reference": doc.transaction_id,
@@ -1062,12 +1062,13 @@ def _other_words(line):
 	return f"({version})"
 
 
-def _money_lines(doc):
-	"""The parts of the total that are not nothing."""
+def _money_lines(doc, record):
+	"""The parts of the total that are not nothing. A delivery that is the order's only charge stands among
+	what was bought already."""
 	return [
 		{"label": label, "amount": _money(amount, doc.currency)}
 		for label, amount in (
-			(_("Delivery"), doc.shipping_total),
+			(_("Delivery"), 0 if only_a_charge(record) else doc.shipping_total),
 			(_("Tax"), doc.total_tax),
 			(_("Discount"), doc.discount_total),
 			(_("Refunded at the shop"), doc.refunded_total),

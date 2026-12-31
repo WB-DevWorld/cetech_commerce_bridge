@@ -100,6 +100,33 @@ class TestAChargeOnItsOwn(GuidedCase):
 			(invoice.grand_total, invoice.total_advance, invoice.outstanding_amount), (65, 65, 0)
 		)
 
+	def test_a_delivery_line_without_goods_is_booked_like_a_fee(self):
+		"""A plugin may write the fee it agreed later as a delivery line and not as a fee."""
+		self.choose()
+		way = [{"method_title": "Delivery fee for order 7980", "method_id": "agreed", "total": "65.00"}]
+		self.read(
+			order(
+				7986,
+				lines=[],
+				total="65.00",
+				shipping_total="65.00",
+				shipping_lines=way,
+				payment_method="paystack",
+				status="completed",
+			)
+		)
+		self.assertEqual(make_sales_order(self.name(7986)), MADE)
+		draft = frappe.get_doc("Sales Order", self.state(7986).sales_order)
+		self.assertEqual(
+			[(row.item_code, row.item_name) for row in draft.items], [(self.fee, way[0]["method_title"])]
+		)
+		# Once, and not a second time as the delivery beside goods.
+		self.assertEqual((draft.grand_total, draft.skip_delivery_note, draft.taxes), (65, 1, []))
+		page = as_user(self.sales, simple.order, self.name(7986))
+		self.assertEqual([line["name"] for line in page["lines"]], [way[0]["method_title"]])
+		self.assertEqual(page["money"], [])
+		self.assertNotIn("packed", self.steps(self.path(7986)))
+
 	def test_a_discount_on_its_own_waits_for_a_person(self):
 		self.choose()
 		fees = [*FEE, {"name": "Trade discount", "total": "-5.00"}]
