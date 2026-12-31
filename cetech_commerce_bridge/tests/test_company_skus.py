@@ -27,12 +27,14 @@ from cetech_commerce_bridge.medusa import orders as medusa_orders
 from cetech_commerce_bridge.medusa.packs import sold_as, sold_item
 from cetech_commerce_bridge.medusa.products import _company_codes, queue_products
 from cetech_commerce_bridge.medusa.sellers import SELLERS, SKU_SWITCH
+from cetech_commerce_bridge.medusa.stock import queue_stock
 from cetech_commerce_bridge.sending import SENT
 from cetech_commerce_bridge.tests import erp
 from cetech_commerce_bridge.tests.test_medusa import CONNECTION, ORDER, SECOND, OrderCase
 from cetech_commerce_bridge.tests.test_medusa_prices_alone import Waiting
-from cetech_commerce_bridge.tests.test_medusa_products import MATLAO
-from cetech_commerce_bridge.tests.test_medusa_sellers import SellersCase
+from cetech_commerce_bridge.tests.test_medusa_products import MATLAO, NEXTJS
+from cetech_commerce_bridge.tests.test_medusa_sellers import SellersCase, line
+from cetech_commerce_bridge.tests.test_sales_channel import APP, WEB, sales_channel
 from cetech_commerce_bridge.woocommerce.orders import _line_item
 
 ASKED_FOR_CODES = "cetech_pim.api.company_skus"
@@ -128,6 +130,84 @@ class TestTheSellersSKU(Waiting, SellersCase):
 			self.assertEqual(queue_products(connection, commit=False).unchanged, 1)
 		asked.assert_not_called()
 		self.assertEqual([change.payload for change in self.changes()], [before])
+
+	def test_one_seller_everywhere_adds_who_sells_and_its_sku_and_moves_nothing_else(self):
+		"""The first step at a store where one company sells everything: a line for each shop and each
+		surface, all of that company and at the store's own prices. Shops, prices, SKU and stock stay."""
+		surfaces = [
+			{"sales_surface": surface.name, "company": erp.COMPANY}
+			for surface in (self.first_surface, self.second_surface)
+		]
+		gates = [
+			{
+				"medusa_sales_channel": MATLAO,
+				"sales_channel": sales_channel(APP),
+				"sales_surface": self.first_surface.name,
+			},
+			{
+				"medusa_sales_channel": NEXTJS,
+				"sales_channel": sales_channel(WEB),
+				"sales_surface": self.second_surface.name,
+			},
+		]
+		_model, [_one] = self.product("cs_app", "App Soap", rate=60)
+		_model, [_two] = self.product("cs_web", "Web Soap", surface=self.second_surface, rate=70)
+		connection = self.connect_products(surfaces, medusa_channels=gates)
+		queue_products(connection, commit=False)
+		self.send_all()
+		queue_stock(connection, commit=False)
+		self.send_all()
+		before = {body["product"]["external_id"]: body for body in self._products()}
+		levels = self._levels()
+		self.assertEqual(len(before), 2)
+		code = give_code("CS_APP", erp.COMPANY, self.manager.name)
+		doc = frappe.get_doc(CONNECTION, connection)
+		for channel in (MATLAO, NEXTJS):
+			for surface in (self.first_surface, self.second_surface):
+				doc.append("medusa_sellers", line(channel, erp.COMPANY, surface.name, erp.PRICE_LIST))
+		doc.several_sellers = 1
+		doc.set(SKU_SWITCH, 1)
+		doc.save()
+		self.assertEqual(queue_products(connection, commit=False).listed, 2)
+		seller = {"company": "first", "company_name": erp.COMPANY}
+		for body in self._products():
+			was = before[body["product"]["external_id"]]
+			[variant] = body["variants"]
+			mine = (
+				{**seller, "sku": code}
+				if variant["sku"] == was["variants"][0]["sku"] and was["product"]["title"] == "App Soap"
+				else seller
+			)
+			told = {row["id"]: {self.here: mine} for row in was["product"]["sales_channels"]}
+			# Every shop the product is in has its entry: one without would sell it no more.
+			self.assertTrue(told)
+			self.assertEqual(variant.pop(SELLERS), told)
+			self.assertEqual(body["product"]["metadata"].pop(SELLERS), told)
+			for old in was["variants"]:
+				old.pop(SELLERS, None)
+			was["product"]["metadata"].pop(SELLERS, None)
+			self.assertEqual(body, was)
+		self.send_all()
+		queue_stock(connection, commit=False)
+		self.send_all()
+		self.assertEqual(self._levels(), levels)
+
+	def _products(self):
+		"""The newest change of each product."""
+		found = {}
+		for change in self.changes():
+			body = frappe.parse_json(change.payload)
+			if isinstance(body, dict) and body.get("product"):
+				found[body["product"]["external_id"]] = body
+		return list(found.values())
+
+	def _levels(self):
+		return {
+			item["sku"]: {
+				level["location_id"]: level["stocked_quantity"] for level in item["location_levels"]
+			}
+			for item in self.medusa.items
+		}
 
 	def test_a_pack_has_no_company_sku_because_the_code_stands_for_one_unit(self):
 		self.soap("cs_pack")

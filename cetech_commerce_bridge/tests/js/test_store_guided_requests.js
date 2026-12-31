@@ -714,3 +714,24 @@ test("a press that changes the draft shows it again, and goes to the first page 
 	calls[0].callback({ message: { kept: false } });
 	assert.deepEqual(calls.slice(1), ["again", "again", ["Material Request", "MAT-MR-1"], ["store-home"]]);
 });
+
+test("a request begun and left before saving is named under the press that starts a new one", () => {
+	globalThis.locals = {
+		"Bridge Customer Request": {
+			"new-1": { name: "new-1", __islocal: 1, customer_name: "Ama <Mensah>", asked_for: "Bamboo tongue scraper" },
+			"new-2": { name: "new-2", __islocal: 1, buying_as: "For themselves" },
+			"ASK-9": { name: "ASK-9", customer_name: "Saved already" },
+		},
+	};
+	try {
+		const html = guided.startHtml();
+		assert.match(html, /Not saved yet: what Ama &lt;Mensah&gt; asked for/);
+		assert.match(html, /You began to write it\. Go on with it, and save\. · Bamboo tongue scraper/);
+		assert.match(html, /data-rq="open" data-doctype="Bridge Customer Request" data-name="new-1"/);
+		assert.match(html, /data-rq="throw" data-name="new-1">Throw it away/);
+		assert.ok(!/new-2|Saved already/.test(html));
+	} finally {
+		delete globalThis.locals;
+	}
+	assert.ok(!/Not saved yet/.test(guided.startHtml()));
+});

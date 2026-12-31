@@ -30,6 +30,7 @@ from frappe import _
 from frappe.rate_limiter import rate_limit
 from frappe.utils import cint, flt, now_datetime, nowdate
 
+from cetech_commerce_bridge import address_changes
 from cetech_commerce_bridge.dispatch import RUN, money, settings
 from cetech_commerce_bridge.dispatch.board import (
 	amount,
@@ -114,6 +115,7 @@ def _shown(config, record, trip):
 		return {"rider": who, "finished": True, "drops": [], **_brings_back(record, trip)}
 	stops = {stop.delivery_note: stop for stop in trip.delivery_stops}
 	left, phones, orders = money.left_of(list(stops)), phones_of(list(stops)), orders_of(list(stops))
+	moved = address_changes.for_riders(list(stops))
 	drops = []
 	for row in record.stops:
 		stop = stops.get(row.delivery_note)
@@ -139,6 +141,8 @@ def _shown(config, record, trip):
 				"customer": note.customer_name or row.customer,
 				"title": (orders.get(row.delivery_note) or {}).get("title") or row.delivery_note,
 				"address": "" if over else in_one_line(stop.customer_address),
+				"new_address": bool(row.delivery_note in moved and not over),
+				"for_whom": "" if over else (orders.get(row.delivery_note) or {}).get("for_whom") or "",
 				"phone": "" if over else phones.get(row.delivery_note, ""),
 				"to_collect": owed if cint(config.riders_collect_cash) else 0,
 				"to_collect_words": amount(owed, note.currency) if owed else "",

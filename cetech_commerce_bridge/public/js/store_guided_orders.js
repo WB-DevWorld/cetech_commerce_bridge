@@ -197,6 +197,8 @@
 			);
 		}
 		let html = parts.length ? "<p>" + esc(t("Where it goes:")) + " " + parts.join(" · ") + "</p>" : "";
+		// The shop's order got another address after its Sales Order was made: what to do about it.
+		if (to.changed) html += "<p><strong>" + esc(to.changed) + "</strong></p>";
 		// Of an order that goes both ways: these goods stay out of the parcel.
 		if (to.collected) html += "<p><strong>" + esc(to.collected) + "</strong></p>";
 		if (to.note) html += "<p>" + esc(t("The customer wrote:")) + " " + esc(to.note) + "</p>";

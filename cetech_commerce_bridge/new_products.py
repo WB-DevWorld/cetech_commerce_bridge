@@ -109,11 +109,18 @@ def of_product(product):
 			"Nothing can be bought until it has its stock item in ERPNext, at Step 2. The request then takes that by itself and goes to buying."
 		)
 	elif stands["state"] == "choose":
-		why = _(
-			"It has versions to choose from, so a person says on the request which one the customer wants. It then goes to buying by itself."
-		)
+		if stands["only"]:
+			why = _(
+				"It has one version, {0}. Whoever spoke with the customer says on the request whether that is the one they want. It then goes to buying by itself."
+			).format(stands["versions"][0]["name"])
+		else:
+			why = _(
+				"It has versions to choose from, so a person says on the request which one the customer wants. It then goes to buying by itself."
+			)
 		if readable:
-			answer["label"] = _("Choose the version on the request")
+			answer["label"] = (
+				_("Say it on the request") if stands["only"] else _("Choose the version on the request")
+			)
 	else:
 		why = _(
 			"It has its stock item, {0}. The request takes it within a few minutes and goes to buying by itself."
@@ -245,10 +252,12 @@ def forget_product(doc, method=None):
 
 
 def how_it_stands(product):
-	"""Whether a request for this product can go on: ``{state, item, versions}``.
+	"""Whether a request for this product can go on: ``{state, item, versions, only}``.
 
 	``needs_item``: no version has a stock item that can be bought. ``choose``: a person chooses among
-	``versions`` (``[{item, label}]``). ``goes_on``: there is nothing to choose, ``item`` is the one."""
+	``versions`` (``[{item, name, label}]``). ``goes_on``: there is nothing to choose, ``item`` is the one.
+	``only``: the product has one version, with a size or a colour of its own. The customer may have asked
+	for another one, so a person still says that it is right before it is bought."""
 	rows = frappe.get_all(
 		VERSION,
 		filters={"product_model": product, "enabled": 1},
@@ -257,9 +266,9 @@ def how_it_stands(product):
 	)
 	ready = [row for row in rows if row.erp_item and not item_problem(row.erp_item)]
 	if not ready:
-		return {"state": "needs_item", "item": None, "versions": []}
+		return {"state": "needs_item", "item": None, "versions": [], "only": False}
 	if len(rows) == 1 and not frappe.db.exists(CHOSEN, {"parent": rows[0].name, "parenttype": VERSION}):
-		return {"state": "goes_on", "item": ready[0].erp_item, "versions": []}
+		return {"state": "goes_on", "item": ready[0].erp_item, "versions": [], "only": False}
 	names = dict(
 		frappe.get_all(
 			"Item",
@@ -271,9 +280,11 @@ def how_it_stands(product):
 	return {
 		"state": "choose",
 		"item": None,
+		"only": len(rows) == 1,
 		"versions": [
 			{
 				"item": row.erp_item,
+				"name": row.variant_label or names.get(row.erp_item) or row.erp_item,
 				"label": " · ".join(
 					dict.fromkeys(filter(None, (row.variant_label or names.get(row.erp_item), row.erp_item)))
 				),

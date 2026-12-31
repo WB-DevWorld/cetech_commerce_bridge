@@ -53,7 +53,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, format_date, get_datetime, getdate
 
-from cetech_commerce_bridge import both_ways, collection, paid_orders, waiting_money
+from cetech_commerce_bridge import address_changes, both_ways, collection, paid_orders, waiting_money
 from cetech_commerce_bridge.both_ways import COLLECT, DELIVER
 from cetech_commerce_bridge.guided import (
 	abroad,
@@ -159,9 +159,17 @@ def path(order, lines=(), here=None, way=None):
 		and frappe.db.exists(SALES_ORDER, order.sales_order)
 		and frappe.has_permission(SALES_ORDER, "read", doc=order.sales_order)
 	)
-	goes = here and here[0] in GOODS_FORMS and not _nothing_to_deliver(order, facts.sales_order)
+	goes = (
+		here
+		and here[0] in GOODS_FORMS
+		and not _is_return(here, facts)
+		and not _nothing_to_deliver(order, facts.sales_order)
+	)
+	moved = address_changes.last([order.sales_order]).get(order.sales_order)
 	there = where_to.on_form(order, _goods_on(here, facts)) if goes else None
 	if there:
+		if _goods_on(here, facts) != COLLECT and facts.kind != COLLECT:
+			there["changed"] = address_changes.words(moved, _day, here)
 		there["paper"] = where_to.paper(here, facts.notes)
 		said = " ".join(f"{one.get('why')} {one.get('tip')}" for one in (card, *also))
 		if there["collected"] and there["collected"] in said:
@@ -182,7 +190,7 @@ def path(order, lines=(), here=None, way=None):
 		# For whoever packs and sends: the store order's own page shows it too.
 		"where_to": there,
 		"steps": steps,
-		"did": _did(order, facts),
+		"did": _did(order, facts, moved),
 		"next": card,
 		"also": also,
 		"others": [line for line in others if line],
@@ -202,6 +210,12 @@ def _kind_words(facts):
 	if facts.abroad:
 		return _("It is sent abroad, to {0}").format(facts.abroad)
 	return _("It is delivered to the customer")
+
+
+def _is_return(here, facts):
+	"""Whether the Delivery Note on screen brings goods back: they go nowhere from here."""
+	rows = [*(facts.get("returns") or []), *(facts.get("return_drafts") or [])]
+	return here[0] == DELIVERY_NOTE and any(row.name == here[1] for row in rows)
 
 
 def _goods_on(here, facts):
@@ -614,6 +628,8 @@ def _for_new_return(delivery_note):
 	}
 	if apart := after_sale.broken(found["company"]):
 		found["next"]["buttons"].append(apart)
+	# The goods come here: where they went, and the paper for the parcel, belong to the Delivery Note.
+	found["where_to"] = None
 	found["back"] = {
 		"label": _("Back to the Delivery Note"),
 		"doctype": DELIVERY_NOTE,
@@ -881,6 +897,7 @@ def _facts(order, here=None, way=None):
 					"creation",
 					"rounded_total",
 					"grand_total",
+					"per_returned",
 				],
 				order_by="creation asc",
 			)
@@ -1501,13 +1518,17 @@ def _back_after_failing(facts):
 
 
 def _still_out(facts):
-	"""The submitted Delivery Notes whose goods did not come back after a failed delivery."""
+	"""The submitted Delivery Notes whose goods did not come back after a failed delivery, and were not all
+	brought back by the customer: the Dispatch Board leaves those out too (board._nobody_took)."""
 	back = _back_after_failing(facts)
 	return [
 		row.name
 		for row in facts.notes
 		# Of an order that goes both ways, what the customer took at the counter was never on its way.
-		if row.docstatus == 1 and row.name not in back and row.get("way") != COLLECT
+		if row.docstatus == 1
+		and row.name not in back
+		and row.get("way") != COLLECT
+		and flt(row.get("per_returned")) < 100
 	]
 
 
@@ -2385,8 +2406,9 @@ def _which_pieces(card, button, note):
 # ------------
 
 
-def _did(order, facts):
-	"""What has happened to the order so far, oldest first, in sentences."""
+def _did(order, facts, moved=None):
+	"""What has happened to the order so far, oldest first, in sentences. ``moved``: its last change of
+	address at the shop (address_changes.py)."""
 	shop = order.store_name or order.external_instance
 	did = [
 		_("Ordered at {0} on {1}.").format(shop, _day(order.date_created))
@@ -2444,6 +2466,10 @@ def _did(order, facts):
 	# or after. Each of these has ERPNext's own time, so they are told as they happened, and the line
 	# "Last:" names the last of them.
 	later = []
+	if moved:
+		later.append(
+			(moved.when, _("The delivery address changed at the shop on {0}.").format(_day(moved.when)))
+		)
 	payment = facts.payment
 	if payment and payment.docstatus == 1:
 		later.append(

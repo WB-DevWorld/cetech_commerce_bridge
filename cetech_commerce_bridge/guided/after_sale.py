@@ -38,6 +38,7 @@ from frappe.utils import add_days, cint, escape_html, flt, getdate, nowdate, str
 
 from cetech_commerce_bridge.guided import addresses
 from cetech_commerce_bridge.one_page import once_a_page
+from cetech_commerce_bridge.woocommerce import admin_pages
 
 SALES_ORDER = "Sales Order"
 NOTE = "Delivery Note"
@@ -750,13 +751,14 @@ def _part_of_the_money(order, facts, say):
 		),
 		"who": None if mine else _("Someone with the Sales User or Sales Manager role does this."),
 		"buttons": [
+			*admin_pages.order_button(order),
 			{
 				"action": NOT_AFTER_ALL,
 				"minor": 1,
 				"label": _("Nothing goes back at the shop"),
 				"ask": _("What did you agree with the customer?"),
 				"does": _("Nobody is asked for the money any more, and your words stay on the order."),
-			}
+			},
 		]
 		if mine
 		else [],
@@ -781,6 +783,8 @@ def _cancel(order, facts, say):
 				"does": _("It puts the Sales Order on hold: ERPNext then takes no Delivery Note for it."),
 			}
 		)
+	elif mine:
+		buttons += admin_pages.order_button(order)
 	if mine:
 		buttons.append(
 			{
@@ -810,7 +814,9 @@ def _cancel(order, facts, say):
 	return {
 		"tone": "orange",
 		"case": STOP_CASE,
-		"title": _("Cancel it at the shop") if held or not buttons[1:] else _("Stop the goods"),
+		"title": _("Stop the goods")
+		if buttons and buttons[0]["action"] == "hold"
+		else _("Cancel it at the shop"),
 		"why": say.words,
 		"tip": f"{stands} {at_the_shop}",
 		"who": None,

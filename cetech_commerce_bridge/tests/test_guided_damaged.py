@@ -273,7 +273,7 @@ class TestTheCustomerWhoWaits(DamagedCase):
 		self.assertEqual((task["key"], task["action"]["name"]), ("to_receive", order))
 		self.assertIn("When the rest comes", task["why"])
 		[row] = self.groups(self.keeper)["receive"]["rows"]
-		self.assertEqual(row["line"], f"1 {X} Claw Hammer · for 1 customer")
+		self.assertEqual(row["line"], f"Purchase Order {order} · 1 {X} Claw Hammer · for 1 customer")
 		self.count(order, good=1, bad=0)
 		guided.customer_requests.look_at_arrivals(commit=False)
 		self.assertEqual(self.again(doc).status, ARRIVED)

@@ -59,6 +59,8 @@ def on_form(order, part=None):
 		found.update(way=_("The customer collects these goods"), when=None, place=both.place)
 	elif both:
 		found["way"] = both.option or found["way"]
+	# Whoever shows the form adds what it says of an address that changed (address_changes.py).
+	found["changed"] = None
 	return found if any(found[key] for key in ("way", "when", "place", "phone", "note")) else None
 
 

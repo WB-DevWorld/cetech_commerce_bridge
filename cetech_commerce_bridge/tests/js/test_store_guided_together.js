@@ -63,7 +63,7 @@ const RECEIVE = {
 	count: 7,
 	more: 5,
 	rows: [
-		{ title: "Receive the goods of Purchase Order PO-1", line: "2 × Hammer · for 1 customer", mark: "A customer waits for this", action: { kind: "make", method: "x.make_purchase_receipt", doctype: "Purchase Order", name: "PO-1", label: "Receive the goods" } },
+		{ title: "Receive the goods from Another Supplier", line: "Purchase Order PO-1 · 2 × Hammer · for 1 customer", mark: "A customer waits for this", action: { kind: "make", method: "x.make_purchase_receipt", doctype: "Purchase Order", name: "PO-1", label: "Receive the goods" } },
 		{ title: "Receive the goods from Made-up Supplier", line: "Purchase Order PO-2 · 12 Pack × Toothbrush", needed: "Expected by 28 Dec 2026", action: { kind: "make", method: "x.make_purchase_receipt", doctype: "Purchase Order", name: "PO-2", label: "Receive the goods" } },
 	],
 	lists: [{ label: "All Purchase Orders with goods still to come", doctype: "Purchase Order", filters: { docstatus: 1, status: ["in", ["To Receive and Bill", "To Receive"]] }, count: 7 }],

@@ -14,6 +14,12 @@ one that sends or invoices the last of the goods takes what is left, so that the
 was paid. The share goes by the goods' value before tax, not line by line. An amount that a person
 changed stays. A document with goods of another order, or with goods added by hand, is left alone.
 
+Goods that came back before anybody wrote their invoice are on no invoice. What is a tax goes with them. A
+charge, such as the delivery fee, does not: the parcel was brought to the customer all the same. So the
+charge is then on the invoice of what they kept (found 31 Dec 2026: of a fee of 15.00 for two products, 3.16
+was invoiced and the rest stood on the customer's account for good). Where the shop gave the fee back too,
+a credit note says so (``guided/invoices.py``).
+
 Of an order that goes both ways (``both_ways.py``) the delivery fee belongs to what is delivered: the goods
 that the customer collects carry none of it, and none of it goes back when they are brought back.
 """
@@ -40,19 +46,32 @@ def share_fixed_amounts(doc, method=None):
 	if here is None:
 		return
 	sign = -1 if doc.get("is_return") else 1
+	copied = _on_its_notes(doc) if before is None and sign == 1 else {}
 	for row in _taxes(doc):
 		full = whole.amounts.get(_key(row)) if row.charge_type == "Actual" else None
 		if full is None:
 			continue
 		untouched = [sign * full, *([sign * _part(whole, row, earlier)] if earlier is not None else [])]
+		if _key(row) in copied:
+			untouched.append(copied[_key(row)])
 		if any(abs(flt(row.tax_amount) - amount) < 0.005 for amount in untouched):
 			row.tax_amount = sign * _part(whole, row, here)
+
+
+def _on_its_notes(doc):
+	"""The fixed amounts a new invoice took over from its Delivery Note. Goods that are sent a second time have
+	none there, because the first Delivery Note holds them: on the invoice they are worked out anew."""
+	names = {row.get("delivery_note") for row in doc.get("items") or []} - {None, ""}
+	if doc.doctype != "Sales Invoice" or len(names) != 1:
+		return {}
+	return _amounts(frappe.get_doc("Delivery Note", names.pop()))
 
 
 def _part(whole, row, shares):
 	of = _shared_by(whole, row)
 	full, share = whole.amounts[_key(row)], shares[of]
-	if share + whole.shares_before[of] >= 1 - ENOUGH:
+	gone = whole.shares_before[of] + (whole.shares_back[of] if share and _is_a_charge(row) else 0)
+	if share + gone >= 1 - ENOUGH:
 		return flt(full - whole.amounts_before.get(_key(row), 0), 2)
 	return flt(full * share, 2)
 
@@ -60,6 +79,11 @@ def _part(whole, row, shares):
 def _shared_by(whole, row):
 	"""Which goods an amount is shared by: all of them, or only those that are delivered."""
 	return DELIVERED if DELIVERED in whole.units and row.description == whole.delivery_fee else GOODS
+
+
+def _is_a_charge(row):
+	"""A delivery fee, a fee of the shop or what rounding left, and not a tax on the goods."""
+	return frappe.get_cached_value("Account", row.account_head, "account_type") != "Tax"
 
 
 def _whole(doc):
@@ -86,6 +110,7 @@ def _whole(doc):
 		units=units,
 		amounts=_amounts(source),
 		shares_before=dict.fromkeys((GOODS, DELIVERED), 0),
+		shares_back=dict.fromkeys((GOODS, DELIVERED), 0),
 		amounts_before=defaultdict(float),
 	)
 	_keep_the_fee_with_the_delivery(whole, source, order)
@@ -97,7 +122,25 @@ def _whole(doc):
 			whole.amounts_before[key] += abs(amount) if doc.get("is_return") else amount
 	if doc.get("is_return"):
 		whole.amounts = {key: abs(amount) for key, amount in whole.amounts.items()}
+	elif doc.doctype == "Sales Invoice":
+		for line, pieces in _back_and_on_no_invoice(order):
+			for of, units in whole.units.items():
+				whole.shares_back[of] += units.get(line, 0) * pieces
 	return whole
+
+
+def _back_and_on_no_invoice(order):
+	"""``(Sales Order line, pieces)`` of the goods that were delivered and came back before their invoice."""
+	return frappe.db.sql(
+		"""select line.so_detail, least(line.returned_qty, line.stock_qty - ifnull(sum(billed.stock_qty), 0)) pieces
+		from `tabDelivery Note Item` line
+		left join `tabSales Invoice Item` billed on billed.dn_detail = line.name and billed.docstatus = 1
+			and billed.qty > 0
+		where line.against_sales_order = %s and line.docstatus = 1 and line.returned_qty > 0
+		group by line.name
+		having pieces > 0""",
+		order,
+	)
 
 
 def _units(rows, only=None):

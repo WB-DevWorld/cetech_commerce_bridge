@@ -696,8 +696,13 @@ def _to_order_row(name):
 
 def _draft_bill_row(name):
 	doc = bills.facts(name)
+	title = (
+		_("Check what {0} takes off, then book the debit note")
+		if doc.is_return
+		else _("Compare it with the paper, then book the bill of {0}")
+	)
 	return {
-		"title": _("Compare it with the paper, then book the bill of {0}").format(doc.supplier_name),
+		"title": title.format(doc.supplier_name),
 		"line": _line(
 			_("Purchase Invoice {0}").format(name),
 			bills.money(doc.rounded_total or doc.grand_total, doc.currency),

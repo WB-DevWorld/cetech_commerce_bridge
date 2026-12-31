@@ -63,13 +63,15 @@ class CollectCase(EngineCase):
 	def name(self, number):
 		return f"{self.store}-o-{number}"
 
-	def kept_order(self, number, quantity=4, price=10, **extra):
-		"""A paid order read from the shop, with its draft Sales Order. Returns the draft."""
+	def kept_order(self, number, quantity=4, price=10, fee=0, **extra):
+		"""A paid order read from the shop, with its draft Sales Order. Returns the draft. ``fee``: what the
+		shop took for the delivery, on top of the goods."""
 		extra.setdefault("shipping_lines", LOCAL_PICKUP)
 		self.read(
 			order(
 				number,
-				total=f"{quantity * price}.00",
+				total=f"{quantity * price + fee}.00",
+				shipping_total=f"{fee}.00",
 				lines=[
 					{
 						"name": "Progress Rope",
