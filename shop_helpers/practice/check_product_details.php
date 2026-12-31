@@ -128,6 +128,9 @@ list( $status, $answer ) = $api( 'PUT', "/$pim", array( 'cetech_details' => arra
 $check( 'nobody else changes what the PIM keeps', $status, 400 );
 $api( 'PUT', "/$pim", array( 'meta_data' => array( array( 'key' => 'cetech_net_volume', 'value' => '5' ) ) ) );
 $check( 'nor a plain field', get_post_meta( $pim, 'cetech_net_volume', true ), '4' );
+list( , $answer ) = $api( 'PUT', "/$pim", array( 'cetech_details' => array( 'source' => 'pim', 'details' => array( $rows[0], array( 'code' => 'warranty', 'name' => 'Warranty', 'value' => '6_months', 'text' => '6_months' ), array( 'code' => 'works_on', 'name' => 'Works on', 'value' => 'wood, metal', 'text' => 'wood, metal' ) ) ) ) );
+$details          = $answer['cetech_details']['details'];
+$check( 'a code of a list never reaches the customer', array( $details->warranty['text'], $details->works_on['text'] ), array( '6 months', 'Wood, Metal' ) );
 list( , $answer ) = $api( 'PUT', "/$pim", array( 'cetech_details' => array( 'source' => 'pim', 'details' => array( $rows[0] ) ) ) );
 $check( 'what the PIM no longer says goes', array_keys( (array) $answer['cetech_details']['details'] ), array( 'coverage', 'storage' ) );
 $check( 'its features too', $answer['cetech_details']['features'], array() );
