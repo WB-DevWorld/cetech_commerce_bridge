@@ -28,12 +28,28 @@ def keep(customer, block, kind, order):
 	"""The ERPNext Address of the customer for one address of a shop's order, or None where it names no place.
 
 	``block``: the address as the shop wrote it, WooCommerce's or Medusa's. ``kind``: Billing or Shipping."""
+	values = read(customer, block, kind, order)
+	if not values:
+		return None
+	return _the_same(customer, values) or _new(
+		customer, order, values, _country(block), ghana_regions.name_of(block)
+	)
+
+
+def find(customer, block, kind, order):
+	"""The Address that ``keep`` made or took for this address of a shop's order, or None. Makes none."""
+	values = read(customer, block, kind, order)
+	return _the_same(customer, values) if values else None
+
+
+def read(customer, block, kind, order):
+	"""What a driver reads of one address of a shop's order, as the fields of an ERPNext Address, or None where
+	it names no place."""
 	block = block or {}
 	street, town = _plain(block.get("address_1"), 240), _plain(block.get("city"))
-	country = _country(block)
-	if not country or not (street or town):
+	if not _country(block) or not (street or town):
 		return None
-	values = {
+	return {
 		"address_type": kind,
 		"address_title": customer_details.name(person(block) or order.customer_name, TITLE)
 		or customer[:TITLE],
@@ -45,7 +61,6 @@ def keep(customer, block, kind, order):
 		# somebody else, too. Of two numbers in one box ERPNext's address holds the first; the Contact has both.
 		"phone": customer_details.phone(block.get("phone")) or customer_details.phone(order.customer_phone),
 	}
-	return _the_same(customer, values) or _new(customer, order, values, country, ghana_regions.name_of(block))
 
 
 def person(block):

@@ -87,6 +87,7 @@ from frappe.utils import (
 )
 
 from cetech_commerce_bridge import (
+	address_changes,
 	both_ways,
 	customer_details,
 	order_addresses,
@@ -539,11 +540,14 @@ def keep_order(store, record):
 			# the next Make draft Sales Orders says it afresh, or makes the draft.
 			values["problem"] = None
 	doc = frappe.get_doc(ORDER, name)
+	was = address_changes.as_it_was(doc)
 	doc.update(values)
 	doc.flags.from_orders = True
 	if only_read_again(doc, values):
 		return "read"
 	doc.save(ignore_permissions=True)
+	if not erased and status not in WITHDRAWN:
+		address_changes.follow(doc, was)
 	return "changed" if existing.store_status != status else "read"
 
 

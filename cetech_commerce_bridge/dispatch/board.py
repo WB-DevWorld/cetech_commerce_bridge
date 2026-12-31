@@ -39,6 +39,7 @@ from frappe import _
 from frappe.contacts.doctype.address.address import get_address_display
 from frappe.utils import add_to_date, cint, flt, get_url, getdate, now_datetime, nowdate, strip_html
 
+from cetech_commerce_bridge import address_changes
 from cetech_commerce_bridge.dispatch import RUN, money, settings
 
 ROLES = ("System Manager", "Stock Manager", "Stock User")
@@ -204,6 +205,11 @@ def _to_bring(notes):
 	return [_row(note, orders.get(note.name) or {}, left, goods, failed, phones) for note in notes]
 
 
+def _for(who, where):
+	"""A place, with the name to ask for there where that is not the customer's own."""
+	return _("For {0}: {1}").format(who, where) if who and where else where
+
+
 def still_here(names):
 	"""The ones of these Delivery Notes whose goods no rider and no courier took yet, though they left stock."""
 	config = settings()
@@ -245,7 +251,7 @@ def _row(note, order, left, goods, failed, phones):
 		"title": order.get("title") or note.name,
 		"customer": note.customer_name or note.customer,
 		"customer_id": note.customer,
-		"where": in_one_line(note.shipping_address or note.address_display),
+		"where": _for(order.get("for_whom"), in_one_line(note.shipping_address or note.address_display)),
 		"address": note.shipping_address_name or note.customer_address or "",
 		"phone": phones.get(note.name, ""),
 		"goods": goods.get(note.name, ""),
@@ -288,9 +294,9 @@ def delivered_by_riders(names):
 
 
 def orders_of(names):
-	"""``{Delivery Note: {"title", "order", "collects", "stays"}}``: the shop's order it was packed for, or its
-	Sales Order. ``stays``: the shop took the order back, and nobody said that the customer gets the goods all
-	the same."""
+	"""``{Delivery Note: {"title", "order", "collects", "stays", "for_whom"}}``: the shop's order it was packed
+	for, or its Sales Order. ``stays``: the shop took the order back, and nobody said that the customer gets the
+	goods all the same. ``for_whom``: who gets the parcel, where the customer has it sent to somebody else."""
 	from cetech_commerce_bridge import both_ways, collection
 	from cetech_commerce_bridge.guided.withdrawn import waits_taken_back
 
@@ -319,6 +325,7 @@ def orders_of(names):
 				"ready_to_collect_on",
 				"store_status",
 				"intake_state",
+				"customer_name",
 			],
 			order_by="creation desc",
 		)
@@ -335,11 +342,22 @@ def orders_of(names):
 				if both_ways.of_order(order)
 				else bool(order.ready_to_collect_on) or collection.is_pick_up(order),
 				"stays": waits_taken_back(order),
+				"for_whom": _somebody_else(order),
 			}
 			if order
 			else {"title": sales_order, "order": None, "collects": False, "stays": False}
 		)
 	return found
+
+
+def _somebody_else(order):
+	"""Who the shop's order says gets the goods, where that is not whoever ordered them, or None. The rider asks
+	for that name at the door."""
+	from cetech_commerce_bridge import collection, order_addresses
+	from cetech_commerce_bridge.guided import abroad
+
+	who = order_addresses.person(abroad.address_of(collection._record(order)))
+	return who if who and who.lower() != " ".join(str(order.customer_name or "").split()).lower() else None
 
 
 def phones_of(names):
@@ -673,6 +691,7 @@ def _drops(config, doc, trip):
 	wheres = {stop.delivery_note: in_one_line(stop.customer_address) for stop in trip.delivery_stops}
 	names = [row.delivery_note for row in doc.stops]
 	orders, goods, left, phones = orders_of(names), _goods(names), money.left_of(names), phones_of(names)
+	moved = address_changes.for_riders(names)
 	drops = []
 	for row in doc.stops:
 		if row.delivery_note not in visited:
@@ -690,7 +709,9 @@ def _drops(config, doc, trip):
 				"title": (orders.get(row.delivery_note) or {}).get("title") or row.delivery_note,
 				"order": (orders.get(row.delivery_note) or {}).get("order"),
 				"customer": note.customer_name or row.customer,
-				"where": wheres.get(row.delivery_note, ""),
+				"where": _for(
+					(orders.get(row.delivery_note) or {}).get("for_whom"), wheres.get(row.delivery_note, "")
+				),
 				"phone": phones.get(row.delivery_note, ""),
 				"goods": goods.get(row.delivery_note, ""),
 				"code": row.delivery_code if state == "open" else None,
@@ -698,7 +719,14 @@ def _drops(config, doc, trip):
 				"to_collect": owed,
 				"to_collect_words": amount(owed, note.currency) if owed else "",
 				"state": state,
-				"words": _how_it_went(row, state, note.currency),
+				"words": _how_it_went(row, state, note.currency)
+				or (
+					_(
+						"The address changed at the shop on {0}. The rider's page has the new one: ring them."
+					).format(_day(moved[row.delivery_note].when))
+					if row.delivery_note in moved
+					else ""
+				),
 				# The customer has the goods and money is still open: said here, because the run is over.
 				"unpaid": amount(unpaid, note.currency) if unpaid else "",
 				# Free again, and not on another run, with a courier or back in stock yet.

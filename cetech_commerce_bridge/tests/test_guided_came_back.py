@@ -8,10 +8,13 @@ order leaves the lists of what is to be packed and collected, that whoever may c
 is asked what happens, and what each answer does. Orders, Delivery Notes and invoices are ERPNext's own.
 """
 
+from unittest.mock import patch
+
 import frappe
 from erpnext.stock.doctype.delivery_note.delivery_note import make_sales_invoice, make_sales_return
 
 from cetech_commerce_bridge import collection, simple
+from cetech_commerce_bridge.dispatch import board
 from cetech_commerce_bridge.guided import came_back
 from cetech_commerce_bridge.tests.test_collection import FLAT_RATE, as_user
 from cetech_commerce_bridge.tests.test_guided_orders import GuidedCase, submit
@@ -103,7 +106,12 @@ class TestGoodsThatCameBack(GuidedCase):
 
 	def test_all_of_it_back_and_nothing_invoiced_can_be_closed_at_once(self):
 		sales_order = self.pick_up(8102, shipping_lines=FLAT_RATE)
-		self.bring_back(self.deliver(sales_order))
+		note = self.deliver(sales_order)
+		# Where the Dispatch Board is on, the parcel waits there until its goods are back, and not after.
+		with patch.object(board, "follows", return_value=True):
+			self.assertEqual(self.steps(self.path(8102))["arrived"]["state"], "waiting")
+			self.bring_back(note)
+			self.assertNotIn("arrived", self.steps(self.path(8102)))
 		found = self.path(8102)
 		self.assertEqual(self.first(found)["action"], "nothing_more")
 		self.assertIn("4 x ", found["next"]["why"])

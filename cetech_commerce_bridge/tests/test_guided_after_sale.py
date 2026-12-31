@@ -20,6 +20,8 @@ from cetech_commerce_bridge.tests.test_guided_orders import GuidedCase, submit
 from cetech_commerce_bridge.woocommerce.orders import accept_payment
 
 BENT = "It isn't <b>straight</b>"
+# What a person does at the shop opens there in one press: the first button, and the dark one.
+AT_THE_SHOP = ("Open this order in the shop", False)
 
 
 class TestWhatACustomerComesBackAbout(GuidedCase):
@@ -56,7 +58,8 @@ class TestWhatACustomerComesBackAbout(GuidedCase):
 		found = self.path(9101)
 		self.assertEqual(found["next"]["title"], "Cancel it at the shop")
 		self.assertIn("She found it cheaper", found["next"]["why"])
-		self.assertEqual(self.labels(found), [("The customer wants it after all", True)])
+		self.assertEqual(self.labels(found), [AT_THE_SHOP, ("The customer wants it after all", True)])
+		self.assertTrue(found["next"]["buttons"][0]["url"].startswith("https://"))
 		self.assertEqual(found["queue"]["key"], "asked")
 		# Sales staff have it on a list; the storekeeper is not asked to pack it.
 		rows = [row for row in self.groups(self.sales)["asked"] if row["number"] == "9101"]
@@ -184,7 +187,7 @@ class TestWhatACustomerComesBackAbout(GuidedCase):
 		found = self.path(9108)
 		self.assertEqual((found["next"]["case"], found["next"]["who"]), (after_sale.MONEY_CASE, None))
 		self.assertIn("10.00 for the scratch", found["next"]["why"])
-		self.assertEqual(self.labels(found), [("Nothing goes back at the shop", True)])
+		self.assertEqual(self.labels(found), [AT_THE_SHOP, ("Nothing goes back at the shop", True)])
 		with self.assertRaises(frappe.PermissionError):
 			as_user(self.keeper, after_sale.not_after_all, sales_order.name, "No")
 		# More went back at the shop than when the customer asked: nobody is asked for it any more.
@@ -242,12 +245,15 @@ class TestWhatACustomerComesBackAbout(GuidedCase):
 		found = self.path(9109)
 		self.assertIn("Give the money back at", found["next"]["title"])
 		self.assertIn(BENT, found["next"]["why"])
-		self.assertTrue(all(minor for _label, minor in self.labels(found)))
+		self.assertEqual(self.labels(found)[0], AT_THE_SHOP)
+		self.assertTrue(all(minor for _label, minor in self.labels(found)[1:]))
 		rows = as_user(self.sales, simple.orders, "back")["rows"]
 		[row] = [row for row in rows if row["number"] == "9109"]
 		self.assertEqual((row["todo"]["words"], row["todo"]["mine"]), (found["next"]["title"], True))
 		waits = self.on_form(self.keeper, "Sales Order", sales_order.name)
 		self.assertIn("Sales User", waits["next"]["who"])
+		# Whoever may not do it reads who does, and gets no way into the shop.
+		self.assertNotIn(AT_THE_SHOP, self.labels(waits))
 
 		# The shop's refund is looked at by whoever checks payments. What is known is said, and nobody is sent
 		# to change the Sales Order or to pack the goods again.

@@ -78,7 +78,13 @@ from frappe.utils import (
 	now_datetime,
 )
 
-from cetech_commerce_bridge import customer_details, order_addresses, order_rounding, round_notes
+from cetech_commerce_bridge import (
+	address_changes,
+	customer_details,
+	order_addresses,
+	order_rounding,
+	round_notes,
+)
 from cetech_commerce_bridge.channels import item_cost_centres, medusa_channel, tag_draft
 from cetech_commerce_bridge.collection import SHOP_SAYS_PICK_UP
 from cetech_commerce_bridge.company_settings import country_called
@@ -645,9 +651,12 @@ def keep_part(store, record, part):
 	if existing.store_status == status and existing.store_record == values["store_record"]:
 		return "unchanged"
 	doc = frappe.get_doc(ORDER, name)
+	was = address_changes.as_it_was(doc)
 	doc.update(values)
 	doc.flags.from_orders = True
 	doc.save(ignore_permissions=True)
+	if not erased and not withdrawn:
+		address_changes.follow(doc, was)
 	return "changed"
 
 

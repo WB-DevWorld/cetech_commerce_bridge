@@ -103,6 +103,8 @@
 			item.appendChild(el("div", drop.delivered ? "Delivered." : "Not delivered. Bring the parcel back to the shop."));
 			return item;
 		}
+		if (drop.new_address) item.appendChild(el("div", "New address: the customer changed it."));
+		if (drop.for_whom) item.appendChild(el("div", "The parcel is for " + drop.for_whom + "."));
 		item.appendChild(el("div", drop.address));
 		item.appendChild(el("div", "Parcel: " + drop.title));
 		item.appendChild(

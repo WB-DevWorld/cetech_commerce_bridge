@@ -7,6 +7,7 @@ import frappe
 from cetech_pim.tests.factories import make_item
 from erpnext.controllers.sales_and_purchase_return import make_return_doc
 from erpnext.selling.doctype.sales_order.sales_order import make_delivery_note, make_sales_invoice
+from erpnext.stock.doctype.delivery_note.delivery_note import make_sales_invoice as invoice_from_note
 from frappe.utils import add_days, flt, today
 
 from cetech_commerce_bridge import hooks
@@ -82,6 +83,49 @@ class TestPartsOfAStoreOrder(OrderCase):
 			credit.submit()
 			back.append(flt(credit.grand_total, 2))
 		self.assertEqual(back, [-310, -620])
+
+	def test_goods_back_before_their_invoice_leave_the_fee_with_what_was_kept(self):
+		"""The parcel was brought to the customer. What is a tax goes with the goods that came back."""
+		self.three_on_the_shelf()
+		note = make_delivery_note(self.sales_order.name)
+		note.insert()
+		note.submit()
+		back = make_return_doc("Delivery Note", note.name)
+		back.items[0].qty = -1
+		back.insert()
+		back.submit()
+
+		def charged(invoice):
+			invoice.insert()
+			invoice.submit()
+			taxes = {row.account_head: flt(row.tax_amount, 2) for row in invoice.taxes}
+			fee = taxes.pop(self.fee_account())
+			return fee, flt(sum(taxes.values()), 2), flt(invoice.grand_total, 2)
+
+		fee, taxes, total = charged(invoice_from_note(note.name))
+		self.assertEqual((fee, taxes, total), (25, 103.33, 628.33))
+		# Sent again, the last piece takes its tax and no second fee, and all of it adds up to what was paid.
+		again = make_delivery_note(self.sales_order.name)
+		again.insert()
+		again.submit()
+		self.assertEqual(charged(invoice_from_note(again.name)), (0, 51.67, 301.67))
+
+	def three_on_the_shelf(self):
+		row = self.sales_order.items[0]
+		came = {"item_code": row.item_code, "qty": 3, "t_warehouse": row.warehouse, "basic_rate": 100}
+		frappe.get_doc(
+			{
+				"doctype": "Stock Entry",
+				"company": self.sales_order.company,
+				"stock_entry_type": "Material Receipt",
+				"purpose": "Material Receipt",
+				"items": [came],
+			}
+		).insert().submit()
+
+	def fee_account(self):
+		[fee] = [row for row in self.sales_order.taxes if flt(row.tax_amount) == 25]
+		return fee.account_head
 
 	def test_an_invoice_with_other_goods_is_left_alone(self):
 		doc = make_sales_invoice(self.sales_order.name)
