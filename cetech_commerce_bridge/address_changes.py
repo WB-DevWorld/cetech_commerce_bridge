@@ -297,10 +297,11 @@ def last(sales_orders):
 	return found
 
 
-def words(change, day, here=None):
+def words(change, day, here=None, left=False, arrived=False):
 	"""What the line over a form says of a change, or None: for whoever packs, or has to ring somebody.
-	``day``: how the page writes a time. ``here``: ``(doctype, name)`` of the form on screen."""
-	if not change:
+	``day``: how the page writes a time. ``here``: ``(doctype, name)`` of the form on screen. ``left``: all
+	the goods have gone, so that nobody prints a paper for them any more. ``arrived``: the customer has them."""
+	if not change or arrived or (left and not (change.gone or change.runs)):
 		return None
 	if change.hand:
 		return _(

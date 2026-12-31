@@ -202,6 +202,8 @@ Then, when a person submits a Delivery Note and the Sales Order of a store order
 - The Store Order shows the change under Telling the Store It Is Completed.
 - Nothing about this can stop a Delivery Note being submitted or cancelled. Should it go wrong, the Delivery Note goes on and the cause is in the Error Log.
 
+**Where the box is not ticked** (`guided/completed.py`, from 31 Dec 2026), a person sets the order to Completed at the shop, and the order's page asks for it: once all of a paid WooCommerce order has left, the shop still says Processing or On hold, and no run or Shipment says that the goods are on their way or came back. Before that the page said "Nothing more needs doing". It is said to whoever checks orders or sends goods, not to accounts, and it opens the order at the shop; nothing is sent. Not said for an order the shop took back, for goods that came back, or for cash on delivery that the shop does not call paid.
+
 ## 6. An order the customer collects: Ready to Collect
 
 Decision D79 (26 Dec 2026; CETECH-ERPNext issues 202, 204 and 205). The press needs no switch: it changes nothing until a person uses it. Telling a shop is behind a tick, off.

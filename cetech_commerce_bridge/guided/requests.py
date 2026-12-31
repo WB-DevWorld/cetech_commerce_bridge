@@ -160,7 +160,7 @@ def next_task(doc, memo=None):
 			" ".join(filter(None, (doc.get("closed_why"), _("Nothing more happens with this request.")))),
 		)
 	if status in TO_TELL:
-		return _tell(doc)
+		return _sold_since(doc, memo) or _tell(doc)
 	if status in SHOP_TELLS:
 		return _task(
 			"shop_tells",
@@ -253,16 +253,51 @@ def _tell(doc):
 		),
 		queue="tell",
 		mine=mine,
-		who=" ".join(filter(None, (_("Sales staff tell the customer."), _who_wrote(doc), _has_a_note(doc)))),
+		who=_who_tells(doc),
 		then=_("Once somebody has told the customer, this request stands as Customer told."),
-		action={
-			"kind": "press",
-			"method": "cetech_commerce_bridge.customer_requests.customer_told",
-			"label": _("Customer Told"),
-			"does": _(
-				"Finishes this request and notes that you told them. Nothing is kept back for the customer after that: they buy the goods as anyone does."
-			),
-		},
+		action=_told(),
+	)
+
+
+def _who_tells(doc):
+	return " ".join(filter(None, (_("Sales staff tell the customer."), _who_wrote(doc), _has_a_note(doc))))
+
+
+def _told():
+	return {
+		"kind": "press",
+		"method": "cetech_commerce_bridge.customer_requests.customer_told",
+		"label": _("Customer Told"),
+		"does": _(
+			"Finishes this request and notes that you told them. Nothing is kept back for the customer after that: they buy the goods as anyone does."
+		),
+	}
+
+
+def _sold_since(doc, memo):
+	"""The goods came for this customer and went to somebody else before anybody rang, or None. The page
+	said "The goods have come, ring the customer" all the same (found in the role-played business day: the
+	last pieces were sold at the till)."""
+	if "gone" not in memo:
+		memo["gone"] = customer_requests.ready_and_gone()
+	left = memo["gone"].get(doc.name)
+	if left is None:
+		return None
+	mine = bool(_has(SELLING) or _wrote(doc)) and _may_write()
+	return _task(
+		"gone",
+		"told",
+		"blocked" if mine else WAITING,
+		_("Look before you ring {0}").format(doc.customer_name or _("the customer")),
+		_(
+			"The goods came for this customer, and {0} of {1} stand free at {2} now. The others were sold or promised since, maybe to this customer. Does the customer have them? Then press Customer Told. If not, ask for the goods again."
+		).format(_number(left), _number(doc.stock_qty), doc.warehouse),
+		queue="tell",
+		mine=mine,
+		who=_who_tells(doc),
+		then=_("Once somebody has asked for the goods again, this request goes on by itself."),
+		action=bring.again(),
+		also=[_told()],
 	)
 
 
@@ -1437,6 +1472,7 @@ def _blocked_by(key):
 		"product": _("Blocked: the product is not added yet"),
 		"product_item": _("Blocked: the product has no stock item yet"),
 		"choose_version": _("Blocked: no version is chosen yet"),
+		"gone": _("Blocked: the goods went to somebody else"),
 	}.get(key)
 
 

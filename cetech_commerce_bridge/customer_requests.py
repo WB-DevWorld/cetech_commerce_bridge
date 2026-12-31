@@ -929,6 +929,27 @@ def _ready_pieces(item, warehouses):
 	return ready
 
 
+def ready_and_gone():
+	"""``{request: pieces}`` of the requests whose goods came and do not all stand there any more, with what
+	is left for each. Nothing is kept back for a customer, so a till or a web order may have sold them since.
+	Whoever asked first has the first of what is there."""
+	left, gone = {}, {}
+	for name, item, warehouse, wanted, held in frappe.db.sql(
+		f"""select request.name, request.item, request.warehouse, request.stock_qty,
+			coalesce(bin.actual_qty, 0) - coalesce(bin.reserved_qty, 0)
+		from `tab{REQUEST}` request
+		left join `tabBin` bin on bin.item_code = request.item and bin.warehouse = request.warehouse
+		where request.status in %(ready)s and coalesce(request.item, '') != ''
+		order by request.creation asc, request.name asc""",
+		{"ready": READY},
+	):
+		there = left.setdefault((item, warehouse), max(flt(held), 0))
+		left[item, warehouse] = max(there - flt(wanted), 0)
+		if there + TINY < flt(wanted):
+			gone[name] = there
+	return gone
+
+
 @frappe.whitelist()
 def where_is_it(item, company):
 	"""How many free pieces of an Item each shop and store of one company holds:
