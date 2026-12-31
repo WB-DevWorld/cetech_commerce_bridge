@@ -16,11 +16,13 @@ from frappe.utils import now_datetime
 from cetech_commerce_bridge.sending import CHANGE, NEEDS_ATTENTION, SENT, WAITING
 from cetech_commerce_bridge.sending.worker import process_change
 from cetech_commerce_bridge.tests import erp
+from cetech_commerce_bridge.tests.test_sender import page_sent
 from cetech_commerce_bridge.tests.test_stock_first_look import LooksFirstCase
 from cetech_commerce_bridge.woocommerce import numbers_compared
 from cetech_commerce_bridge.woocommerce.client import CONNECTION
 from cetech_commerce_bridge.woocommerce.comparison import DIFFERENCE, mark
 from cetech_commerce_bridge.woocommerce.numbers_compared import (
+	OWN_SALE,
 	PRICE_DIFFERS,
 	STOCK_DIFFERS,
 	compare_numbers,
@@ -46,6 +48,7 @@ class TestTheShopsNumbersAreCompared(LooksFirstCase):
 				"price_list_rate": price,
 			}
 		).insert(ignore_permissions=True)
+		page_sent(self.store, 901)
 
 	def compared(self):
 		counts = compare_numbers(self.store, commit=False)
@@ -161,14 +164,17 @@ class TestTheShopsNumbersAreCompared(LooksFirstCase):
 		self.compared()
 		self.assertEqual([line.state for line in self.lines()], ["Open"])
 
-	def test_a_sale_the_shop_made_itself_stays_its_own(self):
+	def test_a_sale_the_shop_made_itself_is_named_and_stays_as_it_is(self):
 		self.told_ten()
 		self.with_prices()
 		self.compared()
 		self.send_all(PRICE)
 		self.send_all(SALE)
 		self.shop.products[901]["sale_price"] = "80"
-		self.assertEqual((self.compared().prices, self.lines()), (0, []))
+		counts = self.compared()
+		self.assertEqual((counts.prices, counts.own_sales), (0, 1))
+		self.assertEqual([line.kind for line in self.lines()], [OWN_SALE])
+		self.assertEqual(self.shop.products[901]["sale_price"], "80")
 
 	def test_an_editor_may_not_send_a_price_again(self):
 		editor = make_user("numbers.editor@example.com", "PIM Editor")

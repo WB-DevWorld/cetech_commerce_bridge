@@ -253,7 +253,7 @@
    "hidden": 0,
    "is_query_report": 0,
    "label": "Stores and prices",
-   "link_count": 3,
+   "link_count": 4,
    "onboard": 0,
    "type": "Card Break"
   },
@@ -278,6 +278,17 @@
    "type": "Link"
   },
   {
+   "description": "Each product on sale at a shop with its price there and ERPNext's, and what sending prices would change. Nothing is changed.",
+   "hidden": 0,
+   "is_query_report": 1,
+   "label": "Shop Prices Beside ERPNext Prices",
+   "link_count": 0,
+   "link_to": "Shop Prices Beside ERPNext Prices",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
    "hidden": 0,
    "is_query_report": 0,
    "label": "Store Price Lines",
@@ -288,7 +299,7 @@
    "type": "Link"
   }
  ],
- "modified": "2026-12-31 13:00:00.000000",
+ "modified": "2026-12-31 19:40:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Store App Overview",

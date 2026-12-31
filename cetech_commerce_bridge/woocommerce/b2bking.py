@@ -51,7 +51,7 @@ from frappe import _
 from frappe.utils import cint, flt, now_datetime
 
 from cetech_commerce_bridge import round_notes
-from cetech_commerce_bridge.markets import market_problem, store_values
+from cetech_commerce_bridge.markets import store_values
 from cetech_commerce_bridge.sending import (
 	CANCELLED,
 	CHANGE,
@@ -84,7 +84,8 @@ from cetech_commerce_bridge.woocommerce.price_lines import (
 	ONLY_AT_STORE,
 	ONLY_IN_ERPNEXT,
 )
-from cetech_commerce_bridge.woocommerce.prices import store_price
+from cetech_commerce_bridge.woocommerce.price_records import price_records
+from cetech_commerce_bridge.woocommerce.prices import no_prices_now, store_price
 from cetech_commerce_bridge.woocommerce.sender import (
 	GROUP_PRICE,
 	PRICE_SHAPE,
@@ -94,7 +95,6 @@ from cetech_commerce_bridge.woocommerce.sender import (
 	_unreachable,
 	choices_would_go_out_of_stock,
 )
-from cetech_commerce_bridge.woocommerce.stock import store_records
 
 GROUP_ROW = "Bridge B2BKing Group"
 STORE_CUSTOMER = "Bridge Store Customer"
@@ -354,7 +354,7 @@ def queue_group_prices(store, commit=True):
 		"left_out": 0,
 		"taken_back": 0,
 	}
-	if problem := market_problem(store):
+	if problem := no_prices_now(store):
 		# As the normal price does: a group price still waiting would otherwise go to a store whose
 		# market no longer agrees with it.
 		counts["taken_back"] = take_back(
@@ -397,7 +397,7 @@ def queue_group_prices(store, commit=True):
 		return counts
 	vat = group_price_vat(store)
 	valid, reasons = set(), {}
-	for record in store_records(store):
+	for record in price_records(store):
 		if not record["item"]:
 			counts["no_item"] += 1
 			continue

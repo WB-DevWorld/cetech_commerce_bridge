@@ -68,6 +68,14 @@ class TestTheFieldRead(DeliveryCase):
 			record["meta_data"].append({"id": 30, "key": promise.SNAPSHOT, "value": value})
 			self.assertEqual(promise.windows(record), [], value)
 
+	def test_another_shape_is_left_alone_and_one_named_day_stands_for_both(self):
+		group = {"fulfilment_choice": "delivery", "from": "2026-11-24"}
+		for number, found in ((1, [("delivery", date(2026, 11, 24), date(2026, 11, 24))]), (2, [])):
+			record = engine_order(1)
+			value = json.dumps({"format": number, "groups": [group]})
+			record["meta_data"].append({"id": 30, "key": promise.SNAPSHOT, "value": value})
+			self.assertEqual(promise.windows(record), found)
+
 
 class TestTheSalesOrder(DeliveryCase):
 	def made(self, record):

@@ -84,7 +84,8 @@ Each switch is off until the person named switches it on, on Frank's word. Untic
 | Copying approved pictures to the public picture store | **Channels > Picture Store**: **Copy Approved Pictures to This Store** | System Manager |
 | Reading the store's orders every hour | Store Connection, Orders: **Read Orders Every Hour** | System Manager |
 | Stock figures to the store | Store Connection, Stock: **Send Stock Figures to This Store** | System Manager |
-| Prices to the store | Store Connection, Prices: **Send Prices to This Store** | System Manager |
+| Prices to the store | Store Connection, Prices: **Send Prices to This Store**. Read the report **Shop Prices Beside ERPNext Prices** first (Bringing in, on the same page): it says for each product what would change. The first price that differs from the shop's waits in Outgoing Changes; tick the ones that are right and press **Try again now** | System Manager |
+| Prices also to the shop's products that ERPNext has and the PIM does not | the same section: **Send Prices Also to Products That Are Not in the PIM**, after **Bring in products** (`docs/PRICES.md`) | System Manager |
 | The daily comparison with the store | Store Connection, Regular Comparison: **Compare Every Day** | System Manager |
 | The Delivery Engine's details on each order | Store Connection, Delivery: **Keep the Delivery Engine's Details** | System Manager |
 | Telling the store an order is delivered | Store Connection, Delivery: **Tell the Store When an Order Is Delivered** | System Manager |

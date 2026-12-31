@@ -77,6 +77,9 @@ class PriceCase(base.SenderCase):
 		doc.insert(ignore_permissions=True)
 		return doc
 
+	def page_sent(self, number):
+		base.page_sent(self.store.name, number)
+
 	def price_changes(self):
 		return frappe.get_all(
 			CHANGE,
@@ -166,7 +169,8 @@ class TestPricesOnTheList(PriceCase):
 class TestSendingPrices(PriceCase):
 	def test_the_store_is_told_the_normal_price_and_nothing_else(self):
 		_model, item = self.simple("prc-g", 908)
-		self.shop.add(id=908, name="Price G", sku="PRC-G", regular_price="18.00", sale_price="15.00")
+		self.shop.add(id=908, name="Price G", sku="PRC-G", regular_price="", sale_price="15.00")
+		self.page_sent(908)
 		self.price(item, 19.99)
 		queue_prices(self.store.name, commit=False)
 		name = self.price_changes()[0].name
@@ -383,6 +387,10 @@ class TestChoicesCountedOnTheirMainProduct(PriceCase):
 
 	MAIN, CHOICE = 19980, 19981
 
+	def setUp(self):
+		super().setUp()
+		self.page_sent(self.CHOICE)
+
 	def shop_with(
 		self, manage_stock=True, stock_quantity=0, choice_status="instock", choice_manages="parent"
 	):
@@ -396,7 +404,7 @@ class TestChoicesCountedOnTheirMainProduct(PriceCase):
 		self.shop.add(
 			id=self.CHOICE,
 			name="Security Door, left",
-			regular_price="900.00",
+			regular_price="",  # its page came from here, so its first price goes at once
 			manage_stock=choice_manages,
 			stock_status=choice_status,
 		)
@@ -466,8 +474,9 @@ class TestChoicesCountedOnTheirMainProduct(PriceCase):
 					[("PUT", f"products/{self.MAIN}/variations/{self.CHOICE}", {"regular_price": "950.00"})],
 				)
 
-	def test_a_product_without_choices_is_sent_without_an_extra_reading(self):
-		self.shop.add(id=908, name="Price G", regular_price="18.00", manage_stock=True, stock_quantity=0)
+	def test_for_a_product_without_choices_only_its_own_price_is_read_first(self):
+		self.shop.add(id=908, name="Price G", regular_price="", manage_stock=True, stock_quantity=0)
+		self.page_sent(908)
 		name = enqueue_change(
 			external_instance=self.store.name,
 			operation=PRICE,
@@ -476,7 +485,7 @@ class TestChoicesCountedOnTheirMainProduct(PriceCase):
 			title="Price G",
 		)["name"]
 		self.assertEqual(process_change(name, commit=False), "sent")
-		self.assertEqual(self.shop.reads, [])
+		self.assertEqual(self.shop.reads, [("products/908", {"_fields": "id,regular_price"})])
 
 	# The stand-in store answers through the patch made in setUp; a fresh one per case is swapped in.
 	def send_to(self, operation, payload, case=""):

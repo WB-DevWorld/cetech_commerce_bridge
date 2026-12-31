@@ -342,6 +342,13 @@
 			translate("Bringing in")
 		);
 		add_orders_and_stock(frm, store);
+		frm.add_custom_button(
+			translate("Shop prices beside ERPNext's"),
+			function () {
+				frappe.set_route("query-report", "Shop Prices Beside ERPNext Prices", { store: store });
+			},
+			translate("Bringing in")
+		);
 		if (frm.doc.send_prices) {
 			frm.add_custom_button(
 				translate("Send prices now"),

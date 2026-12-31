@@ -843,8 +843,12 @@ class TestTheStoresMainCurrency(PIMTestCase):
 			CONNECTION, self.connection, ["store_currency", "store_main_currency"], as_dict=True
 		)
 		self.assertEqual((row.store_currency, row.store_main_currency), ("GHS", "USD"))
-		self.assertTrue(get.calls[-1]["url"].endswith("/wp-json/wc/v3/settings/general/woocommerce_currency"))
-		self.assertEqual(get.calls[-1]["auth"], (KEY, SECRET))
+		asked = [
+			call
+			for call in get.calls
+			if call["url"].endswith("/wp-json/wc/v3/settings/general/woocommerce_currency")
+		]
+		self.assertEqual([call["auth"] for call in asked], [(KEY, SECRET)])
 
 	def test_a_store_that_will_not_say_leaves_it_unknown(self):
 		with patch(GET, shop(self.answers(None))):

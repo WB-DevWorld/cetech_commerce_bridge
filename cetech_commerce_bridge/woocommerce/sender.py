@@ -182,7 +182,12 @@ class Sender:
 
 	@staticmethod
 	def look_first(change, commit=True):
-		"""What the shop sold since the last stock figure (stock_first_look.py). Nothing for other changes."""
+		"""What the shop sold since the last stock figure (stock_first_look.py), and what it shows before a
+		price goes (price_first_look.py). Nothing for other changes."""
+		if change.operation == PRICE:
+			from cetech_commerce_bridge.woocommerce import price_first_look
+
+			return price_first_look.look_first(change)
 		if change.operation != STOCK:
 			return None
 		from cetech_commerce_bridge.woocommerce import stock_first_look

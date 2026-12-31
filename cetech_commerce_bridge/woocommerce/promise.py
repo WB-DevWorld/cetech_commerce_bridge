@@ -29,6 +29,7 @@ from frappe.utils import cint, flt, formatdate, getdate
 from cetech_commerce_bridge.woocommerce import delivery
 
 SNAPSHOT = "_cetech_de_promise_snapshot"
+FORMAT = 1
 SALES_ORDER = "Sales Order"
 
 
@@ -40,12 +41,13 @@ def windows(record):
 	"""``[(how it goes, first day, last day)]`` of a WooCommerce order as its REST answer gives it."""
 	record = record if isinstance(record, dict) else {}
 	kept = delivery._json(delivery._meta(record.get("meta_data")).get(SNAPSHOT))
-	groups = kept.get("groups")
+	# Another number would mean another shape, whose days may stand for something else.
+	groups = kept.get("groups") if kept.get("format", FORMAT) == FORMAT else None
 	found = []
 	for group in groups if isinstance(groups, list) else []:
 		if not isinstance(group, dict):
 			continue
-		last = _day(group.get("to"))
+		last = _day(group.get("to")) or _day(group.get("from"))
 		if last:
 			first = _day(group.get("from")) or last
 			found.append((group.get("fulfilment_choice"), min(first, last), last))

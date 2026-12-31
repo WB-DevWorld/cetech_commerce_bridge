@@ -1227,10 +1227,16 @@ def _line_item(store, line):
 			item, pack, _model = item_of(mapping.internal_doctype, mapping.internal_name)
 			if item:
 				return item, pack
+	return _item_beyond_the_pim(store, line)[:2]
+
+
+def _item_beyond_the_pim(store, line):
+	"""``(Item, pack size, Company)`` where the PIM keeps no number: the store's number, or the SKU. The company
+	as in ``_sku_of``."""
 	item, other = _numbered_item(store, line)
 	if item or other:
-		return item, 1
-	return _sku_of(line)[:2]
+		return item, 1, None
+	return _sku_of(line)
 
 
 def _sku_of(line):

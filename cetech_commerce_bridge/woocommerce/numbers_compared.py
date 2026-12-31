@@ -16,7 +16,12 @@ price arrived, and that has nothing on its way, is held against the shop's own a
   explain. A shop that shows more than it was told, or counts the product no more, gets a line under
   Differences too, because somebody or something changes numbers there.
 - **Prices**: a line under Differences, for a person to decide. **Send ERPNext's price again** on it does
-  that. A sale price is compared only where the store app sent one: a sale the shop made itself stays its own.
+  that. A sale price is compared where the store app sent one.
+- **A sale price the shop made itself** gets a line too, because customers pay it and not ERPNext's price
+  (gap G-20). It stays as it is: whoever looks after the shop takes it out there, or it goes into the sale
+  price list here.
+- **Tax on top of its prices**: asked once a day, and no price goes while the shop adds any
+  (``prices.no_prices_now``).
 
 A shop with many products is not read in one night: after ``MINUTES`` the reading stops, and the next one
 goes on with the product after. Nothing is changed at the shop by the comparison itself.
@@ -38,8 +43,10 @@ from cetech_commerce_bridge.woocommerce.client import (
 	StoreUnreachable,
 )
 from cetech_commerce_bridge.woocommerce.comparison import DIFFERENCE, _check_manager, _key, _record
+from cetech_commerce_bridge.woocommerce.connection import adds_tax_on_top
+from cetech_commerce_bridge.woocommerce.price_records import price_records
 from cetech_commerce_bridge.woocommerce.prices import PRICE, SALE, queue_prices
-from cetech_commerce_bridge.woocommerce.stock import STOCK, last_changes, queue_stock, store_records
+from cetech_commerce_bridge.woocommerce.stock import STOCK, last_changes, queue_stock
 from cetech_commerce_bridge.woocommerce.stock_first_look import (
 	last_told,
 	the_shops_number,
@@ -49,7 +56,8 @@ from cetech_commerce_bridge.woocommerce.stock_first_look import (
 
 STOCK_DIFFERS = "Stock Differs at the Store"
 PRICE_DIFFERS = "Price Differs at the Store"
-FIELDS = "id,manage_stock,stock_quantity,stock_status,regular_price,sale_price"
+OWN_SALE = "Sale Price Made at the Store"
+FIELDS = "id,manage_stock,stock_quantity,stock_status,regular_price,sale_price,date_on_sale_to"
 PAGE = 100
 MINUTES = 45
 # Where the last reading of a shop stopped, so that the next one goes on there.
@@ -89,7 +97,7 @@ def start(store):
 
 def compare_numbers(store, client=None, commit=True, minutes=MINUTES):
 	"""Hold the shop's numbers against what it was told. Returns counts of what was found."""
-	counts = frappe._dict(compared=0, stock=0, prices=0, unread=0, left=0)
+	counts = frappe._dict(compared=0, stock=0, prices=0, own_sales=0, unread=0, left=0)
 	sends = frappe.db.get_value(CONNECTION, store, ["send_stock", "send_prices"], as_dict=True)
 	if not sends or store_held_reason(store):
 		return counts
@@ -98,8 +106,9 @@ def compare_numbers(store, client=None, commit=True, minutes=MINUTES):
 	if cint(sends.send_stock):
 		queue_stock(store, commit=commit)
 	if cint(sends.send_prices):
+		_look_at_its_tax(store, client, commit)
 		queue_prices(store, commit=commit)
-	records = store_records(store)
+	records = price_records(store)
 	told = {
 		STOCK: _arrived(store, records, STOCK, "stock") if cint(sends.send_stock) else {},
 		PRICE: _arrived(store, records, PRICE, "price") if cint(sends.send_prices) else {},
@@ -132,6 +141,8 @@ def compare_numbers(store, client=None, commit=True, minutes=MINUTES):
 				counts.prices += _price(store, record, last, row, "regular_price", seen)
 			if last := told[SALE].get(record["key"]):
 				counts.prices += _price(store, record, last, row, "sale_price", seen)
+			if record["key"] in told[PRICE]:
+				counts.own_sales += _own_sale(store, record, row, seen)
 		if commit:
 			frappe.db.commit()
 	if not counts.left:
@@ -288,6 +299,50 @@ def _price(store, record, last, row, field, seen):
 	return 1
 
 
+def _own_sale(store, record, row, seen):
+	"""1 when the shop shows a sale price that ERPNext did not send."""
+	shown = str(row.get("sale_price") or "")
+	if not shown or _is_over(row.get("date_on_sale_to")):
+		return 0
+	key = record["key"].replace("stock:", "sale:", 1)
+	last = last_changes(store, {key}, SALE).get(key)
+	if last and (last.on_its_way or last.payload.get("sale_price")):
+		return 0  # ERPNext's own, or on its way
+	_open_again(_key(store, OWN_SALE, record["key"]))
+	_record(
+		store,
+		OWN_SALE,
+		record["key"],
+		None,
+		record["item"],
+		_(
+			"{0} (number {1} there) has a sale price of {2} at the shop, beside the normal price {3}. ERPNext did not send it, and customers pay it."
+		).format(
+			record["item"],
+			record["path"].rsplit("/", 1)[-1],
+			shown,
+			row.get("regular_price") or _("empty"),
+		)
+		+ " "
+		+ _(
+			"Take it out at the shop. If it is meant, enter it in ERPNext in the Price List for Sale Prices; it then goes to the shop by itself."
+		),
+		seen,
+		frappe._dict(matched_doctype="Item", matched_record=record["item"]),
+	)
+	return 1
+
+
+def _look_at_its_tax(store, client, commit):
+	"""Whether the shop adds tax on top of its prices, asked again: somebody there may have changed it."""
+	try:
+		on_top = adds_tax_on_top(client)
+	except StoreUnreachable:
+		return
+	if on_top is not None and on_top != bool(cint(frappe.db.get_value(CONNECTION, store, "adds_tax_on_top"))):
+		round_notes.write(store, {"adds_tax_on_top": int(on_top)}, commit)
+
+
 def _same(told, shown):
 	try:
 		return abs(float(told) - float(shown)) < 0.005
@@ -307,7 +362,7 @@ def _open_again(key):
 
 def _no_longer_true(store, seen, looked_at):
 	"""Open and seen lines of the products looked at, not found again."""
-	subjects = {_key(store, STOCK_DIFFERS, key) for key in looked_at} | {
+	subjects = {_key(store, kind, key) for key in looked_at for kind in (STOCK_DIFFERS, OWN_SALE)} | {
 		_key(store, PRICE_DIFFERS, f"{key}|{field}")
 		for key in looked_at
 		for field in ("regular_price", "sale_price")
@@ -316,7 +371,7 @@ def _no_longer_true(store, seen, looked_at):
 		DIFFERENCE,
 		filters={
 			"external_instance": store,
-			"kind": ("in", (STOCK_DIFFERS, PRICE_DIFFERS)),
+			"kind": ("in", (STOCK_DIFFERS, PRICE_DIFFERS, OWN_SALE)),
 			"state": ("in", ("Open", "Seen")),
 		},
 		fields=["name", "difference_key"],
@@ -330,6 +385,8 @@ def _words(counts):
 	words = _(
 		"Products and choices whose stock and prices were compared: {0}. Stock figures sent again: {1}. Prices that differ: {2}."
 	).format(counts.compared, counts.stock, counts.prices)
+	if counts.own_sales:
+		words += " " + _("Sale prices made at the shop: {0}.").format(counts.own_sales)
 	if counts.unread:
 		words += " " + _("The shop gave no answer for {0}; they are asked for again tomorrow.").format(
 			counts.unread
@@ -355,7 +412,7 @@ def send_price_again(difference):
 	store = line.external_instance
 	if not cint(frappe.db.get_value(CONNECTION, store, "send_prices")):
 		frappe.throw(_("Tick Send Prices to This Store on the connection first."), frappe.ValidationError)
-	for record in store_records(store):
+	for record in price_records(store):
 		if record["item"] != line.pim_record:
 			continue
 		for operation, word, field in ((PRICE, "price", "regular_price"), (SALE, "sale", "sale_price")):

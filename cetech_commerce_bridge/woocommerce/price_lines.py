@@ -779,10 +779,10 @@ def holding_rows(store, mark):
 
 def items_by_number(store):
 	"""{store number: (ERPNext Item, pack size)} for the products and choices the store has."""
-	from cetech_commerce_bridge.woocommerce.stock import store_records
+	from cetech_commerce_bridge.woocommerce.price_records import price_records
 
 	found = {}
-	for record in store_records(store):
+	for record in price_records(store):
 		if record["item"]:
 			found[record["path"].rsplit("/", 1)[-1]] = (record["item"], record["pack"])
 	return found

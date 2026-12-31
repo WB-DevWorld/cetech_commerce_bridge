@@ -65,6 +65,7 @@ Text in JSON on the order, as WooCommerce's order answer gives it (from the engi
 ```
 
 - One entry for each delivery that promises days: `from` is the first day and `to` the last; the same day twice is one day. They are days in the shop's own time zone, so nothing is worked out again.
+- `format` says which shape it is. Another number than 1 is left alone until it is read here, because its days could stand for something else. Where only one of `from` and `to` is there, that day stands for both.
 - The field is optional. A pick-up without a fixed day has no entry, and an order placed before the engine wrote the field, or whose delivery promises nothing, has no field or an empty list. Such an order is as it always was here.
 - The shop may write other days afterwards, for example where the customer paid late. So the days are taken from the newest reading, never kept beside it (`woocommerce/promise.py`).
 

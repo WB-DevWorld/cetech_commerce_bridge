@@ -8,12 +8,14 @@ their own and never lean on what a laptop site happens to have.
 """
 
 import frappe
-from frappe.utils import add_days, getdate, nowdate
+from frappe.utils import getdate, nowdate
 
 from cetech_commerce_bridge.markets import inside_price_templates
 
 COMPANY = "_Bridge Test Company"
 ABBR = "BTC"
+# The year in which the tests' made-up orders are placed.
+MADE_UP_YEAR = 2026
 
 
 def test_company():
@@ -80,21 +82,21 @@ def stock(item, warehouse_name, actual, reserved=0):
 
 
 def _fiscal_year():
-	today = getdate(nowdate())
-	if frappe.db.sql(
-		"select name from `tabFiscal Year` where year_start_date <= %s and year_end_date >= %s",
-		(today, today),
-	):
-		return
-	start = getdate(f"{today.year}-01-01")
-	frappe.get_doc(
-		{
-			"doctype": "Fiscal Year",
-			"year": f"Bridge {today.year}",
-			"year_start_date": start,
-			"year_end_date": add_days(getdate(f"{today.year + 1}-01-01"), -1),
-		}
-	).insert(ignore_permissions=True)
+	"""Every year from that of the made-up orders to the running one. With the running year alone, each order
+	of 2026 was refused from the first of January on, and GitHub's site is in a time zone where that day
+	begins at 18:30 UTC of the day before."""
+	for year in range(MADE_UP_YEAR, getdate(nowdate()).year + 1):
+		first, last = getdate(f"{year}-01-01"), getdate(f"{year}-12-31")
+		if frappe.db.exists("Fiscal Year", {"year_start_date": ["<=", first], "year_end_date": [">=", last]}):
+			continue
+		frappe.get_doc(
+			{
+				"doctype": "Fiscal Year",
+				"year": f"Bridge {year}",
+				"year_start_date": first,
+				"year_end_date": last,
+			}
+		).insert(ignore_permissions=True)
 
 
 PRICE_LIST = "_Bridge Test Selling"

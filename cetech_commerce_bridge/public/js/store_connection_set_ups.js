@@ -132,7 +132,15 @@
 		send_page_details: { goes: 1, kind: MEDUSA, needs: "send_products", says: "Short description, model number, uses and barcodes." },
 		several_sellers: { goes: 1, kind: MEDUSA, needs: "send_products", says: "Several companies may sell the same product." },
 		send_stock: { goes: 1, says: "How many of each product can be sold, soon after it changes." },
-		send_prices: { goes: 1, kind: WOOCOMMERCE, says: "Prices, every hour." },
+		send_prices: {
+			goes: 1,
+			kind: WOOCOMMERCE,
+			says: (doc) =>
+				Number(doc.adds_tax_on_top)
+					? "No price: the shop adds tax on top of its prices, and ERPNext's have it inside. Its tax settings are changed first."
+					: "Prices, every hour.",
+		},
+		prices_beyond_the_pim: { goes: 1, kind: WOOCOMMERCE, needs: "send_prices", says: "Prices also to its products that are not in the PIM." },
 		send_group_prices: { goes: 1, kind: WOOCOMMERCE, says: "Wholesale prices for each B2BKing group, every hour." },
 		send_quantity_prices: { goes: 1, kind: WOOCOMMERCE, says: "Quantity prices from ERPNext's Pricing Rules, every hour, for a shop with B2BKing." },
 		quantity_prices_are_prices: { goes: 1, kind: WOOCOMMERCE, needs: "send_quantity_prices", says: "Somebody looked in the shop: it takes quantity prices as prices, not as percentages." },

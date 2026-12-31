@@ -32,7 +32,7 @@ price and sale change still waiting. A change that has gone, or is going, is nev
 
 import frappe
 from frappe import _
-from frappe.utils import create_batch, flt, getdate, now_datetime, nowdate
+from frappe.utils import cint, create_batch, flt, getdate, now_datetime, nowdate
 
 from cetech_commerce_bridge import round_notes
 from cetech_commerce_bridge.markets import market_problem, store_values
@@ -49,7 +49,8 @@ from cetech_commerce_bridge.sending import (
 from cetech_commerce_bridge.sending.outbox import enqueue_change
 from cetech_commerce_bridge.store_kinds import stores
 from cetech_commerce_bridge.woocommerce.client import CONNECTION
-from cetech_commerce_bridge.woocommerce.stock import AT_ONCE, NEVER, last_changes, store_records
+from cetech_commerce_bridge.woocommerce.price_records import price_records
+from cetech_commerce_bridge.woocommerce.stock import AT_ONCE, NEVER, last_changes
 
 PRICE = "price.regular.save"
 SALE = "price.sale.save"
@@ -102,7 +103,7 @@ def queue_prices(store, commit=True):
 		"taken_back": 0,
 		"sales_taken_back": 0,
 	}
-	if problem := market_problem(store):
+	if problem := no_prices_now(store):
 		_take_back_all(
 			store, counts, _("Taken back, as nothing is worked out for this store now. {0}").format(problem)
 		)
@@ -159,7 +160,7 @@ def queue_prices(store, commit=True):
 			pluck="business_key",
 		)
 	)
-	records = store_records(store)
+	records = price_records(store)
 	items = {record["item"] for record in records if record["item"]}
 	rates = rates_of(items, price_list)
 	sales = sales_of(items, sale_list) if sale_list else {}
@@ -241,6 +242,20 @@ def queue_prices(store, commit=True):
 		commit,
 	)
 	return counts
+
+
+def no_prices_now(store):
+	"""Why no price can go to this store now, or None: its market does not fit it, or it adds tax on top.
+
+	The price in ERPNext's list is what the customer pays, tax inside. A store that adds tax to it would ask
+	for more, whatever is sent (gap G-20 of the project's audit, 31 December 2026)."""
+	if problem := market_problem(store):
+		return problem
+	if cint(frappe.db.get_value(CONNECTION, store, "adds_tax_on_top")):
+		return _(
+			"The store adds tax on top of its prices, and ERPNext's prices have it inside: customers would pay it twice. No price was worked out. At the store, under WooCommerce, Settings, Tax, set Prices Entered With Tax to Yes, or switch taxes off under General. Then press Test the connection."
+		)
+	return None
 
 
 def _key(record, kind):

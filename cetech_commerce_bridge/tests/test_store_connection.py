@@ -182,6 +182,7 @@ class TestTheConnectionTest(ConnectionCase):
 				"https://shop.example.com/wp-json/wc/v3/system_status",
 				"https://shop.example.com/wp-json/wc/v3/products",
 				"https://shop.example.com/wp-json/wc/v3/settings/general/woocommerce_currency",
+				"https://shop.example.com/wp-json/wc/v3/settings/general/woocommerce_calc_taxes",
 			],
 		)
 		self.assertEqual(get.calls[0]["auth"], (KEY, SECRET))
