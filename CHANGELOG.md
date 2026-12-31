@@ -10,6 +10,13 @@
   - **A buyer reads once how many pieces stand free already.** Where two customers waited for 10 and 8 and 7 stood free, the Material Request said "7 of them stand free, lower the quantity" beside each, and whoever did so on both lines ordered 4 for 18. It says 7 in all now, for both.
   - Code: `guided/bring.py` (`free_elsewhere`), `dispatch/board.py`, `guided/withdrawn.py`, `guided/orders.py`, `guided/product_shops.py`, `woocommerce/arrivals.py` (`found_there`), `woocommerce/auto_send.py` (`_with_new_words`), `store_connection_set_ups.js`, `store_connection_delivery.js`. Tests: `test_guided_withdrawn` (three more), `test_guided_product_shops`, `test_auto_send`, `test_guided_bring`.
 
+### Staff sign in only with AccessLobby
+
+- New box **Staff Sign In Only with AccessLobby** in AccessLobby Settings, off. Ticked, it refuses the password, the email link and a reset password for staff. The Administrator, customers and the logins under **Staff Who May Still Use a Password** keep theirs. It can be ticked only by a System Manager whose own account is connected, while AccessLobby answers.
+- **Make a joining link**, for staff who are not connected yet: works once, for 24 hours, and ties one login to the AccessLobby account of the person who opens it, by person number.
+- The sign-in page and the pages after a refusal say which way in works. How to go back when AccessLobby does not answer: `docs/SIGN_IN.md`.
+- Upgrading: `bench migrate`. Nothing changes until the box is ticked.
+
 ## 0.39.0 — 2026-12-31
 
 **Upgrade:** `bench migrate` (new boxes and two new lists; every box starts empty or off, and New Products Arrive As starts as Draft: nothing changes until a person ticks or fills in one).

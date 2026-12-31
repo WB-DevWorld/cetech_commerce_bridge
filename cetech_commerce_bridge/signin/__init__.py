@@ -14,7 +14,9 @@ What holds, always:
   once and connects their own AccessLobby account (**AccessLobby Link**). From then on it opens
   that one user.
 - The link is AccessLobby's lasting person number, never an email address.
-- The password sign-in stays. The Administrator can only sign in with a password.
+- The password sign-in stays, unless a System Manager ticks **Staff Sign In Only with AccessLobby**
+  (``only.py``); then a one-time link from them stands in for that first password. The Administrator
+  can only sign in with a password.
 - A session opened this way ends when AccessLobby says it has ended (``sessions.py``).
 
 ``client.py`` is the only file that reaches AccessLobby. ``tokens.py`` checks what it signs,

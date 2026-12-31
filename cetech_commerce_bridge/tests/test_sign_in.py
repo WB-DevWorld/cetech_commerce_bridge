@@ -27,6 +27,7 @@ from cetech_commerce_bridge.signin import (
 	SignInError,
 	client,
 	flow,
+	only,
 	pages,
 	sessions,
 	tokens,
@@ -759,6 +760,199 @@ class TestPages(SignInCase):
 		self.assertEqual(answer.status_code, 503)
 		self.assertEqual(answer.headers["Cache-Control"], "no-store")
 		self.assertIn("sign in with your password", answer.get_data(as_text=True))
+
+
+class TestOnlyAccessLobby(SignInCase):
+	"""Staff Sign In Only with AccessLobby: passwords closed for staff, and the joining link."""
+
+	SETTINGS_CODE = "cetech_commerce_bridge.commerce_bridge.doctype.accesslobby_settings.accesslobby_settings"
+
+	def close(self, *named):
+		conf = frappe.get_doc(SETTINGS)
+		conf.only_accesslobby = 1
+		conf.set("password_users", [{"user": user} for user in named])
+		conf.save()
+
+	def close_as_connected(self, *named):
+		self.manager = make_user("sign-in-manager@example.com", "System Manager").name
+		self.connected(user=self.manager, person="22222222-2222-4333-8444-555555555555", subject="subject-9")
+		frappe.set_user(self.manager)
+		self.close(*named)
+		self.as_user("Guest")
+
+	def comes_in(self, user):
+		try:
+			only.on_login(MagicMock(user=user))
+		except frappe.AuthenticationError:
+			return False
+		return True
+
+	def page(self, method, page="", login=False, **request):
+		path = "login" if login else f"{BASE}/{page}".strip("/")
+		self.request(method, f"/{path}", **request)
+		renderer = pages.SignInPage(path)
+		return renderer.render().get_data(as_text=True) if renderer.can_render() else None
+
+	def test_a_password_no_longer_opens_staff(self):
+		named = make_user("sign-in-named@example.com", "PIM Manager").name
+		customer = make_user("sign-in-customer@example.com", "PIM Manager").name
+		frappe.db.set_value("User", customer, "user_type", "Website User")
+		self.assertTrue(self.comes_in(self.staff))
+		self.close_as_connected(named)
+		self.assertFalse(self.comes_in(self.staff))
+		for user in ("Administrator", "Guest", named, customer):
+			self.assertTrue(self.comes_in(user), user)
+		# Without AccessLobby sign-in there is nothing else to come in with.
+		frappe.db.set_single_value(SETTINGS, "enabled", 0)
+		self.assertTrue(self.comes_in(self.staff))
+
+	def test_impersonating_stays_with_whoever_may(self):
+		self.close_as_connected()
+		self.as_user("Administrator")
+		self.assertTrue(self.comes_in(self.staff))
+		self.as_user(make_user("sign-in-other@example.com", "PIM Manager").name)
+		self.assertFalse(self.comes_in(self.staff))
+		# Somebody who changes their own password does not get a session that nobody watches.
+		self.as_user(self.staff)
+		self.assertFalse(self.comes_in(self.staff))
+
+	def test_accesslobby_itself_is_let_through(self):
+		self.connected()
+		self.close_as_connected()
+		self.addCleanup(frappe.flags.pop, "opened_with_accesslobby", None)
+		frappe.local.login_manager = MagicMock()
+		frappe.local.login_manager.login_as.side_effect = lambda user, **_: only.on_login(
+			MagicMock(user=user)
+		)
+		frappe.local.session_obj = MagicMock()
+		cookie, state = self.go()
+		self.come_back(cookie, state)
+		frappe.local.login_manager.login_as.assert_called_once()
+		self.assertFalse(self.comes_in(make_user("sign-in-other@example.com", "PIM Manager").name))
+
+	def test_it_is_ticked_only_by_who_came_in_that_way_and_while_it_works(self):
+		with self.assertRaisesRegex(frappe.ValidationError, "Connect your own"):
+			self.close()
+		self.connected()
+		self.assertTrue(frappe.db.exists(LINK, {"user": self.staff}))
+		self.connected(user="Administrator", person="33333333-2222-4333-8444-555555555555")
+		self.there.down = True
+		with self.assertRaisesRegex(frappe.ValidationError, "does not answer"):
+			self.close()
+		self.there.down = False
+		conf = frappe.get_doc(SETTINGS)
+		conf.update({"only_accesslobby": 1, "client_id": "another"})
+		with self.assertRaisesRegex(frappe.ValidationError, "take that tick away"):
+			conf.save()
+		self.close()
+		self.assertTrue(only.is_only())
+		# Both go together, and the way back needs AccessLobby for nothing.
+		self.there.down = True
+		conf = frappe.get_doc(SETTINGS)
+		conf.enabled = 0
+		conf.save()
+		self.assertFalse(frappe.db.get_single_value(SETTINGS, "only_accesslobby"))
+
+	def test_the_sign_in_page_says_it(self):
+		self.assertIsNone(self.page("GET", login=True))
+		self.close_as_connected()
+		page = self.page("GET", login=True, query={"redirect-to": "/desk/item?x=1&y=2"})
+		wanted = "%2Fdesk%2Fitem%3Fx%3D1%26y%3D2"
+		self.assertIn("Staff sign in with AccessLobby here", page)
+		self.assertIn(f'href="/{BASE}/start?redirect-to={wanted}"', page)
+		self.assertIn(f'href="/login?redirect-to={wanted}&amp;password=1"', page)
+		self.assertIsNone(self.page("GET", login=True, query={"password": "1"}))
+		self.assertIsNone(self.page("POST", login=True))
+		self.as_user(self.staff)
+		self.assertIsNone(self.page("GET", login=True))
+
+	def test_no_page_sends_staff_to_a_password_that_does_not_work(self):
+		self.close_as_connected()
+		cookie, state = self.go()
+		page = self.page("GET", "callback", query={"state": state, "code": "a-code"}, cookie=cookie)
+		self.assertIn("Ask a System Manager here for a joining link", page)
+		cookie, state = self.go()
+		self.there.down = True
+		page = self.page("GET", "callback", query={"state": state, "code": "a-code"}, cookie=cookie)
+		self.assertIn("the Administrator can still sign in", page)
+		self.assertNotIn("your password", page)
+
+	def test_nobody_cuts_off_their_only_way_in(self):
+		self.connected()
+		self.close_as_connected()
+		self.as_user(self.staff)
+		self.assertNotIn("Disconnect", self.page("GET"))
+		self.assertIn("only_way_in", self.page("POST", "disconnect"))
+		self.assertTrue(frappe.db.exists(LINK, {"user": self.staff}))
+
+	def join(self, code):
+		self.request("GET", f"/{BASE}/join")
+		asked = parse_qs(urlsplit(flow.begin("join", code=code)).query)
+		self.there.nonce, self.there.challenge = asked["nonce"][0], asked["code_challenge"][0]
+		self.assertEqual((asked["prompt"], asked["max_age"]), (["login"], ["0"]))
+		cookie = frappe.local.cookie_manager.set_cookie.call_args.args[1]
+		return cookie, asked["state"][0]
+
+	def link(self, user=None):
+		return parse_qs(urlsplit(only.make_joining_link(user or self.staff)).query)["code"][0]
+
+	def test_a_joining_link_ties_one_login_to_whoever_opens_it_and_works_once(self):
+		code = self.link()
+		self.as_user("Guest")
+		page = self.page("GET", "join", query={"code": code})
+		self.assertIn(frappe.utils.escape_html(frappe.utils.get_fullname(self.staff)), page)
+		self.assertIn(f'name="code" value="{code}"', page)
+		cookie, state = self.join(code)
+		with patch.object(sessions, "open_session") as opened:
+			self.assertEqual(self.come_back(cookie, state), ("join", None))
+		self.assertEqual(opened.call_args.args[0], self.staff)
+		self.assertEqual(frappe.db.get_value(LINK, {"user": self.staff}, "person_id"), PERSON)
+		self.assertStops("joining_link_unknown", flow.begin, "join", code=code)
+		self.assertIn("no longer works", self.page("GET", "join", query={"code": code}).lower())
+
+	def test_a_joining_link_waits_while_the_person_is_not_let_in_yet(self):
+		code = self.link()
+		self.as_user("Guest")
+		self.there.entry = (403, {"error": "application_entry_denied"})
+		cookie, state = self.join(code)
+		page = self.page("GET", "callback", query={"state": state, "code": "a-code"}, cookie=cookie)
+		self.assertIn(f'href="/{BASE}/join?code={code}"', page)
+		self.assertFalse(frappe.db.exists(LINK, {"user": self.staff}))
+		self.assertEqual(only.user_of(code), self.staff)
+
+	def test_a_joining_link_opens_no_other_login(self):
+		other = make_user("sign-in-other@example.com", "PIM Manager").name
+		self.connected(user=other)
+		cookie, state = self.join(self.link())
+		self.assertStops("person_already_connected", self.come_back, cookie, state)
+		self.assertStops("user_already_connected", self.link, other)
+		for user in ("Administrator", "Guest"):
+			self.assertStops("user_not_allowed", self.link, user)
+		first, second = self.link(), self.link()
+		self.assertStops("joining_link_unknown", only.user_of, first)
+		self.assertEqual(only.user_of(second), self.staff)
+		for wrong in (None, "", "made-up", ["x"]):
+			self.assertStops("joining_link_unknown", only.user_of, wrong)
+		# Switched off between the making and the opening.
+		frappe.db.set_value("User", self.staff, "enabled", 0)
+		self.there.person = "99999999-2222-4333-8444-555555555555"
+		cookie, state = self.join(second)
+		self.assertStops("user_not_allowed", self.come_back, cookie, state)
+
+	def test_joining_links_are_made_by_system_managers(self):
+		make = frappe.get_attr(f"{self.SETTINGS_CODE}.make_joining_link")
+		waiting = frappe.get_attr(f"{self.SETTINGS_CODE}.staff_not_connected")
+		self.assertIn(self.staff, [row.name for row in waiting()])
+		self.assertIn(f"/{BASE}/join?code=", make(self.staff)["link"])
+		self.connected()
+		self.assertNotIn(self.staff, [row.name for row in waiting()])
+		for user in (self.staff, "Administrator"):
+			with self.assertRaises(frappe.ValidationError):
+				make(user)
+		frappe.set_user(self.staff)
+		for call in (waiting, lambda: make(self.staff)):
+			with self.assertRaises(frappe.PermissionError):
+				call()
 
 
 class TestTheSettings(SignInCase):
