@@ -8,13 +8,15 @@
 ``/start``            off to AccessLobby
 ``/callback``         back from AccessLobby (registered there)
 ``/connect``          POST: connect the signed-in user
+``/join``             a joining link: says whose login it is; POST goes on to AccessLobby (``only.py``)
 ``/disconnect``       POST: take the connection away
 ``/sign-out``         POST: sign out here and at AccessLobby
 ``/signed-out``       where AccessLobby sends the browser after that (registered there)
 ``/backchannel-logout`` POST from AccessLobby itself: a session has ended (registered there)
 ===================== ====================================================================
 
-While AccessLobby sign-in is off, all of them answer "not found".
+While AccessLobby sign-in is off, all of them answer "not found". While staff may sign in only with
+AccessLobby, ``/login`` is ours too: it says so and leads on, and to the password for who needs it.
 """
 
 import json
@@ -36,6 +38,7 @@ from cetech_commerce_bridge.signin import (
 	client,
 	flow,
 	is_on,
+	only,
 	sessions,
 	settings,
 	tokens,
@@ -52,7 +55,11 @@ AGAIN_THOUGH_REFUSED = ("application_entry_denied", "email_not_verified")
 
 def _texts():
 	"""What a person reads: by the exact reason where they can do something about it, else by kind."""
-	return {
+	texts = {
+		"joining_link_unknown": (
+			_("This Link No Longer Works"),
+			_("It works once, for one day. Ask a System Manager here for a new one."),
+		),
 		"not_connected": (
 			_("Connect Your Account First"),
 			_(
@@ -72,6 +79,10 @@ def _texts():
 		"user_already_connected": (
 			_("Already Connected"),
 			_("Your user is already connected to an AccessLobby account. Disconnect that one first."),
+		),
+		"only_way_in": (
+			_("AccessLobby Is Your Only Way In"),
+			_("Staff sign in only with AccessLobby here, so this connection stays. Ask a System Manager."),
 		),
 		"person_already_connected": (
 			_("That Account Belongs to Another User"),
@@ -102,6 +113,26 @@ def _texts():
 			_("Try again in a minute, or sign in with your password."),
 		),
 	}
+	if only.is_only():
+		texts |= {
+			"not_connected": (
+				_("Your Account Is Not Joined to a Login Yet"),
+				_(
+					"AccessLobby knows you, but no login here is joined to your account. Ask a System Manager here for a joining link."
+				),
+			),
+			"setup": (
+				_("AccessLobby Sign-In Needs Attention"),
+				_("Something in its settings is not right. Tell a System Manager."),
+			),
+			"unavailable": (
+				_("AccessLobby Does Not Answer"),
+				_(
+					"Try again in a minute. If it goes on, tell a System Manager: the Administrator can still sign in."
+				),
+			),
+		}
+	return texts
 
 
 class SignInPage:
@@ -111,9 +142,13 @@ class SignInPage:
 		self.path = (path or "").strip("/ ")
 
 	def can_render(self):
+		if self.path == "login":
+			return _is_our_sign_in_page()
 		return (self.path == BASE or self.path.startswith(BASE + "/")) and is_on()
 
 	def render(self):
+		if self.path == "login":
+			return _sign_in_page()
 		page = self.path[len(BASE) :].strip("/")
 		method, answer = {
 			"": ("GET", _home),
@@ -125,6 +160,8 @@ class SignInPage:
 			"signed-out": ("GET", _signed_out),
 			"backchannel-logout": ("POST", _backchannel_logout),
 		}.get(page, (None, None))
+		if page == "join" and frappe.request.method in ("GET", "POST"):
+			method, answer = frappe.request.method, _join_page if frappe.request.method == "GET" else _join
 		if not answer:
 			return _plain(404, {"error": "not_found"})
 		if frappe.request.method != method:
@@ -188,6 +225,9 @@ def _wanted(page):
 	"""Where the person was going when something went wrong on ``page``."""
 	if page == "callback":
 		return flow.wanted_page(frappe.request.args.get("state"))
+	if page == "join":
+		code = frappe.form_dict.get("code")
+		return flow.safe_path(flow.join_path(code)) if isinstance(code, str) else None
 	asked = flow.safe_path(frappe.form_dict.get("redirect-to"))
 	return flow.home_path(asked) if page == "connect" else asked
 
@@ -214,8 +254,69 @@ def _connect(_reference):
 	return _go(flow.begin("connect", frappe.form_dict.get("redirect-to")))
 
 
+def _join_page(_reference):
+	"""Opening the link spends nothing: a program that looks at addresses in messages opens it too."""
+	code = frappe.form_dict.get("code")
+	name = frappe.utils.get_fullname(only.user_of(code))
+	text = _(
+		"This link joins the login of {0} to your AccessLobby account. Is that you? Then go on and sign in at AccessLobby. From then on it opens this login."
+	).format(name)
+	return _page(
+		_("Join Your AccessLobby Account"),
+		f"<p>{escape_html(text)}</p>",
+		_button("join", _("Go on to AccessLobby"), main=True, keep={"code": code}),
+	)
+
+
+def _join(_reference):
+	_not_too_many()
+	return _go(flow.begin("join", code=frappe.form_dict.get("code")))
+
+
+def _is_our_sign_in_page():
+	return (
+		frappe.request.method == "GET"
+		and "password" not in frappe.request.args
+		and frappe.session.user == "Guest"
+		and only.is_only()
+	)
+
+
+def _sign_in_page():
+	wanted = flow.safe_path(frappe.request.args.get("redirect-to"))
+	response = _page(
+		_("Sign In"),
+		"<p>{0}</p>".format(escape_html(_("Staff sign in with AccessLobby here."))),
+		_links(
+			[
+				(_("Sign in with AccessLobby"), flow.with_wanted(f"/{BASE}/start", wanted)),
+				_with_password(wanted),
+			]
+		)
+		+ "<p class='text-muted small'>{0}</p>".format(
+			escape_html(
+				_(
+					"A password works only for customers, the Administrator and the few logins a System Manager has named. Is it your first time with AccessLobby here? Ask a System Manager for a joining link."
+				)
+			)
+		),
+	)
+	response.headers["Cache-Control"] = "no-store"
+	return response
+
+
+def _with_password(wanted):
+	"""The way to Frappe's own sign-in page, where the password is typed."""
+	if not only.is_only():
+		return _("Sign in with your password"), flow.with_wanted("/login", wanted)
+	address = flow.with_wanted("/login", wanted)
+	return _("Use a password instead"), f"{address}{'&' if wanted else '?'}password=1"
+
+
 def _disconnect(_reference):
 	_signed_in()
+	if only.password_closed_for(frappe.session.user):
+		raise SignInError("refused", "only_way_in")
 	opened_with_it = sessions.KEY in frappe.session.data
 	flow.disconnect()
 	if opened_with_it:
@@ -284,11 +385,15 @@ def _home(_reference):
 	if link:
 		text = _("Your AccessLobby account is connected. You can sign in with it or with your password.")
 		buttons = _button("disconnect", _("Disconnect"))
+		if only.password_closed_for(frappe.session.user):
+			text, buttons = _("Your AccessLobby account is connected. You sign in with it here."), ""
 	else:
 		text = _(
 			"Connect your AccessLobby account to sign in with it from now on. AccessLobby will ask for its password. Your password here goes on working."
 		)
-		buttons = _button("connect", _("Connect my AccessLobby account"), main=True, wanted=wanted)
+		buttons = _button(
+			"connect", _("Connect my AccessLobby account"), main=True, keep={"redirect-to": wanted}
+		)
 	who = _("You are signed in as {0}.").format(frappe.utils.get_fullname(frappe.session.user))
 	return _page(
 		_("AccessLobby"),
@@ -298,12 +403,16 @@ def _home(_reference):
 	)
 
 
-def _button(page, label, main=False, wanted=None):
+def _button(page, label, main=False, keep=None):
 	look = "btn-primary" if main else "btn-default"
-	keep = f'<input type="hidden" name="redirect-to" value="{escape_html(wanted)}">' if wanted else ""
+	kept = "".join(
+		f'<input type="hidden" name="{name}" value="{escape_html(value)}">'
+		for name, value in (keep or {}).items()
+		if value
+	)
 	return (
 		f'<form method="post" action="/{BASE}/{page}" style="margin-bottom: 12px">'
-		f'<input type="hidden" name="csrf_token" value="{escape_html(get_csrf_token() if frappe.session.user != "Guest" else "")}">{keep}'
+		f'<input type="hidden" name="csrf_token" value="{escape_html(get_csrf_token() if frappe.session.user != "Guest" else "")}">{kept}'
 		f'<button type="submit" class="btn {look} btn-sm btn-block">{escape_html(label)}</button></form>'
 	)
 
@@ -352,15 +461,22 @@ def _ways_on(trouble, wanted):
 	"""The buttons below a refusal, the main one first. Each leads on to the wanted page."""
 	ask = settings().get("ask_url") if trouble.reason == "application_entry_denied" else None
 	ways = [(_("Ask to be let in"), ask, True)] if ask else []
-	if frappe.session.user != "Guest":
+	signed_in = frappe.session.user != "Guest"
+	if trouble.reason == "joining_link_unknown":
+		return _links([(_("Back"), f"/{BASE}") if signed_in else (_("Sign In"), "/login")])
+	if signed_in:
 		ways.append((_("Back"), wanted or f"/{BASE}"))
 		return _links(ways)
+	if wanted and wanted.startswith(f"/{BASE}/join"):
+		return _links([*ways, (_("Try again"), wanted)])
+	password = _with_password(wanted)
+	again = (_("Try again"), flow.with_wanted(f"/{BASE}/start", wanted))
+	if only.is_only():
+		return _links([*ways, again, password])
 	to_connect = bool(wanted) and wanted.startswith(f"/{BASE}")
 	if trouble.reason == "not_connected" and not to_connect:
 		# After the password, someone who is not connected yet lands on the page that connects them.
-		wanted, to_connect = flow.home_path(wanted), True
-	password = (_("Sign in with your password"), flow.with_wanted("/login", wanted))
-	again = (_("Try again"), flow.with_wanted(f"/{BASE}/start", wanted))
+		password, to_connect = _with_password(flow.home_path(wanted)), True
 	if to_connect or not (trouble.kind in AGAIN or trouble.reason in AGAIN_THOUGH_REFUSED):
 		ways.append(password)
 	elif trouble.kind == "setup":
