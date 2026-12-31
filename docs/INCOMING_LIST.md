@@ -2,14 +2,12 @@
 
 Every message from a store goes onto one list first, and stays there until it has been dealt with. A message is news from a store: an order was placed, a payment came in, a product changed at the store. This is the other half of the engine the send list began (`docs/SEND_LIST.md`), and what orders, payments, customers and deliveries will stand on.
 
-**In this version nothing comes in and nothing is acted on.** The list, its rules, its door and its screens exist. Two parts do not:
+**What comes in today** (WooCommerce since 0.14.1, Medusa since 0.15.1; corrected here on 31 December 2026, when this page still said that nothing did): signed messages about **orders**, and nothing else.
 
-- a *receiver*, which checks that a message really came from the store;
-- a *handler*, which acts on one kind of message.
+- A *receiver* checks that a message really came from the store. There is one for a WooCommerce shop and one for a Medusa store ([MEDUSA_WEBHOOKS.md](MEDUSA_WEBHOOKS.md)).
+- A *handler* acts on one kind of message. Those for orders keep the order exactly as reading the shop does.
 
-Without a receiver, the door turns every request away and keeps nothing of it. Without a handler, a message on the list waits and says so. Tests fail if a receiver or a handler appears before the owner says so.
-
-The staging shop sends no messages at all for now. Its safety plugin stops every WooCommerce webhook (`../Claude outputs/staging_shop_audit_2026-11-18/00_READ_ME_FIRST.md`). So the first messages will be *fetched* from the shop on a timer, and put on this same list.
+Nothing comes in until a person types the shop's signing secret on its Store Connection. Without a receiver for a store the door turns every request away and keeps nothing of it. Without a handler, a message on the list waits and says so. `tests/test_bridge_app.py` names every receiver and handler, so none appears before the owner says so. A shop that sends no messages is read on a timer, as before.
 
 ## What it promises
 

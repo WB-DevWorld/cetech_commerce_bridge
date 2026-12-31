@@ -2,6 +2,8 @@
 
 <!-- One or two sentences in plain English: what changes for whom. -->
 
+Serves: <!-- the decision or gap (BD, D, ADR or G number); for which companies and shops, and why not all -->
+
 ## Tests
 
 <!-- Which tests were added or run, and where (bench, staging, role). -->
@@ -22,3 +24,5 @@
 10. Experience overall: [unverified]
 
 Experience audit findings added or closed: <!-- EA-xxx, or none -->
+
+Learned: <!-- one or two sentences for the other threads, or nothing -->
