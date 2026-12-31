@@ -551,6 +551,46 @@ class TestTheDeliveryFee(BothWaysCase):
 				bill.submit()
 			self.assertEqual(tuple(bill.grand_total for bill in bills), totals)
 
+	def test_a_customer_who_pays_in_cash_pays_each_part_as_it_comes(self):
+		# The whole 75.00 stood on both parts, so a customer could be asked for it twice.
+		sales_order = self.both(
+			9805,
+			shipping_total="25.00",
+			payment_method="cod",
+			payment_method_title="Cash on delivery",
+			transaction_id="",
+			date_paid=None,
+			date_paid_gmt=None,
+			meta_data=engine_says("delivery", "store_pickup"),
+		)
+		order = self.kept(9805)
+		whole, parcel, collected = (simple._money(amount, order.currency) for amount in (75, 65, 10))
+		self.assertIn(
+			f"Not paid yet: {whole} for the whole order.",
+			self.on_form(self.keeper, "Sales Order", sales_order.name)["next"]["why"],
+		)
+		self.assertIn(
+			f"not paid yet: {whole} for the whole order",
+			next(row["line"] for row in self.home_rows("pack") if row["name"] == sales_order.name),
+		)
+		for press, amount in ((both_ways.pack_delivered, parcel), (both_ways.pack_collected, collected)):
+			note = self.pack(sales_order, press)
+			self.assertIn(f"Collect {amount} from the customer with these goods.", note.instructions)
+			self.assertNotIn("Cash on delivery: collect", note.instructions)
+			form = self.on_form(self.keeper, "Delivery Note", note.name)
+			self.assertIn(
+				f"Not paid yet: collect {amount} from the customer with these goods. {whole} is open",
+				form["next"]["why"],
+			)
+			row = next(row for row in self.home_rows("hand") if row["name"] == note.name)
+			self.assertIn(f"not paid yet: collect {amount}", row["line"])
+			note.submit()
+		self.assertIn(f"{whole} was to be collected", self.path(9805)["next"]["why"])
+
+	def home_rows(self, key):
+		groups = as_user(self.keeper, simple.home)["groups"]
+		return next((group["rows"] for group in groups if group["key"] == key), [])
+
 	def test_a_part_of_the_parcel_carries_its_part_of_it(self):
 		sales_order = self.both(9803, shipping_total="25.00")
 		first = self.pack(sales_order, both_ways.pack_delivered)
