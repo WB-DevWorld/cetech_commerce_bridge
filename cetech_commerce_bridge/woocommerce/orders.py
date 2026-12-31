@@ -96,7 +96,6 @@ from cetech_commerce_bridge import (
 )
 from cetech_commerce_bridge.channels import line_cost_centres
 from cetech_commerce_bridge.channels import tag_draft as tag_channel
-from cetech_commerce_bridge.company_skus import owner_of as company_sku_owner
 from cetech_commerce_bridge.erasing import erased_record, erased_words, is_erased
 from cetech_commerce_bridge.markets import MARKET, market_tax, order_problem, store_values
 from cetech_commerce_bridge.order_tags import platform_for_kind, tag_order
@@ -819,6 +818,9 @@ def _make_sales_order(name):
 		if not item or quantity <= 0:
 			problems.append(_why_no_item(order.external_instance, line))
 			continue
+		if another := _another_seller(line, connection.order_company):
+			problems.append(another)
+			continue
 		units = quantity * (flt(pack) or 1)
 		rate = flt(line.get("total")) / units
 		lines.append(
@@ -1221,12 +1223,27 @@ def _line_item(store, line):
 	item, other = _numbered_item(store, line)
 	if item or other:
 		return item, 1
-	sku = (line.get("sku") or "").strip()
-	if sku and frappe.db.exists("Item", sku):
-		return sku, 1
-	# A company's own SKU for an item (PIM D73): one unit of that item. Asked last, so every line
-	# that found its Item before finds it the same way (company_skus.py).
-	return company_sku_owner(sku)[0], 1
+	return _sku_of(line)[:2]
+
+
+def _sku_of(line):
+	"""``(ERPNext Item, units of it, Company)`` for a line's SKU, read as at a Medusa store
+	(medusa/packs.py): an Item Code, a PIM code, a pack's code, and last a company's own SKU for an
+	item (PIM D73), the only one that names a company."""
+	from cetech_commerce_bridge.medusa.packs import sold_as
+
+	return sold_as((line.get("sku") or "").strip())
+
+
+def _another_seller(line, company):
+	"""Why a line waits for a person: its SKU is another company's than the one whose books this
+	shop's orders are in. Its number at the shop may have found the Item, which is the same goods."""
+	whose = _sku_of(line)[2]
+	if not whose or whose == company:
+		return None
+	return _(
+		"The line {0} carries the SKU {1}, which is the SKU of {2} for this item, but this shop's orders are in the books of {3}. Check who sold it. If it is a sale for ERPNext, make its Sales Order by hand, then press Dealt With by Hand."
+	).format(line.get("name"), line.get("sku"), whose, company)
 
 
 # Behind a store's number in an Item Code, where the plain number already belonged to other goods.

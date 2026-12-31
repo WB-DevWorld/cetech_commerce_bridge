@@ -4,6 +4,8 @@
 """Items brought in under the shop's product number: an order line finds them by it, once a person
 wrote on the connection up to which number the Item Codes are the shop's. No store is reached."""
 
+from unittest.mock import patch
+
 import frappe
 from cetech_pim.tests.factories import make_item
 
@@ -128,3 +130,33 @@ class TestItemsWithTheShopsNumbers(OrdersCase):
 		self.assertEqual(stopped.intake_state, NEEDS_A_PERSON)
 		self.assertFalse(stopped.sales_order)
 		self.assertIn("770002", stopped.problem)
+
+	def test_a_pim_code_as_sku_finds_its_item_with_the_setting_off_and_above_the_last_number(self):
+		code = frappe.db.get_value("PIM SKU", {"erp_item": self.item, "enabled": 1}, "sku_code")
+		self.assertTrue(code)
+		self.assertNotEqual(code, self.item)
+		self.assertEqual(self.found(code, 880009), self.item)
+		self.on()
+		self.assertEqual(self.found(code, 880009), self.item)
+		# The number still goes first, whatever code the shop is given as SKU.
+		self.assertEqual(self.found("CODE-OF-NOTHING", 770001), "770001")
+
+	def test_a_line_with_another_company_s_sku_waits_also_when_its_number_finds_the_item(self):
+		self.on()
+		ours = frappe.db.get_value(CONNECTION, self.connection, "order_company")
+		self.read(
+			order(7704, lines=[line("CODE-OF-A-COMPANY", 770001)]),
+			order(7705, lines=[line("CODE-OF-A-COMPANY", 770001)], email="esi@example.com"),
+		)
+		owner = "cetech_commerce_bridge.medusa.packs.owner_of"
+		with patch(owner, return_value=("770001", "Another Company")):
+			make_sales_order(f"{self.store}-o-7704")
+		stopped = self.state(7704)
+		self.assertEqual(stopped.intake_state, NEEDS_A_PERSON)
+		self.assertFalse(stopped.sales_order)
+		self.assertIn("which is the SKU of Another Company for this item", stopped.problem)
+		self.assertIn(f"in the books of {ours}", stopped.problem)
+		with patch(owner, return_value=("770001", ours)):
+			make_sales_order(f"{self.store}-o-7705")
+		made = self.state(7705)
+		self.assertTrue(made.sales_order, made.problem)
