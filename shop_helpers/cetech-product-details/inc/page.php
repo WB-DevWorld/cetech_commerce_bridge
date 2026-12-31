@@ -37,6 +37,7 @@ function cetech_pd_sections( $product ) {
 		return $made[ $id ];
 	}
 	$details = cetech_pd_details_of( $id );
+	$said    = array_map( 'cetech_pd_same', array_values( wp_list_pluck( $details, 'name' ) ) );
 	foreach ( array( 'hazards' => 'none', 'protective_gear' => 'nothing_special', 'standards_mark' => 'none' ) as $code => $nothing ) {
 		if ( isset( $details[ $code ] ) && $nothing === $details[ $code ]['value'] ) {
 			unset( $details[ $code ] ); // Good for staff to know; "Dangers: None" helps no customer.
@@ -60,7 +61,7 @@ function cetech_pd_sections( $product ) {
 	if ( $features ) {
 		$found['cetech_features'] = array( __( 'Key features', 'cetech-product-details' ), cetech_pd_html_list( $features, 'cetech-pd-features' ) );
 	}
-	$found['additional_information'] = array( __( 'Specifications', 'cetech-product-details' ), cetech_pd_html_specifications( $product, $details ) );
+	$found['additional_information'] = array( __( 'Specifications', 'cetech-product-details' ), cetech_pd_html_specifications( $product, $details, $said ) );
 	$found['cetech_compatibility']   = array( __( 'Compatibility', 'cetech-product-details' ), cetech_pd_html_rows( $places['compatibility'] ) );
 	$found['cetech_box']             = array( __( "What's in the box", 'cetech-product-details' ), cetech_pd_html_box( $places['box'] ) );
 	$found['cetech_use']             = array( __( 'Use and care', 'cetech-product-details' ), cetech_pd_html_rows( $places['use'] ) );
@@ -150,8 +151,15 @@ function cetech_pd_same( $name ) {
 	return trim( preg_replace( '/[^\p{L}\p{N}]+/u', ' ', strtolower( $name ) ) );
 }
 
-/** The specifications: what the product is first, then each group of details under its name. */
-function cetech_pd_html_specifications( $product, $details ) {
+/**
+ * The specifications: what the product is first, then each group of details under its name.
+ *
+ * @param WC_Product $product The product.
+ * @param array[]    $details The details that belong here.
+ * @param string[]   $said    The names of all its details, those of the other sections too. The store app sends
+ *                            each also as an attribute, which would repeat here what another section says.
+ */
+function cetech_pd_html_specifications( $product, $details, $said = array() ) {
 	$id     = $product->get_id();
 	$rows   = cetech_pd_shop_rows( $product );
 	$names  = array_map( 'cetech_pd_same', wp_list_pluck( $rows, 'label' ) );
@@ -181,13 +189,16 @@ function cetech_pd_html_specifications( $product, $details ) {
 			unset( $details[ $code ] );
 		}
 	}
+	$food   = array_intersect_key( $details, array_flip( array( 'ingredients', 'allergens', 'nutrition', 'diet', 'flavour', 'alcohol_percent' ) ) );
 	$groups = array();
 	$shown  = array_map( static function ( $row ) { return cetech_pd_same( $row[0] ); }, $first );
 	foreach ( $details as $code => $detail ) {
 		if ( in_array( cetech_pd_same( $detail['name'] ), $choice, true ) ) {
 			continue; // The customer chooses it: the attribute names every choice.
 		}
-		$groups[ $detail['group_name'] ][ $code ] = array( esc_html( $detail['name'] ), cetech_pd_html_value( $detail ) );
+		// "Food" over how long a tin of paint keeps would be wrong.
+		$group                     = 'food' === $detail['group'] && ! $food ? __( 'How long it keeps', 'cetech-product-details' ) : $detail['group_name'];
+		$groups[ $group ][ $code ] = array( esc_html( $detail['name'] ), cetech_pd_html_value( $detail ) );
 		$shown[]                                  = cetech_pd_same( $detail['name'] );
 	}
 	foreach ( cetech_pd_more( $id ) as $at => $row ) {
@@ -197,7 +208,8 @@ function cetech_pd_html_specifications( $product, $details ) {
 		}
 	}
 	foreach ( $rows as $key => $row ) {
-		if ( ! in_array( cetech_pd_same( $row['label'] ), $shown, true ) ) {
+		$name = cetech_pd_same( $row['label'] );
+		if ( ! in_array( $name, $shown, true ) && ( in_array( $name, $choice, true ) || ! in_array( $name, $said, true ) ) ) {
 			$first[ $key ] = array( wp_kses_post( $row['label'] ), wp_kses_post( $row['value'] ) );
 		}
 	}

@@ -99,6 +99,7 @@ function cetech_pd_kind_fields( $code, $kind, $filled ) {
 	$fields = array(
 		array(
 			'key'       => "field_cetech_about_$code",
+			'name'      => '', // ACF Multilingual reads it of every field.
 			'type'      => 'message',
 			'label'     => '',
 			'message'   => trim(
@@ -115,6 +116,7 @@ function cetech_pd_kind_fields( $code, $kind, $filled ) {
 		}
 		$fields[] = array(
 			'key'          => "field_cetech_heading_$key",
+			'name'         => '',
 			'type'         => 'accordion',
 			'label'        => $heading,
 			'open'         => 1,

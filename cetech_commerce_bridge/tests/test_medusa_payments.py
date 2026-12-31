@@ -20,6 +20,7 @@ from cetech_commerce_bridge import waiting_money
 from cetech_commerce_bridge.medusa import orders as medusa_orders
 from cetech_commerce_bridge.medusa.shared_payments import KEPT_FIELDS, kept_of
 from cetech_commerce_bridge.tests import erp
+from cetech_commerce_bridge.tests.test_collection import as_user
 from cetech_commerce_bridge.tests.test_medusa import CONNECTION, ORDER, SECOND, OrderCase
 from cetech_commerce_bridge.woocommerce.orders import accept_payment
 
@@ -300,9 +301,12 @@ class TestOnePaymentForSeveralCompanies(MedusaPaymentCase):
 		[part] = [row for row in parts if frappe.db.get_value(ORDER, row.name, "order_company") == SECOND]
 		return part
 
-	def submitted(self, part):
+	def submitted(self, part, seller=None):
 		sales_order = self.sales_order(part)
-		sales_order.submit()
+		if seller:
+			as_user(seller, lambda: frappe.get_doc("Sales Order", sales_order.name).submit())
+		else:
+			sales_order.submit()
 		return sales_order, frappe.get_doc(ORDER, part.name)
 
 	def test_each_company_s_part_is_booked_and_what_is_owed_too(self):
@@ -317,7 +321,9 @@ class TestOnePaymentForSeveralCompanies(MedusaPaymentCase):
 		self.assertEqual((entry.paid_to, entry.paid_amount), (cash(erp.COMPANY), 930))
 		self.assertIsNone(order.owed_entry)
 
-		sales_order, order = self.submitted(second)
+		# By sales staff, who have no right to payments or to the books of either company.
+		seller = make_user("shared.seller@example.test", "Sales User")
+		sales_order, order = self.submitted(second, seller)
 		entry = frappe.get_doc("Payment Entry", order.payment_entry)
 		self.assertEqual(
 			(entry.docstatus, entry.company, entry.paid_to, entry.paid_amount), (0, SECOND, self.held, 120)

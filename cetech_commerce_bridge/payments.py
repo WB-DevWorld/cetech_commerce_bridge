@@ -96,6 +96,8 @@ def make_draft_payment_entry(sales_order, order):
 		)
 	from erpnext.accounts.party import get_party_account
 
+	from cetech_commerce_bridge.customer_requests import _as_the_store_app
+
 	party_account = get_party_account("Customer", sales_order.customer, sales_order.company)
 	account_currency = frappe.db.get_value("Account", account.account, "account_currency")
 	# A dollar order charged in cedis: the account holds the cedis that came in, and nothing is guessed.
@@ -172,9 +174,13 @@ def make_draft_payment_entry(sales_order, order):
 	)
 	carry_tags(sales_order, entry)
 	entry.flags.ignore_permissions = True
-	entry.insert()
+	# Sales staff submit the Sales Order. While it fills in a Payment Entry, ERPNext refuses a login with no
+	# right to one, whatever the record's flags say, so both drafts are the store app's own.
+	_as_the_store_app(entry.insert)
 	if shared and not owed:
-		made = make_owed_entry(order, shared, paid_into.account, amount, paid_on, kept)
+		made = _as_the_store_app(
+			lambda: make_owed_entry(order, shared, paid_into.account, amount, paid_on, kept)
+		)
 		frappe.db.set_value(order.doctype, order.name, "owed_entry", made, update_modified=False)
 		_note(
 			sales_order,

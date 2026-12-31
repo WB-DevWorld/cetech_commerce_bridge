@@ -263,7 +263,7 @@ def _decide(order, lines=(), here=None, way=None):
 	facts.refund = refund
 	invoicing = invoices.task(order, facts)
 	_say_what_left(card, order, facts, invoicing)
-	cash.say_so(card, order, facts, invoicing)
+	cash.say_so(card, order, facts, invoicing, here)
 	failed = _failed_delivery(facts)
 	if failed and facts.both and facts.kind == COLLECT:
 		# The parcel came back while the customer's own part still waits here: both are said.
@@ -507,6 +507,8 @@ def _for_new_delivery_note(sales_order, rows=()):
 	found = path(doc, here=(DELIVERY_NOTE, None), way=way)
 	collects = found["kind"] == COLLECT and (way or not both)
 	amount = cash.to_collect(doc)
+	per_delivered = frappe.db.get_value(SALES_ORDER, sales_order, "per_delivered")
+	in_parts = amount and (cash.goes_in_parts(both, per_delivered) or shelf.short([sales_order]))
 	if not both:
 		found["others"] = [_then(found["next"]), *found["others"]]
 	found["next"] = {
@@ -516,6 +518,10 @@ def _for_new_delivery_note(sales_order, rows=()):
 			"It is made from the Sales Order and not saved yet. Check the quantities against the goods you packed."
 		),
 		"tip": _(
+			"Not paid yet: {0} for the whole order. Once this is saved, the page says how much of it to collect with these goods. Tell whoever brings them, or write it on the paper that goes with the parcel."
+		).format(amount)
+		if in_parts
+		else _(
 			"Not paid yet: collect {0} from the customer when the goods are handed over. Tell whoever brings them, or write it on the paper that goes with the parcel."
 		).format(amount)
 		if amount
@@ -853,7 +859,16 @@ def _facts(order, here=None, way=None):
 			frappe.get_all(
 				DELIVERY_NOTE,
 				filters={"name": ("in", names), "docstatus": ("<", 2)},
-				fields=["name", "docstatus", "is_return", "return_against", "posting_date", "creation"],
+				fields=[
+					"name",
+					"docstatus",
+					"is_return",
+					"return_against",
+					"posting_date",
+					"creation",
+					"rounded_total",
+					"grand_total",
+				],
 				order_by="creation asc",
 			)
 			if names
@@ -3201,17 +3216,16 @@ def _open_sales_orders():
 		],
 		order_by="date_created asc",
 	)
-	company_of = {
-		row.name: row.company
+	may = {
+		row.name: row
 		for row in frappe.get_list(
 			SALES_ORDER,
 			filters={"name": ("in", [row.sales_order for row in orders])},
-			fields=["name", "company"],
+			fields=["name", "company", "per_delivered"],
 			limit_page_length=MOST_LOOKED_AT,
 		)
 	}
-	may = set(company_of)
-	back = came_back.undecided(may)
+	back = came_back.undecided(set(may))
 	cancelled = after_sale.to_cancel()
 	drafts = _packed_drafts(may)
 	found = []
@@ -3226,8 +3240,9 @@ def _open_sales_orders():
 		both = both_ways.of_order(order)
 		order.both = both if both and both.told and len(both_ways.ways_of(both)) == 2 else None
 		order.collects = not order.both and (bool(order.ready_to_collect_on) or collection.is_pick_up(order))
-		order.abroad = None if order.collects else abroad.country(order, company_of[order.sales_order])
+		order.abroad = None if order.collects else abroad.country(order, may[order.sales_order].company)
 		order.shop = order.store_name or order.external_instance
+		order.in_parts = cash.goes_in_parts(order.both, may[order.sales_order].per_delivered)
 		found.append(order)
 	return found
 
@@ -3278,7 +3293,7 @@ def _pack_group(waiting):
 					order.shop,
 					_how_it_goes(order),
 					order.collect_by and _("last day to collect {0}").format(_date(order.collect_by)),
-					cash.for_a_row(order),
+					cash.for_a_row(order, in_parts=order.in_parts),
 					asked.get(order.sales_order) or shelf.named(missing.get(order.sales_order)),
 				),
 				SALES_ORDER,
@@ -3338,7 +3353,7 @@ def _pack_in_parts(waiting):
 					order.collect_by
 					and COLLECT in to_do
 					and _("last day to collect {0}").format(_date(order.collect_by)),
-					cash.for_a_row(order),
+					cash.for_a_row(order, in_parts=order.in_parts),
 					*(asked[way] or shelf.named(missing[way]) for way in to_do),
 				),
 				SALES_ORDER,
@@ -3391,7 +3406,7 @@ def _hand_group(waiting):
 						and not way
 						and (order.abroad or where_to.for_a_row(order))
 						and _how_it_goes(order),
-						cash.for_a_row(order),
+						cash.for_a_row(order, draft),
 						draft,
 					),
 					DELIVERY_NOTE,

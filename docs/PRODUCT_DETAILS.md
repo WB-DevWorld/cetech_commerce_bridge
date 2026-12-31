@@ -1,6 +1,6 @@
 # Product details on a WooCommerce shop
 
-A WooCommerce product has a name, a price, two texts, pictures and one flat list of attributes. A customer also wants to know what it is made of, what it fits, what is in the box, how it is used and who repairs it. The plugin **CETECH Product Details** (`shop_helpers/cetech-product-details/`) gives the shop a field for each of these, asks only for what suits the kind of product, and shows what is filled in on the product's page. Built on 28 December 2026 on the owner's request. **On no shop yet.**
+A WooCommerce product has a name, a price, two texts, pictures and one flat list of attributes. A customer also wants to know what it is made of, what it fits, what is in the box, how it is used and who repairs it. The plugin **CETECH Product Details** (`shop_helpers/cetech-product-details/`) gives the shop a field for each of these, asks only for what suits the kind of product, and shows what is filled in on the product's page. Built on 28 December 2026 on the owner's request. On the staging shop since 31 December 2026; on no shop that sells.
 
 ## One design, not two
 
@@ -71,6 +71,6 @@ Only on the owner's word for each shop, staging first, after a backup.
 
 ## Checked, and not
 
-`shop_helpers/practice/check_product_details.php` (`wp eval-file`) makes products on a practice shop, checks 68 things and takes them away. Run on 28 December 2026 with WordPress 7.2, WooCommerce 11.4.1, SCF 6.9.14, the theme Storefront, with and without Rank Math 1.0.285. The form was used in a browser: change of kind and category, a refused value, saving, the list and the bulk action.
+`shop_helpers/practice/check_product_details.php` (`wp eval-file`) makes products on a practice shop, checks 71 things and takes them away. Run on 28 December 2026 with WordPress 7.2, WooCommerce 11.4.1, SCF 6.9.14, the theme Storefront, with and without Rank Math 1.0.285. The form was used in a browser: change of kind and category, a refused value, saving, the list and the bulk action.
 
 **Not tried:** WoodMart and its layout builder, WPML (a `wpml-config.xml` says what is translated), WP Rocket, ACF Pro in place of SCF, Yoast. The staging shop is for that.

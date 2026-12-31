@@ -8,9 +8,11 @@ submitted by the store app: each Payment Entry it makes stays a draft.
 """
 
 import frappe
+from cetech_pim.tests.factories import make_user
 
 from cetech_commerce_bridge import hooks
 from cetech_commerce_bridge.tests import erp
+from cetech_commerce_bridge.tests.test_collection import as_user
 from cetech_commerce_bridge.tests.test_orders import CONNECTION, OrdersCase, order
 from cetech_commerce_bridge.woocommerce.orders import MADE, ORDER, make_sales_order
 
@@ -79,6 +81,20 @@ class TestDraftPaymentEntries(PaymentsCase):
 			[("Sales Order", sales_order.name, 250)],
 		)
 		self.assertIn(kept.payment_entry, self.notes(sales_order))
+
+	def test_whoever_submits_the_order_needs_no_right_to_payments(self):
+		"""ERPNext gives sales roles no right to Payment Entries, and refused the draft (31 Dec 2026)."""
+		self.switch_on()
+		self.read(order(5120, payment_method="paystack"))
+		name = f"{self.store}-o-5120"
+		self.assertEqual(make_sales_order(name), MADE)
+		seller = make_user("payments.seller@example.test", "Sales User")
+		sales_order = frappe.db.get_value(ORDER, name, "sales_order")
+		as_user(seller, lambda: frappe.get_doc("Sales Order", sales_order).submit())
+		self.assertEqual(frappe.session.user, "Administrator")
+		entry = frappe.get_doc("Payment Entry", frappe.db.get_value(ORDER, name, "payment_entry"))
+		self.assertEqual((entry.docstatus, entry.paid_amount), (0, 250))
+		self.assertFalse(as_user(seller, frappe.has_permission, "Payment Entry", "read"))
 
 	def test_the_method_is_matched_by_its_title_too_capitals_not_counted(self):
 		self.switch_on("PAYSTACK")
