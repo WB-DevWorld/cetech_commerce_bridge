@@ -25,7 +25,9 @@ from cetech_commerce_bridge.woocommerce.numbers_compared import OWN_SALE, compar
 from cetech_commerce_bridge.woocommerce.orders import _line_item
 from cetech_commerce_bridge.woocommerce.price_first_look import FIRST
 from cetech_commerce_bridge.woocommerce.price_records import PRODUCT, TICK, others, price_records
-from cetech_commerce_bridge.woocommerce.prices import queue_prices
+from cetech_commerce_bridge.woocommerce.prices import queue_prices, rates_in_units, sales_of
+
+ROLL = "Beyond Roll"
 
 
 class BeyondCase(PriceCase):
@@ -120,6 +122,57 @@ class TestWhichProducts(BeyondCase):
 		for item, why in self.found().values():
 			self.assertIsNone(item)
 			self.assertIn("770121, 770122", why)
+
+	def sold_by_the_roll(self, *numbers):
+		"""Cloth that ERPNext counts in yards and the shop sells by the roll of eleven."""
+		if not frappe.db.exists("UOM", ROLL):
+			frappe.get_doc({"doctype": "UOM", "uom_name": ROLL}).insert()
+		connection = frappe.get_doc(CONNECTION, self.connection)
+		for number in numbers:
+			item = frappe.get_doc("Item", self.item_of(str(number)))
+			if not any(row.uom == ROLL for row in item.uoms):
+				item.append("uoms", {"uom": ROLL, "conversion_factor": 11})
+				item.save()
+			connection.append("shop_numbers", {"shop_number": number, "item": item.name, "unit": ROLL})
+		connection.save(ignore_permissions=True)
+
+	def test_what_is_sold_by_the_roll_goes_at_the_price_of_the_roll_or_not_at_all(self):
+		for number in (770181, 770182):
+			self.at_the_shop(number, "Cloth", "300.00")
+		self.sold_by_the_roll(770181, 770182)
+		for number in (770181, 770182):
+			self.price(str(number), 35)
+		self.price("770181", 310, uom=ROLL)
+		self.tick()
+		counts = queue_prices(self.store.name, commit=False)
+		self.assertEqual((counts["listed"], counts["no_price"]), (1, 1))
+		[change] = self.price_changes()
+		self.assertEqual(frappe.db.get_value(CHANGE, change.name, "title"), f"Price 770181 ({ROLL}): 310.00")
+		shown = {row["item"]: row for row in report.rows(self.store.name, erp.PRICE_LIST)}
+		self.assertEqual(
+			(shown["770181"]["price"], shown["770181"]["unit"], shown["770181"]["code"]),
+			(310, ROLL, report.CHANGES),
+		)
+		# Eleven times the price of a yard would be 385 on a live shop: it says what is missing instead.
+		self.assertEqual((shown["770182"]["price"], shown["770182"]["code"]), (None, report.NO_PRICE))
+		self.assertIn(f"has no price above nought for one {ROLL}", shown["770182"]["words"])
+		# The price of the roll taken out of the list: what waits is taken back, with that reason.
+		frappe.db.delete("Item Price", {"item_code": "770181", "uom": ROLL})
+		self.assertEqual(queue_prices(self.store.name, commit=False)["taken_back"], 1)
+		self.assertIn(
+			f"has no price above nought for one {ROLL}",
+			frappe.db.get_value(CHANGE, change.name, "decision_note"),
+		)
+
+	def test_a_sale_by_the_roll_is_the_one_that_names_the_roll(self):
+		self.at_the_shop(770183, "Cloth", "310.00")
+		self.sold_by_the_roll(770183)
+		records = others(self.store.name)
+		self.price("770183", 30)
+		self.assertEqual(rates_in_units(records, erp.PRICE_LIST, sales_of), {})
+		self.price("770183", 290, uom=ROLL)
+		found = rates_in_units(records, erp.PRICE_LIST, sales_of)
+		self.assertEqual(found["770183", ROLL].price_list_rate, 290)
 
 	def test_what_is_asked_in_bulk_finds_what_an_order_finds(self):
 		"""The short way and the orders' own function, for every kind of number and SKU."""

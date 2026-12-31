@@ -68,6 +68,7 @@ from cetech_commerce_bridge.woocommerce.orders import (
 	_line_item,
 	_numbered_item,
 	only_a_charge,
+	sold_in,
 	waits_for_its_money,
 )
 from cetech_commerce_bridge.wording import in_words
@@ -1045,6 +1046,8 @@ def _lines(doc, record):
 				"shop_product": line.get("product_id"),
 				# Two Items it may be, where the shop's number and its SKU lead to different ones.
 				"either": [] if item else list(_numbered_item(doc.external_instance, line)[1] or []),
+				# The Item and the unit it is sold by, where the Item has that unit no more.
+				"no_unit": None if item else _unit_that_is_gone(doc.external_instance, line),
 			}
 		)
 	# An order that holds a charge and no goods, such as a delivery fee agreed later.
@@ -1061,6 +1064,11 @@ def _lines(doc, record):
 		for charge in only_a_charge(record)
 	]
 	return rows
+
+
+def _unit_that_is_gone(store, line):
+	unit, pieces = sold_in(store, line)
+	return [_numbered_item(store, line)[0], unit] if unit and not pieces else None
 
 
 def _way_words(line):

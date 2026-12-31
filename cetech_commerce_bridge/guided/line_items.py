@@ -32,7 +32,7 @@ from cetech_commerce_bridge.woocommerce import admin_pages
 ORDER = "Bridge Store Order"
 ITEM = "Item"
 CONNECTION = "Bridge Store Connection"
-OFF, VERSIONS, UNKNOWN, TWO = "off", "versions", "unknown", "two"
+OFF, VERSIONS, UNKNOWN, TWO, NO_UNIT = "off", "versions", "unknown", "two", "no unit"
 SWITCH_ON = "cetech_commerce_bridge.guided.line_items.switch_on"
 IT_IS = "cetech_commerce_bridge.guided.line_items.it_is"
 VERSIONS_NAMED = 6
@@ -66,7 +66,7 @@ def stopped_lines(lines):
 			continue
 		item = items.get(line["item"])
 		if not item:
-			case = TWO if line.get("either") else UNKNOWN
+			case = TWO if line.get("either") else NO_UNIT if line.get("no_unit") else UNKNOWN
 		elif cint(item.disabled):
 			case = OFF
 		elif cint(item.has_variants):
@@ -113,6 +113,8 @@ def say_so(card, order, lines=()):
 		make = _lesser(make)
 		if not first:
 			card["who"] = _("A System Manager says which one it is.")
+	elif line["case"] == NO_UNIT:
+		title, why, first, tip = _no_unit(line)
 	else:
 		title, why, first, tip = _unknown(order, line, at_shop, corrects)
 	if len(stopped) > 1:
@@ -235,6 +237,33 @@ def _two(order, line):
 			"Look which one it is, usually the one with stock. You say it once: every later order takes it too."
 		),
 	)
+
+
+def _no_unit(line):
+	"""The shop sells it by a unit, such as a box, that its Item had when that was written and has no more."""
+	item, unit = line["no_unit"]
+	why = _(
+		"The shop sells {0} by the {1}, and in ERPNext {2} has no unit {1} any more. Nobody can say how many go for one."
+	).format(line["name"], unit, item)
+	presses, tip = (
+		[],
+		_("Ask whoever looks after the stock items to add the unit {0} to {1}.").format(unit, item),
+	)
+	if frappe.has_permission(ITEM, "write"):
+		presses = [
+			{
+				"action": "open",
+				"label": _("Add the unit {0} to it").format(unit),
+				"doctype": ITEM,
+				"name": item,
+				"ask": None,
+				"does": _(
+					"It opens the product. Under Units of Measure, write {0} and how many are in one."
+				).format(unit),
+			}
+		]
+		tip = _("Then come back here and press Read the order from the shop again.")
+	return _("ERPNext does not know how many are in one {0}").format(unit), why, presses, tip
 
 
 def _may_say_which(order):
@@ -423,6 +452,9 @@ def it_is(order, number, item):
 	connection.check_permission("write")
 	row = next((row for row in connection.shop_numbers if cint(row.shop_number) == cint(number)), None)
 	if row:
+		if row.item != item:
+			# Its unit was one of the other product's.
+			row.unit = None
 		row.item = item
 	else:
 		connection.append("shop_numbers", {"shop_number": cint(number), "item": item})

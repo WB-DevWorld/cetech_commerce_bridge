@@ -2,12 +2,13 @@
  "actions": [],
  "allow_rename": 0,
  "creation": "2026-12-27 21:00:00",
- "description": "Which ERPNext Item a product or choice of a WooCommerce shop is, by its number at the shop.",
+ "description": "Which ERPNext Item a product or choice of a WooCommerce shop is, by its number at the shop, and the unit it is sold in there.",
  "doctype": "DocType",
  "engine": "InnoDB",
  "field_order": [
   "shop_number",
-  "item"
+  "item",
+  "unit"
  ],
  "fields": [
   {
@@ -26,10 +27,18 @@
    "options": "Item",
    "in_list_view": 1,
    "reqd": 1
+  },
+  {
+   "fieldname": "unit",
+   "fieldtype": "Link",
+   "label": "Sold At The Shop By",
+   "options": "UOM",
+   "in_list_view": 1,
+   "description": "Only where one at the shop is more than one in ERPNext, such as a box of 400 nails: a unit that the Item has under Units of Measure. An order then takes the whole box, and the price sent is the Item Price that names this unit. Empty: one at the shop is one in ERPNext."
   }
  ],
  "istable": 1,
- "modified": "2026-12-27 21:00:00.000000",
+ "modified": "2026-12-31 21:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Shop Number",

@@ -75,6 +75,7 @@ def others(store):
 			"pack": 1,
 			"model": None,
 			"item": None,
+			"unit": None,
 			"why": None,
 			"in_the_pim": 0,
 			**{field: row[field] for field in ("title", "sku", "regular_price", "sale_price", "read_on")},
@@ -82,7 +83,7 @@ def others(store):
 		if row.parent_id and row.parent_id in known:
 			record["why"] = _("The PIM knows its main product and not this choice.")
 		else:
-			record["item"], record["pack"], record["why"] = finder.find(row)
+			record["item"], record["pack"], record["unit"], record["why"] = finder.find(row)
 		records.append(record)
 	_same_item_other_price(records)
 	return records
@@ -133,23 +134,28 @@ class _Finder:
 		}
 
 	def find(self, row):
-		"""``(Item, pieces, None)``, or ``(None, 1, why not)``."""
+		"""``(Item, pieces, the unit it is sold by or None, None)``, or ``(None, 1, None, why not)``."""
 		sku = _own_sku(row)
-		item, pack, company = self._without_doubt(row, sku) or self._as_an_order(row, sku)
+		item, pack, company, unit = self._without_doubt(row, sku) or self._as_an_order(row, sku)
 		if not item:
 			if row.parent_id and row.sku and not sku:
-				return None, 1, _("It has no SKU of its own, only its main product's.")
-			return None, 1, _("No ERPNext Item is found for it: a web order with it waits for a person too.")
+				return None, 1, None, _("It has no SKU of its own, only its main product's.")
+			return (
+				None,
+				1,
+				None,
+				_("No ERPNext Item is found for it: a web order with it waits for a person too."),
+			)
 		if company and company != self.company:
-			return None, 1, _("Its SKU is the one of {0} for the Item {1}.").format(company, item)
+			return None, 1, None, _("Its SKU is the one of {0} for the Item {1}.").format(company, item)
 		found = self.items.get(item) or frappe.db.get_value(
 			"Item", item, ["disabled", "has_variants"], as_dict=True
 		)
 		if not found or cint(found.disabled):
-			return None, 1, _("Its Item {0} is switched off.").format(item)
+			return None, 1, None, _("Its Item {0} is switched off.").format(item)
 		if cint(found.has_variants):
-			return None, 1, _("Its Item {0} is a template: the choices have the prices.").format(item)
-		return item, flt(pack) or 1, None
+			return None, 1, None, _("Its Item {0} is a template: the choices have the prices.").format(item)
+		return item, flt(pack) or 1, unit, None
 
 	def _without_doubt(self, row, sku):
 		number = cint(row.store_id)
@@ -163,7 +169,7 @@ class _Finder:
 		):
 			return None
 		found = by_number or by_sku
-		return (found.name if found else None), 1, None
+		return (found.name if found else None), 1, None, None
 
 	def _as_an_order(self, row, sku):
 		from cetech_commerce_bridge.woocommerce.orders import _item_beyond_the_pim, _sku_of
@@ -174,9 +180,9 @@ class _Finder:
 			"product_id": cint(row.parent_id or row.store_id),
 			"variation_id": cint(row.store_id) if row.parent_id else 0,
 		}
-		item, pack, _company_of_it = _item_beyond_the_pim(self.store, line)
+		item, pack, _company_of_it, unit = _item_beyond_the_pim(self.store, line)
 		# Also where the number found the Item: an order whose SKU is another company's waits for a person.
-		return item, pack, _sku_of(line)[2]
+		return item, pack, _sku_of(line)[2], unit
 
 
 def _own_sku(row):
@@ -196,8 +202,8 @@ def _same_item_other_price(records):
 	found = {}
 	for record in records:
 		if record["item"]:
-			found.setdefault((record["item"], record["pack"]), []).append(record)
-	for (item, _pack), same in found.items():
+			found.setdefault((record["item"], record["pack"], record["unit"]), []).append(record)
+	for (item, _pack, _unit), same in found.items():
 		if len({flt(record["regular_price"]) for record in same if record["regular_price"]}) < 2:
 			continue
 		numbers = ", ".join(record["path"].rsplit("/", 1)[-1] for record in same)

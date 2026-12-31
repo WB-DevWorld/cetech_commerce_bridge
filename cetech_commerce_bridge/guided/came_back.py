@@ -20,6 +20,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, format_date, strip_html
 
+from cetech_commerce_bridge import sold_by
 from cetech_commerce_bridge.collection import DELIVERABLE
 from cetech_commerce_bridge.guided import addresses, after_sale, lowered
 from cetech_commerce_bridge.woocommerce import admin_pages
@@ -44,7 +45,7 @@ def pieces(sales_orders):
 		return {}
 	found, unsent = {}, set()
 	for row in frappe.db.sql(
-		"""select line.parent, line.item_name, line.item_code, line.uom, line.returned_qty,
+		"""select line.parent, line.item_name, line.item_code, line.uom, line.stock_uom, line.returned_qty,
 			line.qty - line.delivered_qty as missing
 		from `tabSales Order Item` line join `tabSales Order` so on so.name = line.parent
 		where line.parent in %s and so.docstatus = 1 and so.skip_delivery_note = 0
@@ -58,7 +59,7 @@ def pieces(sales_orders):
 			unsent.add(row.parent)
 			continue
 		found.setdefault(row.parent, []).append(
-			frappe._dict(item=row.item_name or row.item_code, pieces=flt(row.missing), uom=row.uom)
+			frappe._dict(item=sold_by.title(row), pieces=flt(row.missing), uom=row.uom)
 		)
 	return {name: rows for name, rows in found.items() if name not in unsent}
 

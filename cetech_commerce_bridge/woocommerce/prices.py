@@ -163,7 +163,9 @@ def queue_prices(store, commit=True):
 	records = price_records(store)
 	items = {record["item"] for record in records if record["item"]}
 	rates = rates_of(items, price_list)
+	in_units = rates_in_units(records, price_list)
 	sales = sales_of(items, sale_list) if sale_list else {}
+	unit_sales = rates_in_units(records, sale_list, sales_of) if sale_list else {}
 	last_prices = last_changes(store, {_key(record, "price") for record in records if record["item"]}, PRICE)
 	last_sales = (
 		last_changes(store, {_key(record, "sale") for record in records if record["item"]}, SALE)
@@ -176,12 +178,18 @@ def queue_prices(store, commit=True):
 			counts["no_item"] += 1
 			continue
 		key = _key(record, "price")
-		price = _price_of(rates.get(record["item"]), record["pack"])
+		price = price_of_record(record, rates, in_units)
 		if price is None:
 			counts["no_price"] += 1
-			price_reasons[key] = _(
-				"Taken back: {0} has no price above nought in {1} any more, so this price is not sent. If it should have one, enter it there: it goes on the send list within the hour."
-			).format(record["item"], price_list)
+			price_reasons[key] = (
+				_("Taken back: {0} So this price is not sent.").format(
+					no_price_for_the_unit(record, price_list)
+				)
+				if record.get("unit")
+				else _(
+					"Taken back: {0} has no price above nought in {1} any more, so this price is not sent. If it should have one, enter it there: it goes on the send list within the hour."
+				).format(record["item"], price_list)
+			)
 			sale_reasons[_key(record, "sale")] = _(
 				"Taken back: {0} has no price above nought in {1} any more, and a sale price goes only with one, so this sale price is not sent."
 			).format(record["item"], price_list)
@@ -190,7 +198,15 @@ def queue_prices(store, commit=True):
 		if sale_list:
 			seen_sales.add(
 				_queue_sale(
-					store, record, price, sale_list, price_list, counts, waiting_sales, sales, last_sales
+					store,
+					record,
+					price,
+					sale_list,
+					price_list,
+					counts,
+					waiting_sales,
+					_sale_of_record(record, sales, unit_sales),
+					last_sales,
 				)
 			)
 		before = last_prices.get(key, NEVER)
@@ -208,7 +224,7 @@ def queue_prices(store, commit=True):
 			operation=PRICE,
 			business_key=key,
 			payload=payload,
-			title=_("Price {0}: {1}").format(record["item"], price),
+			title=_("Price {0}: {1}").format(_item_and_unit(record), price),
 			revision=before.revision + 1,
 		)
 		# One number at the store may be kept for two languages: the second then finds this one.
@@ -263,15 +279,14 @@ def _key(record, kind):
 	return record["key"].replace("stock:", f"{kind}:", 1)
 
 
-def _queue_sale(store, record, price, sale_list, price_list, counts, waiting_sales, sales, last_sales):
+def _queue_sale(store, record, price, sale_list, price_list, counts, waiting_sales, wanted, last_sales):
 	"""Put the product's sale on the send list when it changed, or a sale to end. Returns its key.
 
 	When the list gives no sale, a sale still waiting to go is taken back first, so that only a sale
-	the store app sent is ended. `waiting_sales`: the products with a sale change waiting. `sales` and
-	`last_sales`: each Item's sale in the list, and each product's last sale change, read before.
+	the store app sent is ended. `waiting_sales`: the products with a sale change waiting. `wanted` and
+	`last_sales`: its sale in the list, and each product's last sale change, read before.
 	"""
 	key = _key(record, "sale")
-	wanted = _sale_of(sales.get(record["item"]), record["pack"])
 	reason = None
 	if wanted is None:
 		reason = _(
@@ -305,7 +320,7 @@ def _queue_sale(store, record, price, sale_list, price_list, counts, waiting_sal
 		business_key=key,
 		payload=payload,
 		title=(
-			_("Sale price {0}: {1}").format(record["item"], wanted["sale_price"])
+			_("Sale price {0}: {1}").format(_item_and_unit(record), wanted["sale_price"])
 			if wanted["sale_price"]
 			else _("Sale ended: {0}").format(record["item"])
 		),
@@ -349,13 +364,57 @@ def _sale_in(payload):
 	return {field: payload.get(field) for field in NO_SALE} if payload else None
 
 
-def store_price(item, price_list, pack=1):
+def store_price(item, price_list, pack=1, unit=None):
 	"""The store's price for an item (times the pack's quantity), as WooCommerce writes it, or None.
 
 	The item's price in the list for no customer, no supplier and no batch, valid today, in the
-	item's own unit or with no unit given. None when there is none, or it is nought or less.
+	item's own unit or with no unit given. None when there is none, or it is nought or less. With a
+	``unit`` the price that names it, and no other (``price_of_record``).
 	"""
+	if unit:
+		return _price_of(rates_of([item], price_list, unit).get(item), 1)
 	return _price_of(rates_of([item], price_list).get(item), pack)
+
+
+def price_of_record(record, rates, in_units):
+	"""The store's price for a row of ``price_records``, from what ``rates_of`` and ``rates_in_units`` read.
+
+	Where a person wrote that the shop sells it by the box, only an Item Price that names the box counts.
+	The price of one piece times 400 is no price of a box: a box is cheaper, and on a live shop no price is
+	better than a wrong one (31 Dec 2026)."""
+	if record.get("unit"):
+		return _price_of(in_units.get((record["item"], record["unit"])), 1)
+	return _price_of(rates.get(record["item"]), record["pack"])
+
+
+def _sale_of_record(record, sales, unit_sales):
+	if record.get("unit"):
+		return _sale_of(unit_sales.get((record["item"], record["unit"])), 1)
+	return _sale_of(sales.get(record["item"]), record["pack"])
+
+
+def rates_in_units(records, price_list, read=None):
+	"""``{(Item, unit): what ``read`` finds}`` for the rows of ``price_records`` that are sold in a unit of their
+	own: ``rates_of``, or ``sales_of`` for a list of sale prices."""
+	items = {}
+	for record in records:
+		if record["item"] and record.get("unit"):
+			items.setdefault(record["unit"], set()).add(record["item"])
+	return {
+		(item, unit): found
+		for unit, some in items.items()
+		for item, found in (read or rates_of)(some, price_list, unit).items()
+	}
+
+
+def no_price_for_the_unit(record, price_list):
+	return _(
+		"The shop sells {0} by the {1}, and {2} has no price above nought for one {1}. Enter an Item Price with the unit {1} there."
+	).format(record["item"], record["unit"], price_list)
+
+
+def _item_and_unit(record):
+	return f"{record['item']} ({record['unit']})" if record.get("unit") else record["item"]
 
 
 def _price_of(rate, pack):
@@ -363,51 +422,59 @@ def _price_of(rate, pack):
 	return f"{amount:.2f}" if amount > 0 else None
 
 
-def rates_of(items, price_list):
+def rates_of(items, price_list, unit=None):
 	"""``{Item: its rate in this list today}``, for those that have one (see ``store_price``)."""
 	rows = _first_of_each(
 		items,
 		price_list,
 		"(price.valid_from is null or price.valid_from <= %(today)s)",
 		"price.valid_from desc, price.modified desc",
+		unit,
 	)
 	return {item: row.price_list_rate for item, row in rows.items()}
 
 
-def sales_of(items, sale_list):
+def sales_of(items, sale_list, unit=None):
 	"""``{Item: its row in the sale list}``: the one that runs today, else the next one to start."""
 	running = _first_of_each(
 		items,
 		sale_list,
 		"(price.valid_from is null or price.valid_from <= %(today)s)",
 		"price.valid_from desc, price.modified desc",
+		unit,
 	)
 	coming = _first_of_each(
 		{item for item in items if item not in running},
 		sale_list,
 		"price.valid_from > %(today)s",
 		"price.valid_from asc, price.modified desc",
+		unit,
 	)
 	return running | coming
 
 
-def _first_of_each(items, price_list, when, order):
+def _first_of_each(items, price_list, when, order, unit=None):
 	"""``{Item: the first of its prices in this list, in this order}``: for no customer, no supplier
-	and no batch, in the item's own unit or with no unit given, and not ended."""
+	and no batch, in the item's own unit or with no unit given (or in ``unit``), and not ended."""
 	found = {}
 	names = {item for item in items if item}
 	for some in create_batch(sorted(names), AT_ONCE):
-		for row in _price_rows(some, price_list, when, order):
+		for row in _price_rows(some, price_list, when, order, unit):
 			found.setdefault(row.item_code, row)
 	if any(item not in names for item in found):
 		# The database reads two spellings of a code as one (capitals, accents): so does this.
 		for name in names - found.keys():
-			if rows := _price_rows([name], price_list, when, order):
+			if rows := _price_rows([name], price_list, when, order, unit):
 				found[name] = rows[0]
 	return found
 
 
-def _price_rows(items, price_list, when, order):
+def _price_rows(items, price_list, when, order, unit=None):
+	in_unit = (
+		"price.uom = %(unit)s"
+		if unit
+		else "(ifnull(price.uom, '') = '' or price.uom = ifnull(item.stock_uom, ''))"
+	)
 	return frappe.db.sql(
 		f"""select price.item_code, price.price_list_rate, price.valid_from, price.valid_upto
 		from `tabItem Price` price
@@ -415,10 +482,10 @@ def _price_rows(items, price_list, when, order):
 		where price.item_code in %(items)s and price.price_list = %(price_list)s
 			and ifnull(price.customer, '') = '' and ifnull(price.supplier, '') = ''
 			and ifnull(price.batch_no, '') = ''
-			and (ifnull(price.uom, '') = '' or price.uom = ifnull(item.stock_uom, ''))
+			and {in_unit}
 			and (price.valid_upto is null or price.valid_upto >= %(today)s) and {when}
 		order by {order}""",
-		{"items": tuple(items), "price_list": price_list, "today": getdate(nowdate())},
+		{"items": tuple(items), "price_list": price_list, "today": getdate(nowdate()), "unit": unit},
 		as_dict=True,
 	)
 

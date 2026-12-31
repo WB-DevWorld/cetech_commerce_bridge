@@ -149,6 +149,15 @@
 				return { filters: GROUP_QUERIES[fieldname] };
 			});
 		});
+		// Units as ERPNext's own forms offer them. One that the Item of the row does not have is refused
+		// when the form is saved, and the refusal names those it has.
+		frm.set_query("unit", "shop_numbers", function (doc, cdt, cdn) {
+			const row = (doc.shop_numbers || []).find((line) => line.name === cdn) || {};
+			return {
+				query: "erpnext.controllers.queries.get_item_uom_query",
+				filters: { item_code: row.item || "" },
+			};
+		});
 	}
 
 	// A row added by hand to B2BKing Groups starts with no Customer Group and no price list: Frappe's
