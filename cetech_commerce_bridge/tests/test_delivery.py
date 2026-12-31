@@ -326,6 +326,20 @@ class TestKeptOnTheStoreOrder(DeliveryCase):
 		)
 		self.assertEqual((kept.de_charge, kept.de_cash_on_delivery, kept.de_shipment), (25, 1, "Made"))
 
+	def test_a_reading_that_brings_nothing_new_leaves_the_orders_time_alone(self):
+		"""Also where the engine names no charge: that is empty in the record and 0 in the database."""
+		self.keep_details()
+		record = engine_order(1103)
+		for meta in record["meta_data"]:
+			if meta["key"] == "_cetech_de_delivery_quote_snapshot":
+				meta["value"] = package(package_total_delivery_amount=None)
+		self.assertIsNone(delivery.details(record)["de_charge"])
+		self.read(record)
+		name = self.kept(1103).name
+		frappe.db.set_value(ORDER, name, "modified", "2026-01-01 08:00:00", update_modified=False)
+		self.read(record)
+		self.assertEqual(str(frappe.db.get_value(ORDER, name, "modified")), "2026-01-01 08:00:00")
+
 
 class TestTheDraftSalesOrder(DeliveryCase):
 	def comments(self, sales_order):

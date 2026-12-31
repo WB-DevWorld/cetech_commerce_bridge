@@ -2689,6 +2689,12 @@ def _invoice_group():
 			PAYMENT_ENTRY,
 			withdrawn.HERE + "refund_for",
 		),
+		"give_back": (
+			_("Order {0}: give the customer their money back"),
+			_("the shop's order changed on {0}"),
+			PAYMENT_ENTRY,
+			None,
+		),
 		"refund_draft": (
 			_("Order {0}: check and book the money that went back"),
 			_("the shop's order changed on {0}"),

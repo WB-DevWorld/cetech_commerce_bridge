@@ -749,8 +749,13 @@ class TestTheCourier(DispatchCase):
 		self.assertIn(note.name, [row["delivery_note"] for row in manager.ready()["orders"]])
 		with self.assertRaises(frappe.ValidationError):
 			manager.send_by_courier([note.name], "Swoove")
-		made = manager.send_by_courier([note.name], "Yango")["shipments"][note.name]
+		said = {note.name: {"weight": 1.5, "count": 2}}
+		for nothing in ({"weight": 0, "count": 1}, {"weight": 1, "count": -1}):
+			with self.assertRaises(frappe.ValidationError):
+				manager.send_by_courier([note.name], "Yango", {note.name: nothing})
+		made = manager.send_by_courier([note.name], "Yango", frappe.as_json(said))["shipments"][note.name]
 		shipment = frappe.get_doc("Shipment", made)
+		self.assertEqual([(row.weight, row.count) for row in shipment.shipment_parcel], [(1.5, 2)])
 		self.assertEqual(
 			(shipment.docstatus, shipment.carrier, shipment.delivery_customer), (0, "Yango", note.customer)
 		)
@@ -758,3 +763,29 @@ class TestTheCourier(DispatchCase):
 		self.assertNotIn(note.name, [row["delivery_note"] for row in manager.ready()["orders"]])
 		self.assertEqual(manager.send_by_courier([note.name], "Bolt")["shipments"][note.name], made)
 		self.assertEqual(manager.ready()["couriers"], ["Yango", "Bolt"])
+
+	def test_a_couriers_shipment_has_all_that_erpnext_wants_when_it_goes(self):
+		"""Until 31 Dec 2026 the last press of the storekeeper, Say it is with the courier, ended in ERPNext's
+		refusal: nobody handed the parcel over, the courier had nobody to phone, and no parcel stood there."""
+		self.configure(pickup_address=self.shop_address(), couriers="Yango")
+		_order, note = self.packed()
+		for contact in frappe.get_all(
+			"Dynamic Link",
+			{"parenttype": "Contact", "link_doctype": "Customer", "link_name": note.customer},
+			pluck="parent",
+		):
+			frappe.delete_doc("Contact", contact, force=True, ignore_permissions=True)
+		made = manager.send_by_courier([note.name], "Yango", {note.name: {"weight": 1}})
+		shipment = frappe.get_doc("Shipment", made["shipments"][note.name])
+		self.assertEqual(shipment.pickup_contact_person, "dispatch.stock_manager@example.test")
+		self.assertEqual(
+			frappe.db.get_value(
+				"Dynamic Link",
+				{"parenttype": "Contact", "parent": shipment.delivery_contact_name},
+				"link_name",
+			),
+			note.customer,
+		)
+		self.assertTrue(shipment.pickup_address and shipment.delivery_address)
+		shipment.submit()
+		self.assertEqual(shipment.status, "Submitted")

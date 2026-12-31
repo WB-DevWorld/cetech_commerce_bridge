@@ -103,9 +103,10 @@
 		return list;
 	}
 
-	// The form's ways back: a request behind it keeps its own, and the list stands beside it.
-	function wayBack(list) {
-		return { go: "", label: t("Return to {0}", [list.title]), list: true };
+	// The form's ways back: a request behind it keeps its own, and the list stands beside it. Once nothing
+	// more waits in the list it is no longer on the page, so the way back names the page.
+	function wayBack(list, empty) {
+		return { go: "", label: empty ? t("Return to Orders and Shops") : t("Return to {0}", [list.title]), list: true };
 	}
 
 	function returning() {

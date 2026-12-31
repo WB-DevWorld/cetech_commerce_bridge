@@ -404,6 +404,19 @@
 		else frappe.set_route("Form", record.doctype, record.name);
 	}
 
+	// A button that leads to the form it stands on, such as Change the Sales Order: a press that only opened
+	// the same page again looked like nothing at all. It goes on to what is to be changed there.
+	function isOpen(frm, record) {
+		return Boolean(frm && record && frm.doc && frm.doctype === record.doctype && frm.doc.name === record.name);
+	}
+
+	// ERPNext's own window for a submitted order, where the form offers it; the lines themselves for a draft.
+	function toTheGoods(frm) {
+		const update = (frm.custom_buttons || {})[t("Update Items")];
+		if (update) return update.trigger("click");
+		return frm.scroll_to_field("items");
+	}
+
 	// The order or the product in the shop's own admin (woocommerce/admin_pages.py), in a tab of its own, so
 	// that this page is still there when the person comes back.
 	function openAtTheShop(address) {
@@ -598,7 +611,7 @@
 		const frappe = context.frappe;
 		const frm = context.frm;
 		if (!button) return;
-		if (button.action === "open") return open(frappe, button);
+		if (button.action === "open") return isOpen(frm, button) ? toTheGoods(frm) : open(frappe, button);
 		if (button.action === "route") return frappe.set_route(button.route);
 		if (button.action === "post") return post(button, context);
 		if (button.action === "shop") return openAtTheShop(button.url);

@@ -147,6 +147,9 @@ test("the next one is named with its goods, and how many wait after it", () => {
 	assert.match(html, /Purchase Order PO-2 · 4 × Hammer · 3 more wait in Goods to receive\./);
 	assert.match(list.nextHtml({ title: "Goods to receive", left: 1, next: next }, false), /btn-default".*The last one in Goods to receive\./);
 	assert.match(list.nextHtml({ title: "Goods to receive", left: 0, next: null }, false), /Goods to receive: nothing more waits there\./);
+	// The list is not on the page any more, so the way back names the page.
+	assert.equal(list.wayBack({ title: "Goods to receive" }).label, "Return to Goods to receive");
+	assert.equal(list.wayBack({ title: "Goods to receive" }, true).label, "Return to Orders and Shops");
 });
 
 test("going on keeps the rest of the list, and gives it back when it was refused", () => {
