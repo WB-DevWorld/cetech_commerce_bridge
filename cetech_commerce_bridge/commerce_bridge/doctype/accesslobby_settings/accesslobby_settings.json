@@ -14,6 +14,12 @@
   "client_id",
   "client_secret",
   "ask_url",
+  "only_section",
+  "only_accesslobby",
+  "only_column",
+  "password_users",
+  "waiting_section",
+  "waiting",
   "addresses_section",
   "addresses"
  ],
@@ -68,6 +74,41 @@
    "description": "The page at AccessLobby where a person asks to be let into this site. Somebody who signs in without access gets a button to it. Each site has its own page. Leave empty for no button."
   },
   {
+   "fieldname": "only_section",
+   "fieldtype": "Section Break",
+   "label": "Passwords",
+   "depends_on": "eval:doc.enabled"
+  },
+  {
+   "fieldname": "only_accesslobby",
+   "fieldtype": "Check",
+   "label": "Staff Sign In Only with AccessLobby",
+   "default": "0",
+   "description": "Passwords stop working for staff. The Administrator and customers keep theirs. Whoever is signed in now stays signed in. Save the settings above first, and connect your own account. If AccessLobby does not answer, sign in as Administrator and take this tick away."
+  },
+  {
+   "fieldname": "only_column",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "password_users",
+   "fieldtype": "Table MultiSelect",
+   "label": "Staff Who May Still Use a Password",
+   "options": "Assignment Rule User",
+   "description": "Keep this short: one or two people who can come in while AccessLobby does not answer."
+  },
+  {
+   "fieldname": "waiting_section",
+   "fieldtype": "Section Break",
+   "label": "Staff Not Connected Yet",
+   "depends_on": "eval:doc.enabled"
+  },
+  {
+   "fieldname": "waiting",
+   "fieldtype": "HTML",
+   "label": "Staff Not Connected"
+  },
+  {
    "fieldname": "addresses_section",
    "fieldtype": "Section Break",
    "label": "Addresses to Register at AccessLobby"
@@ -80,7 +121,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-27 22:30:00.000000",
+ "modified": "2026-12-31 11:30:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "AccessLobby Settings",

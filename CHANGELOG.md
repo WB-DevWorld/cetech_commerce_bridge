@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Staff sign in only with AccessLobby
+
+- New box **Staff Sign In Only with AccessLobby** in AccessLobby Settings, off. Ticked, it refuses the password, the email link and a reset password for staff. The Administrator, customers and the logins under **Staff Who May Still Use a Password** keep theirs. It can be ticked only by a System Manager whose own account is connected, while AccessLobby answers.
+- **Make a joining link**, for staff who are not connected yet: works once, for 24 hours, and ties one login to the AccessLobby account of the person who opens it, by person number.
+- The sign-in page and the pages after a refusal say which way in works. How to go back when AccessLobby does not answer: `docs/SIGN_IN.md`.
+- Upgrading: `bench migrate`. Nothing changes until the box is ticked.
+
 ## 0.38.0 — 2026-12-31
 
 **Upgrade:** `bench migrate`, new boxes (all off) and one patch, which closes the lines of drafts that somebody discarded earlier. Goes into one image with PIM 0.44.0. Nothing new is sent or booked until a box is ticked. Staff see at once: Orders and Shops leads through goods an order lacks, market purchases, supplier prices and bills, customer invoices, returns and after-sales, and a list names its next row.

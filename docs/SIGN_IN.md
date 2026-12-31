@@ -10,7 +10,7 @@ ERPNext's own Social Login Key cannot be used for AccessLobby: it sends no PKCE 
 2. From then on: **Login with AccessLobby** on the sign-in page.
 3. `/signin/accesslobby` also signs out, here and of AccessLobby, and disconnects.
 
-The password goes on working all the time. The Administrator, website users and switched-off users can only use, or be refused by, the password page.
+The password goes on working, unless the site has **Staff Sign In Only with AccessLobby** (below). The Administrator, website users and switched-off users can only use, or be refused by, the password page.
 
 ## Back to the page they wanted
 
@@ -19,6 +19,23 @@ Whoever opens a page while signed out comes to that page after signing in, with 
 This also holds when a sign-in comes to nothing. There are 30 minutes to finish one, as long as the link in AccessLobby's own email works. After a sign-in that was late, stopped, refused or met an outage, **Try again** and **Sign in with your password** both lead on to the wanted page, for up to 8 hours and only in the same browser. Somebody who has yet to connect their account does that first and goes on with **Back to work**.
 
 A person whom nobody has let in yet gets the button **Ask to be let in**, if **Where to Ask for Access** is filled in. It opens in another tab, so that **Try again** is still there after the yes.
+
+## Only with AccessLobby
+
+**Staff Sign In Only with AccessLobby** in AccessLobby Settings closes every other way in for staff: the password, a link by email, a password that was just reset. It is off until a System Manager ticks it.
+
+- The **Administrator** and customers keep their password. So does everybody under **Staff Who May Still Use a Password**: one or two people who can come in while AccessLobby does not answer.
+- The sign-in page says so, leads on to AccessLobby, and has **Use a password instead** for those few.
+- Whoever is signed in with a password at that moment stays in until that session ends. To end it sooner, use Sessions on their User. Keys of programs (API keys) go on working: they open no session.
+- Somebody who may impersonate a user still can.
+
+It can be ticked only by a System Manager who has connected their own AccessLobby account, once the settings above it are saved and AccessLobby answers. So the Administrator cannot tick it, and nobody can lock everybody out with a wrong address. While it is ticked those settings cannot be changed.
+
+**A person with no connection yet** has no password to connect with, so a System Manager gives them a joining link: AccessLobby Settings, *Staff Not Connected Yet*, **Make a joining link**. The person opens it, reads whose login it is, signs in at AccessLobby with their password there, and is in. The link works once, for 24 hours; a newer one replaces it. It is spent only when it worked, so somebody who has not been let in at AccessLobby yet can use the same link after the yes. Whoever holds it gets into that login: hand it to that person alone. The User's page records who made one and when. Only a digest is kept; a link lost with the cache is made again.
+
+**Before ticking it**: let every person in at AccessLobby (a grant), look at the list *Staff Not Connected Yet*, and see that somebody has the Administrator's password.
+
+**When AccessLobby does not answer**: open the sign-in page, **Use a password instead**, sign in as Administrator, take the tick away and save. All passwords work again at once. That needs no answer from AccessLobby.
 
 ## What always holds
 
@@ -61,6 +78,6 @@ A page that refuses shows a reference and a short reason, such as `application_e
 
 Code: `cetech_commerce_bridge/signin/` (its head comment is the map). `client.py` is the only file that calls AccessLobby. Tests: `tests/test_sign_in.py`; no service is reached. The contract is AccessLobby's `docs/integration-contract-v0.1.md`. The addresses below `/signin/accesslobby` are registered there: never rename them.
 
-Tried on 24 December 2026 against AccessLobby's own code run locally (its Keycloak set-up and its API): connecting, signing in, the refusals, sign-out from both sides, access taken away, an outage. Walked again on 27 December in a browser, each time with an address that has a query: refused and then let in, 31 minutes late, stopped, not connected yet, an outage during a sign-in and during work, a session ended while working.
+Tried on 24 December 2026 against AccessLobby's own code run locally (its Keycloak set-up and its API): connecting, signing in, the refusals, sign-out from both sides, access taken away, an outage. Walked again on 27 December in a browser, each time with an address that has a query: refused and then let in, 31 minutes late, stopped, not connected yet, an outage during a sign-in and during work, a session ended while working. On 31 December, only with AccessLobby: a password refused, the Administrator let in, a joining link used once on a phone's width, an outage and the way back.
 
 On staging since the same day, against AccessLobby's staging: the owner connected an account, signed out and signed in again. Not yet tried there: an account without a grant, and a sign-out of all apps at AccessLobby. On that day AccessLobby's production still gave the older receipt (about 15 minutes a session): look again before production is set up.

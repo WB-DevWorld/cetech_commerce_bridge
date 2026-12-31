@@ -4,8 +4,9 @@
 """The way in: off to AccessLobby, and back with an answer that is checked before anything opens.
 
 Two purposes. ``sign_in`` opens the ERPNext user that is connected to the AccessLobby person.
-``connect`` makes that connection, for someone already signed in here with their password; for it
-AccessLobby asks for the password again, however short ago it was typed.
+``connect`` makes that connection, for someone already signed in here with their password, and
+``join`` makes it for whoever holds a joining link (``only.py``). For both AccessLobby asks for its
+password again, however short ago it was typed.
 """
 
 import base64
@@ -27,6 +28,7 @@ from cetech_commerce_bridge.signin import (
 	SignInError,
 	address,
 	client,
+	only,
 	sessions,
 	settings,
 	tokens,
@@ -56,7 +58,7 @@ def _wanted_key(state):
 	return f"accesslobby_wanted:{_digest(state)}"
 
 
-def begin(purpose, redirect_to=None):
+def begin(purpose, redirect_to=None, code=None):
 	"""The address at AccessLobby to send this browser to."""
 	conf = settings()
 	endpoint = client.metadata()["authorization_endpoint"]
@@ -89,6 +91,10 @@ def begin(purpose, redirect_to=None):
 	if purpose == "connect":
 		flow.update(user=may_connect(frappe.session.user), session=hash_sid(frappe.session.sid))
 		ask.update(prompt="login", max_age="0")
+	elif purpose == "join":
+		only.user_of(code)
+		flow.update(code=code, redirect_to=join_path(code))
+		ask.update(prompt="login", max_age="0")
 	frappe.cache.set_value(_flow_key(state), flow, expires_in_sec=MINUTES * 60)
 	# Apart from the flow, which is gone once it has been used or is too old.
 	frappe.cache.set_value(
@@ -111,19 +117,22 @@ def finish(answer, reference):
 	if not isinstance(code, str) or not code or (issuer and issuer != settings().issuer):
 		raise SignInError("invalid", "answer_incomplete")
 
-	connecting = flow["purpose"] == "connect"
+	purpose = flow["purpose"]
+	afresh = purpose in ("connect", "join")
 	id_token, access_token = client.exchange_code(code, flow["verifier"], address("callback"))
-	identity = tokens.read_id_token(id_token, flow["nonce"], flow["began"] if connecting else None)
+	identity = tokens.read_id_token(id_token, flow["nonce"], flow["began"] if afresh else None)
 	access_ends = tokens.check_access_token(access_token, identity)
 	client.check_entry(access_token, reference)
 	person, receipt = client.who_is_it(access_token, reference)
 
-	if connecting:
+	if purpose == "connect":
 		connect(flow, identity, person)
-	else:
-		user = connected_user(identity, person)
-		sessions.open_session(user, identity, receipt, access_ends)
-	return flow["purpose"], flow["redirect_to"]
+		return purpose, flow["redirect_to"]
+	if purpose == "join":
+		join(flow["code"], identity, person)
+	user = connected_user(identity, person)
+	sessions.open_session(user, identity, receipt, access_ends)
+	return purpose, None if purpose == "join" else flow["redirect_to"]
 
 
 def _take_flow(state):
@@ -180,7 +189,18 @@ def connect(flow, identity, person):
 		or sessions.KEY in frappe.session.data
 	):
 		raise SignInError("ended", "other_session")
-	user = may_connect(flow["user"])
+	_tie(flow["user"], identity, person)
+
+
+def join(code, identity, person):
+	"""The same for somebody who holds a joining link. It is spent once the two are tied."""
+	user = only.user_of(code)
+	_tie(user, identity, person)
+	only.forget_joining_link(user)
+
+
+def _tie(user, identity, person):
+	user = may_connect(user)
 	if frappe.db.exists(LINK, {"user": user}):
 		raise SignInError("refused", "user_already_connected")
 	if frappe.db.exists(LINK, {"person_id": person}):
@@ -243,6 +263,10 @@ def with_wanted(path, wanted):
 	"""``path`` with the wanted page as its ``redirect-to``: the whole address as one value, or the
 	part of its own query behind the first & is lost."""
 	return f"{path}?redirect-to={quote(wanted, safe='')}" if wanted else path
+
+
+def join_path(code):
+	return f"/{BASE}/join?code={quote(code, safe='')}"
 
 
 def home_path(wanted=None):
