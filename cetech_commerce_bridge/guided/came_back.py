@@ -14,6 +14,8 @@ A parcel whose courier said that it failed is not asked about here: its order le
 by itself (guided/courier.py). Nothing is kept for all this: it is read from ERPNext's own numbers.
 """
 
+import re
+
 import frappe
 from frappe import _
 from frappe.utils import cint, flt, format_date, strip_html
@@ -395,8 +397,11 @@ def before_all_is_sent(card, order, facts):
 
 def _says_a_refund(order):
 	"""Whether the order waits for a person over a refund, and not over a changed total or another payment
-	question: the sentence it waits with names what went back (``wording.refunded_after_its_sales_order``)."""
-	return f"{flt(order.refunded_total):.2f}" in str(order.problem or "")
+	question: the sentence it waits with names what went back (``wording.refunded_after_its_sales_order``).
+	The amount is looked for as a whole: 0.00 stands in "60.00" too, and an order that was only changed at the
+	shop was told that the shop gave 0.00 back."""
+	went = flt(order.refunded_total)
+	return went > 0 and bool(re.search(rf"(?<![\d.,]){went:.2f}(?!\d)", str(order.problem or "")))
 
 
 def _given_back(order, asked):
