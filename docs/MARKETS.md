@@ -21,6 +21,7 @@ Built on 28 November 2026 for feature 5 of the Commerce Bridge brief. **Switched
 | Warehouse for Order Lines | A warehouse of that company |
 | Sales Tax Template | A template of that company (see Tax below). Optional |
 | Account for Delivery Charges, Account for Other Charges, Account for Tax | Accounts of that company, for a delivery charge, a fee that a WooCommerce shop's plugin added, and a tax the store charged. Optional; without one, an order with that charge waits for a person |
+| Item for a Charge on Its Own | An Item that is sold and not kept in stock, such as Delivery fee: an order of a WooCommerce shop that holds a charge and no goods is booked under it. Optional; without one, such an order waits for a person |
 | Warehouses Whose Stock the Stores Show | Warehouses of that company |
 | Price List for the Store's Prices | A selling price list in the market's currency. It also fills the Selling Price List of the draft Sales Orders |
 | Price List for Sale Prices | Optional: a second selling price list in the market's currency, as on a Store Connection (`docs/PRICES.md`) |

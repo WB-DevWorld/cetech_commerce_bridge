@@ -206,10 +206,12 @@ class BridgeStoreConnection(Document):
 
 	def _check_orders_money(self):
 		"""The cost centre for orders and the accounts payments are paid into (payments.py)."""
-		from cetech_commerce_bridge.markets import cost_center_problem
+		from cetech_commerce_bridge.markets import cost_center_problem, fee_item_problem
 		from cetech_commerce_bridge.payments import check_payment_accounts
 
 		if problem := cost_center_problem(self.order_cost_center, self.order_company):
+			frappe.throw(problem, frappe.ValidationError)
+		if problem := fee_item_problem(self.fee_item):
 			frappe.throw(problem, frappe.ValidationError)
 		check_payment_accounts(self)
 

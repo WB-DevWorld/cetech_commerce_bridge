@@ -29,19 +29,30 @@ def say_so(card, order):
 		return False
 	if kind_of(order.external_instance) == MEDUSA or not order.store_record:
 		return False
-	from cetech_commerce_bridge.woocommerce.orders import charges_of, no_account_words, place_of
+	from cetech_commerce_bridge.woocommerce.orders import (
+		charge_words,
+		charges_of,
+		no_account_words,
+		no_fee_item_words,
+		only_a_charge,
+		place_of,
+	)
 
 	settings = store_values(order.external_instance)
 	if not settings:
 		return False
-	charges = charges_of(order, json.loads(order.store_record), settings)
+	record = json.loads(order.store_record)
+	charges = charges_of(order, record, settings)
+	alone = only_a_charge(record)
 	doctype, name = place_of(settings)
-	labels = {box: _(frappe.get_meta(doctype).get_label(box)) for box in (*ALWAYS, *(c.box for c in charges))}
+	boxes = (*ALWAYS, *(charge.box for charge in charges), *(["fee_item"] if alone else []))
+	labels = {box: _(frappe.get_meta(doctype).get_label(box)) for box in boxes}
 	empty = [labels[box] for box in ALWAYS if not settings.get(box)]
 	without = [charge for charge in charges if not charge.account]
+	no_item = alone and not settings.fee_item
 	make = [button for button in card["buttons"] if button.get("action") == "make"]
 	rest = [button for button in card["buttons"] if button.get("action") != "make"]
-	if not empty and not without:
+	if not empty and not without and not no_item:
 		if not make or not any(label in str(order.problem or "") for label in labels.values()):
 			return False
 		card.update(
@@ -53,6 +64,9 @@ def say_so(card, order):
 	may = frappe.has_permission(doctype, "write", doc=name)
 	said = [_("{0} is empty in the settings of this shop.").format(", ".join(empty))] if empty else []
 	said += [no_account_words(charge, settings, order.currency, may) for charge in without]
+	if no_item:
+		said.append(charge_words(alone, order.currency))
+		said.append(no_fee_item_words(settings, may))
 	card.update(
 		title=_("The shop's settings lack something"),
 		why=" ".join(said),

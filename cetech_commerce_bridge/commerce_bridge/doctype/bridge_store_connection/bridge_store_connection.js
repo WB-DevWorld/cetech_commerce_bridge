@@ -130,6 +130,7 @@
 		store_price_list: { selling: 1, enabled: 1 },
 		sale_price_list: { selling: 1, enabled: 1 },
 		order_price_list: { selling: 1, enabled: 1 },
+		fee_item: { is_stock_item: 0, is_sales_item: 1, disabled: 0, has_variants: 0 },
 	};
 	const GROUP_QUERIES = {
 		price_list: { selling: 1, enabled: 1 },

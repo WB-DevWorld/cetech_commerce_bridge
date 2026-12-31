@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+**Upgrade:** `bench migrate` (one new box, empty: nothing changes until it is filled in).
+
+- **A charge on its own** (31 Dec 2026; tried on a practice shop, from the draft to the paid invoice). An order of a WooCommerce shop that holds a charge and no goods, such as a delivery fee agreed after the goods were ordered, becomes a draft Sales Order for the Item chosen under the new **Item for a Charge on Its Own** (on the market or the connection), with nothing to deliver, its draft payment and its invoice. The shop may write the charge as a fee or as a delivery line.
+  - **Before**, it asked for the Account for Other Charges, and with that filled in it said "The order has no lines." for ever.
+  - Without the Item it waits for a person, says what it is, and leads to the empty box. A discount on its own waits for a person too.
+  - An order with nothing to deliver shows no step for packing from its draft on.
+  - Code: `woocommerce/orders.py` (`only_a_charge`), `markets.py` (`fee_item_problem`), `guided/orders.py`, `guided/shop_settings.py`, `guided/line_items.py`, `simple.py`. Tests: `tests/test_charge_alone.py`.
+
 ### Staff sign in only with AccessLobby
 
 - New box **Staff Sign In Only with AccessLobby** in AccessLobby Settings, off. Ticked, it refuses the password, the email link and a reset password for staff. The Administrator, customers and the logins under **Staff Who May Still Use a Password** keep theirs. It can be ticked only by a System Manager whose own account is connected, while AccessLobby answers.
