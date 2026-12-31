@@ -341,7 +341,9 @@ def _decide(order, lines=(), here=None, way=None):
 		_act_here(card, here, facts, order)
 	papers = [task["card"] for task in (booking, refund, invoicing) if task]
 	card["work"] = _whose_work(card, card is goods, papers, form, facts)
-	completed.say_so(card, also, order, facts, goods_on_the_way(facts))
+	# A claim comes long after the goods; what its form says is about the claim.
+	if form != after_sale.CLAIM:
+		completed.say_so(card, also, order, facts, goods_on_the_way(facts))
 	return facts, card, booking, invoicing, also, others, goods
 
 
