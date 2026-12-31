@@ -14,6 +14,14 @@
   - An order with nothing to deliver shows no step for packing from its draft on.
   - Code: `woocommerce/orders.py` (`only_a_charge`), `markets.py` (`fee_item_problem`), `guided/orders.py`, `guided/shop_settings.py`, `guided/line_items.py`, `simple.py`. Tests: `tests/test_charge_alone.py`.
 
+- **An order that the shop changed after its Sales Order was made says what differs, and is put right in one press** (31 Dec 2026; found while reading each screen again for the staff page). No field, box, right or switch is new.
+  - **The fault, in 0.38.0 and 0.38.1 (0.37.3 does not have it).** A piece more was added at the shop, and the order's page asked **Does the customer still get all the goods?** and said that the shop gave 0.00 back, wherever the order's total ended in 0.00: "0.00" stands in "60.00" too. The main button was **The payment is right**, with which the customer would have been sent what was first ordered. Over the draft Sales Order the line even read "Check it, then submit it".
+  - **Now** the page, the lists and the line over ERPNext's form say what differs ("Hammer 500 g: 3 at the shop, 1 on the Sales Order") and both amounts. A draft is made anew with **Make the Sales Order again**: the person writes what they checked of the payment, and prices, tax and delivery come from the shop's order. A submitted Sales Order is changed in ERPNext first; once both say the same, **The payment is right** is the main button.
+  - While an order's payment is in question, the line over its draft Sales Order offers no submit and keeps its reason.
+  - On a small or enlarged screen the row of steps over ERPNext's form broke words in two ("checke d", "Invoice d"). The number stands over the name there. Looks only (`store_guided.css`).
+  - Code: `guided/changed.py` (new), `guided/came_back.py`, `guided/orders.py`, `wording.py`, `store_guided_orders.js`, `store_home.js`. Tests: `test_guided_changed` (seven, new), `test_charge_alone` (an order that holds only a charge). Docs: `docs/STAFF_GUIDE.md`.
+- **After packing, "Next" names an order that can be packed** (31 Dec 2026; found on the practice shop). It named the row that stood below, which may be an order whose goods are for somebody else, while others above it could be packed. An order that waits for its goods, or for others, stands at the end of **Orders to pack** and is named only when nothing else is left; the same for an invoice that waits for its money. Code: `simple.next_in`, `guided/orders.py` (`waits` on a row). Test: `test_guided_shelf`.
+
 ## 0.38.1 — 2026-12-31
 
 **Upgrade:** repairs only; no `bench migrate`, no new field, box, right or switch. Goes into one image with PIM 0.44.0, in place of 0.38.0. Orders whose Sales Order was submitted earlier by somebody without an accounts role keep the comment "No draft Payment Entry was made": accounts make that payment with Create > Payment on the Sales Order.

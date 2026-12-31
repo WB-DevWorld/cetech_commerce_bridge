@@ -71,6 +71,12 @@
 /* Six steps or more in one row: the mark stands over its name, so that no word is broken in two. */
 @media (min-width: 641px) {
 	.pim-path ol:has(li:nth-child(6)) button { flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 6px; height: 100%; padding: 10px; }
+	/* The same where the row itself is narrow, beside ERPNext's side column on a small or enlarged screen:
+	   five steps broke "checked" and "Invoiced" in the middle of the word there. */
+	.pim-path { container-type: inline-size; }
+	@container (max-width: 680px) {
+		.pim-path button, .pim-path .pim-path-plain { flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 6px; height: 100%; padding: 10px 8px; }
+	}
 }
 .sg-steps { padding-left: 22px; }
 .sg-steps li[aria-current] { font-weight: 500; }

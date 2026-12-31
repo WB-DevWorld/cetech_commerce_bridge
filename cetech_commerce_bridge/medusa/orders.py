@@ -112,6 +112,7 @@ from cetech_commerce_bridge.refused_drafts import (
 )
 from cetech_commerce_bridge.store_kinds import MEDUSA, stores
 from cetech_commerce_bridge.wording import (
+	changed_after_its_sales_order,
 	in_words,
 	order_and_shop,
 	refunded_after_its_sales_order,
@@ -620,9 +621,7 @@ def keep_part(store, record, part):
 			intake_state=NEEDS_A_PERSON,
 			payment_problem=1,
 			payment_checked_on=None,
-			problem=_(
-				"The store changed this order after its Sales Order {0} was made: its total was {1} and is now {2}. Compare the lines, change the Sales Order, then press The payment is right."
-			).format(
+			problem=changed_after_its_sales_order(
 				existing.sales_order,
 				money(existing.total, values["currency"]),
 				money(total, values["currency"]),

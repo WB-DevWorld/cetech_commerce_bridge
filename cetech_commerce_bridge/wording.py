@@ -40,6 +40,29 @@ def refunded_after_its_sales_order(amount, sales_order):
 	).format(amount, sales_order)
 
 
+def changed_after_its_sales_order(sales_order, was, now):
+	"""What a store order says for a person when the shop's staff changed the order after its Sales Order was
+	made. ``was`` and ``now``: its total before and after, with the currency."""
+	total, lines = _changed_words()
+	return total.format(sales_order, was, now) if was != now else lines.format(sales_order, now)
+
+
+def says_it_was_changed(problem):
+	"""Whether a store order waits with one of those sentences, in the language it was written in."""
+	return any(str(problem or "").startswith(words.split("{0}")[0]) for words in _changed_words())
+
+
+def _changed_words():
+	return (
+		_(
+			"The store changed this order after its Sales Order {0} was made: its total was {1} and is now {2}. Compare the lines, change the Sales Order, then press The payment is right."
+		),
+		_(
+			"The store changed the lines of this order after its Sales Order {0} was made; its total is still {1}. Compare the lines, change the Sales Order, then press The payment is right."
+		),
+	)
+
+
 def full_names(doc, fieldnames):
 	"""{field: the person's full name} for the logins a record names, for its page to show.
 

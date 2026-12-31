@@ -484,7 +484,8 @@ def next_in(group, record, following=None):
 
 	``group``: the list's address, ``tasks/book`` or ``orders/submit``. ``following``: the records that
 	stood after it on the person's screen, so that they go on from where they were. When none of those
-	waits any more, the list's first one is next."""
+	waits any more, the list's first one is next. A row where nothing can be finished yet (its goods or its
+	money are still to come) is named only when the list holds no other."""
 	_require_user()
 	kind, _slash, key = cstr(group).partition("/")
 	if kind == "tasks":
@@ -498,8 +499,9 @@ def next_in(group, record, following=None):
 		return None
 	if record in waiting:
 		return None
-	rows = [row for row in frappe.parse_json(following) or [] if row in waiting] or list(waiting)
-	return {"left": len(waiting), "next": _next_row(waiting[rows[0]]) if rows else None}
+	rows = [row for row in frappe.parse_json(following) or [] if row in waiting] + list(waiting)
+	name = next((row for row in rows if not waiting[row].get("waits")), rows[0] if rows else None)
+	return {"left": len(waiting), "next": _next_row(waiting[name]) if name else None}
 
 
 def _next_row(row):
