@@ -328,7 +328,14 @@
 					callback(r) {
 						if (r.message) {
 							frappe.set_route("Form", "Bridge Import Run", r.message);
+							return;
 						}
+						frappe.show_alert({
+							message: translate(
+								"Comparing its stock and prices in the background. Load this page again in a few minutes: What the Comparison Found says how it went, and the list Differences has a line for each."
+							),
+							indicator: "blue",
+						});
 					},
 				});
 			},

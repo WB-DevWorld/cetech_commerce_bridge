@@ -20,6 +20,9 @@ Rules for whoever writes a sender:
 - Say ``Not Confirmed`` whenever the change may have arrived but no answer came back. The send
   list then stops and asks a person, and never sends the same change twice by guessing.
 - Write nothing to the database. The worker records the result.
+- What has to be read, and perhaps written here, before a change goes stands in ``look_first(change,
+  commit)``, which a sender may have. It is asked before the change is taken and may save; it returns None,
+  or the ``SendResult`` to write down in place of sending.
 - Give up well within fifteen minutes. A change that is still Sending after that is taken to
   have lost its worker and becomes Not Confirmed.
 """

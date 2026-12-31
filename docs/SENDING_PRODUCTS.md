@@ -33,7 +33,7 @@ Pressing again with nothing changed adds nothing. (Right after a product's first
 
 | The store | What happens |
 | --- | --- |
-| Does not have the product yet (the PIM holds no store number for it) | First the store is asked for a product with the same SKU, or, with no SKU, the same web path. If it has one, nothing is created: the change stops for a person, who matches that product in **Store Products** and sends again. Otherwise the product is **created as a hidden draft**. It is then read back, and the attempt says whether the store shows what was sent |
+| Does not have the product yet (the PIM holds no store number for it) | First the store is asked for a product with the same SKU (and, where the shop gets each company's own, with the PIM's code), or, with no SKU, the same web path. If it has one, nothing is created: the change stops for a person, who matches that product in **Store Products** and sends again. Otherwise the product is **created as a hidden draft**. It is then read back, and the attempt says whether the store shows what was sent |
 | Has the product (the PIM holds its number, from an earlier sending or from a match in Store Products) | Its words, pictures, categories and attributes are **changed**. Its status and its visibility are never sent: a product that is live stays live, a draft stays a draft. An empty list of pictures or categories is left out, so it never clears what the store has |
 
 **Putting it on sale is a person's step at the shop**, unless the shop asks for it by itself (below). A new product arrives as a hidden draft, and each of its choices (variations) arrives as a draft of its own. In the shop's admin a person looks at it, sets it to Published and its catalogue visibility to Shop and search results. For a product with choices that is not enough: WooCommerce does not put a draft choice on sale when the main product is published, and the page then says "This product is currently out of stock and unavailable". Open the product's **Variations**, tick **Enabled** on each choice and press **Save changes**. Later sendings leave all of this as the person set it (tried on a real WooCommerce 11.4, 26 Dec 2026, `sites/woo_journeys` in CETECH-ERPNext).
@@ -41,6 +41,20 @@ Pressing again with nothing changed adds nothing. (Right after a product's first
 Never sent with a product: a price, a stock figure. The plan holds no price or stock; prices (`docs/PRICES.md`) and stock figures (`docs/STOCK.md`) go as changes of their own. Never sent at all: a deletion. The store app has no way to delete.
 
 The store's number is kept in the PIM against the record that already holds one, so both sides agree: a new simple product and a main product against the PIM product (as Store Products matches them), a new choice against its SKU (as Take in as new records it).
+
+## Whose SKU a product has at the shop
+
+The same goods may be sold by several of the owner's companies, in one shop or in several, and the SKU says whose sale it is. The PIM gives each company that sells an item a code of its own for it, and one for each pack of it (its decision D73). A WooCommerce shop belongs to one company, the one whose books its orders are in.
+
+- **Off** (as it starts): a product goes with the item's own PIM code, the same whoever sells it.
+- **Send Each Company's SKU ticked** on the connection: each product, choice and pack goes with the SKU of that company (`woocommerce/shop_skus.py`).
+  - **Nothing is sent because of the box.** A product that is at the shop gets its new SKU with its next sending; one that nobody sends keeps the SKU it has.
+  - **A company without a SKU** for an item: the PIM's code goes, as before. Whoever presses **Send to the store** reads for how many, and **What Is On** on the connection counts them all.
+  - **No product is made twice.** Before a new product is made, the shop is asked for one with the company's SKU and for one with the PIM's code.
+  - **Orders.** A line is found by the product's number at the shop first. After that any SKU we ever gave the goods finds them: the PIM's code, a pack's code, and the SKU of a company, for a unit or for a pack with its number of pieces. None of them is ever given to anything else. A line with another company's SKU waits for a person.
+  - **Bring in products** matches a shop's product by its company's SKU too. Where the SKU is another company's, a person decides.
+
+What does not follow the box: Google's file made here goes on naming each product by the PIM's code, so that Google does not take it for a new one.
 
 ## By themselves: sent after approval, and put on sale once complete
 
@@ -61,7 +75,7 @@ Two boxes and a choice for a WooCommerce shop, under **New and Approved Products
 **Put New Products on Sale by Themselves.**
 
 - **Which ones.** Only a product or choice that the store app makes at the shop while the box is ticked. Each has a record in **New Arrivals** (menu, under Sending). What the shop had before is never touched.
-- **When it is complete at the shop**, asked every five minutes: a price above nought, a stock figure above nought, a picture, a category other than Uncategorized, and a delivery set-up of the shop that a person has checked (`docs/DELIVERY_SETUP.md`), with a pick-up choice where the product is only collected. What is missing is written on the arrival, on the product's page and counted on the first page of a manager. A product nobody has given a stock figure is not complete, although WooCommerce calls it "in stock".
+- **When it is complete at the shop**, asked every five minutes: a price above nought, a stock figure above nought, a picture, a category other than Uncategorized, and a delivery set-up of the shop that a person has checked (`docs/DELIVERY_SETUP.md`), with a pick-up choice where the product is only collected. What is missing is written on the arrival, on the product's page and counted on the first page of a manager. A price that is missing names the price list that this shop takes its prices from: a price typed on another list, as the product's page in the PIM writes the site's usual one, does not reach the shop. A product nobody has given a stock figure is not complete, although WooCommerce calls it "in stock".
 - **Choices** go on sale one by one when each has its price and stock, and the main product after the first of them.
 - **How it goes.** As a change of its own on the send list (`catalogue.product.publish`). The shop is asked once more at the moment of sending.
 - **Once.** What a person published, hid, binned or took off sale again at the shop stays as they left it. **Leave it to a person** on the arrival keeps the store app away before that. Unticking takes back what has not gone and leaves it to a person.

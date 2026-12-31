@@ -49,11 +49,14 @@ from cetech_commerce_bridge.google_feed import (
 )
 from cetech_commerce_bridge.google_feed.feed import google_time, make_feed_file, make_file
 from cetech_commerce_bridge.tests import erp
+from cetech_commerce_bridge.tests.test_company_skus import give_code
+from cetech_commerce_bridge.tests.test_medusa import SECOND
 from cetech_commerce_bridge.tests.test_product_feed_record import erp_counts, feed_surface, new_feed
 
 SNAPSHOT = "PIM Publication Snapshot"
 G = "{" + GOOGLE_NAMESPACE + "}"
 SHOP = "https://shop.example.com"
+CONNECTION = "Bridge Store Connection"
 
 
 def read_file(url):
@@ -351,6 +354,35 @@ class TestWhatGoesIntoTheFile(FeedCase):
 		self.assertEqual(len({piece_row["id"], box_row["id"], big_row["id"]}), 3)
 		for row in by_title.values():
 			self.assertNotIn("item_group_id", row)
+
+	def test_a_shop_given_its_companys_skus_has_them_in_the_file_too(self):
+		_model, listing, item = self.drill()
+		usual = frappe.db.get_value("PIM Listing", listing.name, "store_sku")
+		mine = give_code(item, erp.COMPANY, self.manager.name)
+		self.assertNotEqual(mine, usual)
+		frappe.db.set_value("PIM External Instance", self.instance, "base_url", SHOP)
+		connection = frappe.get_doc(
+			{
+				"doctype": CONNECTION,
+				"external_instance": self.instance,
+				"key_access": "Read Only",
+				"order_company": erp.COMPANY,
+			}
+		)
+		connection.flags.ignore_mandatory = True
+		connection.insert(ignore_permissions=True)
+		feed = self.feed()
+
+		def id_in_the_file():
+			[product] = products_in(read_file(self.make(feed).xml_file))
+			return product["id"]
+
+		self.assertEqual(id_in_the_file(), usual)
+		frappe.db.set_value(CONNECTION, connection.name, "send_company_skus", 1)
+		self.assertEqual(id_in_the_file(), mine)
+		# A company without a SKU for it: the PIM's code, as at the shop.
+		frappe.db.set_value(CONNECTION, connection.name, "order_company", SECOND)
+		self.assertEqual(id_in_the_file(), usual)
 
 	def test_items_of_one_product_that_differ_share_an_item_group_with_colour_and_size(self):
 		litre = ensure_measured_uom("Feed Test Litre", "Volume")

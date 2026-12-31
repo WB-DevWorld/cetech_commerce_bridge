@@ -32,6 +32,7 @@ from cetech_pim.api import (
 from frappe import _
 from frappe.utils import flt, get_system_timezone, get_url, getdate, now_datetime, nowdate
 
+from cetech_commerce_bridge import company_skus
 from cetech_commerce_bridge.google_feed import (
 	FEED,
 	HAS_PROBLEMS,
@@ -47,6 +48,7 @@ from cetech_commerce_bridge.markets import store_values
 from cetech_commerce_bridge.picture_store import copies
 from cetech_commerce_bridge.picture_store.version_pictures import for_one_item, said
 from cetech_commerce_bridge.sending import MANAGER_ROLES
+from cetech_commerce_bridge.woocommerce import shop_skus
 from cetech_commerce_bridge.woocommerce.prices import store_price, store_sale
 from cetech_commerce_bridge.woocommerce.stock import may_be_sold
 
@@ -99,6 +101,7 @@ def make_file(feed, commit=False):
 	shop_list, sale_list = shop_price_lists(instance)
 	context = {
 		"instance": instance,
+		"company": company_skus.seller_of(instance, doc.sales_surface, doc.currency),
 		"warehouses": warehouses,
 		# A sale in another currency than the file's is not the shop's sale for this file.
 		"sale_list": sale_list
@@ -279,6 +282,8 @@ def facts_of(doc, row, payload, context):
 	item = (payload.get("erp_reference") or {}).get("item_code")
 	pack = flt(offer.get("quantity")) or 1
 	facts = {"item": item, "currency": doc.currency, "price_list": doc.price_list}
+	if context.get("company"):
+		facts["company_sku"] = shop_skus.code_of(context["company"], identity)
 	facts["no_condition_is_new"] = bool(int(doc.no_condition_is_new or 0))
 	if item:
 		facts["price"] = store_price(item, doc.price_list, pack)

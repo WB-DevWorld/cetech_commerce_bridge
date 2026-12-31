@@ -17,7 +17,7 @@ import math
 import frappe
 from frappe.utils import cint, flt
 
-from cetech_commerce_bridge.company_skus import owner_of
+from cetech_commerce_bridge.company_skus import whose
 from cetech_commerce_bridge.medusa.stock import erpnext_item
 
 PACK_CHOICE = "Pack size"
@@ -49,8 +49,12 @@ def sold_as(sku):
 	units = units_in(pack.quantity) if pack else None
 	if units and pack.item_code:
 		return pack.item_code, units, None
-	item, company = owner_of(sku)
-	return item, 1, company if item else None
+	owner = whose(sku)
+	if not owner:
+		return None, 1, None
+	units = units_in(owner["quantity"]) if owner["pack"] else 1
+	# A pack that holds a part of a unit is no number of pieces: a person looks at it.
+	return (owner["item_code"], units, owner["company"]) if units else (None, 1, None)
 
 
 def singles_of(listings):

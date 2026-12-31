@@ -11,7 +11,8 @@ never a made-up value.
 
 How each attribute is chosen (Google's names; docs/GOOGLE_FEED.md says the same for people):
 
-- ``id``: the offer's Store SKU (``identity.store_sku``), the PIM's plain code.
+- ``id``: the offer's Store SKU (``identity.store_sku``), the PIM's plain code; or the SKU of the company
+  that sells in the shop, where the shop is given those (``company_sku`` in the facts, found by the feed).
 - ``title``: the product's title in the listing's language; for an item that differs from the
   product's other items, its label after a comma ("4 l / Cream"); for a pack, the offer's name.
 - ``description``: the long description as plain text, else the short one.
@@ -181,7 +182,7 @@ def build_entry(listing, payload, facts, translate=None):
 	attributes = {}
 	reasons = entry.left_out
 
-	attributes["id"] = (identity.get("store_sku") or "").strip()
+	attributes["id"] = (facts.get("company_sku") or identity.get("store_sku") or "").strip()
 	if not attributes["id"]:
 		reasons.append(
 			_(

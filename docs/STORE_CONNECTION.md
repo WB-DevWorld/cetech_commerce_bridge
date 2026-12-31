@@ -62,10 +62,10 @@ Under **Each Shop's Words, Each Company's SKU and Wholesale**, on the tab Produc
 
 - **Send Each Shop's Own Words** (a Medusa store): each shop whose line under Sales Channel for Each Medusa Sales Channel names its PIM sales surface gets the words and search phrases approved for it alone.
 - **Send Only the Words for This Shop's Country** (any store): of the words for places, only those for the country of the connection's Market. The save asks for a market.
-- **Send Each Company's SKU** (a Medusa store): beside each seller of an item, the SKU the PIM gave that company for it. Used only while Several Companies May Sell the Same Product is ticked.
+- **Send Each Company's SKU** (any store). A WooCommerce shop belongs to one company, so each product, choice and pack is sent with the SKU the PIM gave the company in **Company for Orders** (or in the connection's market), in place of the item's PIM code; the save asks for that company. `docs/SENDING_PRODUCTS.md`, "Whose SKU a product has at the shop", says when and what stays. At a Medusa store: beside each seller of an item, that company's SKU, used only while Several Companies May Sell the Same Product is ticked.
 - **Say Where Wholesale Begins** (a Medusa store): where quantity prices are sent, a last quantity price that ends in ERPNext goes without its end, and the shop is told from how many pieces wholesale begins.
 
-The three for a Medusa store are refused on any other store. Each is said in What Is On, and a ready-made set-up leaves all four out, with the reason.
+The two for a Medusa store alone are refused on any other store. Each is said in What Is On, and a ready-made set-up leaves all four out, with the reason.
 
 ## Search title and description
 

@@ -7,8 +7,9 @@ The first step of moving the existing catalogue into the PIM (job 3 in this app'
 Each product and each variation becomes one `Bridge Store Product`, as the store has it, with:
 
 - the PIM record it matches, found in this order: the store's number already kept in the PIM
-  (`PIM External Entity Mapping`), then its SKU as a listing's store SKU, as a CETECH SKU, or as
-  an ERPNext item code held on a CETECH SKU. When several PIM records fit, none is chosen;
+  (`PIM External Entity Mapping`), then its SKU as a listing's store SKU, as a CETECH SKU, as an
+  ERPNext item code held on a CETECH SKU, or as the own SKU of the company that sells in this shop
+  (PIM D73). When several PIM records fit, or the SKU is another company's, none is chosen;
 - what has to be tidied before it can be taken into the PIM (no SKU, a numbered copy of an
   attribute, no picture...).
 
@@ -29,8 +30,10 @@ from cetech_pim.api import canonical_json
 from frappe import _
 from frappe.utils import cint, get_datetime, get_system_timezone, now_datetime
 
+from cetech_commerce_bridge.markets import store_values
 from cetech_commerce_bridge.receiving.inbox import without_secrets
 from cetech_commerce_bridge.sending import MANAGER_ROLES
+from cetech_commerce_bridge.woocommerce import shop_skus
 from cetech_commerce_bridge.woocommerce.client import (
 	CONNECTION,
 	ReadOnlyClient,
@@ -501,6 +504,16 @@ def match_record(store, kind, store_id, sku):
 		return {**_matched("PIM SKU", skus[0], how), "erpnext_item": erpnext_item}
 	if len(skus) > 1:
 		return {**_several([("PIM SKU", name) for name in skus]), "erpnext_item": erpnext_item}
+	# Last, a company's own SKU (PIM D73): of the company that sells in this shop it is the same goods,
+	# of another company a person decides (woocommerce/shop_skus.py).
+	offer, company = shop_skus.sold_under(sku)
+	if offer and company == store_values(store, "order_company"):
+		return {
+			**_matched(shop_skus.OFFER, offer, f"SKU, as {company}'s own SKU"),
+			"erpnext_item": erpnext_item,
+		}
+	if offer:
+		return {**_several([(shop_skus.OFFER, offer)]), "erpnext_item": erpnext_item}
 	return {**_unmatched(NO_MATCH), "erpnext_item": erpnext_item}
 
 

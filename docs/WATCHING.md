@@ -20,10 +20,14 @@ Code: `cetech_commerce_bridge/woocommerce/comparison.py`.
 | Product Count Differs | The store says it has more or fewer products than the holding list. A full reading (Bring in products) settles which are new or gone |
 | Store Number Points at Nothing | The PIM keeps a store number the store no longer has |
 | Gone from the Store | A product in the holding list the store no longer has (from 0.7.0). It is marked gone, with its choices; a PIM record it was matched to is left as it is |
+| Stock Differs at the Store | The shop shows more pieces than it was told, or no longer counts the product. ERPNext's figure goes again by itself (`docs/STOCK.md`) |
+| Price Differs at the Store | The shop shows another price than it was told. A person decides: **Send ERPNext's price again**, or the price in ERPNext's list (`docs/PRICES.md`) |
+
+The last two need neither the tick nor products that were brought in: they are looked at for every shop that is sent stock or prices.
 
 **What happens to a difference over time:**
 - A difference found again stays one line, with its last date.
-- The last two kinds are worked out afresh every time: one not found again becomes **No Longer True**.
+- Product Count Differs, Store Number Points at Nothing and the two about stock and prices are worked out afresh every time: one not found again becomes **No Longer True**.
 - A PIM Manager marks differences **Seen** or **Resolved** (with a note): on their page, or several at once from the list's Actions menu.
 - **Assign To** (Actions) gives a difference an owner.
 

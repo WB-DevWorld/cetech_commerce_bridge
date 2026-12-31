@@ -134,6 +134,8 @@ override_whitelisted_methods = {
 # The list of serial numbers or batches that ERPNext writes for a till sale belongs to that sale.
 extend_doctype_class = {
 	"Serial and Batch Bundle": ["cetech_commerce_bridge.till_numbers.TillSaleBundle"],
+	"Sales Invoice": ["cetech_commerce_bridge.tills.TillSale"],
+	"POS Invoice": ["cetech_commerce_bridge.tills.TillSale"],
 }
 
 # Kinds of store
@@ -511,6 +513,8 @@ scheduler_events = {
 		# Old records of stock figures and prices sent, for a store whose connection asks for it.
 		"cetech_commerce_bridge.old_send_records.queue_due_stores",
 		"cetech_commerce_bridge.woocommerce.comparison.compare_due_stores",
+		# And the stock and prices each WooCommerce shop shows, with those it was told.
+		"cetech_commerce_bridge.woocommerce.numbers_compared.compare_due_stores",
 		"cetech_commerce_bridge.medusa.comparison.compare_due_stores",
 	],
 }

@@ -141,6 +141,20 @@ test("only a System Manager is offered a set-up; opening the page changes nothin
 	assert.match(reader.shown, /Nothing goes to this store now/);
 });
 
+test("each company's SKU: whose they are at a WooCommerce shop, and beside the sellers at a Medusa store", () => {
+	const goes = (doc) => page.summary({ sending_allowed: 1, send_company_skus: 1, ...doc }).goes.join(" ");
+	const shop = (without) => goes({ store_kind: "woocommerce", __onload: { company_skus: { company: "A Ltd", without: without } } });
+	assert.match(shop(0), /the SKU of A Ltd, the company that sells in this shop\.$/);
+	assert.match(shop(1), /1 of them has none yet and keeps the PIM's code/);
+	assert.match(shop(12), /12 of them have none yet and keep the PIM's code/);
+	assert.match(goes({ store_kind: "woocommerce" }), /the company that sells in this shop/, "ticked and not saved yet");
+	assert.doesNotMatch(goes({ store_kind: "medusa" }), /SKU/, "only with several sellers");
+	assert.match(goes({ store_kind: "medusa", several_sellers: 1 }), /beside each seller/);
+	const why = (kind) => page.left_out({ store_kind: kind }, named(kind === "medusa" ? "Medusa shop" : "WooCommerce shop")).find((row) => row.field === "send_company_skus").why;
+	assert.match(why("woocommerce"), /gets another SKU with its next sending/);
+	assert.match(why("medusa"), /reads each company's SKU/);
+});
+
 test("a press puts the boxes on the form and saves nothing", async () => {
 	const made = form({ store_kind: "medusa", send_stock: 1 }, 1, ["System Manager"]);
 	await page.apply(made.frm, named("Practice shop"));

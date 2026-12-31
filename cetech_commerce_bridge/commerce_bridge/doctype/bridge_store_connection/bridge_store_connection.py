@@ -47,6 +47,11 @@ class BridgeStoreConnection(Document):
 		from cetech_commerce_bridge import delivery_setup
 
 		self.set_onload("delivery", delivery_setup.shop_words(self.external_instance))
+		if self.store_kind != MEDUSA:
+			# Whose SKUs the shop is given, and how many are missing (woocommerce/shop_skus.py).
+			from cetech_commerce_bridge.woocommerce import shop_skus
+
+			self.set_onload("company_skus", shop_skus.for_the_connection(self.name))
 
 	def validate(self):
 		if not self.store_kind and self.external_instance:
@@ -103,9 +108,11 @@ class BridgeStoreConnection(Document):
 
 		check_groups(self)
 		# Quantity prices only where a person said that the shop takes them as prices.
-		from cetech_commerce_bridge.woocommerce import quantity_tiers
+		from cetech_commerce_bridge.woocommerce import quantity_tiers, shop_skus
 
 		quantity_tiers.check_connection(self)
+		# Whose SKUs a WooCommerce shop is given (woocommerce/shop_skus.py).
+		shop_skus.check_connection(self)
 		self._check_market()
 		self._check_medusa_surfaces()
 		# Who sells the same product in which shop (medusa/sellers.py).

@@ -93,7 +93,7 @@ from cetech_commerce_bridge.sending import (
 )
 from cetech_commerce_bridge.sending.senders import SendResult
 from cetech_commerce_bridge.sending.store_ids import reference_of
-from cetech_commerce_bridge.woocommerce import local_words, product_details
+from cetech_commerce_bridge.woocommerce import local_words, product_details, shop_skus
 from cetech_commerce_bridge.woocommerce.client import (
 	CONNECTION,
 	READ_AND_WRITE,
@@ -179,6 +179,15 @@ class Sender:
 		if connection.key_access != READ_AND_WRITE or not connection.sending_allowed:
 			return HELD_SENDING_NOT_ALLOWED
 		return None
+
+	@staticmethod
+	def look_first(change, commit=True):
+		"""What the shop sold since the last stock figure (stock_first_look.py). Nothing for other changes."""
+		if change.operation != STOCK:
+			return None
+		from cetech_commerce_bridge.woocommerce import stock_first_look
+
+		return stock_first_look.look_first(change, commit)
 
 	def send(self, change):
 		operation = change.get("operation")
@@ -270,11 +279,14 @@ class Sender:
 		document = product_details.for_store(
 			document, connection.send_product_details if operation == PRODUCT else False
 		)
+		other_sku = document.pop(shop_skus.PLAN_KEY, None)
 		known = store.get("known_reference")
 		try:
 			if known:
 				return _change(writer, base, _number(known), document, note)
-			return _create(writer, base, document, operation, note, connection.new_products_arrive_as)
+			return _create(
+				writer, base, document, operation, note, connection.new_products_arrive_as, other_sku
+			)
 		except ValueError as exc:
 			return SendResult(OUTCOME_REFUSED, error_code="bad_reference", message=str(exc))
 
@@ -784,11 +796,14 @@ def _category(writer, document, store):
 	)
 
 
-def _create(writer, base, document, operation, note="", arrive_as=None):
+def _create(writer, base, document, operation, note="", arrive_as=None, other_sku=None):
 	"""Create the record where no customer sees it, unless the store already has it: a hidden draft, or
-	Pending review (``arrive_as``), which one press on Publish puts on sale. A choice is always a draft."""
+	Pending review (``arrive_as``), which one press on Publish puts on sale. A choice is always a draft.
+	``other_sku``: the SKU it would have had there before the shop was given each company's own."""
 	try:
 		already = _already_at_store(writer, document, operation)
+		if not already and other_sku:
+			already = _already_at_store(writer, {"sku": other_sku}, VARIATION)
 	except StoreUnreachable as exc:
 		return SendResult(OUTCOME_FAILED, error_code="unreachable", message=_unreachable(exc))
 	except StoreRefused as exc:

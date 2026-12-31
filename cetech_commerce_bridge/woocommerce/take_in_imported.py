@@ -614,6 +614,11 @@ def possibly_in_pim(row):
 					one.sku, named
 				)
 			)
+		elif one.match_status == MORE_THAN_ONE and len(_pairs(one.possible_matches)) == 1:
+			# One record and still no match: the SKU is another company's (woocommerce/shop_skus.py).
+			found.append(
+				_("its SKU at the store, {0}, is another company's own SKU for {1}").format(one.sku, named)
+			)
 		elif one.match_status == MORE_THAN_ONE:
 			found.append(
 				_("its SKU at the store, {0}, is in the PIM more than once, on {1}").format(one.sku, named)

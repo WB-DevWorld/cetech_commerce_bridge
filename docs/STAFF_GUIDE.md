@@ -79,7 +79,7 @@ Each switch is off until the person named switches it on, on Frank's word. Untic
 | A product's words for a country, region or city, and for one shop alone, to a WooCommerce store | Store Connection, Words for Places: **Send Words for Places and for This Shop**; the shop also needs a helper file (`docs/SENDING_PRODUCTS.md`) | System Manager |
 | Each shop's own words and search phrases to a Medusa store | Store Connection, Products, Each Shop's Words, Each Company's SKU and Wholesale: **Send Each Shop's Own Words** (`docs/MEDUSA.md`) | System Manager |
 | Only the words for the country a shop sells in | the same section: **Send Only the Words for This Shop's Country**; the connection needs a Market | System Manager |
-| Each company's own SKU beside each seller, to a Medusa store | the same section: **Send Each Company's SKU**; only with Several Companies May Sell the Same Product | System Manager |
+| Each company's own SKU: to a WooCommerce shop as the product's SKU, to a Medusa store beside each seller | the same section: **Send Each Company's SKU**; at a WooCommerce shop the connection names its Company for Orders, at a Medusa store only with Several Companies May Sell the Same Product | System Manager |
 | Above the last quantity price, that price still holds, and the shop is told where wholesale begins. Give every quantity price before the last one its last quantity (Max Qty) too: one left open holds again where a later one ends, so that more pieces cost more each, and no wholesale begins. The connection's note **What Was Found** counts such items | the same section: **Say Where Wholesale Begins**; only where quantity prices are sent | System Manager |
 | Copying approved pictures to the public picture store | **Channels > Picture Store**: **Copy Approved Pictures to This Store** | System Manager |
 | Reading the store's orders every hour | Store Connection, Orders: **Read Orders Every Hour** | System Manager |
@@ -217,6 +217,8 @@ Only where a System Manager has ticked Keep the Delivery Engine's Details on the
 - It needs ERPNext's **Sales User** or **Stock User** role as well. Without one, the button is not there, and the line at the top says: "Ask someone with the Sales User or Stock User role to make its Delivery Note: your login may not make Delivery Notes in ERPNext." The on hold and closed answers then end the same way, in place of "press this button again".
 
 When a System Manager has also ticked Tell the Store When an Order Is Delivered, submitting the Delivery Note that delivers the whole order tells the store the order is completed, through the send list. **The store then emails the customer its Completed order email.** A part delivery tells the store nothing.
+
+Where that box is not ticked, somebody sets the order to **Completed** in the shop. Once all of a paid order has left, and no run or Shipment says that it is still on its way, the order's page says so: *All of its goods have gone, and the shop still says "Processing"*. Press **Open this order in the shop**, set the status to Completed and press Update. The sentence is gone as soon as ERPNext has read the order again, within a few minutes.
 
 ### An order from paid to handed over, step by step
 
@@ -426,6 +428,8 @@ With an Item and a company chosen, the form says where the Item is free to sell,
 | New | Not on any list: ERPNext refused its Material Request, or the draft was deleted. The notes say why | Put right what they say and save again, or close it |
 
 **Customers to tell** on Orders and Shops lists the requests whose goods are here. Whoever wrote a request down also gets a note under the bell when its goods arrive.
+
+**The goods came and were sold before anybody rang.** They may have gone over the counter to somebody else. The list then says **Look before you ring** the customer, and the request's page says how many are left. Go to the shelf. If the goods are there after all, or were kept aside, tell the customer and press **Customer Told**. If they are gone, press **Ask for the goods again**: the request goes back to whoever buys, and the customer is told once new ones come.
 
 ### The request's own page
 
@@ -713,6 +717,8 @@ When you have put a line right, tick it in the list, choose **Actions > Dealt wi
 ### Watching the store
 
 - **Bringing in > Compare with the store now** (on the connection) reads only what the store changed since the last reading and lists what differs in **Watching > Differences**: New at the Store, Changed at the Store after It Was Matched, Product Count Differs, Store Number Points at Nothing, Gone from the Store. With Compare Every Day ticked by a System Manager, this happens once a day.
+- **Stock and prices** that a WooCommerce shop was sent are compared every day in any case. **Stock Differs at the Store** is put right by itself; if it comes back, find out who types numbers at the shop. **Price Differs at the Store** waits for you: **Send ERPNext's price again** if ERPNext is right, or change the price in ERPNext's list if the shop is right.
+- **A stock figure under Needs Attention that says the shop shows fewer than it was told**: somebody sold at the shop's own till, or typed a number there, and nothing was sent, so that no sold piece comes back on sale. Count the goods. Are pieces gone? Put the stock right in ERPNext, and the right figure goes by itself. Is ERPNext right? Press **Try again now**. Is an order named? Put that order right first.
 - Open a difference, look at the store and the PIM, and put right what needs it. Then **Mark seen** (someone is on it; a note is optional) or **Mark resolved** (put right, or nothing needed; a note is required). Several at once: tick them in the list, Actions. **Actions > Assign To** gives one an owner. A difference not found again becomes No Longer True by itself.
 
 ### Store price lines
@@ -816,10 +822,12 @@ Four boxes on the tab Products of the connection, under **Each Shop's Words, Eac
 
 - **Send Each Shop's Own Words** (a Medusa store): each shop gets the words and search phrases that were approved for it alone in the PIM. For that, the shop's line under **Sales Channel for Each Medusa Sales Channel** has to name the shop's PIM sales surface in What May Be Sold Here. Where words are for a surface that no line names, **What Was Found** says how many products, and that no shop is told to show them. Products that have such words are sent once more.
 - **Send Only the Words for This Shop's Country**: of the words for places, only those for the country of the connection's **Market** go. Without a market the page answers "Send Only the Words for This Shop's Country needs a Market that names its country." Words for the shop alone always go.
-- **Send Each Company's SKU** (a Medusa store, with Several Companies May Sell the Same Product): the shop is told, beside each seller of an item, the SKU the PIM gave that company for it. Nothing is typed here: a company gets its SKU in the PIM. The item's own SKU at the store stays as it is.
+- **Send Each Company's SKU**. Nothing is typed here: a company gets its SKU for an item, and for each pack of it, in the PIM.
+  - **A WooCommerce shop:** each product goes with the SKU of the company that sells there, the one in **Company for Orders**. A product that is at the shop already gets it the next time it is sent, not before. Orders with the old SKU still find their Item. **What Is On** says for how many products the company has no SKU yet; they keep the PIM's code until a PIM Manager adds the company on the product's page. Before you tick it, tell whoever uses the SKUs at the shop, for labels, lists or advertising.
+  - **A Medusa store** (with Several Companies May Sell the Same Product): the shop is told, beside each seller of an item, that company's SKU. The item's own SKU at the store stays as it is.
 - **Say Where Wholesale Begins** (a Medusa store, where quantity prices are sent): when an item's last quantity price ends at a quantity, such as 21 to 30, the shop is sent that price without an end and is told that wholesale begins at 31. So 31 pieces cost the last price each, not the price of one. Give the last Pricing Rule a Max Qty in ERPNext for the items this is wanted for; a last price without an end stays as it is.
 
-On a WooCommerce store only the second box is used, and the other three are refused with "... is for a Medusa store only. Untick it."
+On a WooCommerce store the second and the third box are used, and the other two are refused with "... is for a Medusa store only. Untick it."
 
 ### Markets
 
