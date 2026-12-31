@@ -143,6 +143,29 @@
 		return html + "</section>";
 	}
 
+	// ERPNext lets a Shipment go only when it says what the parcel weighs, so it is asked for before the
+	// Shipment is made, and not by a refusal when the courier stands at the door.
+	function parcelFields(rows) {
+		const fields = [];
+		rows.forEach(function (row, at) {
+			fields.push(rows.length > 1 ? { fieldtype: "Section Break", label: [row.title, row.customer].filter(Boolean).join(" · ") } : null);
+			fields.push({ fieldtype: "Float", fieldname: "weight_" + at, label: t("What does one parcel weigh, in kg?"), reqd: 1, default: row.weight || undefined, description: at ? "" : t("Weigh it. ERPNext lets no parcel go without its weight.") });
+			fields.push({ fieldtype: "Column Break" });
+			fields.push({ fieldtype: "Int", fieldname: "count_" + at, label: t("How many parcels?"), reqd: 1, default: 1 });
+		});
+		return fields.filter(Boolean);
+	}
+
+	// What was typed, by Delivery Note, or null while one of them has no weight or no parcel yet.
+	function parcels(rows, values) {
+		const said = {};
+		const good = rows.every(function (row, at) {
+			said[row.delivery_note] = { weight: Number(values["weight_" + at]), count: Number(values["count_" + at]) };
+			return said[row.delivery_note].weight > 0 && said[row.delivery_note].count >= 1;
+		});
+		return good ? said : null;
+	}
+
 	// The draft Shipments a press just made, where there is more than one: each is finished on its own form.
 	function shipmentsHtml(made, courier) {
 		let html = back("runs", t("Return to Dispatch Board")) + "<h1>" + esc(t("Shipments for {0}", [courier])) + "</h1>";
@@ -318,9 +341,25 @@
 
 		function sendByCourier() {
 			const courier = who().slice("courier:".length);
+			const rows = state.board.orders.filter((row) => state.notes.includes(row.delivery_note));
+			const dialog = new frappe.ui.Dialog({
+				title: rows.length === 1 ? t("The parcel for {0}", [courier]) : t("The parcels for {0}", [courier]),
+				fields: parcelFields(rows),
+				primary_action_label: rows.length === 1 ? t("Make its Shipment") : t("Make their Shipments"),
+				primary_action: function (values) {
+					const said = parcels(rows, values || {});
+					if (!said) return frappe.show_alert({ message: t("Type what one parcel weighs and how many there are. Nothing was made."), indicator: "orange" });
+					dialog.hide();
+					return makeShipments(courier, rows, said);
+				},
+			});
+			dialog.show();
+		}
+
+		function makeShipments(courier, rows, said) {
 			const titles = {};
-			state.board.orders.forEach((row) => (titles[row.delivery_note] = row.title));
-			return send(BOARD + "send_by_courier", { delivery_notes: JSON.stringify(state.notes), courier: courier }, function (answer) {
+			rows.forEach((row) => (titles[row.delivery_note] = row.title));
+			return send(BOARD + "send_by_courier", { delivery_notes: JSON.stringify(state.notes), courier: courier, parcels: JSON.stringify(said) }, function (answer) {
 				const made = Object.keys(answer.shipments).map((note) => ({ title: titles[note] || note, shipment: answer.shipments[note] }));
 				state.notes = [];
 				if (made.length === 1) return frappe.set_route("Form", "Shipment", made[0].shipment);
@@ -420,5 +459,5 @@
 		}, true);
 	}
 
-	return { REASONS: REASONS, boardHtml: boardHtml, listen: listen, load: load, pageHtml: pageHtml, runHtml: runHtml, shipmentsHtml: shipmentsHtml, shows: shows, takeHtml: takeHtml };
+	return { REASONS: REASONS, boardHtml: boardHtml, listen: listen, load: load, pageHtml: pageHtml, parcelFields: parcelFields, parcels: parcels, runHtml: runHtml, shipmentsHtml: shipmentsHtml, shows: shows, takeHtml: takeHtml };
 });

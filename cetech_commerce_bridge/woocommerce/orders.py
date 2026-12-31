@@ -534,8 +534,26 @@ def keep_order(store, record):
 	doc = frappe.get_doc(ORDER, name)
 	doc.update(values)
 	doc.flags.from_orders = True
+	if only_read_again(doc, values):
+		return "read"
 	doc.save(ignore_permissions=True)
 	return "changed" if existing.store_status != status else "read"
+
+
+def only_read_again(doc, values):
+	"""Whether this reading brought nothing new. Then only the time of the reading is written, and the
+	order keeps the time of its last change: every page that asks "since when?" goes by that, and it
+	moved forward every five minutes. An order whose product somebody has added to ERPNext meanwhile
+	went back to saying that ERPNext does not know it."""
+	doc.load_doc_before_save()
+	before = doc.get_doc_before_save()
+	for field in values:
+		# An amount that the shop does not give is empty here and 0 in the database.
+		both_empty = not before.get(field) and not doc.get(field)
+		if field != "last_read_on" and not both_empty and doc.has_value_changed(field):
+			return False
+	frappe.db.set_value(ORDER, doc.name, "last_read_on", values["last_read_on"], update_modified=False)
+	return True
 
 
 def waits_for_its_money(status, date_paid):

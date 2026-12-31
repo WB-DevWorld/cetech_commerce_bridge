@@ -142,7 +142,7 @@ def _nobody_took(config, start):
 	return frappe.db.sql(
 		"""select note.name, note.customer, note.customer_name, note.shipping_address_name,
 			note.customer_address, note.shipping_address, note.address_display, note.currency,
-			note.posting_date
+			note.posting_date, note.total_net_weight
 		from `tabDelivery Note` note
 		where note.company = %(company)s and note.docstatus = 1 and note.is_return = 0
 			and note.status != 'Closed' and note.per_returned < 100
@@ -226,6 +226,8 @@ def _row(note, order, left, goods, failed, phones):
 		"address": note.shipping_address_name or note.customer_address or "",
 		"phone": phones.get(note.name, ""),
 		"goods": goods.get(note.name, ""),
+		# What a parcel weighs as far as ERPNext knows it: the window for a courier starts from it.
+		"weight": flt(note.get("total_net_weight"), 3),
 		"to_collect": owed,
 		"to_collect_words": amount(owed, note.currency) if owed else "",
 		"posting_date": str(note.posting_date),
@@ -1068,8 +1070,9 @@ def couriers_of(text):
 
 
 @frappe.whitelist(methods=["POST"])
-def send_by_courier(delivery_notes, courier):
-	"""A draft Shipment for each of these Delivery Notes with this courier. Returns their names."""
+def send_by_courier(delivery_notes, courier, parcels=None):
+	"""A draft Shipment for each of these Delivery Notes with this courier. Returns their names.
+	``parcels`` says for each Delivery Note how many parcels there are and what one weighs, in kg."""
 	config = _allowed()
 	if courier not in couriers_of(config.couriers):
 		frappe.throw(_("Choose one of the couriers on Bridge Dispatch Settings."))
@@ -1080,13 +1083,20 @@ def send_by_courier(delivery_notes, courier):
 	)
 	if not notes:
 		frappe.throw(_("Choose at least one packed order."))
+	parcels = frappe.parse_json(parcels) if isinstance(parcels, str) else parcels
+	parcels = parcels if isinstance(parcels, dict) else {}
 	made = {}
 	for name in notes:
-		made[name] = _courier_shipment(config, name, courier)
+		made[name] = _courier_shipment(config, name, courier, parcels.get(name))
 	return {"shipments": made}
 
 
-def _courier_shipment(config, name, courier):
+def _courier_shipment(config, name, courier, said=None):
+	"""ERPNext's own Shipment from the Delivery Note, which names whoever hands the parcel over and whom
+	the courier phones, with what the board knows on top. It submits only with all of that, so whatever
+	is left out here stops the storekeeper at the last press."""
+	from erpnext.stock.doctype.delivery_note.delivery_note import make_shipment
+
 	note = frappe.get_doc("Delivery Note", name)
 	if note.docstatus != 1 or note.company != config.company:
 		frappe.throw(_("{0} is not a submitted Delivery Note of {1}.").format(name, config.company))
@@ -1105,27 +1115,53 @@ def _courier_shipment(config, name, courier):
 				name, note.customer_name or note.customer
 			)
 		)
-	parcels = []
-	if flt(note.get("total_net_weight")) > 0:
-		parcels.append({"weight": flt(note.total_net_weight), "count": 1})
 	lines = ", ".join(f"{flt(row.qty):g} x {row.item_name or row.item_code}" for row in note.items)
-	shipment = frappe.get_doc(
+	shipment = make_shipment(name)
+	shipment.update(
 		{
-			"doctype": "Shipment",
 			"pickup_from_type": "Company",
 			"pickup_company": config.company,
 			"pickup_address_name": config.pickup_address,
+			"pickup_address": _shown(config.pickup_address),
 			"delivery_to_type": "Customer",
 			"delivery_customer": note.customer,
 			"delivery_address_name": address,
-			"delivery_contact_name": note.contact_person,
+			"delivery_address": _shown(address),
+			"delivery_contact_name": shipment.delivery_contact_name or _contact_of(note, address),
 			"pickup_date": nowdate(),
 			"pickup_type": "Pickup",
 			"carrier": courier,
 			"description_of_content": (_("Order {0}: {1}").format(name, lines))[:1000],
-			"shipment_delivery_note": [{"delivery_note": name}],
-			"shipment_parcel": parcels,
+			"shipment_parcel": _parcels(note, said),
 		}
 	)
 	shipment.insert()
 	return shipment.name
+
+
+def _parcels(note, said):
+	"""The one line under Parcels: what the storekeeper said, or the weight ERPNext knows of the goods."""
+	said = said if isinstance(said, dict) else {}
+	weight, count = flt(said.get("weight"), 3), cint(said.get("count") or 1)
+	if said and (weight <= 0 or count < 1):
+		frappe.throw(_("Say what one parcel weighs, and how many there are."))
+	weight = weight or flt(note.get("total_net_weight"), 3)
+	return [{"weight": weight, "count": count}] if weight > 0 else []
+
+
+def _shown(address):
+	return get_address_display(frappe.get_cached_doc("Address", address).as_dict())
+
+
+def _contact_of(note, address):
+	"""ERPNext submits no Shipment without a contact of the customer. A customer of a shop has one; for one
+	typed in without any, it is made from the name and the phone number that stand on the parcel."""
+	from cetech_commerce_bridge import customer_details
+
+	values = customer_details.contact(
+		note.customer,
+		note.customer_name,
+		None,
+		note.contact_mobile or frappe.db.get_value("Address", address, "phone"),
+	)
+	return frappe.get_doc(values).insert(ignore_permissions=True).name
