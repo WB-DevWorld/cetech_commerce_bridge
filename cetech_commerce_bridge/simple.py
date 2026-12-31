@@ -67,6 +67,7 @@ from cetech_commerce_bridge.woocommerce.orders import (
 	WAITING,
 	_line_item,
 	_numbered_item,
+	only_a_charge,
 	waits_for_its_money,
 )
 from cetech_commerce_bridge.wording import in_words
@@ -469,7 +470,8 @@ def next_in(group, record, following=None):
 
 	``group``: the list's address, ``tasks/book`` or ``orders/submit``. ``following``: the records that
 	stood after it on the person's screen, so that they go on from where they were. When none of those
-	waits any more, the list's first one is next."""
+	waits any more, the list's first one is next. A row where nothing can be finished yet (its goods or its
+	money are still to come) is named only when the list holds no other."""
 	_require_user()
 	kind, _slash, key = cstr(group).partition("/")
 	if kind == "tasks":
@@ -483,8 +485,9 @@ def next_in(group, record, following=None):
 		return None
 	if record in waiting:
 		return None
-	rows = [row for row in frappe.parse_json(following) or [] if row in waiting] or list(waiting)
-	return {"left": len(waiting), "next": _next_row(waiting[rows[0]]) if rows else None}
+	rows = [row for row in frappe.parse_json(following) or [] if row in waiting] + list(waiting)
+	name = next((row for row in rows if not waiting[row].get("waits")), rows[0] if rows else None)
+	return {"left": len(waiting), "next": _next_row(waiting[name]) if name else None}
 
 
 def _next_row(row):
@@ -608,7 +611,7 @@ def order(name):
 		"placed": _day(doc.date_created),
 		"next": next_step(doc, lines),
 		"lines": lines,
-		"money": _money_lines(doc),
+		"money": _money_lines(doc, record),
 		"total": _money(doc.total, doc.currency) if doc.currency else None,
 		"paid_by": doc.payment_method_title or doc.payment_method,
 		"payment_reference": doc.transaction_id,
@@ -1030,6 +1033,19 @@ def _lines(doc, record):
 				"either": [] if item else list(_numbered_item(doc.external_instance, line)[1] or []),
 			}
 		)
+	# An order that holds a charge and no goods, such as a delivery fee agreed later.
+	rows += [
+		{
+			"name": charge.label,
+			"code": None,
+			"quantity": 1,
+			"total": _money(charge.amount, doc.currency),
+			"item": None,
+			"known": True,
+			"charge": True,
+		}
+		for charge in only_a_charge(record)
+	]
 	return rows
 
 
@@ -1048,12 +1064,13 @@ def _other_words(line):
 	return f"({version})"
 
 
-def _money_lines(doc):
-	"""The parts of the total that are not nothing."""
+def _money_lines(doc, record):
+	"""The parts of the total that are not nothing. A delivery that is the order's only charge stands among
+	what was bought already."""
 	return [
 		{"label": label, "amount": _money(amount, doc.currency)}
 		for label, amount in (
-			(_("Delivery"), doc.shipping_total),
+			(_("Delivery"), 0 if only_a_charge(record) else doc.shipping_total),
 			(_("Tax"), doc.total_tax),
 			(_("Discount"), doc.discount_total),
 			(_("Refunded at the shop"), doc.refunded_total),

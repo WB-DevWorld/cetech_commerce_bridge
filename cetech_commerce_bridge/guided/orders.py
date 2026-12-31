@@ -74,6 +74,7 @@ from cetech_commerce_bridge.guided import (
 )
 from cetech_commerce_bridge.one_page import once_a_page, one_page
 from cetech_commerce_bridge.store_kinds import CONNECTION
+from cetech_commerce_bridge.woocommerce.orders import only_a_charge
 
 ORDER = "Bridge Store Order"
 SALES_ORDER, DELIVERY_NOTE, PAYMENT_ENTRY, SALES_INVOICE = (
@@ -158,7 +159,8 @@ def path(order, lines=(), here=None, way=None):
 		and frappe.db.exists(SALES_ORDER, order.sales_order)
 		and frappe.has_permission(SALES_ORDER, "read", doc=order.sales_order)
 	)
-	there = where_to.on_form(order, _goods_on(here, facts)) if here and here[0] in GOODS_FORMS else None
+	goes = here and here[0] in GOODS_FORMS and not _nothing_to_deliver(order, facts.sales_order)
+	there = where_to.on_form(order, _goods_on(here, facts)) if goes else None
 	if there:
 		there["paper"] = where_to.paper(here, facts.notes)
 		said = " ".join(f"{one.get('why')} {one.get('tip')}" for one in (card, *also))
@@ -1099,7 +1101,7 @@ def _steps(order, facts, card, booking, invoicing, here):
 		steps.append(_payment_step(facts, booking))
 	after = bool(sales_order and sales_order.docstatus == 1)
 	delivered = over or (after and flt(sales_order.per_delivered) >= 100)
-	nothing_to_deliver = bool(after and cint(sales_order.skip_delivery_note))
+	nothing_to_deliver = _nothing_to_deliver(order, sales_order)
 	aside = ()
 	if facts.both:
 		steps += _steps_of_both(order, facts, after, over)
@@ -1128,6 +1130,14 @@ def _steps(order, facts, card, booking, invoicing, here):
 			words = state_words(step["state"])
 			step["note"] = f"{words}: {step['note']}" if step["note"] else words
 	return steps
+
+
+def _nothing_to_deliver(order, sales_order):
+	"""Whether nobody packs anything for this order: its Sales Order says so, also while it is a draft, or
+	the shop's order holds a charge and no goods and has none yet."""
+	if sales_order:
+		return sales_order.docstatus < 2 and bool(cint(sales_order.skip_delivery_note))
+	return bool(only_a_charge(frappe.parse_json(order.store_record or "{}")))
 
 
 def _say_it_came_back(steps, facts):
@@ -1604,8 +1614,12 @@ def _name_by_outcome(card, facts):
 			button["does"] = _hand_over_does(facts)
 		elif button.get("doctype") == SALES_ORDER and sales_order and sales_order.docstatus == 0:
 			button["label"] = _("Check and submit the Sales Order")
-			button["does"] = _(
-				"It opens the draft. Submitting it holds the goods for this customer; it books no money."
+			button["does"] = (
+				_("It opens the draft. Submitting it books no money.")
+				if cint(sales_order.skip_delivery_note)
+				else _(
+					"It opens the draft. Submitting it holds the goods for this customer; it books no money."
+				)
 			)
 		elif button.get("doctype") == SALES_ORDER and sales_order and sales_order.docstatus == 1:
 			if (
@@ -2280,8 +2294,12 @@ def _act_here(card, here, facts, order):
 			words = _("It is a draft made from the shop's order. Check it, then submit it.")
 			if not waits:
 				card["why"] = f"{facts.cash_words} {words}" if facts.get("cash_words") else words
-			button["does"] = _(
-				"Check it against the shop's order first. Submitting holds the goods for this customer; it books no money."
+			button["does"] = (
+				_("Check it against the shop's order first. Submitting books no money.")
+				if facts.sales_order and cint(facts.sales_order.skip_delivery_note)
+				else _(
+					"Check it against the shop's order first. Submitting holds the goods for this customer; it books no money."
+				)
 			)
 		elif doctype == PAYMENT_ENTRY:
 			if frappe.db.get_value(doctype, name, "payment_type") == "Pay":
@@ -2874,8 +2892,10 @@ def _group(key, note, rows):
 	}
 
 
-def _row(title, parts, doctype, name, end=None, make=None):
-	"""``make``: the function that fills in a new document from this one, for a row whose press is that."""
+def _row(title, parts, doctype, name, end=None, make=None, waits=False):
+	"""``make``: the function that fills in a new document from this one, for a row whose press is that.
+	``waits``: nothing can be finished there today, because goods or money are still to come. It stands last
+	and is named as the next piece of work only when there is no other (``simple.next_in``)."""
 	return {
 		"title": title,
 		"line": " · ".join(str(part) for part in parts if part),
@@ -2883,6 +2903,7 @@ def _row(title, parts, doctype, name, end=None, make=None):
 		"doctype": doctype,
 		"name": name,
 		**({"make": make} if make else {}),
+		**({"waits": 1} if waits else {}),
 	}
 
 
@@ -3046,6 +3067,7 @@ def _invoice_group():
 				found.name,
 				end=_money(abs(flt(found.amount)), found.currency),
 				make=make,
+				waits=found.kind == "unpaid",
 			)
 		)
 	return _group(
@@ -3264,6 +3286,7 @@ def _pack_group(waiting):
 	back = came_back.pieces([order.sales_order for order in waiting])
 	# What can be packed comes first; an order whose goods are not there says so before it is opened.
 	for order in sorted(waiting, key=lambda order: order.sales_order in missing):
+		waits = order.sales_order in asked or shelf.others_come_first(missing.get(order.sales_order))
 		if order.sales_order in asked:
 			what = _("Order {0}: waits for its goods")
 		elif shelf.others_come_first(missing.get(order.sales_order)):
@@ -3290,8 +3313,10 @@ def _pack_group(waiting):
 				),
 				SALES_ORDER,
 				order.sales_order,
+				waits=waits,
 			)
 		)
+	rows.sort(key=lambda row: bool(row.get("waits")))
 	return _group(
 		"pack", _("Checked by sales staff. Each opens its Sales Order, which says what to do."), rows
 	)
@@ -3350,6 +3375,7 @@ def _pack_in_parts(waiting):
 				),
 				SALES_ORDER,
 				order.sales_order,
+				waits=not there and all(asked[way] or shelf.others_come_first(missing[way]) for way in to_do),
 			)
 		)
 	return rows

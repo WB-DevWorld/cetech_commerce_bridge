@@ -67,7 +67,8 @@ def say_so(card, order, facts):
 	if goods:
 		said.append(_("What differs: {0}.").format("; ".join(_named(goods))))
 	elif amount:
-		said.append(_("The goods are the same."))
+		if not _only_a_charge(order):
+			said.append(_("The goods are the same."))
 		if not draft:
 			said.append(
 				_(
@@ -127,7 +128,10 @@ def say_so(card, order, facts):
 
 def differences(order):
 	"""``[(name, at the shop, on the Sales Order)]`` for each product whose pieces differ. A line of the shop
-	that ERPNext knows no Item for has None on the Sales Order."""
+	that ERPNext knows no Item for has None on the Sales Order. An order that holds only a charge has no
+	goods to compare: its amount says all."""
+	if _only_a_charge(order):
+		return []
 	shop, unknown = _at_the_shop(order)
 	ours, names = {}, {}
 	for row in frappe.get_all(
@@ -147,17 +151,26 @@ def differences(order):
 	return found + [(name, pieces, None) for name, pieces in unknown]
 
 
+def _record(order):
+	try:
+		return json.loads(order.store_record or "{}")
+	except ValueError:
+		return {}
+
+
+def _only_a_charge(order):
+	from cetech_commerce_bridge.woocommerce.orders import only_a_charge
+
+	return kind_of(order.external_instance) != MEDUSA and bool(only_a_charge(_record(order)))
+
+
 def _at_the_shop(order):
 	"""``({item: pieces}, [(name, pieces)] that ERPNext does not know)`` of the shop's order as it was last read,
 	with the Items found as the draft's own function finds them."""
 	from cetech_commerce_bridge.medusa.packs import sold_item
 	from cetech_commerce_bridge.woocommerce.orders import _line_item
 
-	try:
-		record = json.loads(order.store_record or "{}")
-	except ValueError:
-		record = {}
-	medusa = kind_of(order.external_instance) == MEDUSA
+	record, medusa = _record(order), kind_of(order.external_instance) == MEDUSA
 	found, unknown = {}, []
 	for line in record.get("items" if medusa else "line_items") or []:
 		pieces = flt(line.get("quantity"))

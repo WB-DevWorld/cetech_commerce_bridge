@@ -21,6 +21,7 @@
   "column_break_orders",
   "delivery_account",
   "fee_account",
+  "fee_item",
   "tax_account",
   "stock_section",
   "stock_warehouses",
@@ -129,6 +130,13 @@
    "label": "Account for Other Charges",
    "options": "Account",
    "description": "An account of that company. Where a fee goes that a WooCommerce shop adds to an order, such as a handling charge, or the discount some payment plugins write as a fee with a minus. Without one, an order with a fee waits for a person."
+  },
+  {
+   "fieldname": "fee_item",
+   "fieldtype": "Link",
+   "label": "Item for a Charge on Its Own",
+   "options": "Item",
+   "description": "For WooCommerce shops. For an order that holds a charge and no goods, such as a delivery fee that was agreed after the goods were ordered. Choose an Item that is sold and not kept in stock, such as Delivery fee; its Income Account for the company says where the money is booked. Empty: such an order waits for a person."
   },
   {
    "fieldname": "tax_account",
