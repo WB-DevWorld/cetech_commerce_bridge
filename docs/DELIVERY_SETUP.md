@@ -97,7 +97,7 @@ Both wishes that mean "the customer collects it" need a pick-up choice. The owne
 
 ## Where staff see it
 
-- **On the Store Connection**, under Delivery Set-ups: the shop's set-ups in a line each, whether each one counts and why not, how many products wait, and **Add a delivery set-up** (with the market's country filled in).
+- **On the Store Connection**, under Delivery Set-ups: the shop's set-ups in a line each, whether each one counts and why not, how many products wait, and, under **Set up** top right, **Add a delivery set-up** (with the market's country filled in).
 - **On Orders and Shops** (`store-home`), the page of what needs you: one line for each shop with the box ticked that has products waiting, "Products waiting for a delivery set-up at" the shop, with the number. It opens those changes on the send list.
 - **On the send list:** Held Because, with a line that says what ends it.
 

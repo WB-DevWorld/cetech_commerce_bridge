@@ -37,7 +37,9 @@ failure right, and a Try again for a login that may press it. The stages are rea
 
 Accepted is the shop's own answer on the day. Seen and visible are known only where the shop is read
 back afterwards (Compare Every Day on its connection, or Compare with the store now), and say so with
-the day of that reading; until then the line says that the shop has not been read since.
+the day of that reading; until then the line says that the shop has not been read since. A new product
+that the store app puts on sale by itself at a WooCommerce shop is known better: its steps say the day it
+went on sale, or that it is not on sale yet (`woocommerce/arrivals.py`, ``found_there``).
 
 **Try again** sends again only what this one shop did not take of this one product. A change nobody
 is sure about is never sent again from here: the shop may have it, and a person looks first.
@@ -67,6 +69,7 @@ from cetech_commerce_bridge.sending import (
 	WITHDRAWN_STATUSES,
 )
 from cetech_commerce_bridge.store_kinds import CONNECTION, MEDUSA, kind_of
+from cetech_commerce_bridge.woocommerce import arrivals
 
 MODEL = "PIM Product Model"
 SURFACE = "PIM Sales Surface"
@@ -761,7 +764,7 @@ def _stages(stage, row, reason, accepted_on, looked):
 			steps[SEEN][1] = _("Found there on {0}").format(_day(looked.when))
 			if looked.visible:
 				reached(VISIBLE)
-				steps[VISIBLE][1] = _("Published when last read")
+				steps[VISIBLE][1] = looked.words or _("Published when last read")
 			else:
 				steps[VISIBLE] = ["open", looked.why or _("Not published when last read")]
 		elif looked and looked.gone:
@@ -788,11 +791,15 @@ def _stages(stage, row, reason, accepted_on, looked):
 
 def _last(accepted_on, looked):
 	"""The last thing known for certain about the product at this shop, and when; None when nothing is."""
-	if looked and (looked.seen or looked.gone):
+	if (
+		looked
+		and (looked.seen or looked.gone)
+		and not (accepted_on and get_datetime(looked.when) < accepted_on)
+	):
 		if looked.gone:
 			result = _("A reading of the shop did not find it there")
 		elif looked.visible:
-			result = _("A reading of the shop found it published")
+			result = looked.last or _("A reading of the shop found it published")
 		else:
 			result = _("A reading of the shop found it, not published")
 		return {"result": result, "when": _day(looked.when), "on": str(looked.when)}
@@ -1000,7 +1007,34 @@ def _looked(product, store, records, accepted_on):
 	since, or when nothing here can tell."""
 	if kind_of(store) == MEDUSA:
 		return _looked_at_medusa(product, store, accepted_on)
-	return _looked_at_woocommerce(store, records, accepted_on)
+	return _newest(accepted_on, _looked_at_woocommerce(store, records), _arrived(product, store))
+
+
+def _newest(accepted_on, reading, arrival):
+	"""The newer of the last reading of the shop's products and the looks at a new arrival. A reading made
+	before the shop took the newest version says nothing about it, but it still stands before an older
+	arrival: whoever hid the product at the shop since then is known only from it."""
+	if arrival and not (reading and get_datetime(reading.when) > get_datetime(arrival.when)):
+		return arrival
+	if not reading or not accepted_on or get_datetime(reading.when) <= accepted_on:
+		return None
+	return reading
+
+
+def _arrived(product, store):
+	"""What the store app found while it put a new product on sale by itself (`woocommerce/arrivals.py`)."""
+	found = arrivals.found_there(store, product)
+	if not found:
+		return None
+	return frappe._dict(
+		seen=True,
+		gone=False,
+		visible=found.visible,
+		when=found.when,
+		why=None if found.visible else _("Not on sale there yet"),
+		words=found.words.format(_day(found.when)) if found.words else None,
+		last=found.last,
+	)
 
 
 def _looked_at_medusa(product, store, accepted_on):
@@ -1032,7 +1066,7 @@ def _looked_at_medusa(product, store, accepted_on):
 	return found
 
 
-def _looked_at_woocommerce(store, records, accepted_on):
+def _looked_at_woocommerce(store, records):
 	"""A WooCommerce shop's products are read into the holding list (Store Products), each with the
 	shop's own status and when it was last seen."""
 	numbers = []
@@ -1048,7 +1082,7 @@ def _looked_at_woocommerce(store, records, accepted_on):
 				},
 				pluck="external_id",
 			)
-	if not numbers or not accepted_on:
+	if not numbers:
 		return None
 	rows = frappe.get_all(
 		STORE_PRODUCT,
@@ -1057,7 +1091,7 @@ def _looked_at_woocommerce(store, records, accepted_on):
 		order_by="last_seen_on desc",
 		limit=1,
 	)
-	if not rows or not rows[0].last_seen_on or get_datetime(rows[0].last_seen_on) <= accepted_on:
+	if not rows or not rows[0].last_seen_on:
 		return None
 	row = rows[0]
 	found = frappe._dict(

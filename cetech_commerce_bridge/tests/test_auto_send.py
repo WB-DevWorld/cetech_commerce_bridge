@@ -8,7 +8,7 @@ import json
 import frappe
 from cetech_pim.publication.snapshots import prepare_publication_snapshot
 from cetech_pim.tests.base import PIMTestCase
-from cetech_pim.tests.factories import make_mapping, make_surface
+from cetech_pim.tests.factories import make_instance, make_mapping, make_surface, make_system
 from frappe.utils import add_to_date, now_datetime
 
 from cetech_commerce_bridge.sending import CANCELLED, CHANGE, REPLACED
@@ -19,6 +19,11 @@ from cetech_commerce_bridge.woocommerce import auto_send
 from cetech_commerce_bridge.woocommerce.client import CONNECTION
 from cetech_commerce_bridge.woocommerce.publishing import MODEL, PROFILE
 from cetech_commerce_bridge.woocommerce.sender import PRODUCT, VARIATION
+
+
+def _other_store():
+	system = make_system("autoother_system", "Autoother system").name
+	return make_instance("autoother_store", "Autoother store", system).name
 
 
 class TestAutoSend(PIMTestCase):
@@ -107,6 +112,43 @@ class TestAutoSend(PIMTestCase):
 		self.assertEqual(self.record(store, product).state, auto_send.LISTED)
 		self.assertIn("Every approval", frappe.db.get_value(CONNECTION, store, "last_approved_note"))
 		self.assertEqual(list(auto_send.due(store)), [], "followed once")
+
+	def test_words_approved_for_the_shop_afterwards_go_too(self):
+		"""A shop's words have a check of their own, mostly after the product's: the product went without
+		them, and nobody presses Send to the store any more."""
+		built, store = self.ready("autowords")
+		product = built["model"].name
+		auto_send.follow_approvals(store, commit=False)
+		surface = frappe.db.get_value("PIM Sales Surface", {"external_instance": store}, "name")
+		elsewhere = make_surface("autoother_shop", "Autoother Shop", _other_store()).name
+
+		def approve(shop, *phrases):
+			doc = frappe.get_doc(
+				{
+					"doctype": auto_send.WORDS,
+					"product_model": product,
+					"sales_surface": shop,
+					"locale": "en-GH",
+					"search_words": ", ".join(phrases),
+				}
+			).insert(ignore_permissions=True)
+			copy = json.dumps({"title": "", "search_words": ", ".join(phrases)})
+			when = add_to_date(now_datetime(), minutes=1)
+			doc.db_set({"check_state": "Approved", "approved_copy": copy, "approved_on": when})
+
+		approve(surface, "water pump", "borehole pump")
+		self.assertEqual(list(auto_send.due(store)), [], "the shop is not sent words")
+		frappe.db.set_value(CONNECTION, store, "send_local_words", 1)
+		frappe.db.set_value(MODEL, product, "editorial_state", "Enrichment")
+		self.assertEqual(list(auto_send.due(store)), [], "open for changes: with its next approval")
+		frappe.db.set_value(MODEL, product, "editorial_state", "Approved")
+		self.assertEqual([row[0] for row in auto_send.due(store)], [product])
+		self.assertEqual(auto_send.follow_approvals(store, commit=False)[auto_send.LISTED], 1)
+		newest = json.loads(self.changes(store)[-1].payload)
+		self.assertIn("borehole pump", json.dumps(newest))
+		self.assertEqual(list(auto_send.due(store)), [], "followed once")
+		approve(elsewhere, "for another shop")
+		self.assertEqual(list(auto_send.due(store)), [], "another store's words")
 
 	def test_what_is_missing_is_said_and_tried_again_within_the_hour(self):
 		built = self._approved("autocat", title="Autocat Pump")

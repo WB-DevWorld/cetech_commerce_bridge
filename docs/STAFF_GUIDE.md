@@ -270,7 +270,7 @@ A customer rings, writes or stands at the counter. Open the order (search for it
 When the shop cancelled an order or gave all of its money back after its Sales Order was made, three people each have an end of it. Each finds it on the first page.
 
 1. **Sales staff:** press the one dark button on the order: **Delete the draft Sales Order**, **Cancel the Sales Order**, or **Close the Sales Order** where goods went out and came back. Are the goods still with the customer? Then the line says to ask for them first; a Sales Manager can press **The customer keeps the goods**.
-2. **Storekeeper:** a parcel that was packed already stands under **Parcels that stay here**. Put the goods back on the shelf and press **The goods are back on the shelf**: that deletes the draft Delivery Note.
+2. **Storekeeper:** a parcel that was packed already stands under **Parcels that stay here**. Put the goods back on the shelf and press **The goods are back on the shelf**: that deletes the draft Delivery Note. Where your own riders or couriers bring the goods, a parcel whose Delivery Note is submitted stands there too until somebody takes it: keep it here, and book the goods back into stock from its page.
 3. **Accounts:** a draft payment stands under **Payments to book**. Did the money come in? Take it off the cancelled Sales Order where the line asks for that, and book it; the money that went back is written down next, from **Customers' invoices**, with the refund's reference, and the store app sets the two against each other. Did none come in? Press **No money came in: delete the draft**.
 
 **Only one button is dark**, here and at the top of ERPNext's own form. If you have just changed something on the form it is ERPNext's **Save**; otherwise it is the one on the line. When none is dark there is nothing for you to do on that document.
@@ -620,7 +620,7 @@ Bring in orders and Make draft Sales Orders are not offered to a PIM Manager. Or
 
 A delivery set-up writes down, in words, which delivery and pick-up choices a shop gives its customers in one country, or in one region or town of it. **It holds no price and no rule.** The delivery system keeps the areas, the prices and the promises: the Delivery Engine at a WooCommerce shop, the shop's own delivery choices at Medusa. Nothing you type here changes anything there (`docs/DELIVERY_SETUP.md`).
 
-1. On the shop's Store Connection, under **Delivery Set-ups** on the tab Delivery and Payments, the shop's set-ups are listed, each with whether it counts. Press **Add a delivery set-up**, top right.
+1. On the shop's Store Connection, under **Delivery Set-ups** on the tab Delivery and Payments, the shop's set-ups are listed, each with whether it counts. Press **Set up**, top right, then **Add a delivery set-up**.
 2. Choose the **Country**. Leave **Region or Town** empty for the whole country. Save.
 3. Fill in **Delivery and Pick-up Choices**, one line for each choice: its name as the customer reads it, **Delivery** or **Pick-up**, and the promise in words, such as "Next working day".
    - **A Medusa shop:** press **Read the delivery choices from the shop**. It only reads. The names and kinds come in for that country; you type the promises. A choice the shop no longer offers there is left and named in the note under the table, for you to remove.

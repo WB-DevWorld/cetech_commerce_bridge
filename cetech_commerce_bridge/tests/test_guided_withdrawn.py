@@ -13,9 +13,10 @@ import json
 import frappe
 from erpnext.controllers.accounts_controller import update_child_qty_rate
 from erpnext.stock.doctype.delivery_note.delivery_note import make_sales_return
-from frappe.utils import flt
+from frappe.utils import add_days, flt, nowdate
 
-from cetech_commerce_bridge import simple
+from cetech_commerce_bridge import simple, wording
+from cetech_commerce_bridge.dispatch import board
 from cetech_commerce_bridge.guided import after_sale, invoices, lowered, withdrawn
 from cetech_commerce_bridge.tests.test_collection import FLAT_RATE, as_user
 from cetech_commerce_bridge.tests.test_guided_invoices import NOTE, PAYMENT, InvoicesCase
@@ -242,6 +243,59 @@ class TestAnOrderTheShopTookBack(InvoicesCase):
 		self.press(self.sales, self.first(found))
 		self.assertEqual(frappe.db.get_value(SALES_ORDER, sales_order, "status"), "Closed")
 		self.assertEqual(self.task(9405)["title"], "Write down the money that went back")
+
+	def use_the_board(self, company, since=None):
+		settings = frappe.get_single("Bridge Dispatch Settings")
+		return settings.update({"enabled": 1, "company": company, "packed_from": since or nowdate()}).save()
+
+	def test_a_parcel_that_no_rider_took_yet_stays_here_and_leaves_the_board(self):
+		note = self.sent(9417, paid=True)
+		settings = self.use_the_board(note.company)
+
+		def on_the_board():
+			return [row["delivery_note"] for row in board.packed(settings)]
+
+		self.assertIn(note.name, on_the_board())
+		self.took_back(9417)
+		self.assertNotIn(note.name, on_the_board())
+		for found in (self.path(9417, self.lead), self.on_form(self.keeper, NOTE, note.name)):
+			self.assertEqual(found["next"]["title"], "Keep the parcel here")
+			# Nobody is offered to send it, not even as the second thing to do.
+			self.assertNotIn("rider or a courier", json.dumps(found, default=str))
+		self.assertEqual(self.labels(found)[0], ("Take the goods back", False))
+		decides = self.path(9417, self.lead)
+		self.assertEqual(self.labels(decides), [("The customer gets the goods all the same", True)])
+		self.assertIn("takes the goods back", decides["next"]["who"])
+		[row] = self.groups(self.keeper)["stay"]
+		self.assertEqual(
+			(row["title"], row["name"]), ("Order 9417: put the goods back on the shelf", note.name)
+		)
+		# The customer gets them all the same: then the parcel waits for a rider again.
+		frappe.db.set_value(ORDER, self.kept(9417).name, "intake_state", "Dealt With by Hand")
+		self.assertIn(note.name, on_the_board())
+		self.assertNotIn("stay", {key for key, rows in self.groups(self.keeper).items() if rows})
+
+	def test_part_of_the_money_back_while_the_goods_wait_for_a_rider_can_be_answered(self):
+		note = self.sent(9418, paid=True)
+		self.use_the_board(note.company)
+		self.assertEqual(self.path(9418)["next"]["title"], "Sent out, not with the customer yet")
+		order = self.kept(9418)
+		said = wording.refunded_after_its_sales_order(f"5.00 {order.currency}", order.sales_order)
+		frappe.db.set_value(
+			ORDER,
+			order.name,
+			{"refunded_total": 5, "payment_problem": 1, "problem": said, "intake_state": "Needs a Person"},
+		)
+		found = self.path(9418, self.lead)
+		self.assertEqual(found["next"]["title"], "Look at the money the shop gave back")
+		self.assertEqual(self.labels(found)[0], ("The payment is right", False))
+		# Where the goods are is said beside it: the parcel goes on.
+		self.assertIn("Sent out, not with the customer yet", json.dumps(found, default=str))
+
+	def test_what_left_before_the_board_was_used_is_not_said_to_stand_there(self):
+		note = self.sent(9419, paid=True)
+		self.use_the_board(note.company, since=add_days(nowdate(), 1))
+		self.assertNotIn("Dispatch Board", json.dumps(self.path(9419), default=str))
 
 	def test_who_may_not_cancel_it_reads_who_does(self):
 		sales_order = self.ordered(9406, paid=False)

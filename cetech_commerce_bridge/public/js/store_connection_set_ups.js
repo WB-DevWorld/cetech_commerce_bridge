@@ -382,7 +382,9 @@
 		const manager = frappe.user && frappe.user.has_role("System Manager");
 		const may_write = frm.perm && frm.perm[0] && frm.perm[0].write;
 		if (manager && may_write) {
-			frm.add_custom_button(translate(BUTTON), () => open(frm));
+			// Alone on a new connection. Later in the group: with every button on its own, Save stood past
+			// the edge of a laptop's screen.
+			frm.add_custom_button(translate(BUTTON), () => open(frm), frm.doc.__islocal ? undefined : translate("Set up"));
 		}
 	}
 

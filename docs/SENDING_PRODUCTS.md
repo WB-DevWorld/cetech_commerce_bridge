@@ -52,6 +52,7 @@ Two boxes and a choice for a WooCommerce shop, under **New and Approved Products
 - **From when.** **Follow Approvals From** is the moment of the tick, so the catalogue does not go at once. Set it earlier to include what was approved before.
 - **The plan it makes.** One approved listing: Simple. Several, all approved: Variable. A version approved later joins a plan with choices. A plan a person made is used as it is.
 - **What waits** has one record in **Approved Products** (menu, under Sending) with the reason, which also stands on the product's page. It is tried again every hour, and at once after a new approval. A person decides where a product has several plans, places or languages, and presses **Send missing categories** for a category the shop lacks: categories are never made by themselves.
+- **Words for the shop**, which have a check of their own after the product's, follow by themselves as well, where the shop is sent such words (below).
 - **A person's word stands.** After somebody cancels a product's change on the send list, it goes again only after its next approval.
 - **Unticking** stops new ones. What is on the send list still goes; cancel it there if it should not.
 
@@ -87,7 +88,7 @@ The PIM can hold approved words of a product for a country, a region or a city, 
 
 - **What goes.** With the tick on, each product sent (never a choice of it) carries its approved words in one field of its own data, `_cetech_local_words`: a list in the shape of `docs/MEDUSA.md`, "Words for the customer's place". A row whose words were approved with search phrases (PIM D74) also carries them as `search_words`, a list beside `text`: they are for the shop's search and its tags, no longer for staff only. A row without phrases is as it always was. None approved: an empty list, so that words withdrawn in the PIM leave the shop.
 - **Only this shop's country.** With **Send Only the Words for This Shop's Country** ticked as well (off; under Each Shop's Words, Each Company's SKU and Wholesale), the words for places of other countries than the one of the connection's Market stay behind. It needs a market with a country.
-- **When.** With the product: press **Send to the store** again after words were approved or withdrawn. The tick is read again at the moment of sending.
+- **When.** With the product: press **Send to the store** again after words were approved or withdrawn. Where **Send Approved Products by Themselves** is ticked, words approved for the shop go by themselves within a few minutes, for a product that went that way; words that were withdrawn still need the press. The tick is read again at the moment of sending.
 - **What customers see.** Nothing changes until the shop has the helper file `shop_helpers/cetech-local-words.php` (its README says how to put it there and what it does). The helper shows the words and does nothing with the search phrases: whoever looks after the shop reads them from the same field for its search plugin or its tags.
 - **Turning it off** stops sending. Words the shop already has stay there; take the helper file away to stop showing them.
 

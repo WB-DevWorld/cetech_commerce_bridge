@@ -488,7 +488,7 @@ def free_elsewhere(behind):
 	from cetech_commerce_bridge import customer_requests
 	from cetech_commerce_bridge.guided import requests as guided
 
-	memo, said = {}, []
+	memo, said, partly = {}, [], {}
 	for doc in behind[: guided.MOST_NAMED]:
 		if doc.status != ON_REQUEST or is_move(doc.material_request):
 			continue
@@ -501,17 +501,20 @@ def free_elsewhere(behind):
 			continue
 		here = customer_requests.free_pieces(doc.item, doc.warehouse)
 		if TINY < here < flt(doc.stock_qty):
-			# The whole request is asked for (rule 2): what stands there may be sold before the rest comes.
-			said.append(
-				_(
-					"{0} {1}: {2} of them stand free in {3} already, and nothing keeps them for this customer. Lower the quantity if that is safe."
-				).format(
-					guided._goods(doc, memo),
-					guided._for_whom(doc) or "",
-					customer_requests._number(here),
-					doc.warehouse,
-				)
+			partly.setdefault((doc.item, doc.warehouse), (here, []))[1].append(doc)
+	for (_item, warehouse), (here, docs) in partly.items():
+		# The whole request is asked for (rule 2): what stands there may be sold before the rest comes.
+		names = [" ".join(filter(None, (guided._goods(doc, memo), guided._for_whom(doc)))) for doc in docs]
+		words = (
+			_(
+				"{0}: {1} of them stand free in {2} already, and nothing keeps them for this customer. Lower the quantity if that is safe."
 			)
+			if len(docs) == 1
+			else _(
+				"{0}: {1} of them stand free in {2} already, counted once for all of these customers, and nothing keeps them for anybody. Lower the quantity by {1} in all, not on each line, if that is safe."
+			)
+		)
+		said.append(words.format(" · ".join(names), customer_requests._number(here), warehouse))
 	return said
 
 
