@@ -2,14 +2,6 @@
 
 ## Unreleased
 
-- **A parcel for a courier goes at the first try, a cancelled order's money is given back, and what somebody put right is not forgotten** (31 Dec 2026; found by walking 0.38.0 on a practice shop with everything switched on). No field, box, right or switch is new; no migrate.
-  - **A courier's Shipment from the Dispatch Board** lacked who hands the parcel over, whom the courier phones, and the parcel itself, so the storekeeper's last press, **Say it is with the courier**, ended in ERPNext's refusal. **Now** it is built on ERPNext's own Shipment from the Delivery Note, a customer without a contact gets one from the name and phone number on the parcel, and a window asks for the parcel's weight before the Shipment is made.
-  - **An order whose product somebody added to ERPNext meanwhile** said "Its products are in order now" only until the shop was read again; then it said once more that ERPNext does not know the product. A reading that brings nothing new now writes only its own time, and the order keeps the time of its last change.
-  - **The way back from a form names the page once its list is empty.** "Return to Goods to receive" led to a page without that list; it reads "Return to Orders and Shops" then.
-  - **The money of an order that is only cancelled at the shop** was on nobody's list: a shop that cancels a paid order gives nothing back by itself, and once the payment was booked the order read "Dealt with by hand". **Now** accounts have **Give the customer their money back** until the shop shows a refund, with a button that opens the order at a WooCommerce shop; after it, **Write down the money that went back** as before. Goods that the customer still has come first.
-  - **Change the Sales Order**, pressed on the Sales Order itself, opened the page that was open already. It opens ERPNext's own Update Items there, or goes to the goods of a draft.
-  - Code: `dispatch/board.py`, `public/js/store_guided_runs.js`, `woocommerce/orders.py` (`only_read_again`), `public/js/store_guided_list.js`, `guided/withdrawn.py` (`still_with_us`), `public/js/store_guided_orders.js` (`toTheGoods`). Tests: `test_dispatch` (one new), `test_guided_line_items` (one new), `test_delivery` (one new), `test_guided_withdrawn` (two new), and in JavaScript `test_store_guided_runs.js`, `test_store_guided_list.js`, `test_store_guided_orders.js`. Docs: `docs/DISPATCH.md`, `docs/ORDERS.md`.
-
 ## 0.38.0 — 2026-12-31
 
 **Upgrade:** `bench migrate`, new boxes (all off) and one patch, which closes the lines of drafts that somebody discarded earlier. Goes into one image with PIM 0.44.0. Nothing new is sent or booked until a box is ticked. Staff see at once: Orders and Shops leads through goods an order lacks, market purchases, supplier prices and bills, customer invoices, returns and after-sales, and a list names its next row.
