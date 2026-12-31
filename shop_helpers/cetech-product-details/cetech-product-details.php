@@ -2,7 +2,7 @@
 /**
  * Plugin Name: CETECH Product Details
  * Description: Fields for everything a customer wants to know about a product, asked by the kind of product, and shown in clear sections on the product's page. The fields are the PIM's own, so what ERPNext sends lands in them.
- * Version: 1.0.1
+ * Version: 1.0.2
  * Author: CETECH
  * Requires at least: 6.5
  * Requires PHP: 7.4
@@ -30,7 +30,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'CETECH_PD_VERSION', '1.0.1' );
+define( 'CETECH_PD_VERSION', '1.0.2' );
 define( 'CETECH_PD_FILE', __FILE__ );
 define( 'CETECH_PD_DIR', __DIR__ );
 
@@ -46,6 +46,7 @@ add_action(
 
 require_once __DIR__ . '/inc/values.php';
 require_once __DIR__ . '/inc/kinds.php';
+register_activation_hook( __FILE__, 'cetech_pd_switched_on' );
 require_once __DIR__ . '/inc/api.php';
 require_once __DIR__ . '/inc/page.php';
 require_once __DIR__ . '/inc/schema.php';
