@@ -38,3 +38,8 @@ def name_of(address):
 	if country != "GH":
 		return written
 	return GHANA.get(written.upper().removeprefix("GH-"), written)
+
+
+def on_address(state, country):
+	"""The region on an ERPNext Address by its name: one from before 28 Dec 2026 has the shop's code there."""
+	return name_of({"state": state, "country": "GH" if country == "Ghana" else None})

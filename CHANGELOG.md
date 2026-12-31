@@ -6,6 +6,10 @@
   - **Before**, the first price of a product waited, and every later one went by itself, from whichever list it came. After a way back to the shop's old prices and forward again, prices that nobody had looked at went to the shop, a stand-in of 1.00 among them. A wrong list chosen on the market would have changed the whole shop within the hour.
   - Now a price goes by itself only where one of the same list went for that product before, or was the shop's already. Many are released with one press: tick them under Outgoing Changes and press **Try again now**. The line names the list.
   - Code: `woocommerce/price_first_look.py` (`_was_sent_one`). Tests: `test_prices_beyond_the_pim` (one more). `docs/PRICES.md`.
+- **The right region on the next order, after a wrong one** (31 Dec 2026; found by reading the code, seen on a test site). No `bench migrate`; no new field, box, right or switch.
+  - **Before**, a customer's Address in ERPNext was used again when person, street, town, postcode and phone were the same, whatever the region said. Whoever had chosen the wrong region once ("Kumasi, Greater Accra") kept it on the Sales Order, the Delivery Note and the paper for the parcel of every later order, however right that one was. And a region that the shop's staff corrected on an order did not reach its Sales Order, if nothing else changed.
+  - **Now** region and country count too. A corrected region is a new Address of the customer; the one before stays for the orders that were sent there. An older Address with the shop's code of a region of Ghana ("AH") is used again as before.
+  - Both kinds of shop. Code: `order_addresses.py` (`read`, `_the_same`), `ghana_regions.py` (`on_address`), `address_changes.py`. Tests: `test_address_changes` (two more).
 
 ## 0.40.0 — 2026-12-31
 
