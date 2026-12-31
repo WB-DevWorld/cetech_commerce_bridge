@@ -171,6 +171,20 @@ foreach ( array( $own_name, $ladders, $tools, $hardware ) as $one ) {
 	}
 }
 
+// The store app sends every detail as an attribute too: what another section says is not said again here.
+$twice = new WC_Product_Simple();
+$rows  = array();
+foreach ( array( 'Works on' => 'Wood', 'Touch dry after, in minutes' => '60', 'Our own line' => 'Stays' ) as $name => $value ) {
+	$row = new WC_Product_Attribute();
+	$row->set_name( $name );
+	$row->set_options( array( $value ) );
+	$row->set_visible( true );
+	$rows[] = $row;
+}
+$twice->set_attributes( $rows );
+$html = cetech_pd_html_specifications( $twice, array(), array( 'works on', cetech_pd_same( 'Touch dry after' ) ) );
+$check( 'an attribute that another section says already is not repeated', array( strpos( $html, 'Works on' ), strpos( $html, 'Touch dry' ), false !== strpos( $html, 'Our own line' ) ), array( false, false, true ) );
+
 // What search engines read, from pages asked for as a visitor.
 foreach ( $made as $one ) {
 	$answer = wp_remote_get( get_permalink( $one ), array( 'sslverify' => false, 'timeout' => 30 ) );
