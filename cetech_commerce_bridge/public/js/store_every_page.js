@@ -239,3 +239,21 @@
 		if (frame) frame.scrollTop = 0;
 	});
 })(typeof globalThis !== "undefined" ? globalThis : this);
+
+// In a window, the Tab key at the end of a table's row closes the row before what was typed there is taken
+// (Frappe 16.60.2, grid_row.js: without a form behind it, the row is drawn again from what it held). The cash
+// at the start of a shift became 0.00 that way. It is taken first, as a click elsewhere does.
+(function (root) {
+	if (!root.jQuery || !root.document || !root.document.addEventListener) return;
+	root.document.addEventListener(
+		"keydown",
+		function (event) {
+			const box = event.target;
+			if (event.key !== "Tab" || !box || !box.matches || !box.matches(".modal .grid-row input")) return;
+			// A name that is chosen from a list, and a tick, are taken by themselves.
+			if (box.type === "checkbox" || box.getAttribute("data-fieldtype") === "Link") return;
+			root.jQuery(box).trigger("change");
+		},
+		true,
+	);
+})(typeof globalThis !== "undefined" ? globalThis : this);
