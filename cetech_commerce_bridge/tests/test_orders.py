@@ -733,6 +733,21 @@ class TestOrdersTheShopHoldsForTheirMoney(OrdersCase):
 		self.assertEqual(make_sales_orders(store=self.store)[MADE], 0)
 		self.assertEqual(frappe.db.count("Sales Order", {"po_no": "Store order 3341"}), 0)
 
+	def test_cancelled_for_want_of_its_money_and_paid_after_all_its_draft_is_made(self):
+		"""A shop may cancel an order whose Mobile Money did not come in time. The customer sent it all the
+		same, staff found it in the wallet and set the order to processing."""
+		self.read(held(3345))
+		make_sales_order(f"{self.store}-o-3345")
+		self.read(held(3345, status="cancelled"))
+		self.assertEqual(self.state(3345).intake_state, NOT_FOR_ERPNEXT)
+		self.read(order(3345, transaction_id="MOMO-3345", **MOMO))
+		state = self.state(3345)
+		self.assertEqual((state.intake_state, state.problem), (WAITING, None))
+		self.assertEqual(make_sales_orders(store=self.store)[MADE], 1)
+		state = self.state(3345)
+		self.assertEqual(state.intake_state, MADE)
+		self.assertEqual(frappe.db.get_value("Sales Order", state.sales_order, "docstatus"), 0)
+
 	def test_changed_at_the_shop_while_it_waited_the_draft_is_the_order_as_paid(self):
 		self.read(held(3351))
 		make_sales_order(f"{self.store}-o-3351")
