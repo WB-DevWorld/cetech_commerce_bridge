@@ -105,6 +105,13 @@ class Between(ForOrders):
 		groups = {group["key"]: group for group in as_user(user, guided.home_groups, True)}
 		return [row["title"] for row in groups.get("between", {}).get("rows", [])]
 
+	def kept_to_the_shop(self):
+		user = make_user("guided.shopaccounts@example.test", "Accounts User")
+		limit = {"user": user.name, "allow": "Company", "for_value": erp.COMPANY, "apply_to_all_doctypes": 1}
+		frappe.get_doc({"doctype": "User Permission", **limit}).insert(ignore_permissions=True)
+		self.addCleanup(frappe.cache.hdel, "user_permissions", user.name)
+		return user
+
 	def on_the_shelf(self, warehouse):
 		return flt(frappe.db.get_value("Bin", {"item_code": ROPE, "warehouse": warehouse}, "actual_qty"))
 
@@ -151,6 +158,8 @@ class TestGoodsOfAnotherCompany(Between):
 		self.assertEqual(found["back"]["label"], "Back to order 7961")
 		self.assertEqual([step["key"] for step in found["steps"] if step["shown"]], [guided.READY])
 		self.assertEqual(self.rows(self.accounts), [f"Order 7961: make {OWNER}'s invoice"])
+		# A login kept to the shop's company may not open that Sales Order: no press that is only refused.
+		self.assertEqual(self.rows(self.kept_to_the_shop()), [])
 		self.assertEqual(self.first(found)["label"], f"Make {OWNER}'s invoice")
 		invoice = as_user(self.accounts, between.invoice, theirs.name)
 		self.assertEqual((invoice.update_stock, invoice.items[0].warehouse), (1, self.there))

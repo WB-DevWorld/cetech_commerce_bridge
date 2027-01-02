@@ -451,7 +451,7 @@ def next_of(chain):
 			}
 			if chain.step == WRITE
 			else _open(INVOICE, chain.invoice.name, _("Check and book {0}'s invoice").format(them)),
-			may=invoices.writes(),
+			may=invoices.writes() and _may_open(chain),
 			who=_("Accounts make {0}'s invoice.").format(them),
 		)
 	if chain.step in (TAKE_IN, BOOK_IN):
@@ -470,7 +470,11 @@ def next_of(chain):
 			}
 			if chain.step == TAKE_IN
 			else _open(BILL, chain.bill.name, _("Finish taking the goods in for {0}").format(us)),
-			may=bool(frappe.has_permission(BILL, "create") and frappe.has_permission(BILL, "submit")),
+			may=bool(
+				frappe.has_permission(BILL, "create")
+				and frappe.has_permission(BILL, "submit")
+				and _may_open(chain)
+			),
 			who=_("Accounts take the goods in for {0}.").format(us),
 		)
 	return frappe._dict(
@@ -575,6 +579,13 @@ def home_group():
 		),
 		rows,
 	)
+
+
+def _may_open(chain):
+	"""Whether this person may read what the next press starts from. A login kept to one company may not open
+	the other one's invoice, and ERPNext would refuse the press."""
+	doctype, name = _opens(chain)
+	return bool(frappe.has_permission(doctype, "read", doc=name))
 
 
 def _opens(chain):

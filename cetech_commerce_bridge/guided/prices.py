@@ -32,6 +32,7 @@ import frappe
 from frappe import _
 from frappe.utils import add_days, cint, flt, getdate, nowdate
 
+from cetech_commerce_bridge import own_limits
 from cetech_commerce_bridge.amounts import amount_said
 from cetech_commerce_bridge.customer_requests import MATERIAL_REQUEST
 from cetech_commerce_bridge.guided import once
@@ -56,11 +57,13 @@ MOST_NAMED = 3
 def standing():
 	"""The Requests for Quotation that are not finished and that this person may read, oldest first:
 	drafts, and submitted ones whose goods no Purchase Order holds yet."""
-	drafts = frappe.get_all(
+	if not guided._may(RFQ, "read"):
+		return []
+	drafts = frappe.get_list(
 		RFQ, filters={"docstatus": 0}, pluck="name", limit_page_length=guided.MOST_LOOKED_AT
 	)
 	sent = frappe.db.sql(
-		"""select rfq.name, max(wanted.name is not null) from `tabRequest for Quotation` rfq
+		f"""select rfq.name, max(wanted.name is not null) from `tabRequest for Quotation` rfq
 		join `tabRequest for Quotation Item` line on line.parent = rfq.name
 		left join `tabMaterial Request Item` wanted on wanted.name = line.material_request_item
 		left join `tabMaterial Request` request on request.name = wanted.parent
@@ -68,7 +71,7 @@ def standing():
 			(request.docstatus = 1 and request.status != 'Stopped'
 				and wanted.stock_qty > greatest(wanted.ordered_qty, wanted.received_qty))
 			or (wanted.name is null and rfq.transaction_date >= %s)
-		) group by rfq.name limit %s""",
+		){own_limits.only(RFQ, "rfq")} group by rfq.name limit %s""",
 		(add_days(nowdate(), -DAYS_ON_THE_PAGE), guided.MOST_LOOKED_AT),
 	)
 	begun, placed = _with_an_order([name for name, _wanted in sent])
@@ -81,9 +84,9 @@ def standing():
 def loose_answers():
 	"""Draft Supplier Quotations that answer no Request for Quotation, and that this person may read."""
 	found = frappe.db.sql(
-		"""select answer.name from `tabSupplier Quotation` answer where answer.docstatus = 0
+		f"""select answer.name from `tabSupplier Quotation` answer where answer.docstatus = 0
 		and not exists (select 1 from `tabSupplier Quotation Item` line where line.parent = answer.name
-			and ifnull(line.request_for_quotation, '') != '')
+			and ifnull(line.request_for_quotation, '') != ''){own_limits.only(ANSWER, "answer")}
 		limit %s""",
 		(guided.MOST_LOOKED_AT,),
 		pluck=True,

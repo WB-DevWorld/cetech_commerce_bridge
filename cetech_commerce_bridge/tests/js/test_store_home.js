@@ -5,7 +5,8 @@ const path = require("node:path");
 
 const PAGE = path.resolve(__dirname, "..", "..", "commerce_bridge", "page", "store_home");
 const page = require(path.join(PAGE, "store_home.js"));
-const python = fs.readFileSync(path.resolve(__dirname, "..", "..", "simple.py"), "utf8");
+// The names of the lists stand in both files.
+const python = ["simple.py", "guided/orders.py"].map((file) => fs.readFileSync(path.resolve(__dirname, "..", "..", file), "utf8")).join("\n");
 
 const ROW = { name: "s-o-1", number: "1", customer: "<b>Ama</b>", shop: "Shop", placed: "1 Dec", total: "GHS 5.00", why: "No Item. More about it.", state: { label: "Needs help", tone: "orange" } };
 const home = (more) => Object.assign({ first_name: "Ama", groups: [], shops: [], sees_orders: true, sees_products: false }, more);
@@ -189,6 +190,10 @@ test("a page that did not open says why and has one way on", () => {
 	assert.match(lost, /class="cb-btn primary" data-act="again"/);
 	assert.doesNotMatch(page.notOpenedHtml("", "home", null), /data-go/);
 	assert.match(page.notOpenedHtml("refused", "request", null), /Your login does not open this page/);
+	// Somebody who sells orders too is not told that the page is for whoever does.
+	const another = page.notOpenedHtml("another", "order", null);
+	assert.match(another, /Another company sells this order/);
+	assert.doesNotMatch(another, /for whoever sells/);
 	assert.doesNotMatch(page.notOpenedHtml("refused", "order", { number: "<b>7", sales_order: "SO-7" }), /<b>7/);
 });
 

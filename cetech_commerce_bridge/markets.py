@@ -73,6 +73,13 @@ def store_values(store, fields=None, as_dict=False):
 	return picked if as_dict else tuple(picked.values())
 
 
+def company_of_order(store, sales_order=None):
+	"""Which company sells an order of this store: that of its Sales Order, or the store's own. ERPNext goes by
+	it for a login that is kept to some companies."""
+	kept = frappe.db.get_value("Sales Order", sales_order, "company") if sales_order else None
+	return kept or store_values(store, "order_company") or None
+
+
 def fee_item_problem(item):
 	"""Why this Item cannot stand for a charge that is an order of its own, in plain words; None when it can."""
 	if not item:

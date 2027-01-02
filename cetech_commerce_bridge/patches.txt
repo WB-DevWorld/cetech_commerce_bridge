@@ -16,3 +16,4 @@ cetech_commerce_bridge.patches.v0_15.fill_store_kind
 cetech_commerce_bridge.patches.v0_28.feeds_that_said_new
 cetech_commerce_bridge.patches.v0_29.turn_on_the_send_list
 cetech_commerce_bridge.patches.v0_38.lines_of_discarded_drafts
+cetech_commerce_bridge.patches.v0_41.web_orders_name_their_company
