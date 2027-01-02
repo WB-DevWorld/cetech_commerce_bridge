@@ -38,6 +38,7 @@ OPERATIONS = (
 	"price.sale.save",
 	"price.group.save",
 	"price.tiers.save",
+	"price.currencies.save",
 )
 DAYS = 180
 # The report How Fast Changes Reach the Shops looks back this far.

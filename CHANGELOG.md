@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **A price for each currency to a WooCommerce shop with WPML** (2 Jan 2027, for companies that set a price of their own for each country). Needs `bench migrate` (a table and a box on the Store Connection, empty and off: nothing changes until a person ticks it).
+  - **Price Lists for Each Currency** on the Store Connection: one price list for each currency; two in one currency are refused, because the shop keeps one price for each. **Send a Price for Each Currency** (off) sends a product's prices together, every hour or with **Send the prices for each currency now**.
+  - The list in the shop's main currency gives the normal price, also where the orders are booked in another currency. Nothing is converted. A currency without a price in ERPNext is left as the shop has it, and a sale price of the shop's own in a currency stays.
+  - The first prices of a product wait for a person where the shop shows others. Each price is read back, because a shop without WPML's several currencies leaves them out in silence: such a change waits under Needs Attention and says what to check.
+  - Not tried at a real WPML yet, so ticked nowhere. Not in it: sale prices from ERPNext in other currencies, stock to a shop whose main currency is not its market's, and the daily comparison of these prices.
+  - Code: `woocommerce/currency_prices.py`. Tests: `test_currency_prices` (nine). `docs/PRICES.md`.
 - **A sale in another currency is held against the lowest price in that currency** (2 Jan 2027; PIM D83). No `bench migrate`; no new field, box, right or switch. Goes out before, or together with, the PIM version that has D83.
   - That PIM keeps the lowest price of a dollar list in dollars, and beside it in cedis. The store app would have held a sale in dollars against the cedis, left out every one of them, and read an approved exception in the wrong currency.
   - Two amounts in different currencies are never compared: without a rate between them the sale is left out. With today's PIM nothing changes.

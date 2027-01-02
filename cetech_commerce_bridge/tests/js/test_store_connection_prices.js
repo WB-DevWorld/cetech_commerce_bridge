@@ -26,6 +26,13 @@ test("a manager is offered reading the groups and the rules; sending only when i
 		"read_rules",
 		"send_quantity_prices",
 	]);
+	assert.deepEqual(page.buttons({ name: "s", send_currency_prices: 1 }, ["PIM Manager"]), [
+		"read_groups",
+		"read_rules",
+		"send_currency_prices",
+	]);
+	assert.equal(page.currency_prices_sent({ listed: 2 }), "The prices of 2 products put on the send list.");
+	assert.match(page.currency_prices_sent({ unchanged: 4 }), /^Nothing to send/);
 	assert.equal(page.quantity_prices_sent({ listed: 1, ended: 0 }), "Quantity prices of 1 product put on the send list.");
 	assert.equal(page.quantity_prices_sent({ listed: 2, ended: 1 }), "Quantity prices of 3 products put on the send list.");
 	assert.match(page.quantity_prices_sent({ unchanged: 4 }), /^Nothing to send/);

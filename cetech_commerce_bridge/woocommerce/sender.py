@@ -116,6 +116,8 @@ SALE = "price.sale.save"
 GROUP_PRICE = "price.group.save"
 # A product's quantity prices, for B2BKing (woocommerce/quantity_tiers.py).
 QUANTITY_PRICE = "price.tiers.save"
+# A product's price in each currency, for WPML (woocommerce/currency_prices.py).
+CURRENCY_PRICES = "price.currencies.save"
 STOP = "catalogue.product.stop"
 PUBLISH = "catalogue.product.publish"
 ORDER_STATUS = "order.status.save"
@@ -131,12 +133,24 @@ OPERATIONS = (
 	ORDER_STATUS,
 	GROUP_PRICE,
 	QUANTITY_PRICE,
+	CURRENCY_PRICES,
 	STOP,
 	PUBLISH,
 	ENGINE_SHIPMENT,
 )
 # Changes whose payload is not a document of the store's.
-NO_DOCUMENT = (STOCK, PRICE, SALE, ORDER_STATUS, GROUP_PRICE, QUANTITY_PRICE, STOP, PUBLISH, ENGINE_SHIPMENT)
+NO_DOCUMENT = (
+	STOCK,
+	PRICE,
+	SALE,
+	ORDER_STATUS,
+	GROUP_PRICE,
+	QUANTITY_PRICE,
+	CURRENCY_PRICES,
+	STOP,
+	PUBLISH,
+	ENGINE_SHIPMENT,
+)
 # The only status the store app gives an order, and the only ones it changes an order from.
 ORDER_STATUSES_SET = ("completed",)
 ORDER_CHANGED_FROM = ("processing", "on-hold")
@@ -188,6 +202,10 @@ class Sender:
 			from cetech_commerce_bridge.woocommerce import price_first_look
 
 			return price_first_look.look_first(change)
+		if change.operation == CURRENCY_PRICES:
+			from cetech_commerce_bridge.woocommerce import currency_prices
+
+			return currency_prices.look_first(change)
 		if change.operation != STOCK:
 			return None
 		from cetech_commerce_bridge.woocommerce import stock_first_look
@@ -242,6 +260,10 @@ class Sender:
 			from cetech_commerce_bridge.woocommerce import quantity_tiers
 
 			return quantity_tiers.send(writer, change.get("payload") or {})
+		if operation == CURRENCY_PRICES:
+			from cetech_commerce_bridge.woocommerce import currency_prices
+
+			return currency_prices.send(writer, change.get("payload") or {})
 		if operation == CATEGORY:
 			return _category(writer, document, store)
 		base = "products"
