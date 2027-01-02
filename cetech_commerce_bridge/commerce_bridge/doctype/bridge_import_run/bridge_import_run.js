@@ -25,7 +25,7 @@
 		Finished:
 			"Every product and variation was read. Open the store products to see each one, how it matched, and what to tidy.",
 		Stopped: "A PIM Manager stopped this import. What it had read is kept.",
-		Failed: "The store could not be read. Error says why. What was read before is kept.",
+		Failed: "This import did not read everything. Error says why. What was read before is kept.",
 	};
 
 	const COLOUR = { Waiting: "blue", Running: "blue", Finished: "green", Stopped: "gray", Failed: "red" };

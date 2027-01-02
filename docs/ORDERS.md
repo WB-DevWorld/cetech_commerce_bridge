@@ -36,7 +36,7 @@ On Frank's choice of 23 November 2026. Under Orders on the connection, **Read Or
 
 An order that waits for a person is not tried again by the hour: a person settles it. An order the store has not been paid for yet is looked at again each hour, and becomes a draft once it is paid. The connection's note says what the last hour read and made.
 
-**Read Orders Every Five Minutes** (from 17 Dec 2026, plan of 11 Dec, 4.5), below it and off by default: with both ticked the same reading runs every five minutes instead of every hour, so web orders reach ERPNext sooner; one reading at a time for a store. Unticking Read Orders Every Hour unticks it too.
+**Read Orders Every Five Minutes** (from 17 Dec 2026, plan of 11 Dec, 4.5), below it and off by default: with both ticked the same reading runs every five minutes instead of every hour, so web orders reach ERPNext sooner; one reading at a time for a store. The reading waits behind no long job, such as bringing in a shop's products (from 2 Jan 2027). Unticking Read Orders Every Hour unticks it too.
 
 Ticking it means reading the store's real orders every hour: for the staging shop, as for the button, that waits for Frank's word.
 
