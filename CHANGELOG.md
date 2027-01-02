@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **A login that ERPNext keeps to one company: its numbers are right, and web orders are kept to their company** (2 Jan 2027; found on staging). Needs `bench migrate` (one patch). No right, box or switch is new.
+  - **Before**, the first page of Orders and Shops counted every company's orders while the lists behind the numbers showed only the person's own: Sales Orders to check said 11 and held 10. **Now** a number is that of the rows the person can open, for orders, for orders waiting for their money or to be collected, and for what waits at the shops.
+  - **Before**, a list took the oldest 500 of all companies first and then left out the others', so another company's old work could take the places of one's own. **Now** the person's company is asked first: orders, payments to book, customers' invoices, money that went back, parcels, Shipments, late Purchase Orders and suppliers' prices. Accounts of one company are also no longer shown another company's money to give back.
+  - **Before**, a WooCommerce order named no company, so every login saw it, whatever company it was kept to. **Now** it names the company of its Sales Order, or the shop's Company for Orders. Orders read before get it with the update and keep the time of their last change.
+  - Another company's order, opened from a link, says "Another company sells this order, and your login is kept to the companies you work for". It said that the page is for whoever sells orders.
+  - The press for goods that another company passes on is shown only to who may open the document it starts from. Accounts kept to the company that takes them in read that a login which covers both companies does it; they read only "Accounts take the goods in", and had no press.
+  - **See all 7** under Customers who came back about an order led to all orders, for everybody. Now it leads to those seven.
+  - Code: `own_limits.py` (new), `simple.py`, `waiting_money.py`, `markets.py` (`company_of_order`), `woocommerce/orders.py`, `guided/` (orders, invoices, withdrawn, late, prices, between), `store_home.js`. Tests: `test_own_limits` (nine, new), `test_guided_between`, `test_store_home.js`. `docs/ORDERS.md`.
+
 ## 0.40.1 — 2027-01-02
 
 **Upgrade:** repairs only. No new field, box, right or switch, and no patch; `bench migrate` changes one help text and nothing else, so 0.40.0 is the way back without a migrate. Goes with PIM 0.45.0. No plugin for a shop changes.

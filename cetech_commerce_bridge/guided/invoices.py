@@ -28,6 +28,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, format_date, getdate, nowdate
 
+from cetech_commerce_bridge import own_limits
 from cetech_commerce_bridge.amounts import amount_said
 from cetech_commerce_bridge.guided import once
 from cetech_commerce_bridge.order_parts import share_fixed_amounts
@@ -1251,7 +1252,9 @@ def _drafts():
 			coalesce(nullif(si.rounded_total, 0), si.grand_total) as amount, {_FIELDS}
 		from `tabSales Invoice` si join `tabSales Invoice Item` line on line.parent = si.name
 		{_OF_A_SHOP.format(order="line.sales_order")}
-		where si.docstatus = 0 and (si.is_return = 1 or bo.intake_state != 'Needs a Person') order by si.creation asc limit {MOST_LOOKED_AT}""",
+		where si.docstatus = 0 and (si.is_return = 1 or bo.intake_state != 'Needs a Person'){own_limits.only(INVOICE, "si")}
+		order by si.creation asc limit {MOST_LOOKED_AT}""",
+		{},
 		as_dict=True,
 	)
 	for row in rows:
@@ -1270,12 +1273,13 @@ def _backs():
 				where sold.delivery_note = dn.return_against and sold.docstatus = 1) as lowers
 		from `tabDelivery Note` dn join `tabDelivery Note Item` line on line.parent = dn.name
 		{_OF_A_SHOP.format(order="line.against_sales_order")}
-		where dn.return_against > '' and dn.docstatus = 1 and dn.is_return = 1
+		where dn.return_against > '' and dn.docstatus = 1 and dn.is_return = 1{own_limits.only(NOTE, "dn")}
 		and exists (select 1 from `tabSales Invoice Item` sold
 			where sold.delivery_note = dn.return_against and sold.docstatus = 1)
 		and not exists (select 1 from `tabSales Invoice Item` taken
 			where taken.delivery_note = dn.name and taken.docstatus < 2)
 		order by dn.posting_date asc, dn.creation asc limit {MOST_LOOKED_AT}""",
+		{},
 		as_dict=True,
 	)
 	waiting = set(to_credit([row.name for row in rows]))
@@ -1288,12 +1292,14 @@ def _given_back():
 		f"""select distinct bo.modified as day, bo.currency, bo.sales_order, bo.intake_state,
 			bo.refunded_total, bo.total, {_FIELDS}
 		from `tabBridge Store Order` bo join `tabSales Invoice Item` line on line.sales_order = bo.sales_order
-		where bo.refunded_total > {A_PESEWA} and line.docstatus = 1
+		join `tabSales Invoice` billed on billed.name = line.parent
+		where bo.refunded_total > {A_PESEWA} and line.docstatus = 1{own_limits.only(INVOICE, "billed")}
 		and (select sum(coalesce(nullif(si.rounded_total, 0), si.grand_total)) from `tabSales Invoice` si
 			where si.docstatus = 1 and si.name in (select sold.parent from `tabSales Invoice Item` sold
 				where sold.sales_order = bo.sales_order and sold.docstatus = 1)
 		) > coalesce(bo.total, 0) - bo.refunded_total + {A_PESEWA}
 		order by bo.modified asc limit {MOST_LOOKED_AT}""",
+		{},
 		as_dict=True,
 	)
 	found = []
@@ -1314,8 +1320,9 @@ def _owed():
 		{_OF_A_SHOP.format(order="line.sales_order")}
 		join `tabPayment Entry` paid on paid.name = bo.payment_entry and paid.docstatus = 1
 		where si.docstatus = 1 and si.is_return = 1 and si.outstanding_amount < -{A_PESEWA}
-		and bo.refunded_total > 0
+		and bo.refunded_total > 0{own_limits.only(INVOICE, "si")}
 		order by si.posting_date asc, si.creation asc limit {MOST_LOOKED_AT}""",
+		{},
 		as_dict=True,
 	)
 	if not rows or not _pays():
@@ -1330,8 +1337,9 @@ def _unpaid():
 		f"""select distinct si.name, si.posting_date as day, si.currency, si.outstanding_amount as amount, {_FIELDS}
 		from `tabSales Invoice` si join `tabSales Invoice Item` line on line.parent = si.name
 		{_MAY_GO_ON.format(order="line.sales_order")}
-		where si.docstatus = 1 and si.is_return = 0 and si.outstanding_amount > {A_PESEWA} and {_PAYMENT_BOOKED}
+		where si.docstatus = 1 and si.is_return = 0 and si.outstanding_amount > {A_PESEWA} and {_PAYMENT_BOOKED}{own_limits.only(INVOICE, "si")}
 		order by si.posting_date asc, si.creation asc limit {MOST_LOOKED_AT}""",
+		{},
 		as_dict=True,
 	)
 	if not rows or not _pays():
@@ -1345,7 +1353,7 @@ def _sent():
 		from `tabDelivery Note` dn join `tabDelivery Note Item` line on line.parent = dn.name
 		{_MAY_GO_ON.format(order="line.against_sales_order")}
 		join `tabSales Order` so on so.name = bo.sales_order and so.docstatus = 1 and so.status not in %(still)s
-		where dn.docstatus = 1 and dn.is_return = 0 and dn.status in %(open)s and {_PAYMENT_BOOKED}
+		where dn.docstatus = 1 and dn.is_return = 0 and dn.status in %(open)s and {_PAYMENT_BOOKED}{own_limits.only(NOTE, "dn")}
 		and not exists (select 1 from `tabSales Invoice Item` held
 			where held.delivery_note = dn.name and held.docstatus = 0)
 		order by dn.posting_date asc, dn.creation asc limit {MOST_LOOKED_AT}""",
@@ -1361,7 +1369,7 @@ def _services():
 		f"""select so.name, so.transaction_date as day, so.currency, so.grand_total as amount, {_FIELDS}
 		from `tabSales Order` so {_MAY_GO_ON.format(order="so.name")}
 		where so.docstatus = 1 and so.skip_delivery_note = 1 and so.per_billed < 100
-		and so.status not in %(still)s and {_PAYMENT_BOOKED}
+		and so.status not in %(still)s and {_PAYMENT_BOOKED}{own_limits.only(SALES_ORDER, "so")}
 		and not exists (select 1 from `tabSales Invoice Item` held
 			where held.sales_order = so.name and held.docstatus = 0)
 		order by so.transaction_date asc, so.creation asc limit {MOST_LOOKED_AT}""",

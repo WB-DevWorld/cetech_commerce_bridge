@@ -30,7 +30,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, nowdate
 
-from cetech_commerce_bridge import sold_by
+from cetech_commerce_bridge import own_limits, sold_by
 from cetech_commerce_bridge.amounts import amount_said
 from cetech_commerce_bridge.guided import after_sale, for_orders, lowered, once
 from cetech_commerce_bridge.woocommerce import admin_pages
@@ -382,10 +382,10 @@ def parcels():
 
 	asked = after_sale.to_cancel()
 	rows = frappe.db.sql(
-		"""select straight_join distinct note.name as note, bo.name as store_order
+		f"""select straight_join distinct note.name as note, bo.name as store_order
 		from `tabDelivery Note` note join `tabDelivery Note Item` line on line.parent = note.name
 		join `tabBridge Store Order` bo on bo.sales_order = line.against_sales_order
-		where note.docstatus = 0 and note.is_return = 0
+		where note.docstatus = 0 and note.is_return = 0{own_limits.only(NOTE, "note")}
 		order by note.creation asc limit %s""",
 		MOST_LOOKED_AT,
 		as_dict=True,
@@ -897,8 +897,9 @@ def refunds():
 		where (bo.refunded_total > {A_PESEWA} or bo.store_status = 'cancelled' or bo.store_status like 'canceled%%')
 		and (select sum(kept.amount) from `tabPayment Ledger Entry` kept
 			where kept.against_voucher_type = 'Payment Entry' and kept.against_voucher_no = came.name
-			and kept.delinked = 0) < -{A_PESEWA}
+			and kept.delinked = 0) < -{A_PESEWA}{own_limits.only(PAYMENT, "came")}
 		order by bo.modified asc limit {MOST_LOOKED_AT}""",
+		{},
 		pluck=True,
 	)
 	found = []

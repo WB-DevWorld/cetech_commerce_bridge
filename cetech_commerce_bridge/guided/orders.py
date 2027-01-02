@@ -53,7 +53,14 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, format_date, get_datetime, getdate
 
-from cetech_commerce_bridge import address_changes, both_ways, collection, paid_orders, waiting_money
+from cetech_commerce_bridge import (
+	address_changes,
+	both_ways,
+	collection,
+	own_limits,
+	paid_orders,
+	waiting_money,
+)
 from cetech_commerce_bridge.both_ways import COLLECT, DELIVER
 from cetech_commerce_bridge.guided import (
 	abroad,
@@ -2975,9 +2982,9 @@ def _book_group():
 		return None
 	# The drafts first, then their orders: a shop has thousands of paid orders, and few drafts.
 	ours = frappe.db.sql(
-		"""select bo.payment_entry from `tabBridge Store Order` bo
+		f"""select bo.payment_entry from `tabBridge Store Order` bo
 		join `tabPayment Entry` pe on pe.name = bo.payment_entry
-		where pe.docstatus = 0 order by bo.date_created asc limit %s""",
+		where pe.docstatus = 0{own_limits.only(PAYMENT_ENTRY, "pe")} order by bo.date_created asc limit %s""",
 		MOST_LOOKED_AT,
 		pluck=True,
 	)
@@ -3150,8 +3157,8 @@ def _courier_group():
 		return None
 	# Those of a shop's order, and not every Shipment nobody ever said an end of: the oldest come first.
 	ours = frappe.db.sql(
-		"""select parcel.name from `tabShipment` parcel
-		where parcel.docstatus < 2 and ifnull(parcel.tracking_status, '') != %s
+		f"""select parcel.name from `tabShipment` parcel
+		where parcel.docstatus < 2{own_limits.only(SHIPMENT, "parcel")} and ifnull(parcel.tracking_status, '') != %s
 		and exists (select 1 from `tabShipment Delivery Note` carried
 			join `tabDelivery Note Item` line on line.parent = carried.delivery_note
 			join `tabBridge Store Order` bo on bo.sales_order = line.against_sales_order
@@ -3271,7 +3278,7 @@ def _open_sales_orders():
 	first, among the Sales Orders this person may read, each with its draft Delivery Notes."""
 	from cetech_commerce_bridge.simple import _at_stage
 
-	names = _at_stage("deliver")
+	names = _at_stage("deliver", whose=SALES_ORDER)
 	if not names:
 		return []
 	orders = frappe.get_all(
