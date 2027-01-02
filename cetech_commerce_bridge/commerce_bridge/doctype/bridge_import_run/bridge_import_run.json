@@ -55,7 +55,7 @@
    "default": "Waiting",
    "in_list_view": 1,
    "in_standard_filter": 1,
-   "description": "Waiting: it starts in a moment. Running: reading the store now. Finished: every product was read. Stopped: a PIM Manager stopped it. Failed: the store could not be read; Error says why."
+   "description": "Waiting: it starts in a moment. Running: reading the store now. Finished: every product was read. Stopped: a PIM Manager stopped it. Failed: it did not read everything; Error says why."
   },
   {
    "fieldname": "stop_requested",
@@ -244,7 +244,7 @@
  "in_create": 1,
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-06 17:00:00.000000",
+ "modified": "2027-01-02 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Import Run",

@@ -16,6 +16,10 @@ One **Store Product** for each product and each variation, named after the store
 
 A store builds each product of a page in full before it answers, so products are read 25 to a page. **Plan on about an hour and a half for the staging shop**: on 5 Dec 2026 its whole catalogue, 4,640 products and 4,802 variations, took 96 minutes (on 18 Nov, 4,633 products had taken 54).
 
+**It gives way to other jobs** (from 2 Jan 2027). The line for long jobs has one worker. Before, a reading held it from the first product to the last, and orders waited behind it to be read. Now a reading stops at the end of a page once it has worked for two minutes, puts the rest at the end of the line, and goes on when its turn comes. The Import Run says Running all the time and counts on. Orders are read in another line, which both workers serve, so they wait for no long job at all.
+
+**When the server is started again in the middle of a reading**, the reading is lost. Before, its Import Run said Running for ever: nobody could start another, **Stop this import** did nothing, and the daily comparison did not come any more. Now the next **Bring in products** or the next daily comparison closes it as Failed, says why, and starts. What was read before is kept.
+
 **Requests to the Store**, on the Import Run, counts every try: a request the store did not answer in time, or could not be reached for, is tried again after 2, 5 and 15 seconds, and each try counts. So it can be a little more than the shop's own log. On 5 Dec 2026 it said 1,312, and the shop's log held 1,291 requests from the import, every one answered: the other 21 were tries that never reached the shop's web server, each tried again. None was refused, and none waited the full minute for an answer.
 
 ## How it matches

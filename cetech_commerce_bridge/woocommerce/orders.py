@@ -109,7 +109,7 @@ from cetech_commerce_bridge.refused_drafts import (
 	was_set_aside,
 )
 from cetech_commerce_bridge.regions import tag_draft
-from cetech_commerce_bridge.store_kinds import MEDUSA, kind_of, stores
+from cetech_commerce_bridge.store_kinds import MEDUSA, READING_LINE, kind_of, stores
 from cetech_commerce_bridge.woocommerce import delivery, promise
 from cetech_commerce_bridge.woocommerce.b2bking import apply_store_group
 from cetech_commerce_bridge.woocommerce.client import (
@@ -185,9 +185,10 @@ def bring_in_orders(store):
 		frappe.throw(no_day_words(), frappe.ValidationError)
 	frappe.enqueue(
 		"cetech_commerce_bridge.woocommerce.orders.read_orders",
-		queue="long",
+		queue=READING_LINE,
 		timeout=2 * 3600,
 		job_id=f"bridge_orders::{store}",
+		deduplicate=True,
 		enqueue_after_commit=True,
 		store=store,
 	)
@@ -212,7 +213,7 @@ def _enqueue_reading(found):
 	for store in found:
 		frappe.enqueue(
 			"cetech_commerce_bridge.woocommerce.orders.read_and_make",
-			queue="long",
+			queue=READING_LINE,
 			timeout=2 * 3600,
 			job_id=f"bridge_orders::{store}",
 			deduplicate=True,

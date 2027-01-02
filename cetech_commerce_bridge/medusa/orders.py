@@ -116,7 +116,7 @@ from cetech_commerce_bridge.refused_drafts import (
 	not_kept_words,
 	was_set_aside,
 )
-from cetech_commerce_bridge.store_kinds import MEDUSA, stores
+from cetech_commerce_bridge.store_kinds import MEDUSA, READING_LINE, stores
 from cetech_commerce_bridge.wording import (
 	changed_after_its_sales_order,
 	in_words,
@@ -170,9 +170,10 @@ def bring_in_orders(store):
 		frappe.throw(no_day_words(), frappe.ValidationError)
 	frappe.enqueue(
 		"cetech_commerce_bridge.medusa.orders.read_orders",
-		queue="long",
+		queue=READING_LINE,
 		timeout=2 * 3600,
 		job_id=f"bridge_orders::{store}",
+		deduplicate=True,
 		enqueue_after_commit=True,
 		store=store,
 	)
@@ -196,7 +197,7 @@ def _enqueue_reading(found):
 	for store in found:
 		frappe.enqueue(
 			"cetech_commerce_bridge.medusa.orders.read_and_make",
-			queue="long",
+			queue=READING_LINE,
 			timeout=2 * 3600,
 			job_id=f"bridge_orders::{store}",
 			deduplicate=True,
