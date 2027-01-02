@@ -602,7 +602,8 @@ class TestWhoMayStartIt(ImportCase):
 		self.assertEqual(enqueue.call_args.kwargs["run"], run)
 		self.assertEqual(enqueue.call_args.kwargs["queue"], "long")
 		with patch.object(catalogue_import, "_is_in_line", return_value=True):
-			with self.assertRaises(frappe.ValidationError):
+			# A job that a restart ended still counts as there for about two minutes.
+			with self.assertRaisesRegex(frappe.ValidationError, "press once more in two minutes"):
 				start_import(self.store)
 			self.assertEqual(stop_import(run), "Stop asked for")
 		self.assertEqual(frappe.db.get_value(RUN, run, "stop_requested"), 1)

@@ -154,6 +154,8 @@ class TestTheTickIsOff(PaidCase):
 			submit_due_stores()
 		queued.assert_called_once()
 		self.assertEqual(queued.call_args.kwargs["connection"], self.connection)
+		# In the line of both workers, so that it waits behind no long job.
+		self.assertEqual(queued.call_args.kwargs["queue"], "default")
 
 
 class TestAPaidOrderSubmitsItself(PaidCase):
