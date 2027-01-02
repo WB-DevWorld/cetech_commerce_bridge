@@ -19,7 +19,7 @@ from cetech_commerce_bridge.sending import ATTEMPT, CHANGE, outbox
 from cetech_commerce_bridge.tests.test_send_list import SendListCase
 from cetech_commerce_bridge.woocommerce import b2bking, prices, stock
 
-STOCK, PRICE, SALE, GROUP, TIERS = OPERATIONS
+STOCK, PRICE, SALE, GROUP, TIERS, _CURRENCIES = OPERATIONS
 PRODUCT = "catalogue.product.save"
 ORDER_STATUS = "order.status.save"
 STATUSES = ("Sent",) * 6 + (
