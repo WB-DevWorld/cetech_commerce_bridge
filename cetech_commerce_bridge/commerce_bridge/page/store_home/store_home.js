@@ -48,6 +48,8 @@
 		deliver: "Orders to deliver",
 		// Whether goods a customer brought back are sent again (guided/came_back.py).
 		back: "Goods that came back",
+		// What a customer wants done about an order (guided/after_sale.py).
+		asked: "Customers who came back about an order",
 		// Orders a person made ready that the customer has not collected yet (collection.py, D79).
 		collect: "Waiting to be collected",
 	};
@@ -407,13 +409,14 @@
 	}
 
 	// What stands on a page that did not open: why, and one way on. ``instead``: where this person does their
-	// part of the order, or null.
+	// part of the order, or null. ``refused`` is for whoever has another job, ``another`` for a login that ERPNext
+	// keeps to other companies than the order's.
 	function notOpenedHtml(why, where, instead) {
 		const home = (kind) => '<button class="cb-btn ' + kind + '" data-go="">' + esc(t("Go to Orders and Shops")) + "</button>";
 		let words;
 		let ways = home("primary");
-		if (why === "refused") {
-			words = {
+		if (why === "refused" || why === "another") {
+			words = why === "another" ? t("Another company sells this order, and your login is kept to the companies you work for.") : {
 				order: t("This page is for whoever sells the shops' orders. Your login does not open it."),
 				orders: t("This list is for whoever sells the shops' orders. Your login does not open it."),
 			}[where] || t("Your login does not open this page.");
@@ -507,7 +510,7 @@
 			// 27 Dec 2026 a box named a record type and a permission, and the page blamed the connection.
 			function read(what, args) {
 				return call("opened", { what: what.split(".").pop(), args: JSON.stringify(args || {}) }).then(function (found) {
-					if (found.refused || found.gone) return { not_opened: found.gone ? "gone" : "refused", instead: found.instead };
+					if (found.refused || found.gone) return { not_opened: found.gone ? "gone" : found.another_company ? "another" : "refused", instead: found.instead };
 					return found.answer;
 				});
 			}

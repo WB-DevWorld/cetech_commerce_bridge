@@ -24,6 +24,7 @@ from cetech_commerce_bridge import (
 	ghana_regions,
 	off_sale,
 	order_addresses,
+	own_limits,
 	refused_drafts,
 	waiting_money,
 )
@@ -74,6 +75,7 @@ from cetech_commerce_bridge.woocommerce.orders import (
 from cetech_commerce_bridge.wording import in_words
 
 INSTANCE = "PIM External Instance"
+SALES_ORDER = "Sales Order"
 # The card of an order the shop cancelled or refunded after its Sales Order was made.
 WITHDRAWN_AFTER = "withdrawn"
 # An order that ERPNext could not keep when it was read (refused_drafts.py).
@@ -245,7 +247,8 @@ def _order_groups():
 
 
 def _orders_group(key, title, filters, mine=True):
-	count = frappe.db.count(ORDER, filters)
+	# The number is that of the rows behind it: the ones this person may open.
+	count = own_limits.how_many(ORDER, filters)
 	rows = _order_rows(filters, ROWS_ON_HOME, oldest_first=key in LONGEST_WAIT_FIRST) if count else []
 	return {
 		"key": key,
@@ -363,7 +366,7 @@ def _shop_groups():
 				"key": key,
 				"title": title,
 				"note": note,
-				"count": frappe.db.count(doctype, filters),
+				"count": own_limits.how_many(doctype, filters),
 				"rows": [],
 				"mine": True,
 				"kind": "list",
@@ -514,11 +517,12 @@ def _next_row(row):
 def _paid_filters():
 	"""Orders the shop has been paid for, or is handling, that have no Sales Order yet. A payment that
 	is only promised (Medusa's "authorized") is not counted: nobody has seen that money."""
-	rows = frappe.get_all(
+	rows = frappe.get_list(
 		ORDER,
 		filters={"intake_state": WAITING},
 		or_filters=[["store_status", "in", TO_MAKE], ["store_status", "like", "% / captured"]],
 		fields=["name", "store_status", "date_paid"],
+		limit=0,
 	)
 	# An order a WooCommerce shop holds until a person has seen its money is not paid yet.
 	return _names([row.name for row in rows if _is_paid(row)])
@@ -528,12 +532,17 @@ def _names(names):
 	return {"name": ("in", names or [""])}
 
 
-def _at_stage(stage):
+def _at_stage(stage, whose=ORDER):
 	"""The orders whose Sales Order waits to be submitted (``submit``), to be delivered (``deliver``), or
 	for somebody to say whether goods that came back are sent again (``back``).
 
 	Only the ones that wait are read, and the oldest count first. Looking through the newest orders of a
-	shop for them lost the ones that had waited longest, once there were five hundred newer ones."""
+	shop for them lost the ones that had waited longest, once there were five hundred newer ones.
+
+	``whose``: the record that decides what this person may see. A storekeeper reads no store orders and
+	goes by the Sales Order. It is asked here, before the oldest are taken: another company's old orders
+	would take the places of this person's own."""
+	mine = own_limits.only(SALES_ORDER, "so") if whose == SALES_ORDER else own_limits.only(ORDER, "bo")
 	waits = (
 		"so.docstatus = 0"
 		if stage == "submit"
@@ -543,7 +552,7 @@ def _at_stage(stage):
 	made = frappe.db.sql(
 		f"""select bo.name, bo.sales_order from `tabBridge Store Order` bo
 		join `tabSales Order` so on so.name = bo.sales_order
-		where bo.intake_state in %s and {waits}
+		where bo.intake_state in %s and {waits}{mine}
 		order by bo.date_created asc, bo.name asc limit {MOST_LOOKED_AT}""",
 		((MADE, DEALT_WITH),),
 		as_dict=True,
@@ -671,6 +680,9 @@ def opened(what, args=None):
 		return {"answer": frappe.call(pages[what], **args)}
 	except frappe.PermissionError:
 		found = {"refused": True, "instead": _instead(args.get("name")) if what == "order" else None}
+		if what == "order" and _may(ORDER) and own_limits.companies():
+			# They sell orders too, and this one is another company's.
+			found["another_company"] = True
 	except frappe.DoesNotExistError:
 		found = {"gone": True}
 	frappe.clear_messages()
@@ -877,7 +889,7 @@ def _after_sales_order(doc, standing, step, of_part=None):
 
 def _collect_group():
 	"""Waiting to be collected: how many, the ones past their last day first and named so."""
-	found = collection.waiting()
+	found = _to_collect()
 	late = sum(1 for row in found if row.late)
 	return {
 		"key": COLLECT,
@@ -899,9 +911,18 @@ def _collect_group():
 	}
 
 
+def _to_collect():
+	"""The orders that wait to be collected, in their order, among those this person may open."""
+	found = collection.waiting()
+	if not found:
+		return []
+	mine = set(frappe.get_list(ORDER, filters=_names([row.name for row in found]), pluck="name", limit=0))
+	return [row for row in found if row.name in mine]
+
+
 def _collect_list(search, start):
 	"""The same orders as a list, in the same order; with words searched for, only those that hold them."""
-	found = collection.waiting()
+	found = _to_collect()
 	search = " ".join(str(search or "").split())[:80].lower()
 	rows = _collect_rows(found)
 	if search:

@@ -407,6 +407,16 @@ Who may do what in ERPNext is unchanged. Two things follow that the owner may wa
 
 Who did what is read from the store order (who checked a payment, who pressed Ready to Collect, what the store app submitted) and from ERPNext's own record of a document's changes (who submitted the Sales Order, the Payment Entry, the Delivery Note). Where that record does not tell, the sentence names nobody.
 
+### A login that is kept to one company
+
+ERPNext keeps a login to some companies with a User Permission on Company. Orders and Shops follows it (from 2 Jan 2027):
+
+- **Every store order names the company that sells it** (Company on the Store Order): at a WooCommerce shop that of its Sales Order, or the shop's Company for Orders; at a Medusa store the company of each part. A login kept to other companies does not see the order. An order without a company, because none is chosen for the shop yet, is seen by everybody who sells.
+- **A number on the first page is that of the rows behind it**, and a list asks for the person's companies before it takes the oldest ones.
+- **Somebody else's order, opened from a link**, says that another company sells it.
+
+For whoever builds here: `frappe.get_list` follows such a limit; `frappe.get_all`, `frappe.db.count` and SQL do not. Count with `own_limits.how_many`, and put `own_limits.only(doctype, alias)` into SQL that has a limit of its own.
+
 ## An order sent, invoiced or taken back in parts
 
 A store order's taxes, delivery fee and rounding are fixed amounts in its Sales Order. Each Delivery Note, invoice and credit note takes its share of them, by the value of its goods before tax, and the last one takes what is left, so that the parts add up to what the customer paid (`order_parts.py`). The share does not look at each line's own tax. The delivery fee is shared too, by what is delivered where an order goes both ways (part 6): a person who does not give the fee back on a return types 0 in that row, and it stays. A document that also holds other goods is left as ERPNext makes it.
