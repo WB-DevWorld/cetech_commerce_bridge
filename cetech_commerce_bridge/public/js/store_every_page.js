@@ -26,6 +26,10 @@
 			title: "Company Settings",
 			who: "whoever sets how a company sells (the roles Sales Manager, PIM Manager and System Manager)",
 		},
+		"staff-access": {
+			title: "Staff Access",
+			who: "administrators (the role System Manager)",
+		},
 		"Bridge Store Order": {
 			title: "Store Orders",
 			about: "Every order customers placed in the shops. Open one to see where it stands and what to do.",

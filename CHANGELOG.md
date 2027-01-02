@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Staff Access: who may do what, set on one page** (2 Jan 2027; the owner: who gets which access, and who is an administrator, "should be configurable"). Needs `bench migrate` for the new page and its menu line. No new record, field, role or switch; nobody's access changes until an administrator presses Save.
+  - Each login stands on a line with its companies and Role Profiles. Opened, both are changed by ticking boxes. Before anything is saved the page says what the person may do from now on, what they may not do any more, which two kinds of work one person should not do alone, and where this site's own permission rules leave a profile partly empty.
+  - Only an administrator (System Manager) opens it. It refuses Administrator, a login with an API key, a choice without a profile, a page that somebody changed since, and a change after which nobody but Administrator would be an administrator. It keeps nobody newly to a company while the box Owning business on Item would hide other companies' goods from them.
+  - Everything is kept where ERPNext keeps it: Role Profiles on the login, companies as User Permissions, and who changed what in the Permission Log.
+  - Code: `staff_access/`, `commerce_bridge/page/staff_access/`. Tests: `test_staff_access`, `tests/js/test_staff_access.js`. `docs/STAFF_ACCESS.md`.
 - **A login that ERPNext keeps to one company: its numbers are right, and web orders are kept to their company** (2 Jan 2027; found on staging). Needs `bench migrate` (one patch). No right, box or switch is new.
   - **Before**, the first page of Orders and Shops counted every company's orders while the lists behind the numbers showed only the person's own: Sales Orders to check said 11 and held 10. **Now** a number is that of the rows the person can open, for orders, for orders waiting for their money or to be collected, and for what waits at the shops.
   - **Before**, a list took the oldest 500 of all companies first and then left out the others', so another company's old work could take the places of one's own. **Now** the person's company is asked first: orders, payments to book, customers' invoices, money that went back, parcels, Shipments, late Purchase Orders and suppliers' prices. Accounts of one company are also no longer shown another company's money to give back.
