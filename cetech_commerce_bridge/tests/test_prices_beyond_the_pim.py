@@ -394,6 +394,7 @@ class TestWhatSendingWouldChange(BeyondCase):
 				"770177": report.NOT_PRICED,
 			},
 		)
+		self.assertNotIn("Outgoing Changes", rows["770174"]["words"])
 		self.assertEqual(
 			(rows["770172"]["difference"], rows["770172"]["words"]),
 			(2, "From 10.00 to 12.00. The first time, it waits in Outgoing Changes for a person."),
@@ -403,6 +404,37 @@ class TestWhatSendingWouldChange(BeyondCase):
 		every, _words = self.rows(show="Everything")
 		self.assertEqual((every["770171"]["code"], every["770171"]["in_the_pim"]), (report.SAME, 1))
 		self.assertEqual(self.shop.writes, [])
+
+	def test_a_waiting_price_says_which_product_it_is_for(self):
+		"""Where the code is a number, whoever releases a price knows the product by its name only."""
+		for number, name in ((770186, "Claw Hammer 16oz"), (770187, None), (770188, "Long name " * 13)):
+			self.at_the_shop(number, "At the shop", "10.00")
+			self.item_of(str(number), 12)
+			if name:
+				frappe.db.set_value("Item", str(number), "item_name", name)
+		self.tick()
+		queue_prices(self.store.name, commit=False)
+		titles = {
+			title.split(" ")[1].rstrip(":"): title
+			for title in frappe.get_all(CHANGE, {"external_instance": self.store.name}, pluck="title")
+		}
+		self.assertEqual(titles["770186"], "Price 770186 Claw Hammer 16oz: 12.00")
+		self.assertEqual(titles["770187"], "Price 770187: 12.00")
+		self.assertTrue(titles["770188"].startswith("Price 770188 Long name"))
+		self.assertTrue(titles["770188"].endswith(": 12.00"), "the price is never what is cut off")
+
+	def test_a_sale_price_of_the_shop_is_still_named_while_a_price_waits(self):
+		"""Seen on staging: the line said only that the price would change, and whoever released it did not
+		read that customers go on paying the shop's sale price."""
+		self.at_the_shop(770178, "On sale there", "10.00", sale_price="7.00")
+		self.item_of("770178", 12)
+		self.tick()
+		queue_prices(self.store.name, commit=False)
+		self.assertEqual(len(self.price_changes()), 1)
+		line = self.rows()[0]["770178"]
+		self.assertEqual(line["code"], report.SHOPS_OWN_SALE)
+		self.assertIn("Customers pay the sale price 7.00", line["words"])
+		self.assertIn("ERPNext's 12.00 is in Outgoing Changes", line["words"])
 
 	def test_a_price_sent_after_the_reading_is_what_the_shop_shows_and_one_changed_there_later_is_named(self):
 		name = self.at_the_shop(770177, "Pump", "", last_seen_on=add_to_date(now_datetime(), hours=-1))

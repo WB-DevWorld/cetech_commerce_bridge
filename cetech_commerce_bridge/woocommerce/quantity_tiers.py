@@ -66,6 +66,8 @@ from cetech_commerce_bridge.woocommerce.client import (
 from cetech_commerce_bridge.woocommerce.price_records import price_records
 from cetech_commerce_bridge.woocommerce.prices import (
 	_check_manager,
+	called,
+	names_of,
 	no_prices_now,
 	rates_of,
 	take_back,
@@ -136,7 +138,8 @@ def queue_quantity_prices(store, commit=True):
 	company = price_lines.store_company(store)
 	currency = price_lines.store_currency(store)
 	records = [record for record in price_records(store) if record["item"]]
-	with_rules = _items_with_rules({record["item"] for record in records})
+	items = {record["item"] for record in records}
+	with_rules, names = _items_with_rules(items), names_of(items)
 	valid = set()
 	for who, customer_group, price_list, vat in _buyers(store, currency):
 		field = TIERS_FIELD.format(who)
@@ -181,7 +184,7 @@ def queue_quantity_prices(store, commit=True):
 					"item": item,
 					"price_list": price_list,
 				},
-				title=_title(item, tiers),
+				title=_title(called(record, names), tiers),
 				revision=before.revision + 1,
 			)
 			counts["listed" if tiers else "ended"] += 1
@@ -282,10 +285,10 @@ def _last_sent(store, key):
 	return (frappe.parse_json(payload).get("tiers") or None) if payload else None
 
 
-def _title(item, tiers):
+def _title(product, tiers):
 	if not tiers:
-		return _("{0}: no quantity prices any more").format(item)[:140]
-	return _("Quantity prices {0}: {1}").format(item, tiers)[:140]
+		return _("{0}: no quantity prices any more").format(product)[:140]
+	return _("Quantity prices {0}: {1}").format(product, tiers)[:140]
 
 
 def _found_words(counts):

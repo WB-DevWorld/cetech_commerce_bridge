@@ -85,7 +85,7 @@ from cetech_commerce_bridge.woocommerce.price_lines import (
 	ONLY_IN_ERPNEXT,
 )
 from cetech_commerce_bridge.woocommerce.price_records import price_records
-from cetech_commerce_bridge.woocommerce.prices import no_prices_now, store_price
+from cetech_commerce_bridge.woocommerce.prices import called, names_of, no_prices_now, store_price
 from cetech_commerce_bridge.woocommerce.sender import (
 	GROUP_PRICE,
 	PRICE_SHAPE,
@@ -397,7 +397,9 @@ def queue_group_prices(store, commit=True):
 		return counts
 	vat = group_price_vat(store)
 	valid, reasons = set(), {}
-	for record in price_records(store):
+	records = price_records(store)
+	names = names_of({record["item"] for record in records if record["item"]})
+	for record in records:
 		if not record["item"]:
 			counts["no_item"] += 1
 			continue
@@ -428,7 +430,7 @@ def queue_group_prices(store, commit=True):
 					"item": record["item"],
 					"price_list": row.price_list,
 				},
-				title=_("{0} price {1}: {2}").format(group_label(row, number), record["item"], price),
+				title=_("{0} price {1}: {2}").format(group_label(row, number), called(record, names), price),
 				revision=_next_revision(store, key),
 			)
 			counts["listed"] += 1
