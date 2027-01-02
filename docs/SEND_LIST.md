@@ -140,7 +140,7 @@ The worker (`sending/worker.py`, `process_due`) runs from the scheduler every mi
 
 ## Not built yet
 
-- A sender for any kind of store other than WooCommerce. WooCommerce's sender takes products, choices, categories, stock and prices, and from 28 Nov 2026 (not released) one thing about an order: its status becomes completed once ERPNext has delivered it (`order.status.save`, `docs/ORDERS.md` part 5). Nothing else about an order.
+- A sender for any kind of store other than WooCommerce. WooCommerce's sender takes products, choices, categories, stock and prices, and from 28 Nov 2026 one thing about an order: its status becomes completed once ERPNext has delivered it (`order.status.save`, `docs/ORDERS.md` part 5). Nothing else about an order.
 - Telling the PIM what became of a product's change (its Sync Log).
 
 Built since this list was first written: the incoming list (`docs/INCOMING_LIST.md`), the regular comparison and the alerts (`docs/WATCHING.md`), the WooCommerce sender (`docs/SENDING_PRODUCTS.md`).

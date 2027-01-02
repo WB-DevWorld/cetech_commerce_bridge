@@ -105,7 +105,7 @@ This matters for telling the shop an order is completed (`docs/ORDERS.md`, part 
 
 ## What the store app takes
 
-Built on branch `cb/orders-and-delivery` (28 Nov 2026, not released), and only when **Keep the Delivery Engine's Details** is ticked on the store's connection (`docs/ORDERS.md`, part 4):
+Built on branch `cb/orders-and-delivery` (28 Nov 2026), and only when **Keep the Delivery Engine's Details** is ticked on the store's connection (`docs/ORDERS.md`, part 4):
 
 | On the Store Order | From |
 | --- | --- |
