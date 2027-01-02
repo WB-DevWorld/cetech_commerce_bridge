@@ -455,6 +455,8 @@ def next_of(chain):
 			who=_("Accounts make {0}'s invoice.").format(them),
 		)
 	if chain.step in (TAKE_IN, BOOK_IN):
+		books = frappe.has_permission(BILL, "create") and frappe.has_permission(BILL, "submit")
+		opens = _may_open(chain)
 		return frappe._dict(
 			why=_("{0}'s invoice {1} is booked. {2}'s Purchase Invoice puts the goods on the shelf.").format(
 				them, chain.invoice.name, us
@@ -470,12 +472,13 @@ def next_of(chain):
 			}
 			if chain.step == TAKE_IN
 			else _open(BILL, chain.bill.name, _("Finish taking the goods in for {0}").format(us)),
-			may=bool(
-				frappe.has_permission(BILL, "create")
-				and frappe.has_permission(BILL, "submit")
-				and _may_open(chain)
-			),
-			who=_("Accounts take the goods in for {0}.").format(us),
+			may=bool(books and opens),
+			# Somebody in accounts whose login is kept to one company reads why the press is not theirs.
+			who=_(
+				"Accounts take the goods in for {0}, with a login that covers {1} too: the bill starts from its invoice."
+			).format(us, them)
+			if books and not opens
+			else _("Accounts take the goods in for {0}.").format(us),
 		)
 	return frappe._dict(
 		why=_("They are ordered from {0} with Purchase Order {1} and not received yet.").format(

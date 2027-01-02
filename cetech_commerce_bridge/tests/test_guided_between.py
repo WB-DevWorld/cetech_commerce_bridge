@@ -159,7 +159,8 @@ class TestGoodsOfAnotherCompany(Between):
 		self.assertEqual([step["key"] for step in found["steps"] if step["shown"]], [guided.READY])
 		self.assertEqual(self.rows(self.accounts), [f"Order 7961: make {OWNER}'s invoice"])
 		# A login kept to the shop's company may not open that Sales Order: no press that is only refused.
-		self.assertEqual(self.rows(self.kept_to_the_shop()), [])
+		kept = self.kept_to_the_shop()
+		self.assertEqual(self.rows(kept), [])
 		self.assertEqual(self.first(found)["label"], f"Make {OWNER}'s invoice")
 		invoice = as_user(self.accounts, between.invoice, theirs.name)
 		self.assertEqual((invoice.update_stock, invoice.items[0].warehouse), (1, self.there))
@@ -172,6 +173,10 @@ class TestGoodsOfAnotherCompany(Between):
 		as_user(self.accounts, invoice.submit)
 		self.assertEqual((self.on_the_shelf(self.there), self.on_the_shelf(self.place)), (5, 0))
 
+		# Accounts kept to the shop's company read which login can take them in, not that they are to do it.
+		told = as_user(kept, between.next_of, between.standing([self.order.name])[self.order.name])
+		self.assertFalse(told.may)
+		self.assertIn(f"a login that covers {OWNER} too", told.who)
 		# From the invoice the goods are taken in.
 		found = self.on_form(self.accounts, SI, invoice.name)
 		self.assertEqual(self.first(found)["label"], f"Take the goods in for {erp.COMPANY}")
