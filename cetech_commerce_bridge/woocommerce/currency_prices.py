@@ -21,8 +21,14 @@ out at its own rate.
 for a product in another language than the original, WooCommerce leaves ``custom_prices`` out in silence. So
 each price is read back after it was sent, and a change whose prices do not stand there waits for a person.
 
-**The first price waits where it differs**, as a normal price does (``price_first_look.py``). A sale price that
-the shop has in a currency is sent back with the new price, because WPML empties it otherwise.
+**The first price of each list waits for a person**, also where the shop has no price of its own in that
+currency: it works one out then, and customers see that one. Only a product whose page went from here and is not
+on sale yet gets its prices at once. A sale price that the shop has in a currency is sent back with the new
+price, because WPML empties it otherwise. It empties the sale's **dates** in any case, so a price with a dated sale
+beside it waits until the sale is taken out at the shop.
+
+**A price taken out in ERPNext** is not sent any more, also while it waits. One that went already stays at the
+shop, and the note on the connection names the product.
 
 What the customer is charged is the shop's matter (its checkout may charge in another currency than it
 shows), and is tried on a practice copy before the box is ticked anywhere. No ERPNext record is written.
@@ -33,7 +39,7 @@ import re
 
 import frappe
 from frappe import _
-from frappe.utils import cint, now_datetime
+from frappe.utils import cint, create_batch, now_datetime
 
 from cetech_commerce_bridge import round_notes
 from cetech_commerce_bridge.sending import CHANGE, OUTCOME_FAILED, OUTCOME_REFUSED, OUTCOME_SENT, SENT
@@ -74,7 +80,11 @@ ROW = "Bridge Currency Price List"
 CURRENCY_SHAPE = re.compile(r"^[A-Z]{3}$")
 # Where WPML keeps the price of one currency among a product's own fields.
 REGULAR, ON_SALE = "_regular_price_{0}", "_sale_price_{0}"
-READ = {"_fields": "id,regular_price,meta_data"}
+SALE_DATES = ("_sale_price_dates_from_{0}", "_sale_price_dates_to_{0}")
+READ = {"_fields": "id,status,regular_price,meta_data"}
+# A sale with dates, and prices that the shop left out. The second had its person's yes already.
+DATED_SALE, NOT_TAKEN = "sale_with_dates", "currencies_not_taken"
+AT_ONCE, NAMED = 500, 5
 
 
 # From ERPNext to the send list
@@ -130,7 +140,7 @@ def queue_currency_prices(store, commit=True):
 	in_units = {currency: rates_in_units(records, name) for currency, name in lists.items()}
 	last = last_changes(store, {_key(record) for record in records if record["item"]}, CURRENCY_PRICES)
 	missing = dict.fromkeys(lists, 0)
-	valid = set()
+	valid, gaps = set(), {}
 	for record in records:
 		counts["products"] += 1
 		if not record["item"]:
@@ -142,6 +152,7 @@ def queue_currency_prices(store, commit=True):
 				prices[currency] = price
 			else:
 				missing[currency] += 1
+				gaps.setdefault(_key(record), (record["item"], []))[1].append(currency)
 		if not prices:
 			counts["no_price"] += 1
 			continue
@@ -149,7 +160,9 @@ def queue_currency_prices(store, commit=True):
 		valid.add(key)
 		before = last.get(key, NEVER)
 		told = before.payload.get("prices") or {}
-		if all(told.get(currency) == price for currency, price in prices.items()):
+		same = all(told.get(currency) == price for currency, price in prices.items())
+		# While a change waits, a price that was taken out in ERPNext must not go with it.
+		if same and not (before.on_its_way and told.keys() - prices.keys()):
 			counts["unchanged"] += 1
 			continue
 		payload = {
@@ -178,13 +191,16 @@ def queue_currency_prices(store, commit=True):
 			"Taken back: when the prices were worked out again, ERPNext had none to send for this product, so this change is not sent."
 		),
 	)
-	_note(store, _found_words(counts, missing) + _taken_back_words(counts), commit)
+	words = _found_words(counts, missing) + _stays_words(_stays_at_the_shop(store, gaps))
+	_note(store, words + _taken_back_words(counts), commit)
 	return counts
 
 
 def _problem(store):
 	"""Why no price can be worked out for this store now, or None."""
-	found = frappe.db.get_value(CONNECTION, store, ["store_main_currency", "adds_tax_on_top"], as_dict=True)
+	found = frappe.db.get_value(
+		CONNECTION, store, ["store_main_currency", "adds_tax_on_top", "send_prices"], as_dict=True
+	)
 	rows = frappe.get_all(ROW, filters={"parent": store, "parenttype": CONNECTION}, pluck="price_list")
 	if problem := lists_problem(rows):
 		return problem
@@ -192,6 +208,9 @@ def _problem(store):
 		return _(
 			"The shop's main currency is not known yet, so no price was worked out. Press Test the connection first."
 		)
+	# Asked when the connection is saved too; the shop's currency, or a list's, may be known or change later.
+	if problem := _sent_twice(rows, found.store_main_currency, found.send_prices):
+		return problem
 	if cint(found.adds_tax_on_top):
 		return _(
 			"The shop adds tax on top of its prices, and ERPNext's prices are what the customer pays. No price was worked out. At the shop, under WooCommerce, Settings, Tax, set Prices Entered With Tax to Yes, or switch taxes off under General. Then press Test the connection."
@@ -214,6 +233,57 @@ def lists_problem(names):
 			).format(other, name, found.currency)
 		seen[found.currency] = name
 	return None
+
+
+def _sent_twice(names, main, send_prices):
+	"""Why a list in the shop's main currency cannot stand here while the normal price is sent too, or None."""
+	if not cint(send_prices) or not main:
+		return None
+	for name in names:
+		if frappe.db.get_value("Price List", name, "currency") == main:
+			return _(
+				"{0} is in {1}, the shop's main currency, and Send Prices to This Store sends that price already. Take the row out, or untick Send Prices to This Store."
+			).format(name, main)
+	return None
+
+
+def _stays_at_the_shop(store, gaps):
+	"""``{currency: [item, ...]}``: no price in ERPNext now, and one went to the shop before."""
+	stays = {}
+	for some in create_batch(sorted(gaps), AT_ONCE):
+		went = {}
+		for row in frappe.get_all(
+			CHANGE,
+			filters={
+				"external_instance": store,
+				"operation": CURRENCY_PRICES,
+				"business_key": ("in", some),
+				"status": SENT,
+			},
+			fields=["business_key", "payload"],
+		):
+			prices = (frappe.parse_json(row.payload or "{}") or {}).get("prices") or {}
+			went.setdefault(row.business_key, set()).update(prices)
+		for key in some:
+			item, currencies = gaps[key]
+			for currency in currencies:
+				if currency in went.get(key, ()):
+					stays.setdefault(currency, []).append(item)
+	return stays
+
+
+def _stays_words(stays):
+	if not stays:
+		return ""
+	parts = []
+	for currency, items in stays.items():
+		named = ", ".join(items[:NAMED])
+		if len(items) > NAMED:
+			named = _("{0} and {1} more").format(named, len(items) - NAMED)
+		parts.append(f"{currency}: {named}")
+	return " " + _(
+		"ERPNext sent a price before and has none now, so the shop keeps the one it got. Enter one in ERPNext, or take it out at the shop. {0}."
+	).format("; ".join(parts))
 
 
 def _key(record):
@@ -259,17 +329,8 @@ def check_connection(connection):
 	names = [row.price_list for row in connection.get(TABLE) or [] if row.price_list]
 	if problem := lists_problem(names):
 		frappe.throw(problem, frappe.ValidationError)
-	main = connection.get("store_main_currency")
-	if not connection.get("send_prices"):
-		return
-	for name in names:
-		if frappe.db.get_value("Price List", name, "currency") == main:
-			frappe.throw(
-				_(
-					"{0} is in {1}, the shop's main currency, and Send Prices to This Store sends that price already. Take the row out, or untick Send Prices to This Store."
-				).format(name, main),
-				frappe.ValidationError,
-			)
+	if problem := _sent_twice(names, connection.get("store_main_currency"), connection.get("send_prices")):
+		frappe.throw(problem, frappe.ValidationError)
 
 
 def take_back_when_unticked(connection):
@@ -316,19 +377,26 @@ def look_first(change):
 			message=_("The shop shows these prices already: {0}.").format(in_words(prices)),
 			nothing_told=True,
 		)
-	if change.last_error_code == FIRST:
+	if dated := _dated_sale(there, differs, main):
+		return dated
+	if change.last_error_code in (FIRST, NOT_TAKEN):
 		return None
 	number = path.rsplit("/", 1)[-1]
 	went = _lists_that_went(change)
+	from_here = _page_was_sent(change.external_instance, number)
+	on_sale = not isinstance(there, dict) or there.get("status") in (None, "", "publish")
 	news = {}
 	for currency in differs:
 		if (currency, (payload.get("lists") or {}).get(currency)) in went:
 			continue
 		if shown[currency]:
 			news[currency] = shown[currency]
-		elif currency == main and not _page_was_sent(change.external_instance, number):
+		elif currency == main and not from_here:
 			# With its first price in the shop's own currency a product can be bought.
 			news[currency] = _("no price")
+		elif currency != main and (on_sale or not from_here):
+			# Customers see the price that the shop works out, and would see ours at once.
+			news[currency] = _("no price of its own")
 	if not news:
 		return None
 	return SendResult(
@@ -372,39 +440,46 @@ def send(writer, payload):
 	if held := choices_would_go_out_of_stock(writer, path):
 		return held
 	number = path.rsplit("/", 1)[-1]
-	wrote = False
 	try:
 		before = writer.get(path, READ).data
-		body = {}
-		if main in prices:
-			body["regular_price"] = prices[main]
-		if custom := {
-			currency: _with_its_sale(before, currency, price)
-			for currency, price in prices.items()
-			if currency != main
-		}:
-			body["custom_prices"] = custom
+	except (StoreUnreachable, AnswerLost) as exc:
+		return SendResult(OUTCOME_FAILED, error_code="unreachable", message=_unreachable(exc))
+	except StoreRefused as exc:
+		return _not_there(path) if _not_at_store(exc) else _refused(exc, sent=False)
+	shown = shown_prices(before, prices, main)
+	changed = [currency for currency in prices if not _same_price(shown[currency], prices[currency])]
+	if dated := _dated_sale(before, changed, main):
+		return dated
+	body, ended = {}, {}
+	if main in prices:
+		body["regular_price"] = prices[main]
+	# Only what differs: WPML empties a currency's sale dates each time it is given its price.
+	for currency in changed:
+		if currency == main:
+			continue
+		sale = _field(before, ON_SALE.format(currency))
+		body.setdefault("custom_prices", {})[currency] = row = {"regular_price": prices[currency]}
+		if PRICE_SHAPE.match(sale) and 0 < float(sale) < float(prices[currency]):
+			row["sale_price"] = sale
+		elif sale:
+			ended[currency] = sale
+	try:
 		writer.change(path, body)
-		wrote = True
-		shown = shown_prices(writer.get(path, READ).data, prices, main)
 	except StoreUnreachable as exc:
-		if wrote:
-			return SendResult(
-				OUTCOME_SENT,
-				external_reference=number,
-				message=f"Prices {in_words(prices)} sent. The store could not be read afterwards, so what it shows is not known.",
-			)
 		return SendResult(OUTCOME_FAILED, error_code="unreachable", message=_unreachable(exc))
 	except AnswerLost as exc:
 		return _lost(exc)
 	except StoreRefused as exc:
-		if _not_at_store(exc):
-			return SendResult(
-				OUTCOME_REFUSED,
-				error_code="not_at_store",
-				message=f"The store has no product at {path} any more. Check the store number the PIM keeps.",
-			)
-		return _refused(exc, sent=True)
+		return _not_there(path) if _not_at_store(exc) else _refused(exc, sent=True)
+	try:
+		shown = shown_prices(writer.get(path, READ).data, prices, main)
+	except (StoreUnreachable, AnswerLost, StoreRefused) as exc:
+		return SendResult(
+			OUTCOME_FAILED,
+			error_code="not_read_back",
+			message=f"The store took {in_words(prices)}, and could not be read afterwards ({exc}). It is looked at again by itself.",
+			retry_after_seconds=120,
+		)
 	left_out = {
 		currency: price for currency, price in prices.items() if not _same_price(shown[currency], price)
 	}
@@ -412,10 +487,39 @@ def send(writer, payload):
 		there = ", ".join(f"{currency} {shown[currency] or 'no price of its own'}" for currency in left_out)
 		return SendResult(
 			OUTCOME_REFUSED,
-			error_code="currencies_not_taken",
+			error_code=NOT_TAKEN,
 			message=f"The store took the change and does not show {in_words(left_out)}; it shows {there}. Whoever looks after the shop checks that WPML's several currencies are on, that the currency is one of them, and that this product is the original and not a translation. Then press Try again now.",
 		)
-	return SendResult(OUTCOME_SENT, external_reference=number, message=f"The store shows {in_words(prices)}.")
+	message = f"The store shows {in_words(prices)}."
+	if ended:
+		message += f" Its sale price {in_words(ended)} was not below the new price, so that sale is over."
+	return SendResult(OUTCOME_SENT, external_reference=number, message=message)
+
+
+def _not_there(path):
+	return SendResult(
+		OUTCOME_REFUSED,
+		error_code="not_at_store",
+		message=f"The store has no product at {path} any more. Check the store number the PIM keeps.",
+	)
+
+
+def _dated_sale(product, currencies, main):
+	"""The result that holds the prices back where a sale with dates stands beside one of them, or None."""
+	dated = {}
+	for currency in currencies:
+		sale = "" if currency == main else _field(product, ON_SALE.format(currency))
+		if sale and any(_field(product, key.format(currency)) for key in SALE_DATES):
+			dated[currency] = sale
+	if not dated:
+		return None
+	return SendResult(
+		OUTCOME_REFUSED,
+		error_code=DATED_SALE,
+		message=_(
+			"The shop has a sale with dates, {0}. A new price would empty the dates, and the sale would start at once or never end, so nothing was sent. Once the sale is over, take its price and its dates out at the shop, then press Try again now."
+		).format(in_words(dated)),
+	)
 
 
 def _not_complete(payload):
@@ -439,14 +543,6 @@ def shown_prices(product, currencies, main):
 		else _field(product, REGULAR.format(currency))
 		for currency in currencies
 	}
-
-
-def _with_its_sale(product, currency, price):
-	"""The new price, with the sale price the shop has in this currency: left out, WPML would empty it."""
-	sale = _field(product, ON_SALE.format(currency))
-	if PRICE_SHAPE.match(sale) and 0 < float(sale) < float(price):
-		return {"regular_price": price, "sale_price": sale}
-	return {"regular_price": price}
 
 
 def _field(product, key):
