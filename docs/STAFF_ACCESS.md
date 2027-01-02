@@ -22,6 +22,7 @@ To make somebody an administrator, tick System Administrator. To take all access
 
 - An active employee always gets the profile Employee Self-Service where the site has it, and is kept to their own employee record, unless one of their profiles is for HR. Without that limit the role Employee can read colleagues' records.
 - It refuses: Administrator; a login with an API key (another system may use it); no profile at all; a change to a person whom somebody else changed since the page was opened; and taking the role from the last administrator beside the login Administrator.
+- It keeps nobody newly to a company while the box Owning business on Item counts as a limit (Ignore User Permissions is not ticked on it): such a login could neither find nor sell goods that another company owns. `receipts/receipt_templates.py <site> --apply` of CETECH-ERPNext ticks it.
 - It leaves a User Permission that was made for one kind of record only, and every limit that is not a company or the person's own record, such as a warehouse.
 
 ## Where it is kept

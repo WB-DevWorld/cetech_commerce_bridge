@@ -5,6 +5,7 @@
 configurable"): shown before it is saved, never without an administrator, and only for administrators."""
 
 import json
+from unittest.mock import patch
 
 import frappe
 from cetech_pim.tests.base import PIMTestCase
@@ -37,6 +38,10 @@ class TestStaffAccess(PIMTestCase):
 		staff.add_roles("Stock User")
 		self.staff = staff.name
 		frappe.set_user(self.boss)
+		# A test site may or may not have the box Owning business; its own two tests are about it.
+		box = patch.object(page, "_hides_goods", return_value=False)
+		box.start()
+		self.addCleanup(box.stop)
 
 	def tearDown(self):
 		frappe.set_user("Administrator")
@@ -143,6 +148,31 @@ class TestStaffAccess(PIMTestCase):
 		frappe.db.set_value("User", self.staff, "api_key", "access-test-key")
 		with self.assertRaises(frappe.ValidationError):
 			page.person(self.staff)
+
+	def test_nobody_is_newly_kept_to_a_company_while_that_hides_goods(self):
+		ask = (self.staff, json.dumps([SELLS]))
+		with patch.object(page, "_hides_goods", return_value=True):
+			self.assertIn("Owning business", page.preview(*ask, json.dumps([self.company]))["refused"])
+			with self.assertRaises(frappe.ValidationError):
+				self.give(self.staff, [SELLS], [self.company])
+			self.assertIsNone(page.preview(*ask, "[]")["refused"])
+		self.give(self.staff, [SELLS], [self.company])
+		# Whoever is kept to one already can still be changed.
+		with patch.object(page, "_hides_goods", return_value=True):
+			self.assertIsNone(
+				page.preview(self.staff, json.dumps([BUYS]), json.dumps([self.company]))["refused"]
+			)
+
+	def test_the_owner_named_on_an_item_is_looked_at(self):
+		patch.stopall()
+		owner = frappe._dict(fieldtype="Link", ignore_user_permissions=0)
+		with patch.object(page.frappe, "get_meta") as meta:
+			meta.return_value.get_field.return_value = owner
+			self.assertTrue(page._hides_goods())
+			owner.ignore_user_permissions = 1
+			self.assertFalse(page._hides_goods())
+			meta.return_value.get_field.return_value = None
+			self.assertFalse(page._hides_goods())
 
 	def test_an_employee_keeps_their_own_record_and_nobody_elses(self):
 		profile(page.EVERYBODY, "Employee")

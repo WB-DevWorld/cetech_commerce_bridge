@@ -138,6 +138,11 @@ def _change(site, login, profiles, companies):
 		refused = _(
 			"This is the last administrator beside the login Administrator. Make somebody else an administrator first."
 		)
+	limited = any(allow == "Company" for allow, _value, _default in now["limits"])
+	if not refused and companies and not limited and _hides_goods():
+		refused = _(
+			"Nobody can be kept to a company on this site yet: the box Owning business on Item would hide goods from them that their company sells and another one owns. Whoever looks after the system ticks Ignore User Permissions on that box first. Until then, leave all companies unticked."
+		)
 	risky = rules.clashes(after)
 	return {
 		"refused": refused,
@@ -176,6 +181,13 @@ def _usable(site, login):
 			),
 			frappe.ValidationError,
 		)
+
+
+def _hides_goods():
+	"""Whether the owner named on an Item counts as a limit. A login kept to one company could then neither
+	find nor sell another company's goods. CETECH-ERPNext `receipts/receipt_templates.py` puts it right."""
+	owner = frappe.get_meta("Item").get_field("owning_company")
+	return bool(owner and owner.fieldtype == "Link" and not owner.ignore_user_permissions)
 
 
 def _keep_to(login, limits):
