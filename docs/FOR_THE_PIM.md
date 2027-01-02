@@ -159,6 +159,6 @@ The PIM's side is its decision D81, point 17 (`cetech_pim/services/asked_for.py`
 - `needs_item`: no version has a stock item that can be bought;
 - `choose`: it has versions, and a person says on the request which one is wanted;
 - `goes_on`: there is nothing to choose, or the requests have their Item and wait for the goods;
-- `goods_here`: goods that customers wait for have come, all of them or the first pieces. The PIM then opens the product at Step 1 while it has no photo.
+- `goods_here`: goods that customers wait for have come, all of them or the first pieces, also while a request does not say yet which version its customer wants (`why` then says both). The PIM then opens the product at Step 1 while it has no photo.
 
 **`added(product, key)`** puts the product on the request `key` and on every other waiting request in the same words. It refuses with a `ValidationError` in staff words where the request is gone, waits no more, or was given another product a moment ago; the PIM then makes no product. The same product again changes nothing. It commits nothing; the requests take the stock item in a job after the PIM has saved, and the round of every minute looks again.
