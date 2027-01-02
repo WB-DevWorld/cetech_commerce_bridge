@@ -33,14 +33,14 @@ For a WooCommerce shop, on the Products tab: **Send Approved Products by Themsel
 
 ## Delivery
 
-At the end of the connection's page, two ticks, both off until a System Manager ticks them (from 28 Nov 2026, not released; `docs/ORDERS.md`, parts 4 and 5):
+At the end of the connection's page, two ticks, both off until a System Manager ticks them (from 28 Nov 2026; `docs/ORDERS.md`, parts 4 and 5):
 
 - **Keep the Delivery Engine's Details**: each store order read keeps what the CETECH Delivery Engine recorded at checkout, shows it on the Store Order, says it on the draft Sales Order in a comment, and offers Make its draft Delivery Note on the Store Order. It only reads. The Delivery Note is made only for a login that may make Delivery Notes in ERPNext: a Sales Manager or System Manager who also has ERPNext's **Sales User** or **Stock User** role.
 - **Tell the Store When an Order Is Delivered**: once the submitted Delivery Notes of a store order's Sales Order deliver all of it, the order's status at the store is changed to completed, through the send list, and nothing else about the order. WooCommerce then emails the customer its Completed order email. It needs sending allowed, as above, and the store set to Live.
 
 ## Orders the customer collects, and paid orders
 
-On the same tab, from decision D79 (26 Dec 2026, not released; `docs/ORDERS.md`, parts 6 and 7). One box that starts empty and two ticks that start off:
+On the same tab, from decision D79 (26 Dec 2026; `docs/ORDERS.md`, parts 6 and 7). One box that starts empty and two ticks that start off:
 
 - **Days Kept for Collection**: a whole number. The last day to collect is the day a person pressed Ready to Collect plus these days. Empty, or 0, means the shop keeps no last day: none is written and none is told to anyone. It is used only where the shop's delivery system names no last day of its own (a Medusa store, or a WooCommerce shop without the Delivery Engine). For a WooCommerce order that the Delivery Engine handles, the engine's own day is read from its answer and kept on the order, and this number is not used (`docs/ORDERS.md`, part 6).
 - **Tell the Store When an Order Is Ready to Collect** (shown for a Medusa store): at the press, a fulfilment of the order at Medusa, with `cetech_collect_by` in its metadata when there is a last day; at the Delivery Note that hands it over, that fulfilment marked delivered. The shop may then tell the customer. It needs sending allowed and the store set to Live.
@@ -49,7 +49,7 @@ On the same tab, from decision D79 (26 Dec 2026, not released; `docs/ORDERS.md`,
 
 ## Delivery set-ups, and the hold on new products
 
-Under **Delivery Set-ups**, on the tab Delivery and Payments (26 Dec 2026, not released; `docs/DELIVERY_SETUP.md`):
+Under **Delivery Set-ups**, on the tab Delivery and Payments (26 Dec 2026; `docs/DELIVERY_SETUP.md`):
 
 - **Hold New Products Until Delivery Is Set Up**: off until a System Manager ticks it. Then a product this shop does not have yet waits on the send list, Held Because "No Delivery Set-up for This Shop Yet", until a person has checked a delivery set-up for the country the shop sells in: the country of the connection's **Market**, and for a shop with no market any checked set-up of the shop. A product whose delivery wish says customers collect it waits until a checked set-up has a pick-up choice ("No Pick-up Choice at This Shop Yet"). It goes by itself afterwards. A product the shop has is never held, taken off or frozen, and stock figures, prices and stops are never held. Unticked, nothing is asked and nothing waits. The box holds new products and nothing else: a Medusa shop is told a product's delivery wish (`metadata.cetech_delivery_wish`) whenever a person wrote one, ticked or not.
 - **This Shop's Delivery Set-ups**: one line for each set-up of the shop, with its country and place, how many choices it holds, and whether it counts or what is missing; how many new products wait; and, while the box is ticked and no set-up counts, the country one is needed for. **Add a delivery set-up**, under **Set up** top right, opens a new one for this shop, with the market's country filled in. The button is for a PIM Manager and a System Manager.
@@ -58,7 +58,7 @@ A set-up is words: which choices the customer has, and the promise of each. The 
 
 ## Each shop's words, each company's SKU and wholesale
 
-Under **Each Shop's Words, Each Company's SKU and Wholesale**, on the tab Products (26 Dec 2026, not released; PIM D80). Four ticks, all off until a System Manager ticks them; with all off a shop gets exactly what it got before. `docs/MEDUSA.md` says what the shop is sent.
+Under **Each Shop's Words, Each Company's SKU and Wholesale**, on the tab Products (26 Dec 2026; PIM D80). Four ticks, all off until a System Manager ticks them; with all off a shop gets exactly what it got before. `docs/MEDUSA.md` says what the shop is sent.
 
 - **Send Each Shop's Own Words** (a Medusa store): each shop whose line under Sales Channel for Each Medusa Sales Channel names its PIM sales surface gets the words and search phrases approved for it alone.
 - **Send Only the Words for This Shop's Country** (any store): of the words for places, only those for the country of the connection's Market. The save asks for a market.
