@@ -464,9 +464,14 @@ def keep_order(store, record):
 			"total",
 			"store_record",
 			"currency",
+			"store_customer_id",
 		],
 		as_dict=True,
 	)
+	if existing and existing.store_customer_id and not values["store_customer_id"]:
+		# The account was deleted at the shop: WooCommerce then puts 0 on all its orders and marks them as
+		# changed. Which orders are one person's is still needed here (erasing.py finds them by it).
+		values["store_customer_id"] = existing.store_customer_id
 	if existing and was_set_aside(existing):
 		existing.update(intake_state=WAITING, store_status=None)
 	if not existing:

@@ -23,6 +23,7 @@ from cetech_pim.tests.factories import (
 	make_user,
 )
 
+from cetech_commerce_bridge.erasing import _held
 from cetech_commerce_bridge.receiving import MESSAGE, inbox
 from cetech_commerce_bridge.tests import erp
 from cetech_commerce_bridge.woocommerce.client import Answer
@@ -1033,6 +1034,23 @@ class TestStoreCustomers(OrdersCase):
 		self.assertIsNone(frappe.db.get_value(ORDER, f"{self.store}-o-5007", "store_customer_id"))
 		self.assertEqual(self.made(5008, email="guest@example.com"), first)
 		self.assertEqual(frappe.db.count(STORE_CUSTOMER), before)
+
+	def test_the_number_stays_when_the_shop_deletes_the_account(self):
+		"""WooCommerce puts 0 on every order of an account it deletes, and the order is read again."""
+		customer = self.made(5012, customer_id=65, email="abena@example.com")
+		before = self.state(5012)
+		self.read(order(5012, customer_id=0, email="abena@example.com"))
+		name = f"{self.store}-o-5012"
+		self.assertEqual(frappe.db.get_value(ORDER, name, "store_customer_id"), "65")
+		after = self.state(5012)
+		self.assertEqual(
+			(after.sales_order, after.intake_state, after.problem),
+			(before.sales_order, before.intake_state, before.problem),
+		)
+		# So whoever is asked to erase this customer still finds the order from the Store Customer.
+		self.assertIn(name, [row.name for row in _held(STORE_CUSTOMER, self.kept(65).name).orders])
+		# The person comes back with a new account and the same email: the same Customer.
+		self.assertEqual(self.made(5013, customer_id=66, email="abena@example.com"), customer)
 
 	def test_a_kept_customer_that_was_deleted_falls_back_to_the_email(self):
 		gone = self.made(5009, customer_id=61, email="yaw@example.com")

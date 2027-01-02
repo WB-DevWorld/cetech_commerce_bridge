@@ -34,6 +34,8 @@ A **System Manager** opens one of the customer's Store Orders, their Store Custo
 
 **Whose records.** Every record with the same customer number at the same store, and every record with one of that customer's email addresses at any store. Orders that share only a phone number or an ERPNext Customer may be somebody else's (a household, a business): they are named, and not erased with the rest. When the orders found carry different names, the page says so. Customer Requests are found the same way: those with one of the customer's emails are theirs, and those that share only a phone number or an ERPNext Customer are named and not erased with the rest.
 
+A customer's number stays on their orders here after the shop has deleted their account, so they are still found (from 2 Jan 2027; before that, WooCommerce emptied the number and the next reading took it away here too).
+
 **What is erased**
 - Store Orders: name, email, phone, note, delivery area, and in the store's own record of the order everything but the numbers, dates, amounts, goods and payment. An email address that was mistyped, and each of two phone numbers in one box, are taken out of the notes and comments like the others.
 - Incoming Messages about those orders, or with that email or customer number in them: the same.
