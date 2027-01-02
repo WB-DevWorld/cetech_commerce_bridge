@@ -116,7 +116,7 @@ from cetech_commerce_bridge.refused_drafts import (
 	not_kept_words,
 	was_set_aside,
 )
-from cetech_commerce_bridge.store_kinds import MEDUSA, stores
+from cetech_commerce_bridge.store_kinds import MEDUSA, READING_LINE, stores
 from cetech_commerce_bridge.wording import (
 	changed_after_its_sales_order,
 	in_words,
@@ -170,9 +170,10 @@ def bring_in_orders(store):
 		frappe.throw(no_day_words(), frappe.ValidationError)
 	frappe.enqueue(
 		"cetech_commerce_bridge.medusa.orders.read_orders",
-		queue="long",
+		queue=READING_LINE,
 		timeout=2 * 3600,
 		job_id=f"bridge_orders::{store}",
+		deduplicate=True,
 		enqueue_after_commit=True,
 		store=store,
 	)
@@ -196,7 +197,7 @@ def _enqueue_reading(found):
 	for store in found:
 		frappe.enqueue(
 			"cetech_commerce_bridge.medusa.orders.read_and_make",
-			queue="long",
+			queue=READING_LINE,
 			timeout=2 * 3600,
 			job_id=f"bridge_orders::{store}",
 			deduplicate=True,
@@ -318,7 +319,7 @@ def read_orders(store, client=None, commit=True, recent_only=False):
 		)
 		+ (" " + not_kept_words(counts[ASIDE]) if counts[ASIDE] else ""),
 		commit,
-		# Orders Read Until says when every order was last read.
+		# Orders Read Until says when every order was last read; Orders Last Looked At moves each time.
 		until=None if recent_only else started,
 	)
 	return counts
@@ -1409,7 +1410,7 @@ def _when(value):
 
 
 def _note(store, text, commit, until=None):
-	values = {"last_orders_note": text}
+	values = {"last_orders_note": text, "last_orders_on": now_datetime()}
 	if until:
 		values["orders_read_until"] = until
 	round_notes.write(store, values, commit)

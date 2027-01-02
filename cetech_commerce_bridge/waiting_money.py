@@ -33,8 +33,8 @@ def waits(order):
 
 
 def names(limit):
-	"""The orders that wait so, the newest first, at most ``limit`` looked at."""
-	rows = frappe.get_all(
+	"""The orders that wait so and that this person may open, the newest first, at most ``limit`` looked at."""
+	rows = frappe.get_list(
 		ORDER,
 		filters={"intake_state": WAITING},
 		or_filters=[["store_status", "=", HELD_FOR_MONEY], ["store_status", "like", f"% {PROMISED}"]],

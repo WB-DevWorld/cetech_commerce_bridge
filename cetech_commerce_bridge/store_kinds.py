@@ -19,6 +19,10 @@ MEDUSA = "medusa"
 WOOCOMMERCE = "woocommerce"
 # The kinds that have a folder of their own besides WooCommerce.
 OWN_FOLDER = (MEDUSA,)
+# The line of jobs in which orders are read, paid orders are submitted and payments are looked up. Both
+# workers serve it, so an order never waits behind a long job, such as bringing in a shop's products
+# (staging, 2 Jan 2027: 26 minutes).
+READING_LINE = "default"
 
 
 @once_a_page

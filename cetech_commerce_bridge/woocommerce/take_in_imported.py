@@ -332,7 +332,7 @@ def _refuse_a_second_run(store, but=None):
 		if other != but and _job_is_there(other):
 			frappe.throw(
 				_(
-					"A take-in of this store is already under way ({0}). Wait for it to finish, or stop it."
+					"A take-in of this store is already under way ({0}). Wait for it to finish, or stop it. If the server was started again a moment ago, press once more in two minutes: until then the take-in that it ended still counts as under way."
 				).format(other),
 				frappe.ValidationError,
 			)

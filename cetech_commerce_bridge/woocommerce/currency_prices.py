@@ -57,6 +57,8 @@ from cetech_commerce_bridge.woocommerce.price_first_look import FIRST, _page_was
 from cetech_commerce_bridge.woocommerce.price_records import price_records
 from cetech_commerce_bridge.woocommerce.prices import (
 	_check_manager,
+	called,
+	names_of,
 	price_of_record,
 	rates_in_units,
 	rates_of,
@@ -136,6 +138,7 @@ def queue_currency_prices(store, commit=True):
 
 	records = price_records(store)
 	items = {record["item"] for record in records if record["item"]}
+	names = names_of(items)
 	rates = {currency: rates_of(items, name) for currency, name in lists.items()}
 	in_units = {currency: rates_in_units(records, name) for currency, name in lists.items()}
 	last = last_changes(store, {_key(record) for record in records if record["item"]}, CURRENCY_PRICES)
@@ -177,7 +180,7 @@ def queue_currency_prices(store, commit=True):
 			operation=CURRENCY_PRICES,
 			business_key=key,
 			payload=payload,
-			title=_("Prices {0}: {1}").format(record["item"], in_words(prices))[:140],
+			title=_("Prices {0}: {1}").format(called(record, names), in_words(prices))[:140],
 			revision=before.revision + 1,
 		)
 		last[key] = frappe._dict(revision=before.revision + 1, payload=payload)

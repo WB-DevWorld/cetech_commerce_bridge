@@ -54,6 +54,7 @@
   "tax_account",
   "orders_read_until",
   "hourly_orders_from",
+  "last_orders_on",
   "last_orders_note",
   "market_section",
   "market",
@@ -526,7 +527,8 @@
    "fieldname": "orders_read_until",
    "fieldtype": "Datetime",
    "label": "Orders Read Until",
-   "read_only": 1
+   "read_only": 1,
+   "description": "Every order that the store changed up to this moment has been read. At a Medusa store that is done once an hour; the reading every five minutes brings in the newest orders only and does not move this."
   },
   {
    "fieldname": "hourly_orders_from",
@@ -534,6 +536,12 @@
    "label": "Hourly Drafts for Orders Placed From",
    "read_only": 1,
    "description": "Set when Read Orders Every Hour is ticked. Older orders become drafts only when a person asks."
+  },
+  {
+   "fieldname": "last_orders_on",
+   "fieldtype": "Datetime",
+   "label": "Orders Last Looked At",
+   "read_only": 1
   },
   {
    "fieldname": "last_orders_note",
@@ -1598,7 +1606,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2027-01-02 03:00:00.000000",
+ "modified": "2027-01-02 20:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Connection",

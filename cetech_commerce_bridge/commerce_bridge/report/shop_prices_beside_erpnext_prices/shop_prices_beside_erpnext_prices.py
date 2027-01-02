@@ -165,14 +165,19 @@ def _what_happens(record, price, price_list, last):
 		return NOT_PRICED, _(
 			"Nobody can buy it there now. ERPNext's {0} waits in Outgoing Changes for a person, unless the product's page was sent from here."
 		).format(price)
-	if last and last.on_its_way:
-		return CHANGES, _(
-			"ERPNext's {0} is in Outgoing Changes: it goes from there, or waits for a person."
-		).format(price)
+	waits = (
+		_("ERPNext's {0} is in Outgoing Changes: it goes from there, or waits for a person.").format(price)
+		if last and last.on_its_way
+		else ""
+	)
 	if record["sale_price"]:
-		return SHOPS_OWN_SALE, _(
+		# Said also while a price waits: whoever releases that price reads this first.
+		words = _(
 			"Customers pay the sale price {0}, whatever normal price is sent, unless ERPNext sent it. Take it out at the shop, or enter it in the Price List for Sale Prices."
 		).format(record["sale_price"])
+		return SHOPS_OWN_SALE, f"{words} {waits}".strip()
+	if waits:
+		return CHANGES, waits
 	if last and last.payload.get("regular_price") == price:
 		return CHANGES, _(
 			"ERPNext sent {0} before, and the shop shows {1} now. The daily comparison lists it under Differences; there you send it again."

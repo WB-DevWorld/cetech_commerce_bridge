@@ -50,7 +50,7 @@ from cetech_commerce_bridge.sending.outbox import enqueue_change
 from cetech_commerce_bridge.store_kinds import stores
 from cetech_commerce_bridge.woocommerce.client import CONNECTION
 from cetech_commerce_bridge.woocommerce.price_records import price_records
-from cetech_commerce_bridge.woocommerce.stock import AT_ONCE, NEVER, last_changes
+from cetech_commerce_bridge.woocommerce.stock import AT_ONCE, NEVER, last_changes, rows_of
 
 PRICE = "price.regular.save"
 SALE = "price.sale.save"
@@ -164,6 +164,7 @@ def queue_prices(store, commit=True):
 	items = {record["item"] for record in records if record["item"]}
 	rates = rates_of(items, price_list)
 	in_units = rates_in_units(records, price_list)
+	names = names_of(items)
 	sales = sales_of(items, sale_list) if sale_list else {}
 	unit_sales = rates_in_units(records, sale_list, sales_of) if sale_list else {}
 	last_prices = last_changes(store, {_key(record, "price") for record in records if record["item"]}, PRICE)
@@ -207,6 +208,7 @@ def queue_prices(store, commit=True):
 					waiting_sales,
 					_sale_of_record(record, sales, unit_sales),
 					last_sales,
+					names,
 				)
 			)
 		before = last_prices.get(key, NEVER)
@@ -224,7 +226,7 @@ def queue_prices(store, commit=True):
 			operation=PRICE,
 			business_key=key,
 			payload=payload,
-			title=_("Price {0}: {1}").format(_item_and_unit(record), price),
+			title=_("Price {0}: {1}").format(called(record, names), price),
 			revision=before.revision + 1,
 		)
 		# One number at the store may be kept for two languages: the second then finds this one.
@@ -279,12 +281,15 @@ def _key(record, kind):
 	return record["key"].replace("stock:", f"{kind}:", 1)
 
 
-def _queue_sale(store, record, price, sale_list, price_list, counts, waiting_sales, wanted, last_sales):
+def _queue_sale(
+	store, record, price, sale_list, price_list, counts, waiting_sales, wanted, last_sales, names
+):
 	"""Put the product's sale on the send list when it changed, or a sale to end. Returns its key.
 
 	When the list gives no sale, a sale still waiting to go is taken back first, so that only a sale
 	the store app sent is ended. `waiting_sales`: the products with a sale change waiting. `wanted` and
-	`last_sales`: its sale in the list, and each product's last sale change, read before.
+	`last_sales`: its sale in the list, and each product's last sale change, read before. `names`: the
+	names of the Items.
 	"""
 	key = _key(record, "sale")
 	reason = None
@@ -320,9 +325,9 @@ def _queue_sale(store, record, price, sale_list, price_list, counts, waiting_sal
 		business_key=key,
 		payload=payload,
 		title=(
-			_("Sale price {0}: {1}").format(_item_and_unit(record), wanted["sale_price"])
+			_("Sale price {0}: {1}").format(called(record, names), wanted["sale_price"])
 			if wanted["sale_price"]
-			else _("Sale ended: {0}").format(record["item"])
+			else _("Sale ended: {0}").format(called(record, names))
 		),
 		revision=before.revision + 1,
 	)
@@ -413,8 +418,19 @@ def no_price_for_the_unit(record, price_list):
 	).format(record["item"], record["unit"], price_list)
 
 
-def _item_and_unit(record):
-	return f"{record['item']} ({record['unit']})" if record.get("unit") else record["item"]
+def names_of(items):
+	"""``{Item: its name}``, asked in one question for a whole round."""
+	return {item: row.item_name for item, row in rows_of("Item", items, ["item_name"]).items()}
+
+
+def called(record, names):
+	"""What a price is called in Outgoing Changes: the Item's code, its name, and the unit it is sold by.
+
+	Where a code is a number, a person who decides over a waiting price knows the product by its name only."""
+	item, unit = record["item"], record.get("unit")
+	name = (names.get(item) or "").strip()
+	words = item if name in ("", item) else f"{item} {name[:60].strip()}"
+	return f"{words} ({unit})" if unit else words
 
 
 def _price_of(rate, pack):

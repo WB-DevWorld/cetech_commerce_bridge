@@ -326,7 +326,7 @@ yours to tell, like a request written down at the counter.
      those words joins while they still wait. Once they are with buying, equal words are no proof any more
      that a new customer means the same thing, and a person says so again.
    - *The Item goes on by itself* only where there is nothing to choose: one version in use, with no colour
-     or size, and its Item not switched off. The request is saved as a person would save it. What ERPNext
+     or size (a size called "One size" is none), and its Item not switched off. The request is saved as a person would save it. What ERPNext
      or a rule refuses then is said once on the request, whose page offers the same press with the reason.
    - *With versions a person chooses*, also while there is only one so far: one colour in the PIM is no
      proof that the customer wants that colour.

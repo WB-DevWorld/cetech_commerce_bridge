@@ -128,8 +128,11 @@ class TestCurrencyPrices(WholesaleCase):
 
 	def test_both_prices_go_together_and_only_when_one_changes(self):
 		item = self.product(3101, 15, 20)
+		frappe.db.set_value("Item", item, "item_name", "Claw Hammer")
 		self.assertEqual(self.round()["listed"], 1)
 		self.assertEqual(json.loads(self.changes()[0].payload)["prices"], {"USD": "15.00", "CAD": "20.00"})
+		title = frappe.db.get_value(CHANGE, self.changes()[0].name, "title")
+		self.assertEqual(title, f"Prices {item} Claw Hammer: USD 15.00, CAD 20.00")
 		self.assertEqual(self.yes(), ("sent", "The store shows CAD 20.00, USD 15.00."))
 		self.assertEqual(
 			self.shop.writes,

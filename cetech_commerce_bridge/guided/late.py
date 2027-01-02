@@ -25,7 +25,7 @@ from frappe import _
 from frappe.desk.doctype.notification_log.notification_log import enqueue_create_notification
 from frappe.utils import cint, escape_html, flt, getdate, nowdate
 
-from cetech_commerce_bridge import customer_requests
+from cetech_commerce_bridge import customer_requests, own_limits
 from cetech_commerce_bridge.guided import market
 from cetech_commerce_bridge.guided import requests as guided
 from cetech_commerce_bridge.guided.requests import ORDER, REQUEST
@@ -36,14 +36,14 @@ MOST_LOOKED_AT = 500
 
 
 def standing():
-	"""The Purchase Orders with goods that should have come before today, the longest late first. The
-	caller asks which of them the person may read. What was bought at the market is with a storekeeper:
+	"""The Purchase Orders with goods that should have come before today, the longest late first,
+	among those this person may read. What was bought at the market is with a storekeeper:
 	there is no supplier to ask (guided/market.py)."""
 	return frappe.db.sql(
-		"""select po.name from `tabPurchase Order Item` line
+		f"""select po.name from `tabPurchase Order Item` line
 		join `tabPurchase Order` po on po.name = line.parent
 		where po.docstatus = 1 and po.status in %s and line.qty > line.received_qty
-		and line.schedule_date < %s and po.supplier != %s
+		and line.schedule_date < %s and po.supplier != %s{own_limits.only(ORDER, "po")}
 		group by po.name order by min(line.schedule_date) asc, po.creation asc limit %s""",
 		(TO_RECEIVE, nowdate(), market.supplier() or "", MOST_LOOKED_AT),
 		pluck=True,

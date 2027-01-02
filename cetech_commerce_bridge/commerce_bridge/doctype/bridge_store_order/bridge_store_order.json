@@ -251,7 +251,7 @@
    "options": "Company",
    "read_only": 1,
    "depends_on": "eval:doc.order_company",
-   "description": "For a Medusa store: the company that sells this part of the order, from the Medusa stock location its lines are held at. Each company gets its own draft Sales Order."
+   "description": "The company that sells this order. A login that ERPNext keeps to other companies does not see it. At a Medusa store each selling company has its own part of an order, from the stock location its lines are held at, and its own draft Sales Order."
   },
   {
    "fieldname": "order_warehouse",
@@ -711,7 +711,7 @@
    "description": "The order exactly as the store gave it, in the store's own form, kept for checking. Everything above is read from it; nothing here needs reading in the usual run of things."
   }
  ],
- "modified": "2026-12-31 19:00:00.000000",
+ "modified": "2027-01-02 15:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Order",

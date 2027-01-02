@@ -38,6 +38,7 @@ from cetech_commerce_bridge.woocommerce.catalogue_import import (
 	run_import,
 	start_import,
 	stop_import,
+	under_way,
 )
 from cetech_commerce_bridge.woocommerce.client import Answer, StoreUnreachable
 
@@ -540,6 +541,57 @@ class TestCheckingAgain(ImportCase):
 		self.assertIn("No SKU of its own", self.line(21).problems)
 
 
+class TestItGivesWay(ImportCase):
+	"""One worker serves the line for long jobs. On staging a reading held it for 26 minutes, and a paid
+	order waited behind it (2 Jan 2027)."""
+
+	def setUp(self):
+		super().setUp()
+		patcher = patch.object(catalogue_import, "PAGE_SIZE", 2)
+		patcher.start()
+		self.addCleanup(patcher.stop)
+
+	def test_it_goes_on_behind_what_came_into_the_line_and_reads_everything_once(self):
+		self.run_with(StandInStore([product(9, "A-9")]))  # read once before, and deleted at the shop since
+		shop = StandInStore([product(number, f"A-{number}") for number in range(1, 6)])
+		run = frappe.get_doc({"doctype": RUN, "external_instance": self.store, "status": "Waiting"})
+		run.flags.from_import = True
+		run.insert(ignore_permissions=True)
+		page, turns = 1, []
+		with patch.object(catalogue_import.frappe, "enqueue") as enqueue:
+			while page:
+				enqueue.reset_mock()
+				turns.append(run_import(run.name, client=shop, commit=False, page=page, seconds=0))
+				run.reload()
+				page = enqueue.call_args.kwargs["page"] if enqueue.called else None
+				if page:
+					self.assertEqual(enqueue.call_args.kwargs["queue"], "long")
+					self.assertEqual(run.status, "Running")
+					began = run.started_on
+		self.assertEqual(turns, ["Goes On", "Goes On", "Finished"])
+		self.assertEqual(
+			(run.products_read, run.new_records, run.gone_records, run.started_on), (5, 5, 1, began)
+		)
+
+	def test_each_turn_is_a_job_of_its_own(self):
+		"""Put in the line under its own name while it still works, a job would be written over at its end."""
+		with patch.object(catalogue_import.frappe, "enqueue") as enqueue:
+			catalogue_import._enqueue("RUN-1")
+			catalogue_import._enqueue("RUN-1", 7)
+		first, second = (call.kwargs["job_id"] for call in enqueue.call_args_list)
+		self.assertNotEqual(first, second)
+
+	def test_a_reading_of_changes_for_the_comparison_reads_to_the_end(self):
+		shop = StandInStore([product(number, f"A-{number}") for number in range(1, 6)])
+		with patch.object(catalogue_import, "TURN_SECONDS", 0):
+			_run, result = self.run_with(shop)
+		self.assertEqual(result, "Finished")
+
+
+def _update(run, **values):
+	frappe.db.set_value(RUN, run, values)
+
+
 class TestWhoMayStartIt(ImportCase):
 	def test_a_manager_starts_it_in_the_background_and_may_stop_it(self):
 		frappe.db.set_value("PIM External Instance", self.store, "base_url", "https://shop.example.com")
@@ -549,10 +601,41 @@ class TestWhoMayStartIt(ImportCase):
 			run = start_import(self.store)
 		self.assertEqual(enqueue.call_args.kwargs["run"], run)
 		self.assertEqual(enqueue.call_args.kwargs["queue"], "long")
-		with self.assertRaises(frappe.ValidationError):
-			start_import(self.store)
-		self.assertEqual(stop_import(run), "Stop asked for")
+		with patch.object(catalogue_import, "_is_in_line", return_value=True):
+			# A job that a restart ended still counts as there for about two minutes.
+			with self.assertRaisesRegex(frappe.ValidationError, "press once more in two minutes"):
+				start_import(self.store)
+			self.assertEqual(stop_import(run), "Stop asked for")
 		self.assertEqual(frappe.db.get_value(RUN, run, "stop_requested"), 1)
+
+	def test_one_whose_job_is_gone_stands_in_nobodys_way(self):
+		"""The server was started again in the middle of a reading: the run said Running for ever."""
+		frappe.db.set_value("PIM External Instance", self.store, "base_url", "https://shop.example.com")
+		frappe.get_doc({"doctype": "Bridge Store Connection", "external_instance": self.store}).insert(
+			ignore_permissions=True
+		)
+		site = frappe.local.site
+		with (
+			patch.object(catalogue_import.frappe, "enqueue"),
+			patch.object(catalogue_import, "get_jobs", return_value={site: []}) as jobs,
+		):
+			left = start_import(self.store)
+			_update(left, status="Running", products_read=75)
+			again = start_import(self.store)
+			self.assertNotEqual(again, left)
+			closed = frappe.db.get_value(RUN, left, ["status", "error", "products_read"], as_dict=True)
+			self.assertEqual((closed.status, closed.products_read), ("Failed", 75))
+			self.assertIn("Bring the products in again", closed.error)
+			# Somebody who presses Stop on such a run is not left waiting for a job that is not there.
+			self.assertEqual(stop_import(again), "Stopped")
+			self.assertEqual(frappe.db.get_value(RUN, again, "status"), "Stopped")
+			# One whose job waits or works is left alone.
+			going = start_import(self.store)
+			jobs.return_value = {site: [going]}
+			self.assertEqual(under_way(self.store), going)
+			# And where the line can't be read, nothing is closed.
+			jobs.side_effect = ConnectionError("no line")
+			self.assertEqual(under_way(self.store), going)
 
 	def test_a_store_without_a_connection_cannot_be_imported(self):
 		with self.assertRaises(frappe.ValidationError):

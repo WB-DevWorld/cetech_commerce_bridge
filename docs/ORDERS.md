@@ -36,7 +36,7 @@ On Frank's choice of 23 November 2026. Under Orders on the connection, **Read Or
 
 An order that waits for a person is not tried again by the hour: a person settles it. An order the store has not been paid for yet is looked at again each hour, and becomes a draft once it is paid. The connection's note says what the last hour read and made.
 
-**Read Orders Every Five Minutes** (from 17 Dec 2026, plan of 11 Dec, 4.5), below it and off by default: with both ticked the same reading runs every five minutes instead of every hour, so web orders reach ERPNext sooner; one reading at a time for a store. Unticking Read Orders Every Hour unticks it too.
+**Read Orders Every Five Minutes** (from 17 Dec 2026, plan of 11 Dec, 4.5), below it and off by default: with both ticked the same reading runs every five minutes instead of every hour, so web orders reach ERPNext sooner; one reading at a time for a store. The reading waits behind no long job, such as bringing in a shop's products (from 2 Jan 2027); nor do Check Payments with Paystack and Submit a Paid Order by Itself, where they are ticked. **Orders Last Looked At** on the connection says when it last ran. Unticking Read Orders Every Hour unticks it too.
 
 Ticking it means reading the store's real orders every hour: for the staging shop, as for the button, that waits for Frank's word.
 
@@ -406,6 +406,16 @@ Who may do what in ERPNext is unchanged. Two things follow that the owner may wa
 - **Accounts** are not shown store orders. Their line over a Payment Entry holds the order's number, shop and steps, not the customer.
 
 Who did what is read from the store order (who checked a payment, who pressed Ready to Collect, what the store app submitted) and from ERPNext's own record of a document's changes (who submitted the Sales Order, the Payment Entry, the Delivery Note). Where that record does not tell, the sentence names nobody.
+
+### A login that is kept to one company
+
+ERPNext keeps a login to some companies with a User Permission on Company. Orders and Shops follows it (from 2 Jan 2027):
+
+- **Every store order names the company that sells it** (Company on the Store Order): at a WooCommerce shop that of its Sales Order, or the shop's Company for Orders; at a Medusa store the company of each part. A login kept to other companies does not see the order. An order without a company, because none is chosen for the shop yet, is seen by everybody who sells.
+- **A number on the first page is that of the rows behind it**, and a list asks for the person's companies before it takes the oldest ones.
+- **Somebody else's order, opened from a link**, says that another company sells it.
+
+For whoever builds here: `frappe.get_list` follows such a limit; `frappe.get_all`, `frappe.db.count` and SQL do not. Count with `own_limits.how_many`, and put `own_limits.only(doctype, alias)` into SQL that has a limit of its own.
 
 ## An order sent, invoiced or taken back in parts
 

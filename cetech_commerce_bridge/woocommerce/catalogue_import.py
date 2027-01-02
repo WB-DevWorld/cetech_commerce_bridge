@@ -29,6 +29,7 @@ import frappe
 from cetech_pim.api import canonical_json
 from frappe import _
 from frappe.utils import cint, get_datetime, get_system_timezone, now_datetime
+from frappe.utils.background_jobs import get_jobs
 
 from cetech_commerce_bridge.markets import store_values
 from cetech_commerce_bridge.receiving.inbox import without_secrets
@@ -50,11 +51,25 @@ PAGE_SIZE = 25
 VARIATION_PAGE_SIZE = 100
 RETRY_WAITS = (2, 5, 15)  # seconds between tries of one request
 PAUSE = 0.05  # seconds between requests: kind to a small server
+# A shop of 3,900 products takes about 26 minutes (staging, 2 Jan 2027), and the line for long jobs has
+# one worker. So a reading gives way after this many seconds, at the end of a page, and goes on
+# behind whatever has come into the line meanwhile.
+TURN_SECONDS = 120
+GOES_ON = "Goes On"
 
 MATCHED = "Matched"
 MORE_THAN_ONE = "More Than One Possible"
 NO_MATCH = "No Match"
 NO_SKU = "No SKU"
+# What a run counts as it reads, page after page.
+COUNTS = (
+	"products_read",
+	"variations_read",
+	"requests_made",
+	"new_records",
+	"changed_records",
+	"unchanged_records",
+)
 # What says a store product's match in the PIM.
 MATCH_FIELDS = ("match_status", "matched_doctype", "matched_record", "matched_by", "possible_matches")
 
@@ -89,11 +104,10 @@ def start_import(store):
 			),
 			frappe.ValidationError,
 		)
-	running = frappe.db.get_value(RUN, {"external_instance": store, "status": ("in", ("Waiting", "Running"))})
-	if running:
+	if running := under_way(store):
 		frappe.throw(
 			_(
-				"An import of this store is already under way ({0}). Wait for it to finish, or stop it."
+				"An import of this store is already under way ({0}). Wait for it to finish, or stop it. If the server was started again a moment ago, press once more in two minutes: until then the import that it ended still counts as under way."
 			).format(running),
 			frappe.ValidationError,
 		)
@@ -108,15 +122,51 @@ def start_import(store):
 	)
 	run.flags.from_import = True
 	run.insert(ignore_permissions=True)
+	_enqueue(run.name)
+	return run.name
+
+
+def _enqueue(run, page=1):
+	"""Put a run's next turn at the end of the line. Each turn is a job of its own."""
 	frappe.enqueue(
-		"cetech_commerce_bridge.woocommerce.catalogue_import.run_import",
+		"cetech_commerce_bridge.woocommerce.catalogue_import.run_a_turn",
 		queue="long",
 		timeout=4 * 3600,
-		job_id=f"bridge_import::{run.name}",
+		job_id=f"bridge_import::{run}::{page}",
 		enqueue_after_commit=True,
-		run=run.name,
+		run=run,
+		page=page,
 	)
-	return run.name
+
+
+def under_way(store):
+	"""The run that reads this store now, or None.
+
+	One whose job is gone is closed first. That happens when the server was started again meanwhile:
+	the run said Running for ever, nobody could start another, and the daily comparison never came."""
+	for run in frappe.get_all(
+		RUN, filters={"external_instance": store, "status": ("in", ("Waiting", "Running"))}, pluck="name"
+	):
+		if _is_in_line(run):
+			return run
+		_update_run(
+			run,
+			status="Failed",
+			finished_on=now_datetime(),
+			error=_(
+				"This reading ended before it was done, most likely because the server was started again. What was read is kept. Bring the products in again."
+			),
+		)
+	return None
+
+
+def _is_in_line(run):
+	"""Whether a job of this run waits or works. When that can't be told, it counts as there."""
+	try:
+		site = frappe.local.site
+		return run in get_jobs(site=site, queue="long", key="run").get(site, [])
+	except Exception:
+		return True
 
 
 @frappe.whitelist(methods=["POST"])
@@ -128,6 +178,10 @@ def stop_import(run):
 		frappe.throw(
 			_("This import is {0}, so it cannot be stopped.").format(_(status or "?")), frappe.ValidationError
 		)
+	if not _is_in_line(run):
+		# No job is left that could read the wish: the server was started again meanwhile.
+		_update_run(run, stop_requested=1, status="Stopped", finished_on=now_datetime())
+		return "Stopped"
 	_update_run(run, stop_requested=1)
 	return "Stop asked for"
 
@@ -136,26 +190,27 @@ def stop_import(run):
 # -------
 
 
-def run_import(run, client=None, commit=True):
-	"""Read every product and variation of the run's store. Writes only to the holding list."""
+def run_a_turn(run, page=1):
+	"""What `start_import` runs: read on from this page for a while, then give way to other jobs."""
+	return run_import(run, page=page, seconds=TURN_SECONDS)
+
+
+def run_import(run, client=None, commit=True, page=1, seconds=None):
+	"""Read every product and variation of the run's store. Writes only to the holding list.
+
+	With `seconds` it reads for that long, puts the rest at the end of the line, and returns Goes On."""
 	store, scope, since = frappe.db.get_value(RUN, run, ["external_instance", "scope", "changes_since"])
 	changes_only = scope == "Changes Only" and since
-	counts = dict.fromkeys(
-		(
-			"products_read",
-			"variations_read",
-			"requests_made",
-			"new_records",
-			"changed_records",
-			"unchanged_records",
-		),
-		0,
-	)
-	_update_run(run, status="Running", started_on=now_datetime())
+	counts = dict.fromkeys(COUNTS, 0)
+	if page > 1:
+		counts = {field: cint(n) for field, n in frappe.db.get_value(RUN, run, COUNTS, as_dict=True).items()}
+	else:
+		_update_run(run, status="Running", started_on=now_datetime())
 	_save(commit)
+	began = time.monotonic()
 	try:
 		client = client or ReadOnlyClient(store)
-		page, finished = 1, False
+		finished = False
 		while True:
 			# Read the stop flag, then end that transaction at once. A transaction that has read the
 			# run may not later write to it if a PIM Manager asked to stop in between: the database
@@ -198,6 +253,10 @@ def run_import(run, client=None, commit=True):
 				finished = True
 				break
 			page += 1
+			if seconds is not None and time.monotonic() - began >= seconds:
+				_enqueue(run, page)
+				_save(commit)
+				return GOES_ON
 	except (StoreUnreachable, StoreRefused) as exc:
 		return _failed(run, exc, counts, commit)
 	except Exception as exc:

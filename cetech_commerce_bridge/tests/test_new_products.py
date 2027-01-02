@@ -41,7 +41,8 @@ class NewProductCase(RequestsCase):
 		group = make_group("ask_new_group", "New details")
 		self.colour = make_attribute("ask_new_colour", "New colour", group.name, "Select")
 		self.colours = {
-			name: make_option(self.colour.name, name.lower(), name).name for name in ("Red", "Blue")
+			name: make_option(self.colour.name, name.lower().replace(" ", "_"), name).name
+			for name in ("Red", "Blue", "One size")
 		}
 		self.family = make_family(
 			"ask_new_family",
@@ -288,6 +289,15 @@ class TestItGoesOnByItself(NewProductCase):
 			as_user(self.seller, guided.take_item, second.name)
 		self.assertEqual(len(self.task(second, self.seller)["action"]["versions"]), 2)
 
+	def test_a_version_called_one_size_leaves_nothing_to_say(self):
+		"""Seen on staging: the request waited for a person to say that "One size" is the one they want."""
+		product = self.product()
+		doc = self.new()
+		self.added(product, doc)
+		self.version(product, "ASK-KETTLE-ONE", "One size")
+		self.assertEqual(new_products.go_on(product.name, commit=False), [doc.name])
+		self.assertEqual(frappe.db.get_value(REQUEST, doc.name, "item"), "ASK-KETTLE-ONE")
+
 	def test_what_erpnext_refuses_is_said_once_and_the_others_go_on(self):
 		refused = self.new(
 			uom="Box" if frappe.db.exists("UOM", "Box") else frappe.get_all("UOM", limit=1)[0].name
@@ -373,6 +383,25 @@ class TestWhatThePimIsTold(NewProductCase):
 		self.assertEqual((told["state"], told["label"]), ("choose", "Choose the version on the request"))
 		told = as_user(self.editor, new_products.of_product, product.name)
 		self.assertEqual((told["go"], told["label"]), ("", ""))
+
+	def test_goods_that_came_before_anybody_said_which_version_are_told_of(self):
+		"""Seen on staging: the goods stood in the shop, and My Work went on naming Step 2 because one
+		request had not said yet which version its customer wants."""
+		product = self.product()
+		doc = self.new()
+		self.added(product, doc)
+		self.version(product, "ASK-KETTLE-RED", "Red")
+		self.version(product, "ASK-KETTLE-BLUE", "Blue")
+		self.assertEqual(as_user(self.editor, new_products.goods_here, [product.name]), [])
+		erp.stock("ASK-KETTLE-BLUE", self.shop, 1)
+		told = as_user(self.seller, new_products.of_product, product.name)
+		self.assertEqual((told["state"], told["label"]), ("goods_here", "Choose the version on the request"))
+		self.assertTrue(told["why"].startswith(f"There are goods at {self.shop} now. It has versions"))
+		self.assertEqual(as_user(self.editor, new_products.goods_here, [product.name]), [product.name])
+		# No version can be bought any more: its stock item comes first, whatever still stands there.
+		frappe.db.set_value("PIM SKU", {"product_model": product.name}, "enabled", 0)
+		self.assertEqual(as_user(self.editor, new_products.goods_here, [product.name]), [])
+		self.assertEqual(new_products.of_product(product.name)["state"], "needs_item")
 
 	def test_the_hooks_and_the_round_are_wired(self):
 		self.assertEqual(hooks.pim_products_asked_for, ["cetech_commerce_bridge.new_products.waiting"])

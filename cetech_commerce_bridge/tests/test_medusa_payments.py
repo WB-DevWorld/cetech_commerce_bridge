@@ -634,6 +634,11 @@ class TestEveryFiveMinutes(MedusaPaymentCase):
 		self.assertGreater(asked(), everything)
 		# A short reading does not count as a reading of every order.
 		self.assertEqual(frappe.db.get_value(CONNECTION, self.connection, "orders_read_until"), full)
+		# It was a reading all the same: the connection says when the store was last looked at (2 Jan 2027).
+		earlier = add_to_date(now_datetime(), minutes=-10)
+		frappe.db.set_value(CONNECTION, self.connection, "last_orders_on", earlier)
+		asked()
+		self.assertGreater(frappe.db.get_value(CONNECTION, self.connection, "last_orders_on"), earlier)
 		old = add_to_date(now_datetime(), hours=-1)
 		frappe.db.set_value(CONNECTION, self.connection, "orders_read_until", old)
 		self.assertEqual(asked(), everything)

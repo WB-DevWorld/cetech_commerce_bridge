@@ -15,8 +15,8 @@ waiting request with the Item selected".
   the one asked for, every waiting request in those words names it (``new_product``). A later request in
   the same words joins them while they still wait, so new demand leads to one product.
 - **The request takes the product's Item by itself** as soon as there is nothing to choose: the product
-  has one version, with no colour or size to pick, and its stock item is in ERPNext. It is saved as a
-  person would save it, so rules 1 and 2 place it: in stock, or on the draft Material Request.
+  has one version, with no colour or size to pick (a size called "One size" is none to pick), and its
+  stock item is in ERPNext. It is saved as a person would save it, so rules 1 and 2 place it: in stock, or on the draft Material Request.
 - **With versions to choose from** (a colour, a size) a person chooses on the request: only whoever
   spoke with the customer knows which one is wanted.
 
@@ -49,6 +49,8 @@ REQUEST_PAGE = "/desk/store-home/request/"
 ADD_PAGE = "/desk/pim-home/add/asked/"
 PRODUCT_PAGE = "/desk/pim-home/product/"
 MOST_LOOKED_AT = 500
+# A size that leaves the customer nothing to pick, as people write it.
+ONE_SIZE = frozenset({"one size", "one-size", "one size fits all", "one size fits most", "free size"})
 FIELDS = (
 	"name",
 	"item",
@@ -101,12 +103,13 @@ def of_product(product):
 	here = next((row for row in rows if row.status in READY), None)
 	if here and not without:
 		return {**answer, "state": "goods_here", "why": _("The goods are at {0}.").format(here.warehouse)}
+	# Fewer than anybody waits for, a minute before the requests are looked at, or bought before anybody
+	# said on a request which version it is: no customer is rung yet, and the photos can be taken all the same.
+	some = _some_are_here(rows, _items_of([product]) if without else {}) or (here and here.warehouse)
+	came = _("There are goods at {0} now.").format(some) if some else ""
 	if not without:
-		if some := _some_are_here(rows):
-			# Fewer than anybody waits for, or a minute before the requests are looked at: no customer is
-			# rung yet, and the photos can be taken all the same.
-			why = _("There are goods at {0} now.").format(some)
-			return {**answer, "state": "goods_here", "why": why}
+		if some:
+			return {**answer, "state": "goods_here", "why": came}
 		return {**answer, "state": "goes_on", "why": _gone_on(first)}
 	stands = how_it_stands(product)
 	if stands["state"] == "needs_item":
@@ -130,6 +133,8 @@ def of_product(product):
 		why = _(
 			"It has its stock item, {0}. The request takes it within a few minutes and goes to buying by itself."
 		).format(stands["item"])
+	if came and stands["state"] != "needs_item":
+		return {**answer, "state": "goods_here", "why": f"{came} {why}"}
 	return {**answer, "state": stands["state"], "why": why}
 
 
@@ -141,13 +146,15 @@ def goods_here(products):
 	waits = {}
 	for row in _requests({"new_product": ("in", list(products)), "status": ("not in", FINISHED)}):
 		waits.setdefault(row.new_product, []).append(row)
-	waits = {product: rows for product, rows in waits.items() if all(row.item for row in rows)}
-	shelves = _on_the_shelf([row for rows in waits.values() for row in rows])
-	return [
+	unsaid = [product for product, rows in waits.items() if not all(row.item for row in rows)]
+	items = _items_of(unsaid)
+	shelves = _on_the_shelf([row for rows in waits.values() for row in rows], items)
+	here = [
 		product
 		for product, rows in waits.items()
-		if any(row.status in READY or (row.item, row.warehouse) in shelves for row in rows)
+		if any(row.status in READY or shelves & _places(row, items) for row in rows)
 	]
+	return [name for name in here if name not in unsaid or how_it_stands(name)["state"] != "needs_item"]
 
 
 def added(product, key):
@@ -289,7 +296,7 @@ def how_it_stands(product):
 	ready = [row for row in rows if row.erp_item and not item_problem(row.erp_item)]
 	if not ready:
 		return {"state": "needs_item", "item": None, "versions": [], "only": False}
-	if len(rows) == 1 and not frappe.db.exists(CHOSEN, {"parent": rows[0].name, "parenttype": VERSION}):
+	if len(rows) == 1 and not _something_to_pick(rows[0].name):
 		return {"state": "goes_on", "item": ready[0].erp_item, "versions": [], "only": False}
 	names = dict(
 		frappe.get_all(
@@ -314,6 +321,12 @@ def how_it_stands(product):
 			for row in ready
 		],
 	}
+
+
+def _something_to_pick(version):
+	"""Whether this version has a size or a colour that a customer could have wanted otherwise."""
+	values = frappe.get_all(CHOSEN, {"parent": version, "parenttype": VERSION}, pluck="display_value")
+	return any(same_words(value) not in ONE_SIZE for value in values)
 
 
 def on_version_saved(doc, method=None):
@@ -461,14 +474,33 @@ def _who_wants(rows):
 	return _("{0} customers want {1} in all").format(behind + len(people), wanted)
 
 
-def _some_are_here(rows):
+def _items_of(products):
+	"""``{product: its stock items}``, for the requests that do not say yet which version is wanted."""
+	found = {}
+	if products:
+		for row in frappe.get_all(
+			VERSION,
+			filters={"product_model": ("in", products), "enabled": 1, "erp_item": ("is", "set")},
+			fields=["product_model", "erp_item"],
+		):
+			found.setdefault(row.product_model, []).append(row.erp_item)
+	return found
+
+
+def _places(row, items):
+	"""Where the goods of a request would stand: its own Item, or any of its product's while none is said."""
+	wanted = [row.item] if row.item else items.get(row.new_product, [])
+	return {(item, row.warehouse) for item in wanted if row.warehouse}
+
+
+def _some_are_here(rows, items):
 	"""The shop or store of one of these requests where pieces of its goods stand, or None."""
-	return min((shelf for _item, shelf in _on_the_shelf(rows)), default=None)
+	return min((shelf for _item, shelf in _on_the_shelf(rows, items)), default=None)
 
 
-def _on_the_shelf(rows):
+def _on_the_shelf(rows, items):
 	"""``{(item, warehouse)}`` of these requests where at least one piece stands."""
-	at = {(row.item, row.warehouse) for row in rows if row.item and row.warehouse}
+	at = {place for row in rows for place in _places(row, items)}
 	if not at:
 		return set()
 	bins = frappe.get_all(

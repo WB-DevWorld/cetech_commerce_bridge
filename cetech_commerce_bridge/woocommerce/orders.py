@@ -97,7 +97,13 @@ from cetech_commerce_bridge import (
 from cetech_commerce_bridge.channels import line_cost_centres
 from cetech_commerce_bridge.channels import tag_draft as tag_channel
 from cetech_commerce_bridge.erasing import erased_record, erased_words, is_erased
-from cetech_commerce_bridge.markets import MARKET, market_tax, order_problem, store_values
+from cetech_commerce_bridge.markets import (
+	MARKET,
+	company_of_order,
+	market_tax,
+	order_problem,
+	store_values,
+)
 from cetech_commerce_bridge.order_tags import platform_for_kind, tag_order
 from cetech_commerce_bridge.paystack.check import stands_against
 from cetech_commerce_bridge.receiving.inbox import without_secrets
@@ -109,7 +115,7 @@ from cetech_commerce_bridge.refused_drafts import (
 	was_set_aside,
 )
 from cetech_commerce_bridge.regions import tag_draft
-from cetech_commerce_bridge.store_kinds import MEDUSA, kind_of, stores
+from cetech_commerce_bridge.store_kinds import MEDUSA, READING_LINE, kind_of, stores
 from cetech_commerce_bridge.woocommerce import delivery, promise
 from cetech_commerce_bridge.woocommerce.b2bking import apply_store_group
 from cetech_commerce_bridge.woocommerce.client import (
@@ -185,9 +191,10 @@ def bring_in_orders(store):
 		frappe.throw(no_day_words(), frappe.ValidationError)
 	frappe.enqueue(
 		"cetech_commerce_bridge.woocommerce.orders.read_orders",
-		queue="long",
+		queue=READING_LINE,
 		timeout=2 * 3600,
 		job_id=f"bridge_orders::{store}",
+		deduplicate=True,
 		enqueue_after_commit=True,
 		store=store,
 	)
@@ -212,7 +219,7 @@ def _enqueue_reading(found):
 	for store in found:
 		frappe.enqueue(
 			"cetech_commerce_bridge.woocommerce.orders.read_and_make",
-			queue="long",
+			queue=READING_LINE,
 			timeout=2 * 3600,
 			job_id=f"bridge_orders::{store}",
 			deduplicate=True,
@@ -468,6 +475,8 @@ def keep_order(store, record):
 		],
 		as_dict=True,
 	)
+	# A login kept to other companies sees nothing of this order.
+	values["order_company"] = company_of_order(store, existing and existing.sales_order)
 	if existing and existing.store_customer_id and not values["store_customer_id"]:
 		# The account was deleted at the shop: WooCommerce then puts 0 on all its orders and marks them as
 		# changed. Which orders are one person's is still needed here (erasing.py finds them by it).
@@ -1543,7 +1552,7 @@ def _when(value):
 
 
 def _note(store, text, until, commit):
-	values = {"last_orders_note": text}
+	values = {"last_orders_note": text, "last_orders_on": now_datetime()}
 	if until:
 		values["orders_read_until"] = until
 	round_notes.write(store, values, commit)

@@ -36,7 +36,7 @@ from frappe.utils import now_datetime
 from cetech_commerce_bridge import round_notes
 from cetech_commerce_bridge.sending import MANAGER_ROLES
 from cetech_commerce_bridge.store_kinds import stores
-from cetech_commerce_bridge.woocommerce.catalogue_import import PRODUCT, RUN, keep, run_import
+from cetech_commerce_bridge.woocommerce.catalogue_import import PRODUCT, RUN, keep, run_import, under_way
 from cetech_commerce_bridge.woocommerce.catalogue_import import _when as when
 from cetech_commerce_bridge.woocommerce.client import (
 	CONNECTION,
@@ -91,7 +91,7 @@ def compare_now(store):
 
 def start_comparison(store):
 	"""Make a Changes Only run and start it in the background. None when there is nothing to compare with."""
-	if frappe.db.exists(RUN, {"external_instance": store, "status": ("in", ("Waiting", "Running"))}):
+	if under_way(store):
 		return None
 	since = frappe.db.get_value(
 		RUN, {"external_instance": store, "status": "Finished"}, "started_on", order_by="started_on desc"

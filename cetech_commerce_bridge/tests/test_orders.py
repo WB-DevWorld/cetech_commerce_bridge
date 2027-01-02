@@ -175,6 +175,7 @@ class TestReadingOrders(OrdersCase):
 			frappe.db.get_value(CONNECTION, self.connection, "last_orders_note"),
 			"2 orders read: 2 new, 0 changed.",
 		)
+		self.assertTrue(frappe.db.get_value(CONNECTION, self.connection, "last_orders_on"))
 
 	def test_the_next_reading_asks_only_for_what_changed(self):
 		self.read(order(1003))
@@ -423,6 +424,8 @@ class TestTheFirstReading(OrdersCase):
 		frappe.db.set_value(CONNECTION, self.connection, "drafts_from", "2026-12-08")
 		self.assertEqual(bring_in_orders(self.store), "Started")
 		self.assertEqual([q["store"] for q in queued], [self.store])
+		# Pressed while the shop is being read already, it does not read the shop twice at once.
+		self.assertEqual((queued[0]["queue"], queued[0]["deduplicate"]), ("default", True))
 
 	def test_the_hourly_reading_refuses_the_same_way_and_makes_no_draft(self):
 		from cetech_commerce_bridge.woocommerce.orders import read_and_make
@@ -1150,6 +1153,8 @@ class TestReadingEveryHour(OrdersCase):
 		mine = [q for q in queued if q.get("store") == self.store]
 		self.assertEqual(len(mine), 1)
 		self.assertTrue(mine[0]["deduplicate"])
+		# Both workers serve this line, so an order waits behind no long job.
+		self.assertEqual(mine[0]["queue"], "default")
 		counts = self.run_hour(order(1502))
 		self.assertEqual((counts["new"], counts["made"]), (1, 1))
 		state = self.state(1502)
