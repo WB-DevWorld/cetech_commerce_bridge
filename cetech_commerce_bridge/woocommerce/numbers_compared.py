@@ -45,7 +45,7 @@ from cetech_commerce_bridge.woocommerce.client import (
 from cetech_commerce_bridge.woocommerce.comparison import DIFFERENCE, _check_manager, _key, _record
 from cetech_commerce_bridge.woocommerce.connection import adds_tax_on_top
 from cetech_commerce_bridge.woocommerce.price_records import price_records
-from cetech_commerce_bridge.woocommerce.prices import PRICE, SALE, queue_prices
+from cetech_commerce_bridge.woocommerce.prices import PRICE, SALE, called, names_of, queue_prices
 from cetech_commerce_bridge.woocommerce.stock import STOCK, last_changes, queue_stock
 from cetech_commerce_bridge.woocommerce.stock_first_look import (
 	last_told,
@@ -426,7 +426,9 @@ def send_price_again(difference):
 					operation=operation,
 					business_key=key,
 					payload=last.payload,
-					title=_("Price {0}: {1}").format(record["item"], last.payload.get(field)),
+					title=_("Price {0}: {1}").format(
+						called(record, names_of([record["item"]])), last.payload.get(field)
+					),
 					revision=last.revision + 1,
 				)
 			frappe.db.set_value(
