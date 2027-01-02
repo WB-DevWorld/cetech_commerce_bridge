@@ -213,31 +213,51 @@ def sale_ends(setting, channels, skus):
 
 def below_floor(item, setting, price, day):
 	"""True when one unit's price, with tax, is below the item's floor in the PIM and no approved exception
-	allows it on this day. The floor of either price list counts, else the floor of any sale."""
+	allows it on this day. The floor of either price list counts, else the floor of any sale.
+
+	A list in another currency than its company's has its floor and its exceptions in its own currency (PIM
+	D83), with the rate they were worked out at. An amount in one currency is never held against one in
+	another: where there is no rate between them, the sale is left out, or the exception does not count."""
+	lists = (setting.sale_list, setting.price_list)
+	abroad = frappe.get_meta(FLOOR).has_field("exchange_rate")
 	floors = frappe.get_all(
 		FLOOR,
 		filters={"item_code": item},
-		fields=["price_list", "floor_before_vat"],
+		fields=[
+			"price_list",
+			"floor_before_vat",
+			*(("floor_price", "currency", "exchange_rate") if abroad else ()),
+		],
 	)
-	mine = [row for row in floors if row.price_list in (setting.sale_list, setting.price_list)]
-	limits = [flt(row.floor_before_vat) for row in mine or [row for row in floors if not row.price_list]]
+	mine = [row for row in floors if row.price_list in lists]
+	rate = max((flt(row.get("exchange_rate")) for row in mine), default=0)
+	if rate:
+		limits = [flt(row.floor_price) for row in mine if flt(row.exchange_rate)]
+	else:
+		rows = mine or [row for row in floors if not row.price_list]
+		if any(row.get("currency") and row.currency != setting.currency for row in rows):
+			return True
+		limits = [flt(row.floor_before_vat) for row in rows]
 	before_vat = flt(price / (1 + setting.tax / 100), 2)
 	if not limits or before_vat >= flt(max(limits), 2):
 		return False
-	return not any(
-		(not row.price_list or row.price_list in (setting.sale_list, setting.price_list))
-		and before_vat >= flt(row.lowest_price, 2)
-		for row in frappe.get_all(
-			FLOOR_EXCEPTION,
-			filters={
-				"item_code": item,
-				"docstatus": 1,
-				"valid_from": ("<=", day),
-				"valid_until": (">=", day),
-			},
-			fields=["price_list", "lowest_price"],
-		)
-	)
+	for row in frappe.get_all(
+		FLOOR_EXCEPTION,
+		filters={
+			"item_code": item,
+			"docstatus": 1,
+			"valid_from": ("<=", day),
+			"valid_until": (">=", day),
+		},
+		fields=["price_list", "lowest_price"],
+	):
+		if row.price_list and row.price_list not in lists:
+			continue
+		# One for every list is written in the currency of the business.
+		allowed = flt(row.lowest_price) / rate if rate and not row.price_list else flt(row.lowest_price)
+		if before_vat >= flt(allowed, 2):
+			return False
+	return True
 
 
 def _setting(store):
