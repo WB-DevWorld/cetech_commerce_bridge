@@ -5,7 +5,7 @@ Menu: Commerce Bridge, Shops, **Staff Access** (`/desk/staff-access`). For admin
 ## Changing somebody's access
 
 1. Press the person's name.
-2. **Companies**: tick the companies they work for. With none ticked they see every company. The company ticked first is filled in on their new records.
+2. **Companies**: tick the companies they work for. With none ticked they see every company. The company ticked first is filled in on their new records. In the PIM the limit goes by the owner of the goods: a product that another company owns and a ticked company only sells is not seen, so whoever prepares products for several companies needs each of them ticked.
 3. **Profiles**: tick what the person really does, not their title. With several profiles they may do everything that any of them allows.
 4. Read **What changes**, then press **Save the access of ...**. It holds from the next page they open.
 

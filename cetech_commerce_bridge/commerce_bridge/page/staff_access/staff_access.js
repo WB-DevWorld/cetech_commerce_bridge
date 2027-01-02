@@ -103,7 +103,7 @@
 		let html = '<a class="sa-back" href="/desk/' + PAGE + '" data-go="">‹ ' + esc(t("Everybody")) + "</a><h1>" + esc(person.name) + "</h1>";
 		html += '<p class="sa-muted">' + esc(person.login) + (person.employee ? " · " + esc(person.employee) : " · " + esc(t("No employee record"))) + "</p>";
 		html += '<section class="sa-card"><h2>' + esc(t("Companies")) + "</h2>";
-		html += '<p class="sa-muted">' + esc(t("The person sees the records of the ticked companies only. With none ticked, they see every company. Customers, suppliers and products are seen by all.")) + "</p>";
+		html += '<p class="sa-muted">' + esc(t("The person sees the records of the ticked companies only. With none ticked, they see every company. Customers, suppliers and stock items are seen by all. In the PIM they see the products that a ticked company owns, and those without an owner: whoever prepares products for several companies needs each of them ticked.")) + "</p>";
 		html += data.companies.map((name) => box("company", name, choice.companies.indexOf(name) !== -1)).join("") + "</section>";
 		html += '<section class="sa-card"><h2>' + esc(t("Profiles")) + "</h2>";
 		html += '<p class="sa-muted">' + esc(t("Choose what the person really does. With several profiles they may do everything that any of them allows.")) + "</p>";
