@@ -7,6 +7,11 @@
   - Only an administrator (System Manager) opens it. It refuses Administrator, a login with an API key, a choice without a profile, a page that somebody changed since, and a change after which nobody but Administrator would be an administrator. It keeps nobody newly to a company while the box Owning business on Item would hide other companies' goods from them.
   - Everything is kept where ERPNext keeps it: Role Profiles on the login, companies as User Permissions, and who changed what in the Permission Log.
   - Code: `staff_access/`, `commerce_bridge/page/staff_access/`. Tests: `test_staff_access`, `tests/js/test_staff_access.js`. `docs/STAFF_ACCESS.md`.
+
+## 0.40.1 — 2027-01-02
+
+**Upgrade:** repairs only. No new field, box, right or switch, and no patch; `bench migrate` changes one help text and nothing else, so 0.40.0 is the way back without a migrate. Goes with PIM 0.45.0. No plugin for a shop changes.
+
 - **A sale in another currency is held against the lowest price in that currency** (2 Jan 2027; PIM D83). No `bench migrate`; no new field, box, right or switch. Goes out before, or together with, the PIM version that has D83.
   - That PIM keeps the lowest price of a dollar list in dollars, and beside it in cedis. The store app would have held a sale in dollars against the cedis, left out every one of them, and read an approved exception in the wrong currency.
   - Two amounts in different currencies are never compared: without a rate between them the sale is left out. With today's PIM nothing changes.
