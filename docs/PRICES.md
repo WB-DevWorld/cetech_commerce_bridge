@@ -61,7 +61,7 @@ Group prices and quantity prices (`docs/WHOLESALE.md`) go to the same products. 
 
 For a shop with WPML Multilingual & Multicurrency for WooCommerce whose company sets a price of its own for each country. Off until ticked, and not tried at a real WPML yet.
 
-1. In ERPNext, one price list for each currency, with its countries under Applicable for Countries. The PIM works out the lowest price for each (its D83).
+1. In ERPNext, one price list for each currency, with its countries under Applicable for Countries. The PIM works out the lowest price for each (its D84).
 2. On the Store Connection, **Prices for Each Currency**: name those lists, then tick **Send a Price for Each Currency**.
 
 The shop keeps one price for each **currency**, not for each country: countries that pay in the same currency have the same price there. The list in the shop's main currency gives the normal price, so Send Prices to This Store stays unticked where the table holds that currency (the connection refuses both). A product's prices go together (`price.currencies.save`); nothing is converted. The first price of each list waits for a person, also where the shop has no price of its own in that currency: it works one out then, and customers see that one. Only a product whose page went from here and is not on sale yet gets its prices at once. **The way back** is the same as above: other lists in the table, and what differs waits. Unticking sends nothing and takes back what waits; prices at the shop stay.

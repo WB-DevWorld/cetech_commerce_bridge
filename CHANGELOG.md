@@ -8,10 +8,10 @@
   - The first price of each list waits for a person, also where the shop works one out by itself. A sale with dates in a currency holds the price back, because WPML empties the dates. A price taken out in ERPNext does not go any more, and one that went already is named on the connection. Each price is read back, because a shop without WPML's several currencies leaves them out in silence: such a change waits under Needs Attention and says what to check.
   - Not tried at a real WPML yet, so ticked nowhere. Not in it: sale prices from ERPNext in other currencies, stock to a shop whose main currency is not its market's, and the daily comparison of these prices.
   - Code: `woocommerce/currency_prices.py`. Tests: `test_currency_prices` (sixteen). `docs/PRICES.md`.
-- **A sale in another currency is held against the lowest price in that currency** (2 Jan 2027; PIM D83). No `bench migrate`; no new field, box, right or switch. Goes out before, or together with, the PIM version that has D83.
+- **A sale in another currency is held against the lowest price in that currency** (2 Jan 2027; PIM D84). No `bench migrate`; no new field, box, right or switch. Goes out before, or together with, the PIM version that has D84.
   - That PIM keeps the lowest price of a dollar list in dollars, and beside it in cedis. The store app would have held a sale in dollars against the cedis, left out every one of them, and read an approved exception in the wrong currency.
   - Two amounts in different currencies are never compared: without a rate between them the sale is left out. With today's PIM nothing changes.
-  - Code: `medusa/sale_prices.py` (`below_floor`). Test: `test_medusa_sale_prices` (one more; it is skipped with a PIM that has no D83).
+  - Code: `medusa/sale_prices.py` (`below_floor`). Test: `test_medusa_sale_prices` (one more; it is skipped with a PIM that has no D84).
 - **An order keeps its customer's number after the shop deleted the account** (2 Jan 2027; found by reading the code, for the shops' new rule on accounts that nobody used for 24 months). No `bench migrate`; no new field, box, right or switch.
   - **Before**, WooCommerce put 0 on every order of a deleted account and marked those orders as changed, so the store app read them again and lost the number too. **Erase this customer's details**, opened from the Store Customer, then found none of these orders.
   - **Now** a number that an order had once stays on it. A guest's order still has none. Nobody else gets the number: WordPress gives each account a new one.

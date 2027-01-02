@@ -4,7 +4,7 @@
 """One price for each currency to a WooCommerce shop with WPML's several currencies. Off until ticked.
 
 Some of our companies set a price of their own for each country. ERPNext keeps them as one price list for
-each currency, each price entered by a person and held against its own lowest price (PIM D83). The lists are
+each currency, each price entered by a person and held against its own lowest price (PIM D84). The lists are
 named on the Store Connection; currency and country stand on the price list, so nothing is written twice.
 
 - The list in the shop's own main currency gives the normal price (``regular_price``). That works also where

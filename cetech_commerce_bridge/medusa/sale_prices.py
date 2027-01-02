@@ -216,7 +216,7 @@ def below_floor(item, setting, price, day):
 	allows it on this day. The floor of either price list counts, else the floor of any sale.
 
 	A list in another currency than its company's has its floor and its exceptions in its own currency (PIM
-	D83), with the rate they were worked out at. An amount in one currency is never held against one in
+	D84), with the rate they were worked out at. An amount in one currency is never held against one in
 	another: where there is no rate between them, the sale is left out, or the exception does not count."""
 	lists = (setting.sale_list, setting.price_list)
 	abroad = frappe.get_meta(FLOOR).has_field("exchange_rate")
