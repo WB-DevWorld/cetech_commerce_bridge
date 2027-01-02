@@ -6,6 +6,10 @@
   - That PIM keeps the lowest price of a dollar list in dollars, and beside it in cedis. The store app would have held a sale in dollars against the cedis, left out every one of them, and read an approved exception in the wrong currency.
   - Two amounts in different currencies are never compared: without a rate between them the sale is left out. With today's PIM nothing changes.
   - Code: `medusa/sale_prices.py` (`below_floor`). Test: `test_medusa_sale_prices` (one more; it is skipped with a PIM that has no D83).
+- **An order keeps its customer's number after the shop deleted the account** (2 Jan 2027; found by reading the code, for the shops' new rule on accounts that nobody used for 24 months). No `bench migrate`; no new field, box, right or switch.
+  - **Before**, WooCommerce put 0 on every order of a deleted account and marked those orders as changed, so the store app read them again and lost the number too. **Erase this customer's details**, opened from the Store Customer, then found none of these orders.
+  - **Now** a number that an order had once stays on it. A guest's order still has none. Nobody else gets the number: WordPress gives each account a new one.
+  - Code: `woocommerce/orders.py` (`keep_order`). Tests: `test_orders` (one more). `docs/PERSONAL_DATA.md`.
 - **A message about an order the store app does not want keeps nobody's details** (2 Jan 2027; found by reading the code for the clean-up question of all teams). No `bench migrate`; no new field, box, right or switch.
   - **Before**, a WooCommerce shop's message about an order placed before the day in Only Orders Placed From, or while no day was chosen, kept the customer's name, address, email and phone. No Store Order was made, so there was no page to erase them from.
   - **Now** such a message keeps the order's number, state and day. Nothing is cleared by a clock, and messages already on the list are not changed.
