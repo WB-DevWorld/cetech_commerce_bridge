@@ -6,7 +6,7 @@
 - From 28 Nov 2026, when Keep the Delivery Engine's Details is ticked: the area, town and region the CETECH Delivery Engine priced the delivery for (Delivery Area). The recipient's name, phone and street the plugin keeps on each line stay only in the store's record.
 - **Store Customers** (`Bridge Store Customer`): which ERPNext Customer each store customer number belongs to (`docs/ORDERS.md`).
 - **Customer Requests** (`Bridge Customer Request`, from 26 Dec 2026): the name, phone, email and town of a customer who asked for goods we did not have, written down by staff or sent by a shop whose connection has Receive Customer Requests from This Store ticked (`docs/CUSTOMER_REQUESTS.md`). The note under the bell to whoever wrote it down names the customer. A line a shop added up for several of its customers holds how many they are, and no name, phone or email: the shop keeps those and tells its customers itself.
-- **Incoming Messages** (`Bridge Incoming Message`): the content of each message from a store, which can hold the same kind of details.
+- **Incoming Messages** (`Bridge Incoming Message`): the content of each message from a store, which can hold the same kind of details. Of a message about an order that is not kept (a till sale, an order placed before the chosen day, or while no day is chosen) only the order's number, state and day stay. A Medusa store's message holds the order's number only.
 
 Left out from the start: the customer's IP address and browser, the payment page address, and any field shaped like a key or password.
 

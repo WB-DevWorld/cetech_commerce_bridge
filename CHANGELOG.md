@@ -6,6 +6,10 @@
   - **Before**, WooCommerce put 0 on every order of a deleted account and marked those orders as changed, so the store app read them again and lost the number too. **Erase this customer's details**, opened from the Store Customer, then found none of these orders.
   - **Now** a number that an order had once stays on it. A guest's order still has none. Nobody else gets the number: WordPress gives each account a new one.
   - Code: `woocommerce/orders.py` (`keep_order`). Tests: `test_orders` (one more). `docs/PERSONAL_DATA.md`.
+- **A message about an order the store app does not want keeps nobody's details** (2 Jan 2027; found by reading the code for the clean-up question of all teams). No `bench migrate`; no new field, box, right or switch.
+  - **Before**, a WooCommerce shop's message about an order placed before the day in Only Orders Placed From, or while no day was chosen, kept the customer's name, address, email and phone. No Store Order was made, so there was no page to erase them from.
+  - **Now** such a message keeps the order's number, state and day. Nothing is cleared by a clock, and messages already on the list are not changed.
+  - Code: `woocommerce/order_messages.py` (`_forget_the_customer`). Test: `test_orders` (one more). `docs/PERSONAL_DATA.md`.
 - **After another price list is chosen for a WooCommerce shop, every price that differs waits for a person again** (31 Dec 2026; found by playing the first evening of prices on a practice shop, with its way back). No `bench migrate`; no new field, box, right or switch.
   - **Before**, the first price of a product waited, and every later one went by itself, from whichever list it came. After a way back to the shop's old prices and forward again, prices that nobody had looked at went to the shop, a stand-in of 1.00 among them. A wrong list chosen on the market would have changed the whole shop within the hour.
   - Now a price goes by itself only where one of the same list went for that product before, or was the shop's already. Many are released with one press: tick them under Outgoing Changes and press **Try again now**. The line names the list.

@@ -9,6 +9,7 @@ Sales Order:
 
 - nothing is kept for a store with no day in Only Orders Placed From, nor for an order placed
   before that day (Frank's B14: such orders are never wanted);
+- of such an order the message keeps its number, its state and its day, and nobody's details;
 - when Read Orders Every Hour is ticked, an order placed since it was ticked becomes a draft Sales
   Order at once, as the hourly reading would make it; otherwise it waits for a person, as before.
 
@@ -37,6 +38,9 @@ from cetech_commerce_bridge.woocommerce.orders import (
 	till_mark,
 )
 
+# What a message keeps of an order that the store app does not want.
+LEFT_OF_A_MESSAGE = ("id", "number", "status", "created_via", "date_created", "date_created_gmt")
+
 
 def order_changed(message):
 	"""order.created, order.updated or order.restored: keep the order, and make its draft when due."""
@@ -46,12 +50,14 @@ def order_changed(message):
 		CONNECTION, store, ["drafts_from", "read_orders_hourly", "hourly_orders_from"], as_dict=True
 	)
 	if not connection or not connection.drafts_from:
+		_forget_the_customer(message, record)
 		return HandleResult(
 			OUTCOME_HANDLED,
 			message=_("Not kept: no day is chosen in Only Orders Placed From on the Store Connection."),
 		)
 	placed = _when(record.get("date_created_gmt") or record.get("date_created"))
 	if not placed or get_datetime(placed) < in_gmt(get_datetime(connection.drafts_from)):
+		_forget_the_customer(message, record)
 		return HandleResult(
 			OUTCOME_HANDLED,
 			message=_("Not kept: the order was placed before the day in Only Orders Placed From."),
@@ -83,6 +89,14 @@ def order_changed(message):
 		state = make_sales_order(name)
 		text += " " + _("Draft Sales Order: {0}.").format(state)
 	return HandleResult(OUTCOME_HANDLED, message=text)
+
+
+def _forget_the_customer(message, record):
+	"""No Store Order is kept, so nobody could find these details to erase them: the message drops them."""
+	if message.get("name"):
+		kept = {key: record.get(key) for key in LEFT_OF_A_MESSAGE if key in record}
+		text = json.dumps(kept, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+		frappe.db.set_value(MESSAGE, message["name"], "payload", text)
 
 
 def _without_the_sale(record):
