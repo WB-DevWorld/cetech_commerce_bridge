@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.40.1 — 2027-01-02
+
+**Upgrade:** repairs only. No new field, box, right or switch, and no patch; `bench migrate` changes one help text and nothing else, so 0.40.0 is the way back without a migrate. Goes with PIM 0.45.0. No plugin for a shop changes.
+
 - **A sale in another currency is held against the lowest price in that currency** (2 Jan 2027; PIM D83). No `bench migrate`; no new field, box, right or switch. Goes out before, or together with, the PIM version that has D83.
   - That PIM keeps the lowest price of a dollar list in dollars, and beside it in cedis. The store app would have held a sale in dollars against the cedis, left out every one of them, and read an approved exception in the wrong currency.
   - Two amounts in different currencies are never compared: without a rate between them the sale is left out. With today's PIM nothing changes.
