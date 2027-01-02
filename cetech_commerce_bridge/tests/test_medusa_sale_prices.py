@@ -206,7 +206,9 @@ class TestSalePrices(TradeCase):
 	def test_a_sale_below_the_floor_needs_an_exception(self):
 		sale("TP_ROPE", 108)
 		floor = frappe.new_doc("Price Floor")
-		floor.update({"item_code": "TP_ROPE", "floor_price": 95, "floor_before_vat": 95})
+		floor.update(
+			{"item_code": "TP_ROPE", "floor_price": 95, "floor_before_vat": 95, "currency": erp.currency()}
+		)
 		floor.db_insert()
 		connection = self.connect_sales()
 		with patch.object(sale_prices, "_tax_inside", return_value=20):
@@ -226,6 +228,46 @@ class TestSalePrices(TradeCase):
 			allowed.name = "_Bridge sale exception"
 			allowed.db_insert()
 			self.assertEqual(self.work(connection).listed, 1)
+
+	def test_a_floor_abroad_is_held_against_its_own_currency(self):
+		if not frappe.get_meta("Price Floor").has_field("exchange_rate"):
+			self.skipTest("This PIM has no floors in another currency")
+		item, dollars = "TP_ROPE", "_Bridge dollars"
+		setting = frappe._dict(sale_list=None, price_list=dollars, currency="USD", tax=0)
+		below = lambda price: sale_prices.below_floor(item, setting, price, self.today)  # noqa: E731
+
+		def floor(**values):
+			row = frappe.new_doc("Price Floor")
+			row.update({"item_code": item, **values})
+			row.db_insert()
+
+		def allow(name, lowest, price_list=None):
+			row = frappe.new_doc("Price Floor Exception")
+			row.update(
+				{
+					"item_code": item,
+					"price_list": price_list,
+					"lowest_price": lowest,
+					"valid_from": self.today,
+					"valid_until": self.today,
+					"docstatus": 1,
+				}
+			)
+			row.name = name
+			row.db_insert()
+
+		# Only the floor of any sale, in cedis: 20 dollars say nothing about 150 cedis, so no sale goes.
+		floor(floor_price=150, floor_before_vat=150, currency="GHS")
+		self.assertTrue(below(20))
+		floor(price_list=dollars, floor_price=15, floor_before_vat=150, currency="USD", exchange_rate=10)
+		self.assertFalse(below(15))
+		self.assertTrue(below(14.99))
+		allow("_Bridge abroad, every list", 140)
+		self.assertFalse(below(14))
+		self.assertTrue(below(13.99))
+		allow("_Bridge abroad, this list", 13, dollars)
+		self.assertFalse(below(13))
+		self.assertTrue(below(12.99))
 
 	def test_a_shop_with_another_seller_s_price_list_in_the_currency_gets_no_sale(self):
 		sale("TP_ROPE", 100)
