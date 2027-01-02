@@ -107,7 +107,7 @@ def start_import(store):
 	if running := under_way(store):
 		frappe.throw(
 			_(
-				"An import of this store is already under way ({0}). Wait for it to finish, or stop it."
+				"An import of this store is already under way ({0}). Wait for it to finish, or stop it. If the server was started again a moment ago, press once more in two minutes: until then the import that it ended still counts as under way."
 			).format(running),
 			frappe.ValidationError,
 		)

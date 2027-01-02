@@ -319,7 +319,7 @@ def read_orders(store, client=None, commit=True, recent_only=False):
 		)
 		+ (" " + not_kept_words(counts[ASIDE]) if counts[ASIDE] else ""),
 		commit,
-		# Orders Read Until says when every order was last read.
+		# Orders Read Until says when every order was last read; Orders Last Looked At moves each time.
 		until=None if recent_only else started,
 	)
 	return counts
@@ -1410,7 +1410,7 @@ def _when(value):
 
 
 def _note(store, text, commit, until=None):
-	values = {"last_orders_note": text}
+	values = {"last_orders_note": text, "last_orders_on": now_datetime()}
 	if until:
 		values["orders_read_until"] = until
 	round_notes.write(store, values, commit)

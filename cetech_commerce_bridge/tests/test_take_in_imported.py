@@ -1427,7 +1427,7 @@ class TestTheList(ImportedCase):
 			run = start_take_in(self.store, with_pictures=0)
 			self.assertEqual(enqueue.call_args.kwargs["queue"], "long")
 			self.assertEqual(frappe.db.get_value(RUN, run, ["status", "shop_products"]), ("Waiting", 1))
-			with self.assertRaises(frappe.ValidationError):
+			with self.assertRaisesRegex(frappe.ValidationError, "press once more in two minutes"):
 				start_take_in(self.store, with_pictures=0)
 
 	def test_pictures_need_the_stores_connection(self):

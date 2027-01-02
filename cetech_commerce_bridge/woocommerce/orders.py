@@ -1552,7 +1552,7 @@ def _when(value):
 
 
 def _note(store, text, until, commit):
-	values = {"last_orders_note": text}
+	values = {"last_orders_note": text, "last_orders_on": now_datetime()}
 	if until:
 		values["orders_read_until"] = until
 	round_notes.write(store, values, commit)

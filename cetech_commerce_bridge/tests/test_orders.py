@@ -175,6 +175,7 @@ class TestReadingOrders(OrdersCase):
 			frappe.db.get_value(CONNECTION, self.connection, "last_orders_note"),
 			"2 orders read: 2 new, 0 changed.",
 		)
+		self.assertTrue(frappe.db.get_value(CONNECTION, self.connection, "last_orders_on"))
 
 	def test_the_next_reading_asks_only_for_what_changed(self):
 		self.read(order(1003))
