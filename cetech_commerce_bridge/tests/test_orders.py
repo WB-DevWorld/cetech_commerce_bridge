@@ -1466,6 +1466,34 @@ class TestSalesAtTheShopsTill(OrdersCase):
 		self.assertIn(refunded.sales_order, refunded.problem)
 		self.assertIsNone(self.state(8032))
 
+	def test_a_message_about_an_order_that_is_not_wanted_keeps_nobodys_details(self):
+		from cetech_commerce_bridge.woocommerce.order_messages import order_changed
+
+		def told(number, day):
+			frappe.db.set_value(CONNECTION, self.connection, "drafts_from", day)
+			record = order(number, date_created_gmt="2026-11-01T10:00:00", email="ama@example.com")
+			kept = inbox.record_message(
+				external_instance=self.store,
+				topic="order.updated",
+				payload=record,
+				event_id=f"old-{number}",
+				business_key=f"order:{number}",
+			)
+			self.assertIn("ama@example.com", frappe.db.get_value(MESSAGE, kept["name"], "payload"))
+			said = order_changed(
+				{"name": kept["name"], "store": self.store, "topic": "order.updated", "payload": record}
+			)
+			self.assertIsNone(self.state(number))
+			left = json.loads(frappe.db.get_value(MESSAGE, kept["name"], "payload"))
+			self.assertEqual((left["id"], left["date_created_gmt"]), (number, "2026-11-01T10:00:00"))
+			self.assertLessEqual(
+				set(left), {"id", "number", "status", "created_via", "date_created", "date_created_gmt"}
+			)
+			return said.message
+
+		self.assertIn("placed before the day", told(8051, "2026-12-01 00:00:00"))
+		self.assertIn("no day is chosen", told(8052, None))
+
 	def test_a_message_from_the_shop_about_a_till_sale_is_not_kept_either(self):
 		from cetech_commerce_bridge.woocommerce.order_messages import order_changed
 
