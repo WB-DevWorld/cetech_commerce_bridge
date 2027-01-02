@@ -19,6 +19,7 @@ from frappe import _
 from frappe.utils import cint, flt, now_datetime
 
 from cetech_commerce_bridge.paystack.client import PaystackUnavailable, verify
+from cetech_commerce_bridge.store_kinds import READING_LINE
 
 CONNECTION = "Bridge Store Connection"
 ORDER = "Bridge Store Order"
@@ -46,7 +47,8 @@ def queue_due_stores():
 		if _due(store, limit=1):
 			frappe.enqueue(
 				"cetech_commerce_bridge.paystack.check.check_store",
-				queue="long",
+				queue=READING_LINE,
+				timeout=25 * 60,
 				connection=store,
 				job_id=f"bridge-paystack-{store}",
 				deduplicate=True,

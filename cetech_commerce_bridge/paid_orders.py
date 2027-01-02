@@ -51,7 +51,7 @@ from frappe import _
 from frappe.utils import cint, flt, now_datetime
 
 from cetech_commerce_bridge.refused_drafts import PASSING
-from cetech_commerce_bridge.store_kinds import CONNECTION, MEDUSA, kind_of
+from cetech_commerce_bridge.store_kinds import CONNECTION, MEDUSA, READING_LINE, kind_of
 
 ORDER = "Bridge Store Order"
 SWITCH = "submit_paid_orders"
@@ -91,7 +91,8 @@ def submit_due_stores():
 		if _due(store, limit=1):
 			frappe.enqueue(
 				"cetech_commerce_bridge.paid_orders.submit_for_store",
-				queue="long",
+				queue=READING_LINE,
+				timeout=25 * 60,
 				connection=store,
 				job_id=f"bridge-paid-orders-{store}",
 				deduplicate=True,

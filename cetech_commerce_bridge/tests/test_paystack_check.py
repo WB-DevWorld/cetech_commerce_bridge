@@ -149,6 +149,8 @@ class TestOffAndOn(PaystackCase):
 			self.paid(6103)
 			check.queue_due_stores()
 			self.assertIn(self.connection, [call.kwargs["connection"] for call in queued.call_args_list])
+			# In the line of both workers, so that it waits behind no long job.
+			self.assertEqual({call.kwargs["queue"] for call in queued.call_args_list}, {"default"})
 
 
 class TestAnAnswer(PaystackCase):
