@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **A price for each currency to a WooCommerce shop with WPML** (2 Jan 2027, for companies that set a price of their own for each country). Needs `bench migrate` (a table and a box on the Store Connection, empty and off: nothing changes until a person ticks it).
+  - **Price Lists for Each Currency** on the Store Connection: one price list for each currency; two in one currency are refused, because the shop keeps one price for each. **Send a Price for Each Currency** (off) sends a product's prices together, every hour or with **Send the prices for each currency now**.
+  - The list in the shop's main currency gives the normal price, also where the orders are booked in another currency. Nothing is converted. A currency without a price in ERPNext is left as the shop has it, and a sale price of the shop's own in a currency stays.
+  - The first price of each list waits for a person, also where the shop works one out by itself. A sale with dates in a currency holds the price back, because WPML empties the dates. A price taken out in ERPNext does not go any more, and one that went already is named on the connection. Each price is read back, because a shop without WPML's several currencies leaves them out in silence: such a change waits under Needs Attention and says what to check.
+  - On a practice copy the real WPML keeps and shows such prices; what its checkout charges, and sending them with the shop's own key, are still to be tried, so it is ticked nowhere. Not in it: sale prices from ERPNext in other currencies, stock to a shop whose main currency is not its market's, and the daily comparison of these prices.
+  - Code: `woocommerce/currency_prices.py`. Tests: `test_currency_prices` (sixteen). `docs/PRICES.md`.
 - **Staff Access: who may do what, set on one page** (2 Jan 2027; the owner: who gets which access, and who is an administrator, "should be configurable"). Needs `bench migrate` for the new page and its menu line. No new record, field, role or switch; nobody's access changes until an administrator presses Save.
   - Each login stands on a line with its companies and Role Profiles. Opened, both are changed by ticking boxes. Before anything is saved the page says what the person may do from now on, what they may not do any more, which two kinds of work one person should not do alone, and where this site's own permission rules leave a profile partly empty.
   - Only an administrator (System Manager) opens it. It refuses Administrator, a login with an API key, a choice without a profile, a page that somebody changed since, and a change after which nobody but Administrator would be an administrator. It keeps nobody newly to a company while the box Owning business on Item would hide other companies' goods from them.
@@ -25,10 +31,10 @@
 
 **Upgrade:** repairs only. No new field, box, right or switch, and no patch; `bench migrate` changes one help text and nothing else, so 0.40.0 is the way back without a migrate. Goes with PIM 0.45.0. No plugin for a shop changes.
 
-- **A sale in another currency is held against the lowest price in that currency** (2 Jan 2027; PIM D83). No `bench migrate`; no new field, box, right or switch. Goes out before, or together with, the PIM version that has D83.
+- **A sale in another currency is held against the lowest price in that currency** (2 Jan 2027; PIM D84). No `bench migrate`; no new field, box, right or switch. Goes out before, or together with, the PIM version that has D84.
   - That PIM keeps the lowest price of a dollar list in dollars, and beside it in cedis. The store app would have held a sale in dollars against the cedis, left out every one of them, and read an approved exception in the wrong currency.
   - Two amounts in different currencies are never compared: without a rate between them the sale is left out. With today's PIM nothing changes.
-  - Code: `medusa/sale_prices.py` (`below_floor`). Test: `test_medusa_sale_prices` (one more; it is skipped with a PIM that has no D83).
+  - Code: `medusa/sale_prices.py` (`below_floor`). Test: `test_medusa_sale_prices` (one more; it is skipped with a PIM that has no D84).
 - **A product that customers asked for: "One size" needs no answer, and its goods are told of at once** (2 Jan 2027; found on staging). No field, right, box or switch is new, and no `bench migrate`.
   - **Before**, a request whose new product has one version called "One size" waited until somebody said on it that this is the one the customer wants. **Now** there is nothing to choose, so the request takes the stock item by itself and goes to buying. One version with a colour or a real size is still asked about: the customer may have meant another.
   - **Before**, when goods came while one request did not say yet which version its customer wants, My Work in the PIM went on naming the step the product had reached. **Now** it leads to the photos as soon as goods of any version stand at the shop or store of one of its requests, and the product's page says both: that there are goods, and that the version is still to be chosen.

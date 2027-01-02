@@ -57,6 +57,21 @@ ERPNext is the one place where a price is made, and what it sends is what the cu
 
 Group prices and quantity prices (`docs/WHOLESALE.md`) go to the same products. Stock figures do not: they go only to products whose number the PIM keeps.
 
+### A price for each currency (2 January 2027)
+
+For a shop with WPML Multilingual & Multicurrency for WooCommerce whose company sets a price of its own for each country. Off until ticked. Tried with the real WPML on a practice copy (2 January 2027): it keeps and shows a price for each currency. What its checkout charges, and sending with the shop's own key, are not tried yet.
+
+1. In ERPNext, one price list for each currency, with its countries under Applicable for Countries. The PIM works out the lowest price for each (its D84).
+2. On the Store Connection, **Prices for Each Currency**: name those lists, then tick **Send a Price for Each Currency**.
+
+The shop keeps one price for each **currency**, not for each country: countries that pay in the same currency have the same price there. The list in the shop's main currency gives the normal price, so Send Prices to This Store stays unticked where the table holds that currency (the connection refuses both). A product's prices go together (`price.currencies.save`); nothing is converted. The first price of each list waits for a person, also where the shop has no price of its own in that currency: it works one out then, and customers see that one. Only a product whose page went from here and is not on sale yet gets its prices at once. **The way back** is the same as above: other lists in the table, and what differs waits. Unticking sends nothing and takes back what waits; prices at the shop stay.
+
+- **A sale with dates** in a currency holds that product's new price back, because WPML empties the dates with each new price. Once the sale is over, take its price and dates out at the shop, then **Try again now**. A sale price without dates stays; one that is not below the new price ends, and the change says so.
+- **A price taken out in ERPNext** does not go any more. One that went already stays at the shop, and the note under Prices for Each Currency names the products. The note goes by what was sent and does not look at the shop, so it goes on naming a product after somebody took its price out there.
+- **Not compared yet**: the daily comparison does not read these prices, so one that somebody changes at the shop is not noticed.
+
+Before it is ticked at a shop: try one product on a practice copy as a customer of each country, look at the price shown, the amount charged and the order that is stored, and try one sale with dates before and after a change.
+
 ### A shop that works out a price of its own (gap G-20)
 
 - **Tax on top.** Where the shop's taxes are on and its prices are entered without them, it adds tax to what ERPNext sent. **Test the connection** and the daily comparison read the two settings, and no price of any kind is worked out while it is so; what waits is taken back. The connection says what to change at the shop.

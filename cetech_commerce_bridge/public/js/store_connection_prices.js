@@ -22,6 +22,7 @@
 	const READ_RULES = "cetech_commerce_bridge.woocommerce.price_lines.read_price_rules";
 	const SEND_GROUP_PRICES = "cetech_commerce_bridge.woocommerce.b2bking.send_group_prices_now";
 	const SEND_QUANTITY_PRICES = "cetech_commerce_bridge.woocommerce.quantity_tiers.send_quantity_prices_now";
+	const SEND_CURRENCY_PRICES = "cetech_commerce_bridge.woocommerce.currency_prices.send_currency_prices_now";
 
 	function buttons(doc, roles) {
 		if (!doc || doc.__islocal || doc.__unsaved) {
@@ -40,6 +41,9 @@
 		}
 		if (manager && doc.send_quantity_prices) {
 			shown.push("send_quantity_prices");
+		}
+		if (manager && doc.send_currency_prices) {
+			shown.push("send_currency_prices");
 		}
 		return shown;
 	}
@@ -140,6 +144,25 @@
 				translate(GROUP)
 			);
 		}
+		if (shown.includes("send_currency_prices")) {
+			frm.add_custom_button(
+				translate("Send the prices for each currency now"),
+				function () {
+					frappe.call({
+						method: SEND_CURRENCY_PRICES,
+						args: { store: store },
+						freeze: true,
+						callback(r) {
+							if (r.message) {
+								frm.reload_doc();
+								frappe.show_alert({ message: currency_prices_sent(r.message), indicator: "blue" });
+							}
+						},
+					});
+				},
+				translate(GROUP)
+			);
+		}
 	}
 
 	// After Read the store's price rules: with nothing read, the reason is said here, on the
@@ -192,6 +215,16 @@
 			: translate("Quantity prices of {0} products put on the send list.", [listed]);
 	}
 
+	function currency_prices_sent(counts) {
+		const listed = (counts && counts.listed) || 0;
+		if (!listed) {
+			return translate("Nothing to send. What was found is on this page, under Prices for Each Currency.");
+		}
+		return listed === 1
+			? translate("The prices of 1 product put on the send list.")
+			: translate("The prices of {0} products put on the send list.", [listed]);
+	}
+
 	function groups_found(counts) {
 		const found =
 			counts.groups === 1
@@ -229,10 +262,12 @@
 		READ_RULES: READ_RULES,
 		SEND_GROUP_PRICES: SEND_GROUP_PRICES,
 		SEND_QUANTITY_PRICES: SEND_QUANTITY_PRICES,
+		SEND_CURRENCY_PRICES: SEND_CURRENCY_PRICES,
 		buttons: buttons,
 		groups_found: groups_found,
 		group_prices_sent: group_prices_sent,
 		quantity_prices_sent: quantity_prices_sent,
+		currency_prices_sent: currency_prices_sent,
 		read_rules_done: read_rules_done,
 		mount: mount,
 	};

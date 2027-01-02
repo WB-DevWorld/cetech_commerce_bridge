@@ -486,6 +486,7 @@ scheduler_events = {
 		"cetech_commerce_bridge.woocommerce.stops.queue_due_stores",
 		"cetech_commerce_bridge.woocommerce.b2bking.queue_due_stores",
 		"cetech_commerce_bridge.woocommerce.quantity_tiers.queue_due_stores",
+		"cetech_commerce_bridge.woocommerce.currency_prices.queue_due_stores",
 		"cetech_commerce_bridge.woocommerce.orders.read_due_stores",
 		# A Medusa store's stock figures and orders, under the same ticks (docs/MEDUSA.md).
 		"cetech_commerce_bridge.medusa.stock.queue_due_stores",

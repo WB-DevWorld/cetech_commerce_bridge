@@ -174,6 +174,12 @@
   "column_break_prices",
   "last_prices_on",
   "last_prices_note",
+  "currency_prices_section",
+  "currency_price_lists",
+  "send_currency_prices",
+  "column_break_currency_prices",
+  "last_currency_prices_on",
+  "last_currency_prices_note",
   "wholesale_section",
   "b2bking_groups",
   "send_group_prices",
@@ -1306,6 +1312,44 @@
    "read_only": 1
   },
   {
+   "fieldname": "currency_prices_section",
+   "fieldtype": "Section Break",
+   "label": "Prices for Each Currency",
+   "description": "For a shop with WPML's several currencies. Everything here starts switched off.",
+   "collapsible": 1,
+   "collapsible_depends_on": "eval:doc.send_currency_prices || (doc.currency_price_lists || []).length"
+  },
+  {
+   "fieldname": "currency_price_lists",
+   "fieldtype": "Table",
+   "label": "Price Lists for Each Currency",
+   "options": "Bridge Currency Price List",
+   "description": "One price list for each currency the shop sells in. Currency and country stand on the price list itself. Countries that pay in the same currency have the same price at the shop."
+  },
+  {
+   "fieldname": "send_currency_prices",
+   "fieldtype": "Check",
+   "label": "Send a Price for Each Currency",
+   "default": "0",
+   "description": "Every hour, each product's prices from these lists go to the shop together. The list in the shop's main currency gives the normal price. Nothing is converted, and a currency without a price in ERPNext is left as the shop has it. The first prices of a product wait for a person where the shop shows others."
+  },
+  {
+   "fieldname": "column_break_currency_prices",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "last_currency_prices_on",
+   "fieldtype": "Datetime",
+   "label": "Prices for Each Currency Last Worked Out",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_currency_prices_note",
+   "fieldtype": "Small Text",
+   "label": "What Was Found About Prices for Each Currency",
+   "read_only": 1
+  },
+  {
    "fieldname": "wholesale_section",
    "fieldtype": "Section Break",
    "label": "Wholesale and Quantity Prices",
@@ -1562,7 +1606,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2027-01-02 16:40:00.000000",
+ "modified": "2027-01-02 20:00:00.000000",
  "modified_by": "Administrator",
  "module": "Commerce Bridge",
  "name": "Bridge Store Connection",

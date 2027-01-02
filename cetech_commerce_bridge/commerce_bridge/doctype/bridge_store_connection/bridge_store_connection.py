@@ -109,9 +109,11 @@ class BridgeStoreConnection(Document):
 
 		check_groups(self)
 		# Quantity prices only where a person said that the shop takes them as prices.
-		from cetech_commerce_bridge.woocommerce import quantity_tiers, shop_skus
+		from cetech_commerce_bridge.woocommerce import currency_prices, quantity_tiers, shop_skus
 
 		quantity_tiers.check_connection(self)
+		# One price for each currency, for a shop with WPML (woocommerce/currency_prices.py).
+		currency_prices.check_connection(self)
 		# Whose SKUs a WooCommerce shop is given (woocommerce/shop_skus.py).
 		shop_skus.check_connection(self)
 		self._check_market()
@@ -157,10 +159,11 @@ class BridgeStoreConnection(Document):
 	def on_update(self):
 		# Group prices still waiting to go are taken back when Send Group Prices is unticked,
 		# and prices and sale prices when Send Prices is.
-		from cetech_commerce_bridge.woocommerce import b2bking, prices, quantity_tiers
+		from cetech_commerce_bridge.woocommerce import b2bking, currency_prices, prices, quantity_tiers
 
 		b2bking.take_back_when_unticked(self)
 		quantity_tiers.take_back_when_unticked(self)
+		currency_prices.take_back_when_unticked(self)
 		prices.take_back_when_unticked(self)
 		# And what was about to go on sale when Put New Products on Sale by Themselves is.
 		from cetech_commerce_bridge.woocommerce import arrivals

@@ -99,6 +99,7 @@
 		"price.sale.save": "Sale price",
 		"price.group.save": "Group price",
 		"price.tiers.save": "Quantity prices",
+		"price.currencies.save": "Prices in each currency",
 		"order.status.save": "Order status",
 		"order.fulfillment.create": "Delivery of an order",
 		"tax.lines.save": "Tax lines",
